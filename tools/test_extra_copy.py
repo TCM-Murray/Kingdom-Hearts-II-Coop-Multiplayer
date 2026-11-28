@@ -17,6 +17,14 @@ Scenarios:
            makes no attack and lands no hit there, neither Sora is stopped, the friend's hits cost the boss HP.
   gauge_share  TODO 1.272 (save 25, then 11/04 programs 55): only the friend attacks Hostile Program and picks its
            clusters up. PASS = every pickup its game sent was added to the host's gauge, none dropped.
+  samurai_duel  TODO 1.47 research (L2147, L2148): the Underdrome (06/0D), one Samurai and --pick Dusks (default
+           none: their Reversal is on triangle too) made by the host, enemy god mode. --by's Sora (default A) stands
+           beside the Samurai, attacking and mashing triangle (a hit can start its stance, you 2026-11-28; Duel is
+           RC 301); the other Sora runs back and forth 500 away. --human A|B: that copy is the person's (no script
+           input, placed once; up to 600 s). Through the duel: each game's actors with a stop reason (actor+0x64C)
+           and how fast the walker moves in each game. PASS (your rule, TODO 1.47) = a duel, no crash, the friend's
+           game ran the host's RC stop, in both games all but the duelist and the Samurai held it in half the
+           samples or more, and the walker moved under 20 units/s between samples holding its stop, in both games.
   scene_wait  TODO 5.30 (save 11, then 02/1B programs 1/0/1): the friend's game is suspended --gap s (default 2.6)
            during the scene, --bursts times (0.5 s apart). PASS = at its end the host's load waits for the friend's
            scene, nobody goes alone, and the friend's load copies the host's story block (not 'no fresh block').
@@ -9573,6 +9581,178 @@ def rc_dusk(copies, a, out):
     return all(c.alive() and not c.crash for c in copies) and ran > 0
 
 
+def samurai_duel(copies, a, out):
+    """TODO 1.47 research (L2147, L2148; your idea 2026-11-28: whoever duels, everything else freezes in both games).
+    See the usage text at the top. The duel starts at the host's first trap_obj_rc_stop_all (6/46) or a Duel press
+    (RC 301) in the host's log, and the samples stop 3 s after its trap_obj_stop_end_all(5) (6/47), or 30 s in. Its
+    damage trigger (OBJ_DAMAGE) may enable pattern 2 and push its act 'form', the stance, so the presser hits it."""
+    import nav
+    import netbench
+    host, friend = copies
+    presser, walker = (host, friend) if a.by == "A" else (friend, host)
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    bench.debug("A", 12, 0x06, 0x0D, 0, 0, 0, 0, 0, 0, fmt="<IiBBBBHHHH")  # the Underdrome, programs 0/0/0 (rc_dusk)
+    bench.wait("both in the Underdrome 06/0D", lambda: all(c.room() == (0x06, 0x0D) and c.game.sora() for c in copies),
+               90, copies)
+    time.sleep(8)
+    for obj, n in ((0x136, 1), (0x13E, a.pick)):  # a Samurai, then bystander Dusks; the friend's game copies them
+        if not n:
+            continue
+        bench.debug("A", 19, obj | n << 16)
+        bench.wait(f"object {obj:#x} made", lambda: find(host.since(marks["A"]), f"spawn test: object {obj:#x} {n}/{n}: made"),
+                   30, copies)
+    time.sleep(3)
+    samurai = {c.name: bench.actor_by_model(c, "M_EX910") for c in copies}
+    if not all(samurai.values()):
+        out.append(f"SETUP FAILURE: no Samurai in copy {[k for k, v in samurai.items() if not v]}")
+        return False
+    drawn = lambda c, act: struct.unpack("<3f", peek.read(c.game.h, act + 0x70, 12))  # as sora_copy_at
+
+    def place(first=False):  # the presser beside its Samurai, the walker away from it (an RC goes to the nearer Sora)
+        for c, d in ((presser, 120.0), (walker, 500.0)):
+            if first or (c is presser and c.name != a.human):  # the walker and a person's copy: only at the start
+                p = actor_pos(c, samurai[c.name])
+                k = d / max(1.0, math.hypot(p[0], p[2]))  # toward the room's middle: the walker's runs keep off walls
+                bench.debug(c.name, 15, p[0] - p[0] * k, p[1], p[2] - p[2] * k, fmt="<Iifff")
+
+    def snap(c):  # {role: the u16 stop set at actor+0x64C} of the Soras, companions and enemies
+        own, copy, res = c.game.q(c.game.base + 0x2A171C8), netbench.find_copy(c.game), {}
+        for act, model in bench.actors(c):
+            role = "our Sora" if act == own else "the copy" if act == copy else (
+                f"{model}@{act - c.game.base:X}" if model[:2] in ("P_", "M_", "B_", "N_") else None)
+            if role:
+                try:
+                    res[role] = struct.unpack("<H", peek.read(c.game.h, act + 0x64C, 2))[0]
+                except OSError:
+                    pass
+        return res
+
+    def walker_at():  # the walker's own Sora in its game, its copy in the presser's (None when gone), its camera's yaw
+        own = walker.game.q(walker.game.base + 0x2A171C8)
+        copy = netbench.find_copy(presser.game)
+        yaw = struct.unpack("<f", peek.read(walker.game.h, walker.game.base + nav.CAMERA + 0x5C, 4))[0]
+        return drawn(walker, own) if own else None, drawn(presser, copy) if copy else None, yaw
+
+    def drive(c):  # the person's copy gets no script input (its real pad takes over while the script is silent)
+        if c.name == a.human:
+            time.sleep(0.6)
+        elif c is walker:  # one run per round, back and forth in turn (a sample per round sees all of it), with the
+            # right stick held at half: does a frozen player's camera still turn (your question 2026-11-28)?
+            c.game.pad.send(lx=0.0, ly=1.0 if legs[0] % 2 else -1.0, rx=0.5, ms=800)
+            c.game.pad.send()
+        else:
+            c.game.pad.run(steps[c.name])
+
+    def step():
+        legs[0] += 1
+        bench.both(drive, copies)
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+
+    legs = [0]  # the walker's runs so far (step)
+    steps = {presser.name: ["hold", "cross", "35", "wait", "35", "hold", "triangle", "35", "wait", "35"] * 4}
+    start_call, end_call = "trap 6/46 trap_obj_rc_stop_all", "trap 6/47 trap_obj_stop_end_all(5)"
+    duel_press = re.compile(r"(our own|the friend used) command 301\b")
+    seconds = (600 if a.human else 180) if a.seconds == 420 else a.seconds
+    base = {c.name: snap(c) for c in copies}  # stop sets before any duel (a lasting one isn't the duel's)
+    before, samples = [], []
+    place(first=True)
+    time.sleep(0.5)  # the teleports land at the games' next frames: not inside the first samples (a duel may be on)
+    put = time.time()
+    t0, began, ended, shots = time.time(), None, None, 0
+    while time.time() - t0 < seconds:
+        now, hl = time.time(), host.since(marks["A"])
+        if began is None:
+            if find(hl, start_call) or any(duel_press.search(l) for l in hl):
+                began = now
+            else:
+                before.append((now, walker_at()))
+                if now - put >= 3:
+                    put = now
+                    place()
+        if began is not None:
+            w = walker_at()  # first: the actor lists take a while, the place belongs to the sample's time
+            samples.append((now - began, {c.name: snap(c) for c in copies}, w))
+            if shots < 2 and now - began > 1 + shots:
+                shots += 1
+                for c in copies:
+                    bench.screenshot(c.hwnd, os.path.join(OUT, f"samurai_duel_{c.name}_{shots}.png"))
+            if ended is None and find(hl, end_call):
+                ended = now
+            if (ended and now - ended > 3) or now - began > 30:
+                break
+        step()
+    hl, fl = host.since(marks["A"]), friend.since(marks["B"])
+    sam = [l for l in hl if "M_EX910" in l]
+    out.append(f"presser {presser.name}, walker {walker.name}; the host's Samurai: damage triggers (2/8) "
+               f"{len(find(sam, 'trap 2/8 '))}, pattern enables (1/211) {len(find(sam, 'trap 1/211 '))}")
+    for c, lines in ((host, hl), (friend, fl)):
+        rc = [l[13:150] for l in lines if re.search(r"command 30[12]\b", l)]
+        out.append(f"{c.name}: 6/46 lines {len(find(lines, start_call))}, 6/47(5) lines {len(find(lines, end_call))}; "
+                   f"RC 301/302 lines {len(rc)}")
+        out.extend("   " + l for l in rc[:4])
+    if began is None:
+        out.append(f"SETUP FAILURE: no duel in {seconds} s")
+        return False
+    out.append(f"duel: {len(samples)} samples over {samples[-1][0]:.1f} s; the end call "
+               f"{f'{ended - began:.1f} s in' if ended else 'not seen'}")
+    during = [s for s in samples if not ended or s[0] <= ended - began]
+    for c in copies:  # each actor: in how many duel samples it carried a stop reason, which masks, its mask before
+        roles = sorted({r for _, g, _ in during for r in g[c.name]})
+        parts = []
+        for r in roles:
+            masks = [g[c.name].get(r, 0) for _, g, _ in during if r in g[c.name]]
+            hit = [m for m in masks if m]
+            parts.append(f"{r} {len(hit)}/{len(masks)}" + (f" {sorted({hex(m) for m in hit})}" if hit else "") +
+                         (f" (before {base[c.name][r]:#x})" if base[c.name].get(r) else ""))
+        out.append(f"{c.name} during the duel: " + "; ".join(parts))
+        left = {r: hex(m) for r, m in samples[-1][1][c.name].items() if m and m != base[c.name].get(r)}
+        out.append(f"{c.name} at the last sample ({samples[-1][0]:.1f} s): new stop sets left {left or 'none'}")
+
+    def speed(points):  # units a second along a list of (time, place or None)
+        pts = [(t, p) for t, p in points if p]
+        d = sum(math.dist(p[:3], q[:3]) for (_, p), (_, q) in zip(pts, pts[1:]))
+        return d / (pts[-1][0] - pts[0][0]) if len(pts) > 1 and pts[-1][0] > pts[0][0] else float("nan")
+    last = [b for b in before if b[0] > before[-1][0] - 6] if before else []
+    # Frozen = no move between two samples that both hold the walker's stop (it runs 400-750 units/s): the edges (the
+    # stop a link trip late, the thaw) and a duel begun before the samples don't count (a ratio to 'before' did).
+    still = [(math.dist(w1[i][:3], w2[i][:3]) / (t2 - t1), i) for (t1, g1, w1), (t2, g2, w2) in zip(samples, samples[1:])
+             for i in (0, 1) if g1[walker.name].get("our Sora") and g2[walker.name].get("our Sora") and w1[i] and w2[i]
+             and t2 > t1]
+    slowed = all(any(j == i for _, j in still) and max(v for v, j in still if j == i) < 20 for i in (0, 1))
+    for i, what in ((0, f"its own Sora in {walker.name}"), (1, f"its copy in {presser.name}")):
+        held = [v for v, j in still if j == i]
+        out.append(f"walker, {what}: {speed([(t, w[i]) for t, w in last]):.0f} units/s before the duel; while it held "
+                   f"its stop {f'at most {max(held):.0f} units/s ({len(held)} sample pairs)' if held else 'no sample pair'}")
+    xz = lambda p: f"({p[0]:.0f}, {p[2]:.0f})" if p else "-"
+    for t, g, w in samples:  # when does the walker move: before its stop, while it holds it, after the end?
+        out.append(f"   {t:4.1f} s: walker's own Sora {xz(w[0])} stop {g[walker.name].get('our Sora', 0):#x}, "
+                   f"its copy {xz(w[1])} stop {g[presser.name].get('the copy', 0):#x}")
+
+    def turn(points):  # degrees a second the camera turned along a list of (time, yaw in radians)
+        d = sum(abs((b - a + math.pi) % (2 * math.pi) - math.pi) for (_, a), (_, b) in zip(points, points[1:]))
+        return math.degrees(d) / (points[-1][0] - points[0][0]) if len(points) > 1 and points[-1][0] > points[0][0] \
+            else float("nan")
+    out.append(f"walker's camera in {walker.name} (right stick held at half): "
+               f"{turn([(t, w[2]) for t, w in last]):.0f} deg/s before the duel, "
+               f"{turn([(began + t, w[2]) for t, _, w in during[1:]]):.0f} during it")
+    # Your rule (DECISIONS, 2026-11-28): in both games all but the duelist and the Samurai hold the stop through it.
+    duelist = {presser.name: "our Sora", walker.name: "the copy"}
+    missed = {}
+    for c in copies:
+        for r in sorted({r for _, g, _ in during for r in g[c.name]}):
+            masks = [g[c.name][r] for _, g, _ in during if r in g[c.name]]
+            if r != duelist[c.name] and not r.startswith("M_EX910") and sum(1 for m in masks if m) * 2 < len(masks):
+                missed.setdefault(c.name, []).append(r)
+    ran = len(find(fl, "the host's RC stop start run"))
+    out.append(f"not stopped through most of the duel: {missed or 'none'}; the friend's game ran the host's RC stop "
+               f"{ran} times, its safety end {len(find(fl, 'had no repeat for 2 s'))}")
+    return all(c.alive() and not c.crash for c in copies) and not missed and slowed and ran > 0
+
+
 def rc_lords(copies, a, out):
     """A boss's RC pressed by the friend: the Twin Lords' opening prompt. See the usage text at the top."""
     import re
@@ -13653,7 +13833,7 @@ def high_counter(copies, a, out):
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
+SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
 
 
 def main():
@@ -13854,7 +14034,7 @@ def main():
         ["KH2COOP_ENEMY_GOD=1"] if a.scenario in ("scaffold", "room_smoke", "cup_retry", "zones") else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario == "bolt" else []) + (
         ["KH2COOP_SUMMON_SYNC=1"] if a.scenario == "summon_sync" else []) + (
-        ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario in ("rodeo", "rodeo_self", "rodeo_steer", "rc_state") else []) + (
+        ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario in ("rodeo", "rodeo_self", "rodeo_steer", "rc_state", "samurai_duel") else []) + (
         ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("rapid_blow", "luxord_cards", "luxord_mirror", "claymore", "tornado_jump") else []) + a.env
     started = time.time()
     out = [f"{a.scenario} {time.strftime('%Y-%m-%d %H:%M:%S')} slot {a.slot} by {a.by} pick {a.pick} env {' '.join(env)}"]

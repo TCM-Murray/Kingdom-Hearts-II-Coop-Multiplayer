@@ -197,6 +197,10 @@ Kind KindOf(int table, int index) {
             case 65:  // trap_obj_set_scissoring (actor+0x8C8 bit 5)
                 return kActor;
         }
+        // trap_obj_rc_stop_all (user, reason, f, enemy; exe+0x53EA60) and trap_obj_stop_end_all (reason; a jump to
+        // 7/1's end below): an RC's stop of every actor but its user and the enemy, the Samurai's Duel. The friend's
+        // game froze nothing (F979); your rule: both games as the host's (TODO 1.47, L2147, F978, F981)
+        if (index == 46 || index == 47) return kRoom;
     } else if (table == 7 && (index == 0 || index == 1)) {
         // trap_enemy_stop_all_start / _end (a stop reason: exe+0x3DBAA0 puts it in each enemy's own set at actor+0x64C,
         // exe+0x3B42D0 takes it out of every actor's; L2031). Hostile Program's Freeze: unsent, the friend's boss was
@@ -290,6 +294,10 @@ bool g_on = false, g_host = false;
 bool g_rcZonesFromHost = true;  // friend: TODO 1.248's drop (KH2COOP_RC_ZONES_FROM_HOST=0 turns it off)
 std::uint32_t g_ownZonesDropped = 0;
 std::uint32_t g_conveyorLogs = 0;  // the room conveyor calls' lines, both sides (TODO 1.252)
+std::uint32_t g_rcStopLogs = 0;    // the RC stop-all lines, both sides (TODO 1.47)
+// Friend: the host's RC stop-all we ran (its reason, 0 = none) and when its last repeat came, for the safety end.
+std::uint32_t g_rcStopReason = 0;
+std::uint64_t g_rcStopAt = 0;
 
 // Host: the events of the last frames, each sent once on the reliable channel's world stream (the friend runs them in
 // our order); the frame's new events share one message.
@@ -804,6 +812,28 @@ void Run(const Event& e) {
     auto encode = reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle);
     if (kind == kRoom || kind == kMission) {
         for (int i = 0; i < e.argc && i < 4; ++i) args[i] = e.args[i];
+        if (e.table == 6 && e.index == 46) {
+            // The host's Sora is our copy of it, its copy is our Sora (as 1/149); the enemy is ours bound to the caller.
+            // The call decodes both (then +4, the actor's own handle): with either missing nothing is stopped.
+            std::uintptr_t user = e.args[0] == 1 ? PuppetCloneActor()
+                                  : e.args[0] == 2 ? Read<std::uintptr_t>(ExeBase() + game::kListHead) : 0;
+            std::uint32_t hu = user ? encode(user) : 0, he = actor ? encode(actor) : 0;
+            if (!hu || !he) {
+                if (g_rcStopLogs++ < 40)
+                    Log("world mirror: the host's RC stop-all not run: no %s here", !hu ? "user" : "enemy bound to its caller");
+                return;
+            }
+            args[0] = kTagAddr | hu;
+            args[3] = kTagAddr | he;
+            g_rcStopAt = GetTickCount64();
+            g_rcStopReason = static_cast<std::uint32_t>(e.args[1]);
+        }
+        if (e.table == 6 && e.index == 47) g_rcStopReason = 0;
+        if (e.table == 6 && g_rcStopLogs++ < 40)
+            Log("world mirror: the host's RC stop %s run (reason %u%s)", e.index == 46 ? "start" : "end",
+                static_cast<std::uint32_t>(e.args[e.index == 46 ? 1 : 0]),
+                e.index != 46 ? "" : e.args[0] == 1 ? ", everything but the host's Sora and its enemy"
+                                                    : ", everything but our Sora and its enemy");
         if (e.table == 1 && e.index == 158) {
             // The host's vector in a buffer of ours, passed by a handle the call decodes. The game's encoder may give our
             // DLL's area one of its 64 slots (HandleOf never does); a handle that doesn't decode back isn't used.
@@ -1139,6 +1169,9 @@ bool RepeatedCall(std::uintptr_t actor, int table, int index, const std::uint64_
     // collision enable / disable / reset, per collision number: Final Xemnas's script disables one about every
     // frame (most of the 11,403 calls sent in a 90 s run of ex400_148, bench 2026-10-15 00:36)
     else if (table == 1 && index >= 52 && index <= 54) family = 6, argKey = static_cast<std::uint32_t>(value), value = 0;
+    // the RC stop-all, every frame of a Duel, and its end: one call holds (exe+0x40A920 keeps the reason), so a
+    // repeat goes once a second; the end in the family lets a new Duel right after it go at once
+    else if (table == 6 && (index == 46 || index == 47)) family = 7;
     else return false;
     std::uint64_t now = GetTickCount64();
     for (Toggle& t : g_toggles) {
@@ -1497,8 +1530,32 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         e.netId = WorldSyncNetIdOf(actor, &e.instance);
         sender = actor;
         if (kind == kRoom || kind == kMission) {
+            if (table == 6 && (index == 46 || index == 47) && RepeatedCall(actor, table, index, args, argc)) {
+                ++g_repeatsSkipped;
+                return;
+            }
             e.argc = static_cast<std::uint8_t>(argc > 4 ? 4 : argc);
             for (int i = 0; i < e.argc; ++i) e.args[i] = args[i];
+            if (table == 6 && index == 46) {
+                // The RC's user goes as which player (our Sora 1, the friend's copy 2: a handle of our game means
+                // nothing there, as 1/149's); the enemy must be the caller, whose copy the friend's game runs it from.
+                std::uintptr_t user = ActorArg(args[0]);
+                e.args[0] = !user ? 0 : user == Read<std::uintptr_t>(ExeBase() + game::kListHead) ? 1
+                            : user == PuppetCloneActor() ? 2 : 0;
+                if (!e.args[0] || argc < 4 || ActorArg(args[3]) != actor) {
+                    static int logs = 0;
+                    if (logs++ < 20)
+                        Log("world mirror: %s's RC stop-all not sent: its user is %s, its enemy %s", Model(actor),
+                            e.args[0] ? "a Sora" : user ? Model(user) : "unreadable",
+                            argc >= 4 && ActorArg(args[3]) == actor ? "the caller" : "not the caller");
+                    return;
+                }
+                e.args[3] = 0;
+            }
+            if (table == 6 && g_rcStopLogs++ < 40)
+                Log("world mirror: %s's RC stop %s (reason %u%s) sent to the friend's game", Model(actor),
+                    index == 46 ? "start" : "end", static_cast<std::uint32_t>(args[index == 46 ? 1 : 0]),
+                    index == 46 ? e.args[0] == 1 ? ", user our Sora" : ", user the friend's copy" : "");
             if (table == 1 && index == 158) {  // the vector's 4 floats go, not our game's handle of it
                 std::uintptr_t v = DecodeHandle(static_cast<std::uint32_t>(args[0]));
                 std::uint64_t xy = 0, zw = 0;
@@ -1631,6 +1688,22 @@ void WorldMirrorFrame() {
         ApplyPendingStates();
     }
     std::uint64_t now = GetTickCount64();
+    // shortcut: 6.3, the host repeats its RC stop-all once a second while it holds (RepeatedCall); with none for 2 s
+    // (the link lost mid-Duel, its end never coming) ours ends here as the host's end would (your pick A, TODO 1.47).
+    // A longer link stall ends ours early and the late repeats stop us again. Upgrade: the stop's state in the host's
+    // world packets, if a two-PC run shows that.
+    if (!g_host && g_rcStopReason && now - g_rcStopAt > 2000) {
+        std::uint64_t args[16] = {g_rcStopReason};
+        auto end = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(6, 47));
+        bool ran = false;
+        __try {  // as every replayed call (Run): the game's end walks every actor
+            if (end) end(args), ran = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        Log("world mirror: the host's RC stop %u had no repeat for 2 s: %s", g_rcStopReason,
+            ran ? "ended here" : "its end call failed");
+        g_rcStopReason = 0;
+    }
     // Research: is a started effect still there 1 s and 5 s later (alive = not killed, active = has its part)?
     for (EffectPair& p : g_effects) {
         if (!p.ours || p.checks >= 2 || now - p.started < (p.checks ? 5000u : 1000u)) continue;
