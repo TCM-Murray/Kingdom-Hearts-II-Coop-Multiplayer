@@ -1901,6 +1901,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Secret Passage warped with programs 22/22/22:** (L2136): Confirmed: see F961.
 - **The RC stop-all call:** (L2147): Confirmed in part: a and b keep moving while companions stop, see F978. Lead: `trap_obj_rc_stop_all(a, reason, f, b)` (6/46) is `exe+0x53EA60` (`exe+0x3B6730` adds the reason, not when dead); an actor with +0x6C8 bit 6 stops only if `exe+0x3BAAD0` passes for the actor at its +0xBF8. `trap_obj_stop_end_all` (6/47) is `exe+0x53EB10`. Source: Ghidra, 2026-11-28. To verify: the copy's +0x6C8 bit 6 in a duel.
 - **Genie Jafar's fireball rain:** (L2151): his `OBJ_ANMATR_CALLBACK` (kind 1, mode `W+244` = 1) starts magic thread 1934 (handle `W+276`, timer `W+260` = 600), which spawns a fireball (thread 2320, then 2505: effect 7, `trap_attack_new`) every 30 frames until its block's +84 is set; only `OBJ_MAIN`'s loop counts the timer and sets it. Source: OpenKH Bdxio of `B_AL020.mdlx`, 2026-11-29. To verify: the friend's rain ends when that flag is set.
+- **What motion callbacks reach:** (L2153): of the 60 models with type-7 triggers (L189), 52 have callback code. It reaches effect starts in 36 (world mirror sends them), attacks and magic threads in 32, own acts or moves in 35, `trap_sysobj_appear` in 13, grabs in 8, RC calls in 3 (Twilight Thorn, both Final Xemnas). Source: Bdxio static walk, 2026-11-29 (an upper bound). To verify: count them per fight in the friend's game.
 
 ### Hits, damage, spells and stats
 
