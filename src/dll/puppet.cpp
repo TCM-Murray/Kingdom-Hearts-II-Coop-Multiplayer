@@ -28,6 +28,7 @@
 #include "spawn_step.hpp"
 #include "reaction_sync.hpp"
 #include "scene_sync.hpp"
+#include "shared_move.hpp"
 #include "menu_sora.hpp"
 #include "target_row.hpp"
 #include "world_census.hpp"
@@ -165,6 +166,7 @@ int g_pendingCount = 0;
 using PFN_ApplyHit = void(__fastcall*)(void* victim, void* hit);
 PFN_ApplyHit g_realApplyHit = nullptr;
 bool g_inCopyHit = false;  // inside the game's hit apply for the copy, already sent with its raw damage
+bool g_ownMoveHit = false;  // friend: inside the game's hit apply on our Sora by our own-brain Xemnas (TODO 1.318)
 std::uint32_t g_finishLogs = 0;  // friend: 'finish check' lines (HookApplyHit)
 const char* ModelOf(std::uintptr_t actor);
 int g_debugWho = -1, g_debugAmount = 0;  // test command (KH2COOP_DEBUG=1): damage for Sora / companion 1 / 2
@@ -1357,7 +1359,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
                         : ", no peer to forward to");
         return hp;  // as if the change applied with no effect
     }
-    if (stat == 0 && delta < 0 && WorldSyncBlocksDamage(a, -delta, react)) {
+    if (stat == 0 && delta < 0 && !g_ownMoveHit && WorldSyncBlocksDamage(a, -delta, react)) {
         __try {
             auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats) : 0;
@@ -1757,12 +1759,15 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     bool own = v && v == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
     // TODO 1.168: while the host's script holds our Sora (an RC, a grab) the host's game decides its hits (1.79): our
     // game's hit by a host enemy would cut the held motion here only (Thresholder's RC, two PCs 2026-11-01 18:51:28).
-    bool held = false;
-    if (own && !AvatarLinkIsHost() && GrabSyncOurSoraHeld()) {
+    // TODO 1.318: our own Xemnas's hits in his shared desperation move are ours: the host's game never lands them on
+    // the copy (F986), so they count here (g_ownMoveHit) and aren't held for the host's game.
+    bool held = false, moveHit = false;
+    if (own && !AvatarLinkIsHost()) {
         __try {
             std::uint16_t inst = 0;
             std::uintptr_t attacker = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10));
-            held = attacker && WorldSyncBoundTo(attacker, &inst) != 0;
+            moveHit = SharedMoveOwnBrain(attacker);
+            held = !moveHit && GrabSyncOurSoraHeld() && attacker && WorldSyncBoundTo(attacker, &inst) != 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
@@ -1837,8 +1842,10 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     }
     bool whole = ClaimEnemyHit(v, h);
     g_inCopyHit = send;
+    g_ownMoveHit = moveHit;
     g_realApplyHit(victim, hit);
     g_inCopyHit = false;
+    g_ownMoveHit = false;
     if (whole) WorldSyncClaimHitDone();
     else ScaleOwnRevenge(v, h);
     if (v && AvatarLinkIsHost() && GrabSyncLastHooked(v) == 2) QuietHeldCopyHit(v, h);  // TODO 1.257 case B
