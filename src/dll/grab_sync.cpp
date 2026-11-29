@@ -1953,6 +1953,27 @@ void NoteProtect(bool set, std::uintptr_t sora) {
     *slot = {by, sora, load};
 }
 
+// Host: a capture (1/29) of one player by a grabber whose hook is live on the other. With one player such a loop only
+// meets the player it holds: Groundshaker's stomp captures every player it touches with motion 254 and lets go of the
+// held one alone (F1011), so the second stayed caught for good (TODO 1.332). Refused: the script gets the game's own
+// 'no capture' (0); the attack's hit still lands. Only a live hook: a capture left after its hook ended (F749) still
+// lets an RC's script take the other player (Genie Jafar's 640 on the copy while his capture held our Sora, 11-29).
+bool RefuseSecondCapture(const std::uint64_t* args) {
+    const std::uintptr_t grabber = ActorArg(args[0]), actor = ActorArg(args[1]), copy = PuppetCloneActor();
+    std::uintptr_t sora = 0, hook = 0;
+    if (!grabber || !actor || !copy || !ReadAny(ExeBase() + game::kListHead, &sora) || (actor != sora && actor != copy))
+        return false;
+    const int holds = GrabSyncHolding(grabber);  // 1 our Sora, 2 the copy
+    const std::uintptr_t held = holds == 2 ? copy : holds == 1 ? sora : 0;
+    if (!held || held == actor || !ReadAny(held + kHook, &hook) || !hook) return false;
+    static std::uint32_t refused = 0;
+    if (refused++ < 40)
+        Log("grab sync: %s's capture (motion %d) of %s refused: it holds %s (one player at a time, TODO 1.332; %u so far)",
+            Model(grabber), static_cast<int>(args[2]), actor == copy ? "the copy" : "our Sora",
+            holds == 2 ? "the copy" : "our Sora", refused);
+    return true;
+}
+
 }  // namespace
 
 bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
@@ -2110,6 +2131,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         ++g_heldBack;
         return true;
     }
+    if (index == 29 && RefuseSecondCapture(args)) return true;
     if (index == 29) NoteVictim(ActorArg(args[0]), ActorArg(args[1]));
     if (index == 112) NoteVictim(WorldCensusScriptActor(), ActorArg(args[0]), true);  // trap_obj_hook(actor, pc, owner)
     int target;  // the argument that is the grabbed actor
