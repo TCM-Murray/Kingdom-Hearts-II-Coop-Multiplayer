@@ -253,18 +253,23 @@ std::uintptr_t g_cameraBy = 0;  // the grabber whose scene camera went to the fr
 
 // EXCEPTION TABLE of this mechanism (the gates: memory 'exceptions-to-general-rules'; DECISIONS, Bosses). The general
 // rule gives an enemy's own scene camera to one game, that of the Sora its script aims at: right for a grab, wrong
-// for a camera that shows both players something. A row here runs that camera in both games, and its reset too.
+// for a camera that shows both players something. A row here runs that camera in both games, and its reset too; a row
+// with no name, every scene camera of that owner, and its own resets and cancels always run in the host's game too.
 // Nothing else may name a boss for this: add a row, with why the rule fails there and its TODO number. At 5 rows,
 // stop and rethink the rule.
 struct BothCamera {
     const char* model;  // the camera's owner, by its model name
-    const char* name;   // the camera's name, as the script passes it
+    const char* name;   // the camera's name, as the script passes it; nullptr = all of that owner's scene cameras
 };
 constexpr BothCamera kBothCameras[] = {
     {"N_EX760_BTL", "20"},  // Pete's scenery change, Timeless River's last fight: an arena change, no grab (TODO 1.215)
     // Data Luxord's arena change ('re_b_ex150-00', 1/164, F970): it comes with his grab of the nearer Sora, but it shows
     // both players his last phase, and his script waits for that scene in the host's game (F975, TODO 1.317).
     {"B_EX150_LV99", "00"},
+    // Data Xigbar's sniper phase ('00' 1/164, '10' and '20' 1/157; your pick 2026-11-29: both players see it). Sent to
+    // the friend only, '00' and '10' left the host's control off and his grab of the copy stalled (F1004, F1006, TODO
+    // 1.82, 1.326).
+    {"B_EX140_LV99", nullptr},
 };
 std::uintptr_t g_bothBy = 0;  // the owner whose camera of that table runs in both games, until its camera reset
 // An enemy's flash while its script has the copy as the player, kept until the frame's end: it goes to the friend with
@@ -413,6 +418,13 @@ const char* Model(std::uintptr_t a) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";
     }
+}
+
+// True if the owner has a kBothCameras row with no name: all its cameras, resets and cancels run in the host's game too.
+bool OwnsEveryCamera(std::uintptr_t by) {
+    for (const BothCamera& row : kBothCameras)
+        if (!row.name && !std::strcmp(Model(by), row.model)) return true;
+    return false;
 }
 
 bool Logs() {
@@ -1898,10 +1910,10 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         e.op = index == 295 ? kOpCameraReset : kOpCameraCancel;
         e.a = static_cast<std::int32_t>(args[0]);
         Queue(e);
+        bool both = by == g_bothBy || OwnsEveryCamera(by);
         if (Logs())
             Log("grab sync: %s's %s sent to the friend%s", Model(by), kOpNames[e.op],
-                by == g_bothBy ? " (run in our game too)" : g_holdCamera ? " (not run in our game)" : "");
-        bool both = by == g_bothBy;
+                both ? " (run in our game too)" : g_holdCamera ? " (not run in our game)" : "");
         g_cameraBy = g_bothBy = 0;
         if (!g_holdCamera || both) return false;
         ++g_heldBack;
@@ -1972,7 +1984,16 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     bool both = false;
     if ((target == 2 || index == 164) && ActorArg(args[0]) == by && ReadName(args[1], cameraName))
         for (const BothCamera& row : kBothCameras)
-            both |= !std::strcmp(Model(by), row.model) && !std::strcmp(cameraName, row.name);
+            both |= !std::strcmp(Model(by), row.model) && (!row.name || !std::strcmp(cameraName, row.name));
+    if (both && OwnsEveryCamera(by)) {  // a no-name row: each camera name it takes in, logged once (cameras not seen yet)
+        static char seen[8][8] = {};
+        int k = 0;
+        while (k < 8 && seen[k][0] && std::strcmp(seen[k], cameraName)) ++k;
+        if (k < 8 && !seen[k][0]) {
+            std::memcpy(seen[k], cameraName, sizeof(seen[k]));
+            Log("grab sync: %s's camera '%s' runs in both games (its row covers all its cameras)", Model(by), cameraName);
+        }
+    }
     if (forCopy && Read<std::uintptr_t>(ExeBase() + kPlayerPtr) != copy) {
         forCopy = false;
         if (!both && g_ownPlayerCameras++ < 20)
