@@ -15,10 +15,9 @@
 //     file, e.g. trap_obj_motion_capture(chandelier, Sora, 252) for a reaction command. Sent: who the source is: the
 //     actor at the same address, and world sync's host number for it. Actors a script makes during a fight sit at
 //     other addresses in each game (the Twin Lords' ice block that freezes an ally: 450 captures not played in the
-//     logs to 2026-10-15), so the receiver takes our copy world sync paired with the host's actor first. Not one
-//     that runs its own brain for a shared move (shared_move.cpp, Final Xemnas's desperation move): it plays the
-//     move on our own Sora, and as the copy's captor its own capture of our Sora waited until the host's move ended
-//     (two-PC run 2026-10-22: the friend's move began 89 s late; TODO 1.111). Such a capture isn't played.
+//     logs to 2026-10-15), so the receiver takes our copy world sync paired with the host's actor first. Also one
+//     that runs its own brain for a shared move (Final Xemnas's Reflect on the copy, TODO 1.176): the call writes
+//     only to its target (L41, L48); 1.111's late move came from aggro's target swap (F438), not from these.
 // Each player sends its own Sora's; the host also sends its companions' (the friend's companions mirror them), and
 // the friend its Limit partner's during its own Limit (the host's companion with that id plays it, world_sync.cpp
 // TODO 1.57). The receiver plays one only from a file its game has loaded and in place, and holds its own Limit preload
@@ -60,7 +59,6 @@
 #include "puppet.hpp"
 #include "stand_in.hpp"
 #include "reliable.hpp"
-#include "shared_move.hpp"
 #include "world_census.hpp"
 #include "world_mirror.hpp"
 #include "world_sync.hpp"
@@ -209,8 +207,8 @@ Queued g_queue[kSendRing];
 int g_queueNext = 0;
 std::uint32_t g_nextId = 1;
 std::uint32_t g_sent = 0, g_notSentLogs = 0;
-// Captures whose source was our paired copy; frames one waited; captures not played: their source in a shared move.
-std::uint32_t g_sourcePaired = 0, g_sourceWaits = 0, g_sharedSkips = 0;
+// Captures whose source was our paired copy; frames one waited.
+std::uint32_t g_sourcePaired = 0, g_sourceWaits = 0;
 // Sender: a capture whose source world sync hasn't numbered yet. A script that makes an actor often has it capture
 // in its first update (the Twin Lords' ice block: made at frame 5607, freezes Aladdin at 5608), and world sync numbers
 // it right after that update (WorldSyncAfterUpdate): so it waits a few frames for the number, then goes with its time.
@@ -2388,10 +2386,6 @@ void Play(const Event& e) {
     if (e.kind != kKindFile) {
         source = CaptureSource(e, paired);
         if (!source) return Skip(e, "we don't have its source actor");
-        if (SharedMoveOwnBrain(source)) {
-            ++g_sharedSkips;
-            return Skip(e, "its source plays a shared move on our own Sora");
-        }
         if (BarCount(ReadPtr(source + kActorMotionSet)) != e.fileCount) return Skip(e, "our source actor's motion file differs");
     }
     if (!Call(e, target, bar, source, slot)) return Skip(e, "exception in the game's call");
@@ -2584,12 +2578,12 @@ void MotionMirrorFrame() {
     g_statsSeen = seen;
     Log("motion mirror: sent %u (spells %u; captures that waited for their source's number %u, sent without one %u), "
         "played %u (captures from our copy paired with the host's source %u, frames one waited for the pairing %u), "
-        "spells cast on the copy %u (let go %u), not played %u (their source in a shared move %u), copies' attacks dropped %u, copy spell attacks %u "
+        "spells cast on the copy %u (let go %u), not played %u, copies' attacks dropped %u, copy spell attacks %u "
         "(hits stopped %u), Limit attacks with no Limit here stopped %u; companions' hit effects %s: sent %u, played %u, "
         "our own not drawn %u; our Limit preload held %u times; Limit hit effects %s: sent %u, made %u, not made %u, "
         "holders filled %u (triggers %s); Limit script effects %s: starts sent %u, end calls sent %u, made %u, not made "
         "%u, end calls run %u, not run %u", g_sent, g_spellsSent, g_numberedLate,
-        g_neverNumbered, g_played, g_sourcePaired, g_sourceWaits, g_spellsCast, g_castTriggers, g_skipped, g_sharedSkips,
+        g_neverNumbered, g_played, g_sourcePaired, g_sourceWaits, g_spellsCast, g_castTriggers, g_skipped,
         g_attacksDropped, g_quietMade, g_quietHits, g_limitlessHits, g_hitsOn ? "on" : "OFF", g_hitsSent, g_hitsPlayed,
         g_hitsDropped, g_preloadHolds, g_limitFxHits ? "on" : "off", g_limitHitsSent, g_limitHitsPlayed,
         g_limitHitsSkipped, g_limitFxFills, g_limitFxTriggers ? "on" : "off", g_limitFxScript ? "on" : "off",

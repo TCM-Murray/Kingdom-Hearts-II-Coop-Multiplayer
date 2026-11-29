@@ -2101,11 +2101,30 @@ def xend(copies, a, out):
     """TODO 1.20 / 1.30: Final Xemnas to the end. Both Soras mash cross and triangle at once (attacks and RCs; you,
     2026-11-04: rapid taps of both, the desperation move's Reflect is a fast RC);
     every boss's HP is set to --boss-hp at the start. Logs each game's scenes, Xemnas's HP and room side by side
-    (xend_timeline.txt) until both games leave the room, one crashes, or --seconds pass."""
+    (xend_timeline.txt) until both games leave the room, one crashes, or --seconds pass. Per game, the laser part
+    (its -61 to -70, TODO 1.176): hits passed to the other game, our Sora's and the copy's motions, our HP."""
+    import datetime
+    import threading
+    import netbench
     pools = bench.PoolWatch(copies)
     keeper = HpKeeper(copies) if a.hp else None
+    samples, stop = {c.name: [] for c in copies}, []
+
+    def sampler():  # every 0.1 s, log-clock time: our Sora's and the copy's motions (+0x180), our Sora's HP
+        while not stop:
+            now = datetime.datetime.now().strftime("%H:%M:%S.%f")[:12]
+            for c in copies:
+                try:
+                    sora = struct.unpack("<Q", peek.read(c.game.h, c.game.base + 0x2A171C8, 8))[0]
+                    copy = netbench.find_copy(c.game)
+                    samples[c.name].append((now, bench.motion(c, sora) if sora else None,
+                                            bench.motion(c, copy) if copy else None, sora_hp(c)))
+                except (OSError, struct.error):
+                    pass
+            time.sleep(0.1)
     try:
         marks = to_final(copies, a, out)
+        threading.Thread(target=sampler, daemon=True).start()
         for c in copies:
             bench.debug(c.name, 13, a.boss_hp)
         t0, end, sample = time.time(), time.time() + a.seconds, 0
@@ -2148,6 +2167,22 @@ def xend(copies, a, out):
             out.append(f"{c.name}: scenes {scenes}")
             out.append(f"{c.name}: room {c.room() if c.alive() else '-'}, alive {c.alive()}, crash {c.crash or '-'}, "
                        f"pool {pools.summary(c.name)}")
+            # The laser part in this game (its own -61 to -70; TODO 1.176): Reflect is motions 254-256 (F198)
+            t61 = next((l[:12] for l in lines if "cutscene 're_b_ex170-61'" in l), None)
+            t70 = next((l[:12] for l in lines if "cutscene 're_b_ex170-70'" in l), "99")
+            if not t61:
+                out.append(f"{c.name}: no laser part (no '-61')")
+                continue
+            part = [l for l in lines if t61 <= l[:12] <= t70]
+            sent = [int(l.split("hit on the peer's copy: ")[1].split()[0]) for l in part if "hit on the peer's copy: " in l]
+            got = [l for l in part if "peer says our player was hit" in l]
+            fate = [l[13:110] for l in part if "the peer's hit (" in l or "peer's hit ignored" in l][:3]
+            s = [x for x in samples[c.name] if t61 <= x[0] <= t70]
+            seen = lambda k: sorted({x[k] for x in s if x[k] is not None})
+            hp = [x[3] for x in s if x[3] is not None]
+            out.append(f"{c.name}: lasers {t61}-{t70}: hits on the peer's copy sent {len(sent)} ({sum(sent)} damage), "
+                       f"hits from the peer {len(got)} {fate}; our Sora's motions {seen(1)}, the copy's {seen(2)}, "
+                       f"our HP {min(hp) if hp else '-'}-{max(hp) if hp else '-'}, samples {len(s)}")
         with open(os.path.join(OUT, "xend_timeline.txt"), "w") as fh:
             fh.write("\n".join(timeline) + "\n")
         for c in copies:
@@ -2155,6 +2190,7 @@ def xend(copies, a, out):
                 bench.screenshot(c.hwnd, os.path.join(OUT, f"xend_{c.name}.png"))
         return all(c.alive() and not c.crash for c in copies) and left is not None
     finally:
+        stop.append(1)
         pools.stop()
         if keeper:
             keeper.stop()
@@ -13890,7 +13926,7 @@ def main():
     ap.add_argument("--stick", action="store_true")  # form_room --f385: the lunge and the landing with the stick held
     ap.add_argument("--drive-gap", type=float, default=6)  # form_room --f385: seconds from the Drive to the room change
     ap.add_argument("--ship", action="store_true")  # xemnas/xlimit: through the ship-fight room first
-    ap.add_argument("--hp", action="store_true")  # xemnas: keep the party HP full by writing it (for GOD=0)
+    ap.add_argument("--hp", action="store_true")  # xemnas: keep the party HP full by writing it (for GOD=0); not for xend: it refills Xemnas too (a party stat slot, 2026-11-29)
     ap.add_argument("--motions", action="store_true")  # xemnas: log every motion change of each Xemnas
     ap.add_argument("--shots", action="store_true")  # xemnas: both games every 3 s after the hit; limit: both games
     ap.add_argument("--boss-hp", type=int, default=200)  # xend: every boss's HP at the start
