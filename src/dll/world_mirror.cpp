@@ -58,6 +58,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
+#include "grab_sync.hpp"
 #include "puppet.hpp"
 #include "reliable.hpp"
 #include "reaction_sync.hpp"
@@ -88,7 +89,8 @@ using PFN_Trap = void(__fastcall*)(std::uint64_t* args);
 // (Decompiled: none of them reads the running script, so they can run from our frame code.)
 enum Kind : std::uint8_t {
     kNone, kActor, kEffectStart, kEffectEnd, kEffectCall, kEffectStartPos, kRoom, kLight, kState,
-    kPrize, kPrizeAt, kSheetRate, kMission
+    kPrize, kPrizeAt, kSheetRate, kMission,
+    kPicture  // trap_picture_change (handle, group): the host's picture handle, paired with ours (TODO 1.82 Part 2)
 };
 Kind KindOf(int table, int index) {
     if (table == 1) {
@@ -124,6 +126,10 @@ Kind KindOf(int table, int index) {
             // (a callback run with its brain off) is dropped there: WorldMirrorHolds
             case 262: case 318:
                 return kActor;
+            // trap_picture_change (a 1/285 picture's handle, group; L2160): Data Xigbar's scope picture only closes by
+            // it (F704, F1005)
+            case 290:
+                return kPicture;
             // trap_obj_scatter_prize (exe+0x3B6170(actor, id)), _mu (munny, exe+0x414220 at the actor), _tr
             // (exe+0x42A980 at the actor); _tt (240) does nothing
             case 92: case 226: case 278:
@@ -214,7 +220,11 @@ Kind KindOf(int table, int index) {
 
 // What a state call sets, and the game's getter for that field of an effect (effect -> its 4 floats, through the
 // effect's part +0x30; Ghidra, 2026-10-15).
-enum StateKind : std::uint8_t { kFxPos = 1, kFxScale, kFxRot, kFxColor, kActorRot };
+// The scope view's (TODO 1.82 Part 2, L2162, L2163): 1/312 zoom, 1/313 close-up distance, 1/314 target place, key 1;
+// 1/315 a picture's place, key = the host's picture handle. Not kState's path: that one takes an effect handle.
+enum StateKind : std::uint8_t {
+    kFxPos = 1, kFxScale, kFxRot, kFxColor, kActorRot, kScopeZoom, kScopeCloseup, kScopeTarget, kPicPos
+};
 StateKind StateOf(int table, int index) {
     if (table == 8) return kActorRot;
     switch (index) {
@@ -338,6 +348,8 @@ constexpr std::uintptr_t kVacuumHead = 0x2AE7DC0, kVacuumTail = 0x2AE7DC8;
 constexpr std::uintptr_t kAlloc = 0x152430, kFree = 0x152570, kVacuumUnlink = 0x3F8FB0;
 bool IsVacuumCall(int table, int index) { return table == 2 && index >= 77 && index <= 84; }
 bool IsVoiceCall(int table, int index) { return table == 1 && (index == 262 || index == 318); }
+// The scope view's begin (1/281: the host forgets its scope states) and its per-frame setters (1/312 to 1/315).
+bool IsScopeCall(int table, int index) { return table == 1 && (index == 281 || (index >= 312 && index <= 315)); }
 std::uint32_t g_hostVacuums[16];  // host: the vacuums whose making we sent
 int g_hostVacuumNext = 0;
 std::uint32_t g_vacuumsSent = 0;
@@ -719,6 +731,170 @@ void ApplyVacuum(const Event& e) {
     }
 }
 
+// Friend (TODO 1.82 Part 2): the host's script pictures (1/285, F704) paired with ours by the host's handle, so its
+// change (1/290) and place (1/315) run on ours. A picture is a layout from a pool effects share (L2163), and 1/290
+// writes through its handle unchecked, so ours is proven before each use (PictureAlive): the last 8 pairs, no walk
+// of them each frame unless one has a change waiting for its HUD layer.
+constexpr std::uintptr_t kLayoutTask = 0x18, kTaskLayer = 0x18, kTaskLayout = 0x20;  // L2164
+constexpr std::uintptr_t kLayerFirst = 0x8, kElementNext = 0x8;                       // L2164, as party_hud.cpp walks
+struct PicturePair {
+    std::uint32_t host, ours;
+    bool hasGroup, hasPos;  // a change or place that waits for its HUD layer to be the current one
+    std::uint64_t group, pos[2];
+};
+PicturePair g_pictures[8];
+int g_pictureNext = 0;
+std::uint32_t g_picPaired = 0, g_picChanges = 0, g_picNotRun = 0, g_picNoPair = 0, g_picWaiting = 0, g_picPos = 0,
+              g_picPosNoPair = 0, g_picDropped = 0;
+std::uint32_t g_scopeStates[3] = {}, g_scopeNoView = 0, g_ownScopeDropped = 0, g_scopeKeptRun = 0;
+// Friend: the latest scope state of each kind that came while no scope view ran here, and when. Our states run before
+// grab sync's begin in a frame, and close-up and target are sent once a phase (review, 2026-11-29).
+StateEntry g_scopeKept[3];
+std::uint64_t g_scopeKeptAt[3] = {};
+std::uint32_t g_picturesSent = 0, g_pictureChangesSent = 0;
+
+// `a` is in the element list of HUD layer `layer` (its first element +0x8, each element's next handle +0x8).
+bool HudElementListed(std::uintptr_t layer, std::uintptr_t a) {
+    std::uintptr_t e = 0;
+    if (!ReadAny(layer + kLayerFirst, &e)) return false;
+    for (int n = 0; e && n < 4096; ++n) {
+        if (e == a) return true;
+        std::uint32_t next = 0;
+        if (!ReadAny(e + kElementNext, &next)) return false;
+        e = DecodeHandle(next);
+    }
+    return false;
+}
+
+enum PicNow { kPicGone, kPicNotNow, kPicLive };
+// Our picture behind `ours` is still that picture: a layout whose task points back at it, in the current HUD layer's
+// list (else 'not now': its layer isn't the current one). Reads only through ReadAny.
+PicNow PictureAlive(std::uint32_t ours, const char** why) {
+    const std::uintptr_t a = DecodeHandle(ours);
+    std::uintptr_t task = 0, back = 0, layer = 0, vtable = 0, current = 0;
+    *why = "";
+    if (!a) {
+        *why = "its handle decodes to nothing";
+        return kPicGone;
+    }
+    if (!ReadAny(a + kLayoutTask, &task) || !task || !ReadAny(task + kTaskLayout, &back) || back != a ||
+        !ReadAny(task + kTaskLayer, &layer) || !layer) {
+        *why = "its task doesn't point back at it";
+        return kPicGone;
+    }
+    if (!ReadAny(a, &vtable) || vtable != ExeBase() + game::kLayoutVtable) {
+        *why = "not a layout any more";
+        return kPicGone;
+    }
+    if (!ReadAny(ExeBase() + game::kHudSystem, &current) || layer != current) return kPicNotNow;
+    if (!HudElementListed(layer, a)) {
+        *why = "not in its HUD layer's list";
+        return kPicGone;
+    }
+    return kPicLive;
+}
+
+// The game's 1/290 or 1/315 on our proven picture (its tagged handle, as our effect ends pass ours).
+bool CallPicture(int index, std::uint32_t ours, std::uint64_t a, std::uint64_t b) {
+    const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, index));
+    if (!fn) return false;
+    std::uint64_t args[16] = {kTagAddr | ours, a, b};
+    __try {  // the game's picture call: PictureAlive proved the handle just before
+        fn(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (g_failed++ < 5) Log("world mirror: the host's picture call 1/%d on our %08X failed (exception)", index, ours);
+        return false;
+    }
+    return true;
+}
+
+void DropPicture(PicturePair& p, const char* why) {
+    ++g_picDropped;
+    if (g_picDropped <= 40)
+        Log("world mirror: picture pair dropped (host %08X -> ours %08X): %s", p.host, p.ours, why);
+    p = {};
+}
+
+// Our pair's waiting change and place, if our picture is in the current HUD layer now.
+void ApplyPendingPicture(PicturePair& p) {
+    const char* why = "";
+    const PicNow now = PictureAlive(p.ours, &why);
+    if (now == kPicGone) {
+        if (p.hasGroup && g_picNotRun++ < 20) Log("world mirror: the host's picture change not run: ours %s", why);
+        DropPicture(p, why);
+        return;
+    }
+    if (now == kPicNotNow) return;
+    if (p.hasGroup) {
+        p.hasGroup = false;
+        const bool ran = CallPicture(290, p.ours, p.group, 0);
+        if (ran) ++g_picChanges;
+        else ++g_picNotRun;
+        if (g_picChanges + g_picNotRun <= 40)
+            Log("world mirror: the host's picture change (group %u) %s on our %08X", static_cast<std::uint32_t>(p.group),
+                ran ? "run" : "not run (its call failed)", p.ours);
+    }
+    if (p.hasPos) {
+        p.hasPos = false;
+        if (CallPicture(315, p.ours, p.pos[0], p.pos[1])) ++g_picPos;
+    }
+}
+
+PicturePair* FindPicture(std::uint32_t host) {
+    for (PicturePair& p : g_pictures)
+        if (host && p.host == host) return &p;
+    return nullptr;
+}
+
+// Friend: a forwarded 1/285 ran here and returned `ours` for the host's `host`.
+void PairPicture(std::uint32_t host, std::uint32_t ours) {
+    if (!ours) return;
+    for (PicturePair& p : g_pictures)  // a handle reused on either side: its old pair is gone
+        if (p.host == host || p.ours == ours) p = {};
+    PicturePair* slot = nullptr;
+    for (PicturePair& p : g_pictures)
+        if (!slot && !p.host) slot = &p;
+    if (!slot) slot = &g_pictures[g_pictureNext++ % 8];
+    *slot = {host, ours, false, false, 0, {}};
+    const char* why = "";
+    const PicNow now = PictureAlive(ours, &why);
+    if (g_picPaired++ < 40)
+        Log("world mirror: picture paired (host %08X -> ours %08X, %s%s)", host, ours,
+            now == kPicLive ? "listed" : now == kPicNotNow ? "in another HUD layer" : "not listed: ", why);
+}
+
+// Friend: the host's 1/290 (target = its picture handle, args[0] = the group).
+void ApplyPicture(const Event& e) {
+    PicturePair* p = FindPicture(e.target);
+    if (!p) {
+        if (g_picNoPair++ < 20) Log("world mirror: the host's picture change on %08X not run: no picture of ours paired", e.target);
+        return;
+    }
+    p->group = e.args[0];
+    p->hasGroup = true;
+    ApplyPendingPicture(*p);
+    if (p->hasGroup && g_picWaiting++ < 20)
+        Log("world mirror: the host's picture change on our %08X waits: its HUD layer isn't the current one", p->ours);
+}
+
+// Friend: the host's 1/315 (key = its picture handle, v = its two raw arguments).
+void ApplyPicPos(const StateEntry& s) {
+    PicturePair* p = FindPicture(s.key);
+    if (!p) {
+        ++g_picPosNoPair;
+        return;
+    }
+    std::memcpy(p->pos, s.v, sizeof(p->pos));
+    p->hasPos = true;
+    ApplyPendingPicture(*p);
+}
+
+// Friend, each frame: only pairs with a change or place waiting for their layer.
+void PicturesFrame() {
+    for (PicturePair& p : g_pictures)
+        if (p.host && (p.hasGroup || p.hasPos)) ApplyPendingPicture(p);
+}
+
 void Run(const Event& e) {
     if (e.table == 2 && e.index == 17) {
         ApplyStrike(e);
@@ -729,6 +905,10 @@ void Run(const Event& e) {
         return;
     }
     Kind kind = KindOf(e.table, e.index);
+    if (kind == kPicture) {
+        ApplyPicture(e);
+        return;
+    }
     if (WaitsForMode(e)) {  // given up on after its wait: not run (see game::kEffectMode)
         if (g_effectModeDropped++ < 10)
             Log("world mirror: the host's effect start %u/%u not run: our effects are still in mode %u", e.table, e.index,
@@ -927,6 +1107,7 @@ void Run(const Event& e) {
         return;
     }
     ++g_applied;
+    if (e.table == 1 && e.index == 285 && e.result) PairPicture(e.result, static_cast<std::uint32_t>(args[0]));
     if (e.table == 1 && (e.index == 158 || e.index == 159) && g_conveyorLogs++ < 40) {
         float f[3] = {};
         std::memcpy(f, e.args, e.index == 158 ? 12 : 4);
@@ -999,8 +1180,12 @@ bool WaitsForBind(const Event& e) {
 }
 bool AfterHeldStart(const Event& e, int count) {
     Kind kind = KindOf(e.table, e.index);
-    if ((kind != kEffectEnd && kind != kEffectCall) || !e.target) return false;
+    if ((kind != kEffectEnd && kind != kEffectCall && kind != kPicture) || !e.target) return false;
     for (int i = 0; i < count; ++i) {
+        if (kind == kPicture) {  // a picture change waits behind its held 1/285
+            if (g_held[i].e.table == 1 && g_held[i].e.index == 285 && g_held[i].e.result == e.target) return true;
+            continue;
+        }
         Kind k = KindOf(g_held[i].e.table, g_held[i].e.index);
         if ((k == kEffectStart || k == kEffectStartPos) && g_held[i].e.result == e.target) return true;
     }
@@ -1063,6 +1248,43 @@ void ApplyState(const StateEntry& s) {
             float* field = reinterpret_cast<PFN_FxField>(exe + kFxGetter[s.kind])(DecodeHandle(g_effects[i].ours));
             if (!field) return;
             std::memcpy(field, s.v, sizeof(s.v));
+        } else if (s.kind >= kScopeZoom && s.kind <= kScopeTarget) {
+            if (!GrabSyncScopeActor()) {  // the scope's camera reads its actor: only while ours runs (grab_sync.cpp)
+                g_scopeKept[s.kind - kScopeZoom] = s;
+                g_scopeKeptAt[s.kind - kScopeZoom] = GetTickCount64();
+                ++g_scopeNoView;
+                return;
+            }
+            const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 312 + (s.kind - kScopeZoom)));
+            std::uint64_t args[16] = {};
+            if (s.kind == kScopeTarget) {
+                // The host's place in a buffer of ours, passed by a handle the call decodes (as 1/158 in Run).
+                static std::uint64_t vec[2];
+                static std::uint32_t h = 0;
+                const std::uintptr_t p = reinterpret_cast<std::uintptr_t>(vec);
+                std::memcpy(vec, s.v, sizeof(vec));
+                if (!h || DecodeHandle(h) != p) {
+                    h = HandleOf(p);
+                    if (!h) h = reinterpret_cast<PFN_Encode>(exe + kEncodeHandle)(p);
+                    if (h && DecodeHandle(h) != p) h = 0;
+                }
+                if (!h) {
+                    if (g_failed++ < 5) Log("world mirror: the host's scope target not set: no handle for our copy of its place");
+                    return;
+                }
+                args[0] = kTagAddr | h;
+            } else {
+                std::memcpy(&args[0], s.v, sizeof(args[0]));  // the script's raw value
+            }
+            if (!fn) {
+                ++g_failed;
+                return;
+            }
+            fn(args);
+            ++g_scopeStates[s.kind - kScopeZoom];
+        } else if (s.kind == kPicPos) {
+            ApplyPicPos(s);
+            return;
         } else {
             return;
         }
@@ -1130,6 +1352,37 @@ void OnStateCall(int table, int index, const std::uint64_t* args, int argc) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
+    }
+    SetState(s);
+}
+
+// Host: the scope view's setters (TODO 1.82 Part 2) by an enemy's, field object's or NPC's script, as states; its
+// begin forgets the scope values kept, so the next ones count as changed.
+void OnScopeCall(int index, const std::uint64_t* args, int argc) {
+    std::uintptr_t by = WorldCensusScriptActor();
+    if (!by || !WorldSyncShared(by)) return;
+    if (index == 281) {
+        for (HostState& h : g_hostStates)
+            if (h.e.kind >= kScopeZoom && h.e.kind <= kScopeTarget) h = {};
+        return;
+    }
+    if (argc < 1) return;
+    StateEntry s{};
+    s.kind = index == 312 ? kScopeZoom : index == 313 ? kScopeCloseup : index == 314 ? kScopeTarget : kPicPos;
+    s.key = 1;
+    if (index == 314) {  // a script vector: its 16 bytes go, not our game's handle of it
+        const std::uintptr_t v = DecodeHandle(static_cast<std::uint32_t>(args[0]));
+        std::uint64_t xy = 0, zw = 0;
+        if (!v || !ReadAny(v, &xy) || !ReadAny(v + 8, &zw)) return;
+        std::memcpy(&s.v[0], &xy, sizeof(xy));
+        std::memcpy(&s.v[2], &zw, sizeof(zw));
+    } else if (index == 315) {  // (picture, x, y): the host's handle is the key
+        s.key = static_cast<std::uint32_t>(args[0]);
+        if (!s.key || argc < 3) return;
+        std::memcpy(&s.v[0], &args[1], sizeof(args[1]));
+        std::memcpy(&s.v[2], &args[2], sizeof(args[2]));
+    } else {
+        std::memcpy(&s.v[0], &args[0], sizeof(args[0]));
     }
     SetState(s);
 }
@@ -1222,10 +1475,25 @@ void WorldMirrorInit(bool host) {
 bool IsAttackCall(int table, int index) { return table == 2 && (index == 10 || index == 13 || index == 17); }
 
 bool WorldMirrorWants(int table, int index) {
-    return g_on && g_host && (KindOf(table, index) != kNone || IsAttackCall(table, index) || IsVacuumCall(table, index));
+    return g_on && g_host && (KindOf(table, index) != kNone || IsAttackCall(table, index) || IsVacuumCall(table, index) ||
+                              IsScopeCall(table, index));
 }
 
 std::uintptr_t WorldMirrorActorArg(std::uint64_t arg) { return ActorArg(arg); }
+
+bool WorldMirrorListed(std::uintptr_t actor) { return InList(actor); }
+
+void WorldMirrorScopeStarted() {
+    const std::uint64_t now = GetTickCount64();
+    for (int k = 0; k < 3; ++k) {
+        // Within a second: an older one is from before this scope (a ShotReady wait holds the begin 15 frames at most).
+        if (g_scopeKeptAt[k] && now - g_scopeKeptAt[k] < 1000) {
+            ++g_scopeKeptRun;
+            ApplyState(g_scopeKept[k]);
+        }
+        g_scopeKeptAt[k] = 0;
+    }
+}
 
 namespace {
 // A slot of the game's target pool that is taken: in the pool, on a slot's start, not on the free list.
@@ -1315,6 +1583,15 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
                 "far)", Model(WorldCensusScriptActor()), table, index, skipped);
         return true;
     }
+    // Either game (TODO 1.82 Part 2): a picture change or place (1/290, 1/315) on no picture. 1/290 writes the layout's
+    // +0xE0, +0xE4, +0xEC through its handle with no check (L2163). Not run instead.
+    if (table == 1 && (index == 290 || index == 315) && !DecodeHandle(static_cast<std::uint32_t>(args[0]))) {
+        static std::uint32_t skipped = 0;
+        if (skipped++ < 20)
+            Log("world mirror: %s's picture call 1/%d not run: its picture %08X decodes to nothing (%u so far)",
+                Model(WorldCensusScriptActor()), index, static_cast<std::uint32_t>(args[0]), skipped);
+        return true;
+    }
     // Either game: a light call on no light. A light is a fixed slot in the exe; a script variable that holds none
     // decodes to 0 and the game reads 0 + 8 (trap_light_fadeout: exe+0x3F76AA). The friend's game crashed there in
     // Barbossa's fight: its copy of the host's B_CA000 ran its 'killed' part with the light variables only the
@@ -1346,6 +1623,17 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
     }
     if (!g_on || g_host) return false;
     if (table == 1 && index >= 52 && index <= 54 && g_rcZonesFromHost && DropsOwnRcZoneCall(index, args)) return true;
+    // Our copy of a host enemy making its own scope or picture call (a callback run with its brain off): the host's
+    // come through grab sync and world mirror (TODO 1.82 Part 2).
+    if ((table == 1 && (index == 283 || index == 290)) || IsScopeCall(table, index)) {
+        std::uintptr_t by = WorldCensusScriptActor();
+        if (by && WorldSyncSkipsBrain(by)) {
+            if (g_ownScopeDropped++ < 20)
+                Log("world mirror: our %s's own scope or picture call 1/%d dropped: the host's comes here (%u so far)",
+                    Model(by), index, g_ownScopeDropped);
+            return true;
+        }
+    }
     // Our copy of a host enemy still runs some callbacks with its brain off: a line or sound made there would play
     // besides the host's, which comes here for every one (TODO 1.280).
     if (IsVoiceCall(table, index)) {
@@ -1473,9 +1761,30 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         OnVacuumCall(index, args, argc, result);
         return;
     }
+    if (IsScopeCall(table, index)) {
+        OnScopeCall(index, args, argc);
+        return;
+    }
     Kind kind = KindOf(table, index);
     if (kind == kState) {
         OnStateCall(table, index, args, argc);
+        return;
+    }
+    if (kind == kPicture) {  // (picture, group): the host's handle, which the friend pairs with its own
+        std::uintptr_t by = WorldCensusScriptActor();
+        Event e{};
+        e.target = static_cast<std::uint32_t>(args[0]);
+        if (!by || !WorldSyncShared(by) || !e.target || argc < 2) return;
+        e.table = 1;
+        e.index = 290;
+        e.argc = 1;
+        e.args[0] = args[1];
+        e.id = g_nextId++;
+        Queue(e);
+        ++g_sentEvents;
+        if (g_pictureChangesSent++ < 40)
+            Log("world mirror: %s's picture change on %08X (group %u) sent to the friend's game", Model(by), e.target,
+                static_cast<std::uint32_t>(args[1]));
         return;
     }
     Event e{};
@@ -1638,6 +1947,12 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
                               static_cast<int>(static_cast<std::uint32_t>(args[1])));
             }
         }
+        if (table == 1 && index == 285) {  // its picture's handle: the friend pairs its own with it
+            e.result = static_cast<std::uint32_t>(result);
+            if (g_picturesSent++ < 40)
+                Log("world mirror: %s's picture %u (handle %08X) sent to the friend's game", Model(actor),
+                    argc >= 2 ? static_cast<std::uint32_t>(args[1]) : 0, e.result);
+        }
     } else {
         return;
     }
@@ -1686,6 +2001,7 @@ void WorldMirrorFrame() {
     } else {
         RunHeld();
         ApplyPendingStates();
+        PicturesFrame();
     }
     std::uint64_t now = GetTickCount64();
     // shortcut: 6.3, the host repeats its RC stop-all once a second while it holds (RepeatedCall); with none for 2 s
@@ -1725,8 +2041,9 @@ void WorldMirrorFrame() {
     if (now - g_statsTick < 10000) return;
     g_statsTick = now;
     if (g_host)
-        Log("world mirror: script calls sent so far %u (strikes on the copy %u, repeats left out %u), states sent %u",
-            g_sentEvents, g_strikesSent, g_repeatsSkipped, g_statesSent);
+        Log("world mirror: script calls sent so far %u (strikes on the copy %u, repeats left out %u, pictures %u, picture "
+            "changes %u), states sent %u", g_sentEvents, g_strikesSent, g_repeatsSkipped, g_picturesSent,
+            g_pictureChangesSent, g_statesSent);
     else
         Log("world mirror: host calls run %u (%u on our enemy bound to the host's at another address), not for a "
             "bound enemy of ours %u, effect not known %u, our effect already gone %u (ended by itself, finished by the "
@@ -1737,6 +2054,15 @@ void WorldMirrorFrame() {
             g_strikesFailed,
             g_vacuumsMade, g_vacuumCalls, g_statesApplied, g_statesNoEffect, g_statesNoActor, g_heldEvents, g_heldRan,
             g_ownZonesDropped);
+    if (!g_host && (g_picPaired || g_scopeStates[0] || g_scopeStates[1] || g_scopeStates[2] || g_scopeNoView ||
+                    g_ownScopeDropped || g_picNoPair || g_picPosNoPair))
+        Log("world mirror: scope states run: zoom %u, close-up %u, target %u (no scope here %u, %u run at its begin); "
+            "pictures paired %u, "
+            "changes run %u (not run %u, no pair %u, waited for their layer %u), places set %u (no pair %u), pairs "
+            "dropped %u; own scope / picture calls dropped %u",
+            g_scopeStates[0], g_scopeStates[1], g_scopeStates[2], g_scopeNoView, g_scopeKeptRun, g_picPaired, g_picChanges,
+            g_picNotRun,
+            g_picNoPair, g_picWaiting, g_picPos, g_picPosNoPair, g_picDropped, g_ownScopeDropped);
 }
 
 }  // namespace kh2coop

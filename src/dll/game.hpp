@@ -167,6 +167,14 @@ constexpr std::uintptr_t kSoundPause = 0xAD803C;     // u32: the sound's pause d
 
 // The HUD.
 constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8 first 2D element (elements: +8 next handle)
+// dk::Layout's vtable: a trap_obj_show_picture (1/285) picture, +0x18 its task (task +0x18 its layer, +0x20 back to it).
+// Ghidra only (L2160).
+constexpr std::uintptr_t kLayoutVtable = 0x5B1DF0;
+
+// The camera: s32 mode at its struct's +0x48 (7 = a script's scope view, F34); begin_scope (1/281) keeps its actor
+// as a raw pointer, read every frame unchecked while the mode is 7. Ghidra only (L2162).
+constexpr std::uintptr_t kCameraMode = 0x718CA8;
+constexpr std::uintptr_t kScopeActor = 0xABE5D0;
 
 // The scripts' target pool: 144 slots of 0x14 bytes, right after it the free list (144 x s32 slot numbers), then the
 // list's count. trap_target_dup (1/131, exe+0x3BDA80) pops a slot and trap_target_free (1/132, exe+0x3BDBA0)

@@ -134,13 +134,14 @@
 #include "reliable.hpp"
 #include "stand_in.hpp"
 #include "world_census.hpp"
+#include "world_mirror.hpp"
 #include "world_sync.hpp"
 
 namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
-constexpr std::uint16_t kVersion = 13;  // v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
+constexpr std::uint16_t kVersion = 14;  // v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;  // "the player" (aggro.cpp swaps it to the copy for a boss's script)
 constexpr std::uintptr_t kTeam = 0x4DC, kObjRow = 0x918;
 constexpr std::uintptr_t kHook = 0xD48, kFlags18C = 0x18C, kAttachedTo = 0x6A0;  // +0x18C bit 14: grab motion
@@ -190,12 +191,13 @@ constexpr std::uint64_t kCarryWaitFrames = 180;
 enum Op : std::uint8_t {
     kOpIdle = 1, kOpCapture, kOpPos, kOpDir, kOpAttach, kOpDetach, kOpMoveToSpace, kOpCamera, kOpScreen, kOpRelease,
     kOpCameraReset, kOpArenaPlace, kOpHeldPlace, kOpPlayerCall, kOpHitback, kOpWatch, kOpFallMotion,
-    kOpLandMotion, kOpJump, kOpSysJump, kOpCameraCancel, kOpScriptPlace
+    kOpLandMotion, kOpJump, kOpSysJump, kOpCameraCancel, kOpScriptPlace, kOpScopeBegin, kOpScopeEnd
 };
 const char* const kOpNames[] = {"?", "idle", "grab motion", "place", "facing", "attach", "detach", "move to space",
                                 "scene camera", "screen", "let go", "camera reset", "arena place", "held place",
                                 "player call", "push", "camera watch", "fall motion",
-                                "land motion", "jump", "lift", "camera cancel", "script place"};
+                                "land motion", "jump", "lift", "camera cancel", "script place",
+                                "scope begin", "scope end"};
 
 #pragma pack(push, 1)
 struct Event {
@@ -207,7 +209,8 @@ struct Event {
                                     // camera: b = 1 with the copy as target, 2 with the grabber, 0 none;
                                     // detach: b = 1 the grabber off the copy, 0 the copy off its parent;
                                     // screen: a = the call (31 / 32); player call: a = table, b = index;
-                                    // camera watch: a = 1 the copy, 2 the host's Sora, 0 the actor netId names
+                                    // camera watch: a = 1 the copy, 2 the host's Sora, 0 the actor netId names;
+                                    // scope begin: raw = the distance as the script passed it
     float v[4];                     // place, facing, push direction; camera: the owner's drawn place, v[3] its facing
     char name[4];                   // camera
     std::uint64_t raw;              // screen: the script's argument
@@ -1208,9 +1211,98 @@ void KeepRiderOn() {
 bool ReadMatrix(std::uintptr_t at, std::uint64_t* out);         // below (TODO 1.321)
 void BaseFixStart(const Event& e, const std::uint64_t* start);  // below
 
+// Friend (TODO 1.82 Part 2, F1004-F1007): the host's scope view (1/281 begin, 1/283 end) runs here on our actor bound
+// to its owner, at the playback time and in the grab stream's order: after the host's scene camera before it ends, as
+// there. The game keeps that actor as a raw pointer and reads it every frame unchecked (L2162), so ours is kept with its
+// object row and the scope ended (1/283, which acts only in the scope's camera mode: safe at any time) when it is freed
+// (GrabSyncOnActorFree), leaves the actor list, changes object, or the room changes (ScopeStillThere).
+constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // a script value's tag for an address ("@ADR")
+std::uintptr_t g_scopeActor = 0, g_scopeRow = 0;
+std::uint32_t g_scopeRoom = 0;
+const char* g_scopeModel = "?";  // its name at the start (the exe's object table): no read through a stale actor
+std::uint32_t g_scopeLogs = 0;
+
+std::uint32_t RoomNow() {
+    std::uint16_t room = 0;
+    ReadAny(ExeBase() + game::kNow, &room);
+    return room | 0x10000u;
+}
+
+// The game's end_scope: acts only in the scope's camera mode and writes its static camera struct only (L2162), so it is
+// safe whether or not a scope runs here.
+bool RunEndScope() {
+    const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 283));
+    if (!fn) return false;
+    std::uint64_t args[16] = {};
+    __try {
+        fn(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+void EndScope(const char* why) {
+    if (!g_scopeActor) return;
+    const char* model = g_scopeModel;
+    g_scopeActor = g_scopeRow = 0;
+    const bool ran = RunEndScope();
+    if (g_scopeLogs++ < 40) Log("grab sync: scope ended here on our %s (%s)%s", model, why, ran ? "" : ": its end call failed");
+}
+
+// Each frame (friend): our scope actor is still the one we started it on.
+void ScopeStillThere() {
+    if (!g_scopeActor) return;
+    std::uintptr_t row = 0;
+    if (RoomNow() != g_scopeRoom) EndScope("the room changed");
+    else if (!WorldMirrorListed(g_scopeActor)) EndScope("our actor is no longer listed");
+    else if (!ReadAny(g_scopeActor + kObjRow, &row) || row != g_scopeRow) EndScope("another object at our actor's address");
+}
+
+void ApplyScope(const Event& e) {
+    if (e.op == kOpScopeEnd) {
+        if (!g_scopeActor) {  // ended anyway: a scope our game began itself, its actor's own end since dropped (review)
+            const bool ran = RunEndScope();
+            if (g_scopeLogs++ < 40) Log("grab sync: the host's scope end: no scope of ours running (end run: %d)", ran);
+            return;
+        }
+        ++g_run;
+        EndScope("the host's scope end");
+        return;
+    }
+    const std::uintptr_t by = e.netId ? WorldSyncBoundActor(e.netId, e.instance) : 0;
+    const std::uint32_t h = by ? HandleOf(by) : 0;
+    std::uintptr_t row = 0;
+    const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 281));
+    if (!by || !h || DecodeHandle(h) != by || !ReadAny(by + kObjRow, &row) || !fn) {
+        ++g_skipped;
+        if (g_scopeLogs++ < 40)
+            Log("grab sync: the host's scope begin (host#%u) not run: %s", e.netId,
+                !by ? "no actor of ours bound to its owner" : "no handle for ours");
+        return;
+    }
+    if (g_scopeActor && g_scopeActor != by) EndScope("a new scope on another actor");
+    std::uint64_t args[16] = {kTagAddr | h, e.raw};
+    __try {  // the game's begin_scope on our bound actor (L2162)
+        fn(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ++g_skipped;
+        Log("grab sync: the host's scope begin on our %s failed (exception)", Model(by));
+        return;
+    }
+    g_scopeActor = by, g_scopeRow = row, g_scopeRoom = RoomNow(), g_scopeModel = Model(by);
+    WorldMirrorScopeStarted();  // the host's zoom, close-up and target that came before our begin
+    ++g_run;
+    if (g_scopeLogs++ < 40) Log("grab sync: scope starts here on our %s (distance bits 0x%X)", Model(by), static_cast<std::uint32_t>(e.raw));
+}
+
 void Apply(const Event& e) {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t sora = Read<std::uintptr_t>(exe + game::kListHead);
+    if (e.op == kOpScopeBegin || e.op == kOpScopeEnd) {  // no Sora of ours needed
+        ApplyScope(e);
+        return;
+    }
     if (e.op == kOpRelease) {
         EndStream("let go");
         g_letGoMs = e.ms;
@@ -1894,6 +1986,29 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         return true;
     }
     if (table != 1) return false;
+    // The scope view (1/281 begin, 1/283 end; TODO 1.82 Part 2): any enemy's, field object's or NPC's script with a
+    // world sync number; it runs in our game too. Begin names the actor the scope follows: ours of it runs it there.
+    if (index == 281 || index == 283) {
+        std::uintptr_t by = WorldCensusScriptActor();
+        std::uint16_t instance = 0;
+        if (!by || !WorldSyncNetIdOf(by, &instance)) return false;
+        Event e{};
+        e.op = index == 281 ? kOpScopeBegin : kOpScopeEnd;
+        std::uintptr_t scoped = index == 281 ? WorldMirrorActorArg(args[0]) : by;
+        e.netId = scoped ? WorldSyncNetIdOf(scoped, &instance) : 0;
+        e.instance = instance;
+        if (index == 281) {
+            if (!e.netId) {
+                if (Logs()) Log("grab sync: %s's scope begin not sent: its actor has no world sync number", Model(by));
+                return false;
+            }
+            e.a = static_cast<std::int32_t>(args[1]);
+            e.raw = args[1];
+        }
+        Queue(e);
+        if (Logs()) Log("grab sync: %s's %s sent to the friend (run in our game too)", Model(by), kOpNames[e.op]);
+        return false;
+    }
     if (index == 36 || index == 37 || index == 148) {
         if (!ArenaCall(index, args) && index == 148) ScriptPlace(args);  // never both for one call
         return false;
@@ -2289,6 +2404,19 @@ void GrabSyncShowRide(std::uintptr_t board, std::uintptr_t rider, int motion) {
     }
 }
 
+std::uintptr_t GrabSyncScopeActor() { return g_scopeActor; }
+
+void GrabSyncOnActorFree(std::uintptr_t actor) {
+    if (!g_on || g_host || !actor) return;
+    // Also a scope our game began itself (its actor's brain on then): the game keeps that actor too (L2162).
+    std::uintptr_t scoped = 0;
+    std::int32_t mode = 0;
+    if (actor != g_scopeActor && ReadAny(ExeBase() + game::kScopeActor, &scoped) && scoped == actor &&
+        ReadAny(ExeBase() + game::kCameraMode, &mode) && mode == 7)
+        g_scopeActor = actor, g_scopeModel = Model(actor);
+    if (actor == g_scopeActor) EndScope("its actor is freed");
+}
+
 bool GrabSyncOurSoraHeld() {
     return g_on && !g_host && g_captureFrame > g_releaseFrame && g_frame - g_captureFrame < kMaxFrames;
 }
@@ -2457,6 +2585,7 @@ void GrabSyncFrame() {
             }
         }
         g_inboxCount = kept;
+        ScopeStillThere();
         if (g_releaseTrace) {  // research: where our Sora is drawn and placed, frame by frame, after a release
             --g_releaseTrace;
             std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);

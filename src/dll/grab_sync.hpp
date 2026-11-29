@@ -66,5 +66,9 @@ void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const fl
                           std::int32_t motion = -1);
 // Friend, from the motion set hook: our Sora's sets before its first update out of a grab pose lose their blend (1.195).
 void GrabSyncMotionSet(std::uintptr_t actor, int motion, float* blendFrames);
+// Friend (TODO 1.82 Part 2): our actor the host's scope view (1/281) runs on now, 0 when none. Only compared.
+std::uintptr_t GrabSyncScopeActor();
+// form_look.cpp's actor free hook: the game frees this actor (ends a scope view on it, friend).
+void GrabSyncOnActorFree(std::uintptr_t actor);
 
 }  // namespace kh2coop

@@ -49,6 +49,7 @@
 #include "common.hpp"
 #include "copy_blade.hpp"
 #include "game.hpp"
+#include "grab_sync.hpp"
 #include "party_hud.hpp"
 #include "puppet.hpp"
 #include "world_sync.hpp"
@@ -186,6 +187,7 @@ bool EndedPending() {
 // Keyblade of ours is really gone).
 void __fastcall HookActorFree(std::uintptr_t actor) {
     WorldSyncOnActorFree(actor);
+    GrabSyncOnActorFree(actor);
     SummonSyncOnActorFree(actor);
     g_realActorFree(actor);
     for (int k = 0; k < kEndedMax; ++k) {
