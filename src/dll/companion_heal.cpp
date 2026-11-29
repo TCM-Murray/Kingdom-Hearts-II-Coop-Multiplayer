@@ -12,7 +12,8 @@
 //         player, then the companion itself and the other companion.
 //   A Cure that lands on the copy is sent to the other player (puppet.cpp ForwardCopyHeal) and no longer also heals
 //   our Sora through the shared HP block. An HP item a companion picked for the copy is sent the same way when it
-//   lands (puppet.cpp HookItemApply asks CompanionHealItemForCopy), instead of healing our Sora.
+//   lands (puppet.cpp HookItemApply asks CompanionHealItemForCopy), instead of healing our Sora; so is a Cure picked
+//   for the copy that lands as an item (Riku's in the final fights, F984; TODO 1.319).
 //   After a heal went to the other player the copy isn't put forward again for 1.5 s: their HP comes back with
 //   their next packets, and without the wait a second companion would heal them again for the same wound.
 // Only the host's game.
@@ -38,8 +39,10 @@ constexpr std::uintptr_t kCure = 0x1CC1A0, kHpItem = 0x1CC970;  // the heal acti
 // After a heal goes to the other player we wait for its new HP in its packets: 1.5 s, or one measured round trip plus
 // 0.5 s when that is longer (the heal goes there, the new HP comes back), so lag doesn't send a second heal (TODO 8.11;
 // 6.3).
-// shortcut (kItemMs): an item use within 4 s of the pick is taken as that pick's item (host only, no lag in it). Real
-// state: the item use record's user and target (exe+0x3F6D00 +8). TODO 8.11.
+// shortcut (kItemMs): an item use within 4 s of the pick is taken as that pick's item (host only, no lag in it); a
+// Cure picked for the copy counts too, so a companion whose Cure is a spell (Donald) and who uses an HP item on us
+// within those 4 s would send it to the other player. Real state: the item use record's user and target
+// (exe+0x3F6D00 +8). TODO 8.11.
 constexpr std::uint64_t kHoldMs = 1500;  // after a heal went to the other player (the least; see HoldMs)
 
 std::uint64_t HoldMs() {
@@ -127,9 +130,9 @@ void BeforePick(std::uintptr_t companion) {
     seen->forCopy = forCopy;
 }
 
-// What the pick chose for the copy: an HP item is remembered until it lands. The pick runs again while the copy
-// still needs help (each action kind has one record, so the same pointer comes back): counted and logged when the
-// choice changes.
+// What the pick chose for the copy: an HP item or a Cure (Riku's lands as item 2 on Sora's character, F984) is
+// remembered until it lands. The pick runs again while the copy still needs help (each action kind has one record, so
+// the same pointer comes back): counted and logged when the choice changes.
 void AfterPick(std::uintptr_t companion, bool picked) {
     Seen* seen = SeenFor(companion);
     std::uintptr_t copy = PuppetCloneActor();
@@ -137,7 +140,7 @@ void AfterPick(std::uintptr_t companion, bool picked) {
     std::uintptr_t action = picked ? Read<std::uintptr_t>(companion + kAction) : 0;
     std::uintptr_t handler = action ? Read<std::uintptr_t>(action + 8) - ExeBase() : 0;
     std::uintptr_t target = DecodeHandle(Read<std::uint32_t>(companion + kTarget));
-    if (handler == kHpItem && target == copy) {
+    if ((handler == kHpItem || handler == kCure) && target == copy) {
         for (auto& i : g_items)
             if (i.companion == companion || !i.companion || GetTickCount64() - i.ms > kItemMs) {
                 i = {companion, GetTickCount64()};
