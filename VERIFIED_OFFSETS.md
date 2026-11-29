@@ -1494,6 +1494,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F988 | Riku (`P_EH000_LAST`) at 0 HP in Final Xemnas's desperation move fails the fight: the mission script calls `trap_mission_failed` (4/11) and 're_gameover-0a' plays. In one run the host's Sora had 6 HP then. | interactive bench xend, host log | 2026-11-29 |
 | F1012 | The Experiment `B_NM110` (0E/07; parts `_HEAD`, `_L_ARM`, `_R_ARM`): its RC 603 (Kickspring) captures the user (motions 252-254) and sends the body into an arm (`obj_act_start` on it); a merge plays body motion 205 and the parts' 232. | two-PC run, both logs | 2026-11-29 |
 | F1015 | Groundshaker (`B_LK120`, 0A/0F) opens its fight in its grab, a flash on that frame: a chase where RC 495 (Leap) comes again after each press, Fend (503, 660) a Triangle mash, capture 255 the throw; then Leap 366 (part 4) and 520 (part 8) climb to the core, serial 7. | benches 2026-11-29; the user's look at the one-player game | 2026-11-29 |
+| F1016 | Groundshaker's opening rush grabs only when its battle target is the same object as `trap_sysobj_player` (`obj_cmp`); otherwise it chases with nobody held and ends with a strike on that player. In co-op the two differed on its first rush in three runs. | two-PC run and benches, host trap logs | 2026-11-29 |
+| F1017 | Groundshaker's Fend: RC 660 starts its hold (capture 256, the Sora attached to the core, serial 7, at part 1); each RC 503 use counts one. In two benches 15 uses gave the success (capture 257) about 240 frames after the 660. | benches, host trap logs | 2026-11-29 |
+| F1018 | Data Xemnas's desperation move captures each player and Riku in turn (1/29 motion 252 at pc 1054) and hooks each in the same frame (1/112, hook 8656), while it already holds the first; Groundshaker's stomp captures a second player with no hook (F1011). | xend bench, host trap log | 2026-11-29 |
 
 ### Rooms, loading and missions
 
@@ -1671,6 +1674,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F687 | A pause-type menu's text sprite (0x220 bytes, vtable `exe+0x5B1AA0`) is drawn at its layout's place plus its own offset, ints at +0x1C8 (x) and +0x1CC (y), which move its frame and text together; the game sets them again each frame. +0x20C is the text's size (15 by default). 1 unit is about 1.7 px at 720p. | Bench `cup_retry`, screenshots; the draw code in Ghidra | 2026-11-17 |
 | F777 | A song's pause offers Retry: the host's pick (the mission's row kind 3) reloaded 0x0B/0x02 with the same programs and replayed `lm_event_900`, restarting `LM02_MS102`. | host log, two-PC run | 2026-11-20 |
 | F928 | In one bench run, a Game Over's Continue in the Grim Reaper fight, entered by a debug warp, loaded 10/10 programs 0/1/1 (the room the save had loaded) in both games, not the fight: Continue likely returns to the last room entered by a door. | bench medals_retry, both logs | 2026-11-25 |
+| F1019 | In one two-PC run, a chest opened during a fight that was then lost stayed open in the friend's game after the Continue, while the host's game closed it again (the user's report). | two-PC run, the user's look | 2026-11-29 |
 
 ### Cutscenes and cameras
 
@@ -2229,6 +2233,10 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The Grim Reaper's counters in its mission file:** (L2106): Confirmed: see F924.
 - **What starts Data Luxord's arena change:** (L2146): not his HP alone. In three bench runs none came: his HP set to 1600 for 60 s; the copies' hits taking him to 1852 in 300 s; his HP set to 1760, then hits across 1700, for 300 s. In your run it came 0.3 s after a hit 1702 -> 1687, 139-164 s into each fight (F977's gauge?). Source: benches and your logs, 2026-11-28. To verify: the condition in his script (OpenKH's Bdxio).
 - **The Experiment's merge trigger:** (L2165): in one two-PC run each merge came after Kickspring (RC 603) had sent the body into both arms (right then left; left, left, right), not after a fixed count. Source: log, two-PC run 2026-11-29. To verify: a bench sending it into one arm three times.
+- **Groundshaker's script state:** (L2166): its AI script keeps one record per boss: W208 the grab (helper +144, the 495 attack +160, live flag +164, capture id +132; the held player is each hook's own argument), W384 Fend (counter +144, timer +148 set to 300), W32 the climb (capture id +132, target, speed). A second climb overwrites W32, so the first climber stops being steered. Source: OpenKH Bdxio decode of `B_LK120`'s script, 2026-11-29. To verify: two climbs at once on a bench.
+- **Groundshaker's flash:** (L2167): every rush and both Fend endings end with its jump, whose `func_screen_whitein(8)` (pc 11835) is the flash; the fight's opening has no such call, so its first flash is likely the cutscene's or camera '00''s. Source: Bdxio decode and trap logs, 2026-11-29. To verify: a trap-log run from the fight's start.
+- **Groundshaker's helper left over:** (L2168): in one bench Fend's hook replaced the rush's hook on the held Sora and no capture 255 or `trap_obj_leave(B_LK130)` followed: the helper was never let go. Source: bench log 2026-11-29 (one run). To verify: another Fend run, counting the helpers.
+- **A second Fend restarts it:** (L2169): RC 660's callback starts act `hold_off` for `trap_sysobj_player` with no check of who pressed or whether it runs: a second 660 resets the counter and timer and attaches a second player while the first is attached. Source: Bdxio decode, 2026-11-29. To verify: a bench with first press wins off for 660.
 
 ### Rooms, loading and missions
 

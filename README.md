@@ -31,7 +31,7 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 67 | 5 | 4 |
-| P1 (needed to play well) | 143 | 69 | 66 |
+| P1 (needed to play well) | 144 | 68 | 69 |
 | P2 (polish) | 33 | 14 | 57 |
 
 ## Route checklist
@@ -56,21 +56,21 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 | | **Twilight Town 2 to the 1000 Heartless** | |
 | 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played |
 | 14 | Hollow Bastion 2 (Demyx, after Space Paranoids 1) | ✅ story played |
-| 15 | Space Paranoids 1, from Hollow Bastion 2 (the Light Cycle, Hostile Program) | ✅ story played; Light Cycle minor issues |
+| 15 | Space Paranoids 1, from Hollow Bastion 2 (the Light Cycle, Hostile Program) | ✅ story played; Light Cycle works, but the second player's Sora deals and takes no damage there yet |
 | 16 | The Battle of the 1000 Heartless | ✅ story played |
 | | **Second visits** | |
 | 17 | Land of Dragons 2 (Storm Rider) | ✅ story played |
 | 18 | Beast's Castle 2 (Xaldin) | ✅ story played; Xaldin's barrier stays for the second player |
 | 19 | Port Royal 2 (Grim Reaper) | ✅ story played |
 | 20 | Olympus Coliseum 2 (Hades) | ✅ story played |
-| 21 | Agrabah 2 (Genie Jafar) | 🟡 Genie Jafar has many issues to fix; |
-| 22 | Halloween Town 2 (the Experiment) | ⬜ |
-| 23 | Pride Lands 2 (Groundshaker) | ⬜ |
-| 24 | Space Paranoids 2 (Sark and the MCP) | ⬜ |
+| 21 | Agrabah 2 (Genie Jafar) | ✅ story played; Genie Jafar still has issues for the second player |
+| 22 | Halloween Town 2 (the Experiment) | ✅ story played; the presents mission counts only the host's pickups |
+| 23 | Pride Lands 2 (Groundshaker) | 🟡 story played; Groundshaker (optional) skipped for now: its fight blocks |
+| 24 | Space Paranoids 2 (Sark and the MCP) | ⬜ not played yet (our save lacks the item it needs) |
 | | **The end** | |
-| 25 | Twilight Town 3 (the Mansion's Nobodies) | ⬜ |
-| 26 | Betwixt and Between (Axel) | ⬜ |
-| 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | ⬜ story fights not tried |
+| 25 | Twilight Town 3 (the Mansion's Nobodies) | ✅ story played |
+| 26 | Betwixt and Between (Axel) | ✅ story played |
+| 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | 🟡 played up to the castle (Roxas beaten); his light pillars stay on the second player's screen |
 | 28 | Final fights | 🟡 played to the credits; on the second player's side the ship fight isn't in step (1.50) and the second phase of their shield break in Armored Xemnas II plays on the host's screen (1.135) |
 | | **Optional** | |
 | — | Atlantica (songs) | 🟡 not synced yet (5.27, 5.28) |
