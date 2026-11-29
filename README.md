@@ -31,7 +31,7 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 67 | 5 | 4 |
-| P1 (needed to play well) | 139 | 64 | 59 |
+| P1 (needed to play well) | 139 | 68 | 58 |
 | P2 (polish) | 33 | 13 | 52 |
 
 ## Route checklist
@@ -133,6 +133,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape or return, which only a second player's jump can reach.
 - The Land of Dragons, Storm Rider: Hang On will work for both players at once (to be made).
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
+- Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it (Riku still can).
 - Data Luxord: his desperation move's arena change, with its cards and attacks, will play its camera in both games, as Pete's does (to be made).
 
 ## Videos
