@@ -54,6 +54,7 @@
 #include "peer_sora.hpp"
 #include "limit_sync.hpp"
 #include "companion_sync.hpp"
+#include "world_census.hpp"
 #include "mickey_sync.hpp"
 #include "mission_sync.hpp"
 #include "shared_move.hpp"
@@ -107,8 +108,10 @@ enum : std::uint8_t { kKindCompanion = 0, kKindEnemy = 1 };
 // kFlagOnHost / kFlagOnFriend: the enemy goes for the host's Sora / the friend's copy (AggroTargetOf; TODO 1.80).
 // kFlagBoostKill: the host's kill grant ran on it and its last attacker passed the game's Experience Boost check (a
 // Sora, not Donald or Goofy: F915); the friend's game, whose copy dies by HP 0 with no attacker, follows it (TODO 3.21).
+// kFlagCallbackMade: made in an enemy's callback or a thread one started (WorldCensusMadeInCallback): the friend's
+// game, skipping those callbacks (KH2COOP_SKIP_ENEMY_CALLBACKS=3), copies it with no wait (TODO 1.322 rule B).
 enum : std::uint8_t { kFlagAirborne = 1, kFlagOtherBank = 2, kFlagAttached = 4, kFlagOnHost = 8, kFlagOnFriend = 16,
-                      kFlagBoostKill = 32 };
+                      kFlagBoostKill = 32, kFlagCallbackMade = 64 };
 
 #pragma pack(push, 1)
 struct Header {
@@ -1520,6 +1523,7 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
         if (kind == kKindEnemy) {
             int target = AggroTargetOf(a);
             e.flags |= target == 1 ? kFlagOnHost : target == 2 ? kFlagOnFriend : 0;
+            if (WorldCensusMadeInCallback(a)) e.flags |= kFlagCallbackMade;
         }
         std::memcpy(e.pos, reinterpret_cast<const void*>(entity + kEntityPos), sizeof(e.pos));
         e.angle = Read<float>(entity + kEntityAngle);
@@ -2378,6 +2382,8 @@ int WorldSyncHostEnemies(HostEnemy* out, int max) {
     return n;
 }
 
+std::uint16_t g_noWaitLogged[10] = {};
+int g_noWaitLogs = 0;
 int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16_t serial)) {
     if (!WorldSyncHostPresent() || g_remotePaused) return 0;
     int n = 0;
@@ -2403,7 +2409,19 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
         }
         const Entry& e = r.hist[r.count - 1].e;
         if (e.hp == 0) continue;  // what BindEnemies would bind
-        if (g_frame - r.firstFrame < 30) continue;  // a moment for one of ours to show up and be bound
+        // A moment for one of ours to show up and be bound; none comes for what a callback made, when ours are skipped
+        // (TODO 1.322 rule B: the Twin Lords' pools and ice spikes came 0.5 s late, your look 2026-11-29).
+        const bool noWait = (e.flags & kFlagCallbackMade) && PuppetSkipsEnemyCallbacks();
+        if (g_frame - r.firstFrame < 30 && !noWait) continue;
+        if (noWait && g_frame - r.firstFrame < 30 && g_noWaitLogs < 10) {
+            bool logged = false;
+            for (std::uint16_t id : g_noWaitLogged) logged |= id == r.netId;
+            if (!logged) {
+                g_noWaitLogged[g_noWaitLogs++] = r.netId;
+                Log("world sync: the host's #%u (%s) came from a callback we skip: copied without the 0.5 s wait",
+                    r.netId, Model(r.objId));
+            }
+        }
         bool taken = false;
         for (int k = 0; k < g_enemyCount && !taken; ++k) {
             const LocalEnemy& le = g_enemies[k];

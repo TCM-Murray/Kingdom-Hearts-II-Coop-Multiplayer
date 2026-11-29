@@ -205,8 +205,10 @@ Scenarios:
   rc_lords  a boss's RC over the link (your tip 2026-11-05: the Volcano Lord opens the Twin Lords fight with an RC
            prompt, once a fight). Save 20, the warp into the fight (07/03), the friend mashes triangle from the
            arrival until the host runs its press (at most --seconds, default 30), then until the grab reaches the
-           friend (at most 10 s) + 1 s and out. Counts: the friend's presses sent, repeats held back, run on the
-           host, the press's trip (both logs share this PC's clock), the host's grab calls on the friend's Sora.
+           friend (at most 10 s) + 1 s. Then the follow-up (your ask 2026-11-29): it mashes on until the host runs a
+           second command, the throw at the other Lord that its Sora's RC motion offers (at most 20 s), + 4 s for the
+           hit. Counts: the friend's presses sent, repeats held back, run on the host, the press's trip (both logs
+           share this PC's clock), the host's grab calls on the friend's Sora, both Lords' HP in the host's game.
            With --env KH2COOP_NET_SIM for lag. PASS = exactly one run (a repeat restarts the RC, F444).
   rc_vendor TODO 3.21 and 1.285: a script kill with HP left, inside the host's player swap. The Underdrome arena
            (06/0D), No Experience (404) equipped in memory on --no-exp's Sora (default A, the host) before the warp;
@@ -9959,6 +9961,26 @@ def rc_lords(copies, a, out):
     while time.time() - t1 < 10 and not find(friend.since(marks["B"]), "grab sync: ran the host"):
         time.sleep(0.2)
     time.sleep(1)
+    # The follow-up (your ask 2026-11-29): the friend's Sora throws what it caught at the other Lord, a command its own
+    # RC motion offers (661 / 662 after 505 / 506, F1000). An attack RC must cost the boss HP (the host's game counts).
+    first = re.search(r"used command (\d+) of our (\S+)", (ran() or [""])[0])
+    lords = {m: x for x, m in bench.actors(host) if m.startswith("B_AL100_")}
+    hp0 = {m: actor_hp(host, x) for m, x in lords.items()}
+    second = lambda: [l for l in find(host.since(marks["A"]), "reaction sync: the friend used command")
+                      if first and f"used command {first.group(1)} " not in l]
+    t2 = time.time()
+    while first and time.time() - t2 < 20 and not second():
+        friend.game.pad.run(bench.MASH_TRIANGLE)
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+    took2 = time.time() - t2
+    if second():
+        time.sleep(4)
+    hp1 = {m: actor_hp(host, x) for m, x in lords.items()}
+    other = next((m for m in lords if first and m != first.group(2)), None)
+    hit = other is not None and None not in (hp0.get(other), hp1.get(other)) and hp1[other] < hp0[other]
     hl, fl = host.since(marks["A"]), friend.since(marks["B"])
     count = lambda lines, text: sum(text in l for l in lines)
     ms = lambda l: sum(float(x) * k for x, k in zip(l[:12].split(":"), (3600000, 60000, 1000)))
@@ -9981,9 +10003,13 @@ def rc_lords(copies, a, out):
                f"{count(fl, 'grab sync: ran the host')}")
     for l in runs[:2] + find(fl, "reaction sync: our repeat of command")[:1] + find(fl, "grab sync: ran the host")[:2]:
         out.append("   " + l[:200])
+    out.append(f"follow-up: {second()[0][-150:] if second() else 'never ran'} ({took2:.1f} s of mashing); the Lords' "
+               f"HP in the host's game {hp0} -> {hp1}: the other Lord {other} {'lost HP' if hit else 'lost none'}")
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(OUT, f"rc_lords_{c.name}.png"))
-    return all(c.alive() and not c.crash for c in copies) and len(runs) == 1  # a repeat restarts the RC (F444)
+    # Each command once (a repeat restarts the RC, F444), and the throw cost the other Lord HP.
+    firsts = sum(first is not None and f"used command {first.group(1)} " in l for l in runs)
+    return all(c.alive() and not c.crash for c in copies) and firsts == 1 and len(second()) == 1 and hit
 
 
 def equip_ability(c, item):

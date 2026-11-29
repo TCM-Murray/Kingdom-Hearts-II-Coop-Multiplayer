@@ -9,6 +9,10 @@ void WorldMirrorInit(bool host);                          // from WorldSyncInit,
 bool WorldMirrorWants(int table, int index);              // a script call the host sends (cheap check)
 // Friend: a prize call by our bound enemy's own script, skipped (the host's prizes for it come here).
 bool WorldMirrorHolds(int table, int index, const std::uint64_t* args);
+// Friend, TODO 1.322 rule D: before a script call, the host-run enemy whose own effect start it is (else 0); after the
+// game's call, WorldMirrorHideEffect hides the effect its handle names (the host's comes by world mirror).
+std::uintptr_t WorldMirrorHidesOwnEffect(int table, int index, const std::uint64_t* args);
+void WorldMirrorHideEffect(std::uintptr_t actor, std::uint64_t result);
 // The actor a script call's argument names (its own handle, or a record whose +4 is the actor's handle), if it is in
 // this game's actor list, else 0. Game thread.
 std::uintptr_t WorldMirrorActorArg(std::uint64_t arg);

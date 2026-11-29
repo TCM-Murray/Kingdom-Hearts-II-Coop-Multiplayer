@@ -302,6 +302,7 @@ static_assert(sizeof(Packet) + kPerPacket * sizeof(Event) <= reliable::kMaxPaylo
 
 bool g_on = false, g_host = false;
 bool g_rcZonesFromHost = true;  // friend: TODO 1.248's drop (KH2COOP_RC_ZONES_FROM_HOST=0 turns it off)
+bool g_hideOwnEffects = true;   // friend: TODO 1.322 rule D (KH2COOP_HIDE_OWN_EFFECTS=0 shows them as before)
 std::uint32_t g_ownZonesDropped = 0;
 std::uint32_t g_conveyorLogs = 0;  // the room conveyor calls' lines, both sides (TODO 1.252)
 std::uint32_t g_rcStopLogs = 0;    // the RC stop-all lines, both sides (TODO 1.47)
@@ -1226,6 +1227,46 @@ void RunHeld() {
 }
 
 // Friend: one state entry, at the host's time our enemies are shown at.
+// Friend (TODO 1.322, F1003, L2157): the host sends a changed effect state for 3 frames only (SetState), and an effect
+// whose start waits here (for its copy's binding or the effect mode) isn't ours yet: the place a pool's script sets
+// right after its start was dropped, and the pool stayed at its file's offset, the room's middle. So its states wait
+// behind it, as its ends and pauses do (AfterHeldStart): the latest of each kind, 2 s at most.
+struct WaitingState {
+    StateEntry e;
+    std::uint64_t arrived;
+};
+WaitingState g_waitingStates[32];
+int g_waitingCount = 0;
+std::uint32_t g_statesWaited = 0, g_statesLate = 0;
+
+// Our effect for the host's handle (its pair's slot), or -1: none yet, or ours has ended or changed part.
+int OurEffect(std::uint32_t host) {
+    int i = 0;
+    while (i < kEffectSlots && g_effects[i].host != host) ++i;
+    if (i == kEffectSlots || !host || !g_effects[i].part || EffectPart(g_effects[i].ours) != g_effects[i].part) return -1;
+    return i;
+}
+bool HeldStartFor(std::uint32_t host) {
+    for (int i = 0; i < g_heldCount; ++i) {
+        Kind k = KindOf(g_held[i].e.table, g_held[i].e.index);
+        if ((k == kEffectStart || k == kEffectStartPos) && g_held[i].e.result == host) return true;
+    }
+    return false;
+}
+bool WaitBehindStart(const StateEntry& s) {
+    if (!s.key || !HeldStartFor(s.key)) return false;
+    for (int k = 0; k < g_waitingCount; ++k)
+        if (g_waitingStates[k].e.kind == s.kind && g_waitingStates[k].e.key == s.key) {
+            g_waitingStates[k].e = s;  // the latest value; the first arrival keeps the 2 s
+            return true;
+        }
+    if (g_waitingCount == 32) return false;
+    g_waitingStates[g_waitingCount++] = {s, GetTickCount64()};
+    if (g_statesWaited++ < 10)
+        Log("world mirror: the host's state %u of its effect %08X waits behind that effect's held start", s.kind, s.key);
+    return true;
+}
+
 void ApplyState(const StateEntry& s) {
     std::uintptr_t exe = ExeBase();
     __try {
@@ -1239,10 +1280,9 @@ void ApplyState(const StateEntry& s) {
             float v[4] = {s.v[0], s.v[1], s.v[2], s.v[3]};
             reinterpret_cast<void(__fastcall*)(std::uintptr_t, float*)>(exe + kActorSetXyzRot)(actor, v);
         } else if (s.kind >= kFxPos && s.kind <= kFxColor) {
-            int i = 0;
-            while (i < kEffectSlots && g_effects[i].host != s.key) ++i;
-            if (i == kEffectSlots || !s.key || !g_effects[i].part || EffectPart(g_effects[i].ours) != g_effects[i].part) {
-                ++g_statesNoEffect;
+            const int i = OurEffect(s.key);
+            if (i < 0) {
+                if (!WaitBehindStart(s)) ++g_statesNoEffect;
                 return;
             }
             float* field = reinterpret_cast<PFN_FxField>(exe + kFxGetter[s.kind])(DecodeHandle(g_effects[i].ours));
@@ -1298,6 +1338,22 @@ void ApplyState(const StateEntry& s) {
 void ApplyPendingStates() {
     std::uint32_t target = AvatarLinkPlaybackSenderMs();
     std::uint64_t now = GetTickCount64();
+    // The states that waited behind a held start (RunHeld ran this frame's starts first): ours now, still held, or gone.
+    int kept = 0;
+    for (int k = 0; k < g_waitingCount; ++k) {
+        const WaitingState w = g_waitingStates[k];
+        if (OurEffect(w.e.key) >= 0) {
+            if (g_statesLate++ < 10)
+                Log("world mirror: the host's state %u of its effect %08X ran after its start, %llu ms late", w.e.kind,
+                    w.e.key, static_cast<unsigned long long>(now - w.arrived));
+            ApplyState(w.e);
+        } else if (HeldStartFor(w.e.key) && now - w.arrived < 2000) {
+            g_waitingStates[kept++] = w;
+        } else {
+            ++g_statesNoEffect;
+        }
+    }
+    g_waitingCount = kept;
     while (g_pendingHead != g_pendingTail) {
         const Pending& p = g_pending[g_pendingHead];
         // Not yet: the host's time we show is behind it (half a second at most, should the clocks be off).
@@ -1464,11 +1520,15 @@ void WorldMirrorInit(bool host) {
     g_on = true;
     g_host = host;
     g_rcZonesFromHost = EnvInt("KH2COOP_RC_ZONES_FROM_HOST", 1) != 0;
+    g_hideOwnEffects = EnvInt("KH2COOP_HIDE_OWN_EFFECTS", 1) != 0;
     Log("world mirror (one brain): %s", host ? "host: sending enemies' visible script calls"
                                              : "friend: bound enemies don't think; running the host's calls");
     if (!host)
         Log("world mirror: bound objects' own RC zone calls %s (KH2COOP_RC_ZONES_FROM_HOST, TODO 1.248)",
             g_rcZonesFromHost ? "dropped" : "run as before");
+    if (!host)
+        Log("world mirror: host-run enemies' own effect starts %s (KH2COOP_HIDE_OWN_EFFECTS, TODO 1.322 rule D)",
+            g_hideOwnEffects ? "hidden" : "shown as before");
 }
 
 // trap_attack_new / trap_attack_free / trap_attack_strike, for the strikes on the copy.
@@ -1558,7 +1618,71 @@ bool DropsOwnRcZoneCall(int index, const std::uint64_t* args) {
     }
     return true;
 }
+
+// Rule D's hidden effects (TODO 1.322): a count per object kind for the stats line, and a research check that the
+// first few stay hidden. A check keeps a handle 1 s; the same part is its proof that it is still that effect.
+constexpr std::uintptr_t kEffectFade = 0x38, kEffectFadeStep = 0x3C, kPartAlpha = 0x3C;  // L2156
+struct HiddenKind {
+    const char* model;  // Model() points into the exe's object table: one pointer per kind
+    std::uint32_t n;
+};
+HiddenKind g_hiddenKinds[16];
+std::uint32_t g_ownFxHidden = 0;
+struct HiddenCheck {
+    std::uint32_t h;
+    std::uintptr_t part;
+    std::uint64_t at;
+};
+HiddenCheck g_hiddenChecks[4];
+int g_hiddenCheckNext = 0;
 }  // namespace
+
+// Friend (TODO 1.322 rule D, your pick 'Hide it' 2026-11-29): a host-run enemy's own effect start (its callbacks and
+// threads outlive its brain, F994, F995) doubles the host's, which world mirror runs here past this hook. It still
+// starts, so its script's handle, polls, moves and kill work as before; WorldMirrorHideEffect hides it after the call.
+// Only what the host sends: 1/149 only onto a player. Returns the actor, or 0.
+std::uintptr_t WorldMirrorHidesOwnEffect(int table, int index, const std::uint64_t* args) {
+    if (!g_on || g_host || !g_hideOwnEffects) return 0;
+    Kind kind = KindOf(table, index);
+    if (kind != kEffectStart && kind != kEffectStartPos) return 0;
+    std::uintptr_t actor = ActorArg(args[0]);
+    if (!actor || !WorldSyncSkipsBrain(actor)) return 0;
+    if (table == 1 && index == 149) {
+        std::uintptr_t other = ActorArg(args[2]), sora = 0;
+        ReadAny(ExeBase() + game::kListHead, &sora);
+        if (!other || (other != sora && other != PuppetCloneActor())) return 0;
+    }
+    return actor;
+}
+
+// L2156: each frame the effect update multiplies the part's alpha by the fade level while the fade step isn't 0. With
+// no fade-out bit a low level never ends it, and the script's own fadeout later starts from it and ends on time.
+void WorldMirrorHideEffect(std::uintptr_t actor, std::uint64_t result) {
+    const std::uint32_t h = static_cast<std::uint32_t>(result);
+    if (!LivePart(h)) return;  // the game made none (its 0), or it ended already: nothing to hide
+    const std::uintptr_t fx = DecodeHandle(h);
+    __try {
+        *reinterpret_cast<volatile float*>(fx + kEffectFade) = 1e-6f;
+        *reinterpret_cast<volatile float*>(fx + kEffectFadeStep) = 1e-12f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    ++g_ownFxHidden;
+    const char* model = Model(actor);
+    int k = 0;
+    while (k < 16 && g_hiddenKinds[k].model && g_hiddenKinds[k].model != model) ++k;
+    if (k < 16) {
+        if (!g_hiddenKinds[k].model)
+            Log("world mirror: our %s's own effect start hidden: the host's comes here (TODO 1.322 rule D)", model);
+        g_hiddenKinds[k].model = model;
+        ++g_hiddenKinds[k].n;
+    }
+    if (g_hiddenCheckNext < 4) {
+        std::uintptr_t part = 0;
+        ReadAny(fx + kEffectPart, &part);
+        g_hiddenChecks[g_hiddenCheckNext++] = {h, part, GetTickCount64()};
+    }
+}
 
 bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
     // Either game: a target free (1/132) of what is no taken slot. The game pushes (target - pool) / 0x14 on the free
@@ -1992,6 +2116,19 @@ void WorldMirrorOnPacket(const char* buf, int n) {
     }
 }
 
+namespace {
+const char* HiddenKindsText() {  // " (B_EX140_LV99 812, ...)" for the stats line
+    static char text[400];
+    int n = 0;
+    text[0] = 0;
+    for (int k = 0; k < 16 && g_hiddenKinds[k].model && n < 360; ++k)
+        n += std::snprintf(text + n, sizeof(text) - n, "%s%s %u", n ? ", " : " (", g_hiddenKinds[k].model,
+                           g_hiddenKinds[k].n);
+    if (n && n < 398) text[n] = ')', text[n + 1] = 0;
+    return text;
+}
+}  // namespace
+
 void WorldMirrorFrame() {
     if (!g_on) return;
     ++g_mirrorFrame;
@@ -2038,6 +2175,19 @@ void WorldMirrorFrame() {
                 flags == kFreedFill ? "freed" : (flags & kEffectKilled) ? "killed" : "alive",
                 part == p.part ? "same part" : part ? "another part" : "no part", flags);
     }
+    // Research (TODO 1.322 rule D): is a hidden effect still hidden 1 s on (its fade level, its part's alpha)?
+    for (HiddenCheck& c : g_hiddenChecks) {
+        if (!c.h || now - c.at < 1000) continue;
+        std::uintptr_t fx = DecodeHandle(c.h), part = 0;
+        std::uint32_t flags = 0;
+        float fade = 0, alpha = 0;
+        const bool same = fx && ReadAny(fx + kEffectFlags, &flags) && flags != kFreedFill &&
+                          ReadAny(fx + kEffectPart, &part) && part && part == c.part;
+        if (same) ReadAny(fx + kEffectFade, &fade), ReadAny(part + kPartAlpha, &alpha);
+        Log("world mirror: a hidden effect 1 s on: %s (fade %g, alpha %g, flags 0x%X)",
+            same ? "still playing" : part ? "another part" : "ended", fade, alpha, flags);
+        c.h = 0;
+    }
     if (now - g_statsTick < 10000) return;
     g_statsTick = now;
     if (g_host)
@@ -2049,11 +2199,12 @@ void WorldMirrorFrame() {
             "bound enemy of ours %u, effect not known %u, our effect already gone %u (ended by itself, finished by the "
             "host's kill %u), failed %u; strikes on our Sora "
             "%u (failed %u); vacuums made %u, vacuum calls run %u; states set %u (no effect of ours %u, no actor %u); "
-            "held for our copy's binding %u (bound in time %u); own RC zone calls dropped %u",
+            "held for our copy's binding %u (bound in time %u), states held behind their start %u (run %u); own RC "
+            "zone calls dropped %u; own effects hidden %u%s",
             g_applied, g_byNumber, g_notOurs, g_noEffect, g_effectGone, g_effectFinished, g_failed, g_strikes,
             g_strikesFailed,
             g_vacuumsMade, g_vacuumCalls, g_statesApplied, g_statesNoEffect, g_statesNoActor, g_heldEvents, g_heldRan,
-            g_ownZonesDropped);
+            g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText());
     if (!g_host && (g_picPaired || g_scopeStates[0] || g_scopeStates[1] || g_scopeStates[2] || g_scopeNoView ||
                     g_ownScopeDropped || g_picNoPair || g_picPosNoPair))
         Log("world mirror: scope states run: zoom %u, close-up %u, target %u (no scope here %u, %u run at its begin); "

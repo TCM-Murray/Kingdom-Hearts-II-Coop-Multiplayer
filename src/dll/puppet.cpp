@@ -2389,6 +2389,11 @@ using PFN_ScriptEvent = std::uint64_t(__fastcall*)(std::uintptr_t script, int ev
 PFN_ActScriptHit g_realActScriptHit = nullptr;
 PFN_ScriptEvent g_realScriptEvent = nullptr;
 bool g_ownHitTell = false;
+// Research (TODO 1.322, KH2COOP_SKIP_ENEMY_CALLBACKS, friend only, off by default): a host-run enemy's motion
+// callbacks (script event 0x11, bit 1) and effect callbacks (0x10, bit 2) are not run in our game, to measure what
+// the friend's game loses. Our local hits on our Sora are dropped anyway (world_sync.cpp g_ownDamageDropped).
+int g_skipEnemyCallbacks = 0;
+std::uint32_t g_callbacksSkipped = 0;
 enum { kTellAct, kTellMain, kTellLand, kTellAttack, kTellReflect, kTellKinds };
 std::uint32_t g_tells[kTellKinds] = {}, g_tellsCut = 0, g_tellLogs = 0;
 
@@ -2412,8 +2417,26 @@ void __fastcall HookActScriptHit(std::uintptr_t act, void* hit) {
     if (!HitTellCut(actor, kTellAct, true)) g_realActScriptHit(act, hit);
 }
 
+std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count, std::uint64_t fifth);
+
 std::uint64_t __fastcall HookScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count,
                                         std::uint64_t fifth) {
+    if (g_skipEnemyCallbacks && (event == 0x11 ? g_skipEnemyCallbacks & 1 : event == 0x10 ? g_skipEnemyCallbacks & 2 : 0)) {
+        std::uintptr_t owner = 0;
+        if (!AvatarLinkIsHost() && script && ReadAny(script + kThreadOwner, &owner) && owner && WorldSyncSkipsBrain(owner)) {
+            if (++g_callbacksSkipped <= 10 || g_callbacksSkipped % 200 == 0)
+                Log("callback skip (research, TODO 1.322): %.32s's %s callback not run (%u so far)", ModelOf(owner),
+                    event == 0x11 ? "motion" : "effect", g_callbacksSkipped);
+            return 0;
+        }
+    }
+    WorldCensusScriptEventBegin(event);  // where a script call ran from: the census, and the host's rule B tag (TODO 1.322)
+    std::uint64_t result = ScriptEvent(script, event, args, count, fifth);
+    WorldCensusScriptEventEnd();
+    return result;
+}
+
+std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count, std::uint64_t fifth) {
     int kind = event == 6 ? kTellMain : event == 0xE ? kTellLand : event == 0xF ? kTellAttack
                : event == 0x13 ? kTellReflect : -1;
     std::uintptr_t owner = 0;
@@ -3050,6 +3073,7 @@ void PuppetInit() {
                  reinterpret_cast<void**>(&g_realHeldStep),
                  "held player step (friend: no host enemy's scene on the copy or our Sora)");
     g_ownHitTell = EnvInt("KH2COOP_OWN_HIT_TELL", 0) == 1;
+    g_skipEnemyCallbacks = EnvInt("KH2COOP_SKIP_ENEMY_CALLBACKS", 0) & 3;  // the friend's game only (below)
     HookFunction(kActScriptHit, kActScriptHitBytes, sizeof(kActScriptHitBytes), reinterpret_cast<void*>(HookActScriptHit),
                  reinterpret_cast<void**>(&g_realActScriptHit),
                  "act damage callback (friend: not on its copy of a host enemy)");
@@ -3631,5 +3655,7 @@ void PuppetFrame() {
         LogCallerStats();
     }
 }
+
+bool PuppetSkipsEnemyCallbacks() { return g_skipEnemyCallbacks == 3; }
 
 }  // namespace kh2coop

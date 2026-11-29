@@ -8,6 +8,10 @@ namespace kh2coop {
 
 void WorldCensusInit();   // from OnInit, after the settings are loaded
 void WorldCensusFrame();  // from OnFrame while co-op is on (game thread)
+// Around a script event the game runs at once (exe+0x3E1840, puppet.cpp): which one, for the callback census
+// (KH2COOP_CALLBACK_CENSUS=1, TODO 1.322 research).
+void WorldCensusScriptEventBegin(int event);
+void WorldCensusScriptEventEnd();
 // The game's own function for script call table/index (ours sits in the table while the log is on).
 void* WorldCensusTrapReal(int table, int index);
 // Script call table/index's name ("trap_..."), or "?".
@@ -28,6 +32,8 @@ void WorldCensusThinkTrace(std::uintptr_t self, bool skipped);
 // The actor whose script made `a` (an object made by a script call, e.g. trap_sysobj_appear), or 0. With one brain
 // or the census on.
 std::uintptr_t WorldCensusMadeBy(std::uintptr_t a);
+// Host, TODO 1.322 rule B: `a` was made in an enemy's motion or effect callback, or in a magic thread one started.
+bool WorldCensusMadeInCallback(std::uintptr_t a);
 // Actor inspector (TODO 2.4, avatar_link.cpp's "KH2v" command): line(text, ctx) for every actor in the active list
 // (only = 0) or for that one actor; the census's line plus " || addr 0x.. max <max HP> net N/I who sora|copy|-". Returns the count.
 // Game thread.

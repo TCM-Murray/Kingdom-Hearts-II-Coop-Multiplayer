@@ -71,6 +71,8 @@ int PuppetApplyHit(std::uintptr_t actor, int damage, int react);  // a hit with 
 // Host: this hit (trap_damage_is_reaction's argument) is our Sora's on an enemy holding the copy, applied this frame:
 // its script is told it caused no reaction (TODO 1.257 case B).
 bool PuppetQuietHitReaction(std::uintptr_t hit);
+// Friend, TODO 1.322 rule B: KH2COOP_SKIP_ENEMY_CALLBACKS=3 (host-run enemies' motion and effect callbacks not run).
+bool PuppetSkipsEnemyCallbacks();
 // Host: the friend's hit on our object with no stat block (TODO 1.201): the game's own hit handler for that actor,
 // with a hit record built from what the friend's game sent, the copy as its attacker. False = not run. The caller
 // gives a live actor (world_sync.cpp calls it from that actor's own update).

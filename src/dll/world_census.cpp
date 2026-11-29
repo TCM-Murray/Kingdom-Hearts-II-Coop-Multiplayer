@@ -28,6 +28,7 @@
 #include <windows.h>
 #include <intrin.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -372,10 +373,119 @@ bool EndsLoopOfEndedEffect(const TrapName& name, const std::uint64_t* args) {
     return SkipEndedLoop(name.index, DecodeHandle(static_cast<std::uint32_t>(args[0])));  // the handle: its low word
 }
 
+// TODO 1.322 research (KH2COOP_CALLBACK_CENSUS=1; the friend's game only): every script call a host-run enemy's own
+// script still makes in our game (one brain skips its brain), by model, call and where it ran from: a motion callback
+// (script event 0x11), an effect callback (0x10), another script event run at once (exe+0x3E1840), or a thread (its
+// magic threads and the like). Counted before our holds, so a call they drop is counted too. Logged every 30 s and at
+// each room change, then cleared.
+struct CensusRow {
+    std::uint32_t objId, count;
+    std::uint16_t k;
+    std::uint8_t source;  // 0 a thread, 1 motion callback, 2 effect callback, 3 another script event
+    char model[24];
+};
+constexpr int kCensusRows = 4096;
+CensusRow g_cbRows[kCensusRows];
+std::uint32_t g_cbFull = 0;
+bool g_cbCensus = false;
+int g_events[8];
+int g_eventDepth = 0;
+DWORD g_eventThread = 0;
+std::uint64_t g_cbReportFrame = 0;
+std::uint32_t g_cbRoomGen = 0;
+const char* const kSources[] = {"a thread", "a motion callback", "an effect callback", "another script event"};
+
+// Host, TODO 1.322 rule B (your pick 'Host tags callback objects' 2026-11-29): what an enemy's motion or effect callback
+// (script events 0x11 / 0x10) does, directly or in a magic thread it started. 2/20 returns a wrapper whose first word is
+// the new script thread's handle (exe+0x432CD0 -> exe+0x3C4E90). The friend's game skips those callbacks with the
+// switch on, so it never makes these objects itself: its spawn sync copies them at once (world_sync.cpp).
+struct CallbackThread {
+    std::uintptr_t thread, owner;  // a thread record is reused: the same owner (+0x60) and 20 s at most prove it
+    std::uint64_t ms;
+};
+CallbackThread g_cbThreads[32];
+int g_cbThreadNext = 0;
+std::uint32_t g_cbTagged = 0;
+bool InCallbackLineage() {
+    if (g_eventDepth > 0 && g_eventThread == GetCurrentThreadId())
+        for (int d = 0; d < g_eventDepth && d < 8; ++d)
+            if (g_events[d] == 0x10 || g_events[d] == 0x11) return true;
+    std::uintptr_t thread = 0, owner = 0;
+    if (!ReadAny(ExeBase() + kScriptThread, &thread) || !thread || !ReadAny(thread + 0x60, &owner)) return false;
+    const std::uint64_t now = GetTickCount64();
+    for (const CallbackThread& t : g_cbThreads)
+        if (t.thread == thread && t.owner == owner && now - t.ms < 20000) return true;
+    return false;
+}
+void NoteCallbackThread(std::uint64_t result) {
+    std::uintptr_t wrapper = DecodeHandle(static_cast<std::uint32_t>(result)), thread = 0, owner = 0;
+    std::uint32_t h = 0;
+    if (!wrapper || !ReadAny(wrapper, &h) || !h || !(thread = DecodeHandle(h)) || !ReadAny(thread + 0x60, &owner)) return;
+    g_cbThreads[g_cbThreadNext++ % 32] = {thread, owner, GetTickCount64()};
+}
+
+void CensusCount(int k) {
+    if (AvatarLinkIsHost()) return;
+    std::uintptr_t owner = ScriptActor();
+    if (!owner || !WorldSyncSkipsBrain(owner)) return;
+    std::uint8_t source = 0;
+    if (g_eventDepth > 0 && GetCurrentThreadId() == g_eventThread) {
+        int e = g_events[g_eventDepth <= 8 ? g_eventDepth - 1 : 7];
+        source = e == 0x11 ? 1 : e == 0x10 ? 2 : 3;
+    }
+    ActorInfo i;
+    Info(owner, i);
+    std::uint64_t h = (static_cast<std::uint64_t>(i.objId) * 2654435761u + static_cast<std::uint64_t>(k) * 40503u) ^ source;
+    for (int n = 0; n < 64; ++n) {
+        CensusRow& r = g_cbRows[(h + n) % kCensusRows];
+        if (!r.count) {
+            r.objId = i.objId, r.k = static_cast<std::uint16_t>(k), r.source = source, r.count = 1;
+            std::memcpy(r.model, i.model, sizeof(r.model));
+            return;
+        }
+        if (r.objId == i.objId && r.k == k && r.source == source) {
+            ++r.count;
+            return;
+        }
+    }
+    ++g_cbFull;
+}
+
+void CensusReport(const char* why) {
+    static std::uint16_t used[kCensusRows];
+    int count = 0;
+    for (int a = 0; a < kCensusRows; ++a)
+        if (g_cbRows[a].count) used[count++] = static_cast<std::uint16_t>(a);
+    std::sort(used, used + count, [](std::uint16_t x, std::uint16_t y) {
+        const CensusRow &a = g_cbRows[x], &b = g_cbRows[y];
+        return a.objId != b.objId ? a.objId < b.objId : a.source != b.source ? a.source < b.source : a.count > b.count;
+    });
+    bool any = count > 0;
+    for (int a = 0; a < count;) {  // one line per model and source, its calls most first
+        const CensusRow& first = g_cbRows[used[a]];
+        char text[900];
+        int n = 0, names = 0, b = a;
+        std::uint32_t total = 0;
+        for (; b < count && g_cbRows[used[b]].objId == first.objId && g_cbRows[used[b]].source == first.source; ++b) {
+            const CensusRow& r = g_cbRows[used[b]];
+            total += r.count;
+            if (n < static_cast<int>(sizeof(text)) - 80)
+                n += std::snprintf(text + n, sizeof(text) - n, "%s%u/%u %s x%u", names++ ? ", " : "",
+                                   kNames[r.k].table, kNames[r.k].index, kNames[r.k].name, r.count);
+        }
+        Log("callback census (%s): %s from %s: %u calls: %s", why, first.model, kSources[first.source], total, text);
+        a = b;
+    }
+    std::memset(g_cbRows, 0, sizeof(g_cbRows));
+    if (any && g_cbFull) Log("callback census: %u calls not counted (the table was full)", g_cbFull);
+    g_cbFull = 0;
+}
+
 void Called(int k, std::uint64_t* args) {
     TrapState& t = g_trap[k];
     if (!CoopActive()) return t.real(args);
     ++t.count;
+    if (g_cbCensus) CensusCount(k);
     if (t.room != g_roomGen) {
         t.room = g_roomGen;
         t.logged = t.diffs = t.repeats = 0;
@@ -420,6 +530,10 @@ void Called(int k, std::uint64_t* args) {
     // 1/3 trap_sysobj_player: for a Light Cycle enemy that rides with the other player, their cycle (after: args[0]
     // is the answer by then, TODO 1.274)
     const std::uintptr_t whoAsks = name.table == 1 && name.index == 3 ? ScriptActor() : 0;
+    // A host-run enemy's own effect start: hidden after the game's call, args[0] its handle by then (TODO 1.322 D)
+    const std::uintptr_t hideFxOf = returns ? WorldMirrorHidesOwnEffect(name.table, name.index, args) : 0;
+    // Host: a magic thread started in an enemy's callback (or in a thread one started): noted after the call (rule B)
+    const bool cbThread = name.table == 2 && name.index == 20 && AvatarLinkIsHost() && InCallbackLineage();
     int padBit = static_cast<int>(static_cast<std::uint32_t>(args[0]) & 0x3F);
     std::uintptr_t padThread = 0;
     if (padRead) ReadAny(ExeBase() + kScriptThread, &padThread);
@@ -446,6 +560,8 @@ void Called(int k, std::uint64_t* args) {
         if (secondStart) MotionMirrorSendSecondStart(secondMotion);
         if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
         if (whoAsks) StandInSharePlayer(whoAsks, args);
+        if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
+        if (cbThread) NoteCallbackThread(args[0]);
         if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
             args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept
         return;
@@ -469,6 +585,8 @@ void Called(int k, std::uint64_t* args) {
     if (secondStart) MotionMirrorSendSecondStart(secondMotion);
     if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
     if (whoAsks) StandInSharePlayer(whoAsks, args);
+    if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
+    if (cbThread) NoteCallbackThread(args[0]);
     if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
         args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept (as above)
     if (mirror) WorldMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
@@ -650,6 +768,7 @@ struct Owner {
     std::uintptr_t actor;
     std::uint32_t objId;
     std::uintptr_t owner;
+    bool callback;  // host: made in an enemy's callback or a thread one started (rule B's tag)
 };
 Owner g_owners[128];
 int g_ownerNext = 0;
@@ -665,7 +784,14 @@ std::uintptr_t __fastcall HookFactory(std::uint32_t objId, const float* pos, flo
         for (Owner& o : g_owners)
             if (o.actor == a) slot = &o;  // the same memory made again: replace
         if (!slot) slot = &g_owners[g_ownerNext++ % 128];
-        *slot = {a, objId, ScriptActor()};
+        const bool callback = AvatarLinkIsHost() && InCallbackLineage();
+        *slot = {a, objId, ScriptActor(), callback};
+        if (callback && g_cbTagged++ < 10) {
+            char maker[48] = "?";
+            Name(slot->owner, maker, sizeof(maker));
+            Log("world census: %s made object %#x in a callback or a thread one started: tagged for the friend's "
+                "spawn sync (TODO 1.322 rule B)", maker, objId);
+        }
         WorldSyncScriptMade(a, slot->owner);  // one brain: a copy from birth when our copy of a host enemy made it
     }
     if (!g_census) return a;
@@ -1225,6 +1351,15 @@ void WorldCensusThinkTrace(std::uintptr_t self, bool skipped) {
     if (g_healTrace) ThinkTrace(self, skipped);
 }
 
+bool WorldCensusMadeInCallback(std::uintptr_t a) {
+    std::uintptr_t row = 0;
+    std::uint32_t objId = 0;
+    if (!a || !ReadAny(a + kObjRow, &row) || !InExe(row) || !ReadAny(row, &objId)) return false;
+    for (const Owner& o : g_owners)
+        if (o.actor == a && (o.objId & 0xFFFF) == (objId & 0xFFFF)) return o.callback;
+    return false;
+}
+
 std::uintptr_t WorldCensusMadeBy(std::uintptr_t a) {
     if (!a) return 0;
     __try {
@@ -1317,6 +1452,8 @@ void WorldCensusInit() {
     g_fxLogMax = static_cast<std::uint32_t>(EnvInt("KH2COOP_FX_LOG_MAX", 200));
     g_fxCountOn = EnvInt("KH2COOP_FX_COUNT", 0) == 1;
     g_healTrace = EnvInt("KH2COOP_HEAL_TRACE", 0) == 1;
+    g_cbCensus = EnvInt("KH2COOP_CALLBACK_CENSUS", 0) == 1;
+    if (g_cbCensus) Log("callback census (research, TODO 1.322): a host-run enemy's own script calls here are counted");
     if (g_healTrace) {
         Log("heal trace (research, TODO 1.52 / 1.58): the companions' heal choice is logged");
         if (EnvInt("KH2COOP_COMPANION_SYNC", 1) != 1)  // else companion_sync.cpp hooks the think and calls ThinkTrace
@@ -1341,9 +1478,32 @@ void WorldCensusInit() {
                  reinterpret_cast<void**>(&g_realFactory), "actor factory (census, objects' makers)");
 }
 
+void WorldCensusScriptEventBegin(int event) {
+    if (g_eventDepth == 0) g_eventThread = GetCurrentThreadId();
+    if (g_eventDepth < 8) g_events[g_eventDepth] = event;
+    ++g_eventDepth;
+}
+
+void WorldCensusScriptEventEnd() {
+    if (g_eventDepth > 0) --g_eventDepth;
+}
+
 void WorldCensusFrame() {
     if (g_healTrace) HealTraceFrame();
     if (g_fxCountOn) FxCountFrame();
+    if (g_cbCensus) {  // TODO 1.322 research: every 30 s and at each room change
+        static std::uint64_t frames = 0;
+        std::uint8_t now[2] = {};
+        ReadAny(ExeBase() + game::kNow, &now[0]);
+        ReadAny(ExeBase() + game::kNow + 1, &now[1]);
+        std::uint32_t room = now[0] << 8 | now[1];
+        ++frames;
+        if (room != g_cbRoomGen || frames >= g_cbReportFrame + 1800) {
+            CensusReport(room != g_cbRoomGen ? "room change" : "30 s");
+            g_cbRoomGen = room;
+            g_cbReportFrame = frames;
+        }
+    }
     if (!g_census && !g_trapLog) return;
     ++g_frame;
     CensusFrame();
