@@ -141,7 +141,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
-constexpr std::uint16_t kVersion = 14;  // v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
+constexpr std::uint16_t kVersion = 15;  // v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;  // "the player" (aggro.cpp swaps it to the copy for a boss's script)
 constexpr std::uintptr_t kTeam = 0x4DC, kObjRow = 0x918;
 constexpr std::uintptr_t kHook = 0xD48, kFlags18C = 0x18C, kAttachedTo = 0x6A0;  // +0x18C bit 14: grab motion
@@ -191,13 +191,13 @@ constexpr std::uint64_t kCarryWaitFrames = 180;
 enum Op : std::uint8_t {
     kOpIdle = 1, kOpCapture, kOpPos, kOpDir, kOpAttach, kOpDetach, kOpMoveToSpace, kOpCamera, kOpScreen, kOpRelease,
     kOpCameraReset, kOpArenaPlace, kOpHeldPlace, kOpPlayerCall, kOpHitback, kOpWatch, kOpFallMotion,
-    kOpLandMotion, kOpJump, kOpSysJump, kOpCameraCancel, kOpScriptPlace, kOpScopeBegin, kOpScopeEnd
+    kOpLandMotion, kOpJump, kOpSysJump, kOpCameraCancel, kOpScriptPlace, kOpScopeBegin, kOpScopeEnd, kOpSoraFade
 };
 const char* const kOpNames[] = {"?", "idle", "grab motion", "place", "facing", "attach", "detach", "move to space",
                                 "scene camera", "screen", "let go", "camera reset", "arena place", "held place",
                                 "player call", "push", "camera watch", "fall motion",
                                 "land motion", "jump", "lift", "camera cancel", "script place",
-                                "scope begin", "scope end"};
+                                "scope begin", "scope end", "Sora fade"};
 
 #pragma pack(push, 1)
 struct Event {
@@ -210,7 +210,8 @@ struct Event {
                                     // detach: b = 1 the grabber off the copy, 0 the copy off its parent;
                                     // screen: a = the call (31 / 32); player call: a = table, b = index;
                                     // camera watch: a = 1 the copy, 2 the host's Sora, 0 the actor netId names;
-                                    // scope begin: raw = the distance as the script passed it
+                                    // scope begin: raw = the distance as the script passed it;
+                                    // Sora fade: a = 1 the copy, 2 the host's Sora; b = 19 out / 20 in; raw = its time
     float v[4];                     // place, facing, push direction; camera: the owner's drawn place, v[3] its facing
     char name[4];                   // camera
     std::uint64_t raw;              // screen: the script's argument
@@ -1296,11 +1297,43 @@ void ApplyScope(const Event& e) {
     if (g_scopeLogs++ < 40) Log("grab sync: scope starts here on our %s (distance bits 0x%X)", Model(by), static_cast<std::uint32_t>(e.raw));
 }
 
+// Friend (TODO 1.86, F1008, F1010): the host's script fade on a Sora runs on ours of it, at the playback time, after
+// that Sora's motion has faded it here too. Found from the game's pointers at this moment: nothing kept.
+std::uint32_t g_soraFadeLogs = 0;
+void ApplySoraFade(const Event& e, std::uintptr_t sora) {
+    const std::uintptr_t target = e.a == 1 ? sora : e.a == 2 ? PuppetCloneActor() : 0;
+    const std::uint32_t h = target && WorldMirrorListed(target) ? HandleOf(target) : 0;
+    const auto fn = (e.b == 19 || e.b == 20) ? reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, e.b)) : nullptr;
+    if (!h || DecodeHandle(h) != target || !fn) {
+        ++g_skipped;
+        if (g_soraFadeLogs++ < 40)
+            Log("grab sync: the host's fade %s on %s not run: %s", e.b == 19 ? "out" : "in",
+                e.a == 1 ? "our Sora" : "its Sora's copy here", !target ? "no such Sora here" : "no handle for it");
+        return;
+    }
+    std::uint64_t args[16] = {kTagAddr | h, e.raw};
+    __try {  // the game's sysobj fade: sets the actor's fade speed (F81)
+        fn(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ++g_skipped;
+        Log("grab sync: the host's fade 1/%d on our Sora failed (exception)", e.b);
+        return;
+    }
+    ++g_run;
+    if (g_soraFadeLogs++ < 40)
+        Log("grab sync: ran the host's fade %s (%u) on %s", e.b == 19 ? "out" : "in", static_cast<std::uint32_t>(e.raw),
+            e.a == 1 ? "our Sora" : "its Sora's copy here");
+}
+
 void Apply(const Event& e) {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t sora = Read<std::uintptr_t>(exe + game::kListHead);
     if (e.op == kOpScopeBegin || e.op == kOpScopeEnd) {  // no Sora of ours needed
         ApplyScope(e);
+        return;
+    }
+    if (e.op == kOpSoraFade) {
+        ApplySoraFade(e, sora);
         return;
     }
     if (e.op == kOpRelease) {
@@ -2007,6 +2040,28 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         }
         Queue(e);
         if (Logs()) Log("grab sync: %s's %s sent to the friend (run in our game too)", Model(by), kOpNames[e.op]);
+        return false;
+    }
+    // A fade on a Sora (1/19 out, 1/20 in; TODO 1.86): that Sora's motion fades it in both games, but an enemy's script
+    // fades it back only here (F1010). Any tag on the Sora: Data Xigbar's Warp Snipe passes its user tagged
+    // 0x3F3F3F40 (F1008), so the handle is matched against our two Soras, not read as an actor argument.
+    if (index == 19 || index == 20) {
+        const std::uintptr_t by = WorldCensusScriptActor();
+        std::uint16_t instance = 0;
+        if (!by || !WorldSyncNetIdOf(by, &instance)) return false;
+        const std::uintptr_t who = DecodeHandle(static_cast<std::uint32_t>(args[0]));
+        std::uintptr_t ours = 0;
+        ReadAny(ExeBase() + game::kListHead, &ours);
+        Event e{};
+        e.op = kOpSoraFade;
+        e.a = !who ? 0 : who == PuppetCloneActor() ? 1 : who == ours ? 2 : 0;
+        if (!e.a) return false;
+        e.b = index;
+        e.raw = args[1];
+        Queue(e);
+        if (Logs())
+            Log("grab sync: %s's fade %s (%u) on %s sent to the friend (run in our game too)", Model(by),
+                index == 19 ? "out" : "in", static_cast<std::uint32_t>(args[1]), e.a == 1 ? "the copy" : "our Sora");
         return false;
     }
     if (index == 36 || index == 37 || index == 148) {
