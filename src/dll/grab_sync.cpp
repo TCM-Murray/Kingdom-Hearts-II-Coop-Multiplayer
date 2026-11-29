@@ -1193,6 +1193,9 @@ void KeepRiderOn() {
             waited, RiderName());
 }
 
+bool ReadMatrix(std::uintptr_t at, std::uint64_t* out);         // below (TODO 1.321)
+void BaseFixStart(const Event& e, const std::uint64_t* start);  // below
+
 void Apply(const Event& e) {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t sora = Read<std::uintptr_t>(exe + game::kListHead);
@@ -1433,7 +1436,10 @@ void Apply(const Event& e) {
                         "(%.0f, %.0f, %.0f)", name, Model(by), std::sqrt(dx * dx + dy * dy + dz * dz), o[0], o[1], o[2],
                         e.v[0], e.v[1], e.v[2], DrawnAngle(reinterpret_cast<const float*>(by + 0x40)) * 57.29578f,
                         e.v[3] * 57.29578f, s[0], s[1], s[2]);
+                std::uint64_t startMatrix[8];
+                bool snap = ReadMatrix(by + 0x40, startMatrix);
                 reinterpret_cast<PFN_Camera>(exe + kCameraStart)(by, name, e.b == 1 ? sora : e.b == 2 ? by : 0);
+                BaseFixStart(e, snap ? startMatrix : nullptr);
                 break;
             }
             case kOpCameraReset:
@@ -1481,6 +1487,75 @@ void Apply(const Event& e) {
 float Gap(const float* a, const float* b) {
     float d[3] = {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
     return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+}
+
+// Friend (TODO 1.321, F989): a host shot takes its base matrix a frame after it starts (F491). Ours starts once our
+// owner stands where the host's did (ShotReady), but by its base frame our owner may have moved on with the host's
+// stream: Genie Jafar follows the Roll Up's swing, and the friend's shot was framed 2966 aside and 2358 low, while
+// the host's own was based on Jafar where the call found him. So a base taken from our owner after it moved past
+// kShotNear is set to our owner's matrix at the start. The owner is found again by world sync's number; the base is
+// only compared with the game's own pointer, read each frame.
+struct BaseFix {
+    std::uint16_t netId, instance;
+    std::uint64_t frame;  // ours, at the shot's start; 0 = none
+    std::uintptr_t base;
+    std::uint64_t start[8];  // our owner's drawn matrix (16 floats) at the start
+};
+BaseFix g_baseFix = {};
+std::uint32_t g_baseFixes = 0;
+constexpr std::uint64_t kBaseFixFrames = 5;  // the base is taken in the shot's first frame (F491)
+
+bool ReadMatrix(std::uintptr_t at, std::uint64_t* out) {
+    for (int i = 0; i < 8; ++i)
+        if (!ReadAny(at + 8 * i, &out[i])) return false;
+    return true;
+}
+
+bool Identity(const float* f) {
+    return f[0] == 1.0f && f[5] == 1.0f && f[10] == 1.0f && f[12] == 0.0f && f[13] == 0.0f && f[14] == 0.0f;
+}
+
+// start: null when our owner's matrix couldn't be read; any pending fix is dropped either way.
+void BaseFixStart(const Event& e, const std::uint64_t* start) {
+    g_baseFix = {};
+    std::uintptr_t base = 0;
+    std::uint64_t m[8];
+    float f[16];
+    if (!start || EnvInt("KH2COOP_SHOT_BASE_FIX", 1) != 1 || !ReadAny(ExeBase() + kShotBase, &base) || !base ||
+        !ReadMatrix(base, m))
+        return;
+    std::memcpy(f, m, sizeof(f));
+    if (!Identity(f)) return;  // not a new shot's (it starts as the identity, F491): the camera didn't start one
+    std::memcpy(g_baseFix.start, start, sizeof(g_baseFix.start));
+    g_baseFix.netId = e.netId, g_baseFix.instance = e.instance, g_baseFix.base = base, g_baseFix.frame = g_frame;
+}
+
+void BaseFixFrame() {
+    if (!g_baseFix.frame) return;
+    std::uintptr_t base = 0, by = WorldSyncBoundActor(g_baseFix.netId, g_baseFix.instance);
+    std::uint64_t m[8], now[8];
+    if (g_frame - g_baseFix.frame > kBaseFixFrames || !by || !ReadAny(ExeBase() + kShotBase, &base) ||
+        base != g_baseFix.base || !ReadMatrix(base, m) || !ReadMatrix(by + 0x40, now)) {
+        g_baseFix.frame = 0;
+        return;
+    }
+    float f[16], o[16], s[16];
+    std::memcpy(f, m, sizeof(f));
+    std::memcpy(o, now, sizeof(o));
+    std::memcpy(s, g_baseFix.start, sizeof(s));
+    if (Identity(f)) return;  // not taken yet
+    g_baseFix.frame = 0;
+    bool fromOwner = Gap(f + 12, o + 12) < 1.0f, moved = Gap(o + 12, s + 12) > kShotNear;
+    if (fromOwner && moved) {
+        std::memcpy(reinterpret_cast<void*>(base), g_baseFix.start, sizeof(g_baseFix.start));
+        ++g_baseFixes;
+    }
+    if (Logs())
+        Log("grab sync: the host's shot took its base %s (%.0f, %.0f, %.0f): %s", fromOwner ? "from our owner at" : "at",
+            f[12], f[13], f[14],
+            fromOwner && moved ? "set to our owner's place at the start (TODO 1.321)"
+            : fromOwner        ? "our owner hadn't moved: kept"
+                               : "not our owner's: kept");
 }
 
 // Friend: may a host scene camera start now (see the top)? Our owner is found again each frame by world sync's number:
@@ -2284,6 +2359,7 @@ void GrabSyncOnScene(std::uintptr_t script, std::uintptr_t base, std::uintptr_t 
 void GrabSyncFrame() {
     if (!g_on) return;
     ++g_frame;
+    if (!g_host) BaseFixFrame();  // before the research line below, which then reads the base as set
     if (g_shotBase) {  // research: the running shot's camera (GrabSyncOnScene)
         std::uint64_t n = g_frame - g_shotFrame;
         if (n == 1 || n == 10 || n == 30 || n == 60) LogShotFrame(n);

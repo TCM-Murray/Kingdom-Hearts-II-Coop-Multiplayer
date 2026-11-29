@@ -702,6 +702,29 @@ def jafar_rc(copies, a, out):
     ran = lambda: any("carried out" in l or "run 1 (from the f" in l for l in host.since(marks["A"])
                       if "reaction sync" in l and ("640" in l or "run" in l))
     freed = lambda: any("grab sync: our Sora freed from the grabber's motion" in l for l in friend.since(marks["B"]))
+    import threading
+    bases, stop = [], threading.Event()
+
+    def watch_base():  # TODO 1.321: whose matrix the friend's RC shot is based on (base pointer exe+0xB64F90, F491)
+        seen = 0
+        while not stop.is_set():
+            try:
+                p = read_u(friend, friend.game.base + 0xB64F90, 8)
+                if p and p != seen:
+                    seen = p
+                    m = struct.unpack("<16f", peek.read(friend.game.h, p, 64))
+                    acts = bench.actors(friend)
+                    owner = next((f"{n}+{p - x:#x}" for x, n in acts if x <= p < x + 0x2000), "no actor holds it")
+                    near = sorted((math.dist(f3(friend, x + 0x70), m[12:15]), n) for x, n in acts)[:3]
+                    jp = {c.name: (f3(c, jaf[c.name] + 0x70), f3(c, jaf[c.name] + 0x70 - 0x30)) for c in copies}
+                    bases.append(f"{p:#x} ({owner}) at ({m[12]:.0f}, {m[13]:.0f}, {m[14]:.0f}); nearest actors "
+                                 f"{[(n, round(d)) for d, n in near]}; Jafar +0x70 / drawn: "
+                                 f"{ {k: (tuple(round(x) for x in v[0]), tuple(round(x) for x in v[1])) for k, v in jp.items()} }")
+            except (OSError, struct.error):
+                pass
+            time.sleep(0.03)
+
+    threading.Thread(target=watch_base, daemon=True).start()
     end, put, side = time.time() + 240, 0.0, 0
     while time.time() < end and not freed():
         if time.time() - put >= 3.0:  # beside the stomach, about 1000 above Jafar's origin, four sides in turn
@@ -719,6 +742,8 @@ def jafar_rc(copies, a, out):
             c.lines()
             if c.crash or not c.alive():
                 raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+    stop.set()
+    out.append(f"the friend's shot bases: {bases}")
     if not freed():
         out.append(f"the friend's RC didn't run and let go within 240 s (Jafar HP {hp0} -> {hp()})")
         return False
@@ -747,6 +772,87 @@ def jafar_rc(copies, a, out):
         if c.crash or not c.alive():
             raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
     return ok
+
+
+def jafar_play(copies, a, out):
+    """Your question 2026-11-29: can Genie Jafar 07/05 (programs 62, --slot 62) be beaten from the friend's game alone?
+    Run with --human B: copy B is yours, the host's Sora stays idle. Jafar's HP in the host's game (its brain) every 10 s,
+    found again each time by model (gone = beaten), and both games' scenes. PASS = no crash, his HP reached 0 or he went
+    away, within --seconds."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    bench.warp(0x07, 0x05, 62)
+    bench.wait("both in 07/05", lambda: all(c.room() == (0x07, 0x05) for c in copies), 90, copies)
+    marks = {c.name: c.mark() for c in copies}
+    bench.wait("Jafar in the host's game", lambda: bench.actor_by_model(host, "B_AL020"), 120, copies)  # gone = beaten only after this
+
+    def hp():
+        j = bench.actor_by_model(host, "B_AL020")
+        return read_u(host, read_u(host, j + 0x5C0, 8), 4) if j else None  # stat channel 0 = HP
+
+    t0, last, beaten, hps = time.time(), 0.0, False, []
+    while time.time() < t0 + a.seconds and not beaten:
+        time.sleep(1)
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+        try:
+            h = hp()
+        except OSError:
+            h = None
+        beaten = h is None or h <= 0 or host.room() != (0x07, 0x05)
+        if time.time() - last >= 10 or beaten:
+            last = time.time()
+            hps.append(f"{time.time() - t0:.0f}s {h}")
+    out.append(f"Jafar's HP in the host's game: {', '.join(hps)}")
+    time.sleep(15)  # his end scene
+    for c in copies:
+        c.lines()
+        scenes = [l[:13] + l[l.find("'"):l.find("'", l.find("'") + 1) + 1] for l in c.since(marks[c.name])
+                  if "scene log: cutscene '" in l]
+        out.append(f"{c.name}: room {c.room()}, scenes {scenes}")
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"jafar_play_end_{c.name}.png"))
+    return beaten
+
+
+def jafar_thunder(copies, a, out):
+    """TODO 1.322 (F990, L2151): Genie Jafar 07/05 (--slot 62). The dev command 'act' starts an attack on the host's
+    Jafar (--what atk_..., default atk_magic_storm, whose motion's callback starts the rain), twice, 40 s apart. Per 5 s for 40 s after each: the thunder bolts
+    each game's own script starts (effect 7, 1/21 at pc 2542, and its magic threads, 2/20) and the host calls the friend's
+    game ran (world mirror's count). Both Soras stand still. PASS = no crash (the counts are the finding)."""
+    import kh2cmd
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    bench.warp(0x07, 0x05, 62)
+    bench.wait("both in 07/05", lambda: all(c.room() == (0x07, 0x05) for c in copies), 90, copies)
+    bench.wait("Jafar in both games", lambda: all(bench.actor_by_model(c, "B_AL020") for c in copies), 120, copies)
+    time.sleep(8)
+    marks = {c.name: c.mark() for c in copies}
+    bolts = lambda c, m: sum(1 for l in c.since(m) if "trap 1/21 " in l and "by B_AL020" in l and "pc 2542" in l)
+    threads = lambda c, m: sum(1 for l in c.since(m) if "trap_magic_start_thread(" in l and "by B_AL020" in l)
+    mirrored = lambda: max([int(x) for x in re.findall(r"world mirror: host calls run (\d+)", "\n".join(friend.since(marks["B"])))] or [0])
+    for round_ in (1, 2):
+        jaf = bench.actor_by_model(host, "B_AL020")
+        name = a.what if a.what and a.what.startswith("atk_") else "atk_magic_storm"  # its mode-2 callback starts 1934
+        reply = kh2cmd.query(bench.COPIES["A"]["debug"], f"act {jaf:x} {name}")
+        out.append(f"round {round_}: act {name}: {reply[-1] if reply else reply}")
+        m = {c.name: c.mark() for c in copies}
+        row = []
+        for t in range(8):
+            time.sleep(5)
+            for c in copies:
+                c.lines()
+                if c.crash or not c.alive():
+                    raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            row.append(f"{5 * (t + 1)}s A {bolts(host, m['A'])}/{threads(host, m['A'])} B {bolts(friend, m['B'])}/"
+                       f"{threads(friend, m['B'])}")
+            if t == 1:
+                for c in copies:
+                    bench.screenshot(c.hwnd, os.path.join(OUT, f"jafar_thunder_{round_}_{c.name}.png"))
+        out.append(f"round {round_} (bolts / magic threads, since the act): {'; '.join(row)}")
+    out.append(f"host calls the friend's game ran (world mirror, last count): {mirrored()}")
+    return all(c.alive() and not c.crash for c in copies)
 
 
 def variants(copies, a, out):
@@ -13908,7 +14014,7 @@ def high_counter(copies, a, out):
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
+SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
 
 
 def main():
