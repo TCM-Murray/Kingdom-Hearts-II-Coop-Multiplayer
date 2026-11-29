@@ -20,6 +20,7 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "downed.hpp"
 #include "game.hpp"
 #include "puppet.hpp"
 #include "shared_move.hpp"
@@ -37,13 +38,14 @@ constexpr std::uintptr_t kActStart = 0x3CAE60;   // (actor + 0x390, act name): t
 constexpr std::uint64_t kMaxFrames = 60 * 180;   // the move took ~88 s on the bench
 using PFN_ActStart = void(__fastcall*)(std::uintptr_t, const char*);
 
-// The moves both players play: the scene that starts it, the boss's model.
+// The moves both players play: the scene that starts it, the boss's model, the act that holds our Sora (F198).
 struct Move {
     const char* scene;
     const char* model;
+    const char* act;
 };
 // A boss model matches its Data version too (B_EX170_LAST_LV99 = Data Xemnas's second part).
-const Move kMoves[] = {{"re_b_ex170-60", "B_EX170_LAST"}};  // Final Xemnas's desperation move
+const Move kMoves[] = {{"re_b_ex170-60", "B_EX170_LAST", "btl_super_hard"}};  // Final Xemnas's desperation move
 
 #pragma pack(push, 1)
 struct Packet {
@@ -69,6 +71,9 @@ Act g_acts[8];
 int g_actNext = 0;
 std::uint32_t g_sendId = 0;
 std::uint32_t g_actLogs = 0;  // research: act names seen (first kActLogs)
+// Host: the move holds our own Sora (its act started, no let-go yet); 0 = not.
+std::uint64_t g_hostHoldSince = 0;
+std::uint32_t g_hostHoldRoom = 0;
 constexpr std::uint32_t kActLogs = 60;
 
 // Friend.
@@ -138,6 +143,12 @@ void NoteAct(const std::uint64_t* args) {
             static_cast<unsigned long long>(actor - ExeBase()),
             WorldCensusScriptActor() == actor ? "its own script" : "another script");
     }
+    // The move's act: its script captures our Sora next (in this run, F198), which a down would block (TODO 1.320).
+    if (std::strcmp(a.name, kMoves[0].act) == 0) {
+        g_hostHoldSince = g_frame ? g_frame : 1;
+        g_hostHoldRoom = RoomNow();
+        DownedReviveNow("Final Xemnas's desperation move takes our Sora: up at once");
+    }
 }
 
 void SendStart(const Move& m) {
@@ -176,6 +187,7 @@ void Start() {
         return;
     }
     std::snprintf(g_ownAct, sizeof(g_ownAct), "%s", g_inbox.act);
+    DownedReviveNow("Final Xemnas's desperation move takes our Sora: up at once");  // TODO 1.320, before its capture
     g_own = actor;  // from now on its brain runs (WorldSyncSkipsBrain) and world sync leaves it alone
     g_ownSince = g_frame;
     g_ownRoom = RoomNow();
@@ -213,6 +225,12 @@ void SharedMoveOnCall(int table, int index, const std::uint64_t* args) {
     if (!g_on || table != 1 || !CoopActive()) return;
     if (g_host) {
         if (index == 8) NoteAct(args);
+        if (index == 214 && g_hostHoldSince && InMoves(WorldCensusScriptActor()) &&
+            ActorArg(args[0]) == Read<std::uintptr_t>(ExeBase() + game::kListHead)) {
+            Log("shared move: its script let go of our Sora after %llu frames",
+                static_cast<unsigned long long>(g_frame - g_hostHoldSince));
+            g_hostHoldSince = 0;
+        }
         return;
     }
     // Friend: our Xemnas's script lets go of our Sora (1/214 trap_obj_hook_stop): its move is over.
@@ -240,7 +258,16 @@ void SharedMoveOnPacket(const char* buf, int n) {
 void SharedMoveFrame() {
     if (!g_on) return;
     ++g_frame;
-    if (g_host) return;
+    // TODO 1.320: a down that began before the move's start (a hit in that same frame) is ended too.
+    if (SharedMoveHoldsOurSora() && DownedIsDown()) DownedReviveNow("a boss move holds our Sora: up at once");
+    if (g_host) {
+        if (g_hostHoldSince && (RoomNow() != g_hostHoldRoom || g_frame - g_hostHoldSince > kMaxFrames)) {
+            Log("shared move: our Sora's hold ended without a let-go (%s)",
+                RoomNow() != g_hostHoldRoom ? "room changed" : "time limit");
+            g_hostHoldSince = 0;
+        }
+        return;
+    }
     if (g_pending && !g_own) Start();
     if (!g_own) return;
     if (g_endPending) End("its script let go of our Sora");
@@ -249,6 +276,8 @@ void SharedMoveFrame() {
 }
 
 bool SharedMoveOwnBrain(std::uintptr_t actor) { return g_on && !g_host && actor && actor == g_own; }
+
+bool SharedMoveHoldsOurSora() { return g_on && CoopActive() && (g_host ? g_hostHoldSince != 0 : g_own != 0); }
 
 bool SharedMoveHoldsThread(std::uintptr_t thread) {
     if (!g_on || g_host || !g_own || !thread) return false;

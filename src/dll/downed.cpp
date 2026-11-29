@@ -73,6 +73,7 @@
 #include "downed.hpp"
 #include "game.hpp"
 #include "puppet.hpp"
+#include "shared_move.hpp"
 #include "stand_in.hpp"
 #include "world_census.hpp"
 
@@ -125,6 +126,7 @@ using PFN_EffectStart = std::uint64_t(__fastcall*)(std::uintptr_t, std::uint64_t
                                                    std::uintptr_t);
 PFN_EffectStart g_realEffectStart = nullptr;
 std::uint32_t g_downs = 0, g_revives = 0, g_bothDown = 0, g_hitsDropped = 0, g_healsDropped = 0, g_healRevives = 0;
+std::uint32_t g_moveSaves = 0;  // lethal hits left at 1 HP while a boss move held our Sora (TODO 1.320)
 
 template <typename T>
 T Read(std::uintptr_t rva) {
@@ -478,6 +480,21 @@ void DownedInit() {
 }
 
 bool DownedIsDown() { return g_on && g_state != State::Up; }
+
+void DownedReviveNow(const char* why) {
+    if (!g_on || g_state == State::Up || !g_actor || g_actor != Sora() || g_dieWanted) return;
+    std::uintptr_t actor = g_actor;
+    SetHpAtLeast(actor, ReviveHp(static_cast<int>(Read<std::uint32_t>(game::kSoraSlot + 4))), why);
+    WeaponsOut(actor, false);
+    g_reviveWanted = false;
+    ++g_revives;
+    GoUp(why);
+    // Straight to idle: only our get-up steps end these motions, and the game counts 253 as protected ('star'), which
+    // the move's script waits out (bench 2026-11-29: the friend's move never started from a get-up).
+    int motion = *reinterpret_cast<const volatile std::int32_t*>(actor + kActorMotion);
+    if (motion == kMotionLying || motion == kMotionRescueGetUp || motion == kMotionKnockedOut)
+        PuppetSetMotion(actor, kMotionIdle);
+}
 // Getting up counts as up for the other game: we already have HP back and can't be hurt. Sending "down"
 // for it made the other game's lethal hit a real death (bench 2026-10-06 23:27:57: friend hit for 18 at HP 2
 // while the host was in its get-up motion -> the friend alone at Game Over).
@@ -493,6 +510,13 @@ bool DownedInterceptDamage(std::uintptr_t actor, int delta, int react, int* hpOu
     }
     if (hp + delta > 0 || hp <= 0 || !PartnerUp()) return false;  // not lethal, already dead, or alone
     *hpOut = hp > 1 ? PuppetApplyHp(actor, -(hp - 1), react) : hp;  // the hit lands, but leaves 1 HP
+    // TODO 1.320 (your pick 2026-11-29): a boss move holding our Sora carries on with it (Final Xemnas's desperation
+    // move, shared_move.cpp): a down there would block its capture's motions and the move never ends (white screen).
+    if (SharedMoveHoldsOurSora()) {
+        if (g_moveSaves++ < 20)
+            Log("downed: a lethal hit (%d at HP %d) while a boss move holds our Sora: left at 1 HP, not down", -delta, hp);
+        return true;
+    }
     g_state = State::Down;
     g_actor = actor;
     g_since = g_frame;

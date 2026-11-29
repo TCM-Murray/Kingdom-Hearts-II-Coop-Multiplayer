@@ -17,6 +17,9 @@ bool SharedMoveOwnBrain(std::uintptr_t actor);
 // hook). One brain kept it at its first line all fight, so with the brain on it ran the fight's opening attacks (the
 // clone dance) in the move's first scene gap (F439); the move's acts and child threads run on.
 bool SharedMoveHoldsThread(std::uintptr_t thread);
+// Both games: the move holds our own Sora, from its act's start to its script's let-go (1/214), a room change or the
+// time limit. Our Sora can't go down in it and is got up at once if it was (downed.cpp; TODO 1.320).
+bool SharedMoveHoldsOurSora();
 // Dev command "act <address hex> <act name>" (avatar_link.cpp, KH2COOP_DEBUG; the Cerberus and Bolt Tower benches,
 // TODO 1.195, 1.197): this boss or enemy (B_ / M_ model) starts the act as its script's trap_obj_act_start (1/8) would. The caller has found it in the active actor
 // list this frame (its liveness rule). Game thread. Returns the reply line.

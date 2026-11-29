@@ -2130,6 +2130,7 @@ def xend(copies, a, out):
         t0, end, sample = time.time(), time.time() + a.seconds, 0
         timeline, bosses, left = [], {c.name: [] for c in copies}, None
         shots, next_shot = 0, 0
+        last_hp, last_change, moves, forced = None, time.time(), 0, 0
         while time.time() < end:
             if any(c.crash or not c.alive() for c in copies):
                 break
@@ -2144,7 +2145,8 @@ def xend(copies, a, out):
                     bench.screenshot(d.hwnd, os.path.join(OUT, f"xend_{d.name}_t{shots:02d}.png"))
                 shots, next_shot = shots + 1, time.time() + 5
             # ~1 s of cross and triangle in turn, 70 ms each (as rc_dusk), both games at the same time
-            pressing = [c for c in (copies[:1] if a.host_only else copies) if rooms[c.name] == FINAL[:2]]
+            pressing = [c for c in (copies[:1] if a.host_only else copies)
+                        if rooms[c.name] == FINAL[:2] and c.name != a.human]  # --human: that copy is the person's
             if pressing:
                 bench.both(lambda c: c.game.pad.run(MASH_X_TRIANGLE), pressing)
             if time.time() > sample:
@@ -2154,13 +2156,44 @@ def xend(copies, a, out):
                     try:
                         listed = bench.actors(c)
                         bosses[c.name] = [(x, n) for x, n in listed if n.startswith("B_EX170")]
-                        if c is copies[0] and any(n == "P_EX100_LAST" for _, n in listed):
+                        if c is copies[0] and a.human != "A" and any(n == "P_EX100_LAST" for _, n in listed):
                             riku_part(copies, out)  # the host's Sora held: walk Riku to Xemnas, Rescue
+                            last_change = time.time()  # no move right after it (it ran ~8 s with HP unchanged)
                     except OSError:
                         pass
                     hps = ",".join(f"{n[7:] or '-'}={boss_hp(c, x)}" for x, n in bosses[c.name])
                     row.append(f"{c.name} room {rooms[c.name][0]:02X}/{rooms[c.name][1]:02X} {hps}")
                 timeline.append(" | ".join(row))
+                # The host's Sora stuck swinging at an invisible wall (you, 2026-11-29): with no HP change on Xemnas
+                # for 20 s before his desperation move, it goes 120 units from him, toward the room's middle.
+                # --friend-down (TODO 1.320): the friend's Sora kept down until the host's move starts, so the move takes
+                # it lying. The lethal hit goes on the copy in the host's game, which forwards it (as xcontinue): the
+                # friend's own game drops hits on its Sora while the host's world is live. Needs KH2COOP_GOD=0.
+                if a.friend_down and not any("re_b_ex170-60" in l for l in copies[0].since(marks["A"])):
+                    hp_b = sora_hp(copies[1])
+                    if hp_b is not None and hp_b > 1:
+                        bench.debug("A", 3, 9999)
+                        forced += 1
+                hp_now = [boss_hp(copies[0], x) for x, _ in bosses["A"]]
+                if hp_now != last_hp:
+                    last_hp, last_change = hp_now, time.time()
+                elif a.human != "A" and bosses["A"] and time.time() - last_change > 20 and not any(
+                        "re_b_ex170-60" in l for l in copies[0].since(marks["A"])):
+                    try:  # the nearest of his two actors (the other runs the laser child and the shield, 2026-11-29)
+                        sx, _, sz = copies[0].game.sora()[:3]
+                        x, _, z = min((actor_pos(copies[0], b[0]) for b in bosses["A"]),
+                                      key=lambda p: math.hypot(p[0] - sx, p[2] - sz))
+                        k = 120 / max(1.0, math.hypot(x, z))
+                        bench.debug("A", 15, x - x * k, 0.0, z - z * k, fmt="<Iifff")
+                        moves, last_change = moves + 1, time.time()
+                    except (OSError, TypeError):  # TypeError: no Sora this moment (sora() gave None)
+                        pass
+        out.append(f"the host's Sora moved next to Xemnas {moves} times (no HP change for 20 s); "
+                   f"the friend's Sora knocked down {forced} times before the move (--friend-down)")
+        hl = copies[0].since(marks["A"])  # TODO 1.319: Riku's heals for the friend's copy, and where they landed
+        out.append(f"A: Riku's heals: to the friend {sum('used on the Sora copy by a companion' in l for l in hl)}, "
+                   f"items on our Sora {sum('heal: our Sora +' in l and 'from an item' in l for l in hl)}; "
+                   f"{next((l[13:220] for l in reversed(hl) if 'companion heal: so far' in l), 'no heal summary')}")
         for c in copies:
             lines = c.since(marks[c.name])
             scenes = [l[:12] + " " + l.split("cutscene '")[1].split("'")[0] for l in lines if "scene log: cutscene" in l]
@@ -2183,6 +2216,12 @@ def xend(copies, a, out):
             out.append(f"{c.name}: lasers {t61}-{t70}: hits on the peer's copy sent {len(sent)} ({sum(sent)} damage), "
                        f"hits from the peer {len(got)} {fate}; our Sora's motions {seen(1)}, the copy's {seen(2)}, "
                        f"our HP {min(hp) if hp else '-'}-{max(hp) if hp else '-'}, samples {len(s)}")
+            # TODO 1.318: a Sora that doesn't Reflect goes down while held: how the move ends for it
+            t60 = next((l[:12] for l in lines if "cutscene 're_b_ex170-60'" in l), t61)
+            downs = [l[13:120] for l in lines if t60 <= l[:12] and "downed:" in l and "downed: downs" not in l][:4]
+            before = [l[13:120] for l in lines if l[:12] < t60 and "downed:" in l and "downed: downs" not in l][-2:]
+            ends = [l[13:160] for l in lines if "back on the host's brain" in l or "let go of our Sora" in l][:2]
+            out.append(f"{c.name}: last downed lines before '-60' {before}; from '-60' on {downs}; move ends {ends}")
         with open(os.path.join(OUT, "xend_timeline.txt"), "w") as fh:
             fh.write("\n".join(timeline) + "\n")
         for c in copies:
@@ -13902,6 +13941,7 @@ def main():
     ap.add_argument("--moves", action="store_true")  # limit_back: moves_check on the first Limit (TODO 1.189; LIMIT_FX_MOVES=1)
     ap.add_argument("--keys", default="")  # equip_menu: comma-separated pad taps after start; room_smoke, talk_events: vpad steps
     ap.add_argument("--host-only", action="store_true")  # xend: only the host attacks (the friend's hits can't kill a busy boss)
+    ap.add_argument("--friend-down", action="store_true")  # xend: the friend's Sora kept down until the move (GOD=0)
     ap.add_argument("--build", action="store_true")  # summon_probe: summon_sync.cpp's build instead of the dev spawn
     ap.add_argument("--leave", action="store_true")  # summon_sync: the summoner (the host) changes room mid-summon
     ap.add_argument("--by", choices=("A", "B"), default="A")  # limit/summon/party: who opens the menu
