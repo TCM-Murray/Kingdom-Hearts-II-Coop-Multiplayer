@@ -1394,8 +1394,9 @@ void ReactionSyncFrame() {
         }
     }
     // A one-time offer during the host's grab of us stays until the let go: it comes once per jump, ~0.5 s before our
-    // Sora's own window opens (TODO 1.144, F398).
-    bool onceHeld = !g_host && g_offer.call == 165 && GrabSyncOurSoraHeld();  // its end doesn't count (see above)
+    // Sora's own window opens (TODO 1.144, F398). A script's only (it has a number): an attack's offer comes again
+    // while it lives and ends with the host's end; kept, it showed Groundshaker's Leap after the host's last (1.337).
+    bool onceHeld = !g_host && g_offer.call == 165 && g_offer.no && GrabSyncOurSoraHeld();  // its end doesn't count
     bool onceUsed = !g_host && g_offer.call == 165 && g_offer.no && g_offer.no == g_offerUsed;  // but our press does
     std::uint64_t keep = onceHeld ? kUseFramesOnce : kOfferCapFrames;
     if (!g_host && g_offer.netId && !g_offerEnded && !onceHeld && g_frame - g_offer.frame == keep + 1)
