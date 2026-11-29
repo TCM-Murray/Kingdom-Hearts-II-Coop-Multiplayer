@@ -1953,25 +1953,60 @@ void NoteProtect(bool set, std::uintptr_t sora) {
     *slot = {by, sora, load};
 }
 
-// Host: a capture (1/29) of one player by a grabber whose hook is live on the other. With one player such a loop only
-// meets the player it holds: Groundshaker's stomp captures every player it touches with motion 254 and lets go of the
-// held one alone (F1011), so the second stayed caught for good (TODO 1.332). Refused: the script gets the game's own
-// 'no capture' (0); the attack's hit still lands. Only a live hook: a capture left after its hook ended (F749) still
-// lets an RC's script take the other player (Genie Jafar's 640 on the copy while his capture held our Sora, 11-29).
-bool RefuseSecondCapture(const std::uint64_t* args) {
+// Host: a capture (1/29) of one player by a grabber whose hook is live on the other is checked two frames later. A
+// script that means to keep it hooks it in the capture's frame: Data Xemnas's desperation move takes each player that
+// way (F1018), Groundshaker's climb each climber (TODO 1.338). Groundshaker's stomp captures a second player with no
+// hook and lets go of the held one alone (F1011): that one stayed caught for good (TODO 1.332). Still captured with no
+// hook then: freed as trap_obj_idle does. Refusing the capture itself broke Xemnas's move (xend, 2026-11-29).
+struct SecondCapture {
+    std::uintptr_t actor;  // our Sora or the copy, compared with what they are now before it is touched
+    bool copy;
+    std::uint64_t frame;
+    int motion;
+    char by[24];  // the grabber's model: the grabber itself may be gone by then
+};
+SecondCapture g_second{};
+
+void NoteSecondCapture(const std::uint64_t* args) {
     const std::uintptr_t grabber = ActorArg(args[0]), actor = ActorArg(args[1]), copy = PuppetCloneActor();
     std::uintptr_t sora = 0, hook = 0;
     if (!grabber || !actor || !copy || !ReadAny(ExeBase() + game::kListHead, &sora) || (actor != sora && actor != copy))
-        return false;
+        return;
     const int holds = GrabSyncHolding(grabber);  // 1 our Sora, 2 the copy
     const std::uintptr_t held = holds == 2 ? copy : holds == 1 ? sora : 0;
-    if (!held || held == actor || !ReadAny(held + kHook, &hook) || !hook) return false;
-    static std::uint32_t refused = 0;
-    if (refused++ < 40)
-        Log("grab sync: %s's capture (motion %d) of %s refused: it holds %s (one player at a time, TODO 1.332; %u so far)",
-            Model(grabber), static_cast<int>(args[2]), actor == copy ? "the copy" : "our Sora",
-            holds == 2 ? "the copy" : "our Sora", refused);
-    return true;
+    if (!held || held == actor || !ReadAny(held + kHook, &hook) || !hook) return;
+    g_second = {actor, actor == copy, g_frame, static_cast<int>(args[2]), {}};
+    std::snprintf(g_second.by, sizeof(g_second.by), "%s", Model(grabber));
+}
+
+void CheckSecondCapture() {
+    if (!g_second.actor || g_frame - g_second.frame < 2) return;  // its hook comes in the capture's frame; one spare
+    const SecondCapture s = g_second;
+    g_second = {};
+    std::uintptr_t sora = 0, hook = 0;
+    std::uint32_t flags = 0;
+    if (s.copy ? s.actor != PuppetCloneActor() : (!ReadAny(ExeBase() + game::kListHead, &sora) || s.actor != sora))
+        return;  // not that player any more (a room change, the copy remade)
+    static std::uint32_t kept = 0, freed = 0;
+    const char* who = s.copy ? "the copy" : "our Sora";
+    if (!ReadAny(s.actor + kHook, &hook) || hook) {
+        if (kept++ < 40)
+            Log("grab sync: %s's capture (motion %d) of %s while it held the other player kept: hooked since (its "
+                "script's own, TODO 1.332; %u so far)", s.by, s.motion, who, kept);
+        return;
+    }
+    if (!ReadAny(s.actor + kFlags18C, &flags) || !(flags & kCaptured)) return;  // out of it already
+    __try {
+        IdleUnlessCarpet(s.actor, s.copy ? "the copy, caught by a grabber holding our Sora"
+                                         : "our Sora, caught by a grabber holding the copy");
+        PuppetSetMotion(s.actor, 0);  // the idle alone left our Sora in 254 for 12 s (bench 2026-11-29), as FreeGrabMotion
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: freeing %s from a second capture failed (exception)", who);
+        return;
+    }
+    if (freed++ < 40)
+        Log("grab sync: %s's capture (motion %d) of %s while it held the other player freed: no hook came, nothing "
+            "would let go of it (one player at a time, TODO 1.332; %u so far)", s.by, s.motion, who, freed);
 }
 
 }  // namespace
@@ -2131,7 +2166,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         ++g_heldBack;
         return true;
     }
-    if (index == 29 && RefuseSecondCapture(args)) return true;
+    if (index == 29) NoteSecondCapture(args);
     if (index == 29) NoteVictim(ActorArg(args[0]), ActorArg(args[1]));
     if (index == 112) NoteVictim(WorldCensusScriptActor(), ActorArg(args[0]), true);  // trap_obj_hook(actor, pc, owner)
     int target;  // the argument that is the grabbed actor
@@ -2599,6 +2634,7 @@ void GrabSyncFrame() {
     if (g_carryWait.rider) KeepRiderOn();  // both games (HoldOn)
     if (g_host) {
         g_placeParked = false;  // a place parked last frame that no grab call took: the copy wasn't grabbed
+        CheckSecondCapture();
         ReleaseFlashes();
         std::uintptr_t copy = PuppetCloneActor();
         if (g_grab) {
