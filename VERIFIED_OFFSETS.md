@@ -1106,6 +1106,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1006 | Data Xigbar's grab of the friend's copy ends normally only if his sniper cameras '00' and '10' ran in the host's game: that clears its frozen groups `exe+0x2A171E8`. Sent to the friend only, the groups stay 3 and the grab stalls (F1004). | interactive two-copy benches, cameras friend-only vs both, the same save | 2026-11-29 |
 | F1008 | Data Xigbar's Warp Snipe (598) fades its user Sora out (1/19, argument 8, pc 4400) and back in (1/20, argument 14, pc 7688) from his own script; the Sora's handle comes tagged `0x3F3F3F40`, not `@ADR`. | trap log, two-copy bench, Data Xigbar | 2026-11-29 |
 | F1010 | In Data Xigbar's Warp Snipe each warp also fades the user Sora out at speed -0.10 with no script call, in both games (in the friend's about 0.1 s later); only his 1/20 (F1008) fades it back in. Likely a trigger in the warp motion, not checked. | fade probe and trap logs, two-copy bench | 2026-11-29 |
+| F1011 | Groundshaker `B_LK120` (0A/0F): when its part `B_LK130`'s stomp (attack 867) lands, its script captures every actor `trap_sysobj_is_player` calls a player with motion 254 (1/29), hooked or not; it offers RC 495 during its grab. | two-PC run, host log | 2026-11-29 |
 
 ### Party, companions and Limits
 
@@ -1491,6 +1492,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F986 | In two bench runs the host's desperation-move lasers hit the friend's copy 0 times. In one, the friend's own-brain Xemnas hit its Sora about 40 times for 4 HP and its HP stayed 16: our DLL drops every hit on the friend's own Sora while the host's world is live. | two-copy bench xend --host-only, GOD=0 | 2026-11-29 |
 | F987 | In one bench run the friend's own-brain Final Xemnas didn't start '-60' while its Sora played the get-up motion 253: his script read it as 'star' (class check `exe+0x3D3570` 1) and waited. With the Sora set to idle (motion 0) the move started at once. | interactive bench xend, STAR_LOG lines | 2026-11-29 |
 | F988 | Riku (`P_EH000_LAST`) at 0 HP in Final Xemnas's desperation move fails the fight: the mission script calls `trap_mission_failed` (4/11) and 're_gameover-0a' plays. In one run the host's Sora had 6 HP then. | interactive bench xend, host log | 2026-11-29 |
+| F1012 | The Experiment `B_NM110` (0E/07; parts `_HEAD`, `_L_ARM`, `_R_ARM`): its RC 603 (Kickspring) captures the user (motions 252-254) and sends the body into an arm (`obj_act_start` on it); a merge plays body motion 205 and the parts' 232. | two-PC run, both logs | 2026-11-29 |
+| F1015 | Groundshaker (`B_LK120`, 0A/0F) opens its fight in its grab, a flash on that frame: a chase where RC 495 (Leap) comes again after each press, Fend (503, 660) a Triangle mash, capture 255 the throw; then Leap 366 (part 4) and 520 (part 8) climb to the core, serial 7. | benches 2026-11-29; the user's look at the one-player game | 2026-11-29 |
 
 ### Rooms, loading and missions
 
@@ -1572,6 +1575,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F927 | A mission counter's `+0x10` is its sequence (a raw SEQD in the file heap, read in place) and `+0x8` its image. Our P2 counter, given a copy of counter 0's SEQD with sprite 0's v0 and v1 moved 19 texel rows down, drew SORA P2 from the picture's texels 1,65 - 96,82. | bench medals, both logs, screenshots | 2026-11-25 |
 | F929 | A new mission's 2D part list holds only its own parts: after a Game Over and a warp back into the Grim Reaper fight, our part (F925) was missing and was listed again at index 3 (count 4), shown; in 10/10 there was no mission. | bench medals_retry, three rounds | 2026-11-25 |
 | F961 | A debug warp into Beast's Castle's Secret Passage (05/0C, `BB12_GIMMICK`) with programs 22/22/22 crashed both games on arrival (`N_BB070_BTL`'s `trap_obj_step_pos` read a null object's +0x6A0 at `exe+0x3DA524`); with 2/22/2, as played, the mission loaded and ran. | two-copy runs, start_pair | 2026-11-27 |
+| F1013 | Christmas Town's present mission `NM00_MS202` (0E/00): presents `F_NM000`-`F_NM030`, no stat block. Its script counts counter 0 with `trap_mission_add_count`: +1 when a present is used up, -1 when `M_EX790_HALLOWEEN_NM` hits Sora; done at 4. | two-PC run, both logs | 2026-11-29 |
+| F1014 | The Toy Factory's shooting minigame `NM10_MS203` (0E/0A): the actor list's player is the cannon `F_NM180` (`trap_obj_set_cannon_param`); targets `F_NM170_S/M/L/XL`, `F_NM160`; counter 0 is the score (maximum 100), counter 1 counts down from 30. | two-PC run, both logs | 2026-11-29 |
 
 ### Menus, HUD and controller input
 
@@ -2223,6 +2228,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The Grim Reaper's medals in the friend's game:** (L2103): Confirmed: the friend's game runs none of the Reaper's medal calls, see F923. Lead: the fight's starting floor medals come from no trap (likely the room's spawn data), so the friend sees its own starting ones, which its Reaper never pulls back. Source: both two-PC logs and the bench, 2026-11-25. To verify: OpenKH's spawn data for 10/01.
 - **The Grim Reaper's counters in its mission file:** (L2106): Confirmed: see F924.
 - **What starts Data Luxord's arena change:** (L2146): not his HP alone. In three bench runs none came: his HP set to 1600 for 60 s; the copies' hits taking him to 1852 in 300 s; his HP set to 1760, then hits across 1700, for 300 s. In your run it came 0.3 s after a hit 1702 -> 1687, 139-164 s into each fight (F977's gauge?). Source: benches and your logs, 2026-11-28. To verify: the condition in his script (OpenKH's Bdxio).
+- **The Experiment's merge trigger:** (L2165): in one two-PC run each merge came after Kickspring (RC 603) had sent the body into both arms (right then left; left, left, right), not after a fixed count. Source: log, two-PC run 2026-11-29. To verify: a bench sending it into one arm three times.
 
 ### Rooms, loading and missions
 
