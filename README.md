@@ -31,8 +31,8 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 67 | 5 | 4 |
-| P1 (needed to play well) | 139 | 68 | 59 |
-| P2 (polish) | 33 | 14 | 52 |
+| P1 (needed to play well) | 143 | 68 | 61 |
+| P2 (polish) | 33 | 14 | 54 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow the story; worlds in the same group can be played in any order the World Map opens them. This Route checklist follows actual Co-op progress in one save.
@@ -135,6 +135,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
 - Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it (Riku still can).
 - Data Luxord: his desperation move's arena change, with its cards and attacks, will play its camera in both games, as Pete's does (to be made).
+- Data Xigbar: his sniper phase (cameras, scope view and overlay) plays in both games, so both players see where he aims.
 
 ## Videos
 **Steam connection and gameplay** (October 11, 2026). Two PCs, host on the left, client on the right; the client joins through the Steam overlay. Combat and the downed/revive animation ([higher quality](https://www.youtube.com/watch?v=IJ1MecbHULk)).
