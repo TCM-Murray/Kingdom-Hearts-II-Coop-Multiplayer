@@ -1363,6 +1363,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F908 | In our DLL a host enemy's script prize calls reach the friend alive or dead, and the friend's copy's own are dropped; the kill grant's drops stay each game's. Benched: the Bulky Vendor's prize 139 (16 prizes in both games), `M_EX990`'s death scatter (4). | two-copy benches rc_vendor and gusts | 2026-11-25 |
 | F910 | In our DLL a friend's hit that lands on a host enemy is sent whole and runs the host enemy's damage script: Large Body 6 of 6, Fat Bandit 1 of 1. A swing that doesn't land in the friend's game sends nothing. | two-copy bench guard | 2026-11-25 |
 | F941 | In our DLL, world sync in 07/0E binds the friend's carpet `N_AL010_BTL` (object 0x168, objentry type 9, so listed as an NPC) and `N_AL070_BTL` to the host's and drives them, so the friend's carpet stood where the host's Sora rode. | two-PC run, both logs; code | 2026-11-26 |
+| F990 | In one bench run the friend's bound Genie Jafar (`B_AL020`) ran his own attack code: 702 `trap_magic_start_thread` (2/20) against the host's 262, with effect 7 on him and `trap_attack_new`, at other times than the host's. His main script stayed almost silent. | interactive jafar_play run, trap log both games | 2026-11-29 |
+| F992 | In one bench run, after the dev act `atk_magic_storm` on the host's Genie Jafar, the host's script made 36 thunder bolts in about 12 s; the friend's bound Jafar made the same 24 in the first 10 s, then went on to about 300 over about 60 s (L2151's rain, its stop not run there). | jafar_thunder bench, trap logs | 2026-11-29 |
+| F993 | In the same run the friend's game also ran the host's thunder-bolt effect starts (effect 7 on Jafar) through world mirror, besides its own: while both rains ran it started both sets of bolts. | jafar_thunder bench, friend's world mirror lines | 2026-11-29 |
 
 ### Boss fights
 
@@ -1690,6 +1693,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F872 | A captured motion can turn its user: Vertigo Toss turns Sora 180 deg in its first frame, after the script's facing call. Its shot `re_b_mu120-10` takes its base from the player's facing in its first frame. Our DLL wrote the call's facing back for one frame: a mirrored shot when the two met. Fixed. | interactive bench with a facing trace: 3 of 6 mirrored before, 0 of 3 after | 2026-11-23 |
 | F930 | In one two-PC run, the Grim Reaper's RC 446 (shot `re_b_ca050-00`) put its user 200 units along the shot base's z axis. The host's own use had the base at the chest (600, -2, 100), facing 180 deg; the friend's replayed shot had it at (810, -2, 557) and (636, -2, 153). | two-PC run, both logs' shot lines | 2026-11-25 |
 | F969 | In Agrabah's scene al_event_251 the carpet is its own actor `N_AL010_MATSU` (object 0x82), placed at Sora's exact place in the scene's commands; a twin given the same commands rides under the twin Sora. | two-copy bench `twin_carpet` | 2026-11-28 |
+| F989 | Genie Jafar's Roll Up shot 're_b_al020-00' (base pointer `exe+0xB64F90`): at the host's own RC the base sat at Jafar's place, facing the 164 deg the script set. At the friend's RCs, run through grab sync, it sat 2966 aside and 2358 lower in all 4, so its view showed Jafar low. | two interactive jafar_play runs, shot research lines | 2026-11-29 |
+| F991 | 're_b_al020-00' takes its base from its owner (Genie Jafar) in its first frame. Measured from that base, the friend's camera matched the host's within 40 units at frames 10 to 60; with the base set to Jafar's place at the shot's start (fixed in our DLL), the friend's shot was framed as the host's. | jafar_rc benches, shot research lines | 2026-11-29 |
 
 ### Title, saves and story progress
 
@@ -1895,6 +1900,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The last gimmick an event films:** (L2135): Confirmed: see F959, F960.
 - **Secret Passage warped with programs 22/22/22:** (L2136): Confirmed: see F961.
 - **The RC stop-all call:** (L2147): Confirmed in part: a and b keep moving while companions stop, see F978. Lead: `trap_obj_rc_stop_all(a, reason, f, b)` (6/46) is `exe+0x53EA60` (`exe+0x3B6730` adds the reason, not when dead); an actor with +0x6C8 bit 6 stops only if `exe+0x3BAAD0` passes for the actor at its +0xBF8. `trap_obj_stop_end_all` (6/47) is `exe+0x53EB10`. Source: Ghidra, 2026-11-28. To verify: the copy's +0x6C8 bit 6 in a duel.
+- **Genie Jafar's fireball rain:** (L2151): his `OBJ_ANMATR_CALLBACK` (kind 1, mode `W+244` = 1) starts magic thread 1934 (handle `W+276`, timer `W+260` = 600), which spawns a fireball (thread 2320, then 2505: effect 7, `trap_attack_new`) every 30 frames until its block's +84 is set; only `OBJ_MAIN`'s loop counts the timer and sets it. Source: OpenKH Bdxio of `B_AL020.mdlx`, 2026-11-29. To verify: the friend's rain ends when that flag is set.
 
 ### Hits, damage, spells and stats
 
@@ -2337,6 +2343,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A song's length doesn't depend on the presses:** (L2001): the jump rule of L1993 run over each song's commands gave one length for 102 random hit mixes (900: 2206 frames, 901: 4164, 902: 2732, 903: 3712, 904: 3966, 905: 3984). A prompt's last hit frame is 3-5 frames before the check that uses it (18 in 900). Most prompts sit on `f_lm770`, one or two on Sora. Source: our simulation of OpenKH's dumps, 2026-11-20. To verify: log both games.
 - **What moves a scene into state 3:** (L2028): the start `exe+0x2CC4B0` sets the scene state `exe+0xB65210` to 1, then 2; the command walker `exe+0x2CB5D0` sets 3 only once `exe+0xB64FA6` is 1, the setup byte `exe+0xB64FA4` is set and bit 1 of the event object `*(exe+0x2A11478)` is set. The start also ends a running scene when `exe+0x3AC220()` reports an event. Source: Ghidra (a research agent), 2026-11-22. To verify: log the three at F809.
 - **Agrabah's scene carpet is its own actor:** (L2144): Confirmed: see F969.
+- **How a scene camera starts:** (L2152): `exe+0x3DB2F0` takes a 0xC0 event (`exe+0x152430`) and calls `exe+0x3AD2D0`, which starts the shot (`exe+0x2CC4B0`, setting `exe+0xB64F90` = event+0x60) and only then frees the previous event camera `*(exe+0x2A11478)` (`exe+0x152570`); `exe+0x2C86C0` sets `exe+0xB64F90` to 0. Source: Ghidra, 2026-11-29. To verify: read `exe+0xB64F90` around a camera start on a bench.
 
 ### Title, saves and story progress
 
