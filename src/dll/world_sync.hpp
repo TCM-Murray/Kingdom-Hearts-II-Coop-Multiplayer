@@ -38,6 +38,9 @@ std::uint16_t WorldSyncNetIdOf(std::uintptr_t actor, std::uint16_t* instance);
 // Host: lists this actor now, whatever its team (it is one brain's from then on, as any listed one): its number, or
 // 0 (the list is full, or world sync is off). For an object whose script is about to act on the friend's copy.
 std::uint16_t WorldSyncTrackNow(std::uintptr_t actor);
+// Friend: the host's object `netId` is new and nothing of ours is bound to it yet (or its first sample hasn't come):
+// a grab event naming it may wait for it, and it is made here with no 0.5 s wait (TODO 1.339).
+bool WorldSyncHostPending(std::uint16_t netId, std::uint16_t instance);
 std::uintptr_t WorldSyncBoundActor(std::uint16_t hostNetId, std::uint16_t hostInstance);
 // Friend: our copy of that host enemy, killed with the host's (its death, not a removal) and not yet freed by the game
 // (its entry goes at the free, WorldSyncOnActorFree), so the same object: 0 if none. Grab sync (F740).

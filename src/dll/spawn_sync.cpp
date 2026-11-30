@@ -374,14 +374,16 @@ bool FirstLogFor(std::uintptr_t group) {
 
 std::uint16_t DescId(std::uintptr_t group) { return Read<std::uint16_t>(Read<std::uintptr_t>(group + kGroupDesc) + 2); }
 
-// The same gates the game's SpawnTask applies before testing any group. Null = ok, else why not.
-const char* SpawnContextBlocked() {
+// The same gates the game's SpawnTask applies before testing any group. Null = ok, else why not. soraFree = false
+// leaves out our Sora's own state (held by a grab, down): the gates for a host object made with the factory.
+const char* SpawnContextBlocked(bool soraFree = true) {
     std::uintptr_t exe = ExeBase();
     if (!Read<std::uint8_t>(exe + game::kInField) || Read<std::uint8_t>(exe + game::kNow) == 0xFF) return "not in the field";
     std::uintptr_t actor = Read<std::uintptr_t>(exe + kSpawnActor);
     if (!actor) return "no player actor";
-    if (!Fn<PFN_ActorBool>(kActorMayTrigger)(actor)) return "our Sora can't trigger (+0x120 bits 0x10080000 or not listed)";
-    if (Read<std::uint32_t>(actor + 0x9B8) & 4) return "our Sora is down";
+    if (soraFree && !Fn<PFN_ActorBool>(kActorMayTrigger)(actor))
+        return "our Sora can't trigger (+0x120 bits 0x10080000 or not listed)";
+    if (soraFree && (Read<std::uint32_t>(actor + 0x9B8) & 4)) return "our Sora is down";
     if (Fn<PFN_Bool>(kSpawnBlocked)()) return "spawning blocked (event?)";
     return nullptr;
 }
@@ -545,7 +547,12 @@ void FriendSpawnMissing() {
     g_stage = "context";
     if (!WorldSyncHostPresent()) return;
     NewEpoch();
-    if (!SpawnContextOk()) return;
+    if (!SpawnContextOk()) {
+        // The host's script-made objects don't wait for our Sora to be free: Groundshaker's path helper came 19 s late,
+        // after the grab that held our Sora, which never went on it (TODO 1.339). Still none in an event (TODO 1.345).
+        if (g_factoryOk && !SpawnContextBlocked(false)) MakeUnmatched(0);
+        return;
+    }
     HostEnemy host[64];
     g_stage = "host list";
     int n = WorldSyncHostEnemies(host, 64);

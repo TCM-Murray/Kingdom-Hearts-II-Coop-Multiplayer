@@ -6538,7 +6538,9 @@ def groundshaker(copies, a, out):
     --gs (TODO 1.338 step 3, the friend's Sora follows the grab): both (default: both mash) / friend-quiet (the friend
     presses nothing until Fend ends: its stomps) / fend-lose (the host presses 660 once, then nothing: 258, both struck)
     / no-fend (the host presses nothing after the throw: the rush's end strike on both) / down-copy (the copy downed
-    1 s after our first Leap) / retry-mid (the room reloaded 1 s after our first Leap: the follow cleared, a new one)."""
+    1 s after our first Leap) / retry-mid (the room reloaded 1 s after our first Leap: the follow cleared, a new one).
+    --grab-stop S (default 5): the bench ends S seconds after the host's game lets go of the copy after its first grab
+    (your ask 2026-11-30: no minutes after the RC); 0 = the whole --seconds (the climb, 1.338 step 1)."""
     import collections
     import re
     import netbench
@@ -6589,7 +6591,8 @@ def groundshaker(copies, a, out):
     t0, put, climb, first_grab, frees, seen, shots, leapt = time.time(), 0.0, None, None, [], 0, 0, set()
     ring = collections.Counter()  # the climb's next drop spot per Sora
     hurt, again = None, None  # the boss set to 300 HP (its second Fend, 644, comes once hurt: F1020); 644's restart
-    while time.time() - t0 < seconds:
+    stop_at = None  # --grab-stop: the first grab's let go + S seconds
+    while time.time() - t0 < seconds and not (stop_at and time.time() > stop_at):
         if host.room() != (0x0A, 0x0F):
             out.append(f"the host left the room after {time.time() - t0:.0f} s")
             break
@@ -6597,6 +6600,11 @@ def groundshaker(copies, a, out):
         for l in hl[seen:]:
             if first_grab is None and "grab sync: B_LK120 grabs" in l:
                 first_grab = time.time()
+            if (stop_at is None and a.grab_stop > 0 and
+                    ("the copy is free again" in l or "follower: the copy's let go sent" in l)):
+                stop_at = time.time() + a.grab_stop
+                out.append(f"{time.time() - t0:.0f} s: the first grab let go of the copy ({l[:12]}): the bench ends "
+                           f"{a.grab_stop:.0f} s later (--grab-stop)")
             if climb is None and re.search(r"motion_capture\(B_LK120#\w+, P_\w+#\w+, 25[78],", l):
                 climb = time.time() + 4  # its let go comes about 3 s after Fend's end
                 out.append(f"{time.time() - t0:.0f} s: Fend ended ({l[:12]}): the climb from 4 s on")
@@ -6651,7 +6659,7 @@ def groundshaker(copies, a, out):
             bench.wait("both in 0A/0F again", lambda: all(c.room() == (0x0A, 0x0F) and c.game.sora() for c in copies),
                        90, copies)
             close_party(marks)
-            phase, leap_t, climb, first_grab = None, None, None, None
+            phase, leap_t, climb, first_grab, stop_at = None, None, None, None, None
             sid = f"{sora(host) & 0xFFFFFF:06X}"
             hl, seen = host.since(marks["A"]), 0
         if climb is None and first_grab and time.time() - first_grab > 60:
@@ -14357,6 +14365,7 @@ def main():
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
     ap.add_argument("--watch", action="store_true")  # room_smoke: the other player stands by the --near one
+    ap.add_argument("--grab-stop", type=float, default=5.0)  # groundshaker: end S s after the first grab's let go (0 = off)
     ap.add_argument("--gs", default="both", choices=["both", "friend-quiet", "fend-lose", "no-fend", "down-copy", "retry-mid"])  # groundshaker: TODO 1.338 step 3 edge cases
     ap.add_argument("--party-ok", action="store_true")  # room_smoke: a fight's forced party switch (Groundshaker 0A/0F): Circle x3 on the host 2 s after the intro scene's move (your rule 2026-11-29)
     ap.add_argument("--near-once", action="store_true")  # room_smoke: --near places its player once only

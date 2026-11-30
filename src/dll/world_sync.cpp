@@ -2384,6 +2384,33 @@ int WorldSyncHostEnemies(HostEnemy* out, int max) {
 
 std::uint16_t g_noWaitLogged[10] = {};
 int g_noWaitLogs = 0;
+// Host objects a grab event waits for (WorldSyncHostPending): made here with no 0.5 s wait, for a short while.
+struct Wanted {
+    std::uint16_t netId;
+    std::uint64_t frame;
+};
+Wanted g_wanted[8] = {};
+int g_wantedNext = 0;
+bool IsWanted(std::uint16_t netId) {
+    for (const Wanted& w : g_wanted)
+        if (w.netId == netId && g_frame - w.frame < 60) return true;
+    return false;
+}
+
+bool WorldSyncHostPending(std::uint16_t netId, std::uint16_t instance) {
+    if (!g_on || g_host || !netId || instance != g_remoteInstance) return false;
+    for (int k = 0; k < g_enemyCount; ++k)
+        if (g_enemies[k].bound == netId) return false;  // ours is (or was: dying, parked): nothing to wait for
+    const Remote* r = nullptr;
+    for (int i = 0; i < g_remoteCount && !r; ++i)
+        if (g_remote[i].netId == netId) r = &g_remote[i];
+    if (!r) return true;  // its first sample may come after the event: the caller caps the wait
+    if (r->kind != kKindEnemy || !r->count || r->hist[r->count - 1].e.hp == 0 || g_frame - r->firstFrame >= 60)
+        return false;
+    if (!IsWanted(netId)) g_wanted[g_wantedNext++ % 8] = {netId, g_frame};
+    return true;
+}
+
 int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16_t serial)) {
     if (!WorldSyncHostPresent() || g_remotePaused) return 0;
     int n = 0;
@@ -2411,15 +2438,16 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
         if (e.hp == 0) continue;  // what BindEnemies would bind
         // A moment for one of ours to show up and be bound; none comes for what a callback made, when ours are skipped
         // (TODO 1.322 rule B: the Twin Lords' pools and ice spikes came 0.5 s late, your look 2026-11-29).
-        const bool noWait = (e.flags & kFlagCallbackMade) && PuppetSkipsEnemyCallbacks();
+        // ... nor for one a grab of our Sora waits for (TODO 1.339: Groundshaker's path helper, made by its script).
+        const bool noWait = ((e.flags & kFlagCallbackMade) && PuppetSkipsEnemyCallbacks()) || IsWanted(r.netId);
         if (g_frame - r.firstFrame < 30 && !noWait) continue;
         if (noWait && g_frame - r.firstFrame < 30 && g_noWaitLogs < 10) {
             bool logged = false;
             for (std::uint16_t id : g_noWaitLogged) logged |= id == r.netId;
             if (!logged) {
                 g_noWaitLogged[g_noWaitLogs++] = r.netId;
-                Log("world sync: the host's #%u (%s) came from a callback we skip: copied without the 0.5 s wait",
-                    r.netId, Model(r.objId));
+                Log("world sync: the host's #%u (%s) %s: copied without the 0.5 s wait", r.netId, Model(r.objId),
+                    IsWanted(r.netId) ? "is one a grab of our Sora waits for" : "came from a callback we skip");
             }
         }
         bool taken = false;

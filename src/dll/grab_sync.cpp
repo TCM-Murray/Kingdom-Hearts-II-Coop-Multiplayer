@@ -181,6 +181,7 @@ constexpr std::uint64_t kMaxFrames = 60 * 30;       // host: a grab this long af
 // logged. The old 250 ms ended a grab early on a lag spike (TODO 8.11; 6.3).
 constexpr std::uint32_t kStreamEndMs = 2000;
 constexpr std::uint64_t kMaxWaitFrames = 30;        // friend: an event waits at most this long for its playback time
+constexpr std::uint64_t kGrabberWaitFrames = 30;    // ... and for a grabber the host just made (TODO 1.339)
 constexpr float kShotNear = 30.0f;                  // friend: a scene camera waits until its owner is this close
 constexpr std::uint64_t kShotWaitFrames = 15;       // ... at most this long after its playback time
 constexpr std::uint32_t kCarrying = 1u << 15;       // +0x18C: a parent that keeps a flag-1 rider (F735)
@@ -306,7 +307,7 @@ bool g_placeSync = true;  // KH2COOP_GRAB_PLACE (both games): the script's place
 struct Inbound {
     Event e;
     std::uint64_t frame;  // ours, when it came
-    std::uint64_t due;    // ours, when a scene camera first waited (ShotReady), 0 before
+    std::uint64_t due;    // ours, when a scene camera (ShotReady) or a call for its grabber first waited, 0 before
 };
 Inbound g_inbox[64];
 int g_inboxCount = 0;
@@ -628,13 +629,26 @@ void NoteEarlyMotion(std::uintptr_t by, std::uint8_t op, std::int32_t motion) {
     if (g_earlyCount < 4) g_early[g_earlyCount++] = {by, g_frame, op, motion};
 }
 
+// World sync's number for an actor a grab names, given now if it has none yet: Groundshaker's script makes its path
+// helper and puts our Sora on it in one step (F1034), before the helper's first update numbers it, so the attach went
+// out naming 'host#0' and the friend's game could never run it (TODO 1.339). Only what world sync tracks anyway
+// (enemies, field objects, NPCs): a party member never becomes one of its enemies.
+std::uint16_t NetIdNow(std::uintptr_t actor, std::uint16_t* instance) {
+    const std::uint16_t id = WorldSyncNetIdOf(actor, instance);
+    if (id || !actor || !WorldSyncShared(actor)) return id;
+    const std::uint16_t now = WorldSyncTrackNow(actor);
+    static std::uint32_t logs = 0;
+    if (now && logs++ < 20) Log("grab sync: %s had no number yet: #%u given now, for the friend's game", Model(actor), now);
+    return now;
+}
+
 void SendEarlyMotions(std::uintptr_t by) {
     for (int i = 0; i < g_earlyCount; ++i) {
         const EarlyMotion& m = g_early[i];
         if (m.by != by || m.frame != g_frame) continue;
         Event e{};
         std::uint16_t instance = 0;
-        e.netId = WorldSyncNetIdOf(by, &instance);
+        e.netId = NetIdNow(by, &instance);
         e.instance = instance;
         e.op = m.op;
         e.a = m.motion;
@@ -1326,6 +1340,10 @@ void ApplySoraFade(const Event& e, std::uintptr_t sora) {
             e.a == 1 ? "our Sora" : "its Sora's copy here");
 }
 
+bool NeedsGrabber(std::uint8_t op) {
+    return op == kOpCapture || op == kOpAttach || op == kOpCamera || op == kOpJump || op == kOpSysJump;
+}
+
 void Apply(const Event& e) {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t sora = Read<std::uintptr_t>(exe + game::kListHead);
@@ -1370,7 +1388,7 @@ void Apply(const Event& e) {
     std::uintptr_t by = e.netId ? WorldSyncBoundActor(e.netId, e.instance) : 0;
     // The jump and lift too: the grab motions, attach and lift after them need our grabber, and a jump left alone
     // stood our Sora in its motion 3 until a hit (bench 2026-10-31 20:47:44, the robot killed in our game).
-    bool needsBy = e.op == kOpCapture || e.op == kOpAttach || e.op == kOpCamera || e.op == kOpJump || e.op == kOpSysJump;
+    bool needsBy = NeedsGrabber(e.op);
     const char* op = e.op < sizeof(kOpNames) / sizeof(kOpNames[0]) ? kOpNames[e.op] : "?";
     // A grabber killed with the host's still runs the host's calls on our Sora while it dies (its brain is on for its
     // death): the Aerial Knocker's Rapid Blow drop (capture 254) comes as it fades out, and left our Sora in the strike
@@ -1474,6 +1492,10 @@ void Apply(const Event& e) {
             case kOpAttach: {
                 if (e.raw == 1) {  // our Sora on our grabber's bone: its parent moves it from here (HeldFollow leaves it)
                     reinterpret_cast<PFN_Attach>(exe + kAttach)(sora, by, e.a, e.b);
+                    if (e.v[0] || e.v[1] || e.v[2]) {  // beside the host's Sora on the same parent (FollowerAttach)
+                        std::memcpy(reinterpret_cast<float*>(sora + game::kActorPlace), e.v, sizeof(float) * 3);
+                        if (Logs()) Log("grab sync: our Sora goes on our %s %.0f to the side of the host's", Model(by), e.v[0]);
+                    }
                     if (e.b & 1) HoldOn(sora, by);  // kept on until our grabber carries (see the top)
                     else g_carryWait = {};
                     break;
@@ -1907,13 +1929,15 @@ struct BothGrab {
     const char* model;
     std::uint32_t again;    // an RC on it that starts that grab again (0 none): either player's press leads again
     std::int32_t steps[5];  // [0] the grab's hold motion, then the captures of our Sora the copy repeats (0 = none)
+    float side;             // the copy's place beside our Sora when both go on one parent (its frame's x; F610)
 };
 constexpr BothGrab kBothGrabs[] = {
     // Groundshaker (Pride Lands 0A/0F): its opening grab right after Sora gains control (your ask 11-30); its second
     // Fend (644, once hurt) starts that rush again (F1020, your pick 'Host leads again'). Steps: the hold 252, the
     // throw 255, Fend's hold 256, its win 257 and its loss 258 (F1015, F1017, L2170). Not a Leap's 253 (F1022) or a
     // stomp's 254 (F1011): each Sora gets its own.
-    {"B_LK120", 644, {252, 255, 256, 257, 258}},
+    // Side 70: the two Soras rode its path helper as one (your look 11-30, 'separate them slightly', TODO 1.339).
+    {"B_LK120", 644, {252, 255, 256, 257, 258}, 70.0f},
 };
 
 const BothGrab* BothGrabRow(std::uintptr_t boss) {
@@ -1980,10 +2004,12 @@ void FollowerGrab(std::uintptr_t by) {
     g_followGrab = true;
 }
 
-void FollowerQueue(std::uint8_t op, std::uintptr_t by, std::int32_t a, std::int32_t b, std::uint64_t raw) {
+void FollowerQueue(std::uint8_t op, std::uintptr_t by, std::int32_t a, std::int32_t b, std::uint64_t raw,
+                   const float* v = nullptr) {
     Event e{};
+    if (v) std::memcpy(e.v, v, sizeof(float) * 3);
     std::uint16_t instance = 0;
-    e.netId = by ? WorldSyncNetIdOf(by, &instance) : 0;
+    e.netId = by ? NetIdNow(by, &instance) : 0;
     e.instance = instance;
     e.op = op;
     e.a = a;
@@ -2020,15 +2046,18 @@ bool FollowerCapture(std::uintptr_t boss, std::uintptr_t copy, std::int32_t moti
 // callback and its owner are never copied), kept on until the parent carries (HoldOn, F735), and sent.
 void FollowerAttach(std::uintptr_t by, std::uintptr_t parent, std::uintptr_t copy, std::int32_t a, std::int32_t b) {
     FollowerGrab(by);
+    // Beside our Sora, not in it: the attach zeroes the copy's place, now an offset in the parent's frame (F610).
+    const float side[3] = {g_follower.row ? g_follower.row->side : 0.0f, 0.0f, 0.0f};
     __try {
         reinterpret_cast<PFN_Attach>(ExeBase() + kAttach)(copy, parent, a, b);
+        if (side[0]) std::memcpy(reinterpret_cast<float*>(copy + game::kActorPlace), side, sizeof(side));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("grab sync: follower: the copy's attach on %s failed (exception)", Model(parent));
         return;
     }
     if (b & 1) HoldOn(copy, parent);
     else g_carryWait = {};  // a new attach of the copy writes its own flags
-    FollowerQueue(kOpAttach, parent, a, b, 1);  // raw 1: the copy goes on it
+    FollowerQueue(kOpAttach, parent, a, b, 1, side);  // raw 1: the copy goes on it
     ++g_follower.attaches;
     if (FollowerLogs())
         Log("grab sync: follower: the copy goes on %s with our Sora (%d, %d), sent to the friend", Model(parent), a, b);
@@ -2654,7 +2683,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     bool hold = false;
     std::uintptr_t grabber = offCopy ? off : copyOn ? ActorArg(args[1]) : target >= 1 || index == 164 ? ActorArg(args[0]) : by;
     std::uint16_t instance = 0;
-    e.netId = WorldSyncNetIdOf(grabber, &instance);
+    e.netId = NetIdNow(grabber, &instance);
     e.instance = instance;
     if ((forCopy || bothOnly) && !e.netId) return stayHere();  // the friend's game has no such enemy to run it on
     if (offCopy && !e.netId) return false;
@@ -3130,6 +3159,17 @@ void GrabSyncFrame() {
             bool now = !waiting && (step || in.e.op == kOpArenaPlace || in.e.op == kOpPlayerCall || !target ||
                                     static_cast<std::int32_t>(target - in.e.ms) >= 0 ||
                                     g_frame - in.frame >= kMaxWaitFrames);
+            // A grabber the host's script made in the same step as this call (Groundshaker's path helper, F1034): its
+            // copy here comes a few frames later, and the call waits for it in the host's order (TODO 1.339).
+            if (now && NeedsGrabber(in.e.op) && in.e.netId && !WorldSyncBoundActor(in.e.netId, in.e.instance) &&
+                g_frame - in.frame < kGrabberWaitFrames && WorldSyncHostPending(in.e.netId, in.e.instance)) {
+                now = false, waiting = true;
+                if (!in.due) in.due = g_frame;
+            } else if (now && in.due && in.e.op != kOpCamera && NeedsGrabber(in.e.op) && Logs()) {
+                Log("grab sync: the host's %s waited %llu frames for its grabber (host#%u): %s", kOpNames[in.e.op],
+                    static_cast<unsigned long long>(g_frame - in.due), in.e.netId,
+                    WorldSyncBoundActor(in.e.netId, in.e.instance) ? "ours is here" : "none came");
+            }
             if (now && in.e.op == kOpCamera && !ShotReady(in)) {
                 now = false, waiting = true;
                 if (g_placeSync) g_callsWaitMs = in.e.ms ? in.e.ms : 1;  // the held stream's start waits too
