@@ -103,6 +103,10 @@ Kind KindOf(int table, int index) {
             case 194: case 195:  // trap_obj_set_stealth / reset_stealth (render object actor+0x7B0)
             case 70: case 71:    // trap_obj_set_flag / reset_flag (bits of actor+0x120)
             case 211: case 212:  // trap_obj_pattern_enable / disable (bits of actor+0xD10)
+            // trap_obj_pattern_reset (exe+0x42BAB0, the same code as 1/212: clears bit n of +0xD10). Groundshaker's
+            // script turns its pattern 1 off with it: the friend's stayed on and its core showed inside the body,
+            // out of the friend's reach (TODO 1.336); Data Luxord, B_EX400, B_HE100/110 and Willy reset theirs too.
+            case 324:
             case 52: case 53: case 54:  // method_obj_enable / disable / reset_collision (actor+0x5A8)
             case 349:            // trap_obj_effect_kill_all
             // trap_obj_shadow_move_start / end (exe+0x42FBF0 / 0x42FC10): bit 6 of actor+0x8C8, the Shadow's
