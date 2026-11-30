@@ -2257,7 +2257,10 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
             Log("grab sync: %s's jump on the copy (flag %u, the copy %s): %s", Model(by), flag,
                 hook ? "hooked" : "not hooked", launch ? "a launch, sent with no grab (TODO 1.193)" : "not sent");
     }
-    if ((index == 55 || index == 128) && !g_grab && !launch && GrabSyncLastHooked(by) != 2) return false;  // the hooker's jumps
+    // The hooker's jumps; and the copy's own climb when our Sora was hooked last (both climb, TODO 1.338).
+    if ((index == 55 || index == 128) && !g_grab && !launch && GrabSyncLastHooked(by) != 2 &&
+        !ReactionSyncBothPressNow(by, 2))
+        return false;
     Event e{};
     bool hold = false;
     std::uintptr_t grabber = offCopy ? off : copyOn ? ActorArg(args[1]) : target >= 1 || index == 164 ? ActorArg(args[0]) : by;
@@ -2390,6 +2393,66 @@ int GrabSyncHolding(std::uintptr_t enemy) {
 }
 
 bool GrabSyncHoldsPlayer(std::uintptr_t enemy) { return GrabSyncHolding(enemy) != 0; }
+
+namespace {
+// EXCEPTION TABLE of 'a boss holds one player at a time' (the gates: memory 'exceptions-to-general-rules';
+// docs/DECISIONS.md 'Exceptions to the general rules'): a boss whose grab both Soras go through (your picks 2026-11-29,
+// TODO 1.338). Our Sora leads: it stays the boss's player and target from its room's start until the boss lets go of
+// it after its first grab (step 2: an opening rush grabs only a target that is 'the player', F1016; step 3: the copy
+// will follow that grab). At 5 rows, rethink.
+struct BothGrab {
+    const char* model;
+    std::uint32_t again;  // an RC on it that starts that grab again (0 none): either player's press leads again
+};
+constexpr BothGrab kBothGrabs[] = {
+    // Groundshaker (Pride Lands 0A/0F): its opening grab right after Sora gains control (your ask 11-30); its second
+    // Fend (644, once hurt) starts that rush again (F1020, your pick 'Host leads again').
+    {"B_LK120", 644},
+};
+struct HostLead {
+    std::uint32_t epoch;    // WorldSyncEpoch() it is for: a new room, a Continue or a Retry starts it again
+    std::uintptr_t holder;  // the row's actor that grabbed our Sora: compared within that epoch only
+    bool done;
+};
+HostLead g_lead{};
+}  // namespace
+
+bool GrabSyncHostLeads(std::uintptr_t boss) {
+    if (!g_on || !g_host || !boss) return false;
+    const char* model = Model(boss);
+    bool row = false;
+    for (const BothGrab& g : kBothGrabs) row = row || !std::strcmp(model, g.model);
+    if (!row) return false;
+    const std::uint32_t epoch = WorldSyncEpoch();
+    if (g_lead.epoch != epoch) {
+        g_lead = {epoch, 0, false};
+        Log("grab sync: %s leads with our Sora: its player and target until it lets go of our Sora after its first "
+            "grab (kBothGrabs, TODO 1.338)", model);
+    }
+    if (g_lead.done) return false;
+    const int holds = GrabSyncHolding(boss);  // 1 our Sora, 2 the copy
+    if (holds == 1 && !g_lead.holder) g_lead.holder = boss;
+    if (holds == 2 || (boss == g_lead.holder && holds != 1)) {
+        g_lead.done = true;
+        Log("grab sync: %s %s: the nearer player again (kBothGrabs)", model,
+            holds == 2 ? "holds the copy" : "let go of our Sora after its first grab");
+        return false;
+    }
+    return true;
+}
+
+void GrabSyncLeadAgain(std::uintptr_t target, std::uint32_t command) {
+    if (!g_on || !g_host || !target) return;
+    const char* model = Model(target);
+    for (const BothGrab& g : kBothGrabs) {
+        if (!g.again || command != g.again || std::strcmp(model, g.model)) continue;
+        g_lead = {WorldSyncEpoch(), 0, false};
+        // Its script compares target and player in this frame, before the 10-frame sweep (interactive bench 2, F1016).
+        AggroRetargetNow(target);
+        Log("grab sync: command %u on %s starts its grab again: it leads with our Sora until it lets go (kBothGrabs, "
+            "TODO 1.338)", command, model);
+    }
+}
 
 bool GrabSyncCopyHookedBy(std::uintptr_t actor) {
     if (!g_on || !g_host || !actor || !g_grab || g_grabber != actor) return false;  // a launch's hook is no grab

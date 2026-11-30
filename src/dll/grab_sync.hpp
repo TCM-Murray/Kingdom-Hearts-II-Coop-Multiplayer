@@ -42,6 +42,12 @@ bool GrabSyncCopyLaunchedBy(std::uintptr_t actor);
 bool GrabSyncHoldsPlayer(std::uintptr_t enemy);
 // Host: the player this enemy holds now (as GrabSyncHoldsPlayer): 0 none, 1 our Sora, 2 the friend's copy.
 int GrabSyncHolding(std::uintptr_t enemy);
+// Host: a kBothGrabs boss whose player and target stay our Sora now: from its room's start until it lets go of our
+// Sora after its first grab (TODO 1.338 step 2; aggro.cpp asks it for both).
+bool GrabSyncHostLeads(std::uintptr_t boss);
+// Host: either player's press of a command on `target` that starts a kBothGrabs grab again (Groundshaker's 644):
+// our Sora leads again until that grab is let go (reaction_sync.cpp, both press paths).
+void GrabSyncLeadAgain(std::uintptr_t target, std::uint32_t command);
 // Host: this actor's grab of the friend's copy is on (the grab the friend's game is told of, so its Sora is captured
 // by it there), and a script thread of it holds the copy by a hook now. Whatever its team.
 bool GrabSyncCopyHookedBy(std::uintptr_t actor);

@@ -15,6 +15,9 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor);
 void AggroBossActedOn(std::uintptr_t boss, bool copy, const char* what);
 // Host: whom our enemy goes for now (world_sync.cpp sends it): 1 = our Sora, 2 = the friend's copy, 0 = neither / not
 // known. A boss: its current pick (the nearer player); others: their target slot.
+// The enemy's target rule now instead of at the next 10-frame sweep: the caller holds `enemy` live in this frame (an
+// RC press on it). A script may compare its target in the same frame (Groundshaker's 644, F1016, TODO 1.338).
+void AggroRetargetNow(std::uintptr_t enemy);
 int AggroTargetOf(std::uintptr_t actor);
 
 }  // namespace kh2coop

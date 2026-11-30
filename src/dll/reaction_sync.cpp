@@ -231,6 +231,7 @@ struct Used {  // host: the last use of a command on a boss by each player, for 
     std::uintptr_t boss;
     std::uint32_t cmd;
     std::uint64_t frame;  // the use, or the last frame a script held that player after it
+    std::uint64_t pressed;  // the use's own frame (`frame` moves on while held)
     bool held;            // a script has held that player since (logged once)
 };
 constexpr std::uintptr_t kActorHook = 0xD48;  // the script thread holding this actor, or 0 (trap_obj_hook)
@@ -449,6 +450,9 @@ constexpr BothRc kBothRcs[] = {
     // Final Xemnas's Reversal: each Sora counters the attack aimed at it; the one dropped got hit (TODO 1.242).
     {"B_EX170_LAST", 635},       // the story fight
     {"B_EX170_LAST_LV99", 635},  // the Limit Cut / data one
+    // Groundshaker's climb onto its back (Leap, then Leap): each Sora climbs at once (your pick 2026-11-29, TODO 1.338).
+    {"B_LK120", 366},
+    {"B_LK120", 520},
 };
 bool ForBothPlayers(std::uintptr_t on, std::uint32_t cmd) {
     for (const BothRc& row : kBothRcs)
@@ -687,7 +691,8 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
                 command, Model(target), g_friendUsed.cmd);
             return;
         }
-        g_hostUsed = {target, command, g_frame};
+        g_hostUsed = {target, command, g_frame, g_frame};
+        GrabSyncLeadAgain(target, command);  // a kBothGrabs RC that starts its grab again (TODO 1.338)
         AggroBossActedOn(target, false, "took our command");  // the mirror of the friend's (TODO 1.156)
         char text[200];
         InfoText(info, text, sizeof(text));
@@ -1018,7 +1023,8 @@ void RunUse() {
     // Noted before the script event: its script makes camera calls inside it (grab_sync.cpp asks whose they are;
     // Dark Thorn's trap_camera_watch at Step Vault, F389).
     Used before = g_friendUsed;
-    g_friendUsed = {boss, g_use.cmd, g_frame};
+    g_friendUsed = {boss, g_use.cmd, g_frame, g_frame};
+    GrabSyncLeadAgain(boss, g_use.cmd);  // a kBothGrabs RC that starts its grab again: our Sora leads (TODO 1.338)
     __try {
         reinterpret_cast<PFN_TargetInit>(ExeBase() + kTargetInit)(g_info);
         reinterpret_cast<PFN_TargetSet>(ExeBase() + kTargetSet)(g_info, boss, g_use.part ? g_use.part - 1 : 0);
@@ -1370,6 +1376,11 @@ int ReactionSyncRcUser(std::uintptr_t boss) {
     bool theirs = g_friendUsed.boss == boss && g_frame - g_friendUsed.frame <= 1;
     if (ours && theirs) return g_hostUsed.frame >= g_friendUsed.frame ? 1 : 2;
     return ours ? 1 : theirs ? 2 : 0;
+}
+
+bool ReactionSyncBothPressNow(std::uintptr_t boss, int player) {
+    const Used& u = player == 2 ? g_friendUsed : g_hostUsed;
+    return g_on && g_host && boss && u.boss == boss && u.pressed == g_frame && ForBothPlayers(boss, u.cmd);
 }
 
 void ReactionSyncFrame() {

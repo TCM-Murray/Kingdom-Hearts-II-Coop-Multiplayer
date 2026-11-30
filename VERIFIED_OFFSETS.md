@@ -1497,6 +1497,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1016 | Groundshaker's opening rush grabs only when its battle target is the same object as `trap_sysobj_player` (`obj_cmp`); otherwise it chases with nobody held and ends with a strike on that player. In co-op the two differed on its first rush in three runs. | two-PC run and benches, host trap logs | 2026-11-29 |
 | F1017 | Groundshaker's Fend: RC 660 starts its hold (capture 256, the Sora attached to the core, serial 7, at part 1); each RC 503 use counts one. In two benches 15 uses gave the success (capture 257) about 240 frames after the 660. | benches, host trap logs | 2026-11-29 |
 | F1018 | Data Xemnas's desperation move captures each player and Riku in turn (1/29 motion 252 at pc 1054) and hooks each in the same frame (1/112, hook 8656), while it already holds the first; Groundshaker's stomp captures a second player with no hook (F1011). | xend bench, host trap log | 2026-11-29 |
+| F1020 | Groundshaker's RC 644 (Fend, offered once it is hurt) starts act `atk_force_rush`, its opening rush again. In one bench run the press was followed by the rush's chase (motion 221, pc 18983) and, its target and player on different Soras, no capture. | Bdxio decode; interactive bench, host trap log | 2026-11-30 |
+| F1021 | Groundshaker's rush compares its target with its player (F1016) in the same frame as the RC press that starts it (644), and captures (252) in that frame when they match: a target set later in that frame is too late. | two interactive benches, host trap log | 2026-11-30 |
 
 ### Rooms, loading and missions
 

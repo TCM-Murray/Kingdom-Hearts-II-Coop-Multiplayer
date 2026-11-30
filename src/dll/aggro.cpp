@@ -291,6 +291,8 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     if (g_downedStay && copy && soraUp != copyUp && Dist2(enemy, soraUp ? sora : copy) >= kSwapMinDist * kSwapMinDist) {
         std::uintptr_t companion = NearUpCompanion(enemy);
         want = companion ? companion : soraUp ? copy : sora;
+    } else if (soraUp && GrabSyncHostLeads(enemy)) {
+        want = sora;  // its opening grab takes a target that is also 'the player' (BossOnCopy; kBothGrabs, F1016)
     } else if (soraUp && copyUp && WorldSyncIsNpc(enemy)) {
         // NPCs follow the nearer Sora both ways (your pick 2026-11-01, TODO 1.163): an enemy, once on the copy, stays
         // there; BC's helpers then kept the friend's Sora all the minigame (bench 2026-11-01 15:26 and 15:32).
@@ -378,8 +380,17 @@ bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, c
     std::uint64_t now = GetTickCount64();
     BossPick* oldest;
     BossPick* p = FindPick(boss, &oldest);
-    if (p && now < p->holdUntil) return p->copy;
     bool soraUp = !(g_downedAggro && DownedIsDown()), copyUp = !(g_downedAggro && PeerDowned());
+    // A kBothGrabs boss leads with our Sora until its first grab of it is let go; before the holds below, so no press
+    // of the friend's or grab can flip it (TODO 1.338 step 2; MaybeRetarget keeps its target on our Sora too).
+    if (soraUp && GrabSyncHostLeads(boss)) {
+        if (!p || p->copy) {
+            if (!p) p = oldest;
+            *p = {boss, false, now, 0};
+        }
+        return false;
+    }
+    if (p && now < p->holdUntil) return p->copy;
     // The player its script holds (hooked, grab sync's victim) stays its player until the let-go, unless that one is
     // down (TODO 1.191, your picks 2026-11-13; F532: the Hydra's player poll freed Urninator's attack when we switched
     // to the nearer Sora off the flung, still-hooked copy).
@@ -441,6 +452,12 @@ void AggroBossActedOn(std::uintptr_t boss, bool copy, const char* what) {
                 copy ? "the friend's copy" : "our Sora", static_cast<unsigned long long>(kBossActHoldMs / 1000),
                 changed ? " (switched to it)" : "");
     }
+}
+
+void AggroRetargetNow(std::uintptr_t enemy) {
+    if (!g_realSetTarget || !(g_copyAggro || g_downedAggro) || !enemy) return;
+    auto slot = reinterpret_cast<std::uint32_t*>(enemy + kTargetSlot);
+    MaybeRetarget(slot, static_cast<int>(slot[3]), enemy);
 }
 
 int AggroTargetOf(std::uintptr_t actor) {
