@@ -21,9 +21,15 @@ void GrabSyncFreeCopyForRc(std::uintptr_t copy);
 void GrabSyncAfterUpdate(std::uintptr_t actor);
 // Script call thunk (world_census.cpp), before the game's function: true = not run in our game (sent instead).
 bool GrabSyncHolds(int table, int index, const std::uint64_t* args);
-// Host: after the game ran a script's attach (1/18, its arguments): the copy put on a parent that doesn't carry yet
-// stays on until it does (F735, TODO 1.255). From world_census.cpp's call hook.
-void GrabSyncAfterAttach(const std::uint64_t* args);
+// Host: after the game ran a script's attach (1/18), capture (1/29) or strike (2/17), with its first four arguments and
+// its result (1/29: the capture id). An attach of the copy on a parent that doesn't carry yet stays on until it does
+// (F735, TODO 1.255); the same call on our Sora in a kBothGrabs grab the copy follows is made on the copy too (TODO
+// 1.338 step 3). From world_census.cpp's call hook.
+void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uint64_t result);
+// Host: the friend's copy follows our Sora through this kBothGrabs boss's grab now (by its model: both of its actors).
+// Its cameras, flashes and information messages show in both games, only the host's presses count on it, and the copy
+// attached to it isn't its player (TODO 1.338 step 3).
+bool GrabSyncFollows(std::uintptr_t boss);
 // Host: an enemy's grab of the friend's copy is on and the copy is still grabbed (grab motion, attached or hooked):
 // puppet.cpp leaves its motion and place to the script.
 bool GrabSyncCopyHeld();

@@ -565,8 +565,10 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
         }
         // A player attached to it is the one it holds, bosses too: Shadow Stalker's ground trap swallows with
         // trap_obj_attach, then strikes "the player"; the held copy's own place reads (0, 0, 0), so the nearer-player
-        // rule below saw it far away and our Sora got the strike (TODO 1.177, F446).
-        if (AttachedTo(copy) == actor) {
+        // rule below saw it far away and our Sora got the strike (TODO 1.177, F446). Not a boss whose grab the copy
+        // follows our Sora through: its script holds our Sora, and Fend's win or loss (on 'the player') would act on
+        // the copy and leave our Sora in its hold (TODO 1.338 step 3).
+        if (AttachedTo(copy) == actor && !GrabSyncFollows(actor)) {
             ++g_aiSwaps;
             return copy;
         }

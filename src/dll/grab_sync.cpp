@@ -126,6 +126,7 @@
 #include "aggro.hpp"
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "downed.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
 #include "motion_mirror.hpp"
@@ -1162,7 +1163,7 @@ void ClearMissingCaptureMotions(std::uintptr_t sora) {
 }
 
 // A rider put on a parent that doesn't carry yet (see the top): its attach flag bit 0 cleared so the game keeps it on,
-// set back once the parent carries or after kCarryWaitFrames. The rider is the host's copy (GrabSyncAfterAttach) or the
+// set back once the parent carries or after kCarryWaitFrames. The rider is the host's copy (GrabSyncAfterCall) or the
 // friend's Sora (Apply's attach). Kept across frames: the same objects while the rider, found again each frame, still
 // holds that parent handle and the actor there has the same object row; a detach, a let go or a new attach ends it.
 struct CarryWait {
@@ -1716,14 +1717,6 @@ bool ShotReady(Inbound& in) {
 
 }  // namespace
 
-void GrabSyncAfterAttach(const std::uint64_t* args) {
-    if (!g_on || !g_host) return;
-    std::uintptr_t copy = PuppetCloneActor();
-    if (!copy || ActorArg(args[0]) != copy) return;
-    if (args[3] & 1) HoldOn(copy, ActorArg(args[1]));
-    else g_carryWait = {};  // a new attach of the copy writes its own flags
-}
-
 void GrabSyncInit(bool host) {
     g_host = host;
     g_on = EnvInt("KH2COOP_GRAB_SYNC", 1) == 1;
@@ -1905,6 +1898,357 @@ bool RefuseOwnGrab(int index, const std::uint64_t* args) {
 
 namespace {
 
+// EXCEPTION TABLE of 'a boss holds one player at a time' (the gates: memory 'exceptions-to-general-rules';
+// docs/DECISIONS.md 'Exceptions to the general rules'): a boss whose grab both Soras go through (your picks 2026-11-29,
+// TODO 1.338). Our Sora leads: it stays the boss's player and target from its room's start until the boss lets go of
+// it after its first grab (step 2: an opening rush grabs only a target that is 'the player', F1016). Step 3: the copy
+// follows our Sora through that grab (the follower, below). At 5 rows, rethink.
+struct BothGrab {
+    const char* model;
+    std::uint32_t again;    // an RC on it that starts that grab again (0 none): either player's press leads again
+    std::int32_t steps[5];  // [0] the grab's hold motion, then the captures of our Sora the copy repeats (0 = none)
+};
+constexpr BothGrab kBothGrabs[] = {
+    // Groundshaker (Pride Lands 0A/0F): its opening grab right after Sora gains control (your ask 11-30); its second
+    // Fend (644, once hurt) starts that rush again (F1020, your pick 'Host leads again'). Steps: the hold 252, the
+    // throw 255, Fend's hold 256, its win 257 and its loss 258 (F1015, F1017, L2170). Not a Leap's 253 (F1022) or a
+    // stomp's 254 (F1011): each Sora gets its own.
+    {"B_LK120", 644, {252, 255, 256, 257, 258}},
+};
+
+const BothGrab* BothGrabRow(std::uintptr_t boss) {
+    const char* model = boss ? Model(boss) : "?";
+    for (const BothGrab& g : kBothGrabs)
+        if (!std::strcmp(model, g.model)) return &g;
+    return nullptr;
+}
+
+bool IsFollowStep(const BothGrab* row, std::int32_t motion) {  // steps[1..]
+    for (std::size_t i = 1; i < sizeof(row->steps) / sizeof(row->steps[0]); ++i)
+        if (row->steps[i] && row->steps[i] == motion) return true;
+    return false;
+}
+
+// The follower (TODO 1.338 step 3, your picks 2026-11-30). When a kBothGrabs boss captures our Sora in its grab's hold
+// motion (steps[0]) with no hook on it yet, our Sora leads (GrabSyncHostLeads) and the copy is up and held by nothing,
+// the copy goes through that grab with our Sora: after each of the game's own calls on our Sora, the same game function
+// runs on the copy (a step's capture, the attach with its two numbers but never its callback, a detach, the boss's
+// strike) and the same goes to the friend's game in the grab stream. Hooks are never repeated (its script keeps one
+// grab record and one Fend counter): the copy's own Leap 253 and a stomp's 254 are the script's own (kept,
+// NoteSecondCapture), and while our Sora keeps the grab's own hook the copy goes back to the hold motion when its
+// capture motion ends, as that hook does for its Sora (its loop at script label 19413). It ends at our Sora's first free frame, or when
+// something it needs is gone. A copy that is down or held at the grab's start stays out (your pick: no late join).
+// Kept across frames: the boss as world sync's number in the epoch it started in (found again each frame), the copy's
+// address only compared with PuppetCloneActor(), the row (static data). Everything else is read again at its use.
+struct Follower {
+    bool live;
+    std::uint32_t epoch;            // WorldSyncEpoch() at its start
+    std::uint16_t netId, instance;  // the boss, as world sync's number
+    std::uintptr_t copy;            // the copy at its start: only compared, never read through
+    const BothGrab* row;
+    std::uint32_t hooks;            // hooks on our Sora since the start: the first is the grab's own (the hold loop)
+    std::uint64_t frame;            // its start
+    std::uint32_t logs;             // its own log cap: a room's 80 lines would hide it
+    std::uint32_t captures, returns, attaches, detaches, strikes, kept, cameras, flashes;
+    std::uintptr_t cameraBy;        // the owner of its last camera in both games: only compared (FollowerOff)
+};
+Follower g_follower{};
+// The copy's grab is a follow's: its let go gives the boss no 2 s on the copy (its script goes on with our Sora).
+// Cleared when that let go is sent, ~10 frames after the follow ends (TODO 1.338 step 3).
+bool g_followGrab = false;
+std::uint32_t g_followerOut = 0, g_followerLetGo = 0;  // lines with no follow live
+constexpr std::uint32_t kMotionEnded = 1u << 1;  // +0x18C bit 1: its motion has ended (1/14 motion_is_end, L2069)
+
+bool FollowerLogs() { return g_follower.logs++ < 60; }
+
+// The copy now, if it is the one the follow started with; else 0 (the old address is never read).
+std::uintptr_t FollowerCopy() {
+    const std::uintptr_t copy = PuppetCloneActor();
+    return g_follower.live && copy && copy == g_follower.copy ? copy : 0;
+}
+
+// The follow's boss, found again by world sync's number in the follow's epoch; 0 when gone or no follow.
+std::uintptr_t FollowerBoss() {
+    return g_follower.live && g_follower.epoch == WorldSyncEpoch()
+               ? WorldSyncHostActor(g_follower.netId, g_follower.instance) : 0;
+}
+
+// Ahead of a grab call on the copy, as GrabSyncHolds does: a place parked in its step first, then the grab.
+void FollowerGrab(std::uintptr_t by) {
+    QueueParkedPlace();
+    StartGrab(by);
+    g_followGrab = true;
+}
+
+void FollowerQueue(std::uint8_t op, std::uintptr_t by, std::int32_t a, std::int32_t b, std::uint64_t raw) {
+    Event e{};
+    std::uint16_t instance = 0;
+    e.netId = by ? WorldSyncNetIdOf(by, &instance) : 0;
+    e.instance = instance;
+    e.op = op;
+    e.a = a;
+    e.b = b;
+    e.raw = raw;
+    Queue(e);
+}
+
+// The game's capture of the copy by `boss` (exe+0x3C6CC0, as trap_obj_motion_capture runs it), sent to the friend as a
+// script's own capture of the copy is. The caller checked both: the boss is the one the game's call just used or world
+// sync's this frame, the copy is PuppetCloneActor() and the follow's.
+bool FollowerCapture(std::uintptr_t boss, std::uintptr_t copy, std::int32_t motion, std::int32_t blendBits,
+                     const char* why) {
+    float blend;  // the script's float, as its bits
+    std::memcpy(&blend, &blendBits, sizeof(blend));
+    FollowerGrab(boss);
+    std::int32_t id = 0;
+    __try {
+        id = reinterpret_cast<PFN_Capture>(ExeBase() + kCapture)(boss + 0x158, copy, motion, blend);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: follower: %s's capture %d of the copy failed (exception)", Model(boss), motion);
+        return false;
+    }
+    g_capturedBy[1] = boss;  // who put the copy in its motion, as NoteVictim notes a script's own capture
+    FollowerQueue(kOpCapture, boss, motion, blendBits, 0);
+    ++g_follower.captures;
+    if (FollowerLogs())
+        Log("grab sync: follower: %s's capture %d of the copy (%s) = %d, sent to the friend", Model(boss), motion, why,
+            id);
+    return true;
+}
+
+// Our Sora went on `parent`: the copy goes on it too with the same two numbers (exe+0x3D9FE0 takes four: the script's
+// callback and its owner are never copied), kept on until the parent carries (HoldOn, F735), and sent.
+void FollowerAttach(std::uintptr_t by, std::uintptr_t parent, std::uintptr_t copy, std::int32_t a, std::int32_t b) {
+    FollowerGrab(by);
+    __try {
+        reinterpret_cast<PFN_Attach>(ExeBase() + kAttach)(copy, parent, a, b);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: follower: the copy's attach on %s failed (exception)", Model(parent));
+        return;
+    }
+    if (b & 1) HoldOn(copy, parent);
+    else g_carryWait = {};  // a new attach of the copy writes its own flags
+    FollowerQueue(kOpAttach, parent, a, b, 1);  // raw 1: the copy goes on it
+    ++g_follower.attaches;
+    if (FollowerLogs())
+        Log("grab sync: follower: the copy goes on %s with our Sora (%d, %d), sent to the friend", Model(parent), a, b);
+}
+
+void FollowerDetach(std::uintptr_t copy, const char* why) {
+    __try {
+        reinterpret_cast<PFN_Actor>(ExeBase() + kDetach)(copy);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: follower: the copy's detach %s failed (exception)", why);
+        return;
+    }
+    FollowerQueue(kOpDetach, 0, 0, 0, 0);  // b = 0: the copy off its parent
+    ++g_follower.detaches;
+    if (FollowerLogs()) Log("grab sync: follower: the copy detached %s, sent to the friend", why);
+}
+
+// The boss's script struck our Sora (2/17, right after the game's own strike and before its attack_free): the same
+// attack strikes the copy through the game's trap, with the copy's own handle as the target (as world_mirror.cpp's
+// ApplyStrike passes one), and goes through world mirror's strike rule, so the friend's game plays it on its Sora. Your
+// pick 2026-11-30: a lost Fend's strike (L2170) and the rush's own end strike with no Fend (F1023) strike both. The
+// attack is the one this call just used: nothing kept.
+void FollowerStrike(const std::uint64_t* at, std::uintptr_t copy) {
+    const auto strike = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(2, 17));
+    const std::uint32_t h = HandleOf(copy);
+    if (!strike || !h || DecodeHandle(h) != copy) {
+        Log("grab sync: follower: the strike on our Sora not repeated on the copy: %s",
+            !strike ? "no strike call" : "no handle for the copy");
+        return;
+    }
+    const std::uint64_t in[4] = {at[0], kTagAddr | h, at[2], at[3]};
+    std::uint64_t args[16] = {in[0], in[1], in[2], in[3]};
+    __try {
+        strike(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: follower: the strike on the copy failed (exception)");
+        return;
+    }
+    WorldMirrorOnTrap(2, 17, in, 4, 0);
+    ++g_follower.strikes;
+    if (FollowerLogs())
+        Log("grab sync: follower: %s's strike on our Sora repeated on the copy (attack %08X), sent to the friend",
+            Model(WorldCensusScriptActor()), static_cast<std::uint32_t>(at[0]));
+}
+
+void FollowerSummary(const char* why, const char* copy) {
+    Log("grab sync: follower: ended (%s) after %.1f s, %s: %u captures (%u back to the hold), %u attaches, %u detaches "
+        "and %u strikes repeated on the copy; %u of its own captures kept; %u cameras and %u flashes in both games",
+        why, (g_frame - g_follower.frame) / 60.0, copy, g_follower.captures, g_follower.returns, g_follower.attaches,
+        g_follower.detaches, g_follower.strikes, g_follower.kept, g_follower.cameras, g_follower.flashes);
+}
+
+// The follow is over. Its cameras ran in both games, so its boss's later flashes are no friend-only shot: the camera
+// marks on that boss are cleared. Groundshaker never resets a camera: kept, its next whitein would go to the friend
+// alone whenever its player is the copy (ReleaseFlashes; TODO 1.338 step 3).
+void FollowerOff() {
+    if (g_follower.cameraBy && g_cameraBy == g_follower.cameraBy) g_cameraBy = 0;
+    if (g_follower.cameraBy && g_bothBy == g_follower.cameraBy) g_bothBy = 0;
+    g_follower.live = false;
+}
+
+// Nothing is called: the room or the copy isn't the follow's any more.
+void FollowerClear(const char* why) {
+    FollowerSummary(why, "nothing called on the copy");
+    FollowerOff();
+}
+
+bool FreeFollowerCopy(std::uintptr_t copy, bool off, bool captured) {
+    __try {
+        if (off) reinterpret_cast<PFN_Actor>(ExeBase() + kDetach)(copy);
+        if (captured) {
+            IdleUnlessCarpet(copy, "the copy at its follow's end");
+            PuppetSetMotion(copy, 0);  // the idle alone leaves the capture motion on (CheckSecondCapture)
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+// The follow's copy off its parent and out of its capture motion, as CheckSecondCapture frees one. No detach from a
+// parent that isn't listed any more: whether the game's detach reads it isn't known. The let go reaches the friend
+// kQuietFrames later, as for any grab of the copy.
+void FollowerEnd(const char* why) {
+    const std::uintptr_t copy = FollowerCopy();
+    std::uint32_t h = 0, flags = 0;
+    const std::uintptr_t parent = copy && ReadAny(copy + kAttachedTo, &h) && h ? DecodeHandle(h) : 0;
+    const bool off = parent && WorldMirrorListed(parent);
+    const bool captured = copy && ReadAny(copy + kFlags18C, &flags) && (flags & kCaptured);
+    const bool done = !(off || captured) || FreeFollowerCopy(copy, off, captured);
+    FollowerSummary(why, !done            ? "freeing the copy failed (exception)"
+                         : off && captured ? "the copy detached and freed from its capture motion"
+                         : off             ? "the copy detached"
+                         : captured        ? "the copy freed from its capture motion"
+                         : h               ? "the copy's parent is gone: no detach"
+                                           : "the copy was free");
+    FollowerOff();
+}
+
+// The boss captured our Sora in its grab's hold motion (after the game's call): the copy follows if our Sora has no
+// hook yet (the hold loop's returns to it come with one: no late start), our Sora leads this grab, and
+// the copy is up and held by nothing (your pick: no late join; 1.332's rule goes on for it then).
+void FollowerStart(std::uintptr_t boss, std::uintptr_t sora, const BothGrab* row, std::int32_t blendBits) {
+    std::uintptr_t hook = 0;
+    if (!ReadAny(sora + kHook, &hook) || hook || !GrabSyncHostLeads(boss)) return;
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (!copy) return;  // no friend in the room
+    PeerPose peer{};
+    std::uint16_t instance = 0;
+    const std::uint16_t netId = WorldSyncNetIdOf(boss, &instance);
+    const char* out = AvatarLinkPeerNow(peer) && peer.downed ? "its Sora is down"
+                      : StillGrabbed(copy)                   ? "something else holds it"
+                      : !netId                               ? "the boss has no world sync number"
+                                                             : nullptr;
+    if (out) {
+        if (g_followerOut++ < 20)
+            Log("grab sync: follower: the copy stays out of %s's grab: %s (no late join, TODO 1.338; %u so far)",
+                Model(boss), out, g_followerOut);
+        return;
+    }
+    g_follower = {};
+    g_follower.live = true;
+    g_follower.epoch = WorldSyncEpoch();
+    g_follower.netId = netId;
+    g_follower.instance = instance;
+    g_follower.copy = copy;
+    g_follower.row = row;
+    g_follower.frame = g_frame;
+    Log("grab sync: follower: the copy goes through %s's grab with our Sora (hold motion %d, TODO 1.338 step 3)",
+        Model(boss), row->steps[0]);
+    if (!FollowerCapture(boss, copy, row->steps[0], blendBits, "the grab's hold, with our Sora's"))
+        FollowerEnd("its first capture failed");
+}
+
+// After the game's call (GrabSyncAfterCall): its capture, attach or strike of our Sora, made on the copy too.
+void FollowerAfterCall(int table, int index, const std::uint64_t* at, std::uint64_t result) {
+    const bool capture = table == 1 && index == 29;
+    std::uintptr_t sora = 0;
+    if ((!g_follower.live && !capture) || !ReadAny(ExeBase() + game::kListHead, &sora) || !sora) return;
+    if (capture) {  // (grabber, actor, motion, blend) = its id; 0: it didn't take
+        const std::uintptr_t boss = ActorArg(at[0]);
+        const BothGrab* row =
+            static_cast<std::int32_t>(result) && ActorArg(at[1]) == sora ? BothGrabRow(boss) : nullptr;
+        const std::int32_t motion = static_cast<std::int32_t>(at[2]), blend = static_cast<std::int32_t>(at[3]);
+        if (!row) return;
+        if (!g_follower.live) {
+            if (motion == row->steps[0]) FollowerStart(boss, sora, row, blend);
+            return;
+        }
+        const std::uintptr_t copy = FollowerCopy();
+        if (copy && row == g_follower.row && IsFollowStep(row, motion) && boss == FollowerBoss())
+            FollowerCapture(boss, copy, motion, blend, "after our Sora's");
+        return;
+    }
+    const std::uintptr_t by = WorldCensusScriptActor(), copy = FollowerCopy();
+    if (!copy || !GrabSyncFollows(by)) return;
+    if (table == 1 && index == 18) {  // (actor, parent, a, b, callback, its owner): our Sora went on parent
+        std::uint32_t h = 0;
+        const std::uintptr_t parent = ActorArg(at[1]);
+        if (ActorArg(at[0]) == sora && parent && parent != copy && ReadAny(sora + kAttachedTo, &h) &&
+            DecodeHandle(h) == parent)
+            FollowerAttach(by, parent, copy, static_cast<std::int32_t>(at[2]), static_cast<std::int32_t>(at[3]));
+        return;
+    }
+    if (table == 2 && index == 17 && WorldMirrorActorArg(at[1]) == sora) {  // (attack, target, ?, ?)
+        if (StillGrabbed(copy)) FollowerStrike(at, copy);
+        else if (FollowerLogs()) Log("grab sync: follower: the strike on our Sora not repeated: the copy isn't held");
+    }
+}
+
+// Before the game's call (GrabSyncHolds): our Sora's detach (1/102) takes the copy off their parent too; a leave (1/28)
+// of the copy's parent takes the copy off it first (the rush's hook leaves its helper right after its detach, pc 19503);
+// a hook on our Sora (1/112) is counted for the hold loop. Never a hook on the copy.
+void FollowerBeforeCall(int index, const std::uint64_t* args) {
+    const std::uintptr_t copy = FollowerCopy();
+    std::uintptr_t sora = 0;
+    std::uint32_t h = 0, ours = 0;
+    if (!copy || !ReadAny(ExeBase() + game::kListHead, &sora) || !sora) return;
+    const std::uintptr_t actor = ActorArg(args[0]);
+    if (index == 112) {
+        if (actor == sora && ++g_follower.hooks <= 2 && FollowerLogs())
+            Log("grab sync: follower: a hook on our Sora: the copy's hold loop %s", g_follower.hooks == 1
+                ? "on (the grab's own hook, script label 19413)" : "off (the next hook, Fend's)");
+        return;
+    }
+    if (!actor || !ReadAny(copy + kAttachedTo, &h) || !h) return;  // the copy rides nothing
+    if (index == 102 && actor == sora && ReadAny(sora + kAttachedTo, &ours) && DecodeHandle(ours) == DecodeHandle(h) &&
+        GrabSyncFollows(WorldCensusScriptActor()))
+        FollowerDetach(copy, "with our Sora");
+    else if (index == 28 && DecodeHandle(h) == actor)
+        FollowerDetach(copy, "before its parent leaves");
+}
+
+// Each frame (host, before the held place): the not-there checks, then the hold loop.
+void FollowerFrame() {
+    if (!g_follower.live) return;
+    if (g_follower.epoch != WorldSyncEpoch()) return FollowerClear("the room changed, or a Retry or Continue");
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (copy != g_follower.copy) return FollowerClear(copy ? "the copy was made again" : "the copy is gone");
+    const std::uintptr_t boss = WorldSyncHostActor(g_follower.netId, g_follower.instance);
+    std::uintptr_t sora = 0, hook = 0;
+    std::uint32_t h = 0, flags = 0;
+    std::int32_t motion = -1;
+    PeerPose peer{};
+    if (!boss) return FollowerEnd("the boss is gone");
+    if (!ReadAny(ExeBase() + game::kListHead, &sora) || !sora) return FollowerEnd("our Sora is gone");
+    if (AvatarLinkPeerNow(peer) && peer.downed) return FollowerEnd("the copy is down");
+    if (DownedIsDown()) return FollowerEnd("our Sora is down");
+    const std::uintptr_t parent = ReadAny(copy + kAttachedTo, &h) && h ? DecodeHandle(h) : 0;
+    if (h && (!parent || !WorldMirrorListed(parent))) return FollowerEnd("the copy's parent is gone");
+    if (!StillGrabbed(sora)) return FollowerEnd("our Sora is free: the grab let go of it");
+    // The hold loop (script label 19413): only while our Sora keeps the grab's own hook, the first since the start.
+    if (g_follower.hooks != 1 || !ReadAny(sora + kHook, &hook) || !hook) return;
+    if (!ReadAny(copy + kFlags18C, &flags) || !(flags & kCaptured) || !(flags & kMotionEnded) ||
+        g_capturedBy[1] != boss || !ReadAny(copy + game::kActorMotion, &motion) || motion == g_follower.row->steps[0])
+        return;
+    if (FollowerCapture(boss, copy, g_follower.row->steps[0], 0, "back to the hold: its capture motion ended"))
+        ++g_follower.returns;
+}
+
 // A boss's script protects 'its player' for a sequence (flag 8 = bit 8 of actor+0x120: no capture, trap_obj_is_star
 // answers 1) and unprotects 'its player' at the end. With two Soras the player it is handed the second time can be
 // the other one (aggro.cpp's swap follows the fight), so the first stayed protected and the script's next wait on it
@@ -1975,6 +2319,15 @@ void NoteSecondCapture(const std::uint64_t* args) {
     const int holds = GrabSyncHolding(grabber);  // 1 our Sora, 2 the copy
     const std::uintptr_t held = holds == 2 ? copy : holds == 1 ? sora : 0;
     if (!held || held == actor || !ReadAny(held + kHook, &hook) || !hook) return;
+    // The follower's own captures by its boss (its Leap 253, a stomp's 254) are the script's own, as in the one-player
+    // game (F1022, F1011): kept, and the hold loop takes it back to the hold motion (TODO 1.338 step 3).
+    if (actor == copy && copy == g_follower.copy && GrabSyncFollows(grabber)) {
+        ++g_follower.kept;
+        if (FollowerLogs())
+            Log("grab sync: follower: %s's capture (motion %d) of the copy kept: its own", Model(grabber),
+                static_cast<int>(args[2]));
+        return;
+    }
     g_second = {actor, actor == copy, g_frame, static_cast<int>(args[2]), {}};
     std::snprintf(g_second.by, sizeof(g_second.by), "%s", Model(grabber));
 }
@@ -2010,6 +2363,24 @@ void CheckSecondCapture() {
 }
 
 }  // namespace
+
+void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uint64_t result) {
+    if (!g_on || !g_host) return;
+    if (table == 1 && index == 18) {  // a script's attach of the copy itself
+        const std::uintptr_t copy = PuppetCloneActor();
+        if (copy && ActorArg(args[0]) == copy) {
+            if (args[3] & 1) HoldOn(copy, ActorArg(args[1]));
+            else g_carryWait = {};  // a new attach of the copy writes its own flags
+            return;
+        }
+    }
+    FollowerAfterCall(table, index, args, result);
+}
+
+bool GrabSyncFollows(std::uintptr_t boss) {
+    return g_on && g_host && boss && g_follower.live && g_follower.epoch == WorldSyncEpoch() &&
+           !std::strcmp(Model(boss), g_follower.row->model);
+}
 
 bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     if (table == 1 && (index == 70 || index == 71) && static_cast<std::int32_t>(args[1]) == 8 && CoopActive())
@@ -2065,9 +2436,17 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
             return true;
         }
         QueueFlash(index, args[0]);
-        if (!g_holdCamera || OurWhitein(by, index)) {
-            if (g_holdCamera && Logs())
+        // A follow's boss shows its grab to both players: its flashes run here too (TODO 1.338 step 3).
+        const bool follow = GrabSyncFollows(by);
+        if (!g_holdCamera || OurWhitein(by, index) || follow) {
+            if (follow) {
+                ++g_follower.flashes;
+                if (FollowerLogs())
+                    Log("grab sync: follower: %s's %s sent to the friend and run in our game too", Model(by),
+                        WorldCensusTrapName(0, index));
+            } else if (g_holdCamera && Logs()) {
                 Log("grab sync: %s's whitein sent to the friend and run in our game too: its whiteout ran here", Model(by));
+            }
             NoteOurFlash(by, index);
             return false;
         }
@@ -2166,6 +2545,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         ++g_heldBack;
         return true;
     }
+    if (index == 102 || index == 28 || index == 112) FollowerBeforeCall(index, args);  // TODO 1.338 step 3
     if (index == 29) NoteSecondCapture(args);
     if (index == 29) NoteVictim(ActorArg(args[0]), ActorArg(args[1]));
     if (index == 112) NoteVictim(WorldCensusScriptActor(), ActorArg(args[0]), true);  // trap_obj_hook(actor, pc, owner)
@@ -2220,6 +2600,15 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
             std::memcpy(seen[k], cameraName, sizeof(seen[k]));
             Log("grab sync: %s's camera '%s' runs in both games (its row covers all its cameras)", Model(by), cameraName);
         }
+    }
+    // While the copy follows our Sora through a kBothGrabs boss's grab, that boss's cameras show both players their
+    // grab: both games, as a kBothCameras row, its resets too (g_bothBy; TODO 1.338 step 3).
+    if (camera && !both && GrabSyncFollows(by)) {
+        both = true;
+        ++g_follower.cameras;
+        g_follower.cameraBy = ActorArg(args[0]);  // the camera case below marks it as g_cameraBy and g_bothBy
+        if (!cameraName[0]) ReadName(args[1], cameraName);
+        if (FollowerLogs()) Log("grab sync: follower: %s's camera '%s' runs in both games", Model(by), cameraName);
     }
     if (forCopy && Read<std::uintptr_t>(ExeBase() + kPlayerPtr) != copy) {
         forCopy = false;
@@ -2395,20 +2784,7 @@ int GrabSyncHolding(std::uintptr_t enemy) {
 bool GrabSyncHoldsPlayer(std::uintptr_t enemy) { return GrabSyncHolding(enemy) != 0; }
 
 namespace {
-// EXCEPTION TABLE of 'a boss holds one player at a time' (the gates: memory 'exceptions-to-general-rules';
-// docs/DECISIONS.md 'Exceptions to the general rules'): a boss whose grab both Soras go through (your picks 2026-11-29,
-// TODO 1.338). Our Sora leads: it stays the boss's player and target from its room's start until the boss lets go of
-// it after its first grab (step 2: an opening rush grabs only a target that is 'the player', F1016; step 3: the copy
-// will follow that grab). At 5 rows, rethink.
-struct BothGrab {
-    const char* model;
-    std::uint32_t again;  // an RC on it that starts that grab again (0 none): either player's press leads again
-};
-constexpr BothGrab kBothGrabs[] = {
-    // Groundshaker (Pride Lands 0A/0F): its opening grab right after Sora gains control (your ask 11-30); its second
-    // Fend (644, once hurt) starts that rush again (F1020, your pick 'Host leads again').
-    {"B_LK120", 644},
-};
+// kBothGrabs is above (with the follower, TODO 1.338 step 3).
 struct HostLead {
     std::uint32_t epoch;    // WorldSyncEpoch() it is for: a new room, a Continue or a Retry starts it again
     std::uintptr_t holder;  // the row's actor that grabbed our Sora: compared within that epoch only
@@ -2698,6 +3074,7 @@ void GrabSyncFrame() {
     if (g_host) {
         g_placeParked = false;  // a place parked last frame that no grab call took: the copy wasn't grabbed
         CheckSecondCapture();
+        FollowerFrame();  // TODO 1.338 step 3: its end frees the copy before the held place and the let go below
         ReleaseFlashes();
         std::uintptr_t copy = PuppetCloneActor();
         if (g_grab) {
@@ -2721,7 +3098,14 @@ void GrabSyncFrame() {
                 Event e{};
                 e.op = kOpRelease;
                 Queue(e);
-                AggroBossActedOn(g_grabber, true, "let go of");
+                if (!g_followGrab) {
+                    AggroBossActedOn(g_grabber, true, "let go of");
+                } else {  // a follow's: the boss's script goes on with our Sora, which led it (TODO 1.338 step 3)
+                    g_followGrab = false;
+                    if (g_followerLetGo++ < 20)
+                        Log("grab sync: follower: the copy's let go sent to the friend: its boss keeps no 2 s on the "
+                            "copy");
+                }
                 if (Logs())
                     Log("grab sync: the copy is free again after %.1f s: 'let go' sent to the friend (held places sent "
                         "so far %u)", (g_frame - g_grabFrame) / 60.0, g_placesSent);

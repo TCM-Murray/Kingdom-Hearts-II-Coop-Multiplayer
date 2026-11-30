@@ -453,6 +453,8 @@ constexpr BothRc kBothRcs[] = {
     // Groundshaker's climb onto its back (Leap, then Leap): each Sora climbs at once (your pick 2026-11-29, TODO 1.338).
     {"B_LK120", 366},
     {"B_LK120", 520},
+    // Groundshaker's Leap in its grab's chase: each held Sora leaps the stomp for itself (TODO 1.338 step 3, F1022).
+    {"B_LK120", 495},
 };
 bool ForBothPlayers(std::uintptr_t on, std::uint32_t cmd) {
     for (const BothRc& row : kBothRcs)
@@ -935,6 +937,19 @@ void RunUse() {
         Log("reaction sync: the friend's press of offer #%u came %llu frames after it ended: run (within a round trip)",
             g_use.offer, static_cast<unsigned long long>(age - kOfferFrames));
     bool listed = g_use.ownList || atk || Offers(g_offer, g_use.cmd);
+    // While the copy follows our Sora through this boss's grab, the host's game plays that grab for both: only an
+    // attack's RC we offer with a kBothRcs row (Groundshaker's Leap 495) is the friend's own; a late one goes on to the
+    // checks below and their refusals (your pick 2026-11-30). Its Fend (660, 503) would restart or count our Sora's
+    // hold (L2169), its climb (366, 520) would hook the copy and end our Sora's lead (TODO 1.338 step 3).
+    const bool atkCmd = g_atk.netId == g_use.netId && g_atk.cmd == g_use.cmd;  // the attack offer's, now or lately
+    if (boss && GrabSyncFollows(boss) && (g_use.ownList || !atkCmd || !ForBothPlayers(boss, g_use.cmd))) {
+        static std::uint32_t refused = 0;
+        ++g_usesRefused;
+        if (refused++ < 40)
+            Log("grab sync: follower: the friend's command %u on %s not run: our Sora leads its grab, the copy "
+                "follows, only the host's presses count on it (kBothGrabs; %u so far)", g_use.cmd, Model(boss), refused);
+        return;
+    }
     KeepUseWhileHeld(g_hostUsed, Read<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");  // same frame (above)
     bool ourFirst = boss && g_hostUsed.boss == boss && g_hostUsed.held && g_frame - g_hostUsed.frame <= kUseFrames &&
                     !ForBothPlayers(boss, g_use.cmd);

@@ -6534,11 +6534,17 @@ def groundshaker(copies, a, out):
     grabs, captures by motion, the second captures kept / freed with our Sora's motion read after each free, the
     climb presses run / dropped / refused, the friend's climb jumps. PASS = no crash (the lists are the finding).
     --human A: you play the host's Sora; the friend's is kept by yours (unless held) and mashes triangle, so it takes
-    the same Leap at once."""
+    the same Leap at once.
+    --gs (TODO 1.338 step 3, the friend's Sora follows the grab): both (default: both mash) / friend-quiet (the friend
+    presses nothing until Fend ends: its stomps) / fend-lose (the host presses 660 once, then nothing: 258, both struck)
+    / no-fend (the host presses nothing after the throw: the rush's end strike on both) / down-copy (the copy downed
+    1 s after our first Leap) / retry-mid (the room reloaded 1 s after our first Leap: the follow cleared, a new one)."""
     import collections
     import re
     import netbench
     host, friend = copies
+    if a.gs == "retry-mid":  # TODO 1.323 (F1001): the friend's stick read for a held Sora, caught, at the reload
+        bench.KNOWN_CAUGHT.add("exe+0x3A7FE7")
     load_both(copies, a.slot, a.room)
     bench.debug("A", 12, 0x0A, 0x0F, 0, 0, 0, 0, 10, 0, fmt="<IiBBBBHHHH")
     bench.wait("both in 0A/0F", lambda: all(c.room() == (0x0A, 0x0F) and c.game.sora() for c in copies), 90, copies)
@@ -6556,24 +6562,29 @@ def groundshaker(copies, a, out):
     # The fight's forced party switch opens in each game as its intro scene ends (the scene's move into programs 59);
     # its 'menu sora' line comes only with the first press, its 'box set freed' line when it closes. Your rule
     # (2026-11-29): three Circles close it. Sent 2 s after that move, again if no close shows within 6 s (4 tries).
-    t0, party, tries, last = time.time(), set(), collections.Counter(), collections.Counter()
-    while len(party) < 2 and time.time() - t0 < 180:
+    def close_party(mk):
+        t1, party, tries, last = time.time(), set(), collections.Counter(), collections.Counter()
+        while len(party) < 2 and time.time() - t1 < 180:
+            for c in copies:
+                ls = c.since(mk[c.name])
+                if c.name in party:
+                    continue
+                if any("menu sora: our box set freed" in l for l in ls):
+                    party.add(c.name)
+                    out.append(f"{time.time() - t1:.0f} s {c.name}: the party switch closed ({tries[c.name]} x Circle x3)")
+                elif (any("asks for world 0x0A room 0x0F" in l and "programs 59/59/59" in l for l in ls)
+                      and time.time() - last[c.name] > 6 and tries[c.name] < 4):
+                    c.game.pad.run(["wait", "2000"] + ["tap", "circle", "wait", "800"] * 3)
+                    tries[c.name] += 1
+                    last[c.name] = time.time()
+            time.sleep(1)
         for c in copies:
-            ls = c.since(marks[c.name])
-            if c.name in party:
-                continue
-            if any("menu sora: our box set freed" in l for l in ls):
-                party.add(c.name)
-                out.append(f"{time.time() - t0:.0f} s {c.name}: the party switch closed ({tries[c.name]} x Circle x3)")
-            elif (any("asks for world 0x0A room 0x0F" in l and "programs 59/59/59" in l for l in ls)
-                  and time.time() - last[c.name] > 6 and tries[c.name] < 4):
-                c.game.pad.run(["wait", "2000"] + ["tap", "circle", "wait", "800"] * 3)
-                tries[c.name] += 1
-                last[c.name] = time.time()
-        time.sleep(1)
-    for c in copies:
-        if c.name not in party:
-            out.append(f"{c.name}: no close of the party switch seen in 180 s ({tries[c.name]} x Circle x3)")
+            if c.name not in party:
+                out.append(f"{c.name}: no close of the party switch seen in 180 s ({tries[c.name]} x Circle x3)")
+    close_party(marks)
+    sid = f"{sora(host) & 0xFFFFFF:06X}"  # our Sora as the trap log names it (P_LK100#<low 24 bits>)
+    phase, phase_t, p660, leap_t, quiet_until, acted, hp_last, hp_log = None, 0.0, False, None, None, False, {}, []
+    downs, down_t = 0, 0.0
     seconds = 480 if a.seconds == 420 else a.seconds
     t0, put, climb, first_grab, frees, seen, shots, leapt = time.time(), 0.0, None, None, [], 0, 0, set()
     ring = collections.Counter()  # the climb's next drop spot per Sora
@@ -6597,20 +6608,64 @@ def groundshaker(copies, a, out):
                 leapt.add(host.name)
             if "the friend used command 366 of our B_LK120" in l:
                 leapt.add(friend.name)
+            m = re.search(r"motion_capture\(B_LK120#\w+, P_\w+#(\w+), (\d+),", l)
+            if m and m.group(1) == sid:  # our Sora's grab steps (F1015, F1017): 252/253 chase, 255 throw, 256 Fend
+                mo = int(m.group(2))
+                new = ("chase" if mo in (252, 253) else "throw" if mo == 255 else "fend" if mo == 256
+                       else "end" if mo in (257, 258) else phase)
+                if new != phase:
+                    phase, phase_t = new, time.time()
+                if mo == 253 and leap_t is None:
+                    leap_t = time.time()
+                if new == "chase" and quiet_until is None and a.gs == "friend-quiet":
+                    quiet_until = time.time() + 40
+            if "our own command 660 on B_LK120" in l:
+                p660 = True
             if again is None and "starts its grab again" in l:
                 again = time.time()
                 out.append(f"{time.time() - t0:.0f} s: {l[13:110]}")
         seen = len(hl)
+        if phase == "end" or (phase == "throw" and time.time() - phase_t > 12):
+            phase, p660 = None, False  # Fend ended (or the rush's own end strike after an unpressed throw)
+            if quiet_until:
+                quiet_until = 0
+        for c in copies:  # HP drops in the fight (a strike or a stomp on each Sora; god mode doesn't cover the party here)
+            hp = sora_hp(c)
+            if hp is not None and c.name in hp_last and hp < hp_last[c.name] and len(hp_log) < 40:
+                hp_log.append(f"  {time.time() - t0:.1f} s {c.name}: HP {hp_last[c.name]} -> {hp} (our Sora's step: {phase})")
+            if hp is not None:
+                hp_last[c.name] = hp
+        # down-copy: the friend stops pressing at our first Leap (a press of its voids a hit for 0.4 s: the first try's
+        # 9999 was swallowed, bench 11-30 04:32), then the down every 1 s from 1.5 s on until its game shows it (4 tries)
+        if (a.gs == "down-copy" and leap_t and time.time() - leap_t > 1.5 and downs < 4 and time.time() - down_t > 1
+                and not any("downed: our Sora took a lethal hit" in l for l in friend.since(marks["B"]))):
+            downs, down_t, acted = downs + 1, time.time(), True
+            bench.debug(host.name, 3, 9999)  # the copy downed mid-chase (who 3 = the copy, puppet.cpp)
+            out.append(f"{time.time() - t0:.0f} s: the copy downed {time.time() - leap_t:.1f} s after our first Leap (try {downs})")
+        if not acted and leap_t and time.time() - leap_t > 1 and a.gs == "retry-mid":
+            acted = True
+            out.append(f"{time.time() - t0:.0f} s: the room reloaded 1 s after our first Leap (Retry-like)")
+            marks = {c.name: c.mark() for c in copies}
+            bench.debug("A", 12, 0x0A, 0x0F, 0, 0, 0, 0, 10, 0, fmt="<IiBBBBHHHH")
+            time.sleep(5)
+            bench.wait("both in 0A/0F again", lambda: all(c.room() == (0x0A, 0x0F) and c.game.sora() for c in copies),
+                       90, copies)
+            close_party(marks)
+            phase, leap_t, climb, first_grab = None, None, None, None
+            sid = f"{sora(host) & 0xFFFFFF:06X}"
+            hl, seen = host.since(marks["A"]), 0
         if climb is None and first_grab and time.time() - first_grab > 60:
             climb = time.time()
             out.append(f"{time.time() - t0:.0f} s: no Fend end seen 60 s after the first grab: the climb now")
         climbing = climb is not None and time.time() > climb
-        if a.human != "A" and hurt is None and len(leapt) == 2:
-            hurt = time.time() + 8  # both on its back: let them land, then hurt it and search for its 644
+        # Its 644 (F1020) came at ~313 of 976 HP after your hits; a direct set to 300 never brought it (your run 3, two
+        # benches): 340 HP once Fend ends, then the Soras' own hits (cross with triangle) cross a third.
+        if a.human != "A" and hurt is None and climb is not None:
+            hurt = climb
         if hurt and time.time() > hurt and hurt > 0:
-            bench.debug(host.name, 13, 300)
-            out.append(f"{time.time() - t0:.0f} s: both climbed; the boss set to 300 HP for its second Fend (644)")
-            hurt, leapt = -1, set()
+            bench.debug(host.name, 13, 340)
+            out.append(f"{time.time() - t0:.0f} s: the boss set to 340 HP; the Soras' hits take it past a third (644)")
+            hurt = -1
         if time.time() - put >= 2:
             put = time.time()
             if a.human == "A":  # you play the host: the friend's Sora by yours unless held, so it is offered your Leap
@@ -6629,15 +6684,30 @@ def groundshaker(copies, a, out):
                     # from 600 above its root (the ground's height varies, y grows downward: run 4 put both under it).
                     k = ring[c.name]
                     ring[c.name] += 1
-                    ang, r = math.radians(45 * (k % 8) + 180 * i), (500.0, 750.0, 1000.0)[(k // 8) % 3]
-                    bench.debug(c.name, 15, b[0] + r * math.cos(ang), b[1] - 600.0, b[2] + r * math.sin(ang),
+                    # 300-600 out (run 3 climbed from 300; 500-1000 found no Leap in 100 s, bench 11-30 04:00), from
+                    # 100 above the higher of the Sora and the boss's root (y grows downward)
+                    ang, r = math.radians(45 * (k % 8) + 180 * i), (300.0, 450.0, 600.0)[(k // 8) % 3]
+                    bench.debug(c.name, 15, b[0] + r * math.cos(ang), min(q[1], b[1]) - 100.0, b[2] + r * math.sin(ang),
                                 fmt="<Iifff")
             else:
                 q = friend.game.sora()
                 if q and not held(host):
                     bench.debug(host.name, 15, q[0] + 150.0, q[1], q[2] + 150.0, fmt="<Iifff")
-        bench.both(lambda c: time.sleep(0.5) if c.name == a.human else c.game.pad.run(bench.MASH_TRIANGLE),
-                   copies)
+        def act(c):  # each copy's presses this round (--gs)
+            if c.name == a.human:
+                return time.sleep(0.5)
+            if c is host and phase in ("throw", "fend") and a.gs == "no-fend":
+                return time.sleep(0.5)
+            if c is host and phase in ("throw", "fend") and a.gs == "fend-lose":
+                return c.game.pad.run(["hold", "triangle", "35", "wait", "35"] * 3) if not p660 else time.sleep(0.5)  # 660's window is ~0.3 s: one press a round missed it twice (11-30)
+            if c is friend and quiet_until and time.time() < quiet_until:
+                return time.sleep(0.5)
+            if c is friend and a.gs == "down-copy" and leap_t:
+                return time.sleep(0.5)
+            if hurt == -1 and phase is None:  # its 644 came after your hits (interactive benches): attack and RC both
+                return c.game.pad.run(["hold", "cross", "35", "wait", "35", "hold", "triangle", "35", "wait", "35"] * 4)
+            return c.game.pad.run(bench.MASH_TRIANGLE)
+        bench.both(act, copies)
         for c in copies:
             c.lines()
             if c.crash or not c.alive():
@@ -6666,6 +6736,15 @@ def groundshaker(copies, a, out):
     out.append("friend's not run: " + tally(hl, r"the friend's command (\d+) on \S+ not run: (.+)$",
                                             lambda m: f"{m.group(1)} ({m.group(2)})"))
     out.append("friend's climb jumps played: " + tally(fl, r"(ran the host's jump on our Sora with our B_LK120)"))
+    out.append("follower (host): " + tally(hl, r"grab sync: follower: ([^(=]{1,55})", lambda m: re.sub(r"\d+", "#", m.group(1)).strip()))
+    out.append("strikes (who): " + tally(hl, r"attack_strike\([^,]*, P_\w+#(\w+)", lambda m: who.get(m.group(1), m.group(1))))
+    out.append("friend's game played: " + tally(fl, r"grab sync: ran the host's ([a-z ]+) on our Sora"))
+    out.append("hits (host's game, by B_LK120/130): " + tally(hl, r"hit compare: on ([a-zA-Z' ]+?): (\d+) raw[^|]*by B_LK1[23]0",
+                                                                  lambda m: f"{m.group(1)} {m.group(2)}"))
+    out.append("hits the friend's game got: " + tally(fl, r"peer says our player was hit: (\d+) damage", lambda m: f"{m.group(1)} damage"))
+    out.append(f"caught faults already in TODO (bench.KNOWN_CAUGHT): host {getattr(host, 'caught', 0)}, friend {getattr(friend, 'caught', 0)}")
+    out.append("HP drops:" + ("" if hp_log else " -"))
+    out.extend(hp_log)
     out.append("exception lines: host " + str(sum("exception" in l and "vectored" not in l for l in hl)) +
                ", friend " + str(sum("exception" in l and "vectored" not in l for l in fl)))
     return True  # no crash (raised above otherwise): the lists are the finding
@@ -14278,6 +14357,7 @@ def main():
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
     ap.add_argument("--watch", action="store_true")  # room_smoke: the other player stands by the --near one
+    ap.add_argument("--gs", default="both", choices=["both", "friend-quiet", "fend-lose", "no-fend", "down-copy", "retry-mid"])  # groundshaker: TODO 1.338 step 3 edge cases
     ap.add_argument("--party-ok", action="store_true")  # room_smoke: a fight's forced party switch (Groundshaker 0A/0F): Circle x3 on the host 2 s after the intro scene's move (your rule 2026-11-29)
     ap.add_argument("--near-once", action="store_true")  # room_smoke: --near places its player once only
     ap.add_argument("--near-cast", action="store_true")  # room_smoke: --near's player casts --cast-slot after each move

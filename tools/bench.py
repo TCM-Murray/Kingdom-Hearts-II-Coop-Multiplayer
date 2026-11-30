@@ -25,6 +25,7 @@ from nav import Game, LOGS  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CRASH = "CRASH (first-chance)"
+KNOWN_CAUGHT = set()  # a scenario's caught faults already in TODO (an address string): counted, not a crash
 DEBUG_MAGIC = 0x4432484B  # "KH2D", tools/debug_cmd.py
 # A copy a person plays once its script is silent (an interactive bench): name -> its XInput slot. Set before launch().
 HUMAN = {}
@@ -90,7 +91,9 @@ class Copy:
         new = text.splitlines()
         self.all.extend(new)
         for line in new:
-            if CRASH in line and not self.crash:
+            if CRASH in line and any(k in line for k in KNOWN_CAUGHT):
+                self.caught = getattr(self, "caught", 0) + 1
+            elif CRASH in line and not self.crash:
                 self.crash = line
         return new
 

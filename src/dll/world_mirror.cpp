@@ -1733,10 +1733,11 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
     }
     // Host (your pick 2026-11-20, general): an information message (4/4) a boss's script shows while running one
     // player's RC goes to that player's game only (Data Luxord's 'Begin Game', 18688, was in both). The friend's RC:
-    // sent as usual, not shown here; ours: WorldMirrorOnTrap doesn't send it.
+    // sent as usual, not shown here; ours: WorldMirrorOnTrap doesn't send it. Both while the copy follows our Sora
+    // through that boss's grab: both players are in it (TODO 1.338 step 3).
     if (g_on && g_host && table == 4 && index == 4) {
         std::uintptr_t by = WorldCensusScriptActor();
-        if (by && ReactionSyncRcUser(by) == 2) {
+        if (by && ReactionSyncRcUser(by) == 2 && !GrabSyncFollows(by)) {
             WorldMirrorOnTrap(table, index, args, 1, 0);
             static std::uint32_t logs = 0;
             if (logs++ < 40)
@@ -1941,7 +1942,12 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
                          (actor == Read<std::uintptr_t>(ExeBase() + kFriendSlots) ||
                           actor == Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8));
         if (!WorldSyncShared(actor) && !companion) return;
-        if (table == 4 && index == 4 && ReactionSyncRcUser(actor) == 1) {  // our RC's information: ours only (above)
+        if (table == 4 && index == 4 && ReactionSyncRcUser(actor) && GrabSyncFollows(actor)) {  // both (above)
+            static std::uint32_t logs = 0;
+            if (logs++ < 40)
+                Log("grab sync: follower: %s's information %u shown in both games: the copy follows our Sora's grab",
+                    Model(actor), static_cast<std::uint32_t>(args[0]));
+        } else if (table == 4 && index == 4 && ReactionSyncRcUser(actor) == 1) {  // our RC's information: ours only
             static std::uint32_t logs = 0;
             if (logs++ < 40)
                 Log("world mirror: %s's information %u is for our RC: not sent to the friend's game", Model(actor),
