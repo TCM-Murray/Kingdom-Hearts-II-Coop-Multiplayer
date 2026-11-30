@@ -666,8 +666,10 @@ bool UnsentSkip(const TrapName& name, bool quiet, bool makes) {
 }
 
 // Calls that return what they made: an effect start returned a handle and was capped like a query (12 per room), so
-// most of a fight's effects were missing from the log.
+// most of a fight's effects were missing from the log. A capture too (it returns its id): Groundshaker's throw, Fend
+// and climb captures came after the 12th (bench 2026-11-30).
 bool Makes(const char* name) {
+    if (!std::strcmp(name, "trap_obj_motion_capture")) return true;
     static const char* const kMakes[] = {"_start", "_appear", "_new", "_alloc", "_dup"};
     for (const char* m : kMakes)
         if (std::strstr(name, m)) return true;
