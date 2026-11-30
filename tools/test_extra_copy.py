@@ -157,6 +157,8 @@ Scenarios:
   ride_pose  TODO 5.36: --warp as room_smoke, nobody presses: the copy's and its ride's drawn place, facing and
            shake against the other game's Sora, from memory every 0.1 s (--seconds, default 20). --jump A / B
            (TODO 1.312): that Sora jumps every 1.5 s; each ride's height under its rider, min and max.
+  groundshaker  TODO 1.332 / 1.338 step 1, nobody at a controller: --slot 90, Groundshaker (0A/0F); the party switch
+           closed, both mash triangle; the stomp on the host (its free), then both by the boss for the climb.
   room_smoke  an audit's smoke run of one room: --warp W,R,P1,P2,P3[,DOOR] (hex), both attack and mash triangle, enemies
            kept alive; RCs used and refused, grabs, unmatched objects, hits counted and dropped, from both logs.
   talk_events  TODO 1.236 (save 20): --warp W,R,P1,P2,P3 (hex; none: the save's room), the --by player examines
@@ -6522,6 +6524,153 @@ def ride_pose(copies, a, out):
     return all(c.alive() and not c.crash for c in copies)
 
 
+def groundshaker(copies, a, out):
+    """TODO 1.332 / 1.338 step 1 with nobody at a controller: Groundshaker (Pride Lands 0A/0F) from --slot 90 (0A/01,
+    just before it). Each game's forced party switch, open from the end of the intro scene, is closed with Circle x3
+    (your rule 2026-11-29); nobody presses anything before. Opening: both mash triangle (the grab's Leap 495, Fend), the host's
+    Sora put beside the friend's every 2 s unless a script holds it (the stomp then meets it: 1.332's free). From
+    Fend's end (capture 257 / 258), or 60 s after the first grab, the climb: every second each Sora that is not held and
+    hasn't used Leap 366 yet is put by the boss, both mash triangle (366, 520 for both: 1.338 step 1). From the logs:
+    grabs, captures by motion, the second captures kept / freed with our Sora's motion read after each free, the
+    climb presses run / dropped / refused, the friend's climb jumps. PASS = no crash (the lists are the finding).
+    --human A: you play the host's Sora; the friend's is kept by yours (unless held) and mashes triangle, so it takes
+    the same Leap at once."""
+    import collections
+    import re
+    import netbench
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    bench.debug("A", 12, 0x0A, 0x0F, 0, 0, 0, 0, 10, 0, fmt="<IiBBBBHHHH")
+    bench.wait("both in 0A/0F", lambda: all(c.room() == (0x0A, 0x0F) and c.game.sora() for c in copies), 90, copies)
+    marks = {c.name: c.mark() for c in copies}
+    sora = lambda c: read_u(c, c.game.base + 0x2A171C8, 8)
+
+    def held(c):  # a script's hook on our Sora (+0xD48), or its grab motion bit (+0x18C bit 14)
+        s = sora(c)
+        return not s or read_u(c, s + 0xD48, 8) or read_u(c, s + 0x18C) & (1 << 14)
+
+    def boss(c):  # the moving Groundshaker: of its B_LK120 actors, the one farthest from the still one at (6, -98, -3)
+        ps = [actor_pos(c, x) for x, m in bench.actors(c) if m == "B_LK120"]
+        return max(ps, key=lambda q: (q[0] - 6) ** 2 + (q[2] + 3) ** 2) if ps else None
+
+    # The fight's forced party switch opens in each game as its intro scene ends (the scene's move into programs 59);
+    # its 'menu sora' line comes only with the first press, its 'box set freed' line when it closes. Your rule
+    # (2026-11-29): three Circles close it. Sent 2 s after that move, again if no close shows within 6 s (4 tries).
+    t0, party, tries, last = time.time(), set(), collections.Counter(), collections.Counter()
+    while len(party) < 2 and time.time() - t0 < 180:
+        for c in copies:
+            ls = c.since(marks[c.name])
+            if c.name in party:
+                continue
+            if any("menu sora: our box set freed" in l for l in ls):
+                party.add(c.name)
+                out.append(f"{time.time() - t0:.0f} s {c.name}: the party switch closed ({tries[c.name]} x Circle x3)")
+            elif (any("asks for world 0x0A room 0x0F" in l and "programs 59/59/59" in l for l in ls)
+                  and time.time() - last[c.name] > 6 and tries[c.name] < 4):
+                c.game.pad.run(["wait", "2000"] + ["tap", "circle", "wait", "800"] * 3)
+                tries[c.name] += 1
+                last[c.name] = time.time()
+        time.sleep(1)
+    for c in copies:
+        if c.name not in party:
+            out.append(f"{c.name}: no close of the party switch seen in 180 s ({tries[c.name]} x Circle x3)")
+    seconds = 480 if a.seconds == 420 else a.seconds
+    t0, put, climb, first_grab, frees, seen, shots, leapt = time.time(), 0.0, None, None, [], 0, 0, set()
+    ring = collections.Counter()  # the climb's next drop spot per Sora
+    hurt, again = None, None  # the boss set to 300 HP (its second Fend, 644, comes once hurt: F1020); 644's restart
+    while time.time() - t0 < seconds:
+        if host.room() != (0x0A, 0x0F):
+            out.append(f"the host left the room after {time.time() - t0:.0f} s")
+            break
+        hl = host.since(marks["A"])
+        for l in hl[seen:]:
+            if first_grab is None and "grab sync: B_LK120 grabs" in l:
+                first_grab = time.time()
+            if climb is None and re.search(r"motion_capture\(B_LK120#\w+, P_\w+#\w+, 25[78],", l):
+                climb = time.time() + 4  # its let go comes about 3 s after Fend's end
+                out.append(f"{time.time() - t0:.0f} s: Fend ended ({l[:12]}): the climb from 4 s on")
+            if "while it held the other player freed" in l:
+                s = sora(host)
+                frees.append(f"  {l[:12]} freed; our Sora's motion {time.time() - t0:.1f} s in: "
+                             f"{bench.motion(host, s) if s else None}")
+            if "our own command 366 on B_LK120" in l:
+                leapt.add(host.name)
+            if "the friend used command 366 of our B_LK120" in l:
+                leapt.add(friend.name)
+            if again is None and "starts its grab again" in l:
+                again = time.time()
+                out.append(f"{time.time() - t0:.0f} s: {l[13:110]}")
+        seen = len(hl)
+        if climb is None and first_grab and time.time() - first_grab > 60:
+            climb = time.time()
+            out.append(f"{time.time() - t0:.0f} s: no Fend end seen 60 s after the first grab: the climb now")
+        climbing = climb is not None and time.time() > climb
+        if a.human != "A" and hurt is None and len(leapt) == 2:
+            hurt = time.time() + 8  # both on its back: let them land, then hurt it and search for its 644
+        if hurt and time.time() > hurt and hurt > 0:
+            bench.debug(host.name, 13, 300)
+            out.append(f"{time.time() - t0:.0f} s: both climbed; the boss set to 300 HP for its second Fend (644)")
+            hurt, leapt = -1, set()
+        if time.time() - put >= 2:
+            put = time.time()
+            if a.human == "A":  # you play the host: the friend's Sora by yours unless held, so it is offered your Leap
+                q = host.game.sora()
+                if q and not held(friend):
+                    bench.debug(friend.name, 15, q[0] + 100.0, q[1], q[2] + 100.0, fmt="<Iifff")
+            elif again and time.time() - again < 40:
+                pass  # 644's rush: nobody moved, so it can catch our Sora
+            elif climbing:
+                for i, c in enumerate(copies):
+                    b, q = boss(c), c.game.sora()
+                    if not (b and q) or c.name in leapt or held(c):
+                        continue
+                    # Leap is offered by its legs and head, not under its belly (your look, run 5): each Sora is
+                    # dropped at the next of 8 directions around it, 500 / 750 / 1000 out, the two on opposite sides,
+                    # from 600 above its root (the ground's height varies, y grows downward: run 4 put both under it).
+                    k = ring[c.name]
+                    ring[c.name] += 1
+                    ang, r = math.radians(45 * (k % 8) + 180 * i), (500.0, 750.0, 1000.0)[(k // 8) % 3]
+                    bench.debug(c.name, 15, b[0] + r * math.cos(ang), b[1] - 600.0, b[2] + r * math.sin(ang),
+                                fmt="<Iifff")
+            else:
+                q = friend.game.sora()
+                if q and not held(host):
+                    bench.debug(host.name, 15, q[0] + 150.0, q[1], q[2] + 150.0, fmt="<Iifff")
+        bench.both(lambda c: time.sleep(0.5) if c.name == a.human else c.game.pad.run(bench.MASH_TRIANGLE),
+                   copies)
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+        if time.time() - t0 > 30 * (shots + 1):
+            shots += 1
+            for c in copies:
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"groundshaker_{c.name}_{shots}.png"))
+    hl, fl = host.since(marks["A"]), friend.since(marks["B"])
+    s, cp = sora(host), netbench.find_copy(host.game)
+    who = {f"{x & 0xFFFFFF:06X}": n for x, n in ((s, "our Sora"), (cp, "the copy")) if x}
+
+    def tally(lines, pattern, fmt=lambda m: m.group(1)):
+        c = collections.Counter(fmt(m) for l in lines for m in [re.search(pattern, l)] if m)
+        return ", ".join(f"{k} x{v}" for k, v in c.most_common(14)) or "-"
+    out.append("grabs: " + tally(hl, r"grab sync: (B_LK120 grabs [^(:]+)"))
+    out.append("captures (who, motion): " + tally(hl, r"motion_capture\(B_LK120#\w+, P_\w+#(\w+), (\d+),",
+                                                  lambda m: f"{who.get(m.group(1), m.group(1))} {m.group(2)}"))
+    out.append("second captures: " + tally(
+        hl, r"(capture \(motion \d+\) of (?:the copy|our Sora) while it held the other player (?:kept|freed))"))
+    out.extend(frees)
+    out.append("kBothGrabs: " + tally(hl, r"grab sync: ((?:command \d+ on )?B_LK120 (?:leads|starts its grab again|let go of our Sora|holds the copy)[^:(]*)"))
+    out.append("host's own RCs on B_LK120: " + tally(hl, r"our own command (\d+) on B_LK120"))
+    out.append("friend's RCs run by the host: " + tally(hl, r"the friend used command (\d+) of our B_LK120"))
+    out.append("host's dropped: " + tally(hl, r"our command (\d+ on \S+ dropped: .+)$"))
+    out.append("friend's not run: " + tally(hl, r"the friend's command (\d+) on \S+ not run: (.+)$",
+                                            lambda m: f"{m.group(1)} ({m.group(2)})"))
+    out.append("friend's climb jumps played: " + tally(fl, r"(ran the host's jump on our Sora with our B_LK120)"))
+    out.append("exception lines: host " + str(sum("exception" in l and "vectored" not in l for l in hl)) +
+               ", friend " + str(sum("exception" in l and "vectored" not in l for l in fl)))
+    return True  # no crash (raised above otherwise): the lists are the finding
+
+
 def room_smoke(copies, a, out):
     """An audit's smoke run of one room (Timeless River audit, 2026-11-14): the save's room, then --warp W,R,P1,P2,P3
     (hex) into a fight or a mission; both Soras lock on, attack and mash triangle for --seconds (default 100), god
@@ -6562,6 +6711,7 @@ def room_smoke(copies, a, out):
         fights[watcher.name] = ["wait", "500"]
     seconds = 100 if a.seconds == 420 else a.seconds
     t0, shots, put, watched, placed, turn, gimmick = time.time(), 0, 0.0, 0.0, False, 0, {}
+    party_done = False
     while time.time() - t0 < seconds:
         if host.room() != (w[0], w[1]):  # the fight ended and the game left: no mashing at a save point
             out.append(f"the host left the room after {time.time() - t0:.0f} s")
@@ -6604,7 +6754,15 @@ def room_smoke(copies, a, out):
             sh = read_u(hc, s + 0x5C0, 8) if s else 0
             if sh:
                 write_mem(hc, sh + 0x180, peek.read(hc.game.h, sh + 0x184, 4))
-        bench.both(lambda c: time.sleep(2) if c.name == a.human else c.game.pad.run(fights[c.name]), copies)
+        steps = dict(fights)
+        # --party-ok: a fight's forced party switch opens as the intro scene's move into the fight shows (its menu line
+        # comes only with a press); three Circles close it (your rule 2026-11-29)
+        if a.party_ok and not party_done and a.human != "A" and any(
+                "scene log: the game asks for world" in l for l in host.since(marks["A"])):
+            party_done = True
+            steps[host.name] = ["wait", "2000"] + ["tap", "circle", "wait", "800"] * 3
+            out.append(f"{time.time() - t0:.1f} s: the intro scene's move: Circle x3 on the host (the party switch)")
+        bench.both(lambda c: time.sleep(2) if c.name == a.human else c.game.pad.run(steps[c.name]), copies)
         for c in copies:
             c.lines()
             if c.crash or not c.alive():
@@ -14040,7 +14198,7 @@ def high_counter(copies, a, out):
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
+SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
 
 
 def main():
@@ -14120,6 +14278,7 @@ def main():
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
     ap.add_argument("--watch", action="store_true")  # room_smoke: the other player stands by the --near one
+    ap.add_argument("--party-ok", action="store_true")  # room_smoke: a fight's forced party switch (Groundshaker 0A/0F): Circle x3 on the host 2 s after the intro scene's move (your rule 2026-11-29)
     ap.add_argument("--near-once", action="store_true")  # room_smoke: --near places its player once only
     ap.add_argument("--near-cast", action="store_true")  # room_smoke: --near's player casts --cast-slot after each move
     ap.add_argument("--near-host", action="store_true")  # room_smoke: --near moves the host, not the friend
