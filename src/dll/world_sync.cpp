@@ -99,8 +99,10 @@ int g_partBytes = kMaxPartBytes;  // KH2COOP_WORLD_PART_BYTES (bench: smaller pa
 constexpr int kMaxEntries = 64;  // all we track (g_enemies) plus the two companions fit in the parts
 constexpr std::uint8_t kLastPart = 0x80;  // Header::part: index in the low bits, this bit on the frame's last part
 // The friend drops an entity the host no longer reports once it was missing from this many of the host's frames
-// (a lost part only delays its entities, it doesn't remove them).
+// that came whole (a lost part only delays its entities, it doesn't remove them). Past kMissingFramesLossy frames
+// with no sample it goes anyway (~5 s: a dead enemy's copy stays that long at most under heavy loss, TODO 1.353).
 constexpr std::uint32_t kMissingFrames = 4;
+constexpr std::uint32_t kMissingFramesLossy = 300;
 enum : std::uint8_t { kKindCompanion = 0, kKindEnemy = 1 };
 // kFlagOtherBank: the motion comes from another file's set (e.g. the partner's part of a Limit); its id
 // means something else in the actor's own set.
@@ -462,9 +464,16 @@ struct Remote {
     int count;
     std::uint32_t lastSeq;
     std::uint64_t firstFrame;  // our frame when it first came
+    std::uint8_t missed;       // the host's whole frames since its last sample (kMissingFrames)
 };
 Remote g_remote[64];
 int g_remoteCount = 0;
+std::uint32_t g_partsSeq = 0;  // the host frame whose parts g_partsGot holds (bit = part index)
+std::uint64_t g_partsGot = 0;
+int g_partsLast = -1;         // that frame's last part index, once it came
+bool g_partsCounted = false;  // that frame already counted whole
+std::uint32_t g_remoteFull = 0;  // host entities left out of a full g_remote
+std::uint32_t g_removedMissed = 0, g_removedLossy = 0;  // g_remote entries dropped by each rule (kMissingFrames / ...Lossy)
 std::uint16_t g_remoteRoom = 0xFFFF;
 std::uint16_t g_remoteInstance = 0xFFFF;
 bool g_remotePaused = false;
@@ -2126,7 +2135,11 @@ void WorldSyncOnPacket(const char* buf, int n) {
     }
     g_remotePaused = (h.flags & kPaused) != 0;
     g_lastPacketMs = AvatarLinkNowMs();
-    if (g_remotePaused) return;  // nothing updated on the host: keep showing the last state
+    if (g_remotePaused) {  // nothing updated on the host: keep showing the last state
+        // a paused frame isn't a missing one: a 5 s menu then one lost part removed every copy in it (review 2026-11-30)
+        for (int i = 0; i < g_remoteCount; ++i) g_remote[i].lastSeq = h.seq;
+        return;
+    }
     const auto* entries = reinterpret_cast<const Entry*>(buf + sizeof(Header));
     const auto* spawns = reinterpret_cast<const EnemySpawn*>(buf + sizeof(Header) + h.count * sizeof(Entry));
     for (int i = 0; i < h.count; ++i) {
@@ -2139,7 +2152,10 @@ void WorldSyncOnPacket(const char* buf, int n) {
         Remote* r = FindRemote(e.kind, e.netId);
         if (r && r->objId != e.objId) r = nullptr, g_remoteCount = 0;  // ids reused by a new room instance
         if (!r) {
-            if (g_remoteCount == 64) continue;
+            if (g_remoteCount == 64) {  // can fill now that a lossy stream keeps gone ones up to ~5 s (TODO 1.353)
+                if (g_remoteFull++ < 10) Log("world: the host's netId %u left out: our list of its entities is full", e.netId);
+                continue;
+            }
             r = &g_remote[g_remoteCount++];
             *r = {};
             r->kind = e.kind;
@@ -2158,12 +2174,27 @@ void WorldSyncOnPacket(const char* buf, int n) {
         float clock = e.kind == kKindEnemy && i >= companions ? spawns[i - companions].clock : 0.0f;
         r->hist[r->count++] = {h.senderMs, e, scale, clock};
         r->lastSeq = h.seq;
+        r->missed = 0;
     }
     // Entities the host no longer reports (dead, despawned): dropped once missing from kMissingFrames of the host's
-    // frames, checked on each frame's last part (a lost part only delays its entities).
-    if (!(h.part & kLastPart)) return;
+    // frames that came whole, checked on each frame's last part and again when a part it lacked comes after it (the
+    // swarm bench's jitter: a frame counted only when its last part came last left gone ones in the list until it was
+    // full). A frame with a part lost doesn't count: in the MCP fight's flood most parts were lost and every copy was
+    // removed, then re-made bare (TODO 1.353). With no sample in kMissingFramesLossy of the host's unpaused frames it
+    // goes anyway (a part that never comes through).
+    if (h.seq != g_partsSeq) g_partsSeq = h.seq, g_partsGot = 0, g_partsLast = -1, g_partsCounted = false;
+    g_partsGot |= 1ull << (h.part & 0x3F);
+    if (h.part & kLastPart) g_partsLast = h.part & 0x3F;
+    if (g_partsLast < 0 || g_partsCounted) return;
+    std::uint64_t all = g_partsLast == 63 ? ~0ull : (2ull << g_partsLast) - 1;
+    bool whole = g_partsGot == all;
+    if (!whole && !(h.part & kLastPart)) return;  // the rest may still come
+    g_partsCounted = whole;
     for (int i = 0; i < g_remoteCount;) {
-        if (h.seq - g_remote[i].lastSeq >= kMissingFrames) {
+        Remote& r = g_remote[i];
+        if (whole && r.lastSeq != h.seq && r.missed < 255) ++r.missed;
+        if (r.missed >= kMissingFrames || h.seq - r.lastSeq >= kMissingFramesLossy) {
+            ++(r.missed >= kMissingFrames ? g_removedMissed : g_removedLossy);
             g_remote[i] = g_remote[--g_remoteCount];
         } else {
             ++i;
@@ -3033,10 +3064,12 @@ void WorldSyncFrame() {
                     "parked %u, claims sent %u, local hits on our Sora dropped %u, late host packets %u (samples kept %u, in time to be shown %u, too old %u), "
                     "HP bar calls %u, motion clocks set %u, copies from birth %u (brain on after the wait %u), "
                     "frames a copy attached before the host's was held in place %u, shutdown starts %u, "
-                    "entries freed %u, deaths held (script gone) %u",
+                    "entries freed %u, deaths held (script gone) %u | host entities left out of our full list %u, "
+                    "dropped from it after %u whole frames without them %u, after %u frames with no sample %u",
                     g_mirrorWrites, g_blockedDamage, g_binds, g_kills, g_vanished, g_parks, g_claimsSent,
                     g_ownDamageDropped, g_latePackets, g_lateKept, g_lateInTime, g_lateTooOld, g_barUpdates, g_clockFixes, g_bornCount, g_bornLate,
-                    g_attachedAloneHeld, g_shutdowns, g_freedEntries, g_deathsHeld);
+                    g_attachedAloneHeld, g_shutdowns, g_freedEntries, g_deathsHeld, g_remoteFull, kMissingFrames,
+                    g_removedMissed, kMissingFramesLossy, g_removedLossy);
             }
         }
         if (g_host && g_frame % 600 == 0 && g_claimsApplied) Log("world: friend's hits applied so far: %u; dropped, the enemy gone here: %u; dropped, its script gone: %u", g_claimsApplied, g_claimsStale, g_deathsHeld);
