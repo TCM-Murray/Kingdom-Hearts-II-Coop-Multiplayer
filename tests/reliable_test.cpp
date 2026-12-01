@@ -2,6 +2,7 @@
 // A sender and a receiver over a simulated link: loss, duplicates and reordering both ways; the confirmations ride
 // on a "pose" sent every 16 ms, as in avatar_link.cpp. The receiver hands messages over through an Orderer, as
 // avatar_link.cpp does.
+#include <algorithm>
 #include <cstdio>
 #include <random>
 #include <vector>
@@ -11,6 +12,10 @@
 using namespace kh2coop::reliable;
 
 namespace {
+
+constexpr std::uint32_t kRate = 48000;  // avatar_link.cpp's resend budget (TODO 1.351)
+constexpr std::uint32_t kOwnRate = 16000;  // and its share for messages with their own give-up
+constexpr std::int32_t kBurst = 4096, kDebt = 8192;
 
 int g_failures = 0;
 void Check(bool ok, const char* what) {
@@ -27,9 +32,10 @@ struct Wire {  // one direction: packets due at a time; lost, doubled, delayed a
     std::mt19937 rng;
     int lossPct, dupPct, minMs, maxMs;
     bool down = false;
+    std::uint32_t downUntil = 0;  // a stall: nothing gets through before this time
     Wire(unsigned seed, int loss, int dup, int lo, int hi) : rng(seed), lossPct(loss), dupPct(dup), minMs(lo), maxMs(hi) {}
     void Send(std::uint32_t now, const void* data, int len) {
-        if (down) return;
+        if (down || static_cast<std::int32_t>(now - downUntil) < 0) return;
         int copies = static_cast<int>(rng() % 100) < dupPct ? 2 : 1;
         for (int i = 0; i < copies; ++i) {
             if (static_cast<int>(rng() % 100) < lossPct) continue;
@@ -59,30 +65,54 @@ struct Message {  // what the wrapper packet carries
 
 Sender g_sender;  // big (the slots): kept out of the stack
 Orderer g_orderer;
+std::vector<std::uint32_t> g_delays;   // each message's push to its first hand-over, ms (Run adds them)
+std::vector<std::uint64_t> g_perSec;   // bytes the sender put on the wire in each second of the last Run
 
-// Pushes `count` messages over a link with these settings; returns how many times each id arrived. stream: as
-// Sender::Push; order: every id in the order it was handed over.
+// Pushes `count` messages of `size` bytes (every bigEvery-th one 1000 B instead) over a link with these settings;
+// returns how many times each id arrived. stream: as Sender::Push; order: every id in the order it was handed over.
+std::uint32_t g_pressesIn = 0;            // Run's RC-press-like messages handed over (pressEvery)
+std::vector<std::uint32_t> g_pressDelays;  // and each one's push to hand-over, ms
+
+// pressEvery: also a 40 B message with a 1 s give-up on no stream every pressEvery frames (an RC press, a motion batch).
 std::vector<int> Run(Sender& s, Receiver& r, Wire& out, Wire& back, int count, std::uint32_t& now,
                      std::uint32_t untilMs, std::uint32_t idBase = 0, int stream = 0,
-                     std::vector<std::uint32_t>* order = nullptr) {
+                     std::vector<std::uint32_t>* order = nullptr, int size = 4, int bigEvery = 0, int pressEvery = 0) {
     std::vector<int> seen(count, 0);
-    int pushed = 0;
+    std::vector<std::uint32_t> pushAt(count, 0);
+    int pushed = 0, frame = 0;
     std::mt19937 rng(7);
+    std::uint32_t start = now;
+    g_perSec.assign((untilMs - now) / 1000 + 1, 0);
     auto take = [&](std::uint32_t id) {
-        if (id >= idBase && id - idBase < static_cast<std::uint32_t>(count)) ++seen[id - idBase];
+        if (id >= 0x80000000u) {
+            ++g_pressesIn;
+            g_pressDelays.push_back(now - (start + (id - 0x80000000u) * 16));
+            return;
+        }
+        if (id >= idBase && id - idBase < static_cast<std::uint32_t>(count) && !seen[id - idBase]++)
+            g_delays.push_back(now - pushAt[id - idBase]);
         if (order) order->push_back(id);
     };
-    for (; now < untilMs; now += 16) {
+    for (; now < untilMs; now += 16, ++frame) {
+        if (pressEvery && frame % pressEvery == 0 && pushed < count) {
+            char press[40] = {};
+            std::uint32_t id = 0x80000000u + static_cast<std::uint32_t>(frame);
+            std::memcpy(press, &id, sizeof(id));
+            s.Push(press, sizeof(press), 1000, 0);
+        }
         // a few messages a frame at random, as game events come
         while (pushed < count && rng() % 3 == 0) {
+            char buf[kMaxPayload] = {};
             std::uint32_t id = idBase + pushed;
-            if (!s.Push(&id, sizeof(id), 0, stream)) break;
-            ++pushed;
+            std::memcpy(buf, &id, sizeof(id));
+            if (!s.Push(buf, bigEvery && pushed % bigEvery == 0 ? 1000 : size, 0, stream)) break;
+            pushAt[pushed++] = now;
         }
-        s.Pump(now, 50, 10000, [&](std::uint32_t seq, std::uint32_t prev, const char* data, int) {
+        s.Pump(now, 50, 10000, [&](std::uint32_t seq, std::uint32_t prev, const char* data, int len) {
             Message m {s.Epoch(), seq, s.Oldest(), prev, 0};
             std::memcpy(&m.id, data, sizeof(m.id));
             out.Send(now, &m, sizeof(m));
+            g_perSec[(now - start) / 1000] += static_cast<std::uint64_t>(len);
         });
         out.Deliver(now, [&](const std::vector<char>& b) {
             Message m;
@@ -91,7 +121,7 @@ std::vector<int> Run(Sender& s, Receiver& r, Wire& out, Wire& back, int count, s
                 take(m.id);
         });
         char kept[kMaxPayload];
-        while (g_orderer.Next(r, now, 10000, kept) == sizeof(std::uint32_t)) {
+        while (g_orderer.Next(r, now, 10000, kept) > 0) {
             std::uint32_t id;
             std::memcpy(&id, kept, sizeof(id));
             take(id);
@@ -123,6 +153,42 @@ bool Rising(const std::vector<std::uint32_t>& order) {
 bool Arrive(Receiver& r, const Message& m, std::uint32_t now) {
     return r.Accept(m.epoch, m.seq, m.oldest) && g_orderer.Offer(r, m.seq, m.prev, &m.id, sizeof(m.id), now);
 }
+struct Delays {
+    std::uint32_t mean = 0, p99 = 0, max = 0;
+};
+Delays Measure() {
+    Delays d;
+    if (g_delays.empty()) return d;
+    std::vector<std::uint32_t> v = g_delays;
+    std::sort(v.begin(), v.end());
+    std::uint64_t sum = 0;
+    for (std::uint32_t x : v) sum += x;
+    d.mean = static_cast<std::uint32_t>(sum / v.size());
+    d.p99 = v[v.size() * 99 / 100];
+    d.max = v.back();
+    return d;
+}
+std::uint64_t PeakPerSec() {
+    std::uint64_t most = 0;
+    for (std::uint64_t b : g_perSec) most = b > most ? b : most;
+    return most;
+}
+
+// A full window of `size`-byte messages and no confirmation (the other game stalled): the bytes a second the resends
+// take, over the last 2 of 3 s (TODO 1.351).
+std::uint64_t Unconfirmed(std::uint32_t rate, int size) {
+    g_sender.Budget(rate, kBurst, kDebt, rate ? kOwnRate : 0);
+    g_sender.Start(0xA000u + static_cast<std::uint32_t>(size));
+    char buf[kMaxPayload] = {};
+    for (int i = 0; i < kWindow; ++i) g_sender.Push(buf, size);
+    std::uint64_t bytes = 0;
+    for (std::uint32_t t = 0; t < 3000; t += 16)
+        g_sender.Pump(t, 50, 10000, [&](std::uint32_t, std::uint32_t, const char*, int len) {
+            if (t >= 1000) bytes += static_cast<std::uint64_t>(len);
+        });
+    return bytes / 2;
+}
+
 std::vector<std::uint32_t> Drain(Receiver& r, std::uint32_t now, std::uint32_t capMs = 10000) {
     std::vector<std::uint32_t> out;
     char kept[kMaxPayload];
@@ -250,6 +316,166 @@ int main() {
         pump(10);
         Check(Arrive(r, wire[0], 20) && Drain(r, 20000).empty(),
               "a new run of the sender drops what was kept for its old one");
+    }
+    {
+        // TODO 1.351, the resend budget. Each case runs without it (today's 50 ms for all) and with it.
+        std::uint64_t bigOld = Unconfirmed(0, 1200), bigNew = Unconfirmed(kRate, 1200);
+        std::printf("      128 x 1200 B unconfirmed: resends %llu B/s without the budget, %llu with it\n",
+                    static_cast<unsigned long long>(bigOld), static_cast<unsigned long long>(bigNew));
+        Check(bigNew <= kRate + (kBurst + 1200) / 2, "a full window of big messages: resends within the budget");
+        std::uint64_t smallOld = Unconfirmed(0, 40), smallNew = Unconfirmed(kRate, 40);
+        std::printf("      128 x 40 B unconfirmed: %llu B/s without, %llu with\n",
+                    static_cast<unsigned long long>(smallOld), static_cast<unsigned long long>(smallNew));
+        Check(smallNew <= kRate + (kBurst + kDebt + 40) / 2, "a full window of small messages: within the budget too");
+
+        // normal volume, small messages, 30% loss: the budget never binds, so every delay is today's
+        Delays d[2];
+        std::uint32_t deferred[2];
+        for (int i = 0; i < 2; ++i) {
+            Receiver r;
+            g_sender.Budget(i ? kRate : 0, kBurst, kDebt, i ? kOwnRate : 0);
+            g_sender.Start(0xB000u + i);
+            std::uint32_t before = g_sender.deferred;
+            Wire out(21, 30, 5, 20, 220), back(22, 30, 5, 20, 220);
+            g_delays.clear();
+            auto seen = Run(g_sender, r, out, back, 1000, now, now + 80000, 0, 0, nullptr, 40);
+            Check(AllOnce(seen), i ? "small, 30% loss, with the budget: all once" : "small, 30% loss: all once");
+            d[i] = Measure();
+            deferred[i] = g_sender.deferred - before;
+        }
+        std::printf("      small at 30%% loss, delay mean / p99 / max: %u / %u / %u ms without, %u / %u / %u with\n",
+                    d[0].mean, d[0].p99, d[0].max, d[1].mean, d[1].p99, d[1].max);
+        Check(deferred[1] == 0 && d[1].mean == d[0].mean && d[1].max == d[0].max,
+              "small messages at normal volume: the budget never holds one back, the same delays");
+
+        // where it binds: an ordered stream of ~31 big messages a second, 280-320 ms each way, 10% loss
+        std::uint64_t bytes[2];
+        std::uint32_t capped[2], givenUp[2];
+        for (int i = 0; i < 2; ++i) {
+            Receiver r;
+            g_sender.Budget(i ? kRate : 0, kBurst, kDebt, i ? kOwnRate : 0);
+            g_sender.Start(0xC000u + i);
+            std::uint32_t capBefore = g_orderer.overCap, upBefore = g_sender.givenUp, before = g_sender.deferred;
+            Wire out(31, 10, 0, 280, 320), back(32, 10, 0, 280, 320);
+            std::vector<std::uint32_t> order;
+            g_delays.clear();
+            auto seen = Run(g_sender, r, out, back, 600, now, now + 40000, 0, 3, &order, 1000);
+            Check(AllOnce(seen) && Rising(order),
+                  i ? "big ordered, 300 ms, with the budget: all once, in order" : "big ordered, 300 ms: all once, in order");
+            d[i] = Measure();
+            bytes[i] = 0;
+            for (std::uint64_t b : g_perSec) bytes[i] += b;
+            capped[i] = g_orderer.overCap - capBefore;
+            givenUp[i] = g_sender.givenUp - upBefore;
+            deferred[i] = g_sender.deferred - before;
+        }
+        std::printf("      big ordered at 300 ms: delay mean / p99 / max %u / %u / %u ms without, %u / %u / %u with; "
+                    "%llu / %llu B/s; let go at the cap %u / %u; given up %u / %u; held back %u\n",
+                    d[0].mean, d[0].p99, d[0].max, d[1].mean, d[1].p99, d[1].max,
+                    static_cast<unsigned long long>(bytes[0] / 40), static_cast<unsigned long long>(bytes[1] / 40),
+                    capped[0], capped[1], givenUp[0], givenUp[1], deferred[1]);
+        Check(capped[1] == 0 && givenUp[1] == 0, "big ordered with the budget: nothing let go at the cap or given up");
+
+        // a 6 s stall (nothing gets through), then the link comes back: the window fills, the rest wait and go after it
+        // in push order; the busiest second stays metered
+        std::uint64_t peak[2];
+        for (int i = 0; i < 2; ++i) {
+            Receiver r;
+            g_sender.Budget(i ? kRate : 0, kBurst, kDebt, i ? kOwnRate : 0);
+            g_sender.Start(0xD000u + i);
+            std::uint32_t waitedBefore = g_sender.waited, upBefore = g_sender.givenUp;
+            Wire out(41, 0, 0, 40, 60), back(42, 0, 0, 40, 60);
+            out.downUntil = back.downUntil = now + 6000;
+            std::vector<std::uint32_t> order;
+            auto seen = Run(g_sender, r, out, back, 300, now, now + 20000, 0, 3, &order, 1000);
+            Check(AllOnce(seen) && Rising(order) && g_sender.waited > waitedBefore && g_sender.givenUp == upBefore,
+                  i ? "a 6 s stall with the budget: the ones that waited arrive once, in order"
+                    : "a 6 s stall: the ones that waited arrive once, in order");
+            peak[i] = PeakPerSec();
+        }
+        std::printf("      a 6 s stall: the busiest second %llu B without the budget, %llu with\n",
+                    static_cast<unsigned long long>(peak[0]), static_cast<unsigned long long>(peak[1]));
+        Check(peak[1] <= 160000, "a 6 s stall with the budget: no second over 160 KB");
+
+        // review 2026-11-30: small and big messages on one stream, a 2 s stall, 140-160 ms each way. A big one lost in
+        // the stall must still be resent: the small ones' resends spent the whole budget and held it back until its
+        // 10 s give-up, and the stream behind it with it (the window, then the waiting line, filled)
+        {
+            Receiver r;
+            g_sender.Budget(kRate, kBurst, kDebt, kOwnRate);
+            g_sender.Start(0xD100u);
+            std::uint32_t upBefore = g_sender.givenUp, refusedBefore = g_sender.refused, capBefore = g_orderer.overCap;
+            Wire out(43, 0, 0, 140, 160), back(44, 0, 0, 140, 160);
+            out.downUntil = back.downUntil = now + 2000;
+            std::vector<std::uint32_t> order;
+            g_delays.clear();
+            auto seen = Run(g_sender, r, out, back, 400, now, now + 30000, 0, 3, &order, 120, 4);
+            Delays m = Measure();
+            std::printf("      mixed sizes after a 2 s stall: delay mean / p99 / max %u / %u / %u ms; given up %u, refused "
+                        "%u, let go at the cap %u\n", m.mean, m.p99, m.max, g_sender.givenUp - upBefore,
+                        g_sender.refused - refusedBefore, g_orderer.overCap - capBefore);
+            Check(AllOnce(seen) && Rising(order) && g_sender.givenUp == upBefore && g_sender.refused == refusedBefore &&
+                      g_orderer.overCap == capBefore,
+                  "mixed sizes after a 2 s stall: nothing given up, refused or let go at the cap");
+        }
+
+        // advisor 2026-11-30: the window's first 32 now borrow too; RC-press-like messages (40 B, 1 s give-up) pushed
+        // beside the big ordered stream at 300 ms and 10% loss must arrive as often and as soon as without the budget.
+        // ('Given up' isn't the measure: a press past the ack's 32 bits behind a missing one is never confirmed, though
+        // it arrived.)
+        {
+            std::uint32_t lost[2], in[2];
+            Delays pd[2];
+            for (int i = 0; i < 2; ++i) {
+                Receiver r;
+                g_sender.Budget(i ? kRate : 0, kBurst, kDebt, i ? kOwnRate : 0);
+                g_sender.Start(0xD200u + i);
+                std::uint32_t upBefore = g_sender.givenUp, inBefore = g_pressesIn;
+                Wire out(45, 10, 0, 280, 320), back(46, 10, 0, 280, 320);
+                std::vector<std::uint32_t> order;
+                g_pressDelays.clear();
+                auto seen = Run(g_sender, r, out, back, 600, now, now + 40000, 0, 3, &order, 1000, 0, 6);
+                Check(AllOnce(seen) && Rising(order), i ? "presses beside big ordered, with the budget: the stream all once"
+                                                        : "presses beside big ordered: the stream all once");
+                lost[i] = g_sender.givenUp - upBefore;  // only the presses have a give-up this short
+                in[i] = g_pressesIn - inBefore;
+                g_delays.swap(g_pressDelays);
+                pd[i] = Measure();
+                g_delays.swap(g_pressDelays);
+            }
+            std::printf("      RC-press-like messages beside big ordered at 300 ms: handed over %u / %u, delay mean / p99 / "
+                        "max %u / %u / %u -> %u / %u / %u ms, sender gave up %u / %u (without / with the budget)\n",
+                        in[0], in[1], pd[0].mean, pd[0].p99, pd[0].max, pd[1].mean, pd[1].p99, pd[1].max, lost[0], lost[1]);
+            Check(in[1] >= in[0] && pd[1].max <= pd[0].max + 50,
+                  "presses beside a big ordered stream: all arrive, no later than without the budget (+50 ms)");
+        }
+
+        // the waiting line: its give-up counts from the push, and a full line refuses
+        g_sender.Budget(0, 0, 0, 0);
+        g_sender.Start(0xE000);
+        char buf[kMaxPayload] = {};
+        for (int i = 0; i < kWindow; ++i) g_sender.Push(buf, 4);
+        g_sender.Pump(0, 50, 10000, [](std::uint32_t, std::uint32_t, const char*, int) {});
+        std::uint32_t upBefore = g_sender.givenUp, refusedBefore = g_sender.refused;
+        g_sender.Push(buf, 4, 100);  // an RC press, wrong 100 ms late
+        for (int i = 1; i < kWaitSlots; ++i) g_sender.Push(buf, 4);
+        Check(g_sender.Waiting() == kWaitSlots && !g_sender.Push(buf, 4) && g_sender.refused == refusedBefore + 1,
+              "a full waiting line refuses");
+        g_sender.Pump(120, 50, 10000, [](std::uint32_t, std::uint32_t, const char*, int) {});
+        Check(g_sender.givenUp == upBefore + 1 && g_sender.Waiting() == kWaitSlots - 1,
+              "a waiting message past its own give-up is dropped from the line");
+        // ... and once in the window its give-up still counts from the push
+        auto nop = [](std::uint32_t, std::uint32_t, const char*, int) {};
+        g_sender.Start(0xE100);
+        for (int i = 0; i < kWindow; ++i) g_sender.Push(buf, 4);
+        g_sender.Pump(0, 50, 10000, nop);
+        upBefore = g_sender.givenUp;
+        g_sender.Push(buf, 4, 200);                // waits from 0
+        g_sender.OnAck({g_sender.Epoch(), 1, 0});  // number 1 confirmed: room for one
+        g_sender.Pump(160, 50, 10000, nop);        // let in and sent at 160
+        g_sender.Pump(208, 50, 10000, nop);        // 208 ms from its push, 48 from its first send
+        Check(g_sender.givenUp == upBefore + 1, "a message that waited is given up by its push time, in the window too");
+        g_sender.Budget(0, 0, 0, 0);
     }
     {
         Receiver r;

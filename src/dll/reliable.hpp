@@ -13,6 +13,9 @@ constexpr int kMaxPayload = 1200;
 constexpr int kWindow = 128;     // messages in flight at most; a full window means the link is gone
 constexpr int kRecvBits = 256;   // the receiver's duplicate window past its base (more than kWindow)
 constexpr int kStreams = 4;      // 0 = unordered; 1..3 ordered (avatar_link.hpp names them)
+constexpr int kWaitSlots = 128;  // messages waiting for room in a full window (TODO 1.353), in push order
+constexpr int kSmall = 256;      // a message this small (a hit, an RC press) is resent before the big ones
+constexpr int kPromoteBytes = 1200;  // waiting messages let into the window per Pump: a stall's backlog goes out metered
 
 // A receiver's confirmation: every number <= base arrived, and bit i = base + 1 + i arrived too.
 struct Ack {
@@ -29,53 +32,95 @@ public:
         epoch_ = epoch;
         next_ = oldest_ = 1;
         std::memset(last_, 0, sizeof(last_));
+        waitHead_ = waitCount_ = 0;
     }
     std::uint32_t Epoch() const { return epoch_; }
     std::uint32_t Oldest() const { return oldest_; }  // older numbers are confirmed or given up
     int InFlight() const { return static_cast<int>(next_ - oldest_); }
+    int Waiting() const { return waitCount_; }
 
-    // false: empty, too big, no Start yet, no such stream, or the window is full (counted in refused). giveUpMs: this
-    // message's own give-up time, for an event that's wrong late (0 = Pump's). stream: handed over in push order
-    // with the others on it (0 = as it comes).
+    // Resends after a message's first one share bytesPerSec (0 = no limit, every due resend goes), saved up to burst
+    // bytes. First sends and first resends never wait for it. Small messages, those with their own give-up and the
+    // window's first 32 may borrow down to -debt bytes; the others go oldest first while the balance is above 0.
+    // TODO 1.351: a fixed 50 ms resend of a full window was ~2.6 MB/s, ten times what Steam sends (L2181).
+    // Messages with their own give-up (an RC press, a motion batch) share ownBytesPerSec instead, so neither kind can
+    // hold the other's resends back (the advisor's case in reliable_test).
+    void Budget(std::uint32_t bytesPerSec, std::int32_t burst, std::int32_t debt, std::uint32_t ownBytesPerSec) {
+        rate_ = bytesPerSec;
+        ownRate_ = ownBytesPerSec;
+        burst_ = tokens_ = ownTokens_ = burst;
+        debt_ = debt;
+    }
+
+    // false: empty, too big, no Start yet, no such stream, or the waiting line is full too (counted in refused).
+    // A full window, or anything already waiting, puts the message in the waiting line (counted in waited); its
+    // give-up time counts from now. giveUpMs: this message's own give-up time, for an event that's wrong late (0 =
+    // Pump's). stream: handed over in push order with the others on it (0 = as it comes).
     bool Push(const void* data, int len, std::uint32_t giveUpMs = 0, int stream = 0) {
-        if (!epoch_ || len <= 0 || len > kMaxPayload || InFlight() >= kWindow || stream < 0 || stream >= kStreams) {
+        if (!epoch_ || len <= 0 || len > kMaxPayload || stream < 0 || stream >= kStreams) {
             ++refused;
             return false;
         }
-        Slot& s = slots_[next_ % kWindow];
-        s.seq = next_++;
-        s.len = len;
-        s.giveUpMs = giveUpMs;
-        s.prev = stream ? last_[stream] : 0;
-        if (stream) last_[stream] = s.seq;
-        s.live = true;
-        s.sent = false;
-        std::memcpy(s.data, data, static_cast<std::size_t>(len));
+        if (!waitCount_ && InFlight() < kWindow) {
+            Enter(data, len, giveUpMs, stream, false, 0);
+            return true;
+        }
+        if (waitCount_ == kWaitSlots) {
+            ++refused;
+            return false;
+        }
+        Wait& w = wait_[(waitHead_ + waitCount_++) % kWaitSlots];
+        w.sinceMs = lastPumpMs_;  // pushes come between Pumps on one thread: at most a frame early
+        w.giveUpMs = giveUpMs;
+        w.stream = stream;
+        w.len = len;
+        std::memcpy(w.data, data, static_cast<std::size_t>(len));
+        ++waited;
         return true;
     }
 
-    // emit(seq, prev, data, len) for each message never sent, or sent resendMs ago and not confirmed yet. A message still
-    // unconfirmed giveUpMs after its first send is dropped (counted in givenUp).
+    // emit(seq, prev, data, len) for each message never sent, or sent resendMs ago and not confirmed yet, within the
+    // budget (a due resend it holds back is counted in deferred). A message still unconfirmed giveUpMs after its first
+    // send (or its push, if it waited) is dropped (counted in givenUp).
     template <typename Emit>
     void Pump(std::uint32_t nowMs, std::uint32_t resendMs, std::uint32_t giveUpMs, Emit emit) {
-        for (std::uint32_t seq = oldest_; seq != next_; ++seq) {
-            Slot& s = slots_[seq % kWindow];
-            if (!s.live) continue;
-            if (s.sent && nowMs - s.firstMs >= (s.giveUpMs ? s.giveUpMs : giveUpMs)) {
-                s.live = false;
-                ++givenUp;
-                continue;
+        lastPumpMs_ = nowMs;
+        Refill(nowMs);
+        Promote(nowMs, giveUpMs);
+        for (int pass = 0; pass < 2; ++pass) {  // first sends and urgent resends, then the others
+            for (std::uint32_t seq = oldest_; seq != next_; ++seq) {
+                Slot& s = slots_[seq % kWindow];
+                if (!s.live) continue;
+                if (s.sent && nowMs - (s.waited ? s.sinceMs : s.firstMs) >= (s.giveUpMs ? s.giveUpMs : giveUpMs)) {
+                    s.live = false;
+                    ++givenUp;
+                    continue;
+                }
+                // the window's first 32 count as urgent: a missing one there holds every confirmation after it (the
+                // ack's 32 bits), and small resends behind it took the whole budget (review 2026-11-30)
+                bool urgent = s.giveUpMs || s.len <= kSmall || seq - oldest_ < 32;
+                if (!s.sent) {
+                    s.sent = true;
+                    s.again = false;
+                    s.firstMs = nowMs;
+                    ++sent;
+                } else {
+                    // its first resend is free, as before the budget: one lost copy still costs only resendMs
+                    if ((urgent || !s.again) != (pass == 0) || nowMs - s.lastMs < resendMs) continue;
+                    if (s.again) {
+                        std::int32_t& bucket = s.giveUpMs ? ownTokens_ : tokens_;
+                        if ((s.giveUpMs ? ownRate_ : rate_) && bucket <= (urgent ? -debt_ : 0)) {
+                            ++deferred;
+                            continue;
+                        }
+                        bucket -= s.len;
+                    }
+                    s.again = true;
+                    ++resent;
+                }
+                s.lastMs = nowMs;
+                emit(s.seq, s.prev, s.data, s.len);
             }
-            if (s.sent && nowMs - s.lastMs < resendMs) continue;
-            if (s.sent) {
-                ++resent;
-            } else {
-                s.sent = true;
-                s.firstMs = nowMs;
-                ++sent;
-            }
-            s.lastMs = nowMs;
-            emit(s.seq, s.prev, s.data, s.len);
         }
         Advance();
     }
@@ -94,21 +139,69 @@ public:
         Advance();
     }
 
-    std::uint32_t sent = 0, resent = 0, confirmed = 0, givenUp = 0, refused = 0;
+    std::uint32_t sent = 0, resent = 0, confirmed = 0, givenUp = 0, refused = 0, waited = 0, deferred = 0;
 
 private:
     struct Slot {
         std::uint32_t seq = 0, prev = 0, firstMs = 0, lastMs = 0, giveUpMs = 0;  // prev: the one before in its stream
+        std::uint32_t sinceMs = 0;  // its push, if it waited (its give-up counts from it)
         int len = 0;
-        bool live = false, sent = false;
+        bool live = false, sent = false, waited = false, again = false;  // again: its free first resend went
         char data[kMaxPayload];
     };
+    struct Wait {
+        std::uint32_t sinceMs, giveUpMs;
+        int stream, len;
+        char data[kMaxPayload];
+    };
+    // A number, and its place in its stream, are given here: a waiting message keeps its push order.
+    void Enter(const void* data, int len, std::uint32_t giveUpMs, int stream, bool fromLine, std::uint32_t sinceMs) {
+        Slot& s = slots_[next_ % kWindow];
+        s.seq = next_++;
+        s.len = len;
+        s.giveUpMs = giveUpMs;
+        s.prev = stream ? last_[stream] : 0;
+        if (stream) last_[stream] = s.seq;
+        s.live = true;
+        s.sent = false;
+        s.waited = fromLine;
+        s.sinceMs = sinceMs;
+        std::memcpy(s.data, data, static_cast<std::size_t>(len));
+    }
+    void Promote(std::uint32_t nowMs, std::uint32_t giveUpMs) {
+        int bytes = 0;
+        while (waitCount_) {
+            Wait& w = wait_[waitHead_];
+            bool late = nowMs - w.sinceMs >= (w.giveUpMs ? w.giveUpMs : giveUpMs);
+            if (!late && (InFlight() >= kWindow || (bytes && bytes + w.len > kPromoteBytes))) return;
+            waitHead_ = (waitHead_ + 1) % kWaitSlots;
+            --waitCount_;
+            if (late) {  // never numbered: the receiver has nothing to skip
+                ++givenUp;
+                continue;
+            }
+            Enter(w.data, w.len, w.giveUpMs, w.stream, true, w.sinceMs);
+            bytes += w.len;
+        }
+    }
+    void Refill(std::uint32_t nowMs) {
+        std::uint32_t dt = nowMs - refillMs_;
+        refillMs_ = nowMs;
+        if (dt > 1000) dt = 1000;
+        std::int32_t add = static_cast<std::int32_t>(dt * rate_ / 1000), own = static_cast<std::int32_t>(dt * ownRate_ / 1000);
+        tokens_ = tokens_ + add < burst_ ? tokens_ + add : burst_;
+        ownTokens_ = ownTokens_ + own < burst_ ? ownTokens_ + own : burst_;
+    }
     void Advance() {
         while (oldest_ != next_ && !slots_[oldest_ % kWindow].live) ++oldest_;
     }
     Slot slots_[kWindow];
+    Wait wait_[kWaitSlots];
+    int waitHead_ = 0, waitCount_ = 0;
     std::uint32_t epoch_ = 0, next_ = 1, oldest_ = 1;
     std::uint32_t last_[kStreams] = {};  // each stream's newest number
+    std::uint32_t rate_ = 0, ownRate_ = 0, refillMs_ = 0, lastPumpMs_ = 0;
+    std::int32_t burst_ = 0, debt_ = 0, tokens_ = 0, ownTokens_ = 0;
 };
 
 class Receiver {

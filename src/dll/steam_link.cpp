@@ -250,9 +250,18 @@ void SteamLinkFrame(bool coopOn) {
 
 bool SteamLinkHasPeer() { return g_ready && g_peer != 0; }
 
+static std::uint32_t g_sendFailures = 0;
+static int g_lastFailure = 0;
+
 void SteamLinkSend(const void* data, int len) {
     if (!SteamLinkHasPeer() || len <= 0) return;
-    g_api.send(g_messages, &g_peerIdentity, data, static_cast<std::uint32_t>(len), kSendFlags, 0);
+    int result = g_api.send(g_messages, &g_peerIdentity, data, static_cast<std::uint32_t>(len), kSendFlags, 0);
+    if (result != 1) ++g_sendFailures, g_lastFailure = result;  // 1 = k_EResultOK
+}
+
+std::uint32_t SteamLinkSendFailures(int* lastResult) {
+    *lastResult = g_lastFailure;
+    return g_sendFailures;
 }
 
 int SteamLinkReceive(char* buf, int size) {

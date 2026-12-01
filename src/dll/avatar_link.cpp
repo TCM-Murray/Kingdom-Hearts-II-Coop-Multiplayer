@@ -229,6 +229,11 @@ constexpr std::uint32_t kRelGiveUpMs = 10000;
 // that's ~RTT / 50 copies each (~10 at 600 ms), a few KB/s. A wait of one round trip (06b6a77, reverted, your pick
 // 2026-11-05) cut copies ~10x but made each loss cost a round trip: RC presses given up, an ordered stream held.
 constexpr std::uint32_t kRelResendMs = 50;
+// Resends after a message's first one share 48 KB/s (your pick 2026-11-30, TODO 1.351): a full window of big messages
+// was resent at ~2.6 MB/s in the MCP fight, ten times what Steam sends (L2181), and every packet queued 2 s behind it.
+// Normal play never reaches it (two-PC logs: upload p99 129 KB/s); reliable_test measures where it binds.
+constexpr std::uint32_t kRelBudget = 48000;
+constexpr std::uint32_t kRelOwnBudget = 16000;  // messages with their own give-up (RC presses, motion batches): their own share
 DWORD g_frameThread = 0;  // AvatarLinkFrame's: the sender has no lock, so pushes must come from it
 
 std::uint32_t NewEpoch() {
@@ -320,9 +325,10 @@ std::uint32_t NowMs() {
     return static_cast<std::uint32_t>(static_cast<std::uint64_t>(static_cast<double>(c.QuadPart) * kMsPerTick));
 }
 
-// ---- Network simulator (KH2COOP_NET_SIM=latency_ms,jitter_ms,loss_percent) ----
-// Delays, reorders and drops our outgoing packets so the one-PC test bench
-// behaves like Wi-Fi. Off when unset.
+// ---- Network simulator (KH2COOP_NET_SIM=latency_ms,jitter_ms,loss_percent[,rate_KBps]) ----
+// Delays and drops our outgoing packets so the one-PC test bench behaves like a real link. Off when unset. Loss may
+// be a fraction (0.3). Jitter keeps the packets in order, as the two-PC links of 2026-11-29/30 did (0.00 % late);
+// KH2COOP_NET_SIM_REORDER=1 gives each packet its own delay instead, so they cross (the older benches' wire).
 struct SimPacket {
     std::uint32_t due;
     int len;
@@ -330,9 +336,17 @@ struct SimPacket {
 };
 SimPacket g_simQueue[512];
 int g_simCount = 0;
-int g_simLatency = 0, g_simJitter = 0, g_simLoss = 0;
-bool g_sim = false;
-std::uint32_t g_simDropped = 0;
+int g_simLatency = 0, g_simJitter = 0;
+float g_simLoss = 0.0f;  // percent
+bool g_sim = false, g_simReorder = false;
+std::uint32_t g_simDropped = 0, g_simFull = 0;
+// The 4th number (KB/s, 0 = off): our sends leave at that rate, first in first out, as Steam meters them (256 KB/s by
+// default, L2181); a send that finds 512 KB waiting is dropped, as Steam's 'limit exceeded' (TODO 1.351's bench).
+constexpr std::uint32_t kSimRateQueueMax = 512 * 1024;
+std::vector<std::vector<char>> g_simRateQueue;  // from g_simRateHead on, in send order
+std::size_t g_simRateHead = 0;
+std::uint32_t g_simRate = 0, g_simRateQueued = 0, g_simRateMs = 0, g_simRateDropped = 0;
+std::int64_t g_simRateTokens = 0;
 
 // Our upload, payload + 28 B UDP a packet (Steam's own headers not counted): the most in one second of the last 10 s.
 std::uint32_t g_upStart = 0, g_upBytes = 0, g_upMost = 0;
@@ -346,34 +360,68 @@ void SendNow(const void* data, int len) {
     sendto(g_socket, static_cast<const char*>(data), len, 0, reinterpret_cast<const sockaddr*>(&g_peer), sizeof(g_peer));
 }
 
+void SimWire(const void* data, int len) {  // the simulated wire: loss, then latency and jitter
+    if (std::rand() % 10000 < static_cast<int>(g_simLoss * 100.0f)) {
+        ++g_simDropped;
+        return;
+    }
+    if (g_simCount == 512 || len > static_cast<int>(sizeof(SimPacket::data))) {
+        ++g_simFull;
+        return;
+    }
+    int jitter = g_simJitter ? std::rand() % (2 * g_simJitter + 1) - g_simJitter : 0;
+    std::uint32_t due = NowMs() + static_cast<std::uint32_t>((std::max)(0, g_simLatency + jitter));
+    if (!g_simReorder && g_simCount && static_cast<std::int32_t>(due - g_simQueue[g_simCount - 1].due) < 0)
+        due = g_simQueue[g_simCount - 1].due;  // in order: not before the packet sent ahead of it
+    SimPacket& p = g_simQueue[g_simCount++];
+    p.due = due;
+    p.len = len;
+    std::memcpy(p.data, data, len);
+}
+
 void Send(const void* data, int len) {
     if (!PeerKnown()) return;
     if (!g_sim) {
         SendNow(data, len);
         return;
     }
-    if (std::rand() % 100 < g_simLoss) {
-        ++g_simDropped;
+    if (!g_simRate) return SimWire(data, len);
+    if (g_simRateQueued + static_cast<std::uint32_t>(len) > kSimRateQueueMax) {
+        ++g_simRateDropped;
         return;
     }
-    if (g_simCount == 512 || len > static_cast<int>(sizeof(SimPacket::data))) return;
-    int jitter = g_simJitter ? std::rand() % (2 * g_simJitter + 1) - g_simJitter : 0;
-    SimPacket& p = g_simQueue[g_simCount++];
-    p.due = NowMs() + static_cast<std::uint32_t>((std::max)(0, g_simLatency + jitter));
-    p.len = len;
-    std::memcpy(p.data, data, len);
+    const char* p = static_cast<const char*>(data);
+    g_simRateQueue.emplace_back(p, p + len);
+    g_simRateQueued += static_cast<std::uint32_t>(len);
 }
 
 void FlushSim() {
     std::uint32_t now = NowMs();
-    for (int i = 0; i < g_simCount;) {
-        if (static_cast<std::int32_t>(now - g_simQueue[i].due) >= 0) {
-            SendNow(g_simQueue[i].data, g_simQueue[i].len);
-            g_simQueue[i] = g_simQueue[--g_simCount];  // order doesn't matter: jitter reorders anyway
-        } else {
-            ++i;
+    if (g_simRate) {  // at most 100 ms of the rate saved up
+        g_simRateTokens = (std::min)(g_simRateTokens + static_cast<std::int64_t>(now - g_simRateMs) * g_simRate / 1000,
+                                     static_cast<std::int64_t>(g_simRate / 10));
+        g_simRateMs = now;
+        for (; g_simRateHead < g_simRateQueue.size() && g_simRateTokens > 0; ++g_simRateHead) {
+            const std::vector<char>& q = g_simRateQueue[g_simRateHead];
+            g_simRateTokens -= static_cast<std::int64_t>(q.size());
+            g_simRateQueued -= static_cast<std::uint32_t>(q.size());
+            SimWire(q.data(), static_cast<int>(q.size()));
+        }
+        if (g_simRateHead == g_simRateQueue.size() || g_simRateHead >= 4096) {  // a queue that never empties: trim
+            g_simRateQueue.erase(g_simRateQueue.begin(), g_simRateQueue.begin() + static_cast<std::ptrdiff_t>(g_simRateHead));
+            g_simRateHead = 0;
         }
     }
+    int kept = 0;  // the queue stays in send order: the due ones go in it, the rest close up
+    for (int i = 0; i < g_simCount; ++i) {
+        if (static_cast<std::int32_t>(now - g_simQueue[i].due) >= 0) {
+            SendNow(g_simQueue[i].data, g_simQueue[i].len);
+        } else {
+            if (kept != i) g_simQueue[kept] = g_simQueue[i];
+            ++kept;
+        }
+    }
+    g_simCount = kept;
 }
 
 // ---- Receiving: a short history of the peer's poses, played back slightly late ----
@@ -1126,8 +1174,10 @@ void AvatarLinkInit() {
         g_simLatency = std::atoi(sim);
         const char* c = std::strchr(sim, ',');
         if (c) g_simJitter = std::atoi(c + 1), c = std::strchr(c + 1, ',');
-        if (c) g_simLoss = std::atoi(c + 1);
-        g_sim = g_simLatency > 0 || g_simJitter > 0 || g_simLoss > 0;
+        if (c) g_simLoss = static_cast<float>(std::atof(c + 1)), c = std::strchr(c + 1, ',');
+        if (c) g_simRate = static_cast<std::uint32_t>((std::max)(0, std::atoi(c + 1))) * 1024;
+        g_sim = g_simLatency > 0 || g_simJitter > 0 || g_simLoss > 0 || g_simRate > 0;
+        g_simReorder = EnvInt("KH2COOP_NET_SIM_REORDER", 0) == 1;
         std::srand(GetCurrentProcessId());
     }
     g_interpMs = EnvInt("KH2COOP_INTERP_MS", 100);
@@ -1136,6 +1186,9 @@ void AvatarLinkInit() {
     char role[16] = {};
     bool host = EnvStr("KH2COOP_ROLE", role, sizeof(role)) ? _stricmp(role, "host") == 0 : g_learnPeer;
     g_isHost = host;
+    // KH2COOP_REL_BUDGET=0 (bench only): no resend budget, every resend at 50 ms as before, the control run (TODO 1.351)
+    if (EnvInt("KH2COOP_REL_BUDGET", 1) != 0) g_relSend.Budget(kRelBudget, 4096, 8192, kRelOwnBudget);
+    else Log("avatar link: no resend budget (KH2COOP_REL_BUDGET=0, a control run)");
     g_relSend.Start(NewEpoch());
     Log("avatar link: role %s", host ? "HOST" : "FRIEND");
     FollowInit(host);
@@ -1195,8 +1248,8 @@ void AvatarLinkInit() {
         "");
     if (g_peerKnown) Log("avatar link: peer %s:%d", peer, ntohs(g_peer.sin_port));
     if (g_sim)
-        Log("avatar link: NETWORK SIMULATOR on: +%d ms, jitter +-%d ms, %d%% loss on everything we send", g_simLatency,
-            g_simJitter, g_simLoss);
+        Log("avatar link: NETWORK SIMULATOR on: +%d ms, jitter +-%d ms (%s), %.2f%% loss, rate %u KB/s on everything we send",
+            g_simLatency, g_simJitter, g_simReorder ? "packets cross" : "in order", g_simLoss, g_simRate / 1024);
 }
 
 void AvatarLinkSendHeal(int percent, int source, int info) {
@@ -1228,8 +1281,8 @@ void AvatarLinkSendReliable(const void* data, int len, std::uint32_t giveUpMs, i
             GetCurrentThreadId(), g_frameThread);
     }
     if (LinkUp() && !g_relSend.Push(data, len, giveUpMs, stream))
-        Log("avatar link: a reliable message (magic %08X, %d bytes) refused: %d in flight (the link is gone?)",
-            len >= 4 ? *static_cast<const std::uint32_t*>(data) : 0u, len, g_relSend.InFlight());
+        Log("avatar link: a reliable message (magic %08X, %d bytes) refused: %d in flight, %d waiting (the link is gone?)",
+            len >= 4 ? *static_cast<const std::uint32_t*>(data) : 0u, len, g_relSend.InFlight(), g_relSend.Waiting());
 }
 
 std::uint32_t AvatarLinkPlaybackSenderMs() { return PlaybackTarget(); }
@@ -1357,11 +1410,17 @@ void AvatarLinkFrame() {
             PeerKnown() ? "" : " (friend not found yet)", p.world, p.room, p.pos[0], p.pos[1], p.pos[2], p.angle,
             p.motion);
         g_upMost = 0;
-        if (g_sim && g_simDropped) Log("avatar link: simulator dropped %u of our packets so far", g_simDropped);
+        if (g_sim && (g_simDropped || g_simFull || g_simRateDropped || g_simRateQueued))
+            Log("avatar link: simulator dropped %u of our packets so far (lost %u, its wire full %u, its rate queue full "
+                "%u; %u B waiting there)", g_simDropped + g_simFull + g_simRateDropped, g_simDropped, g_simFull,
+                g_simRateDropped, g_simRateQueued);
+        if (int code = 0; std::uint32_t failed = SteamLinkSendFailures(&code))
+            Log("avatar link: Steam refused %u of our sends so far (last result %d; 25 = its send queue full)", failed, code);
         if (g_relSend.sent)
-            Log("avatar link: reliable: sent %u, sent again %u, confirmed %u, given up %u, refused %u, in flight %d",
+            Log("avatar link: reliable: sent %u, sent again %u, confirmed %u, given up %u, refused %u, in flight %d, "
+                "waited %u, waiting %d, resend holds %u (a message held one frame each); round trip %d ms",
                 g_relSend.sent, g_relSend.resent, g_relSend.confirmed, g_relSend.givenUp, g_relSend.refused,
-                g_relSend.InFlight());
+                g_relSend.InFlight(), g_relSend.waited, g_relSend.Waiting(), g_relSend.deferred, g_rttMs);
         if (g_relOrder.kept)
             Log("avatar link: reliable: kept back for their stream's order %u, let go at the cap %u, overflow %u, kept now %d",
                 g_relOrder.kept, g_relOrder.overCap, g_relOrder.overflow, g_relOrder.Count());

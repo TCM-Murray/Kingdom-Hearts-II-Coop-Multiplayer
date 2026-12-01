@@ -22,6 +22,8 @@ void SteamLinkInit(bool host, std::uint64_t peer);  // from AvatarLinkInit; peer
 void SteamLinkFrame(bool coopOn);  // every frame: starts once the game's Steam is up, runs Steam's callbacks
 bool SteamLinkHasPeer();
 void SteamLinkSend(const void* data, int len);
+// Sends Steam refused so far, and the last refusal's EResult (25 = LimitExceeded: its send queue is full, L2181).
+std::uint32_t SteamLinkSendFailures(int* lastResult);
 int SteamLinkReceive(char* buf, int size);  // next message from the peer, 0 when none left
 
 }  // namespace kh2coop
