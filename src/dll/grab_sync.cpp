@@ -496,7 +496,24 @@ void SendEvents(const Event* e, int n, bool reliable) {
     else AvatarLinkSendRaw(buf, len);
 }
 
+// Host: each queued scene camera gets its owner's place at the end of our frame (args[0..2] its bits, args[3] = 1) for
+// the friend's wait (ShotReady): a script can move the owner right after its camera call, in the same frame (Groundshaker
+// to its rush's start, F1036), and the friend's copy shows that place: its camera waited 15 frames (TODO 1.346).
+void StampCameraOwners() {
+    for (int i = 0; i < g_queueCount; ++i) {
+        Event& e = g_queue[i];
+        const std::uintptr_t owner = e.op == kOpCamera && e.netId ? WorldSyncHostActor(e.netId, e.instance) : 0;
+        float at[3];
+        if (owner && ReadAny(owner + game::kActorPlace, &at[0]) && ReadAny(owner + game::kActorPlace + 4, &at[1]) &&
+            ReadAny(owner + game::kActorPlace + 8, &at[2])) {
+            std::memcpy(e.args, at, sizeof(at));
+            e.args[3] = 1;
+        }
+    }
+}
+
 void SendQueued() {
+    StampCameraOwners();
     for (int i = 0; i < g_queueCount; i += kPerPacket) SendEvents(g_queue + i, (std::min)(kPerPacket, g_queueCount - i), true);
     g_queueCount = 0;
 }
@@ -1726,15 +1743,23 @@ bool ShotReady(Inbound& in) {
     std::uintptr_t by = in.e.netId ? WorldSyncBoundActor(in.e.netId, in.e.instance) : 0;
     if (!by) return true;  // Apply leaves it and says why
     float owner = Gap(reinterpret_cast<const float*>(by + 0x70), in.e.v);
+    // ... or by its place at the end of the host's frame, against ours (TODO 1.346)
+    float place = -1.0f;
+    float ours[3], host[3];
+    if (in.e.args[3] == 1 && ReadAny(by + game::kActorPlace, &ours[0]) && ReadAny(by + game::kActorPlace + 4, &ours[1]) &&
+        ReadAny(by + game::kActorPlace + 8, &ours[2])) {
+        std::memcpy(host, in.e.args, sizeof(host));
+        place = Gap(ours, host);
+    }
     auto waited = static_cast<unsigned long long>(g_frame - in.due);
-    if (owner <= kShotNear) {
+    if (owner <= kShotNear || (place >= 0.0f && place <= kShotNear)) {
         if (waited && Logs())
             Log("grab sync: the host's scene camera '%.4s' waited %llu frames for our %s", in.e.name, waited, Model(by));
         return true;
     }
     if (waited < kShotWaitFrames) return false;
-    Log("grab sync: the host's scene camera '%.4s' starts after %llu frames anyway: our %s %.0f from the host's",
-        in.e.name, waited, Model(by), owner);
+    Log("grab sync: the host's scene camera '%.4s' starts after %llu frames anyway: our %s %.0f from the host's (by "
+        "its place at the host's frame end: %.0f, -1 none sent)", in.e.name, waited, Model(by), owner, place);
     return true;
 }
 
