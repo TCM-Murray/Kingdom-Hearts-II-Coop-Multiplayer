@@ -6908,6 +6908,7 @@ def room_smoke(copies, a, out):
     out.append("rides shown: host's game: " + tally(hl, ride, lambda m: m.group(1) or m.group(2)) + " || friend's game: " +
                tally(fl, ride, lambda m: m.group(1) or m.group(2)))
     out.append("friend's objects with no host match: " + tally(fl, r"world: ours#\d+ (\S+) has no host match", lambda m: m.group(1)))
+    out.append(f"caught faults already in TODO (bench.KNOWN_CAUGHT): host {getattr(host, 'caught', 0)}, friend {getattr(friend, 'caught', 0)}")
     for key, lines in (("census", find(fl, "world: enemies host")), ("made", find(fl, "host objects made here")),
                        ("one brain", find(fl, "world mirror: one brain:"))):
         out.append(f"friend {key}: {lines[-1][13:260] if lines else '-'}")
