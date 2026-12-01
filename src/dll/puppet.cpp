@@ -2290,7 +2290,7 @@ void __fastcall HookPlayerTick(void* self, void* actor) {
 // chance from the points (table exe+0x2AE5708, key 0x61) times the mission's Anti multiplier (msn byte 0x0E,
 // exe+0x3A3950; 1 without a mission), or 100 when the player's stat +0x1E4 has bit 15 set, rolls 0-99, and goes Anti
 // only in battle (exe+0x3ABB20 = u32 exe+0x2A11404 != 0) with a party that allows it (exe+0x400740(6) == 0); then
-// -4 points (Final Form: -10). Logged for every Drive; KH2COOP_TEST_ANTI=1 (bench) sets that bit during the roll,
+// -6 points, sstm's Anti Form Sub Count (Final Form: -10), floored at 0 (F1037). Logged for every Drive; KH2COOP_TEST_ANTI=1 (bench) sets that bit during the roll,
 // so Anti comes whenever the game's other conditions allow it.
 constexpr std::uintptr_t kFormRoll = 0x421D60;
 constexpr std::uint8_t kFormRollBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
@@ -2308,12 +2308,14 @@ int __fastcall HookFormRoll(std::uintptr_t player, int form) {
     std::uint32_t battle = 0;
     std::uint32_t* flags = nullptr;
     bool forced = false;
+    int certain = -1;  // the stat's bit 15 before the roll: Anti certain (an ability such as Light & Darkness?)
     __try {
         before = *reinterpret_cast<const int*>(ExeBase() + kAntiPoints);
         battle = *reinterpret_cast<const std::uint32_t*>(ExeBase() + kAntiInBattle);
         party = reinterpret_cast<int(__fastcall*)(int)>(ExeBase() + kFormPartyCheck)(6);
         auto stats = *reinterpret_cast<const std::uintptr_t*>(player + kActorStats);
         if (stats) flags = reinterpret_cast<std::uint32_t*>(stats + kStatAntiFlags);
+        if (flags) certain = (*flags & 0x8000) ? 1 : 0;
         if (g_testAnti && flags && form >= 1 && form <= 4 && !(*flags & 0x8000)) {
             *flags |= 0x8000;
             forced = true;
@@ -2327,8 +2329,8 @@ int __fastcall HookFormRoll(std::uintptr_t player, int form) {
         after = *reinterpret_cast<const int*>(ExeBase() + kAntiPoints);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    Log("forms: Drive into form %d -> %d%s (Anti points %d -> %d, in battle %u, party check %d%s)", form, result,
-        result == 6 ? " = ANTI FORM" : "", before, after, battle, party,
+    Log("forms: Drive into form %d -> %d%s (Anti points %d -> %d, in battle %u, party check %d, stat bit 15 (Anti "
+        "certain) %d%s)", form, result, result == 6 ? " = ANTI FORM" : "", before, after, battle, party, certain,
         forced ? ", TEST: chance 100" : "");
     return result;
 }
