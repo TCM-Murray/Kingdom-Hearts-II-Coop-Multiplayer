@@ -431,8 +431,21 @@ bool Capture(AvatarPacket& p) {
         std::uintptr_t entity = actor + kActorEntity;
         for (int i = 0; i < 3; ++i) p.pos[i] = Read<float>(entity + kEntityPos + 4 * i);
         p.angle = Read<float>(entity + kEntityAngle);
-        // The rails: our body turns by three angles, tilt included, not by its facing alone (F952).
-        p.euler = (Read<std::uint32_t>(actor + game::kActorFlags) & game::kFlagTurnEuler) ? 1 : 0;
+        // The rails: our body turns by three angles, tilt included, not by its facing alone (F952). Not while it is
+        // attached: an attach sets that mode with the angles from its parent's bone (F531), and the copy, not attached
+        // there, took them as its own turn: a chest's pose drew it ~90 deg off (two PCs 2026-11-30, TODO 1.349).
+        const bool turnEuler = (Read<std::uint32_t>(actor + game::kActorFlags) & game::kFlagTurnEuler) != 0;
+        const std::uint32_t parent = Read<std::uint32_t>(actor + game::kActorParent);
+        p.euler = turnEuler && !parent ? 1 : 0;
+        static int lastMode = 0;  // research (TODO 1.349): each change of our turn mode, with its parent
+        static std::uint32_t modeLogs = 0;
+        const int mode = !turnEuler ? 0 : parent ? 2 : 1;
+        if (mode != lastMode && modeLogs++ < 60)
+            Log("avatar link: our Sora's turn mode: %s (parent %08X, motion %u, angles %.2f %.2f %.2f)",
+                mode == 0 ? "its facing" : mode == 1 ? "three angles, sent" : "three angles from its parent: sent as its facing",
+                parent, Read<std::uint32_t>(actor + kActorMotion), Read<float>(actor + game::kActorRotVec),
+                Read<float>(actor + game::kActorRotVec + 4), Read<float>(actor + game::kActorRotVec + 8));
+        lastMode = mode;
         if (p.euler)
             for (int i = 0; i < 3; ++i) p.turn[i] = Read<float>(actor + game::kActorRotVec + 4 * i);
         p.motion = Read<std::uint32_t>(actor + kActorMotion);
