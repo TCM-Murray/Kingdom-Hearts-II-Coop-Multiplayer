@@ -31,8 +31,8 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 67 | 5 | 4 |
-| P1 (needed to play well) | 147 | 69 | 70 |
-| P2 (polish) | 33 | 14 | 59 |
+| P1 (needed to play well) | 149 | 74 | 67 |
+| P2 (polish) | 33 | 15 | 59 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow the story; worlds in the same group can be played in any order the World Map opens them. This Route checklist follows actual Co-op progress in one save.
