@@ -107,6 +107,11 @@ Kind KindOf(int table, int index) {
             // script turns its pattern 1 off with it: the friend's stayed on and its core showed inside the body,
             // out of the friend's reach (TODO 1.336); Data Luxord, B_EX400, B_HE100/110 and Willy reset theirs too.
             case 324:
+            // trap_obj_motion_hook / unhook (exe+0x42F460 / 0x42F490: the nested motion set n of the actor's own file
+            // into actor+0x160, looked up first; F1028). Data Saïx's Berserk moves come from it: the friend's Saïx
+            // never played them (TODO 1.63, F1029); Groundshaker, Larxene and some Nobodies hook theirs too.
+            // shortcut: a copy bound after the host's hook misses it; send the hook state in the samples if one does.
+            case 75: case 76:
             case 52: case 53: case 54:  // method_obj_enable / disable / reset_collision (actor+0x5A8)
             case 349:            // trap_obj_effect_kill_all
             // trap_obj_shadow_move_start / end (exe+0x42FBF0 / 0x42FC10): bit 6 of actor+0x8C8, the Shadow's
