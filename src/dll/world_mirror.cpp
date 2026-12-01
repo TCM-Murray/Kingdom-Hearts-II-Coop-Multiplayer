@@ -329,6 +329,11 @@ struct Queued {
 };
 Queued g_queue[128];
 int g_queueNext = 0;
+std::uint32_t g_queueOverwritten = 0;
+// Calls queued in the last 10 s, by table and index, and the object of the last one: the stats line names the busiest
+// when more than 300 a second went (a script repeating a call every frame: the MCP fight's walls, TODO 1.351).
+std::uint32_t g_queuedBy[9][512], g_queuedObj[9][512];
+std::uint32_t g_sentAtStats = 0;
 std::uint32_t g_mirrorFrame = 0;
 std::uint32_t g_nextId = 1;
 // Both games: how many started effects each remembers. 64 was too few: Storm Rider's bombing run has about 78 alive
@@ -410,7 +415,10 @@ struct Toggle {
     std::uint64_t value;
     std::uint64_t at;
 };
-Toggle g_toggles[64];
+// 256: the MCP fight alone keeps 24 walls' flags, Sark's and the MCP's collisions and hides; with 64 a full table drops
+// the oldest and its next repeat goes again (TODO 1.351)
+constexpr int kToggles = 256;
+Toggle g_toggles[kToggles];
 int g_toggleNext = 0;
 std::uint32_t g_repeatsSkipped = 0;
 // Friend: state entries waiting for the host's time our enemies are shown at.
@@ -574,6 +582,8 @@ std::uintptr_t SheetOwner(std::uint64_t arg) {
 
 void Queue(const Event& e, std::uintptr_t actor = 0) {
     Queued& q = g_queue[g_queueNext++ % 128];
+    if (q.e.id && !q.sent) ++g_queueOverwritten;  // more than 128 waiting (21 go a frame): the oldest is lost
+    if (e.table < 9 && e.index < 512) ++g_queuedBy[e.table][e.index], g_queuedObj[e.table][e.index] = e.objId;
     q.e = e;
     q.sent = 0;
     q.actor = e.netId ? 0 : actor;
@@ -1473,6 +1483,9 @@ void SendStates() {
 }
 
 // Host: true if this call only repeats the last one of its kind on that actor, sent less than 1 s ago.
+// shortcut: keyed by the actor's address, never cleared when it is freed: a new actor at that address within 1 s
+// loses its first identical call (review 2026-11-30: mostly leave sequences); key by the object too, or pass whether
+// a 1/70-71 call changed its bit, if a run shows a missed one.
 bool RepeatedCall(std::uintptr_t actor, int table, int index, const std::uint64_t* args, int argc) {
     std::uint8_t family;
     std::uint32_t argKey = 0;
@@ -1490,6 +1503,14 @@ bool RepeatedCall(std::uintptr_t actor, int table, int index, const std::uint64_
     // the RC stop-all, every frame of a Duel, and its end: one call holds (exe+0x40A920 keeps the reason), so a
     // repeat goes once a second; the end in the family lets a new Duel right after it go at once
     else if (table == 6 && (index == 46 || index == 47)) family = 7;
+    // flag set / reset, per bit (exe+0x42F350 / 0x42F390 change one bit by its number, L2180): the MCP fight's 24
+    // walls reset bit 8 every frame, ~1,470 calls a second, the flood of TODO 1.351 (F1039)
+    else if (table == 1 && (index == 70 || index == 71)) family = 8, argKey = static_cast<std::uint32_t>(value), value = 0;
+    // show / hide part, per part: Data Luxord (B_EX150_LV99) re-hides his parts 1-5 every frame, ~300 calls a second
+    // (bench luxord_cards 2026-12-01, F1042). Part -1 is every part (L2183): not filtered, its repeat alone would undo
+    // the per-part ones
+    else if (table == 1 && (index == 108 || index == 109) && static_cast<std::uint32_t>(value) != 0xFFFFFFFF)
+        family = 9, argKey = static_cast<std::uint32_t>(value), value = 0;
     else return false;
     std::uint64_t now = GetTickCount64();
     for (Toggle& t : g_toggles) {
@@ -1498,7 +1519,7 @@ bool RepeatedCall(std::uintptr_t actor, int table, int index, const std::uint64_
         t.index = static_cast<std::uint16_t>(index), t.value = value, t.at = now;
         return false;
     }
-    g_toggles[g_toggleNext++ % 64] = {actor, family, argKey, static_cast<std::uint16_t>(index), value, now};
+    g_toggles[g_toggleNext++ % kToggles] = {actor, family, argKey, static_cast<std::uint16_t>(index), value, now};
     return false;
 }
 
@@ -2205,11 +2226,21 @@ void WorldMirrorFrame() {
     }
     if (now - g_statsTick < 10000) return;
     g_statsTick = now;
-    if (g_host)
+    if (g_host) {
         Log("world mirror: script calls sent so far %u (strikes on the copy %u, repeats left out %u, pictures %u, picture "
-            "changes %u), states sent %u", g_sentEvents, g_strikesSent, g_repeatsSkipped, g_picturesSent,
-            g_pictureChangesSent, g_statesSent);
-    else
+            "changes %u, lost to a full queue %u), states sent %u", g_sentEvents, g_strikesSent, g_repeatsSkipped,
+            g_picturesSent, g_pictureChangesSent, g_queueOverwritten, g_statesSent);
+        if (g_sentEvents - g_sentAtStats > 3000) {
+            int bt = 0, bi = 0;
+            for (int t = 0; t < 9; ++t)
+                for (int i = 0; i < 512; ++i)
+                    if (g_queuedBy[t][i] > g_queuedBy[bt][bi]) bt = t, bi = i;
+            Log("world mirror: %u calls in 10 s; the most were %u/%u, %u of them (the last by object 0x%X): a script "
+                "repeating it every frame?", g_sentEvents - g_sentAtStats, bt, bi, g_queuedBy[bt][bi], g_queuedObj[bt][bi]);
+        }
+        g_sentAtStats = g_sentEvents;
+        std::memset(g_queuedBy, 0, sizeof(g_queuedBy));
+    } else
         Log("world mirror: host calls run %u (%u on our enemy bound to the host's at another address), not for a "
             "bound enemy of ours %u, effect not known %u, our effect already gone %u (ended by itself, finished by the "
             "host's kill %u), failed %u; strikes on our Sora "
