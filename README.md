@@ -2,20 +2,20 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player controls Sora in their own game, and the other player appears as a second Sora in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status:** In development, about two thirds of the way to a full story run on two PCs, tested over Steam and Radmin VPN. There is no installer yet; see [Playing a session](#playing-a-session).
+**Status:** In development, about two-thirds of the way to a full story run on two PCs, tested over Steam and Radmin VPN. There is no installer yet; see [Playing a session](#playing-a-session).
 
 ## What works
 - Two PCs linked over Steam (Join Game or an invite) or a LAN / VPN address, with a **Connection lost** screen, Continue Alone, and rejoining. Co-op saves are kept apart from your normal saves (see [Saves](#saves)).
 - Rooms, loading screens, cutscenes, and the World Map in sync.
 - Shared enemies and bosses: the second game copies the host's ('one brain') and boss HP bars, missions, timers, and gauges follow the host's game.
-- The other Sora has its own Party HUD with gauge (live HP and MP), a status box and model in the pause menu, with its player's own level and stats.
-- The other Sora moves like the other player's: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Its spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
+- The other Sora has its own Party HUD with gauges (live HP and MP), a status box and model in the pause menu, with its player's own level and stats.
+- The other Sora moves like the other player: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Its spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
 - The INFO bar says when the other player joins or comes back, and when the two PCs' shared settings differ.
 - Downed state and revives, and Mickey's rescue in co-op: one roll for both players, Mickey on both screens, either player can be the one who plays him.
-- Companions leave and come back on both screens for Limits, Drive Forms, and summons; their KO, HP, MP, effects and the weapons they hold in a fight follow the host's game.
+- Companions leave and come back on both screens for Limits, Drive Forms, and summons; their KO, HP, MP, effects, and the weapons they hold in a fight follow the host's game.
 - Most RCs (reaction commands) work for both players. An RC that grabs a player is for one player at a time, and its camera shows only on that player's screen.
 - HP, MP, and drive orbs drop for both players, once each, and each player picks up their own. 
-- Abilities like Second Chance and Once More, including other level up mechanics like the Drive Form level-ups.
+- Abilities like Second Chance and Once More, including other level-up mechanics like the Drive Form level-ups.
 
 ## What doesn't yet
 - Gummi Ship missions: an experimental switch is built and several missions were completed on two PCs, but not enjoyable to play with yet.
@@ -63,19 +63,19 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 | 18 | Beast's Castle 2 (Xaldin) | ✅ story played; Xaldin's barrier stays for the second player |
 | 19 | Port Royal 2 (Grim Reaper) | ✅ story played |
 | 20 | Olympus Coliseum 2 (Hades) | ✅ story played |
-| 21 | Agrabah 2 (Genie Jafar) | ✅ story played; Genie Jafar still has issues for the second player |
-| 22 | Halloween Town 2 (the Experiment) | ✅ story played; the presents mission counts only the host's pickups |
-| 23 | Pride Lands 2 (Groundshaker) | 🟡 story played; Groundshaker (optional) skipped for now: its fight blocks |
-| 24 | Space Paranoids 2 (Sark and the MCP) | ⬜ not played yet (our save lacks the item it needs) |
+| 21 | Agrabah 2 (Genie Jafar) | ✅ story played; Genie Jafar may still has issues for the second player |
+| 22 | Halloween Town 2 (the Experiment) | ✅ story played |
+| 23 | Pride Lands 2 (Groundshaker) | ✅ story played |
+| 24 | Space Paranoids 2 (Sark and the MCP) | ✅ story played |
 | | **The end** | |
 | 25 | Twilight Town 3 (the Mansion's Nobodies) | ✅ story played |
 | 26 | Betwixt and Between (Axel) | ✅ story played |
 | 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | 🟡 played up to the castle (Roxas beaten); his light pillars stay on the second player's screen |
-| 28 | Final fights | 🟡 played to the credits; on the second player's side the ship fight isn't in step (1.50) and the second phase of their shield break in Armored Xemnas II plays on the host's screen (1.135) |
+| 28 | Final fights | 🟡 played to the credits; on the second player's side the ship fight isn't in sync (1.50) and the second phase of their shield break in Armored Xemnas II plays on the host's screen (1.135) |
 | | **Optional** | |
 | — | Atlantica (songs) | 🟡 not synced yet (5.27, 5.28) |
 | — | Data Organization (Final Mix) | 🟡 played from the last save, with open issues (1.82, 1.86, 1.92, 1.94) |
-| — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain single player unless the test switch is on (5.2) |
+| — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain, single player unless the test switch is on (5.2) |
 
 ## Saves
 The title screen gets a **LOAD (CO-OP)** row under LOAD.
@@ -130,7 +130,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - The five rooms with an enemy crowd (the Summit, the Great Maw, Pride Lands' Peak, Disney Castle's Audience Chamber, the Underdrome): the crowd ignores the room's enemy limit (up to about 60 enemies).
 - Port Royal, the burning barrels: the second player's throw runs in the host's game, not in the thrower's own.
 - Port Royal, the Grim Reaper's fight: a fourth medal counter shows the second player's medals below the host's.
-- Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape or return, which only a second player's jump can reach.
+- Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape, or return, which only a second player's jump can reach.
 - The Land of Dragons, Storm Rider: Hang On will work for both players at once (to be made).
 - Pride Lands, Groundshaker: both players will go through its opening grab together and can climb onto its back at once (to be made).
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
