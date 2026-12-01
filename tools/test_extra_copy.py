@@ -2112,7 +2112,7 @@ def xemnas_run(copies, a, out):
         time.sleep(1)
     on_host = grabbed(host) and not grabbed(copies[1])  # Xemnas went for the host's Sora (aggro.cpp, TODO 1.62)
     if on_host:
-        freed = riku_part(copies, out)
+        freed = riku_part(copies, out, a.riku_attacks)
     elif any(grabbed(c) for c in copies):
         time.sleep(20)
     for c in copies:
@@ -2128,9 +2128,10 @@ def actor_pos(c, a):
     return struct.unpack("<3f", peek.read(c.game.h, a + 0x640 + 0x30, 12))
 
 
-def riku_part(copies, out):
+def riku_part(copies, out, attacks=0):
     """The host's Sora held by Xemnas: the host plays Riku (Xemnas's script moves him from the stick) up to the
-    Xemnas holding the stand-in Sora (P_EX100_LAST) and presses triangle until Sora is free. Shots of both games."""
+    Xemnas holding the stand-in Sora (P_EX100_LAST) and presses triangle until Sora is free. Shots of both games.
+    attacks (--riku-attacks N): first N Cross taps, Riku's attack motions for the motion-set trace (TODO 1.343)."""
     import math
     host = copies[0]
     end = time.time() + 30
@@ -2142,6 +2143,9 @@ def riku_part(copies, out):
     out.append("Riku part: on (the stand-in Sora P_EX100_LAST is in the host's game)")
     for c in copies[1:]:
         out.append(f"{c.name}: P_EX100_LAST {'yes' if bench.actor_by_model(c, 'P_EX100_LAST') else 'no'}")
+    if attacks:
+        host.game.pad.run(["tap", "cross", "wait", "350"] * attacks)
+        out.append(f"Riku part: {attacks} Cross taps")
     start, end, shot, near = time.time(), time.time() + 120, 0, 0
     last_shot = 0.0
     while time.time() < end:
@@ -14365,6 +14369,7 @@ def main():
     ap.add_argument("--tri-only", action="store_true")  # room_smoke: the --tri players press triangle only, nobody attacks
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
+    ap.add_argument("--riku-attacks", type=int, default=0)  # xemnas: Cross taps at the Riku part's start (TODO 1.343)
     ap.add_argument("--watch", action="store_true")  # room_smoke: the other player stands by the --near one
     ap.add_argument("--grab-stop", type=float, default=5.0)  # groundshaker: end S s after the first grab's let go (0 = off)
     ap.add_argument("--gs", default="both", choices=["both", "friend-quiet", "fend-lose", "no-fend", "down-copy", "retry-mid"])  # groundshaker: TODO 1.338 step 3 edge cases
