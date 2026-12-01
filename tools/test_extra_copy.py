@@ -14030,6 +14030,7 @@ def medals(copies, a, out):
 
     seconds = 120 if a.seconds == 420 else a.seconds
     t0, cast, dumped, placed, shots, early = time.time(), 0.0, -3.0, 0.0, 0, [4, 8, 14]
+    colours = {}
     while time.time() - t0 < seconds:
         t = time.time() - t0
         for c in copies:
@@ -14064,6 +14065,11 @@ def medals(copies, a, out):
             dumped = t
             for c in copies:
                 dump(c, f"{t:5.1f} s")
+                boss = bench.actor_by_model(c, "B_CA050")  # TODO 1.352: its part colour slots (F1041), both games alike
+                slots = peek.read(c.game.h, boss + 0xB04, 0x40).hex() if boss else None
+                if slots != colours.get(c.name):
+                    colours[c.name] = slots
+                    out.append(f"{t:5.1f} s {c.name}: B_CA050 colour slots +0xB04 {slots}")
         tag = ""
         if early and t >= early[0]:
             tag = f"{early.pop(0)}s"

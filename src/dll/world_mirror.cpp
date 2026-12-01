@@ -134,6 +134,12 @@ Kind KindOf(int table, int index) {
             // friend's copy none, Donald's lines were never heard there. One the friend's copy still makes itself
             // (a callback run with its brain off) is dropped there: WorldMirrorHolds
             case 262: case 318:
+            // trap_obj_set_parts_color / reset_parts_color (actor, part mask, ...; a slot at actor+0xB04, F1041): Sark
+            // shows a broken boot and its repair with them (F1040); the friend's stayed whole there (TODO 1.352). Its
+            // copy's own are dropped once bound: WorldMirrorHolds
+            // shortcut: a copy bound or re-made after the host's colour call misses it (no repeat, no family); send the
+            // colour slots (actor+0xB04, 4 x 16 bytes, F1041) with the samples if a run shows one
+            case 185: case 186:
                 return kActor;
             // trap_picture_change (a 1/285 picture's handle, group; L2160): Data Xigbar's scope picture only closes by
             // it (F704, F1005)
@@ -1790,14 +1796,14 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
         }
     }
     // Our copy of a host enemy still runs some callbacks with its brain off: a line or sound made there would play
-    // besides the host's, which comes here for every one (TODO 1.280).
-    if (IsVoiceCall(table, index)) {
+    // besides the host's, which comes here for every one (TODO 1.280); a part colour would undo the host's (1.352).
+    if (IsVoiceCall(table, index) || (table == 1 && (index == 185 || index == 186))) {
         std::uintptr_t by = ActorArg(args[0]);
         if (!by || !WorldSyncSkipsBrain(by)) return false;
         static std::uint32_t dropped = 0;
         if (dropped++ < 20)
-            Log("world mirror: our %s's own voice or sound call %u/%u dropped: the host's comes here (%u so far)",
-                Model(by), table, index, dropped);
+            Log("world mirror: our %s's own voice, sound or part colour call %u/%u dropped: the host's comes here (%u "
+                "so far)", Model(by), table, index, dropped);
         return true;
     }
     Kind kind = KindOf(table, index);
