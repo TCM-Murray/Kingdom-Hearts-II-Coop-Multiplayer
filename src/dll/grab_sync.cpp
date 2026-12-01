@@ -2407,6 +2407,31 @@ void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uin
     FollowerAfterCall(table, index, args, result);
 }
 
+// The asking script's code right after its trap_event_is_exec (thread +0 its program, code at +0x10 in u16 words; +8 its
+// pc, already past the call: L2185) is a beqz over a camera cancel (1/223) or reset (1/295) within 4 instructions: it
+// ends its camera only if a scene runs (the MCP walls, F1043). Waits and other uses of the answer don't match (L2184).
+bool EndsCameraIfScene() {
+    std::uintptr_t thread = WorldCensusScriptThread(), prog = 0;
+    std::int32_t pc = 0;
+    if (!thread || !ReadAny(thread, &prog) || !prog || !ReadAny(thread + 8, &pc) || pc < 0) return false;
+    auto word = [&](std::int32_t at) {
+        std::uint16_t w = 0xFFFF;  // unread: no known instruction
+        ReadAny(prog + 0x10 + static_cast<std::uintptr_t>(at) * 2, &w);
+        return w;
+    };
+    if ((word(pc) & 0xFFCF) != 0x0047) return false;  // beqz rel16: skips to pc + 2 + rel when 0
+    const std::int32_t end = pc + 2 + static_cast<std::int16_t>(word(pc + 1));
+    static constexpr std::int8_t kWords[12] = {0, 2, 3, 2, 1, 1, 1, 2, 2, 1, 2, 3};  // per opcode (OpenKH Bdxio's table)
+    for (std::int32_t at = pc + 2, n = 0; at < end && n < 4; ++n) {
+        const std::uint16_t w = word(at);
+        const int op = w & 0xF;
+        if (op == 0xA && (w >> 6) == 1 && (word(at + 1) == 223 || word(at + 1) == 295)) return true;
+        if (op >= 12) return false;
+        at += op == 0 ? ((w & 0x30) <= 0x10 ? 3 : 2) : kWords[op];  // push / push.s carry 32 bits
+    }
+    return false;
+}
+
 void GrabSyncAfterEventAsk(std::uintptr_t by, std::uint64_t* args) {
     // shortcut: told for 1 s after the let go at most (the walls end their RC before it); a script asking later about a
     // camera it never ended gets the real answer. Upgrade if a grabber is seen asking later.
@@ -2414,6 +2439,7 @@ void GrabSyncAfterEventAsk(std::uintptr_t by, std::uint64_t* args) {
     if (!by || by != g_cameraBy || !g_holdCamera || by == g_bothBy || (!g_grab && g_frame - g_letGoFrame > kAfterLetGo))
         return;
     if (static_cast<std::uint32_t>(args[0]) != 0) return;  // a scene runs in our game anyway
+    if (!EndsCameraIfScene()) return;  // Data Lexaeus times a white-out with the same ask: he keeps the real answer
     args[0] = (args[0] & 0xFFFFFFFF00000000ull) | 1;      // its type tag kept
     static std::uint32_t told = 0;
     if (told++ < 20)
