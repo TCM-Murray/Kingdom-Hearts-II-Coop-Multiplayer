@@ -85,7 +85,8 @@ void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const fl
 void GrabSyncMotionSet(std::uintptr_t actor, int motion, float* blendFrames);
 // Friend (TODO 1.82 Part 2): our actor the host's scope view (1/281) runs on now, 0 when none. Only compared.
 std::uintptr_t GrabSyncScopeActor();
-// form_look.cpp's actor free hook: the game frees this actor (ends a scope view on it, friend).
+// form_look.cpp's actor free hook: the game frees this actor (ends a scope view on it, friend; forgets it as a scene
+// camera's owner, host).
 void GrabSyncOnActorFree(std::uintptr_t actor);
 
 }  // namespace kh2coop

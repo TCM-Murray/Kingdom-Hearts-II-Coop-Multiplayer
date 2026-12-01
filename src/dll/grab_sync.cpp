@@ -3028,7 +3028,14 @@ void GrabSyncShowRide(std::uintptr_t board, std::uintptr_t rider, int motion) {
 std::uintptr_t GrabSyncScopeActor() { return g_scopeActor; }
 
 void GrabSyncOnActorFree(std::uintptr_t actor) {
-    if (!g_on || g_host || !actor) return;
+    if (!g_on || !actor) return;
+    if (g_host) {  // a camera owner freed (a boss's death mid-RC, a room change): a later actor there isn't it (TODO 1.354)
+        if ((actor == g_cameraBy || actor == g_bothBy) && Logs())
+            Log("grab sync: %s freed: no longer a scene camera's owner", Model(actor));
+        if (actor == g_cameraBy) g_cameraBy = 0;
+        if (actor == g_bothBy) g_bothBy = 0;
+        return;
+    }
     // Also a scope our game began itself (its actor's brain on then): the game keeps that actor too (L2162).
     std::uintptr_t scoped = 0;
     std::int32_t mode = 0;
