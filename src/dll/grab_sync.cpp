@@ -332,6 +332,7 @@ struct StreamStats {
     float wrote[3];          // the place we wrote last frame (the held trace: what the game's own update did since)
     float wroteAngle;        // and the facing
     bool based;              // wrote holds the place a capture was put back to (the first write's base)
+    bool rebase;             // our Sora was attached since our last write: wrote is stale (TODO 1.347)
 };
 // shortcut: a held stream's first kBlendFrames writes slide our Sora to the host copy's place (1/6, 2/6 ... of the
 // gap) instead of one step (TODO 1.195, your pick 2026-11-13); for 0.1 s it is drawn up to that gap off the host's
@@ -990,6 +991,19 @@ void FollowHeldStream(std::uintptr_t sora) {
         target = g_callsWaitMs - 1;
     if (static_cast<std::int32_t>(target - g_places[g_placeCount - 1].ms) > static_cast<std::int32_t>(kStreamEndMs))
         return EndStream("no new place for 2 s and no let go");
+    // Free again after an attached stretch: the detach left our Sora where it was drawn, and our writes go on from
+    // there, not from our last write before the attach: Groundshaker's Fend end drew the friend's Sora for a frame at
+    // its spot from before the grab, then slid it 10,000 units back over 6 frames (two PCs 2026-11-30, TODO 1.347).
+    if (g_stream.rebase && !DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo))) {
+        g_stream.rebase = false;
+        auto* place = reinterpret_cast<const float*>(sora + game::kActorPlace);
+        if (Logs())
+            Log("grab sync: our held Sora is off its parent: the stream goes on from its place (%.0f, %.0f, %.0f), not "
+                "our last write before the attach (%.0f, %.0f, %.0f)", place[0], place[1], place[2], g_stream.wrote[0],
+                g_stream.wrote[1], g_stream.wrote[2]);
+        std::memcpy(g_stream.wrote, place, sizeof(g_stream.wrote));
+        g_stream.wroteAngle = *reinterpret_cast<const float*>(sora + 0x640 + 0x4C);
+    }
     int first = 0;  // after a script's place: the first held place sampled after it
     while (g_cutMs && first < g_placeCount && static_cast<std::int32_t>(g_places[first].ms - g_cutMs) <= 0) ++first;
     if (!g_cutMs && static_cast<std::int32_t>(target - g_places[0].ms) < 0) {
@@ -1002,6 +1016,7 @@ void FollowHeldStream(std::uintptr_t sora) {
     }
     if (std::uintptr_t parent = DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo))) {
         ++g_stream.attached;
+        g_stream.rebase = true;  // its place is an offset from the parent now (F610)
         // What our attached Sora plays, at each change (your look at the steamboat's hook, 2026-11-15).
         static std::int32_t last = -2;
         static std::uint32_t logs = 0;
