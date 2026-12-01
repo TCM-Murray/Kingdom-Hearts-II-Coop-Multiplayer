@@ -530,6 +530,8 @@ void Called(int k, std::uint64_t* args) {
     // 1/3 trap_sysobj_player: for a Light Cycle enemy that rides with the other player, their cycle (after: args[0]
     // is the answer by then, TODO 1.274)
     const std::uintptr_t whoAsks = name.table == 1 && name.index == 3 ? ScriptActor() : 0;
+    // 1/34 trap_event_is_exec on the host: 'yes' to a script whose scene camera plays in the friend's game (TODO 1.354)
+    const std::uintptr_t eventAsker = name.table == 1 && name.index == 34 && AvatarLinkIsHost() ? ScriptActor() : 0;
     // A host-run enemy's own effect start: hidden after the game's call, args[0] its handle by then (TODO 1.322 D)
     const std::uintptr_t hideFxOf = returns ? WorldMirrorHidesOwnEffect(name.table, name.index, args) : 0;
     // Host: a magic thread started in an enemy's callback (or in a thread one started): noted after the call (rule B)
@@ -561,6 +563,7 @@ void Called(int k, std::uint64_t* args) {
         if (secondStart) MotionMirrorSendSecondStart(secondMotion);
         if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
         if (whoAsks) StandInSharePlayer(whoAsks, args);
+        if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
         if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
         if (cbThread) NoteCallbackThread(args[0]);
         if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
@@ -586,6 +589,7 @@ void Called(int k, std::uint64_t* args) {
     if (secondStart) MotionMirrorSendSecondStart(secondMotion);
     if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
     if (whoAsks) StandInSharePlayer(whoAsks, args);
+    if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
     if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
     if (cbThread) NoteCallbackThread(args[0]);
     if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))

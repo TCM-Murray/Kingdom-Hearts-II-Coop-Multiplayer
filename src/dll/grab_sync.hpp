@@ -26,6 +26,10 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args);
 // (F735, TODO 1.255); the same call on our Sora in a kBothGrabs grab the copy follows is made on the copy too (TODO
 // 1.338 step 3). From world_census.cpp's call hook.
 void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uint64_t result);
+// Host: after the game's trap_event_is_exec (1/34) asked by `by`'s script: 'a scene runs' while by's scene camera plays
+// in the friend's game only (held here), its grab on or let go under 1 s ago, as with that camera in our game; other
+// scripts keep the real answer. The MCP walls cancel their RC camera only then (F1043, TODO 1.354).
+void GrabSyncAfterEventAsk(std::uintptr_t by, std::uint64_t* args);
 // Host: the friend's copy follows our Sora through this kBothGrabs boss's grab now (by its model: both of its actors).
 // Its cameras, flashes and information messages show in both games, only the host's presses count on it, and the copy
 // attached to it isn't its player (TODO 1.338 step 3).

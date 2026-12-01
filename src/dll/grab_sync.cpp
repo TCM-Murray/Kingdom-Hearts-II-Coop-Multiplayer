@@ -318,6 +318,7 @@ struct HeldPlace {  // the host's held copy at a moment of its clock
 HeldPlace g_places[16];  // oldest first
 int g_placeCount = 0;
 std::uint32_t g_letGoMs = 0;  // the host's clock at its last let go
+std::uint64_t g_letGoFrame = 0;  // host: our frame at our last let go (GrabSyncAfterEventAsk)
 // The host's clock at its script's last place for the held copy (kOpScriptPlace; 0 = none): the held places sampled
 // up to it are of the place before, so FollowHeldStream holds ours there until a later one is due (F568).
 std::uint32_t g_cutMs = 0;
@@ -2406,6 +2407,20 @@ void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uin
     FollowerAfterCall(table, index, args, result);
 }
 
+void GrabSyncAfterEventAsk(std::uintptr_t by, std::uint64_t* args) {
+    // shortcut: told for 1 s after the let go at most (the walls end their RC before it); a script asking later about a
+    // camera it never ended gets the real answer. Upgrade if a grabber is seen asking later.
+    constexpr std::uint64_t kAfterLetGo = 60;
+    if (!by || by != g_cameraBy || !g_holdCamera || by == g_bothBy || (!g_grab && g_frame - g_letGoFrame > kAfterLetGo))
+        return;
+    if (static_cast<std::uint32_t>(args[0]) != 0) return;  // a scene runs in our game anyway
+    args[0] = (args[0] & 0xFFFFFFFF00000000ull) | 1;      // its type tag kept
+    static std::uint32_t told = 0;
+    if (told++ < 20)
+        Log("grab sync: %s's script asked whether a scene runs: yes, its camera plays in the friend's game (%u so far)",
+            Model(by), told);
+}
+
 bool GrabSyncFollows(std::uintptr_t boss) {
     return g_on && g_host && boss && g_follower.live && g_follower.epoch == WorldSyncEpoch() &&
            !std::strcmp(Model(boss), g_follower.row->model);
@@ -3124,6 +3139,7 @@ void GrabSyncFrame() {
             if ((g_freeSince && g_frame - g_freeSince >= kQuietFrames && g_frame - g_lastOpFrame >= kQuietFrames) ||
                 g_frame - g_lastOpFrame > kMaxFrames || !copy) {  // from its last call: a hang kept up with Hold On ran 35 s
                 g_grab = false;
+                g_letGoFrame = g_frame;
                 Event e{};
                 e.op = kOpRelease;
                 Queue(e);
