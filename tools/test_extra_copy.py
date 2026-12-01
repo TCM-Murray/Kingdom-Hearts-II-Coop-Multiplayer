@@ -6765,6 +6765,7 @@ def room_smoke(copies, a, out):
     objects with no host match, the friend's hits that counted and the ones dropped, by model, the mission lines,
     exceptions. PASS = no crash (the lists are the finding). --human A|B: after the warp that copy is yours (its
     script pad stays silent, MP kept full), e.g. Agrabah's switches (TODO 1.301)."""
+    bench.KNOWN_CAUGHT.add("exe+0x3A7FE7")  # TODO 1.323 (F1001): caught at a boss's ending scene (the MCP, 2026-12-01)
     import collections
     import re
     host, friend = copies
