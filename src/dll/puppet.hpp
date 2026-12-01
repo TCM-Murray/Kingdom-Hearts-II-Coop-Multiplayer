@@ -63,6 +63,14 @@ void PuppetMotionAgain();  // the copy's motion is set from the peer's pose agai
 // TODO 1.205): the copy starts it twice too, when it goes into it or, if it is in it already, now.
 void PuppetMotionTwice(int motion);
 bool PuppetHasMotion(std::uintptr_t actor, int motion);  // the actor's motion set has it (never set one it lacks: T-pose)
+// Motion-set sync step 0 (TODO 1.63, 1.343; reads only, through ReadAny). Which entry of the actor's own set is hooked
+// at +0x160 (1/75, F1028): -1 none, -2 something that isn't an entry of its own set, or unreadable; hint (last time's
+// answer) is tried first; *type = that entry's type word (20 for a nested set, L2178).
+int PuppetHookedEntry(std::uintptr_t actor, int hint, std::uint16_t* type);
+// Where the motion playing (+0x170) lies: 'h' in the hooked entry, 'o' in its own set's entry +0x184, 'n' neither,
+// '0' no motion (L2176), '?' unreadable. Bounded by each entry's size (a lead: step 0 measures it).
+char PuppetClipSource(std::uintptr_t actor, int hookEntry);
+float PuppetMotionLength(std::uintptr_t actor);  // +0x198 (a lead: the motion's length), -1 unreadable
 bool PuppetOurLimitRunning();  // our Sora is the user of the game's current Limit
 bool PuppetLimitCommand();     // our Sora is carrying out a Limit command right now (start: before the pointer is set)
 int PuppetApplyHp(std::uintptr_t actor, int delta, int react);  // the game's HP change, bypassing our hook  // our own motion change (not blocked by the motion hook)

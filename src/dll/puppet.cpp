@@ -355,6 +355,19 @@ int MotionEntry(std::uintptr_t actor, int motion) {
 
 bool HasMotion(std::uintptr_t actor, int motion) { return MotionEntry(actor, motion) >= 0; }
 
+// Entry i of a motion set (L2175: +4 its count, entry i at +0x10 + 16 i with a u16 type at +0 and a u32 handle at +8;
+// as in any BAR, a u32 size at +0xC: a lead). Its data decoded as the game does (exe+0x4AD270 ignores bit 31).
+bool SetEntry(std::uintptr_t set, int i, std::uintptr_t* data, std::uint16_t* type, std::uint32_t* size) {
+    std::int32_t count = 0;
+    if (!set || i < 0 || !ReadAny(set + 4, &count) || count <= 0 || count > 0x4000 || i >= count) return false;
+    const std::uintptr_t e = set + 0x10 + 16 * static_cast<std::uintptr_t>(i);
+    std::uint32_t h = 0;
+    if (!ReadAny(e, type) || !ReadAny(e + 8, &h) || !ReadAny(e + 0xC, size)) return false;
+    const std::uintptr_t base = h ? HandleBase(h) : 0;
+    *data = base ? base | (h & 0x1FFFFFF) : 0;
+    return true;
+}
+
 // TODO 1.309 research (KH2COOP_VARIANT_LOG=1, off by default): which variant each Sora plays. Logged when an actor's
 // motion id, motion object (+0x170, the one playing: a new one at the same id = the game swapped the variant), the
 // entry its stance picks now, or the stance bits (+0x120 bit 20, +0x6C8 bits 7 and 2, L2137) change; the copy also
@@ -3391,6 +3404,45 @@ int PuppetApplyHit(std::uintptr_t actor, int damage, int react) {
 }
 
 bool PuppetHasMotion(std::uintptr_t actor, int motion) { return HasMotion(actor, motion); }
+
+int PuppetHookedEntry(std::uintptr_t actor, int hint, std::uint16_t* type) {
+    std::uintptr_t own = 0, hooked = 0;
+    std::int32_t count = 0;
+    *type = 0;
+    if (!actor || !ReadAny(actor + kActorMotCtrl, &own) || !ReadAny(actor + game::kActorHookedSet, &hooked)) return -2;
+    if (!hooked) return -1;
+    if (!own || !ReadAny(own + 4, &count) || count <= 0 || count > 0x4000) return -2;
+    auto is = [&](int i) {
+        std::uintptr_t data = 0;
+        std::uint32_t size = 0;
+        return SetEntry(own, i, &data, type, &size) && data == hooked;
+    };
+    if (hint >= 0 && hint < count && is(hint)) return hint;
+    for (int i = 0; i < count; ++i)
+        if (is(i)) return i;
+    *type = 0;
+    return -2;
+}
+
+char PuppetClipSource(std::uintptr_t actor, int hookEntry) {
+    std::uintptr_t own = 0, clip = 0, data = 0;
+    std::int32_t entry = -1;
+    std::uint16_t type = 0;
+    std::uint32_t size = 0;
+    if (!actor || !ReadAny(actor + kActorMotCtrl, &own) || !ReadAny(actor + game::kActorClip, &clip) ||
+        !ReadAny(actor + game::kActorMotionEntry, &entry))
+        return '?';
+    if (!clip) return '0';  // no animation (L2176)
+    if (hookEntry >= 0 && SetEntry(own, hookEntry, &data, &type, &size) && data && clip >= data && clip - data < size)
+        return 'h';
+    if (SetEntry(own, entry, &data, &type, &size) && data && clip >= data && clip - data < size) return 'o';
+    return 'n';
+}
+
+float PuppetMotionLength(std::uintptr_t actor) {
+    float length = -1.0f;
+    return actor && ReadAny(actor + game::kActorMotionLength, &length) ? length : -1.0f;
+}
 
 // The game's current Limit: pointer at exe+0x2A24CC0, set by the Limit start (exe+0x3D8B40, store at
 // exe+0x3D8BA7) and cleared to 0 when it ends (e.g. exe+0x3D8A9B); object +0xC = handle of its user.

@@ -40,8 +40,16 @@ constexpr std::uintptr_t kPartyBrain = 0x1B15F0;    // (actor): a party-class ac
 // An actor's motion: +0x180 the motion it plays, +0x2B8 the other file's motion set it plays from (a capture source,
 // 0 = its own). A motion set: +4 s32 its entry count, entry n at +0x10 + 16 n with its handle at +8 (F726, L1593).
 constexpr std::uintptr_t kActorMotion = 0x180, kActorMotionBank = 0x2B8;
+// The motion controller at actor+0x158 (L2174): +0x160 the hooked set (1/75 trap_obj_motion_hook, F1028), +0x170 the
+// motion playing (0 = none: the rest pose, F873), +0x184 its entry (id x 4 + variant), +0x198 a lead: its length.
+constexpr std::uintptr_t kActorHookedSet = 0x160, kActorClip = 0x170, kActorMotionEntry = 0x184;
+constexpr std::uintptr_t kActorMotionLength = 0x198;
 // An actor's place (its entity's position, f32 x, y, z); while attached (1/18) its offset from the parent's bone (F610).
 constexpr std::uintptr_t kActorPlace = 0x670;
+// The handle of the actor this one is attached to, 0 when free (F243; private copies: aggro.cpp, grab_sync.cpp kAttachedTo).
+constexpr std::uintptr_t kActorParent = 0x6A0;
+// An actor's weapon actors, u64[2] (Final Xemnas hooks Riku's W_EH000 too, F1030).
+constexpr std::uintptr_t kActorWeapons = 0xD60;
 // An actor's scripts: its action script (the act table's, +0x390) and its main thread (OBJ_MAIN, +0x5B0: F82).
 constexpr std::uintptr_t kActorActScript = 0x390, kActorMainScript = 0x5B0;
 // (actor + 0x158, motion id, float blend frames, float start frame): plays the actor's own motion; looks it up only when

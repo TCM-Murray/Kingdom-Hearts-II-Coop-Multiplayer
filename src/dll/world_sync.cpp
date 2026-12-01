@@ -1726,6 +1726,8 @@ std::uint32_t g_parityT = 0;  // friend: the host time its playback showed for t
 char g_parityBuf[12288];
 int g_parityLen = 0, g_parityCount = 0, g_parityDropped = 0;
 
+int ParityHookEntry(std::uintptr_t actor);  // below, with the motion-set trace
+
 void ParityAdd(const LocalEnemy& le) {
     if (g_parityLen > static_cast<int>(sizeof(g_parityBuf)) - 400) {
         ++g_parityDropped;
@@ -1768,6 +1770,12 @@ void ParityAdd(const LocalEnemy& le) {
                               Read<std::uint16_t>(a + 0x6A4), Read<std::uint16_t>(a + 0x6A6));
             }
             int w2 = std::snprintf(out + w, space - w, " drw=%.0f,%.0f,%.0f att=%s", m[12], m[13], m[14], att);
+            if (w2 > 0 && w + w2 < space) w += w2;
+        }
+        if (w > 0 && w < space) {  // motion-set sync step 0: hooked entry, clip source, length (TODO 1.63)
+            const int hk = ParityHookEntry(a);
+            int w2 = std::snprintf(out + w, space - w, " hk=%d src=%c len=%.1f", hk, PuppetClipSource(a, hk),
+                                   PuppetMotionLength(a));
             if (w2 > 0 && w + w2 < space) w += w2;
         }
         if (w > 0 && w < space && !g_host) {
@@ -1831,6 +1839,108 @@ void ParityFrame() {
     g_parityCount = 0;
     g_parityDropped = 0;
     g_parityBuf[0] = 0;
+}
+
+// ---- Motion-set sync step 0 (TODO 1.63, 1.343): logs only, while the parity sampler is on ----
+// Per traced actor (tracked enemies, both companions and their weapon in slot 0): a line when its hooked set changes
+// (F1028), then whether the motion playing changes with the same id (does a hook show without a new motion? L2175);
+// for companions and weapons also each change of motion, clip source, bank or script hold while one of them is on.
+// Rows hold addresses only to compare them (found again by address and object id, cleared at a room change).
+struct SetTrace {
+    std::uintptr_t actor = 0, hooked = 0, clipAtHook = 0;
+    std::uint32_t objId = 0;
+    int entry = -1, motion = -1, motionAtHook = -1;
+    char src = '?';
+    bool bank = false, held = false;
+    std::uint64_t hookFrame = 0;  // 0: no hook change waiting for its clip
+};
+constexpr int kSetTraces = 96;
+constexpr std::uint32_t kSetTraceCap = 600, kSetTraceStateCap = 1500;
+constexpr std::uint64_t kHookWaitFrames = 600;
+SetTrace g_setTraces[kSetTraces];
+std::uint32_t g_setTraceEpoch = 0, g_setTraceLogs = 0, g_setTraceStateLogs = 0;
+
+SetTrace* SetTraceFor(std::uintptr_t actor, std::uint32_t objId) {
+    if (g_setTraceEpoch != g_epoch) {
+        for (SetTrace& t : g_setTraces) t = SetTrace{};
+        g_setTraceEpoch = g_epoch;
+    }
+    SetTrace* free = nullptr;
+    for (SetTrace& t : g_setTraces) {
+        if (t.actor == actor && t.objId == objId) return &t;
+        if (!t.actor && !free) free = &t;
+    }
+    if (free) {
+        free->actor = actor;
+        free->objId = objId;
+    }
+    return free;  // full: not traced
+}
+
+void TraceMotionSet(std::uintptr_t actor, const char* role, bool states) {
+    const std::uint32_t objId = ObjId(actor);
+    SetTrace* t = objId ? SetTraceFor(actor, objId) : nullptr;
+    std::uintptr_t hooked = 0, clip = 0, bank = 0;
+    std::int32_t motion = -1;
+    if (!t || !ReadAny(actor + game::kActorHookedSet, &hooked) || !ReadAny(actor + game::kActorClip, &clip) ||
+        !ReadAny(actor + kActorMotion, &motion) || !ReadAny(actor + game::kActorMotionBank, &bank))
+        return;
+    const std::uint32_t now = g_host ? AvatarLinkNowMs() : AvatarLinkPlaybackSenderMs();
+    if (hooked != t->hooked) {
+        std::uint16_t type = 0;
+        const int entry = hooked ? PuppetHookedEntry(actor, t->entry, &type) : -1;
+        if (g_setTraceLogs < kSetTraceCap) {
+            ++g_setTraceLogs;
+            Log("motion set: %s %s hook %d -> %d (type %u) at t=%u, motion %d from '%c', length %.1f", role,
+                Model(objId), t->entry, entry, type, now, motion, PuppetClipSource(actor, entry),
+                PuppetMotionLength(actor));
+        }
+        t->hooked = hooked;
+        t->entry = entry;
+        t->clipAtHook = clip;
+        t->motionAtHook = motion;
+        t->hookFrame = g_frame ? g_frame : 1;
+    } else if (t->hookFrame) {
+        const std::uint64_t frames = g_frame - t->hookFrame;
+        const char* what = motion != t->motionAtHook ? "a new motion"
+                           : clip != t->clipAtHook   ? "the same motion's clip changed"
+                           : frames >= kHookWaitFrames ? "nothing"
+                                                       : nullptr;
+        if (what) {
+            if (g_setTraceLogs < kSetTraceCap) {
+                ++g_setTraceLogs;
+                Log("motion set: %s %s after its hook change: %s after %llu frames (motion %d from '%c')", role,
+                    Model(objId), what, static_cast<unsigned long long>(frames), motion,
+                    PuppetClipSource(actor, t->entry));
+            }
+            t->hookFrame = 0;
+        }
+    }
+    if (!states) return;
+    const bool held = std::strcmp(role, "companion") == 0 && HeldByScript(actor);
+    const char src = PuppetClipSource(actor, t->entry);
+    const bool changed = motion != t->motion || src != t->src || (bank != 0) != t->bank || held != t->held;
+    const bool on = t->entry != -1 || bank || held || t->bank || t->held;
+    if (changed && on && g_setTraceStateLogs < kSetTraceStateCap) {
+        ++g_setTraceStateLogs;
+        Log("motion set: %s %s t=%u motion %d hk=%d src=%c bank=%d held=%d len=%.1f", role, Model(objId), now, motion,
+            t->entry, src, bank ? 1 : 0, held ? 1 : 0, PuppetMotionLength(actor));
+    }
+    t->motion = motion;
+    t->src = src;
+    t->bank = bank != 0;
+    t->held = held;
+}
+
+// The hooked entry for the parity line: the trace's, else looked up now (-1 none, -2 not an entry of its own set).
+int ParityHookEntry(std::uintptr_t actor) {
+    std::uintptr_t hooked = 0;
+    if (!ReadAny(actor + game::kActorHookedSet, &hooked) || !hooked) return -1;
+    const std::uint32_t objId = ObjId(actor);
+    for (const SetTrace& t : g_setTraces)
+        if (t.actor == actor && t.objId == objId && t.hooked == hooked) return t.entry;
+    std::uint16_t type = 0;
+    return PuppetHookedEntry(actor, -1, &type);
 }
 
 // Debug (tools/debug_cmd.py bosshp, automated tests): every boss (model name B_...) gets this HP as it next
@@ -2320,6 +2430,15 @@ void WorldSyncAfterUpdate(std::uintptr_t actor) {
     if (key != g_roomKey) ResetRoom(key), g_claimCount = 0;  // the queued claims name the old room's net ids
     // One brain: field objects (team 3) are the host's too, e.g. the ballroom's orb thrower F_BB090, and NPCs (1.163).
     if ((Shared(actor) || Tracked(actor)) && (g_host || !IsCarrier(ObjId(actor), Serial(actor)))) TrackEnemy(actor);
+    if (g_parityMs) {  // motion-set sync step 0: logs only (TODO 1.63, 1.343)
+        if (LocalFor(actor)) {
+            TraceMotionSet(actor, "enemy", false);
+        } else if (CompanionSlot(actor) >= 0) {
+            TraceMotionSet(actor, "companion", true);
+            std::uintptr_t weapon = 0;  // read again each time from its owner, which just updated
+            if (ReadAny(actor + game::kActorWeapons, &weapon) && weapon) TraceMotionSet(weapon, "weapon", true);
+        }
+    }
     if (g_host) {
         if (g_claimCount)
             if (LocalEnemy* le = LocalFor(actor)) ApplyClaims(*le);
