@@ -145,6 +145,13 @@ constexpr std::uintptr_t kSoraRevive = 0x3AA8D0;
 constexpr std::uint8_t kSoraReviveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30,
                                              0x83, 0xA1, 0xB8, 0x09, 0x00, 0x00, 0xFB};
 
+// A stop set on the actor (an RC's stop-all, the Samurai's Duel, F823, F981; TODO 1.355). An actor field: not this
+// file's Read, which reads exe-relative (passed an actor, every down threw at once, two-PC run 2026-12-02).
+bool StopHolds(std::uintptr_t actor) {
+    std::uint16_t stop = 0;
+    return ReadAny(actor + game::kActorStopSet, &stop) && stop;
+}
+
 void ClearDead(std::uintptr_t actor) {
     auto* flags = reinterpret_cast<volatile std::uint32_t*>(actor + kActorFlags);
     if (!(*flags & kFlagDead)) return;
@@ -610,7 +617,7 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         if (hp > 0) PuppetApplyHp(actor, -hp, 0);  // the game's own death
         return;
     }
-    if (g_reviveWanted && !Read<std::uint16_t>(actor + game::kActorStopSet)) {  // a stop holds it (TODO 1.355)
+    if (g_reviveWanted && !StopHolds(actor)) {  // a stop holds it (TODO 1.355)
         g_reviveWanted = false;
         int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
         int maxHp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot + 4));
@@ -756,7 +763,7 @@ void DownedFrame() {
         // their timers wait with them, so no revive or get-up passes unseen in the freeze (your rule 2026-12-01, TODO
         // 1.355).
         static std::uint64_t stopFrames = 0;
-        if (Read<std::uint16_t>(g_actor + game::kActorStopSet)) {
+        if (StopHolds(g_actor)) {
             ++g_since;
             if (g_calmSince) ++g_calmSince;
             if (stopFrames++ == 0) Log("downed: a stop holds our downed Sora: its down and get-up wait");
