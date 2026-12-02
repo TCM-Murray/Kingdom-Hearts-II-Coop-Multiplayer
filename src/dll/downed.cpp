@@ -610,7 +610,7 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         if (hp > 0) PuppetApplyHp(actor, -hp, 0);  // the game's own death
         return;
     }
-    if (g_reviveWanted) {
+    if (g_reviveWanted && !Read<std::uint16_t>(actor + game::kActorStopSet)) {  // a stop holds it (TODO 1.355)
         g_reviveWanted = false;
         int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
         int maxHp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot + 4));
@@ -751,6 +751,20 @@ void DownedFrame() {
         if (Sora() != g_actor || !Read<std::uint8_t>(game::kInField) || Read<std::uint8_t>(game::kNow) == 0xFF) {
             GoUp("our Sora changed (room load); up again");
             return;
+        }
+        // A stop set on our Sora (an RC's stop-all, the Samurai's Duel, F823, F981) holds its down and get-up motions:
+        // their timers wait with them, so no revive or get-up passes unseen in the freeze (your rule 2026-12-01, TODO
+        // 1.355).
+        static std::uint64_t stopFrames = 0;
+        if (Read<std::uint16_t>(g_actor + game::kActorStopSet)) {
+            ++g_since;
+            if (g_calmSince) ++g_calmSince;
+            if (stopFrames++ == 0) Log("downed: a stop holds our downed Sora: its down and get-up wait");
+            return;
+        }
+        if (stopFrames) {
+            Log("downed: the stop ended after %llu frames: the down goes on", static_cast<unsigned long long>(stopFrames));
+            stopFrames = 0;
         }
         if (g_state == State::GettingUp) {
             if (g_standDone && g_frame - g_since >= kGetUpFrames) GoUp("control is back");

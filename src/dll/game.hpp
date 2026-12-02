@@ -46,6 +46,9 @@ constexpr std::uintptr_t kActorHookedSet = 0x160, kActorClip = 0x170, kActorMoti
 constexpr std::uintptr_t kActorMotionLength = 0x198;
 // An actor's place (its entity's position, f32 x, y, z); while attached (1/18) its offset from the parent's bone (F610).
 constexpr std::uintptr_t kActorPlace = 0x670;
+// An actor's stop set (u16 mask of stop reasons): a stop-all puts its reason there and its end clears it; while set the
+// actor's motion holds (F823; a player's Sora too, F981).
+constexpr std::uintptr_t kActorStopSet = 0x64C;
 // The handle of the actor this one is attached to, 0 when free (F243; private copies: aggro.cpp, grab_sync.cpp kAttachedTo).
 constexpr std::uintptr_t kActorParent = 0x6A0;
 // An actor's weapon actors, u64[2] (Final Xemnas hooks Riku's W_EH000 too, F1030).
