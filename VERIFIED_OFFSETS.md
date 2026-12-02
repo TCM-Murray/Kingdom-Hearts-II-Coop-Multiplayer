@@ -194,10 +194,12 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x151B50` | `kSetMission` | `BA 01 00 00 00 3B CA` | checked | gummi_menu.cpp |
 | `exe+0x152990` | `kRequestTransition` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20` | hook | follow.cpp |
 | `exe+0x152BE0` | `kCommitLocation` | `48 89 5C 24 10 56 44 0F B6 11 4C 8B C1` | hook | story_sync.cpp |
+| `exe+0x153C20` | `kHudSeqFile` | `48 63 C1 48 8D 0D DE 6E 86 00 48 03` | checked | party_hud.cpp |
 | `exe+0x154DB0` | `kSoftReset` | `C6 05 A3 5E 96 00 01 C3` | checked | link_watch.cpp |
 | `exe+0x156770` | `kRoomReady` | `0F B6 05 41 10 5C 00 C3` | hook | load_barrier.cpp |
 | `exe+0x156C90` | `kFadeIn` | `44 88 81 00 01 00 00 C7 81 08 01` | checked | game.hpp (mickey_sync.cpp, scene_sync.cpp) |
 | `exe+0x159550` | `kItemWindow` | `4C 8B 05 69 2E 96 00 4C 8B D1` | checked | story_sync.cpp |
+| `exe+0x159650` | `kSetParent` | `40 53 48 83 EC 20 48 8B D9 48 89 91` | checked | party_hud.cpp |
 | `exe+0x164C60` | `kCameraSet` | `48 83 EC 28 83 3D` | checked | mickey_sync.cpp |
 | `exe+0x1687F0` | `kFlagTest` | `48 63 C1 44 8B CA 44 8B C2 41 83 E1 1F` | hook | party_hud.cpp |
 | `exe+0x168850` | `kHudSet` | `48 63 C1 48 8D 0D` | checked | mickey_sync.cpp |
@@ -207,13 +209,21 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x168AE0` | `kFlagClear` | `48 63 C1 4C 8D 0D 16 45 95 00 44 8B C2` | hook | party_hud.cpp |
 | `exe+0x16B270` | `kPlaySeq` | `40 53 48 83 EC 20 48 8B D9 89 91 D4 01` | checked | party_hud.cpp |
 | `exe+0x16B5A0` | `kFriendCtor` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | checked | party_hud.cpp |
+| `exe+0x16B6F0` | `kPlayerGaugeCtor` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56` | checked | party_hud.cpp |
 | `exe+0x16C2B0` | `kHudTeardown` | `40 53 48 83 EC 20 48 8B 0D A3 0F 95 00` | hook | party_hud.cpp |
+| `exe+0x16C390` | `kHudImage` | `48 8B 05 A9 0E 95 00 48 83 C0 20 C3` | checked | party_hud.cpp |
 | `exe+0x16C3A0` | `kHudInit` | `48 89 5C 24 18 48 89 7C 24 20 41 56` | hook | party_hud.cpp |
 | `exe+0x17B710` | `kInfoBar` | `40 53 48 83 EC 20 48 8B D9` | checked | scene_sync.cpp, story_sync.cpp |
+| `exe+0x17F9B0` | `kDriveSetup` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57` | checked | party_hud.cpp |
+| `exe+0x180640` | `kDriveBaseSeq` | `48 83 EC 28 48 8B 41 40 48 85 C0 74` | checked | party_hud.cpp |
+| `exe+0x1806B0` | `kDriveBarSeq` | `48 8B 41 40 48 85 C0 74 24 48 8B 80` | checked | party_hud.cpp |
+| `exe+0x180B00` | `kDriveRefresh` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83` | checked | party_hud.cpp |
 | `exe+0x181270` | `kPlayerGaugeUpdate` | `40 53 41 56 48 83 EC 48 4C 8B F1` | hook | party_hud.cpp |
+| `exe+0x1816C0` | `kDriveStep` | `48 89 5C 24 18 48 89 74 24 20 57 48` | checked | party_hud.cpp |
 | `exe+0x181D20` | `kFriendSetup` | `48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20` | checked | party_hud.cpp |
 | `exe+0x181D41` | `kSetupBase` | `41 B9 01 00 00 00` | checked | party_hud.cpp |
 | `exe+0x182730` | `kGaugeUpdate` | `40 53 48 83 EC 30 48 8B D9` | hook | party_hud.cpp |
+| `exe+0x1931B0` | `kSeqColour` | `F3 0F 10 05 C8 08 49 00 48 8B D1 0F` | checked | party_hud.cpp |
 | `exe+0x1B0020` | `kFriendAi` | `48 8B CA E9 38 36 21 00` | hook | puppet.cpp |
 | `exe+0x1B15F0` | `kPartyBrain` | `40 57 48 83 EC 60 F7 81 18 0E 00 00 00 00 00 20` | hook | summon_sync.cpp |
 | `exe+0x1B3A30` | `kPick` | `4C 8B DC 56 48 81 EC A0 00 00 00` | hook | companion_heal.cpp |
@@ -1214,7 +1224,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F332 | The Sora copy's Keyblade uses our own Sora's Keyblade files: both weapon 0s point into the same list entries (`obj/W_EX010_N0.mdlx`, `.a.us`, `obj/W_EX010.mset`), group 2301 (0x8FD), so the menu swap's free of that group (L139) takes them from the copy. | Two-copy bench (test_extra_copy.py keyblade) | 2026-10-25 |
 | F333 | The pause menu's Keyblade change frees the old Keyblade's files (group 2301) while the menu is still open, and the menu stops every actor update. A copy still holding those files crashed the game at `exe+0x3C859E` (the 1.110 crash); ending its Keyblade first fixed it in our DLL. | Bench blade: crash, then no crash with the fix | 2026-10-25 |
 | F336 | `actor+0xD60` / `+0xD68` hold junk (0x90 seen), not 0, on actors without weapons: a weapon slot only counts when it points at a weapon whose `+0xBF8` is that actor. | A crash at 0x90 + 0xBF8 = 0xC88 | 2026-10-25 |
-| F355 | Sora's Drive gauge bytes (stat slot `exe+0x2A23598` +0x1B0 fill, +0x1B1 / +0x1B2 bars, L96) change when a Drive or a summon spends it. Which of +0x1B1 / +0x1B2 is the current count is still unknown. | Bench neg_group: a gauge keeper refilled once per spend | 2026-10-27 |
+| F355 | Sora's Drive gauge bytes (stat slot `exe+0x2A23598` +0x1B0 fill, +0x1B1 the bars now, +0x1B2 the most, L96) change when a Drive or a summon spends it (F1053). | Bench neg_group: a gauge keeper refilled once per spend; bench hud_drive | 2026-12-02 |
 | F373 | Agrabah 07/0E (carpet ride, save 59's programs 0/17/0) spawns the player as `P_EX100_AL_CARPET` (object 0x4FF, Keyblade motions `W_EX010_AL_CARPET.mset`) with no party member. It doesn't use placeholder 0x236, which solo_copy.cpp hooks, so neither game makes the other's copy there; each rides alone. | Room sweep; two-PC run, both logs | 2026-11-26 |
 | F385 | After a room change in a Drive Form our own form Sora can freeze on a landing: fall 4, land 5, then motion 2 for good (its Valor idle is 0), and the game refuses commands (attack, menu, Revert) until a room reload. Either player, any form (Valor, Wisdom, Limit Form); not every landing (TODO 1.104). | Two two-PC runs in Valor; 28 bench landings never froze | 2026-10-30 |
 | F591 | `exe+0x405190(form)` reads the fixed record `exe+0x2A252F0`, filled per world. In Halloween Town, Christmas Town and Space Paranoids it gave that world's form bodies (`P_EX100_NM_MAGF`, `P_EX100_XM_MAGF`, `P_EX100_TR_KH1F`), and the copy took them once our DLL read it at each use (TODO 1.130). | Two-copy bench `formlook` in the three worlds | 2026-11-14 |
@@ -1230,6 +1240,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F967 | In Genie Jafar's fight (07/05, programs 62) both Soras and the copy fly in action 0xA, flags `0x4012A`; in it a full Drive gauge's Drive does nothing (no forms page). Our ground idle (action 0, F966) let the host's Sora Drive there. | two-copy benches `carpet_revert`, `jafar_rc` | 2026-11-28 |
 | F1037 | An Anti Form costs `sstm` Anti Form Sub Count (6 on this build; Final Form 10), floored at 0: in one two-PC run the host's points went 8 to 3 and 3 to 0 at two Antis. Both fights (HB09_MS501, TR04_MS202) were boss missions with msn Anti multiplier 1. | two-PC run host log, 03system.bin, msn files | 2026-11-30 |
 | F1038 | With Two Become One (Light & Darkness, 541) equipped and Final Form not yet unlocked, the host's Sora went Anti at all three Drives in battle in one two-PC run, one at 1 Anti point. The friend's Sora, holding it too, got Final Form that way. | two-PC run host log, your word | 2026-11-30 |
+| F1053 | The player's sheet Drive bytes (+0x1AF..): mode 1 at rest, 2 in a form (the form body's sheet), 1 again after the Revert; +0x1B1 is the bars now, +0x1B2 the most (MAX when equal). In one Valor run the Drive took 3 bars and +0x1B0 to 0; +0x1B3 was 10, +0x1B4 counted down from +0x1B8 = 6000. | two-copy bench hud_drive (save 52) | 2026-12-02 |
 
 ### File heap and loaded files
 
@@ -1661,6 +1672,13 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F945 | With kMenuLock `exe+0x9A8738` set over the Start menu's close, a pause queued under it never opened and the mask `exe+0xABB878` kept bit 0 (0x1); clearing that bit gave Start back. In that run the sound depth `exe+0xAD803C` read 1 before the queue and after. | two-copy bench shared_pause | 2026-11-26 |
 | F1005 | Data Xigbar's scope picture 0 (1/285), which world mirror runs in the friend's game, shows there from his sniper start; our DLL sent no change or close (1/290), so it stayed after the phase (fixed in our DLL, TODO 1.82 Part 2). | the user's look, interactive two-copy bench, Data Xigbar | 2026-11-29 |
 | F1009 | A 1/285 picture run in the friend's game sits in the current HUD layer's element list (`*exe+0xABCD20` +0x8 first, element +0x8 next handle), its task (+0x18) pointing back at it (+0x20), vtable `exe+0x5B1DF0`: all 9 in one run. | our pairing check, two-copy bench, Data Xigbar | 2026-11-29 |
+| F1054 | A `dk::GAUGE_PLAYER` block of ours (ctor `exe+0x16B6F0`), set up only by `exe+0x17F9B0(gauge, exe+0x153C20(1), exe+0x16C390(), group, 0x55)` and stepped by `exe+0x1816C0`, draws a working Drive gauge (fill, number, MAX, a form's countdown) from its +0x40 actor's +0x5C0 sheet. | two-copy bench hud_drive | 2026-12-02 |
+| F1055 | A HUD sprite's f32 +0x1D0 is its size: its update `exe+0x16B3C0` hands it to its sequence each frame (`exe+0x1932B0`: +0x20's +0x178, the scale bit set unless it is 1), so a write to the sequence's own scale is lost. Each sprite scales around its own point; the gaps between sprites keep their size. | two-copy bench hud_drive, 60 to 100% | 2026-12-02 |
+| F1056 | Flag 0x40 at a HUD sprite's +0x10 hides it and every sprite hung from it (parent set by `exe+0x159650`): with the Drive gauge's base (+0x3540) and bar (+0x3740) hidden, its number and MAX were not drawn either. | two-copy bench hud_drive | 2026-12-02 |
+| F1057 | A HUD sprite's s32 +0x1C8 / +0x1CC offset moves it and the sprites hung from it. At size 0 (+0x1D0) it draws nothing while they still draw at their own size: the Drive gauge's number and MAX, with its base and bar at 0. | two-copy bench hud_drive, three places | 2026-12-02 |
+| F1058 | The Drive gauge's MAX (+0x370) moves by its own s32 +0x1C8: no Drive code puts it back. At +10 it sat against the number. | two-copy bench hud_drive | 2026-12-02 |
+| F1059 | `exe+0x1931B0(sprite+0x20, 0, 0, 0, 1)` each frame draws a HUD sprite black with its art's own alpha. A second Drive block built after the first drew its number over the first's. | two-copy bench hud_drive | 2026-12-02 |
+| F1060 | A HUD sprite sizes around its sequence's point: a copy k times as big shares the original's centre when moved by size x (1 - k) x the centre, taken from the sequence's +0x28 parts (s32 left, top, right, bottom) and +0xB8 / +0xBC pivot. | two-copy bench hud_drive, 125 to 160% | 2026-12-02 |
 
 ### Downed, Game Over and Mickey
 
@@ -1755,6 +1773,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F991 | 're_b_al020-00' takes its base from its owner (Genie Jafar) in its first frame. Measured from that base, the friend's camera matched the host's within 40 units at frames 10 to 60; with the base set to Jafar's place at the shot's start (fixed in our DLL), the friend's shot was framed as the host's. | jafar_rc benches, shot research lines | 2026-11-29 |
 | F1007 | In one run, the friend's scene camera '10' (Data Xigbar's sniper start, sent to the friend only) ended by itself after 30 frames, and the friend's camera stayed where the scene left it. | two-copy bench, the friend's camera eye in its log, the user's screenshot | 2026-11-29 |
 | F1050 | Story Xigbar (`B_EX140`, 12/0A) starts scene 're_b_ex140-00' with `trap_obj_camera_start_global` (1/164) at his sniper switch; story Luxord starts 're_b_ex150-00' with his desperation move, as Data Luxord does (F970). | two-PC run, host log | 2026-12-01 |
+| F1052 | Scene Sora stand-ins 0x23B (body) and 0x23C (close-up) resolve by the local form byte `exe+0x9ACDD4` (`exe+0x3DFEB0`): a row keeping them wears the local player's form. In eh_event_116, a row given Limit Form's own body (0x95D) and close-up (0x97F) wore that form and played its motions. | two-copy bench twin_form, Limit Form | 2026-12-02 |
 
 ### Title, saves and story progress
 
@@ -2010,7 +2029,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The damage formula in full:** (L1980): `exe+0x3C12F0(victim sheet, attack obj, row, channel)`: attacker sheet from the handle at attack +0x10; row +5 picks strength +0x188 (+ Berserk Charge +0x226) or magic +0x18A; minus defense +0x18C, minus Defender +0x204 at HP <= max/4; clamped by +0x198/+0x19C and the victim's +0x1A0/+0x1A4; times resistance +0x1A8+element and +0x1AE; difficulty `exe+0x9ABD48` by the owner's +0x6C8 bit 2 (owner = handle +0x268); Anti at owner +0xDE0 = 6; Damage Control at HP <= max x +0x248. Types 5, 6 skip most. Level isn't read. Source: Ghidra 2026-11-20. To verify: a hit on a copy with its own sheet.
 - **Drive and MP from damage taken:** (L1981): class entry +0xE8 `exe+0x3A75F0` (Sora's `exe+0x3A85F0`, same body) adds Drive = damage / max HP x +0x228 (`exe+0x3A9CF0`) at +0x1AF = 1, then `exe+0x3D5E50`, which is MP Rage (MP += damage / max HP x +0x22C), then the HP change `exe+0x3D2EB0`. `exe+0x3D5E50` isn't the Drive gauge. Source: Ghidra 2026-11-20. To verify: hit the copy on today's shared sheet and read our Drive and MP.
 - **Script calls that read a player's sheet:** (L1982): 1/84 `exe+0x42F7D0` returns +0x5C0; 1/228-1/232 read or write a channel; 1/233 `exe+0x431140` sets HP, no KO; 1/361 `trap_sheet_level` `exe+0x3C1BE0` reads +0x250's record +0xF, the only runtime level read; 1/343 tests +0x1D0. A KO starts only when `exe+0x3D2EB0` leaves channel 0 at 0 (class +0xB0, `exe+0x404D60`). Source: Ghidra 2026-11-20. To verify: an enemy's level read on the copy.
-- **MP recharge each frame:** (L1983): `exe+0x3A92C0` -> `exe+0x3D68B0` runs the sheet's MP recharge (`exe+0x3C0DE0`, MP Haste +0x20C) and counts a form or summon gauge down at +0x1AF 2 or 3; both Soras run it, so with one shared sheet it likely ticks twice a frame. Source: Ghidra 2026-11-20. To verify: time one MP recharge with and without the copy.
+- **MP recharge each frame:** (L1983): `exe+0x3A92C0` -> `exe+0x3D68B0` runs the sheet's MP recharge (`exe+0x3C0DE0`, MP Haste +0x20C); a form or summon gauge (+0x1AF 2 or 3) counts +0x1B4 down in `exe+0x3A92C0` itself, through `exe+0x3C0B50`. Both Soras run it, so with one shared sheet it likely ticks twice a frame. Source: Ghidra 2026-11-20, the count-down site 2026-12-02. To verify: time one MP recharge with and without the copy.
 - **Who refreshes and commits a sheet:** (L1984): class slot +0x118 refreshes (`exe+0x3A7890` -> `exe+0x3D6850`), looped by `exe+0x3D5D60` over the player pointer and party slots; +0x110 commits (`exe+0x3D5D00`); +0x38 commits on removal (`exe+0x3A7120` -> `exe+0x3D6770`); `exe+0x3C2100` commits and rebuilds after the EXP, summon (`exe+0x40D530`) and form level-ups. Source: Ghidra 2026-11-20. To verify: count each on the copy with hooks.
 - **Form EXP goes to the save by the actor's form:** (L1985): `exe+0x3E8380(actor, n)` reads EXP and level from `exe+0x3A1410(exe+0x9ABDA0, actor+0xDE0)`, not the sheet's +0x254; its entries `exe+0x3E86B0`, `exe+0x3E8780`, `exe+0x3E8760`, `exe+0x3E8730` need the attacker's +0xDE0 at that form, which the copy has only inside motion_mirror's cast call. Source: Ghidra 2026-11-20. To verify: none while the copy's +0xDE0 stays 0.
 - **A sheet's init and build in detail:** (L1991): Confirmed: a real save passes the kind checks, see F772. `exe+0x3C0010` zeroes it, sets the caps (+0x198 / +0x1A0 99999, +0x19C / +0x1A4 1), +0x260 = -1, +0x264 = 1, the handles +0x250..+0x270 = 0 (`exe+0x4AD240(0)` = 0), and runs `exe+0x4016B0(sheet+0x1D0, sheet)` (back-pointer +0x1F8); `exe+0x3C1D90` sets HP = min(rec+4, rec+5), MP = min(rec+6, rec+7) and reruns `exe+0x4016B0`; `exe+0x4014A0` reads row+6 of each equipped ability unchecked and `exe+0x401730` sets bit row+4. Item row kind = u8 +2 (OpenKH: Keyblade 2, armor 0xE, accessory 0xF, ability 0x13). Source: Ghidra 2026-11-20, OpenKH Item.cs. To verify: a bad record.
@@ -2172,6 +2191,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The form party check:** (L1513): `exe+0x400740(form)` returns 0 (allowed) for Limit Form always; Valor needs a live member of type 3, Wisdom of type 2 (`exe+0x3B5B20`); Master, Final and Anti need both party slots live, of any type, so a world ally counts. It returns 2 when one is missing and 1 when one can't act (`exe+0x3C38F0`). It also returns 0 whenever `exe+0x3A3990()` is above the float at `exe+0x623A80` (not checked what that is). Source: Ghidra 2026-11-15. To verify: Drive with one companion KO'd.
 - **What the Drive command lists:** (L2142): Confirmed in part: the carpet action's flag 0x20 empties it, see F967. the menu build `exe+0x3F29E0` lists forms only when u32 `exe+0x2A10504` bit 1 is set, u32 `exe+0x2A10508` isn't 0, the actor's action flags lack 0x20 and the mission's flag 0x2 (`exe+0x3A3A90`) is clear; then `exe+0x4005E0` per form: Limit Form before any party check, Valor / Wisdom a party member of type 3 / 2, Master / Final both slots. Source: Ghidra 2026-11-27. To verify: the Drive page in 07/05.
 - **Light & Darkness forces Anti:** (L2179): Confirmed: every Drive in battle Anti with it, see F1038. Lead: it does so through `stat+0x1E4` bit 15 (F173), and Final Form's second roll starts at `sstm` Final Form Rate 3%, times 3 after each miss, at most 75%. Source: Ghidra (F173), OpenKH sstm names. To verify: the Drive log's bit 15 with it equipped; Final's rate over several Antis.
+- **Sora's Drive gauge fields:** (L2191): Confirmed: modes 1 and 2, the fill, the bars and a form's countdown, see F1053. The form start `exe+0x3C17C0` sets mode 2, the die or card too with 2 bars (`exe+0x405030`); 3 is a summon's, 4 base only. Source: Ghidra 2026-12-02. To verify: a summon's and a die's bytes.
+- **The form revert:** (L2192): `exe+0x3A5790` sets the form byte `exe+0x9ACDD4` to 0; `exe+0x3A5650(kind)` calls it, and RequestTransition `exe+0x152990` calls that twice, so some room changes revert the form before a scene (one of several revert paths). Source: Ghidra 2026-12-02 (session 94 research). To verify: the form byte across a room change made in a form.
 
 ### File heap and loaded files
 
@@ -2396,6 +2417,14 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A script picture is a layout:** (L2160): Confirmed: a picture stays until changed or closed, see F1005; its vtable `exe+0x5B1DF0`, see F1009. 1/285 (`exe+0x42BEB0`, `exe+0x3DB2A0`, `exe+0x167870`) builds a layout; 1/290 (`exe+0x431750`, `exe+0x2EC550`) sets its group; its update `exe+0x2EC5A0` ends it when that group ends with no next one. Source: Ghidra 2026-11-29. To verify: whether group 0 loops.
 - **A script picture's calls write unchecked:** (L2163): 1/290 writes the layout's +0xE0, +0xE4 and +0xEC through its handle with no check; 1/290 and 1/312 to 1/315 read only each argument's low 32 bits. A 1/285 layout is 0x100 bytes from a pool effects share (`exe+0x2529E90` was an effect in one run, picture 0 in another). Source: Ghidra and logs 2026-11-29. To verify: a forwarded 1/290 on a paired layout.
 - **A script picture is a listed HUD element:** (L2164): Confirmed: in the current layer's list with its task pointing back, see F1009. `exe+0x166950` (L2110) registers it at the layer's tail (+0x10 last). Source: Ghidra 2026-11-29. To verify: where it goes when another layer is current.
+- **The player gauge's Drive part:** (L2187): Confirmed: a Drive gauge drawn from a block of ours, see F1054. Its fields: +0x3540 base, +0x3740 bar, +0x3940 level number, +0x370 MAX, +0x3B40 the fill (`dk::SECTOR_MASK`), +0xB50 two level-up flashes; +0x45D0 last mode, +0x45D4 last number, +0x45D6 / +0x45D7 number changed, +0x45D8 went up. Source: Ghidra 2026-12-02. To verify: each field read live.
+- **The Drive gauge's sequences:** (L2188): Confirmed: a form's look and countdown after `exe+0x180640` / `exe+0x1806B0`, and `exe+0x180B00` back to the Drive look, see F1054. Base sequences 0x17 normal, 0x1A while MP recharges, 0x32 / 0x33 form, 0x8C / 0x8D summon; bar 0x19, 0x31, 0x8B; digits from 10-entry tables read unchecked: `exe+0x71B108` normal, `exe+0x71B130` form, `exe+0x71B0E0` summon. Source: Ghidra 2026-12-02. To verify: a summon's look.
+- **HUD sprites, parents and groups:** (L2189): Confirmed: a re-parented sprite follows its parent, its offset and the hide flag, see F1054, F1056, F1057. `exe+0x16A900` lists a sprite (only listed ones are drawn); a gauge's group is +0x34 + 3 + +0x38 (`exe+0x17EDF0`). Source: Ghidra 2026-12-02. To verify: a sprite left out of the list not drawn.
+- **A HUD sprite's scale:** (L2190): Confirmed: the sequence at +0x20 scales by +0x198 (uniform), +0x19C, +0x1A0 with bit 1 of +0x108, but the sprite's update rewrites them each frame from its +0x1D0, see F1055.
+- **The Drive gauge's per-frame show and hide:** (L2196): `exe+0x17F100`, first in the step `exe+0x1816C0`, hides the base, bar and number (+0x3540, +0x3740, +0x3940; `exe+0x167010`) in mode 0, the bar and number in mode 4, and shows the bar and number (`exe+0x167060`) in any other mode; nothing but the set-up shows the base. Source: Ghidra 2026-12-02. To verify: a bar hidden before the step drawn again after it.
+- **The Drive gauge's set-up and its MAX:** (L2197): Confirmed: MAX moves by its own offset, see F1058. `exe+0x17F9B0` plays the base's intro (0x15, form 0x32, summon 0x8C, mode 4 0x12) and keeps its loop at +0x3718; MAX is its own sprite, sequence 0x14; bar, number and MAX hang from the base; the number's +0x1C8 / +0x1CC come from the base's current frame (`exe+0x192E40` / `exe+0x192E60`, written by `exe+0x16B2A0`). Source: Ghidra 2026-12-02. To verify: the number moved by a write to its offset.
+- **A HUD sprite's colour:** (L2198): Confirmed: the colour setter, see F1059. It writes the sequence's f32 +0x15C / +0x160 / +0x164 / +0x168 (R, G, B, A) and +0xE8 bit 4; the sprite's draw `exe+0x16ABF0` calls it each frame only with flag 0x200 at +0x10 (the parent's colour), keeping its own RGB with 0x400. Source: Ghidra 2026-12-02. To verify: a 0x200 sprite fading with its parent.
+- **A HUD sequence's quads:** (L2199): Confirmed: the parts, their count and the pivot place a sized copy on the art's centre, see F1060. `exe+0x1969A0` (from the draw `exe+0x192250`) makes each part's corners (rect + pivot) x scale, rotated, plus the position: f32 +0x44 / +0x48 scale, +0x34..+0x40 rotation, s32 +0xB0 / +0xB4 position. Source: Ghidra 2026-12-02. To verify: a rotated sprite.
 
 ### Downed, Game Over and Mickey
 
@@ -2437,6 +2466,9 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **How a scene camera starts:** (L2152): `exe+0x3DB2F0` takes a 0xC0 event (`exe+0x152430`) and calls `exe+0x3AD2D0`, which starts the shot (`exe+0x2CC4B0`, setting `exe+0xB64F90` = event+0x60) and only then frees the previous event camera `*(exe+0x2A11478)` (`exe+0x152570`); `exe+0x2C86C0` sets `exe+0xB64F90` to 0. Source: Ghidra, 2026-11-29. To verify: read `exe+0xB64F90` around a camera start on a bench.
 - **Who reads the frozen groups:** (L2161): Confirmed: a script camera event run in the game clears what control_off set, see F1006. `exe+0x2A171E8` is read only by `exe+0x3BFA40`, an actor's 'may act' test (its group's bit, plus +0x124 bit 21); what of the hook thread it stops is not traced. Source: Ghidra 2026-11-29. To verify: the read that skips the hook thread.
 - **The sniper scope calls:** (L2162): 1/281 begin_scope (`exe+0x430D50`, `exe+0x1778D0`) sets camera mode 7 (`exe+0x718CA8`, F34), keeps its actor as a raw pointer at `exe+0xABE5D0` and zeroes the aim (`exe+0x71A668`, `exe+0x71A66C`) and zoom. 1/283 (`exe+0x430D90`, `exe+0x177960`) acts only in mode 7. The scope update `exe+0x1779C0` reads `exe+0xABE5D0` each frame unchecked. Source: Ghidra 2026-11-29. To verify: mode 7 during a scope.
+- **Scene Sora stand-ins resolve by the local form:** (L2193): Confirmed: see F1052.
+- **A form's model differs only in its texture entry:** (L2194): Confirmed: see F1052.
+- **A scene row's Name finds its motions:** (L2195): Confirmed: a rewritten row's motions play while another row still names the stand-in, see F1052. SetActor `exe+0x2D0E30` copies the command's Name to row+0x17; ReadMotion `exe+0x2D1E30` and the play command find it with `exe+0x2D04E0(object)`, the first row with that object (none: a read at address 0). Source: Ghidra 2026-12-02 (session 94 research). To verify: a scene whose every row with the object was rewritten.
 
 ### Title, saves and story progress
 
@@ -2578,10 +2610,12 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x152430` | `kAlloc` |  | F254, F315, L14, L27, L65, L97 |
 | `exe+0x152990` | `kRequestTransition` | section 1 | F22, F57, F109, F131, F167, F278, L64 |
 | `exe+0x152BE0` | `kCommitLocation` | section 1 | L64, L134 |
+| `exe+0x153C20` | `kHudSeqFile` |  | F1054 |
 | `exe+0x154DB0` | `kSoftReset` |  | F130, L63 |
 | `exe+0x156770` | `kRoomReady` | section 1 |  |
 | `exe+0x156C90` | `kFadeIn` |  | L26 |
 | `exe+0x159550` | `kItemWindow` | section 1 | L135 |
+| `exe+0x159650` | `kSetParent` |  | L2189 |
 | `exe+0x164C60` | `kCameraSet` |  | F34, F207 |
 | `exe+0x1687F0` | `kFlagTest` |  | F92 |
 | `exe+0x168850` | `kHudSet` |  | F37, row `exe+0xABCFE8` HUD party list |
@@ -2590,14 +2624,22 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x168AE0` | `kFlagClear` |  | F92 |
 | `exe+0x16B270` | `kPlaySeq` |  | F593, L342 |
 | `exe+0x16B5A0` | `kFriendCtor` |  | F92, L82 |
+| `exe+0x16B6F0` | `kPlayerGaugeCtor` |  | F1054 |
 | `exe+0x16C2B0` | `kHudTeardown` |  | F92 |
+| `exe+0x16C390` | `kHudImage` |  | F1054 |
 | `exe+0x16C3A0` | `kHudInit` |  | F92, L84, L205 |
 | `exe+0x17B710` | `kInfoBar` | section 1 | L194 |
 | `exe+0x17E9AC` | `kFaceLookupFromFriendWidget` |  | row Face layout (SEQD, entry "face" type 0x19 in… |
+| `exe+0x17F9B0` | `kDriveSetup` |  | F1054, L2187 |
+| `exe+0x180640` | `kDriveBaseSeq` |  | L2188 |
+| `exe+0x1806B0` | `kDriveBarSeq` |  | L2188 |
+| `exe+0x180B00` | `kDriveRefresh` |  | L2188 |
 | `exe+0x181270` | `kPlayerGaugeUpdate` |  | F23, L84 |
+| `exe+0x1816C0` | `kDriveStep` |  | F1054, L2187 |
 | `exe+0x181D20` | `kFriendSetup` |  | F92 |
 | `exe+0x181D41` | `kSetupBase` |  | F92 |
 | `exe+0x182730` | `kGaugeUpdate` |  | F92, L84, L85, row `exe+0xABCFE8` HUD party list |
+| `exe+0x1931B0` | `kSeqColour` |  | F1059, L2198 |
 | `exe+0x1A4BB0` | `kBindTexture` |  | F310 |
 | `exe+0x1A4E30` | `kInstanceDone` |  | F310 |
 | `exe+0x1B0020` | `kFriendAi` | section 1 | F74 |
