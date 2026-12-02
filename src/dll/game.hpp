@@ -67,6 +67,22 @@ constexpr std::uintptr_t kActorGroupsOn = 0x5A8, kActorGroupsOff = 0x5AC;
 // (x, 0, z) through our camera, +0x1C the speed; the stick at rest: the facing +0x7A8 as the direction, speed 0. A
 // script's ride steers by it (the claymore's 1/111, F782).
 constexpr std::uintptr_t kActorMove = 0x10, kActorFacing = 0x7A8;
+// 1/111 trap_obj_set_movement's body (exe+0x42FDA0 -> here; F786): (actor, float vec[4], float speed) copies vec to
+// +0x10, normalizes x/y/z and sets +0x1C = speed; the next frame's stick write replaces both (L2201).
+constexpr std::uintptr_t kSetMovement = 0x3B9DA0;
+constexpr std::uint8_t kSetMovementBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xF9};
+// 1/73 trap_obj_hover's body (exe+0x42D010 -> here; L2204): (actor, float vec[4], float factor): +0x20 from vec,
+// +0x108 = factor, move mode 6 (it eases the velocity toward the movement, L2202).
+constexpr std::uintptr_t kHover = 0x422950;
+constexpr std::uint8_t kHoverBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x70, 0x0F, 0x29, 0x74, 0x24, 0x60, 0x48, 0x8B, 0xD9};
+// A player's flags at +0x18C (rebuilt from its motion's triggers each update, L2200): the stick's movement survives
+// the update's gate only with Grounded / Air / Blend-to-idle (0x1C) or Allow movement (bit 31) (L2201); a KO
+// (kActorFlags bit 2, below) skips the stick write and the gate both.
+constexpr std::uintptr_t kActorMotionFlags = 0x18C;
+constexpr std::uint32_t kKeepsMovement = 0x1Cu | 0x80000000u, kFlagKo = 0x4;
+// A player's velocity latch (L2202): f32 +0xBA8 counts down by the frame time; below 0 the move mode turns the movement
+// into the velocity +0xB98 (3 f32; private copies: kActorVelocity, kVelocity).
+constexpr std::uintptr_t kActorVelocity = 0xB98, kActorLatch = 0xBA8;
 // 1/113 trap_player_get_movement(rider) (exe+0x42FE30, Ghidra): exe+0x3AA4C0(actor, out) turns the stick of the
 // actor's command menu (+0xDD0, its +0xB50) through our camera (x, 0, z, the stick's size; all 0 at rest), copied
 // into exe+0x756B48, whose handle the script gets. The Living Bone's Rodeo steers by it (F792, L49).

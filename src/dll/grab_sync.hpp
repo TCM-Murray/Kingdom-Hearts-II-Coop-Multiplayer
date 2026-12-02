@@ -92,12 +92,14 @@ void GrabSyncOnActorFree(std::uintptr_t actor);
 // Host: the held copy is placed from the friend's pose, not by the grab: the grab leaves the friend's Sora moving (a die
 // or card, a ride it steers; TODO 1.172, 1.359). puppet.cpp then writes the pose's place, its motion stays the grab's.
 bool GrabSyncCopyPlacesItself();
-// Host, puppet.cpp, on a steered ride: after the copy's update, before the pose write, its ride's step goes to the friend;
-// after the write, where the next step starts.
-void GrabSyncRideStep(std::uintptr_t copy);
-void GrabSyncRideFrom(std::uintptr_t copy);
-// Host, world_census.cpp, before 1/111 trap_obj_set_movement(actor, vec): a ride steering the held copy by its own
-// movement (vec = its +0x10) makes this grab a steered ride.
-void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec);
+// Friend, puppet.cpp's held-step detour, before our Sora's hooked step: on a steered ride, our stick's movement at the
+// host's ride speed through the game's own 1/111 body (TODO 1.359).
+void GrabSyncRideSteerOurs(std::uintptr_t sora);
+// Host, puppet.cpp's held-step detour, after the held copy's hooked step: one ride trace line (its stick speed as our
+// update left it, before the friend's steer).
+void GrabSyncRideTrace(std::uintptr_t copy, float stickSpeed);
+// Host, world_census.cpp, before 1/111 trap_obj_set_movement(actor, vec, speed): a ride steering the held copy by its
+// own movement (vec = its +0x10) makes this grab a steered ride; its speed goes to the friend.
+void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec, float speed);
 
 }  // namespace kh2coop

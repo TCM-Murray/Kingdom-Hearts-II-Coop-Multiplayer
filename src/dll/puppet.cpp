@@ -715,11 +715,12 @@ bool CopyHeldByScript(std::uintptr_t actor) {
     return true;
 }
 
-// Host: a script holding the copy may steer by its movement vector (the claymore's ride: 1/111 each frame, F782), which
-// the copy's own update set from our stick (every player reads pad 0, L2003). It gets the friend's Sora's, set in the
-// friend's game from its stick and camera, or no input (the facing, speed 0, as the game's stick at rest) while none is
-// fresh: never our stick (TODO 1.264). Written as 1/111 is called with it: the ride's thread is hooked on the copy and
-// runs inside the copy's update, after the stick was read (bench 2026-11-22: written after the update, too late).
+// Host: a script holding the copy may steer by its movement vector (the claymore's ride: 1/111, F782), which the copy's
+// own update set from our stick (every player reads pad 0, L2003). It gets the friend's Sora's, set in the friend's
+// game from its stick and camera, or no input (the facing, speed 0, as the game's stick at rest) while none is fresh:
+// never our stick (TODO 1.264). Written before the copy's hooked step runs its thread (HookHeldStep), where the update's
+// gate kept the movement (L2201): the claymore's thread reads the speed before it steers, and skips 1/111 at 0 (L2205;
+// written as 1/111 was called, our stick stopped the ride, TODO 1.359).
 std::uint32_t g_steerFrames = 0, g_steerIdleFrames = 0, g_steerLogs = 0;
 bool g_steerTheirs = false;
 
@@ -764,14 +765,6 @@ std::uint32_t g_padLogs = 0;
 bool g_padSeen = false;
 
 }  // namespace
-
-void PuppetBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec) {
-    if (!AvatarLinkIsHost() || !actor || actor != g_clone || vec != actor + game::kActorMove) return;
-    __try {
-        if (CopyHeldByScript(actor)) HeldSteer(actor);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-}
 
 void PuppetAfterGetMovement(std::uintptr_t actor) {
     // No exception guard: the game's 1/113 has just read this actor's +0xDD0, and ActorOf found it in the actor list.
@@ -2462,9 +2455,21 @@ std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args,
 }
 
 std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
+    bool trace = false;
+    float hostStick = 0.0f;  // the held copy's speed as our update left it (our stick, through the gate)
     __try {
         bool copy = actor && actor == g_clone;
         bool ours = actor && !copy && actor == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
+        // Before any thread runs, and before the guard below can end one: the movement its script reads (TODO 1.359).
+        if (ours) GrabSyncRideSteerOurs(actor);
+        if (copy && AvatarLinkIsHost() && CopyHeldByScript(actor)) {
+            std::uint32_t flags = 0, ko = 0;
+            ReadAny(actor + game::kActorMove + 12, &hostStick);
+            trace = true;
+            if (ReadAny(actor + game::kActorMotionFlags, &flags) && (flags & game::kKeepsMovement) &&
+                ReadAny(actor + game::kActorFlags, &ko) && !(ko & game::kFlagKo))
+                HeldSteer(actor);
+        }
         std::uintptr_t thread =
             copy || ours ? *reinterpret_cast<const volatile std::uintptr_t*>(actor + kActorHook) : 0;
         if (thread && !AvatarLinkIsHost()) {
@@ -2490,7 +2495,9 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    return g_realHeldStep(actor);
+    std::uint8_t result = g_realHeldStep(actor);
+    if (trace) GrabSyncRideTrace(actor, hostStick);
+    return result;
 }
 
 std::uintptr_t g_bodyWatch = 0;
@@ -2980,9 +2987,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                 ApplyTransform(a, g_pose);  // after the actor's own update, so ours is final
                 StandInCopyPlaced(a);  // its ride, from where it is drawn now
             } else if (GrabSyncCopyPlacesItself()) {  // held, but the friend's game places it (TODO 1.172, 1.359)
-                GrabSyncRideStep(a);
                 ApplyTransform(a, g_pose);
-                GrabSyncRideFrom(a);
                 StandInCopyPlaced(a);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {

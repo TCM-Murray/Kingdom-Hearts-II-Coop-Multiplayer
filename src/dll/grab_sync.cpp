@@ -142,7 +142,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
-constexpr std::uint16_t kVersion = 15;  // v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
+constexpr std::uint16_t kVersion = 16;  // v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;  // "the player" (aggro.cpp swaps it to the copy for a boss's script)
 constexpr std::uintptr_t kTeam = 0x4DC, kObjRow = 0x918;
 constexpr std::uintptr_t kHook = 0xD48, kFlags18C = 0x18C, kAttachedTo = 0x6A0;  // +0x18C bit 14: grab motion
@@ -176,8 +176,9 @@ constexpr std::uintptr_t kWatch = 0x176310;         // (target): the camera's mo
 // (logged: 'free for N frames, then held again'). Real state: the script's own let go (not found yet). TODO 8.11.
 constexpr std::uint64_t kQuietFrames = 10;
 constexpr std::uint64_t kMaxFrames = 60 * 30;       // host: a grab this long after its last call is let go anyway
-constexpr float kMaxRideStep = 200.0f;              // host: a longer step of the copy is a warp, not its ride (~26)
-constexpr std::uint64_t kRideStepFresh = 30;        // friend: no ride step from the host for 0.5 s: our ride stands
+// Friend: a ride speed this old with no end from the host (the link down) stops our steering: twice the longest ride
+// thread's timer (Saïx's claymore, 300 frames, L2205). shortcut: a fixed cap, upgrade if a longer steered ride turns up.
+constexpr std::uint64_t kRideSpeedMaxFrames = 600;
 // Friend: the host's let go (kOpRelease, reliable, after the grab's other calls) ends the held stream; until it comes
 // our Sora stays at the newest held place. This silence only ends one whose let go never came (the link down),
 // logged. The old 250 ms ended a grab early on a lag spike (TODO 8.11; 6.3).
@@ -196,13 +197,13 @@ enum Op : std::uint8_t {
     kOpIdle = 1, kOpCapture, kOpPos, kOpDir, kOpAttach, kOpDetach, kOpMoveToSpace, kOpCamera, kOpScreen, kOpRelease,
     kOpCameraReset, kOpArenaPlace, kOpHeldPlace, kOpPlayerCall, kOpHitback, kOpWatch, kOpFallMotion,
     kOpLandMotion, kOpJump, kOpSysJump, kOpCameraCancel, kOpScriptPlace, kOpScopeBegin, kOpScopeEnd, kOpSoraFade,
-    kOpOwnPlace, kOpRideStep
+    kOpOwnPlace, kOpRideSpeed, kOpHover
 };
 const char* const kOpNames[] = {"?", "idle", "grab motion", "place", "facing", "attach", "detach", "move to space",
                                 "scene camera", "screen", "let go", "camera reset", "arena place", "held place",
                                 "player call", "push", "camera watch", "fall motion",
                                 "land motion", "jump", "lift", "camera cancel", "script place",
-                                "scope begin", "scope end", "Sora fade", "own place", "ride step"};
+                                "scope begin", "scope end", "Sora fade", "own place", "ride speed", "hover"};
 
 #pragma pack(push, 1)
 struct Event {
@@ -260,20 +261,24 @@ std::uint64_t g_grabFrame = 0, g_lastOpFrame = 0, g_freeSince = 0;
 std::uint32_t g_sent = 0, g_heldBack = 0, g_grabs = 0;
 // A capture that leaves its player moving is placed by that player's own game (your rule 2026-12-01, DECISIONS; TODO
 // 1.172, 1.359): Luxord's die or card (a capture form), or a ride its rider steers (1/111 on the held copy: the claymore,
-// F782, F785). Host: no held places then, the copy follows the friend's pose (puppet.cpp), and on a ride our ride's step
-// each frame goes to the friend. Friend: our Sora isn't held to the host's copy; on a ride it takes that step itself.
+// F782, F785). Host: no held places then, the copy follows the friend's pose (puppet.cpp); on a ride the ride's speed
+// (its 1/111's) goes to the friend when it starts, changes or ends. Friend: our Sora isn't held to the host's copy; on a
+// ride our own game moves it with the game's own movement at that speed (GrabSyncRideSteerOurs; your pick 2026-12-02).
 int g_ownPlace = 0;              // host: 0 we place the copy, 1 a capture form, 2 a steered ride
 bool g_rideSteered = false;      // host: this grab's script steers the copy (1/111 on it)
-float g_rideFrom[3] = {};        // host: where we put the copy last frame: this frame's ride step starts there
-bool g_rideFromSet = false;
-std::uint64_t g_rideMeasured = 0;  // host: the frame of the last step sent
-std::uint32_t g_rideSteps = 0, g_rideZeros = 0;  // host: this ride's measured steps (logged at its let go)
-float g_rideSum = 0.0f, g_rideMax = 0.0f, g_rideLast = 0.0f;
+float g_rideSpeedSeen = 0.0f;    // host: the last 1/111 speed on the copy, and the one the friend has
+float g_rideSpeedSent = 0.0f;
+std::uintptr_t g_rideThread = 0;  // host: the copy's +0xD48 at that 1/111 (compared only): a new one ends the ride
+std::uint32_t g_rideSpeeds = 0;  // host: speeds sent this session
+std::uint32_t g_rideTraces = 0, g_rideTracesAll = 0;  // ride trace lines this ride, this session (RideTrace)
+std::uint64_t g_setMovementFrame = 0;  // host: the frame of the last 1/111 on the copy (the ride trace)
+// Host: the last 1/73 trap_obj_hover on the copy (the claymore's, just before its capture, L2204): sent with a ride's
+// 'own place', so the friend's Sora rides in the same move mode. Kept until it is sent or the let go.
+float g_hoverVec[4] = {}, g_hoverFactor = 0.0f;
+std::uint64_t g_hoverFrame = 0;
 int g_ownPlaceOurs = 0;          // friend: as g_ownPlace, for our Sora, from the host's 'own place'
-float g_rideStep = 0.0f;         // friend: the host's ride's last step, and our frame when it came
-std::uint64_t g_rideStepFrame = 0;
-float g_rideAt[3] = {};          // friend: where our ride put our Sora (a captured motion puts its place back each update)
-bool g_rideAtSet = false;
+float g_rideSpeed = 0.0f;        // friend: the host's ride speed (0 = none), and our frame when it came
+std::uint64_t g_rideSpeedFrame = 0;
 std::uintptr_t g_cameraBy = 0;  // the grabber whose scene camera went to the friend, until its camera reset
 
 // EXCEPTION TABLE of this mechanism (the gates: memory 'exceptions-to-general-rules'; DECISIONS, Bosses). The general
@@ -478,15 +483,16 @@ bool StillGrabbed(std::uintptr_t a) {
     }
 }
 
-void Queue(Event e) {
+bool Queue(Event e) {
     if (g_queueCount == 32) {
         Log("grab sync: more than 32 calls on the copy in one frame: its %s not sent", kOpNames[e.op]);
-        return;
+        return false;
     }
     e.ms = AvatarLinkNowMs();
     g_queue[g_queueCount++] = e;
     ++g_sent;
     g_lastOpFrame = g_frame;
+    return true;
 }
 
 void TraceOne(char* out, std::size_t size, std::uintptr_t a) {
@@ -710,9 +716,9 @@ void StartGrab(std::uintptr_t by) {
     g_grabber = by;
     g_grabFrame = g_frame;
     g_freeSince = 0;
-    g_freeSince = 0;
-    g_ownPlace = 0, g_rideSteered = g_rideFromSet = false;
-    g_rideSteps = g_rideZeros = 0, g_rideSum = g_rideMax = g_rideLast = 0.0f;
+    ++g_grabs;  // b41467a dropped it (the log's #n stayed 0)
+    g_ownPlace = 0, g_rideSteered = false;
+    g_rideSpeedSeen = g_rideSpeedSent = 0.0f, g_rideThread = 0, g_rideTraces = 0;
     if (Logs())
         Log("grab sync: %s grabs the friend's Sora copy (#%u): the grab goes to the friend's game, its camera and "
             "flashes stay out of ours", Model(by), g_grabs);
@@ -1144,34 +1150,45 @@ void FollowHeldStream(std::uintptr_t sora) {
     if (gap > g_stream.max) g_stream.max = gap;
 }
 
-// Friend: on a ride the host's script steers (1/111, F782, F785; TODO 1.359), our Sora takes the host's ride's step each
-// frame along our own stick through our camera (our game's movement, +0x10), or on along its facing with the stick at
-// rest, as the ride goes on; it faces where it goes. Absolute from our last write: a captured motion can put the place
-// back on its anchor each update (FollowHeldStream).
-// shortcut: our write skips the game's collision, so a wall stops us only once the host's copy, put at our place, stops
-// there (its step drops, ~80 ms late); upgrade to the game's own move if a bench shows a ride going through walls.
-std::uint32_t g_rideWrites = 0;
-void RideStepOurs(std::uintptr_t sora) {
-    auto* place = reinterpret_cast<float*>(sora + game::kActorPlace);
-    auto* angle = reinterpret_cast<float*>(sora + 0x640 + 0x4C);
-    if (!g_rideAtSet) {
-        std::memcpy(g_rideAt, place, sizeof(g_rideAt));
-        g_rideAtSet = true;
+// Friend: on a ride the host's script steers (1/111, F782, F785; TODO 1.359), our own game moves our Sora as the
+// rider's script does on the host's copy (your pick 2026-12-02): each frame, after our stick's write and the gate (L2201),
+// before the hooked step, the game's own 1/111 body sets our movement to the host's ride speed; our movement step and
+// collision carry it (L2202). Our stick at rest (+0x1C 0) stands, as the claymore's rider does (L2205); its Eclipse and
+// Magna Storm keep no movement (L2207), so they don't travel (L2206).
+using PFN_SetMovement = void(__fastcall*)(std::uintptr_t actor, const float* vec, float speed);
+using PFN_Hover = void(__fastcall*)(std::uintptr_t actor, const float* vec, float factor);
+std::uint32_t g_rideCalls = 0;
+int g_setMovementKnown = -1, g_hoverKnown = -1;  // the game's code there is the one we know (checked once)
+
+bool KnownCode(std::uintptr_t rva, const std::uint8_t* bytes, std::size_t n, int& known) {
+    if (known < 0) {
+        known = std::memcmp(reinterpret_cast<const void*>(ExeBase() + rva), bytes, n) == 0 ? 1 : 0;
+        if (!known)
+            Log("grab sync: the game's code at exe+0x%llX isn't the one we know: not called (the ride stands)",
+                static_cast<unsigned long long>(rva));
     }
-    float step = g_frame - g_rideStepFrame <= kRideStepFresh ? g_rideStep : 0.0f;
-    const auto* move = reinterpret_cast<const float*>(sora + game::kActorMove);
-    bool stick = move[3] > 0.0f && move[0] * move[0] + move[2] * move[2] > 0.0001f;
-    if (stick) *angle = std::atan2(move[0], move[2]);
-    float x = std::sin(*angle), z = std::cos(*angle);
-    g_rideAt[0] += x * step;
-    g_rideAt[2] += z * step;
-    place[0] = g_rideAt[0];
-    place[2] = g_rideAt[2];
-    *reinterpret_cast<float*>(sora + 0x640 + 0x40) = x;
-    *reinterpret_cast<float*>(sora + 0x640 + 0x48) = z;
-    if (g_rideWrites++ % 60 == 0 && Logs())
-        Log("grab sync: our ride (write %u): the host's step %.1f along (%.2f, %.2f), %s; at (%.0f, %.0f, %.0f)",
-            g_rideWrites, step, x, z, stick ? "our stick" : "the stick at rest", place[0], place[1], place[2]);
+    return known == 1;
+}
+
+// One line a frame on a ride, at most 400 a ride and 2,400 a session (TODO 1.359: why a ride stops). Host: the copy
+// after its hooked step (its stick speed as our update left it); friend: our Sora after our 1/111.
+void RideTrace(const char* who, std::uintptr_t a, float stickSpeed, bool steered) {
+    if (g_rideTraces >= 400 || g_rideTracesAll >= 2400) return;
+    ++g_rideTracesAll;
+    std::uint32_t flags = 0;
+    std::uint16_t stop = 0;
+    std::int32_t motion = 0;
+    float move[4] = {}, vel[3] = {}, place[3] = {}, latch = 0.0f;
+    ReadAny(a + game::kActorMotion, &motion);
+    for (int i = 0; i < 3; ++i) ReadAny(a + game::kActorPlace + 4 * i, &place[i]);
+    ReadAny(a + game::kActorMotionFlags, &flags);
+    ReadAny(a + game::kActorStopSet, &stop);
+    ReadAny(a + game::kActorLatch, &latch);
+    for (int i = 0; i < 4; ++i) ReadAny(a + game::kActorMove + 4 * i, &move[i]);
+    for (int i = 0; i < 3; ++i) ReadAny(a + game::kActorVelocity + 4 * i, &vel[i]);
+    Log("ride trace %u (%s): stick %.1f, move (%.2f, %.2f) x %.1f, %s; +0x18C %08X stop %X; latch %.3f vel (%.1f, %.1f); "
+        "at (%.0f, %.0f, %.0f); motion %d", ++g_rideTraces, who, stickSpeed, move[0], move[2], move[3],
+        steered ? "steered" : "not steered", flags, stop, latch, vel[0], vel[2], place[0], place[1], place[2], motion);
 }
 
 // Friend: run one of the host's grab calls on our own Sora.
@@ -1449,15 +1466,40 @@ void Apply(const Event& e) {
     if (e.op == kOpRelease) {
         EndStream("let go");
         g_letGoMs = e.ms;
-        g_ownPlaceOurs = 0, g_rideAtSet = false;
+        g_ownPlaceOurs = 0, g_rideSpeed = 0.0f;
     }
     if (e.op == kOpOwnPlace) {
         g_ownPlaceOurs = e.a;
-        g_rideAtSet = false;
         EndStream("the host's grab leaves our Sora moving: our game places it");
         if (Logs())
             Log("grab sync: the host's grab leaves our Sora moving (%s): our game places it, the host's copy follows",
                 e.a == 2 ? "a ride we steer" : "a die or card");
+        return;
+    }
+    if (e.op == kOpRideSpeed) {  // our ride's speed (GrabSyncRideSteerOurs), 0 = its steering ended
+        if (e.v[0] > 0.0f && !(g_rideSpeed > 0.0f)) g_rideTraces = 0;  // a new ride: its own trace lines
+        if (Logs() && (e.v[0] > 0.0f) != (g_rideSpeed > 0.0f))
+            Log("grab sync: the host's ride speed %.1f: %s", e.v[0], e.v[0] > 0.0f ? "our stick steers our ride"
+                                                                             : "our ride's steering ended");
+        g_rideSpeed = e.v[0];
+        g_rideSpeedFrame = g_frame;
+        return;
+    }
+    if (e.op == kOpHover) {  // the ride's hover (1/73's body, L2204): its move mode on our Sora too
+        float factor, v[4];
+        std::memcpy(&factor, &e.a, sizeof(factor));
+        std::memcpy(v, e.v, sizeof(v));
+        for (float& x : v)
+            if (x != x) x = 0.0f;  // as the game's own trap does (exe+0x42D010)
+        bool run = g_ownPlaceOurs == 2 && sora &&
+                   KnownCode(game::kHover, game::kHoverBytes, sizeof(game::kHoverBytes), g_hoverKnown);
+        __try {
+            if (run) reinterpret_cast<PFN_Hover>(exe + game::kHover)(sora, v, factor);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            run = false;
+            Log("grab sync: the host's ride hover on our Sora failed (exception)");
+        }
+        if (Logs()) Log("grab sync: the host's ride hover (%.2f) %s", factor, run ? "run on our Sora" : "not run: not our ride");
         return;
     }
     if (e.op == kOpPlayerCall) {
@@ -2632,6 +2674,19 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         return true;
     }
     if (table != 1) return false;
+    // 1/73 trap_obj_hover(actor, vec, factor) by an enemy's script on the copy: kept for a ride (g_hoverFrame); runs here.
+    if (index == 73) {
+        std::uintptr_t copy = PuppetCloneActor();
+        float v[4];
+        if (g_on && g_host && copy && ActorArg(args[0]) == copy && EnemysScript(WorldCensusScriptActor()) &&
+            ReadVec(args[1], v)) {
+            std::memcpy(g_hoverVec, v, sizeof(v));
+            std::uint32_t bits = static_cast<std::uint32_t>(args[2]);  // the float's bits, as the game reads them
+            std::memcpy(&g_hoverFactor, &bits, sizeof(bits));
+            g_hoverFrame = g_frame;
+        }
+        return false;
+    }
     // The scope view (1/281 begin, 1/283 end; TODO 1.82 Part 2): any enemy's, field object's or NPC's script with a
     // world sync number; it runs in our game too. Begin names the actor the scope follows: ours of it runs it there.
     if (index == 281 || index == 283) {
@@ -3177,7 +3232,6 @@ void GrabSyncOnPacket(const char* buf, int n) {
         Event e;  // the calls come once each, in order (reliable grab stream)
         std::memcpy(&e, buf + sizeof(Packet) + i * sizeof(Event), sizeof(e));
         if (e.op == kOpHeldPlace) AddHeldPlace(e);
-        else if (e.op == kOpRideStep) g_rideStep = e.v[0], g_rideStepFrame = g_frame;  // the newest, not played back
         else if (g_inboxCount < 64) g_inbox[g_inboxCount++] = {e, g_frame, 0};
     }
 }
@@ -3194,10 +3248,9 @@ void GrabSyncAfterUpdate(std::uintptr_t actor) {
             EndStream("a script place with no held place for 2 s");
     }
     static std::uint32_t room = 0;  // a let go lost with the room (link down, a load): not kept into the next grab
-    if (RoomNow() != room) room = RoomNow(), g_ownPlaceOurs = 0, g_rideAtSet = false;
+    if (RoomNow() != room) room = RoomNow(), g_ownPlaceOurs = 0, g_rideSpeed = 0.0f;
     if (g_ownPlaceOurs || StandInWeAreCaptured()) {  // our game places our Sora (TODO 1.172, 1.359)
         if (g_placeCount) EndStream("our Sora is a die or card: our game places it");
-        if (g_ownPlaceOurs == 2) RideStepOurs(actor);
         return;
     }
     if (!g_placeCount) return;
@@ -3206,40 +3259,36 @@ void GrabSyncAfterUpdate(std::uintptr_t actor) {
 
 bool GrabSyncCopyPlacesItself() { return g_on && g_host && g_grab && g_ownPlace != 0; }
 
-void GrabSyncRideStep(std::uintptr_t copy) {
-    if (!g_on || !g_host || g_ownPlace != 2) return;
-    const auto* p = reinterpret_cast<const float*>(copy + game::kActorPlace);
-    float dx = p[0] - g_rideFrom[0], dz = p[2] - g_rideFrom[2];
-    float step = std::sqrt(dx * dx + dz * dz);
-    if (g_rideMeasured == g_frame) return;  // once a frame: a second pass would measure our own write (0)
-    g_rideMeasured = g_frame;
-    if (!g_rideFromSet || step > kMaxRideStep) return;  // the first frame, or a warp, not a ride's step
-    // With our write each frame the ride moves the copy every second frame only (bench 2026-12-01: 29.8, 0.0, 29.8 at
-    // speed 30, against ~26 every frame unwritten in the two-PC run): the larger of the last two is the ride's step.
-    float sent = (std::max)(step, g_rideLast);
-    g_rideLast = step;
-    ++g_rideSteps;
-    g_rideSum += step;
-    if (step < 0.5f) ++g_rideZeros;
-    if (step > g_rideMax) g_rideMax = step;
-    Event e{};
-    e.op = kOpRideStep;
-    e.v[0] = sent;
-    e.ms = AvatarLinkNowMs();
-    SendEvents(&e, 1, false);
-}
-
-void GrabSyncRideFrom(std::uintptr_t copy) {
-    if (!g_on || !g_host || g_ownPlace != 2) return;
-    std::memcpy(g_rideFrom, reinterpret_cast<const float*>(copy + game::kActorPlace), sizeof(g_rideFrom));
-    g_rideFromSet = true;
-}
-
-void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec) {
-    if (!g_on || !g_host || !g_grab || g_rideSteered || !actor || actor != PuppetCloneActor() ||
-        vec != actor + game::kActorMove)
+void GrabSyncRideSteerOurs(std::uintptr_t sora) {
+    if (!g_on || g_host || g_ownPlaceOurs != 2 || !(g_rideSpeed > 0.0f) || g_frame - g_rideSpeedFrame > kRideSpeedMaxFrames)
         return;
+    std::uint32_t flags = 0, ko = 0;
+    float speed = 0.0f;  // our stick's, through the gate
+    if (!ReadAny(sora + game::kActorMotionFlags, &flags) || !(flags & kCaptured) ||
+        !ReadAny(sora + game::kActorFlags, &ko) || (ko & game::kFlagKo) || !ReadAny(sora + game::kActorMove + 12, &speed))
+        return;  // out of the ride's capture, or knocked out (no stick write: last frame's 30 would feed itself)
+    bool steer = speed > 0.0f &&
+                 KnownCode(game::kSetMovement, game::kSetMovementBytes, sizeof(game::kSetMovementBytes), g_setMovementKnown);
+    if (steer) {
+        reinterpret_cast<PFN_SetMovement>(ExeBase() + game::kSetMovement)(
+            sora, reinterpret_cast<const float*>(sora + game::kActorMove), g_rideSpeed);
+        if (g_rideCalls++ == 0 && Logs())
+            Log("grab sync: our ride moves by our stick at the host's ride speed %.1f (the game's own movement)", g_rideSpeed);
+    }
+    RideTrace("our Sora", sora, speed, steer);
+}
+
+void GrabSyncRideTrace(std::uintptr_t copy, float stickSpeed) {
+    if (g_on && g_host && g_grab && g_rideSteered && copy && copy == PuppetCloneActor())
+        RideTrace("the copy", copy, stickSpeed, g_setMovementFrame == g_frame);
+}
+
+void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec, float speed) {
+    if (!g_on || !g_host || !g_grab || !actor || actor != PuppetCloneActor() || vec != actor + game::kActorMove) return;
     g_rideSteered = true;  // GrabSyncFrame switches the copy to the friend's place
+    g_setMovementFrame = g_frame;
+    g_rideThread = Read<std::uintptr_t>(actor + kHook);
+    g_rideSpeedSeen = speed;
 }
 
 // Host: the friend's RC press is about to run with our copy of its Sora as the user. Its Sora was free to press in
@@ -3321,6 +3370,29 @@ void GrabSyncFrame() {
                     Log("grab sync: %s's grab leaves the friend's Sora moving (%s): its own game places it, the copy "
                         "follows its pose (no held places)", Model(g_grabber),
                         g_ownPlace == 2 ? "a ride it steers, 1/111" : "a die or card");
+                if (g_ownPlace == 2 && g_hoverFrame && g_hoverFrame + 60 >= g_grabFrame) {  // this grab's hover
+                    Event h{};
+                    h.op = kOpHover;
+                    std::memcpy(h.v, g_hoverVec, sizeof(h.v));
+                    std::memcpy(&h.a, &g_hoverFactor, sizeof(h.a));
+                    Queue(h);
+                    g_hoverFrame = 0;
+                }
+            }
+            // The ride's speed to the friend as it starts or changes, 0 once the copy's ride thread is gone (an
+            // Eclipse's new thread, or its timer's end: the steering never restarts, L2206).
+            if (g_ownPlace == 2) {
+                float speed = copy && Read<std::uintptr_t>(copy + kHook) == g_rideThread ? g_rideSpeedSeen : 0.0f;
+                Event s{};
+                s.op = kOpRideSpeed;
+                s.v[0] = speed;
+                if (speed != g_rideSpeedSent && Queue(s)) {  // the frame's queue full: tried again next frame
+                    g_rideSpeedSent = speed;
+                    ++g_rideSpeeds;
+                    if (Logs())
+                        Log("grab sync: the ride's speed %.1f sent to the friend (%u so far)%s", speed, g_rideSpeeds,
+                            speed > 0.0f ? "" : ": its ride thread is gone");
+                }
             }
             if (held && !g_ownPlace) SendHeldPlace(copy);
             if (held) {
@@ -3337,10 +3409,8 @@ void GrabSyncFrame() {
             if ((g_freeSince && g_frame - g_freeSince >= kQuietFrames && g_frame - g_lastOpFrame >= kQuietFrames) ||
                 g_frame - g_lastOpFrame > kMaxFrames || !copy) {  // from its last call: a hang kept up with Hold On ran 35 s
                 g_grab = false;
-                if (g_ownPlace == 2)
-                    Log("grab sync: the ride's steps measured: %u, %u under 0.5, mean %.1f, at most %.1f (each sent as the larger of two)",
-                        g_rideSteps, g_rideZeros, g_rideSteps ? g_rideSum / g_rideSteps : 0.0f, g_rideMax);
-                g_ownPlace = 0, g_rideSteered = g_rideFromSet = false;
+                g_ownPlace = 0, g_rideSteered = false;
+                g_rideSpeedSeen = g_rideSpeedSent = 0.0f, g_rideThread = 0, g_hoverFrame = 0;
                 g_letGoFrame = g_frame;
                 Event e{};
                 e.op = kOpRelease;

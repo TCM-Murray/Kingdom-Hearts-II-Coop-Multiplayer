@@ -125,6 +125,9 @@ Scenarios:
   card_place TODO 1.172 (Data Luxord, save 45): the friend loses his card game; its die / card moves by its stick, the copy follows
   claymore   TODO 1.264 / 1.265 (06/0D): the friend rides a spawned Berserker claymore (--saix: Saïx's, TODO 1.359); it steers (its stick, not the
            host's) and mashes Eclipse / Magna Storm. PASS = moved the friend's way, runs 528 x3 then 586, per ride.
+  claymore_self TODO 1.359 control (06/0D): the host's own claymore ride (--saix), stick right then up; data.
+  claymore_both TODO 1.359 / L2208 (06/0D): both players on claymores at once (--saix), Berserk and Eclipse
+           each [--human B]. PASS = no ride or Eclipse without its own press, none cut short, no jump.
   rodeo_steer TODO 1.266 (save 23, 0A/05): the friend rides a spawned Living Bone with Rodeo and steers it
            (its stick, not the host's). PASS = its right and left move the Living Bone opposite ways.
   tornado_jump TODO 1.126 (save 9, 08/06): the friend rides a boss tornado; the host's jumps must not let it out,
@@ -8137,7 +8140,12 @@ def claymore(copies, a, out):
     2.6 s the friend taps triangle about 6 a second (its rate in the two-PC run of 2026-11-22), stick at rest: Eclipse
     528 (1/165 first, then the list's), then Magna Storm 586 (1.265). --pick rides (default 2). PASS = each ride: the
     copy (the rider) moved along the friend's direction (cos > 0.7, at least 60) in both halves, the copy's +0x10 matched the
-    friend's in at least 80% of the steer samples, the host ran exactly 528, 528, 528, 586; no crash."""
+    friend's in at least 80% of the steer samples, the host ran exactly 528, 528, 528, 586; no crash.
+    TODO 1.359 (the friend's game moves its own Sora, 2026-12-02): --host-stick left (as before) / rest / opposite (left,
+    then down); also FAIL: the copy still for over 0.5 s while the friend's stick is held, a 253 / 254 carrying it over
+    300 from where it began. Listed: the friend's Sora's height 1 s after the let go (a ride can leave this room's floor:
+    the game's own does too, F1062). --human B: the friend's Sora is yours (the bench puts it beside the claymore; press
+    triangle, steer, Eclipse as you like); its direction checks are listed, not judged."""
     import math
     import netbench
     import re
@@ -8185,7 +8193,7 @@ def claymore(copies, a, out):
                     rows.append((sod(time.time()), actor_pos(host, copy), f4(host, copy + 0x10), f4(friend, fs + 0x10),
                                  f4(host, hs + 0x10), bench.motion(host, copy), phase["now"], actor_pos(host, hs),
                                  read_u(host, copy + 0x18C) >> 21 & 1, read_u(host, copy + 0x638),
-                                 read_u(friend, fs + 0x18C) >> 21 & 1, bench.motion(friend, fs)))
+                                 read_u(friend, fs + 0x18C) >> 21 & 1, bench.motion(friend, fs), actor_pos(friend, fs)))
                 if dusks:
                     hp_rows.append((sod(time.time()), {d: actor_hp(host, d) for d in list(dusks)}))
             except OSError:
@@ -8205,13 +8213,22 @@ def claymore(copies, a, out):
         m = math.hypot(sx, sy) or 1.0
         return f"{sx / m:.2f}", f"{sy / m:.2f}"
 
+    hs_ = {"left": ["stick", "-0.5", "0", "2400"], "rest": ["wait", "2400"],
+           "opposite": ["stick", "-1", "0", "1200", "stick", "0", "-1", "1200"]}[a.host_stick]
+
     def drive():
         while not stop.is_set():
             p = phase["now"]
-            if p == "approach":
+            if a.human == "B":  # the friend's Sora is the person's: only the host's stick is scripted
+                if p == "steer":
+                    host.game.pad.run(hs_)
+                    phase["now"] = "mash"
+                else:
+                    time.sleep(0.05)
+            elif p == "approach":
                 friend.game.pad.run(["tap", "triangle", "wait", "8"])
             elif p == "steer":
-                hold = threading.Thread(target=lambda: host.game.pad.run(["stick", "-0.5", "0", "2400"]), daemon=True)
+                hold = threading.Thread(target=lambda: host.game.pad.run(hs_), daemon=True)
                 hold.start()
                 unit2 = lambda v: (lambda n: (v[0] / n, v[2] / n))(math.hypot(v[0], v[2]) or 1.0)
                 friend.game.pad.run(["stick", "1", "0", "700"])
@@ -8242,10 +8259,12 @@ def claymore(copies, a, out):
         t.start()
     rides, cur, side, put = [], {}, 0, 0.0
     t0, want = time.time(), a.pick or 2
+    seen = {c.name: c.mark() for c in copies}  # by index: spawn's bench.wait drains c.lines()
     try:
         while time.time() - t0 < (150 if a.seconds == 420 else a.seconds) and len(rides) < want:
             for c in copies:
-                new = c.lines()
+                new = c.since(seen[c.name])
+                seen[c.name] += len(new)
                 if c.crash or not c.alive():
                     raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
                 for l in new if c is host else []:
@@ -8266,7 +8285,10 @@ def claymore(copies, a, out):
                         if a.enemies and sum(1 for d in dusks if (actor_hp(host, d) or 0) > 0) < max(1, a.enemies // 2):
                             more_dusks()
                         phase["now"] = "approach"
-            if not cur and phase["now"] == "approach" and time.time() - put >= 1.5:
+            # never while the friend rides: the host's log reaches us up to ~1 s late, and a ridden claymore's own
+            # place reads about (0, 0), the arena's middle (interactive run 2026-12-03)
+            if not cur and phase["now"] == "approach" and time.time() - put >= 1.5 and \
+                    bench.motion(friend, fs) not in (252, 253, 254):
                 put = time.time()
                 if not bench.actor_by_model(host, mdl):  # it left (nobody rode it): a new one
                     spawn()
@@ -8306,10 +8328,40 @@ def claymore(copies, a, out):
                        f"{cf:+.2f}, the host's Sora's {ch:+.2f} (the two {cos(fdir, hdir):+.2f}); the copy's +0x10 = the "
                        f"friend's in {match:.0%}; the friend's speed {sum(s[3][3] for s in part) / len(part):.1f}; the "
                        f"host's Sora walked {math.hypot(*hd):.0f} along its own +0x10 {cos(unit(*hd), hdir):+.2f}")
-            if moved < 60 or cf < 0.7 or match < 0.8:
+            if not a.human and (moved < 60 or cf < 0.7 or match < 0.8):  # a person steers as they like
                 ok = False
+        steer = [s for s in rows if r["481"] + 0.4 <= s[0] <= r["481"] + 2.5]  # the friend's stick held (TODO 1.359)
+        still, run0 = 0.0, None
+        for k in range(1, len(steer)):
+            if math.hypot(steer[k][1][0] - steer[k - 1][1][0], steer[k][1][2] - steer[k - 1][1][2]) < 1.0:
+                run0 = steer[k - 1][0] if run0 is None else run0
+                still = max(still, steer[k][0] - run0)
+            else:
+                run0 = None
+        sp = (math.hypot(steer[-1][1][0] - steer[0][1][0], steer[-1][1][2] - steer[0][1][2]) /
+              max(1e-3, (steer[-1][0] - steer[0][0]) * 60)) if len(steer) > 1 else 0.0
+        out.append(f"  stick held: still at most {still:.2f} s; {sp:.1f} a frame from start to end (the turn included)")
+        if still > 0.5:
+            ok = False
+        far, at0 = {}, None  # each 253 / 254's farthest from where it began (the real ones don't travel, L2206)
+        for s in [s for s in rows if r["481"] <= s[0] <= r.get("go", r["481"] + 8)]:
+            if s[5] in (253, 254):
+                at0 = at0 or (s[5], s[1])
+                far[at0[0]] = max(far.get(at0[0], 0.0), math.hypot(s[1][0] - at0[1][0], s[1][2] - at0[1][2]))
+            else:
+                at0 = None
+        out.append("  253 / 254 farthest from their start: " + (", ".join(f"{k} {v:.0f}" for k, v in far.items()) or "none"))
+        if any(v > 300 for v in far.values()):
+            ok = False
+        if "go" in r:
+            y0 = next((s[12][1] for s in rows if s[0] >= r["481"]), None)
+            y1 = next((s[12][1] for s in rows if s[0] >= r["go"] + 1.0), None)
+            if y0 is not None and y1 is not None:
+                # Reported, not judged: the game's own ride crosses this room's floor edge too and falls (F1062).
+                out.append(f"  the friend's Sora's height: {y0:.0f} at the Berserk, {y1:.0f} 1 s after the let go"
+                           + (" (a fall: y grows downward)" if y1 > y0 + 60 else ""))
         win = [s for s in rows if r["481"] <= s[0] <= r.get("go", r["481"] + 8)]
-        flips = [f"+{s[0] - r['481']:.2f} {k}{s[i]}" for n_, s in enumerate(win) if n_
+        flips =[f"+{s[0] - r['481']:.2f} {k}{s[i]}" for n_, s in enumerate(win) if n_
                  for k, i in (("copy window ", 8), ("friend window ", 10), ("copy motion ", 5), ("friend motion ", 11))
                  if s[i] != win[n_ - 1][i]]
         out.append("  changes: " + (", ".join(flips) or "none"))
@@ -8343,6 +8395,9 @@ def claymore(copies, a, out):
                f"{sum(1 for l in fl if 'a chain RC of the enemy holding our Sora' in l)}, repeats dropped "
                f"{sum(1 for l in fl if re.search('our repeat of command (528|586) .*dropped', l))}")
     out.extend("   host " + l[:200] for l in hl if "the held Sora copy now moves by" in l)
+    out.extend("   host " + l[:200] for l in hl if "the ride's speed" in l or "ride hover" in l)
+    out.extend("   friend " + l[:200] for l in fl if "our ride moves by" in l or "ride speed" in l or "ride hover" in l)
+    out.append(f"ride trace lines: host {sum('ride trace' in l for l in hl)}, friend {sum('ride trace' in l for l in fl)}")
     if a.enemies:  # the hits land in the host's game; the friend's game shows the same Dusks down
         alive = {c.name: sum(1 for d, n in bench.actors(c) if n.startswith("M_EX990") and (actor_hp(c, d) or 0) > 0)
                  for c in copies}
@@ -8352,9 +8407,381 @@ def claymore(copies, a, out):
             ok = False
     with open(os.path.join(OUT, "claymore_rows.csv"), "w", encoding="utf-8") as fh:
         for s in rows:
-            fh.write(",".join(str(v) for v in (s[0], *s[1], *s[2], *s[3], *s[4], s[5], s[6], *s[7], *s[8:])) + "\n")
+            fh.write(",".join(str(v) for v in (s[0], *s[1], *s[2], *s[3], *s[4], s[5], s[6], *s[7], *s[8:12], *s[12])) + "\n")
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(OUT, f"claymore_end_{c.name}.png"))
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
+def claymore_self(copies, a, out):
+    """TODO 1.359 control: the game's own claymore ride, to compare with `claymore`'s friend. As claymore (06/0D, a
+    spawned claymore; --saix: Saïx's), but the host's own Sora rides: put beside it every 1.5 s, tapping triangle until
+    its own Berserk runs; then its stick right 1.2 s, then up to the ride's end (no Eclipse). The friend stands 1500
+    away. Sampled: the host's Sora's place and motion. Listed: how far it moved in claymore's two windows, the farthest
+    from where the ride began, its height 1 s after the ride. PASS = its own Berserk ran, no crash (the rest is data).
+    --eclipse: after the stick right, triangle every 0.3 s up to 4 s after the ride (the game's own Eclipse chain, as
+    claymore_both's friend got 2-3 a ride, 2026-12-03); its own commands and ride motions listed."""
+    import math
+    import threading
+    host, friend = copies
+    obj, mdl, pick = (0x6FA, "B_EX220", "493") if a.saix else (0x6BF, "M_EX850", "481")
+    load_both(copies, a.slot, a.room)
+    sod = lambda t: (lambda lt: lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec + t % 1)(time.localtime(t))
+    secs = lambda s: int(s[0:2]) * 3600 + int(s[3:5]) * 60 + float(s[6:12])
+    try:
+        bench.debug("A", 12, 0x06, 0x0D, 0, 0, 0, 0, 0, 0, fmt="<IiBBBBHHHH")
+        bench.wait("both in the Underdrome 06/0D", lambda: all(c.room() == (0x06, 0x0D) and c.game.sora() for c in copies),
+                   90, copies)
+        time.sleep(6)
+        old = {c.name: bench.actor_by_model(c, mdl) for c in copies}
+        bench.debug("A", 19, obj | 1 << 16)
+        bench.wait("a new claymore in both games", lambda: all(
+            (lambda t: t and t != old[c.name])(bench.actor_by_model(c, mdl)) for c in copies), 40, copies)
+    except bench.Failed as e:
+        out.append(f"SETUP FAILURE: {e}")
+        return False
+    time.sleep(1.5)
+    cm, hs = bench.actor_by_model(host, mdl), head(host)
+    p = actor_pos(host, cm)
+    bench.debug("B", 15, p[0] + 1500.0, p[1], p[2], fmt="<Iifff")
+    rows, stop, rode = [], threading.Event(), threading.Event()
+
+    def sample():
+        while not stop.is_set():
+            try:
+                rows.append((sod(time.time()), actor_pos(host, hs), bench.motion(host, hs)))
+            except OSError:
+                pass
+            time.sleep(0.01)
+
+    def press():
+        while not stop.is_set() and not rode.is_set():
+            host.game.pad.run(["tap", "triangle", "wait", "8"])
+        if rode.is_set() and a.eclipse:
+            host.game.pad.run(["stick", "1", "0", "1200"])
+            while not stop.is_set():
+                host.game.pad.run(["tap", "triangle", "wait", "300"])
+        elif rode.is_set():
+            host.game.pad.run(["stick", "1", "0", "1200", "stick", "0", "1", "4500"])
+
+    threads = [threading.Thread(target=sample, daemon=True), threading.Thread(target=press, daemon=True)]
+    for t in threads:
+        t.start()
+    start, side, put, t0, own = None, 0, 0.0, time.time(), []
+    try:
+        while time.time() - t0 < 90 and (start is None or sod(time.time()) - start < (14 if a.eclipse else 8.5)):
+            for c in copies:
+                new = c.lines()
+                if c.crash or not c.alive():
+                    raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+                for l in new if c is host else []:
+                    if f"our own command " in l and f" on {mdl}" in l:
+                        own.append((secs(l), l.split("our own command ")[1].split()[0]))
+                    if start is None and f"our own command {pick} on {mdl}" in l:
+                        start = secs(l)
+                        rode.set()
+            if start is None and time.time() - put >= 1.5:
+                put = time.time()
+                if not bench.actor_by_model(host, mdl):
+                    out.append("SETUP FAILURE: the claymore left before the host's Berserk")
+                    return False
+                q = actor_pos(host, bench.actor_by_model(host, mdl))
+                dx, dz = ((100.0, 0.0), (0.0, 100.0), (-100.0, 0.0), (0.0, -100.0))[side % 4]
+                side += 1
+                bench.debug("A", 15, q[0] + dx, q[1], q[2] + dz, fmt="<Iifff")
+            time.sleep(0.03)
+        bench.screenshot(host.hwnd, os.path.join(OUT, "claymore_self_end_A.png"))
+    except bench.Failed as e:
+        out.append(f"ERROR: {e}")
+        return False
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(8)
+    if start is None:
+        out.append(f"SETUP FAILURE: the host's own Berserk never ran (no 'our own command {pick} on {mdl}' line)")
+        return False
+    out.append(f"the host's own Berserk at {start:.2f}")
+    for name, lo, hi in (("right", 0.7, 1.3), ("up", 1.9, 2.5)):
+        part = [s for s in rows if start + lo <= s[0] <= start + hi]
+        if len(part) > 1:
+            out.append(f"  {name}: moved {math.hypot(part[-1][1][0] - part[0][1][0], part[-1][1][2] - part[0][1][2]):.0f} "
+                       f"in {part[-1][0] - part[0][0]:.2f} s")
+    ride = [s for s in rows if s[0] >= start and s[2] in (252, 253, 254)]
+    if ride:
+        b, e = ride[0], ride[-1]
+        out.append(f"  ride {e[0] - b[0]:.2f} s: from ({b[1][0]:.0f}, {b[1][1]:.0f}, {b[1][2]:.0f}) to ({e[1][0]:.0f}, "
+                   f"{e[1][1]:.0f}, {e[1][2]:.0f}), farthest {max(math.hypot(s[1][0] - b[1][0], s[1][2] - b[1][2]) for s in ride):.0f}")
+        y1 = next((s[1][1] for s in rows if s[0] >= e[0] + 1.0), None)
+        out.append(f"  height 1 s after the ride: {y1} (y grows downward), motion then "
+                   f"{next((s[2] for s in rows if s[0] >= e[0] + 1.0), None)}")
+    if a.eclipse:
+        out.append("  its own commands: " + ", ".join(f"+{t - start:.2f} {n}" for t, n in own))
+        changes = [s for k, s in enumerate(rows) if s[0] >= start and (k == 0 or s[2] != rows[k - 1][2])]
+        out.append("  its motions: " + ", ".join(f"+{s[0] - start:.2f} {s[2]}" for s in changes[:30]))
+    return all(c.alive() and not c.crash for c in copies)
+
+
+def claymore_both(copies, a, out):
+    """TODO 1.359 / L2208: both players on claymores at once (--saix: Saïx's B_EX220; else the Berserker's M_EX850),
+    the case the claymore's script may mix up (it checks the player, not its rider). 06/0D as claymore. Rounds (--pick,
+    default 4) alternate who gets on first, the friend in odd ones; at each round's start the host is put back where it
+    began and the friend 1000 from it; the other rider is put beside a second claymore the moment the first rides, and
+    the first holds its Eclipse until then. Each rider: triangle until its Berserk, stick right 0.8 s then up 0.8 s, then
+    triangle (Eclipse / Magna Storm). --human B: the friend's Sora is yours (put beside your claymore in your turn, never
+    while you ride). Sampled: both Soras' and the copy's place and motion. FAIL = a crash; a round that never ends
+    (scripted); a Sora in a ride motion (252-254) with no Berserk of its own, or turning 253 / 254 with no Eclipse /
+    Magna Storm press of its own; a ride's 252 under 2.8 s; the friend's Sora or the copy jumping over 120 between
+    samples away from the bench's puts; the friend still over 0.5 s while its stick is held (scripted); no time with
+    both riding at once. Listed: each round's events and the claymore offers each game logged (by host#)."""
+    import math
+    import netbench
+    import re
+    import threading
+    host, friend = copies
+    obj, mdl, pick, hits = ((0x6FA, "B_EX220", "493", ("658", "659")) if a.saix else
+                            (0x6BF, "M_EX850", "481", ("528", "586")))
+    ride_m = (252, 253, 254)
+    load_both(copies, a.slot, a.room)
+    seen = {c.name: c.mark() for c in copies}  # read by index: bench.wait drains c.lines(), c.all keeps them
+    sod = lambda t: (lambda lt: lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec + t % 1)(time.localtime(t))
+    secs = lambda s: int(s[0:2]) * 3600 + int(s[3:5]) * 60 + float(s[6:12])
+    try:
+        bench.debug("A", 12, 0x06, 0x0D, 0, 0, 0, 0, 0, 0, fmt="<IiBBBBHHHH")
+        bench.wait("both in the Underdrome 06/0D", lambda: all(c.room() == (0x06, 0x0D) and c.game.sora() for c in copies),
+                   90, copies)
+        time.sleep(6)
+    except bench.Failed as e:
+        out.append(f"SETUP FAILURE: {e}")
+        return False
+    fs, hs, copy = head(friend), head(host), netbench.find_copy(host.game)
+    home = actor_pos(host, hs)
+    out.append(f"the friend's Sora {fs:#x}, the host's Sora {hs:#x}, the host's copy {copy:#x}, home {home[0]:.0f}, "
+               f"{home[2]:.0f}")
+    rows, stop, now = [], threading.Event(), {"A": None, "B": None}
+    st, steered = {"A": "wait", "B": "wait"}, {"A": False, "B": False}
+    events, puts = [], []  # (time, who, what); the bench's puts of the friend's Sora (times)
+    claymores = lambda c: {x for x, n in bench.actors(c) if n.startswith(mdl)}
+
+    def sample():
+        while not stop.is_set():
+            try:
+                r = (sod(time.time()), actor_pos(host, hs), bench.motion(host, hs), actor_pos(friend, fs),
+                     bench.motion(friend, fs), actor_pos(host, copy), bench.motion(host, copy))
+                now["A"], now["B"] = r[2], r[4]
+                rows.append(r)
+            except OSError:
+                pass
+            time.sleep(0.01)
+
+    def drive(c):
+        other = "B" if c.name == "A" else "A"
+        while not stop.is_set():
+            s = st[c.name]
+            if s == "approach":
+                c.game.pad.run(["tap", "triangle", "wait", "8"])
+            elif s == "ride" and not steered[c.name]:
+                steered[c.name] = True
+                c.game.pad.run(["stick", "1", "0", "800", "stick", "0", "1", "800"])
+            elif s == "ride" and st[other] in ("ride", "done"):  # the first holds its Eclipse until both ride
+                c.game.pad.run(["hold", "triangle", "60", "wait", "110"])
+            else:
+                time.sleep(0.05)
+
+    def spawn(p):  # a new claymore in front of the host's Sora: its address in p's own game
+        old, made = {c.name: claymores(c) for c in copies}, {}
+        bench.debug("A", 19, obj | 1 << 16)
+
+        def fresh():
+            for c in copies:
+                n = claymores(c) - old[c.name]
+                if not n:
+                    return False
+                made[c.name] = next(iter(n))
+            return True
+        bench.wait("a new claymore in both games", fresh, 40, copies)
+        time.sleep(1.0)
+        return made[p]
+
+    pats = (("A", rf"our own command (\d+) on {mdl}", "own {0}"),
+            ("B", rf"the friend used command (\d+) of our {mdl}", "used {0}"),
+            ("B", r"(the script let go of the Sora copy)", "let go"),
+            ("offer", rf"{mdl} \(host#(\d+)\) offers commands? ([\d/]+)(?: in slot \d+)? to the friend's",
+             "host#{0} {1} to the friend"),
+            ("MIXED", rf"{mdl} offers command (\d+) while its script sees the friend's copy, but (.*?): put",
+             "{0} into the host's menu ({1})"),
+            ("B got", r"the host's boss host#(\d+) offers us commands? ([\d/]+)", "host#{0} {1}"),
+            ("B press", rf"we used command (\d+) of our {mdl}", "{0}"))
+
+    def read_lines():
+        for c in copies:
+            new = c.since(seen[c.name])
+            seen[c.name] += len(new)
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            for l in new:
+                for who, pat, what in pats:
+                    m = re.search(pat, l) if (who in ("B got", "B press")) == (c is friend) else None
+                    if m and len(l) > 12 and l[2] == ":":
+                        events.append((secs(l), who, what.format(*m.groups())))
+
+    threads = [threading.Thread(target=sample, daemon=True)] + [
+        threading.Thread(target=drive, args=(c,), daemon=True) for c in copies if c.name != a.human]
+    for t in threads:
+        t.start()
+    want = a.pick or 4
+    limit = a.seconds if a.seconds != 420 else (480 if a.human else 240)
+    rounds, t0, err = [], time.time(), None
+    try:
+        while len(rounds) < want and time.time() - t0 < limit:
+            order = ("B", "A") if len(rounds) % 2 == 0 else ("A", "B")
+            r = {"first": order[0], "t": sod(time.time()), "rode": {}}
+            for p in order:
+                st[p], steered[p] = "wait", False
+            bench.debug("A", 15, *home, fmt="<Iifff")
+            bench.debug("B", 15, home[0], home[1], home[2] - 1000.0, fmt="<Iifff")
+            puts.append(sod(time.time()))
+            time.sleep(1.0)
+            cm = {order[0]: spawn(order[0])}
+            st[order[0]] = "approach"
+            put, side, quiet = 0.0, 0, {}
+            while time.time() - t0 < limit and sod(time.time()) - r["t"] < (60 if a.human else 30):
+                read_lines()
+                for p in order:
+                    m, t = now[p], sod(time.time())
+                    if st[p] == "approach" and m in ride_m:
+                        st[p], r["rode"][p] = "ride", t
+                        if p == order[0]:
+                            cm[order[1]] = spawn(order[1])
+                            st[order[1]], put = "approach", 0.0
+                    elif st[p] == "ride":
+                        if m in ride_m:
+                            quiet.pop(p, None)
+                        elif t - quiet.setdefault(p, t) > 0.5:
+                            st[p] = "done"
+                if all(st[p] == "done" for p in order):
+                    break
+                p = next((p for p in order if st[p] == "approach"), None)
+                if p and time.time() - put >= 1.5 and now[p] not in ride_m:
+                    put = time.time()
+                    c = host if p == "A" else friend
+                    if cm[p] not in claymores(c):  # it left (nobody rode it): a new one
+                        cm[p] = spawn(p)
+                    q = actor_pos(c, cm[p])
+                    if all(abs(v) < 20000 for v in q):  # never a put at a freed actor's garbage
+                        dx, dz = ((100.0, 0.0), (0.0, 100.0), (-100.0, 0.0), (0.0, -100.0))[side % 4]
+                        side += 1
+                        bench.debug(p, 15, q[0] + dx, q[1], q[2] + dz, fmt="<Iifff")
+                        if p == "B":
+                            puts.append(sod(time.time()))
+                time.sleep(0.03)
+            r["end"], r["state"] = sod(time.time()), dict(st)
+            rounds.append(r)
+            for p in order:
+                st[p] = "wait"
+            time.sleep(3)
+            read_lines()
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"claymore_both_end_{c.name}.png"))
+    except bench.Failed as e:
+        err = str(e)
+        out.append(f"ERROR: {e}")
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(5)
+    ok = err is None and len(rounds) == want
+    names = {"A": "the host's Sora", "B": "the friend's Sora", "C": "the copy"}
+    mine = {"A": "own", "B": "used", "C": "used"}
+
+    def periods(i):  # spans in a ride motion: [start, end, [(time, motion) at each change]]
+        ps, cur = [], None
+        for s in rows:
+            if s[i] is None:
+                continue
+            if s[i] in ride_m:
+                if cur is None:
+                    cur = [s[0], s[0], [(s[0], s[i])]]
+                elif s[i] != cur[2][-1][1]:
+                    cur[2].append((s[0], s[i]))
+                cur[1] = s[0]
+            elif cur is not None:
+                ps.append(cur)
+                cur = None
+        return ps + ([cur] if cur else [])
+
+    last = rows[-1][0] if rows else 0.0
+    spans = {k: periods(i) for k, i in (("A", 2), ("B", 4), ("C", 6))}
+    for k, ps in spans.items():
+        ev = "A" if k == "A" else "B"
+        for b, e, ch in ps:
+            if ch[0][1] != 252:  # a 253 / 254 of its own after its ride's let go: the claymore offered it again
+                out.append(f"  FAIL: {names[k]} in {ch[0][1]} at {b:.2f}, after its ride ended")
+                ok = False
+            elif not any(w == ev and x == f"{mine[k]} {pick}" and b - 2.0 <= t <= b + 0.5 for t, w, x in events):
+                out.append(f"  FAIL: {names[k]} in a ride motion at {b:.2f} with no Berserk of its own")
+                ok = False
+            runs = sum(1 for t, w, x in events if w == ev and x in [f"{mine[k]} {h}" for h in hits] and b <= t <= e)
+            if runs > 1 and k != "C":  # the host's own rider mashing gets one (2026-12-03 runs)
+                out.append(f"  FAIL: {names[k]}'s Eclipse / Magna Storm ran {runs} times in its ride at {b:.2f}")
+                ok = False
+            n252 = (ch[1][0] if len(ch) > 1 else e) - b if ch[0][1] == 252 else None
+            if n252 is not None and n252 < 2.8 and e < last - 0.1:
+                out.append(f"  FAIL: {names[k]}'s ride at {b:.2f} cut short: 252 for {n252:.2f} s")
+                ok = False
+            for t, m in ch:
+                if m in (253, 254) and not any(w == ev and x in [f"{mine[k]} {h}" for h in hits] and
+                                               t - 1.0 <= tt <= t + 0.3 for tt, w, x in events):
+                    out.append(f"  FAIL: {names[k]} turned {m} at {t:.2f} with no press of its own")
+                    ok = False
+    # the copy's capture puts it on the claymore at its Berserk (148 / 132 in the 2026-12-03 interactive run)
+    berserks = [t for t, w, x in events if w == "B" and x == f"used {pick}"]
+    for k, i, after in (("B", 3, 0.4), ("C", 5, 0.6)):  # jumps away from the bench's puts (the copy follows late)
+        for s0, s1 in zip(rows, rows[1:]):
+            d = math.hypot(s1[i][0] - s0[i][0], s1[i][2] - s0[i][2])
+            if d > 120 and s1[0] - s0[0] < 0.05 and not any(s1[0] - after <= t <= s1[0] + 0.05 for t in puts) and \
+                    not (k == "C" and any(0 <= s1[0] - t <= 0.3 for t in berserks)):
+                out.append(f"  FAIL: {names[k]} jumped {d:.0f} at {s1[0]:.2f}, no put of ours")
+                ok = False
+    both_at = 0.0
+    for n, r in enumerate(rounds, 1):
+        win = [s for s in rows if r["t"] <= s[0] <= r["end"]]
+        both = sum(s1[0] - s0[0] for s0, s1 in zip(win, win[1:]) if s0[2] in ride_m and s0[4] in ride_m)
+        both_at += both
+        done = all(v == "done" for v in r["state"].values())
+        out.append(f"round {n} (first: {names[r['first']]}): both riding at once {both:.2f} s; ended "
+                   + ("with both rides over" if done else f"by time ({r['state']})"))
+        if not a.human and not done:
+            ok = False
+        for k in ("A", "B", "C"):
+            for b, e, ch in spans[k]:
+                if r["t"] <= b <= r["end"]:
+                    out.append(f"  {names[k]}: " + ", ".join(f"+{t - r['t']:.2f} {m}" for t, m in ch)
+                               + f", out +{e - r['t']:.2f}")
+        if "B" in r["rode"]:
+            b = r["rode"]["B"]
+            held = [s for s in rows if b + 0.4 <= s[0] <= b + 1.6]
+            still, run0 = 0.0, None
+            for s0, s1 in zip(held, held[1:]):
+                if math.hypot(s1[3][0] - s0[3][0], s1[3][2] - s0[3][2]) < 1.0:
+                    run0 = s0[0] if run0 is None else run0
+                    still = max(still, s1[0] - run0)
+                else:
+                    run0 = None
+            out.append(f"  the friend's Sora still at most {still:.2f} s" +
+                       (" (your stick: not judged)" if a.human else " while its stick was held"))
+            if still > 0.5 and not a.human:
+                ok = False
+        ev = [f"+{t - r['t']:.2f} {w} {x}" for t, w, x in events if r["t"] <= t <= r["end"] + 3]
+        out.append("  events: " + ("; ".join(ev[:40]) or "none") + (f" (+{len(ev) - 40} more)" if len(ev) > 40 else ""))
+    out.append(f"both riding at once {both_at:.2f} s in all; offers into the host's menu while its script saw the "
+               f"friend's copy: {sum(1 for _, w, _ in events if w == 'MIXED')}")
+    if both_at < 1.0:
+        out.append("  FAIL: never both riding at once for 1 s: the case wasn't run")
+        ok = False
+    with open(os.path.join(OUT, "claymore_both_rows.csv"), "w", encoding="utf-8") as fh:
+        for s in rows:
+            fh.write(",".join(map(str, (s[0], *s[1], s[2], *s[3], s[4], *s[5], s[6]))) + "\n")
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
@@ -14607,7 +15034,7 @@ def high_counter(copies, a, out):
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
+SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
 
 
 def main():
@@ -14733,6 +15160,8 @@ def main():
     ap.add_argument("--obj", type=lambda x: int(x, 16), default=0x8BE)  # bolt: M_EX800_MU (627 M_EX800, 8F0 _DC)
     ap.add_argument("--enemies", type=int, default=0)  # claymore: this many Dusks to ride at (no enemy god mode)
     ap.add_argument("--saix", action="store_true")  # claymore: Saïx's claymore B_EX220 instead (TODO 1.359)
+    ap.add_argument("--eclipse", action="store_true")  # claymore_self: triangle every 0.3 s after the stick right
+    ap.add_argument("--host-stick", default="left", choices=("left", "rest", "opposite"))  # claymore: the host's stick
     ap.add_argument("--cast-slot", type=int, default=2)  # medals: the magic slot cast at the Reaper (2 = Thunder)
     ap.add_argument("--catches", type=int, default=2)  # bolt: catches in a row (the host never caught after, 1.197)
     a = ap.parse_args()
