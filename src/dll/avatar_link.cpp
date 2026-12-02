@@ -184,7 +184,7 @@ struct AvatarPacket {
     std::int32_t mp, maxMp;     // our Sora's MP (its sheet +0x180 / +0x184, F38)
     std::uint16_t programs[3];  // the room's loaded map/btl/evt programs (event and boss versions of a room differ)
     std::uint16_t body;         // object id of our player body (0x54 Sora, 0x602 the die; stand_in.cpp)
-    std::uint8_t form;          // the form byte exe+0x9ACDD4 (Drive Forms; stays 0 for the die)
+    std::uint8_t form;          // the form byte game::kFormByte (Drive Forms; stays 0 for the die)
     std::uint8_t motionBlend;   // the blend, in frames, the game passed when our Sora went into `motion` (TODO 1.56)
     std::uint8_t hudHit;        // the hit events our own gauge played (party_hud.cpp's hit byte; TODO 3.18)
     std::uint8_t motionVariant; // the variant (0-3) of `motion` our Sora plays, 0xFF unknown (TODO 1.309)
@@ -470,6 +470,9 @@ bool Capture(AvatarPacket& p) {
         p.maxHp = Read<std::int32_t>(exe + game::kSoraSlot + 4);
         p.mp = Read<std::int32_t>(exe + game::kSoraSlot + 0x180);
         p.maxMp = Read<std::int32_t>(exe + game::kSoraSlot + 0x184);
+        // Before the actor check: the other game's cutscene twin takes our form at its scene's start (TODO 5.35), and a
+        // scene can start while our Sora isn't the list head.
+        p.form = Read<std::uint8_t>(exe + game::kFormByte);
         std::uintptr_t actor = Read<std::uintptr_t>(exe + game::kListHead);
         std::uintptr_t lying = MickeyRescueSora();  // our Mickey is out: the other game shows our Sora lying
         std::uintptr_t handBack = lying ? 0 : MickeyHandBackSora();  // Mickey left, still the list head a while
@@ -505,7 +508,6 @@ bool Capture(AvatarPacket& p) {
         p.hudHit = PartyHudOwnHit();
         std::uintptr_t row = Read<std::uintptr_t>(actor + 0x918);  // object table row: u32 object id at +0
         p.body = row > exe && row < exe + 0x3000000 ? static_cast<std::uint16_t>(Read<std::uint32_t>(row)) : 0;
-        p.form = Read<std::uint8_t>(exe + 0x9ACDD4);
         p.flags = kHasActor | (Read<std::uint32_t>(entity + kEntityAirborne) ? kAirborne : 0) |
                   (DownedIsLying() ? kDowned : 0) | (DownedIsDown() && !DownedIsLying() ? kGettingUp : 0) |
                   (Read<std::uintptr_t>(actor + kActorMotionBank) ? kOtherBank : 0) |

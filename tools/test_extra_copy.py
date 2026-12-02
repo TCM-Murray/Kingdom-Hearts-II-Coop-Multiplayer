@@ -118,6 +118,8 @@ Scenarios:
   rodeo      TODO 1.254 (save 23, Pride Lands): the friend's Rodeo and Grand Cross on a spawned Living Bone; per RC
            each Sora's attach share and offset from its own Living Bone, the friend's detach trace. PASS = both ran.
   rodeo_self TODO 1.255 control (save 23, 0A/05): the host's own Rodeo, then nothing pressed; how the game ends the ride.
+  twin_form  TODO 5.35 (save 45): each cutscene Sora wears its own player's form (eh_event_116, Limit Form only);
+             cases --form-cases "host,friend;..." (default 3,0;0,3)
   card_place TODO 1.172 (Data Luxord, save 45): the friend loses his card game; its die / card moves by its stick, the copy follows
   claymore   TODO 1.264 / 1.265 (06/0D): the friend rides a spawned Berserker claymore (--saix: Saïx's, TODO 1.359); it steers (its stick, not the
            host's) and mashes Eclipse / Magna Storm. PASS = moved the friend's way, runs 528 x3 then 586, per ride.
@@ -12002,6 +12004,87 @@ def chest_pose(copies, a, out):
     good = all(r and len(r[0]) == 1 and len(r[1]) == 1 and not r[2] for r in runs)
     return good and not same and all(c.alive() and not c.crash for c in copies)
 
+TWIN_FORM_BODY = {0: "P_EX100", 1: "P_EX100_BTLF", 2: "P_EX100_MAGF", 3: "P_EX100_KH1F", 4: "P_EX100_TRIF",
+                  5: "P_EX100_ULTF"}  # the form byte's body outside the costume worlds (memt, L2193)
+
+
+def twin_form(copies, a, out):
+    """TODO 5.35 (your picks 2026-12-02: each cutscene Sora wears its own player's form, who is who as the crowns): per
+    case of --form-cases "host,friend;..." (form bytes, 0 none or 3 Limit: save 45 has no companion, so Limit Form is
+    the only Drive its menu allows; default "3,0;0,3": the form pairs rule forbids one form for both), save 45 is
+    loaded, the player in a form Drives through the menu (gauge refilled; the case stops if its form byte isn't the one
+    asked), then both warp into eh_event_116 (12/0B programs 0/0/1: its body and close-up stand-ins and a CacheClear).
+    Once the scene's actors are made, each game's scene actor table gives each Sora body's model. PASS = in both games
+    the scene's own Sora wears the host's form at the scene's start and the twin the friend's, no crash. A case whose
+    two forms are the same at the scene's start (a revert at the scene's start) is NOT TESTED.
+    Screenshots: twin_form_<copy>_<case>.png."""
+    host, friend = copies
+    scene_name, where = "eh_event_116", (0x12, 0x0B, 0, 0, 1)
+    cases = [tuple(int(x) for x in c.split(",")) for c in (a.form_cases or "3,0;0,3").split(";")]
+    ok, tested = True, 0
+    for n, (hf, ff) in enumerate(cases, 1):
+        if hf and hf == ff or {hf, ff} - {0, 3}:
+            out.append(f"case {n} ({hf},{ff}): refused by the bench: save 45 allows only Limit Form (3), and never for "
+                       "both players (the form pairs rule)")
+            return False
+        load_both(copies, 45, (0x12, 0x12))
+        for c, f in ((host, hf), (friend, ff)):
+            if f:
+                sheet = read_u(c, read_u(c, c.game.base + 0x2A171C8, 8) + 0x5C0, 8)
+                write_mem(c, sheet + 0x1B0, bytes([100, read_u(c, sheet + 0x1B2, 1)]))
+                c.game.pad.run(DRIVE + ["tap", "cross", "wait", "800", "tap", "cross", "wait", "500"])  # the only entry
+        time.sleep(6)  # the Drive's motion and its body swap
+        before = {c.name: read_u(c, c.game.base + 0x9ACDD4, 1) for c in copies}
+        if before != {"A": hf, "B": ff}:
+            out.append(f"case {n}: asked host {hf}, friend {ff}, but the form bytes are {before}: stopped")
+            return False
+        marks = {c.name: c.mark() for c in copies}
+        w, r, m, b, e = where
+        bench.debug("A", 12, w, r, 0, 0, m, b, e, 0, fmt="<IiBBBBHHHH")
+        twinned = lambda c: next(iter(find(c.since(marks[c.name]), f"cutscene twin: scene '{scene_name}'")), None)
+        bench.wait(f"{scene_name} in both", lambda: all(twinned(c) for c in copies), 90, copies)
+        start = {c.name: read_u(c, c.game.base + 0x9ACDD4, 1) for c in copies}  # the form bytes the scene start read
+        time.sleep(4)  # the scene's first plays make its actors
+        out.append(f"case {n}: asked host {hf}, friend {ff}; form bytes before the warp {before}, at the scene {start}")
+        want = (TWIN_FORM_BODY.get(start["A"]), TWIN_FORM_BODY.get(start["B"]))  # (the scene's own Sora, the twin)
+        for c in copies:
+            line = twinned(c)
+            if "(ids " not in line:
+                out.append(f"  {c.name}: {line[13:160]}")
+                ok = False
+                continue
+            first_twin = int(line.split("(ids ")[1].split("..")[0])
+            table = read_u(c, c.game.base + 0xB653E0, 8)
+            got = []  # (id, object, model)
+            for i in range(0x60):
+                obj, rid, hd = struct.unpack("<iiI", peek.read(c.game.h, table + i * 40, 12))
+                actor = bench.decode(c, hd) if obj != -1 and hd else 0
+                model = bench.model_of(c, actor) if actor else ""
+                if model.startswith(("P_EX100", "H_EX500")):
+                    got.append((rid, obj & 0xFFFF, model))
+            own = [g for g in got if g[0] < first_twin and g[2].startswith("P_EX100")]
+            twin = [g for g in got if g[0] >= first_twin and g[2].startswith("P_EX100")]
+            out.append(f"  {c.name}: Sora rows (id, object, model), twins from {first_twin}: {got}")
+            out.extend("    " + l[13:200] for l in c.since(marks[c.name])
+                       if "the other player's form" in l or "isn't loaded yet as actor" in l or "loaded before actor" in l
+                       or "names object" in l or ("crown: cutscene" in l))
+            if start["A"] == start["B"]:
+                continue
+            good = len(own) >= 1 and len(twin) >= 1 and own[0][2] == want[0] and twin[0][2] == want[1]
+            out.append(f"  {c.name}: the scene's Sora {own[0][2] if own else '-'} (want {want[0]}), the twin "
+                       f"{twin[0][2] if twin else '-'} (want {want[1]}): {'ok' if good else 'WRONG'}")
+            ok = ok and good
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_form_{c.name}_{n}.png"))
+        if start["A"] == start["B"]:
+            out.append(f"  NOT TESTED: both form bytes {start['A']} at the scene's start")
+        else:
+            tested += 1
+        if any(c.crash or not c.alive() for c in copies):
+            out.append("a copy crashed or closed")
+            return False
+    out.append(f"{tested} of {len(cases)} cases tested")
+    return ok and tested > 0 and all(c.alive() and not c.crash for c in copies)
+
 
 def twin_blade(copies, a, out):
     """TODO 5.20: the cutscene twin holds its Keyblade, with its effect. The Pete walk-in (tt_event_802, as skip; the
@@ -14431,7 +14514,7 @@ def high_counter(copies, a, out):
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "card_place": card_place, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
+SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "card_place": card_place, "twin_form": twin_form, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
 
 
 def main():
@@ -14455,6 +14538,7 @@ def main():
     ap.add_argument("--combo", action="store_true")  # fx_sync1: each form's Revert right after two hits
     ap.add_argument("--specials", action="store_true")  # fx_sync1: in Limit Form its four Limit commands (TODO 1.183)
     ap.add_argument("--both", action="store_true")  # fx_sync1 --specials: both in Limit Form, the same Limit at once
+    ap.add_argument("--form-cases", default="")  # twin_form: "host,friend;..." form bytes per case
     ap.add_argument("--forms", default="")  # fx_sync1: only these form bytes, e.g. "2" = Wisdom (default all five)
     ap.add_argument("--pause", action="store_true")  # fx_sync1: the other game pauses 4 s mid-attacks
     ap.add_argument("--limit", type=lambda x: int(x, 0), default=0x158)  # limit_back: the first's Limit (Duck Flare)

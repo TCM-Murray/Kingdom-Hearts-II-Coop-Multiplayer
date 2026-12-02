@@ -39,6 +39,7 @@
 #include "cutscene_twin.hpp"
 #include "game.hpp"
 #include "peer_sora.hpp"
+#include "puppet.hpp"
 #include "grab_sync.hpp"
 #include "reaction_sync.hpp"
 #include "shared_move.hpp"
@@ -103,9 +104,15 @@ constexpr std::int16_t kSoraWeapon = 573;    // SORA_WEAPON_R (F100)
 constexpr std::uint32_t kObjPlayer = 0x236;  // the player placeholder object (solo_copy.cpp)
 constexpr int kPutIds = 96;                  // CacheClear: a byte per actor id from +6 (OpenKH Event.cs)
 std::uint32_t g_peerBlade = 0;  // the other player's Keyblade object in this scene, 0 = the game's pick for both
+// TODO 5.35 (your pick 2026-12-02: same as crowns): the body and close-up stand-ins too, which each game resolves by its
+// own form byte (L2193), so both Soras wore the local form: the same holder's row names the other player's form object.
+constexpr std::int16_t kActorSora = 0x23B, kActorSoraH = 0x23C;  // ACTOR_SORA, ACTOR_SORA_H
+std::uint32_t g_peerBody = 0, g_peerCloseUp = 0;  // the other player's form objects in this scene, 0 = the same as ours
 struct Blade {
-    std::int16_t of, holder;  // a SORA_WEAPON_R actor of the scene, the actor holding the other player's Keyblade
-    bool fellBack;            // BladeNet put SORA_WEAPON_R in the holder's row: back once the other's model is in
+    std::int16_t of, holder, twin;  // a stand-in actor of the scene, the actor taking the other player's object, of's twin
+    std::int16_t standIn;           // the object the scene names: SORA_WEAPON_R, ACTOR_SORA or ACTOR_SORA_H
+    std::uint32_t obj;              // the other player's object for it
+    bool fellBack;                  // BladeNet put the stand-in in the holder's row: back once the other's model is in
 };
 Blade g_blades[kMaxTwins];
 int g_bladeCount = 0;
@@ -298,6 +305,49 @@ std::uint32_t PeerBladeObject() {
     return obj;
 }
 
+// 5.35: the other player's object for a body or close-up stand-in in their form (L2193): the form's body (form 0 its
+// base, the resolver's own fallback) or the close-up at kPartyTable +0x26 (+2 per form 1-6). 0 = the stand-in already
+// resolves to it here (each row on its own: Anti's close-up is the base one), or no such object. `form` is checked.
+std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
+    std::uintptr_t exe = ExeBase();
+    auto entryOf = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(exe + game::kObjectEntry);
+    std::uint32_t obj = 0;
+    if (standIn == kActorSora) {
+        auto bodyOf = reinterpret_cast<std::uint16_t(__fastcall*)(int)>(exe + game::kFormObject);  // no bounds check
+        obj = bodyOf(form);
+        if (!obj) obj = bodyOf(0);
+    } else {
+        std::uint16_t v = 0;
+        if (ReadAny(exe + game::kPartyTable + 0x26 + (form >= 1 ? 2 * form : 0), &v) && !v)
+            ReadAny(exe + game::kPartyTable + 0x26, &v);
+        obj = v;
+    }
+    if (!obj || obj > 0x7FFF) return 0;
+    std::uintptr_t theirs = entryOf(obj);
+    return theirs && theirs != entryOf(static_cast<std::uint32_t>(standIn)) ? obj : 0;
+}
+
+// Their form at the scene's start: from the other PC, so a byte past Anti (6) means no change.
+void PeerForms() {
+    g_peerBody = g_peerCloseUp = 0;
+    PeerPose pose{};
+    if (!AvatarLinkPeerLast(pose)) return;
+    if (pose.form > 6) {
+        Log("cutscene twin: the other player's form byte %u is no form we know: both Soras keep the game's look", pose.form);
+        return;
+    }
+    g_peerBody = PeerFormObject(kActorSora, pose.form);
+    g_peerCloseUp = PeerFormObject(kActorSoraH, pose.form);
+}
+
+// True if a SetActor of the scene names `obj` already: the play command finds a row's motions by its object, first row
+// first (L2195), so a rewritten row would find that other actor's.
+bool NamesObject(const std::uint8_t* src, std::size_t len, std::uint32_t obj) {
+    for (std::size_t at = 0; at < len; at += U16(src + at))
+        if (U16(src + at + 2) == kSetActor && U16(src + at) >= 8 && S16(src + at + 4) == static_cast<int>(obj)) return true;
+    return false;
+}
+
 // 5.20a: the scene's own command just added at `at`, changed for the other player's Keyblade: the holder's SetActor
 // names its object; a CacheClear asks again for the holder's files when it asks for the original's; a ReadAssets block
 // reading the original's files reads the holder's too (nested items {u16 type, u16 size} from +0x0C, their count at
@@ -308,11 +358,12 @@ std::uint32_t BladeEdit(std::vector<std::uint8_t>& out, std::size_t at) {
     if (type == kSetActor && size >= 8) {
         for (int i = 0; i < g_bladeCount; ++i)
             if (g_blades[i].holder == g_blades[i].of && S16(cmd + 6) == g_blades[i].of)
-                PutS16(cmd + 4, static_cast<std::int16_t>(g_peerBlade));
+                PutS16(cmd + 4, static_cast<std::int16_t>(g_blades[i].obj));
         return 0;
     }
-    if (type == kCacheClear && size >= 6 + kPutIds) {
-        for (int i = 0; i < g_bladeCount; ++i) cmd[6 + g_blades[i].holder] = cmd[6 + g_blades[i].of];
+    if (type == kCacheClear && size >= 6 + kPutIds) {  // the twin's too: in the friend's game it reads the stand-in below
+        for (int i = 0; i < g_bladeCount; ++i)
+            cmd[6 + g_blades[i].holder] = cmd[6 + g_blades[i].twin] = cmd[6 + g_blades[i].of];
         return 0;
     }
     if (type != kReadAssets || size < 0x0C) return 0;
@@ -324,12 +375,18 @@ std::uint32_t BladeEdit(std::vector<std::uint8_t>& out, std::size_t at) {
         std::uint16_t itemType = U16(cmd + p), itemSize = U16(cmd + p + 2);
         if (itemSize < 4 || (itemSize & 1) || p + itemSize > size) return 0;  // not the layout we know: left as is
         for (int i = 0; itemType == kReadActor && itemSize >= 8 && i < g_bladeCount; ++i) {
-            if (S16(cmd + p + 4) != kSoraWeapon || S16(cmd + p + 6) != g_blades[i].of) continue;
-            std::size_t e = extra.size();
-            extra.insert(extra.end(), cmd + p, cmd + p + itemSize);
-            PutS16(extra.data() + e + 4, static_cast<std::int16_t>(g_peerBlade));
-            PutS16(extra.data() + e + 6, g_blades[i].holder);
-            ++added;
+            const Blade& b = g_blades[i];
+            if (S16(cmd + p + 4) != b.standIn || S16(cmd + p + 6) != b.of) continue;
+            // The holder reads the other's object. In the friend's game (the holder is the original) the twin keeps the
+            // stand-in and reads it under its own id: a CacheClear asks again only by the rows' objects, and the
+            // original's now names the other's (session 94 skeptic).
+            for (int k = 0; k < (b.holder == b.of ? 2 : 1); ++k) {
+                std::size_t e = extra.size();
+                extra.insert(extra.end(), cmd + p, cmd + p + itemSize);
+                PutS16(extra.data() + e + 4, static_cast<std::int16_t>(k ? b.standIn : b.obj));
+                PutS16(extra.data() + e + 6, k ? b.twin : b.holder);
+                ++added;
+            }
         }
         p += itemSize;
     }
@@ -367,8 +424,11 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
                 if (g_twinCount == kMaxTwins) return why = "too many Sora actors", false;
                 sora = sora || IsSora(name);
                 g_twins[g_twinCount++] = {static_cast<std::int16_t>(id), 0};
-                if (obj == kSoraWeapon && g_peerBlade)
-                    g_blades[g_bladeCount++] = {static_cast<std::int16_t>(id), 0, false};
+                std::uint32_t peer = obj == kSoraWeapon ? g_peerBlade : obj == kActorSora ? g_peerBody
+                                   : obj == kActorSoraH ? g_peerCloseUp : 0;
+                if (peer)
+                    g_blades[g_bladeCount++] = {static_cast<std::int16_t>(id), 0, 0, static_cast<std::int16_t>(obj), peer,
+                                                false};
             }
         }
         len += size;
@@ -382,10 +442,22 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
     if (actors + g_twinCount > kMaxSceneActors) return why = "the scene's actor table would be full", false;
     for (int i = 0; i < g_twinCount; ++i) g_twins[i].id = static_cast<std::int16_t>(maxId + 1 + i);
     bool host = AvatarLinkIsHost();
+    int kept = 0;
+    for (int i = 0; i < g_bladeCount; ++i)
+        if (NamesObject(src, len, g_blades[i].obj))
+            Log("cutscene twin: the scene names object %#x itself: actor %d keeps the game's look", g_blades[i].obj,
+                g_blades[i].of);
+        else
+            g_blades[kept++] = g_blades[i];
+    g_bladeCount = kept;
     for (int i = 0; i < g_bladeCount; ++i) {
         int twin = TwinOf(g_blades[i].of);
-        if (twin < 0 || twin >= kPutIds) g_bladeCount = 0;  // no CacheClear byte for the twin: off, in both games alike
-        else g_blades[i].holder = host ? static_cast<std::int16_t>(twin) : g_blades[i].of;
+        if (twin < 0 || twin >= kPutIds) {
+            g_bladeCount = 0;  // no CacheClear byte for the twin: off, in both games alike
+        } else {
+            g_blades[i].twin = static_cast<std::int16_t>(twin);
+            g_blades[i].holder = host ? g_blades[i].twin : g_blades[i].of;
+        }
     }
     if (g_fxOn) PickFxTwins(src, len);
 
@@ -420,7 +492,7 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
             std::uint8_t* copy = out.data() + c;
             PutS16(copy + field, static_cast<std::int16_t>(twin));
             for (int i = 0; type == kSetActor && i < g_bladeCount; ++i)
-                if (g_blades[i].holder == twin) PutS16(copy + 4, static_cast<std::int16_t>(g_peerBlade));
+                if (g_blades[i].holder == twin) PutS16(copy + 4, static_cast<std::int16_t>(g_blades[i].obj));
             bool aside = !inHand[twin - g_twins[0].id];
             if (type == kAttach) {
                 // The twin's Keyblade in the twin's hand. A holder with no twin (Roxas, a form's close-up) holds both.
@@ -447,9 +519,13 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
     if (carpetTwins)
         Log("cutscene twin: Sora's carpet twinned (%d actor%s, the last of the ids above; TODO 5.38)", carpetTwins,
             carpetTwins > 1 ? "s" : "");
-    if (g_bladeCount)
-        Log("cutscene twin: the other player's Keyblade (object %#x) held by actor %d%s; %u ReadActors added", g_peerBlade,
-            g_blades[0].holder, g_bladeCount > 1 ? " and others" : "", readActors);
+    for (int i = 0; i < g_bladeCount; ++i) {
+        const Blade& b = g_blades[i];
+        Log("cutscene twin: the other player's %s (object %#x) held by actor %d (%s, for actor %d's object %#x)",
+            b.standIn == kSoraWeapon ? "Keyblade" : b.standIn == kActorSora ? "form body" : "form close-up", b.obj,
+            b.holder, ObjName(static_cast<int>(b.obj)), b.of, static_cast<unsigned>(b.standIn));
+    }
+    if (g_bladeCount) Log("cutscene twin: %u ReadActors added for the other player's objects", readActors);
     return true;
 }
 
@@ -671,6 +747,7 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
         g_bladeCount = 0;
         if (script && age < kPeerFreshMs) {
             g_peerBlade = PeerBladeObject();
+            PeerForms();
             int next = g_current ^ 1;
             const char* why = nullptr;
             if (BuildTwinScript(reinterpret_cast<const std::uint8_t*>(script), g_scripts[next], why)) {
@@ -696,35 +773,49 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
 // player's Keyblade whose model isn't in yet (a later ReadAssets block still loading) is given SORA_WEAPON_R, whose
 // files are always in (our Sora's own). The play command waits for its start frame inside the game's handler, after
 // this check, so each frame BladeFrame puts the other's back while the actor isn't made yet and its model is in.
-bool BladeLoaded() {
+bool BladeLoaded(std::uint32_t obj) {
     using PFN_Loaded = bool(__fastcall*)(std::uint32_t, std::uintptr_t);
-    return reinterpret_cast<PFN_Loaded>(ExeBase() + game::kObjectLoaded)(g_peerBlade | 0x40000000u, 0);
+    return reinterpret_cast<PFN_Loaded>(ExeBase() + game::kObjectLoaded)(obj | 0x40000000u, 0);
+}
+// 5.35: a room change can revert a form after the scene's start read it (L2192): when their fresh form now resolves to
+// ours, the stand-in is right again (its files are always in). Nothing newer, or another form: kept.
+bool PeerFormHolds(const Blade& b) {
+    PeerPose pose{};
+    return b.standIn == kSoraWeapon || !AvatarLinkPeerNow(pose) || pose.form > 6 || PeerFormObject(b.standIn, pose.form);
 }
 void BladeNet(int id) {
     for (int i = 0; i < g_bladeCount; ++i) {
-        if (g_blades[i].holder != id) continue;
+        Blade& b = g_blades[i];
+        if (b.holder != id) continue;
         int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(id);
-        if (!row || row[0] != static_cast<int>(g_peerBlade) || BladeLoaded()) return;
-        row[0] = kSoraWeapon;
-        g_blades[i].fellBack = true;
-        Log("cutscene twin: the other player's Keyblade (object %#x) isn't loaded yet as actor %d's play comes: the "
-            "game's own Keyblade unless it loads before the actor is made", g_peerBlade, id);
+        if (!row || row[0] != static_cast<int>(b.obj) || DecodeHandle(static_cast<std::uint32_t>(row[2]))) return;
+        if (!PeerFormHolds(b)) {
+            row[0] = b.standIn;
+            Log("cutscene twin: the other player's form changed back to ours since the scene began: actor %d keeps the "
+                "game's look", id);
+            return;
+        }
+        if (BladeLoaded(b.obj)) return;
+        row[0] = b.standIn;
+        b.fellBack = true;
+        Log("cutscene twin: the other player's object %#x isn't loaded yet as actor %d's play comes: the game's own look "
+            "unless it loads before the actor is made", b.obj, id);
         return;
     }
 }
 void BladeFrame() {
     for (int i = 0; i < g_bladeCount; ++i) {
         if (!g_blades[i].fellBack) continue;
-        int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(g_blades[i].holder);
-        if (!row || row[0] != kSoraWeapon || DecodeHandle(static_cast<std::uint32_t>(row[2]))) {
-            g_blades[i].fellBack = false;  // made already (with the game's own), or not ours any more
+        Blade& b = g_blades[i];
+        int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(b.holder);
+        if (!row || row[0] != b.standIn || DecodeHandle(static_cast<std::uint32_t>(row[2]))) {
+            b.fellBack = false;  // made already (with the game's own), or not ours any more
             continue;
         }
-        if (!BladeLoaded()) continue;
-        row[0] = static_cast<int>(g_peerBlade);
-        g_blades[i].fellBack = false;
-        Log("cutscene twin: the other player's Keyblade (object %#x) loaded before actor %d was made: it holds it",
-            g_peerBlade, g_blades[i].holder);
+        if (!BladeLoaded(b.obj)) continue;
+        row[0] = static_cast<int>(b.obj);
+        b.fellBack = false;
+        Log("cutscene twin: the other player's object %#x loaded before actor %d was made: it takes it", b.obj, b.holder);
     }
 }
 
@@ -835,6 +926,13 @@ void __fastcall HookEffect(std::uintptr_t cmd, std::uintptr_t task) {
 }  // namespace
 
 bool CutsceneTwinIsTwin(int actorId) { return IsTwinId(actorId); }
+
+bool CutsceneTwinPeerBody(int actorId, int object) {
+    for (int i = 0; i < g_bladeCount; ++i)  // the row's object too: this scene's row, the one we wrote
+        if (g_blades[i].holder == actorId && g_blades[i].standIn == kActorSora && object == static_cast<int>(g_blades[i].obj))
+            return true;
+    return false;
+}
 
 void CutsceneTwinInit() {
     if (EnvInt("KH2COOP_CUTSCENE_TWIN", 1) != 1) {

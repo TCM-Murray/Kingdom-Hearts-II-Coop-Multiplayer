@@ -7,5 +7,7 @@ namespace kh2coop {
 void CutsceneTwinInit();   // from OnInit, after AvatarLinkInit
 void CutsceneTwinFrame();  // from OnFrame (research trace only, KH2COOP_TWIN_TRACE=1)
 bool CutsceneTwinIsTwin(int actorId);  // a scene actor id is the current scene's twin (the other player's Sora)
+// A scene actor id whose body row we gave the other player's form body (TODO 5.35): a crowned body, as ACTOR_SORA.
+bool CutsceneTwinPeerBody(int actorId, int object);
 
 }  // namespace kh2coop

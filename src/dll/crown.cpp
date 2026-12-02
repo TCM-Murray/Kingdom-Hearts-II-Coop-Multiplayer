@@ -84,7 +84,10 @@ void __fastcall HookPick(std::uintptr_t actor) {
     Set(actor, pattern);
 }
 
-bool CrownModel(int object) { return object == kActorSora || object == kFieldSora; }
+// A scene row with the other player's form body (TODO 5.35) is a Sora body too, whatever its object.
+bool CrownModel(int object, int id) {
+    return object == kActorSora || object == kFieldSora || CutsceneTwinPeerBody(id, object);
+}
 
 // A close-up hides the body Sora with a SeqPart list of the parts to show that lacks part 0; the crown
 // (part 1) would stay and float: drop it from such a list. Edited in place (the script stays loaded for the
@@ -93,7 +96,7 @@ void FixParts(std::uintptr_t cmd) {
     std::uint16_t size = *reinterpret_cast<const std::uint16_t*>(cmd);
     int id = *reinterpret_cast<const std::int16_t*>(cmd + 8);
     int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(id);
-    if (!row || !CrownModel(row[0])) return;
+    if (!row || !CrownModel(row[0], id)) return;
     auto* parts = reinterpret_cast<std::int16_t*>(cmd + 10);
     int n = 0;
     while (10 + 2 * (n + 1) <= size && parts[n] != -1) ++n;
@@ -126,7 +129,7 @@ void SceneFrame() {
     bool any = false;
     for (int i = 0; i < kSceneRows; ++i) {
         const auto* row = reinterpret_cast<const std::int32_t*>(rows + 40 * i);
-        if (!CrownModel(row[0]) || !row[2]) continue;
+        if (!CrownModel(row[0], row[1]) || !row[2]) continue;
         any = true;
         auto handle = static_cast<std::uint32_t>(row[2]);
         bool done = false;
