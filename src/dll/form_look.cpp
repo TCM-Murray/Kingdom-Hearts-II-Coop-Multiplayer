@@ -57,7 +57,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kFormObject = 0x405190;    // (form) -> u16 object id of that form's body
 using game::kObjectEntry;                           // (objId) -> object entry
 constexpr std::uintptr_t kAskFiles = 0x3E0660;      // (objId, group, 4, 7): the Drive's request
 constexpr std::uintptr_t kStartLoads = 0x39D460;    // (task or 0): lay the areas out, start the reads
@@ -202,9 +201,9 @@ void __fastcall HookActorFree(std::uintptr_t actor) {
 // world has its own form bodies (L158); a list kept from the first world showed no form there (TODO 1.130).
 std::uint32_t FormObject(int form) {
     if (form < 1 || form > 10) return 0;
-    std::uint32_t obj = Fn<std::uint16_t(__fastcall*)(int)>(kFormObject)(form);
+    std::uint32_t obj = Fn<std::uint16_t(__fastcall*)(int)>(game::kFormObject)(form);
     if (obj != g_formObj[form]) {
-        for (int f = 1; f <= 10; ++f) g_formObj[f] = Fn<std::uint16_t(__fastcall*)(int)>(kFormObject)(f);
+        for (int f = 1; f <= 10; ++f) g_formObj[f] = Fn<std::uint16_t(__fastcall*)(int)>(game::kFormObject)(f);
         Log("form look: form objects 1-10 (this world's): %#x %#x %#x %#x %#x %#x %#x %#x %#x %#x", g_formObj[1],
             g_formObj[2], g_formObj[3], g_formObj[4], g_formObj[5], g_formObj[6], g_formObj[7], g_formObj[8],
             g_formObj[9], g_formObj[10]);
@@ -2053,12 +2052,11 @@ void FormLookDebug(int form) {
 // first (bench 2026-10-27 14:23: the follow-up after copy_blade ended the moved Keyblade crashed at exe+0x3C859E).
 // F356 itself needs no command: a Revert leaves its form's files in 5000, so the preload's layout runs right after.
 constexpr std::uintptr_t kRunningLimit = 0x2A24CC0;  // the running Limit's object, 0 none (limit_sync.cpp)
-constexpr std::uintptr_t kFormByte = 0x9ACDD4;       // u8 our Sora's Drive Form, 0 none
 bool g_limitGap = false;
 
 void LimitGap() {
     std::uintptr_t limit = Read<std::uintptr_t>(ExeBase() + kRunningLimit);
-    std::uint8_t form = Read<std::uint8_t>(ExeBase() + kFormByte);
+    std::uint8_t form = Read<std::uint8_t>(ExeBase() + game::kFormByte);
     bool idle = LoaderIdle(), look = g_copyWas && g_wearing != g_ownObject;
     if (limit || form || !idle || look) {
         Log("limit gap: refused (a Limit runs %d, our form %u, the loader idle %d, the copy in a form look %d)",

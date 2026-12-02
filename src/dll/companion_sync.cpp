@@ -66,12 +66,10 @@ namespace {
 constexpr std::uint32_t kMagic = 0x4F32484B;  // "KH2O"
 constexpr std::uint16_t kVersion = 3;  // 2: the summon's actors and their pose (summon_sync.cpp); 3: weapons (3.22)
 constexpr std::uintptr_t kFriendSlots = 0x2A239B0;    // u64[2] party members
-constexpr std::uintptr_t kForm = 0x9ACDD4;            // u8 current Drive Form (0 = none)
 constexpr std::uintptr_t kSummonState = 0x2A24EDC;    // u32, 2 = a summon is out
 constexpr std::uintptr_t kList = 0x2AE9788;           // u32[] party places to build again
 constexpr std::uintptr_t kListCount = 0x2AE9790;      // i32
 constexpr int kListMax = 2;                           // the game's own list (two places; the next field follows)
-constexpr std::uintptr_t kPartyTable = 0x2A252F0;    // exe+0x3E2E40(): u16 object id per place at +0x10
 constexpr std::uintptr_t kDriveFade = 0x623BC0;       // f32: the fade exe+0x400B20 passes
 constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
 constexpr std::uintptr_t kCharType = 0x3B5B20;        // (actor) -> character type (2 Donald's kind, 3 Goofy's)
@@ -514,7 +512,7 @@ void __fastcall HookLeaveBoth(float fade) {
 // The object id the party table builds for a place (what exe+0x400440 passes to the member build exe+0x3C2FC0).
 std::uint32_t PartyObjId(int place) {
     __try {
-        return place >= 0 && place < 4 ? Read<std::uint16_t>(ExeBase() + kPartyTable + 0x10 + 2 * place) : 0;
+        return place >= 0 && place < 4 ? Read<std::uint16_t>(ExeBase() + game::kPartyTable + 0x10 + 2 * place) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -532,7 +530,7 @@ void __fastcall HookBringBack() {
     std::uint32_t from = Rva(_ReturnAddress());
     // Our hold is over at the form's or summon's own end, or once neither is up: a form ended by a Game Over and
     // Mickey's revive brings the party back from elsewhere (two PCs 2026-11-01 17:22, Goofy kept away in both games).
-    bool oursUp = Read<std::uint8_t>(ExeBase() + kForm) != 0 || Read<std::uint32_t>(ExeBase() + kSummonState) == 2;
+    bool oursUp = Read<std::uint8_t>(ExeBase() + game::kFormByte) != 0 || Read<std::uint32_t>(ExeBase() + kSummonState) == 2;
     bool ourEnd = !g_ourCall && (from == kFromDriveEnd[0] || from == kFromDriveEnd[1] || g_summonEnding ||
                                  (g_ours && !oursUp));
     auto* list = reinterpret_cast<std::uint32_t*>(ExeBase() + kList);
@@ -810,7 +808,7 @@ void FillStitch(std::uintptr_t a, StitchScreen* s) {
 }
 
 void Send() {
-    Packet p{kMagic, kVersion, AvatarLinkBuild(), ++g_seq, Room(), g_ours, Read<std::uint8_t>(ExeBase() + kForm),
+    Packet p{kMagic, kVersion, AvatarLinkBuild(), ++g_seq, Room(), g_ours, Read<std::uint8_t>(ExeBase() + game::kFormByte),
              static_cast<std::uint8_t>(Read<std::uint32_t>(ExeBase() + kSummonState)),
              g_host && g_target ? g_target : g_bench, g_swaps, 0, {}, {}};
     if (p.summon == 2) {
@@ -996,7 +994,7 @@ void CompanionSyncFrame() {
             g_bench = Bench();  // the entry is per world: a new room's bench is no swap
             g_target = g_host ? g_bench : 0;
             g_swapStuck = 0;
-            if (g_ours && Read<std::uint8_t>(ExeBase() + kForm) == 0 && Read<std::uint32_t>(ExeBase() + kSummonState) != 2) {
+            if (g_ours && Read<std::uint8_t>(ExeBase() + game::kFormByte) == 0 && Read<std::uint32_t>(ExeBase() + kSummonState) != 2) {
                 Log("companion sync: room changed with no form or summon of ours up: places 0x%X ours no more", g_ours);
                 g_ours = 0;
             }

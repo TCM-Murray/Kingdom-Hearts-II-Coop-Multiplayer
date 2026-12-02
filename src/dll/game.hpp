@@ -94,6 +94,12 @@ constexpr std::uintptr_t kObjectEntry = 0x3DFEB0;  // (object id) -> its 0x60-by
 // (older files keep their own copy).
 constexpr std::uintptr_t kObjectLoaded = 0x3E6100;
 
+// Drive Forms and Sora's bodies (F173, F591, F962).
+constexpr std::uintptr_t kFormByte = 0x9ACDD4;     // u8 our Sora's Drive Form, 0 none (stays 0 for the die / card)
+constexpr std::uintptr_t kFormObject = 0x405190;   // (form) -> u16 object id of that form's body, from kPartyTable
+// exe+0x3E2E40(): a fixed record filled per world (costume worlds: their own bodies): +0x10 u16 object per place.
+constexpr std::uintptr_t kPartyTable = 0x2A252F0;
+
 // The save in memory (older files keep their own copy of kSoraRecord).
 // u8 world, room, door, pad, then u16 map, btl, evt programs; world 0xFF = the title, no save loaded.
 constexpr std::uintptr_t kNow = 0x717008;
