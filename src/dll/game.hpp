@@ -107,6 +107,10 @@ constexpr std::uintptr_t kSoraRecord = 0x9ABDA0;   // Sora's 0x114-byte characte
 
 // Stats.
 constexpr std::uintptr_t kSoraSlot = 0x2A23598;  // u32 HP (0 = Game Over), u32 max HP; Donald's slot 0x278 below, Goofy's below it
+// A stat sheet's Drive gauge (L2187, F355): u8 +0x1AF mode (0 none, 1 the gauge, 2 a form's time, 3 a summon's, 4 not
+// known), +0x1B0 fill 0-100, +0x1B1 bars, +0x1B2 most bars, +0x1B3 the time's bars, f32 +0x1B4 time left, +0x1B8 its total.
+constexpr std::uintptr_t kSheetDrive = 0x1AF;
+constexpr int kSheetDriveBytes = 13;
 constexpr std::uintptr_t kItemRecord = 0x3E39A0;  // (item) -> its row in 03system's item table, 0 = no such item (F71)
 constexpr std::uintptr_t kWeaponObject = 0x3E0CC0;  // (body entry, slot) -> the weapon object our save gives it, 0 none (L2065)
 constexpr std::uintptr_t kAddMp = 0x3C0CD0;  // (stat block, mp, flag): an item's MP, with the MP Charge rule (L326)

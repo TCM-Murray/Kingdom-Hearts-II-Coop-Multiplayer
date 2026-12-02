@@ -211,6 +211,9 @@ start; updates never replace it. Open it with Notepad:
                     value that makes a boss break out of a combo), times this number:
                     1 = the game's own, 1.2 = 1.2 times each hit's value, 0 = your
                     hits add none. Not in your file yet? Add the line.
+  COPY_HUD_DRIVE=0  the host's Drive gauge number by their Sora's party face (a test
+                    look, custom art to come): 1 = on, 0 = off. Not in your file yet?
+                    Add the line to turn it on.
 These may differ from the host's. Delete the file to get the defaults back.
 
 The host's save, for a single-player test (folder host-save, optional)

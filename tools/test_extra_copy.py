@@ -118,6 +118,8 @@ Scenarios:
   rodeo      TODO 1.254 (save 23, Pride Lands): the friend's Rodeo and Grand Cross on a spawned Living Bone; per RC
            each Sora's attach share and offset from its own Living Bone, the friend's detach trace. PASS = both ran.
   rodeo_self TODO 1.255 control (save 23, 0A/05): the host's own Rodeo, then nothing pressed; how the game ends the ride.
+  hud_drive  TODO 3.24 (save 52): the other Sora's Drive gauge: full, part, a form's countdown, revert, reload;
+             --drive-shots "scale,dx,dy;..." places to shoot
   twin_form  TODO 5.35 (save 45): each cutscene Sora wears its own player's form (eh_event_116, Limit Form only);
              cases --form-cases "host,friend;..." (default 3,0;0,3)
   card_place TODO 1.172 (Data Luxord, save 45): the friend loses his card game; its die / card moves by its stick, the copy follows
@@ -574,6 +576,97 @@ def forms(copies, a, out):
         out.append(f"{c.name}: copy lost lines {len(lost[c.name])}, alive {c.alive()}, crash {c.crash or '-'}")
     return (len(went) >= 1 and len(back) >= 2 and bool(again) and ours(host.since(m2["A"]))
             and all(c.alive() and not c.crash for c in copies))
+
+
+def hud_drive(copies, a, out):
+    """TODO 3.24 (your picks 2026-12-02: the game's own Drive number and MAX under the copy's face, the number on a black
+    copy of itself; no level-up flash or sound; every countdown; the place picked from these shots; off by default,
+    KH2COOP_COPY_HUD_DRIVE=1 set here). Save --slot (default 52, 04/06, Donald and
+    Goofy), then each game's HUD is shot: (1) both gauges full (MAX), once per --drive-shots "scale,dx,dy;..." (default
+    "100,32,4,140,0,0,8", the defaults; "scale,dx,dy,copy,cdx,cdy,maxdx": the place, the number's black copy (its offset on
+    top of its centring) and MAX's offset, the last four by
+    debug command 30), set live in both games by debug command 29; then at the first one: (2) the friend's gauge part full,
+    (3) the friend Drives (the menu's first form) and its countdown runs, (4) it reverts, (5) a room reload (both HUDs
+    built again). Each step logs both players' sheet bytes +0x1AF..+0x1BB (the research step A0: mode, fill, bars,
+    countdown). PASS = the host's Drive gauge of the friend went to a countdown mode (2) and back to 1, was built again
+    after the reload, no fault line, no crash. Shots: hud_<copy>_drive_<step>.png and _crop.png (the HUD's right half)."""
+    from PIL import Image
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+
+    def sheet_of(c):
+        return read_u(c, read_u(c, c.game.base + 0x2A171C8, 8) + 0x5C0, 8)
+
+    def drive_bytes(c):
+        b = peek.read(c.game.h, sheet_of(c) + 0x1AF, 13)
+        left, total = struct.unpack("<ff", b[5:13])
+        return f"mode {b[0]}, fill {b[1]}, bars {b[2]}/{b[3]}, time bars {b[4]}, time {left:.1f}/{total:.1f}"
+
+    def place(scale, dx, dy, *copy):
+        """Debug 29 (size, place); with copy = (percent, dx, dy, MAX's dx) also debug 30 (the number's black copy)."""
+        v = (scale & 0xFF) | ((dx + 2048) & 0xFFF) << 8 | ((dy + 2048) & 0xFFF) << 20
+        for name in ("A", "B"):
+            bench.debug(name, 29, v - (1 << 32) if v >= 1 << 31 else v)
+        if copy:
+            pct, cdx, cdy, mdx = copy
+            v = (pct & 0xFF) | ((cdx + 128) & 0xFF) << 8 | ((cdy + 128) & 0xFF) << 16 | ((mdx + 128) & 0xFF) << 24
+            for name in ("A", "B"):
+                bench.debug(name, 30, v - (1 << 32) if v >= 1 << 31 else v)
+
+    def shot(step):
+        time.sleep(1.5)
+        for c in copies:
+            path = os.path.join(OUT, f"hud_{c.name}_drive_{step}.png")
+            bench.screenshot(c.hwnd, path)
+            try:
+                im = Image.open(path)
+                w, h = im.size
+                im.crop((int(w * 0.5), int(h * 0.25), w, h)).save(path.replace(".png", "_crop.png"))
+            except OSError:
+                pass
+        out.append(f"{step}: the friend's sheet {drive_bytes(friend)}; the host's {drive_bytes(host)}")
+
+    def fill(c, pct, bars=None):
+        s = sheet_of(c)
+        write_mem(c, s + 0x1B0, bytes([pct, read_u(c, s + 0x1B2, 1) if bars is None else bars]))
+
+    marks = {c.name: c.mark() for c in copies}
+    for c in copies:
+        fill(c, 100)
+    specs = [tuple(int(v) for v in spec.split(",")) for spec in (a.drive_shots or "100,32,4,140,0,0,8").split(";")]
+    for spec in specs:
+        place(*spec)
+        shot("1_full_" + "_".join(str(v) for v in spec))
+    place(*specs[0])
+    fill(friend, 50, 1)
+    shot("2_part")
+    fill(friend, 100)
+    friend.game.pad.run(DRIVE + ["tap", "cross", "wait", "800", "tap", "cross", "wait", "500"])  # the first form
+    time.sleep(6)
+    form = read_u(friend, friend.game.base + 0x9ACDD4, 1)
+    shot(f"3_form{form}")
+    time.sleep(4)
+    shot(f"3_form{form}_later")
+    friend.game.pad.run(DRIVE + ["tap", "cross", "wait", "800", "tap", "cross", "wait", "500"])  # Revert
+    time.sleep(8)
+    shot("4_revert")
+    m2 = {c.name: c.mark() for c in copies}
+    bench.warp(*a.room)
+    bench.wait("the host's room reloaded", lambda: find(host.since(m2["A"]), "debug warp: asked"), 30, [host])
+    time.sleep(12)
+    shot("5_reload")
+    hl = host.since(marks["A"])
+    modes = [l[13:].split("mode ")[1] for l in hl if "Drive gauge: mode" in l]
+    built = find(host.since(m2["A"]), "Drive gauge built")
+    faults = {c.name: find(c.since(marks[c.name]), "Drive gauge: the game's") + find(c.since(marks[c.name]), "building it faulted")
+              for c in copies}
+    out.append(f"the friend Drove into form {form}; the host's gauge of it: modes {modes}, built again after the reload "
+               f"{len(built)}; the friend's gauge of the host: modes "
+               f"{[l[13:].split('mode ')[1] for l in friend.since(marks['B']) if 'Drive gauge: mode' in l]}")
+    for c in copies:
+        out.append(f"{c.name}: faults {faults[c.name] or '-'}, alive {c.alive()}, crash {c.crash or '-'}")
+    return (any(m.endswith("-> 2") for m in modes) and "2 -> 1" in modes and bool(built)
+            and not any(faults.values()) and all(c.alive() and not c.crash for c in copies))
 
 
 def hud_shot(c, step):
@@ -14514,7 +14607,7 @@ def high_counter(copies, a, out):
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "card_place": card_place, "twin_form": twin_form, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
+SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
 
 
 def main():
@@ -14538,6 +14631,7 @@ def main():
     ap.add_argument("--combo", action="store_true")  # fx_sync1: each form's Revert right after two hits
     ap.add_argument("--specials", action="store_true")  # fx_sync1: in Limit Form its four Limit commands (TODO 1.183)
     ap.add_argument("--both", action="store_true")  # fx_sync1 --specials: both in Limit Form, the same Limit at once
+    ap.add_argument("--drive-shots", default="")  # hud_drive: "scale,dx,dy;..." the Drive gauge places to shoot
     ap.add_argument("--form-cases", default="")  # twin_form: "host,friend;..." form bytes per case
     ap.add_argument("--forms", default="")  # fx_sync1: only these form bytes, e.g. "2" = Wisdom (default all five)
     ap.add_argument("--pause", action="store_true")  # fx_sync1: the other game pauses 4 s mid-attacks
@@ -14722,6 +14816,7 @@ def main():
         ["KH2COOP_ENEMY_GOD=1"] if a.scenario in ("scaffold", "room_smoke", "cup_retry", "zones") else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario == "bolt" else []) + (
         ["KH2COOP_SUMMON_SYNC=1"] if a.scenario == "summon_sync" else []) + (
+        ["KH2COOP_COPY_HUD_DRIVE=1"] if a.scenario == "hud_drive" else []) + (  # off by default (kh2coop_player.ini)
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario in ("rodeo", "rodeo_self", "rodeo_steer", "rc_state", "samurai_duel") else []) + (
         ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("rapid_blow", "luxord_cards", "luxord_mirror", "claymore", "tornado_jump") else []) + a.env
     started = time.time()

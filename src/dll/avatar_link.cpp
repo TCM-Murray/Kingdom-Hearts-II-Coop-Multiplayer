@@ -121,7 +121,7 @@ struct PingPacket {
 };
 std::uint32_t g_featureBits = 0;
 std::uint32_t g_peerFeatureBits = 0xFFFFFFFF;  // unknown until the first announcement
-constexpr std::uint16_t kVersion = 15;  // v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
+constexpr std::uint16_t kVersion = 16;  // v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
 
 // Both PCs must run the same DLL; packets from another build are ignored.
 // Fallback only: the compile time changes only when this file is recompiled (TODO 8.6).
@@ -197,8 +197,10 @@ struct AvatarPacket {
     std::uint64_t buttons;      // our pad 0's held buttons (game::kPad0), for a host script on our copy (0/80, 0/81)
     float turn[3];              // euler: our body's turn as three angles x, y, z (game::kActorRotVec; the rails)
     std::uint8_t euler;         // our body's turn mode has game::kFlagTurnEuler
+    std::uint8_t drive[game::kSheetDriveBytes];  // our own gauge's Drive bytes (PartyHudOwnDrive; TODO 3.24)
     std::uint32_t ackEpoch, ackBase, ackBits;  // our reliable receiver's confirmation (reliable::Ack)
 };
+static_assert(sizeof(PeerPose::drive) == sizeof(AvatarPacket::drive), "the pose's Drive bytes are the packet's");
 // A reliable message: this header, then the other packet as it would go alone (AvatarLinkSendReliable).
 struct ReliableHeader {
     std::uint32_t magic;
@@ -473,6 +475,7 @@ bool Capture(AvatarPacket& p) {
         // Before the actor check: the other game's cutscene twin takes our form at its scene's start (TODO 5.35), and a
         // scene can start while our Sora isn't the list head.
         p.form = Read<std::uint8_t>(exe + game::kFormByte);
+        PartyHudOwnDrive(p.drive);  // for the other game's gauge of our copy (TODO 3.24)
         std::uintptr_t actor = Read<std::uintptr_t>(exe + game::kListHead);
         std::uintptr_t lying = MickeyRescueSora();  // our Mickey is out: the other game shows our Sora lying
         std::uintptr_t handBack = lying ? 0 : MickeyHandBackSora();  // Mickey left, still the list head a while
@@ -837,6 +840,7 @@ PeerPose PoseAtPlayback() {
     pose.euler = p.euler != 0;
     pose.motionVariant = p.motionVariant;
     pose.ride = p.ride;
+    std::memcpy(pose.drive, p.drive, sizeof(pose.drive));
     std::memcpy(pose.rideRel, p.rideRel, sizeof(pose.rideRel));
     std::memcpy(pose.rideTurn, p.rideTurn, sizeof(pose.rideTurn));
     pose.rideMotion = p.rideMotion;
@@ -1086,6 +1090,14 @@ void DrainReceive() {
                 SafeReadDebugTest();
                 continue;
             }
+            if (who == 29) {  // drivehud <packed>: the other Sora's Drive gauge's size and place, live (party_hud.cpp)
+                PartyHudDebugDrive(amount);
+                continue;
+            }
+            if (who == 30) {  // driveshadow <packed>: its number's black copy and MAX's offset, live (party_hud.cpp)
+                PartyHudDebugDriveShadow(amount);
+                continue;
+            }
             if (who == 16) {  // lowhp <hp>: god mode leaves our Sora at that HP (puppet.cpp, TODO 1.58 heal bench)
                 PuppetDebugLowHp(amount);
                 continue;
@@ -1321,6 +1333,7 @@ bool AvatarLinkPeerLast(PeerPose& out) {
                    p.mp, p.maxMp};
     out.motionVariant = p.motionVariant;
     out.ride = p.ride;
+    std::memcpy(out.drive, p.drive, sizeof(out.drive));
     std::memcpy(out.rideRel, p.rideRel, sizeof(out.rideRel));
     std::memcpy(out.rideTurn, p.rideTurn, sizeof(out.rideTurn));
     out.rideMotion = p.rideMotion;

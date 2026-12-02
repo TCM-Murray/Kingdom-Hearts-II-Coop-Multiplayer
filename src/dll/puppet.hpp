@@ -43,6 +43,7 @@ struct PeerPose {
     float rideRel[12] = {};
     float rideTurn[3] = {};
     std::int32_t rideMotion = -1;
+    std::uint8_t drive[13] = {};  // the peer's own gauge's Drive bytes (game::kSheetDrive; TODO 3.24), unchecked
 };
 
 void PuppetInit();                       // from OnInit, after the input hooks

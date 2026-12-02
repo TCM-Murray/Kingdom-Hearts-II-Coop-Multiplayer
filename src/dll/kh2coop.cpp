@@ -185,14 +185,15 @@ wchar_t g_iniPath[MAX_PATH] = {};        // empty = no kh2coop.ini
 wchar_t g_playerIniPath[MAX_PATH] = {};  // empty = no kh2coop_player.ini (defaults)
 
 constexpr const char* kPlayerKeys[] = {"DOWN_SECONDS", "ACHIEVEMENTS", "CUTSCENE_TWIN", "DIAG_HUD", "AUTO_LIMIT",
-                                       "DEV_LOGS",     "REVENGE_MULT"};
+                                       "DEV_LOGS",     "REVENGE_MULT", "COPY_HUD_DRIVE"};
 
 // The test logs (TODO 7.3, your pick 2026-11-14): log only, so each PC may differ. One left unset follows the personal
 // DEV_LOGS switch (default 1 while the mod is tested); a value of its own still wins (a bench turning one on or off).
 constexpr const char* kDevLogKeys[] = {"AGGRO_LOG", "PARITY",     "FX_LOG",     "TRAP_LOG", "ENEMY_TRACE",
                                        "CLAIM_LOG", "GRAB_TRACE", "HEAL_TRACE", "STAR_LOG"};
 
-// Must match the defaults in the code (downed.cpp, InstallAchievementBlock, cutscene_twin.cpp, auto_limit.cpp, EnvInt).
+// Must match the defaults in the code (downed.cpp, InstallAchievementBlock, cutscene_twin.cpp, auto_limit.cpp, EnvInt,
+// party_hud.cpp).
 constexpr char kPlayerIniTemplate[] =
     "; KH2 Coop: YOUR OWN settings. Each player has their own copy of this file next to\r\n"
     "; \"KINGDOM HEARTS II FINAL MIX.exe\", and the two PCs may use different values.\r\n"
@@ -216,7 +217,9 @@ constexpr char kPlayerIniTemplate[] =
     "DEV_LOGS=1\r\n"
     "; how much revenge each of your own Sora's hits adds to an enemy, times this number (host or friend)\r\n"
     "; (1 = the game's own, 1.2 = 1.2 times each hit's value, 0 = your hits add none)\r\n"
-    "REVENGE_MULT=1\r\n";
+    "REVENGE_MULT=1\r\n"
+    "; the other player's Drive gauge number by their party face (a test look, custom art to come): 1 = on, 0 = off\r\n"
+    "COPY_HUD_DRIVE=0\r\n";
 
 bool IsPlayerKey(const char* key) {
     for (const char* k : kPlayerKeys)

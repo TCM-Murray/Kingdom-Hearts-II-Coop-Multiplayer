@@ -45,6 +45,8 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <intrin.h>
 
@@ -133,6 +135,53 @@ constexpr std::uintptr_t kGaugeRoot = 0x370, kPartOffsetY = 0x1C4, kPartNextSeq 
 constexpr std::uintptr_t kGaugeState = 0x20, kGaugeAppeared = 0x28;  // 0 normal / 1 low HP / 2 KO; its first show ran
 constexpr std::uint32_t kSeqLowHp = 0x43, kSeqIdle = 0x48, kSeqSlideDown = 0x49, kSeqSlideUp = 0x4A;
 
+// The other Sora's Drive gauge beside the third gauge (TODO 3.24; leads L2187-L2190, Ghidra 2026-12-02): a block
+// shaped like the player's own gauge (dk::GAUGE_PLAYER) that only gets its Drive part, set up and stepped by the game's
+// own functions. They read only *(gauge+0x40)+0x5C0 +0x1AF..+0x1BB (+0x1C0: MP recharging): our fake actor and its
+// sheet, filled from the peer's pose. The block isn't listed, so the game never runs its update (exe+0x181270: HP,
+// the low-HP beep, the summon's task); the third gauge's update steps it. Its base hangs from the third gauge's root.
+constexpr std::uintptr_t kPlayerGaugeCtor = 0x16B6F0;  // dk::GAUGE_PLAYER constructor (0x45E0 bytes, zeroed first)
+constexpr std::uint8_t kPlayerGaugeCtorBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
+                                                  0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x54, 0x41, 0x56};
+constexpr std::uintptr_t kDriveSetup = 0x17F9B0;  // (gauge, sequence file, image, group, x): lists the Drive sprites
+constexpr std::uint8_t kDriveSetupBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
+                                             0x74, 0x24, 0x18, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57};
+constexpr std::uintptr_t kDriveStep = 0x1816C0;  // (gauge): each frame, every mode: shows, hides, fills, numbers
+constexpr std::uint8_t kDriveStepBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x48};
+constexpr std::uintptr_t kDriveRefresh = 0x180B00;  // (gauge): the base's and bar's sequences for modes 0 / 1
+constexpr std::uint8_t kDriveRefreshBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
+                                               0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56, 0x48, 0x83};
+constexpr std::uintptr_t kDriveBaseSeq = 0x180640;  // (gauge) -> the base's sequence for the mode
+constexpr std::uint8_t kDriveBaseSeqBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x41, 0x40, 0x48, 0x85, 0xC0, 0x74};
+constexpr std::uintptr_t kDriveBarSeq = 0x1806B0;   // (gauge) -> the bar's
+constexpr std::uint8_t kDriveBarSeqBytes[] = {0x48, 0x8B, 0x41, 0x40, 0x48, 0x85, 0xC0, 0x74, 0x24, 0x48, 0x8B, 0x80};
+constexpr std::uintptr_t kHudSeqFile = 0x153C20;    // (1) -> the HUD's sequence file (the friend gauges' set-up's too)
+constexpr std::uint8_t kHudSeqFileBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D, 0xDE, 0x6E, 0x86, 0x00, 0x48, 0x03};
+constexpr std::uintptr_t kHudImage = 0x16C390;      // () -> the HUD's image
+constexpr std::uint8_t kHudImageBytes[] = {0x48, 0x8B, 0x05, 0xA9, 0x0E, 0x95, 0x00, 0x48, 0x83, 0xC0, 0x20, 0xC3};
+constexpr std::uintptr_t kSetParent = 0x159650;     // (sprite, parent): drawn at its parent's point (+0x1E0)
+constexpr std::uint8_t kSetParentBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x48, 0x89, 0x91};
+constexpr std::uintptr_t kSeqColour = 0x1931B0;  // (sequence, r, g, b, a): its colour multipliers (L2198)
+constexpr std::uint8_t kSeqColourBytes[] = {0xF3, 0x0F, 0x10, 0x05, 0xC8, 0x08, 0x49, 0x00, 0x48, 0x8B, 0xD1, 0x0F};
+constexpr std::uintptr_t kSpriteSeq = 0x20;     // a sprite's sequence
+// A sequence's last drawn parts (L2199, exe+0x1969A0): +0x28 -> 5 x s32 each (left, top, right, bottom, sprite), +0x30
+// their count, s32 +0xB8 / +0xBC the pivot; each corner is (rect + pivot) x size around the sequence's point.
+constexpr std::uintptr_t kSeqParts = 0x28, kSeqPartCount = 0x30, kSeqPivotX = 0xB8, kSeqPivotY = 0xBC;
+constexpr std::uint32_t kSpriteOwnRgb = 0x400;  // at +0x10: with 0x200 (its parent's colour) keeps its own RGB (L2198)
+constexpr std::uint32_t kPlayerGaugeSize = 0x45E0;
+constexpr std::uintptr_t kDriveBase = 0x3540, kDriveBar = 0x3740, kDriveNumber = 0x3940, kDriveMax = 0x370;  // sprites
+constexpr std::uintptr_t kDriveSprites[] = {kDriveBase, kDriveBar, kDriveNumber, kDriveMax};
+// +0x45D4 the number last shown (+0x45D5 the time's), +0x45D6 / +0x45D7 they changed, +0x45D8 the number went up
+// (a level-up: sound 0x20 or 0x21 and a flash, read only in mode 1).
+constexpr std::uintptr_t kDriveLastNumber = 0x45D4, kDriveNumberChanged = 0x45D6, kDriveTimeChanged = 0x45D7;
+constexpr std::uintptr_t kDriveWentUp = 0x45D8;
+constexpr std::uint32_t kSpriteHidden = 0x40;  // at +0x10 (exe+0x167010 sets it, exe+0x167060 clears it)
+constexpr std::uint32_t kHudPaused = 0x100;    // the HUD's pause bit at +0x10 (one of kElemHudBits)
+constexpr std::uintptr_t kSpriteOffsetX = 0x1C8, kSpriteOffsetY = 0x1CC;  // added to its parent's point (L2189)
+// f32: its size, 1 = the art's own; its update hands it to its sequence each frame (exe+0x16B3C0 -> exe+0x1932B0).
+constexpr std::uintptr_t kSpriteScale = 0x1D0;
+constexpr int kDriveX = 0x55;  // what the player gauge's own set-up passes (exe+0x17F270)
+
 using PFN_HudSet = void(__fastcall*)(int index, std::uintptr_t actor);
 using PFN_HudClear = void(__fastcall*)(int index);
 using PFN_GaugeUpdate = void(__fastcall*)(void* gauge);
@@ -198,6 +247,22 @@ int g_thirdPlace = kThirdIndex;              // its place in the stack now (0 = 
 std::int32_t g_thirdStep = 0;                // one place's offset (the set-up's, per index)
 std::uint32_t g_thirdSlides = 0;
 int g_hudInits = 0, g_hudTeardowns = 0;
+// The other Sora's Drive gauge (TODO 3.24), two blocks of the game's player gauge: [1] the gauge, [0] its number's black
+// copy, drawn under it (your idea 2026-12-02: the number's black box is the label's art). Both read one fake actor.
+constexpr int kDriveShadow = 0, kDriveReal = 1, kDriveBlocks = 2;
+alignas(16) std::uint8_t g_drive[kDriveBlocks][kPlayerGaugeSize];
+alignas(16) std::uint8_t g_driveActor[kActorStats + 8];   // its fake actor: +0x5C0 -> g_driveSheet
+alignas(16) std::uint8_t g_driveSheet[kStatBlock];        // its sheet: only the Drive bytes are ever set
+bool g_driveOn = false;        // KH2COOP_COPY_HUD_DRIVE, and the game's functions match this build
+bool g_driveBuilt = false;     // built in this HUD (cleared at the HUD's build and teardown, as g_thirdBuilt)
+bool g_driveStepping = false;  // in the game's Drive code: a fault there hides the gauge until the next HUD
+int g_driveScale = 100, g_driveDx = 32, g_driveDy = 4;  // its size (percent) and place (KH2COOP_COPY_HUD_DRIVE_*)
+// The black copy's size (percent of the number's; 0 = none: drawn at size 0), an offset on top of its centring, and MAX's
+// own offset to the right
+// (KH2COOP_COPY_HUD_DRIVE_SHADOW / _SHADOW_X / _SHADOW_Y / _MAX_X, or debug command 30).
+int g_shadowScale = 140, g_shadowDx = 0, g_shadowDy = 0, g_maxDx = 8;  // bench hud_drive runs 5-7
+bool g_shadowOk = false;  // the colour setter matches this build; without it the copy is drawn at size 0
+std::uint32_t g_driveModes = 0;
 
 volatile std::uintptr_t* Party() { return reinterpret_cast<volatile std::uintptr_t*>(ExeBase() + kHudParty); }
 
@@ -391,6 +456,136 @@ void SlideThird(std::uintptr_t gauge, bool onScreen) {
     g_thirdPlace = place;
 }
 
+// The peer's Drive bytes reach the game's draw code, which indexes 10-entry digit tables with them and divides by them
+// unchecked (exe+0x180490, exe+0x1816C0): kept only while the game's own integer maths stays in range.
+bool DriveValid(const std::uint8_t* d) {
+    const std::uint8_t mode = d[0], fill = d[1], bars = d[2], timeBars = d[4];
+    float left = 0.0f, total = 0.0f;
+    std::memcpy(&left, d + 5, 4);
+    std::memcpy(&total, d + 9, 4);
+    if (mode > 4 || fill > 100 || bars > 9) return false;
+    if (mode != 2 && mode != 3) return true;
+    if (timeBars < 1 || timeBars > 10 || !std::isfinite(left) || !std::isfinite(total) || total > 1e6f || left < 0.0f ||
+        left > total)
+        return false;
+    const int per = static_cast<int>(total / timeBars);  // as the game: 0 would divide by 0
+    return per >= 1 && static_cast<int>(left) / per <= timeBars;
+}
+
+// Its size and place (KH2COOP_COPY_HUD_DRIVE_SCALE / _X / _Y, or debug command 29): the base's offset moves the number
+// and MAX, which hang from it. Your pick 2026-12-02: only the number and MAX, so the label and the bar are drawn at size
+// 0: hiding them hides their children too (bench hud_drive run 3), and a child keeps its own size (F1055).
+// The real number's art centre at size 1, from its last draw (L2199): false before its first draw. Its parts are in the
+// HUD's file, alive while this HUD's blocks are built (only stepped then).
+bool NumberCentre(float& cx, float& cy) {
+    const std::uintptr_t seq = reinterpret_cast<std::uintptr_t>(g_drive[kDriveReal]) + kDriveNumber + kSpriteSeq;
+    const auto* part = *reinterpret_cast<const std::int32_t* const*>(seq + kSeqParts);
+    const int n = *reinterpret_cast<const std::int32_t*>(seq + kSeqPartCount);
+    if (!part || n < 1 || n > 16) return false;
+    int left = part[0], top = part[1], right = part[2], bottom = part[3];
+    for (int i = 1; i < n; ++i) {
+        left = (std::min)(left, part[i * 5]);
+        top = (std::min)(top, part[i * 5 + 1]);
+        right = (std::max)(right, part[i * 5 + 2]);
+        bottom = (std::max)(bottom, part[i * 5 + 3]);
+    }
+    cx = (left + right) / 2.0f + *reinterpret_cast<const std::int32_t*>(seq + kSeqPivotX);
+    cy = (top + bottom) / 2.0f + *reinterpret_cast<const std::int32_t*>(seq + kSeqPivotY);
+    return true;
+}
+
+// The black copy: only its number, black (RGB 0, its own alpha), g_shadowScale of the number's size, grown around the
+// real number's centre (your ask 2026-12-02): the game sizes a sprite around its own point, so the copy moves by
+// size x (1 - copy) x centre; g_shadowDx / Dy on top.
+void PlaceDrive(std::uintptr_t g, bool shadow) {
+    const float s = g_driveScale / 100.0f;
+    *reinterpret_cast<float*>(g + kDriveBase + kSpriteScale) = 0.0f;
+    *reinterpret_cast<float*>(g + kDriveBar + kSpriteScale) = 0.0f;
+    const int copy = g_shadowOk ? g_shadowScale : 0;
+    *reinterpret_cast<float*>(g + kDriveNumber + kSpriteScale) = shadow ? s * copy / 100.0f : s;
+    *reinterpret_cast<float*>(g + kDriveMax + kSpriteScale) = shadow ? 0.0f : s;
+    int dx = 0, dy = 0;
+    float cx, cy;
+    if (shadow && copy && NumberCentre(cx, cy)) {
+        const float k = s * (1.0f - copy / 100.0f);
+        dx = static_cast<int>(std::lround(k * cx)) + g_shadowDx;
+        dy = static_cast<int>(std::lround(k * cy)) + g_shadowDy;
+    }
+    *reinterpret_cast<std::int32_t*>(g + kDriveBase + kSpriteOffsetX) = g_driveDx + dx;
+    *reinterpret_cast<std::int32_t*>(g + kDriveBase + kSpriteOffsetY) = g_driveDy + dy;
+    *reinterpret_cast<std::int32_t*>(g + kDriveMax + kSpriteOffsetX) = g_maxDx;  // no Drive code writes it (L2197)
+    if (!shadow || !copy) return;
+    *reinterpret_cast<std::uint32_t*>(g + kDriveNumber + kElemFlags) |= kSpriteOwnRgb;
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, float, float, float, float)>(ExeBase() + kSeqColour)(
+        g + kDriveNumber + kSpriteSeq, 0.0f, 0.0f, 0.0f, 1.0f);
+}
+
+void DriveStepBlock(int block, std::uint8_t was, std::uint8_t mode);
+
+// Each frame from the third gauge's update, after the gauge's own (whose group show un-hides every group 7 sprite): the
+// peer's Drive bytes in our sheet (mode 0, hidden, while the third gauge shows nobody or the pose is stale or out of
+// range), a mode change as the game's own update and refresh do it (exe+0x181270, exe+0x180900; not the summon's task
+// or face flash), then the game's step with the level-up sound and flash off (your pick 2026-12-02), then its place.
+// Not while the HUD is paused, as the game's own update.
+void DriveStep(std::uintptr_t third) {
+    if (!g_driveBuilt || (*reinterpret_cast<const std::uint32_t*>(third + kElemFlags) & kHudPaused)) return;
+    std::uint8_t want[game::kSheetDriveBytes] = {};
+    PeerPose peer;
+    if (*reinterpret_cast<const std::uintptr_t*>(third + kGaugeActor) && AvatarLinkPeerNow(peer) && DriveValid(peer.drive))
+        std::memcpy(want, peer.drive, sizeof(want));
+    std::uint8_t* sheet = g_driveSheet + game::kSheetDrive;
+    const std::uint8_t was = sheet[0], mode = want[0];
+    std::memcpy(sheet, want, sizeof(want));
+    if (mode != was && g_driveModes++ < 40) Log("hud: the other Sora's Drive gauge: mode %u -> %u", was, mode);
+    for (int b = 0; b < kDriveBlocks; ++b) DriveStepBlock(b, was, mode);
+}
+
+// One block's step (the black copy's too, even at size 0: one sheet, the same mode changes).
+void DriveStepBlock(int block, std::uint8_t was, std::uint8_t mode) {
+    const std::uintptr_t exe = ExeBase(), g = reinterpret_cast<std::uintptr_t>(g_drive[block]);
+    using PFN_Gauge = void(__fastcall*)(std::uintptr_t);
+    using PFN_Seq = std::uint32_t(__fastcall*)(std::uintptr_t);
+    const auto play = reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(exe + kPlaySeq);
+    const auto flags = [g](std::uintptr_t sprite) -> std::uint32_t& {
+        return *reinterpret_cast<std::uint32_t*>(g + sprite + kElemFlags);
+    };
+    const std::uint8_t* sheet = g_driveSheet + game::kSheetDrive;
+    g_driveStepping = true;
+    if (mode != was) {
+        if (was == 0) flags(kDriveBase) &= ~kSpriteHidden;  // mode 0 hid it (exe+0x17F100); only the set-up shows it
+        if (mode == 2 || mode == 3) {
+            play(g + kDriveBase, reinterpret_cast<PFN_Seq>(exe + kDriveBaseSeq)(g));
+            play(g + kDriveBar, reinterpret_cast<PFN_Seq>(exe + kDriveBarSeq)(g));
+            *reinterpret_cast<std::uint8_t*>(g + kDriveTimeChanged) = 1;
+        } else if (mode == 4) {
+            play(g + kDriveBase, reinterpret_cast<PFN_Seq>(exe + kDriveBaseSeq)(g));
+        } else {
+            reinterpret_cast<PFN_Gauge>(exe + kDriveRefresh)(g);
+        }
+    }
+    auto* last = reinterpret_cast<std::uint8_t*>(g + kDriveLastNumber);
+    if (mode == 1 && *last != sheet[2]) {  // a new number, never 'went up': no sound or flash
+        *last = sheet[2];
+        *reinterpret_cast<std::uint8_t*>(g + kDriveNumberChanged) = 1;
+    }
+    *reinterpret_cast<std::uint8_t*>(g + kDriveWentUp) = 0;
+    reinterpret_cast<PFN_Gauge>(exe + kDriveStep)(g);
+    *reinterpret_cast<std::uint8_t*>(g + kDriveWentUp) = 0;
+    g_driveStepping = false;
+    if (mode == 0) flags(kDriveMax) |= kSpriteHidden;  // the step leaves MAX as it was in mode 0
+    PlaceDrive(g, block == kDriveShadow);
+}
+
+// The game's Drive code faulted on our block: hidden and never stepped again until the HUD is built again.
+void DriveFaulted() {
+    g_driveStepping = false;
+    g_driveBuilt = false;
+    for (auto& block : g_drive)
+        for (std::uintptr_t sprite : kDriveSprites)
+            *reinterpret_cast<std::uint32_t*>(reinterpret_cast<std::uintptr_t>(block) + sprite + kElemFlags) |= kSpriteHidden;
+    Log("hud: the other Sora's Drive gauge: the game's Drive code faulted on it; hidden until the next HUD");
+}
+
 // Its update (vtable +8, every frame from the HUD's task for it): never with an actor it shouldn't show (a
 // stale one may have lost its stat block); a change of actor goes through the gauge's own refresh event.
 void __fastcall ThirdGaugeUpdate(void* gauge) {
@@ -405,7 +600,9 @@ void __fastcall ThirdGaugeUpdate(void* gauge) {
         }
         GaugeUpdateFor(gauge, g_realGaugeUpdate ? g_realGaugeUpdate
                                                 : reinterpret_cast<PFN_GaugeUpdate>(ExeBase() + kGaugeUpdate));
+        DriveStep(reinterpret_cast<std::uintptr_t>(gauge));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (g_driveStepping) DriveFaulted();
     }
 }
 
@@ -448,15 +645,50 @@ void BuildThird() {
     }
 }
 
+// The other Sora's Drive gauge, after the third gauge (its base hangs from that gauge's root), in the player gauge's
+// own set-up order (exe+0x17F270): the numbers unknown, the Drive sprites, then the base's parent, before any draw.
+void BuildDrive() {
+    const std::uintptr_t exe = ExeBase();
+    __try {
+        std::memset(g_drive, 0, sizeof(g_drive));
+        std::memset(g_driveActor, 0, sizeof(g_driveActor));
+        std::memset(g_driveSheet, 0, sizeof(g_driveSheet));
+        *reinterpret_cast<std::uintptr_t*>(g_driveActor + kActorStats) = reinterpret_cast<std::uintptr_t>(g_driveSheet);
+        void* file = reinterpret_cast<void*(__fastcall*)(int)>(exe + kHudSeqFile)(1);
+        void* image = reinterpret_cast<void*(__fastcall*)()>(exe + kHudImage)();
+        for (auto& block : g_drive) {  // the black copy first: listed first, drawn under the gauge
+            const std::uintptr_t g = reinterpret_cast<std::uintptr_t>(block);
+            reinterpret_cast<PFN_FriendCtor>(exe + kPlayerGaugeCtor)(block);
+            *reinterpret_cast<std::int32_t*>(g + 0x34) = kThirdBase;  // its group, exe+0x17EDF0: +0x34 + 3 + +0x38 = 7
+            *reinterpret_cast<std::int32_t*>(g + 0x38) = kThirdIndex;
+            *reinterpret_cast<std::uintptr_t*>(g + kGaugeActor) = reinterpret_cast<std::uintptr_t>(g_driveActor);
+            *reinterpret_cast<std::uint16_t*>(g + kDriveLastNumber) = 0xFFFF;
+            reinterpret_cast<void(__fastcall*)(void*, void*, void*, int, int)>(exe + kDriveSetup)(block, file, image,
+                                                                                                kThirdGroup, kDriveX);
+            reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uintptr_t)>(exe + kSetParent)(
+                g + kDriveBase, reinterpret_cast<std::uintptr_t>(g_third) + kGaugeRoot);
+        }
+        g_driveBuilt = true;
+        Log("hud: the other Sora's Drive gauge built (HUD build %d): group %d, size %d%%, offset (%d, %d), black copy "
+            "%d%% (%d, %d), MAX %+d", g_hudInits, kThirdGroup, g_driveScale, g_driveDx, g_driveDy, g_shadowScale,
+            g_shadowDx, g_shadowDy, g_maxDx);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_driveBuilt = false;
+        Log("hud: the other Sora's Drive gauge: building it faulted; none this time");
+    }
+}
+
 void __fastcall HookHudInit() {
     g_realHudInit();
     ++g_hudInits;
     g_thirdBuilt = false;
+    g_driveBuilt = false;
     g_thirdActor = g_thirdGiven = 0;
     g_thirdFlagWord = 0;
     if (g_hudInits <= 20)
         Log("hud: the game built its HUD (%d)%s", g_hudInits, CoopActive() ? "" : ", co-op off: no third gauge");
     if (CoopActive()) BuildThird();
+    if (g_thirdBuilt && g_driveOn) BuildDrive();
 }
 
 void __fastcall HookHudTeardown() {
@@ -464,10 +696,13 @@ void __fastcall HookHudTeardown() {
     if (g_thirdBuilt) {
         g_thirdBuilt = false;
         __try {
+            if (g_driveBuilt)  // built only with the third gauge; the player gauge's destructor (vtable slot 3)
+                for (auto& block : g_drive) reinterpret_cast<PFN_Dtor>((*reinterpret_cast<void***>(block))[3])(block, 0);
             reinterpret_cast<PFN_Dtor>(g_thirdVtable[3])(g_third, 0);  // no free bit: our memory
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
+    g_driveBuilt = false;
     g_thirdActor = g_thirdGiven = 0;
     ForgetFace();  // the gauges go
     if (g_hudTeardowns <= 20) Log("hud: the game takes its HUD down (%d)", g_hudTeardowns);
@@ -511,6 +746,45 @@ void ThirdInit() {
                                  reinterpret_cast<void**>(&g_realHudInit), "HUD build (third gauge)");
     Log("hud: third party gauge %s", ok ? "on (shows the Sora copy when both friend gauges are taken)"
                                         : "off: a hook failed");
+    if (!ok) return;  // shortcut: no Drive gauge without the third gauge
+    // Off by default (your word 2026-12-02): a personal switch in kh2coop_player.ini until its custom sprites (3.24a).
+    if (EnvInt("KH2COOP_COPY_HUD_DRIVE", 0) != 1) {
+        Log("hud: the other Sora's Drive gauge: off (COPY_HUD_DRIVE=1 in kh2coop_player.ini turns it on)");
+        return;
+    }
+    const Check drive[] = {
+        {kPlayerGaugeCtor, kPlayerGaugeCtorBytes, sizeof(kPlayerGaugeCtorBytes)},
+        {kDriveSetup, kDriveSetupBytes, sizeof(kDriveSetupBytes)},
+        {kDriveStep, kDriveStepBytes, sizeof(kDriveStepBytes)},
+        {kDriveRefresh, kDriveRefreshBytes, sizeof(kDriveRefreshBytes)},
+        {kDriveBaseSeq, kDriveBaseSeqBytes, sizeof(kDriveBaseSeqBytes)},
+        {kDriveBarSeq, kDriveBarSeqBytes, sizeof(kDriveBarSeqBytes)},
+        {kHudSeqFile, kHudSeqFileBytes, sizeof(kHudSeqFileBytes)},
+        {kHudImage, kHudImageBytes, sizeof(kHudImageBytes)},
+        {kSetParent, kSetParentBytes, sizeof(kSetParentBytes)},
+    };
+    for (const auto& c : drive) {
+        if (std::memcmp(reinterpret_cast<void*>(exe + c.rva), c.bytes, c.n) != 0) {
+            Log("hud: the other Sora's Drive gauge: exe+0x%llX doesn't match this build; none",
+                static_cast<unsigned long long>(c.rva));
+            return;
+        }
+    }
+    g_driveScale = EnvInt("KH2COOP_COPY_HUD_DRIVE_SCALE", 100);
+    if (g_driveScale < 1 || g_driveScale > 255) g_driveScale = 100;
+    g_driveDx = EnvInt("KH2COOP_COPY_HUD_DRIVE_X", 32);  // under the face, your mock 2026-12-02 (bench hud_drive)
+    g_driveDy = EnvInt("KH2COOP_COPY_HUD_DRIVE_Y", 4);
+    g_shadowOk = std::memcmp(reinterpret_cast<void*>(exe + kSeqColour), kSeqColourBytes, sizeof(kSeqColourBytes)) == 0;
+    if (!g_shadowOk) Log("hud: the Drive number's black copy: exe+0x%llX doesn't match this build; none",
+                         static_cast<unsigned long long>(kSeqColour));
+    g_shadowScale = EnvInt("KH2COOP_COPY_HUD_DRIVE_SHADOW", 140);
+    if (g_shadowScale < 0 || g_shadowScale > 255) g_shadowScale = 140;
+    g_shadowDx = EnvInt("KH2COOP_COPY_HUD_DRIVE_SHADOW_X", 0);
+    g_shadowDy = EnvInt("KH2COOP_COPY_HUD_DRIVE_SHADOW_Y", 0);
+    g_maxDx = EnvInt("KH2COOP_COPY_HUD_DRIVE_MAX_X", 8);
+    g_driveOn = true;
+    Log("hud: the other Sora's Drive gauge on (beside the third gauge), size %d%%, offset (%d, %d)", g_driveScale,
+        g_driveDx, g_driveDy);
 }
 
 // Copies a SEQD layout into g_smallFace with every part's quad scaled by g_faceScale (around the
@@ -601,6 +875,31 @@ void PartyHudHostHit(std::uintptr_t actor, std::uint8_t hit) {
         g_netHit[i] = hit;
         return;
     }
+}
+
+void PartyHudOwnDrive(std::uint8_t* out) {
+    std::memset(out, 0, game::kSheetDriveBytes);
+    // Our player (the list head: alive while it is), the actor our own gauge shows (the HUD list's entry 0).
+    const auto actor = *reinterpret_cast<const volatile std::uintptr_t*>(ExeBase() + game::kListHead);
+    const auto sheet = actor ? *reinterpret_cast<const std::uintptr_t*>(actor + kActorStats) : 0;
+    if (sheet) std::memcpy(out, reinterpret_cast<const void*>(sheet + game::kSheetDrive), game::kSheetDriveBytes);
+}
+
+void PartyHudDebugDriveShadow(int packed) {
+    const auto u = static_cast<std::uint32_t>(packed);
+    g_shadowScale = static_cast<int>(u & 0xFF);
+    g_shadowDx = static_cast<int>((u >> 8) & 0xFF) - 128;
+    g_shadowDy = static_cast<int>((u >> 16) & 0xFF) - 128;
+    g_maxDx = static_cast<int>(u >> 24) - 128;
+    Log("debug command: the Drive number's black copy at %d%%, offset (%d, %d); MAX %+d", g_shadowScale, g_shadowDx,
+        g_shadowDy, g_maxDx);
+}
+
+void PartyHudDebugDrive(int packed) {
+    g_driveScale = packed & 0xFF ? packed & 0xFF : 100;
+    g_driveDx = ((packed >> 8) & 0xFFF) - 2048;
+    g_driveDy = ((packed >> 20) & 0xFFF) - 2048;
+    Log("debug command: the other Sora's Drive gauge at %d%%, offset (%d, %d)", g_driveScale, g_driveDx, g_driveDy);
 }
 
 bool PartyHudFaceIn(std::uintptr_t from, std::uintptr_t to) {
