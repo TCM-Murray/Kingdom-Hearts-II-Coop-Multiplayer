@@ -89,4 +89,15 @@ std::uintptr_t GrabSyncScopeActor();
 // camera's owner, host).
 void GrabSyncOnActorFree(std::uintptr_t actor);
 
+// Host: the held copy is placed from the friend's pose, not by the grab: the grab leaves the friend's Sora moving (a die
+// or card, a ride it steers; TODO 1.172, 1.359). puppet.cpp then writes the pose's place, its motion stays the grab's.
+bool GrabSyncCopyPlacesItself();
+// Host, puppet.cpp, on a steered ride: after the copy's update, before the pose write, its ride's step goes to the friend;
+// after the write, where the next step starts.
+void GrabSyncRideStep(std::uintptr_t copy);
+void GrabSyncRideFrom(std::uintptr_t copy);
+// Host, world_census.cpp, before 1/111 trap_obj_set_movement(actor, vec): a ride steering the held copy by its own
+// movement (vec = its +0x10) makes this grab a steered ride.
+void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec);
+
 }  // namespace kh2coop

@@ -33,5 +33,8 @@ void StandInPartEffect(int entry);
 void StandInOurCapture();
 // For our pose packet: our player is captured right now (from that call until its body is back to the one before).
 bool StandInWeAreCaptured();
+// Host: the other player's last pose says a boss's capture has them in another body (the die / a card): their own
+// game moves that body, the copy follows it (grab_sync.cpp, TODO 1.172).
+bool StandInPeerCaptureForm();
 
 }  // namespace kh2coop

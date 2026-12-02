@@ -516,8 +516,11 @@ void Called(int k, std::uint64_t* args) {
         return;
     }
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
-    if (name.table == 1 && name.index == 111)  // a ride steered by the held copy: the friend's stick (TODO 1.264)
-        PuppetBeforeSetMovement(ActorOf(args[0]), DecodeHandle(static_cast<std::uint32_t>(args[1])));
+    if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
+        std::uintptr_t rider = ActorOf(args[0]), vec = DecodeHandle(static_cast<std::uint32_t>(args[1]));
+        PuppetBeforeSetMovement(rider, vec);    // TODO 1.264
+        GrabSyncBeforeSetMovement(rider, vec);  // TODO 1.359
+    }
     // 1/113 trap_player_get_movement(rider): its answer for the held copy, the friend's stick (after: args[0] is the
     // answer by then, TODO 1.266)
     std::uintptr_t stickOf = name.table == 1 && name.index == 113 ? ActorOf(args[0]) : 0;

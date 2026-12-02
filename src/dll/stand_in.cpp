@@ -466,7 +466,11 @@ void StandInOurCapture() {
 
 bool StandInWeAreCaptured() { return g_captured; }
 
+static bool g_peerCaptureForm = false;  // this frame's pose: the other player is captured in another body (a die / card)
+bool StandInPeerCaptureForm() { return g_peerCaptureForm; }
+
 void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
+    g_peerCaptureForm = false;
     if (g_on < 0) {
         g_on = EnvInt("KH2COOP_STAND_IN", 1) == 1;
         Log("stand-in: %s", g_on ? "on (the other player's die or card shows on their copy; their World Map ship and Light Cycle)"
@@ -509,6 +513,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     if (copy && pose && pose->hasActor && pose->captured && pose->body) {
         std::uint32_t own = ObjId(copy);
         if (own && pose->body != own) want = pose->body;
+        g_peerCaptureForm = want != 0;
     } else if (ourShip && pose && pose->hasActor && pose->body == ourShip) {
         want = ourShip;  // the other player flies the map too (in Gummi mode their pose has no actor)
     }

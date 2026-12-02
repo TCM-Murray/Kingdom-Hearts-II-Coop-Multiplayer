@@ -118,7 +118,8 @@ Scenarios:
   rodeo      TODO 1.254 (save 23, Pride Lands): the friend's Rodeo and Grand Cross on a spawned Living Bone; per RC
            each Sora's attach share and offset from its own Living Bone, the friend's detach trace. PASS = both ran.
   rodeo_self TODO 1.255 control (save 23, 0A/05): the host's own Rodeo, then nothing pressed; how the game ends the ride.
-  claymore   TODO 1.264 / 1.265 (06/0D): the friend rides a spawned Berserker claymore; it steers (its stick, not the
+  card_place TODO 1.172 (Data Luxord, save 45): the friend loses his card game; its die / card moves by its stick, the copy follows
+  claymore   TODO 1.264 / 1.265 (06/0D): the friend rides a spawned Berserker claymore (--saix: Saïx's, TODO 1.359); it steers (its stick, not the
            host's) and mashes Eclipse / Magna Storm. PASS = moved the friend's way, runs 528 x3 then 586, per ride.
   rodeo_steer TODO 1.266 (save 23, 0A/05): the friend rides a spawned Living Bone with Rodeo and steers it
            (its stick, not the host's). PASS = its right and left move the Living Bone opposite ways.
@@ -8047,6 +8048,8 @@ def claymore(copies, a, out):
     import re
     import threading
     host, friend = copies
+    # --saix: Saïx's claymore B_EX220 (0x6FA; Berserk 493, attacks 658 / 659; TODO 1.359) instead of the Berserker's
+    obj, mdl, pick, hits = (0x6FA, "B_EX220", "493", "658|659") if a.saix else (0x6BF, "M_EX850", "481", "528|586")
     load_both(copies, a.slot, a.room)
     marks = {c.name: c.mark() for c in copies}
     sod = lambda t: (lambda lt: lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec + t % 1)(time.localtime(t))
@@ -8072,13 +8075,13 @@ def claymore(copies, a, out):
         dusks[:] = [d for d, n in bench.actors(host) if n.startswith("M_EX990") and (actor_hp(host, d) or 0) > 0]
 
     def spawn():
-        old = {c.name: bench.actor_by_model(c, "M_EX850") for c in copies}
-        bench.debug("A", 19, 0x6BF | 1 << 16)
+        old = {c.name: bench.actor_by_model(c, mdl) for c in copies}
+        bench.debug("A", 19, obj | 1 << 16)
         bench.wait("a new claymore in both games", lambda: all(
-            (lambda t: t and t != old[c.name])(bench.actor_by_model(c, "M_EX850")) for c in copies), 40, copies)
+            (lambda t: t and t != old[c.name])(bench.actor_by_model(c, mdl)) for c in copies), 40, copies)
         time.sleep(1.5)
         for c in copies:
-            cm[c.name] = bench.actor_by_model(c, "M_EX850")
+            cm[c.name] = bench.actor_by_model(c, mdl)
 
     def sample():
         while not stop.is_set():
@@ -8151,11 +8154,11 @@ def claymore(copies, a, out):
                 if c.crash or not c.alive():
                     raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
                 for l in new if c is host else []:
-                    if "the friend used command 481 of our M_EX850" in l and not cur:
+                    if f"the friend used command {pick} of our {mdl}" in l and not cur:
                         cur = {"481": secs(l), "runs": []}
                         phase["now"] = "steer"
-                    elif cur and re.search(r"the friend used command (528|586) of our M_EX850", l):
-                        m = re.search(r"command (\d+) of our M_EX850.*?, part (\d+)", l)
+                    elif cur and re.search(rf"the friend used command ({hits}) of our {mdl}", l):
+                        m = re.search(rf"command (\d+) of our {mdl}.*?, part (\d+)", l)
                         cur["runs"].append((secs(l) - cur["481"], int(m.group(1)), int(m.group(2))))
                     elif cur and "the script let go of the Sora copy" in l:
                         cur["go"] = secs(l)
@@ -8163,16 +8166,16 @@ def claymore(copies, a, out):
                         cur = {}
                         phase["now"] = "idle"
                         time.sleep(3)
-                        if not bench.actor_by_model(host, "M_EX850"):
+                        if not bench.actor_by_model(host, mdl):
                             spawn()
                         if a.enemies and sum(1 for d in dusks if (actor_hp(host, d) or 0) > 0) < max(1, a.enemies // 2):
                             more_dusks()
                         phase["now"] = "approach"
             if not cur and phase["now"] == "approach" and time.time() - put >= 1.5:
                 put = time.time()
-                if not bench.actor_by_model(host, "M_EX850"):  # it left (nobody rode it): a new one
+                if not bench.actor_by_model(host, mdl):  # it left (nobody rode it): a new one
                     spawn()
-                cm["B"] = bench.actor_by_model(friend, "M_EX850")  # looked up again: a kept address can be freed
+                cm["B"] = bench.actor_by_model(friend, mdl)  # looked up again: a kept address can be freed
                 p = actor_pos(friend, cm["B"]) if cm["B"] else None
                 if p and all(abs(v) < 20000 for v in p):  # never a teleport to a freed actor's garbage
                     dx, dz = ((100.0, 0.0), (0.0, 100.0), (-100.0, 0.0), (0.0, -100.0))[side % 4]
@@ -8217,7 +8220,7 @@ def claymore(copies, a, out):
         out.append("  changes: " + (", ".join(flips) or "none"))
         runs = r.get("runs", [])
         out.append("  runs: " + (", ".join(f"{c} part {p} at +{t:.2f}" for t, c, p in runs) or "none"))
-        if [c for _, c, _ in runs] != [528, 528, 528, 586]:
+        if not a.saix and [c for _, c, _ in runs] != [528, 528, 528, 586]:
             ok = False
         if a.enemies and hp_rows:  # the Dusks' HP lost from each RC's run to the next (the ride's own before them)
             marks_ = [(r["481"], "ride")] + [(r["481"] + t, f"{c}#{k + 1}") for k, (t, c, _) in enumerate(runs)]
@@ -8981,6 +8984,137 @@ def luxord_cards(copies, a, out):
         out.append("NOT TESTED: no host loss with the copy swinging at him")
         return False
     return all(tested) and all(c.alive() and not c.crash for c in copies)
+
+
+def card_place(copies, a, out):
+    """TODO 1.172 (your rule 2026-12-01: the friend's own game places its Sora while it is a die or card): Data Luxord
+    as luxord_cards (save 45, warp 0x12/0x0E program 101), the roles swapped: until his card game (458) starts, every
+    2 s the friend's Sora is put 80 from him and the host's 300; only the friend presses (triangle and cross: his RC is
+    in both lists and the first press takes it; a first run's host took it from 300 away). A friend's win restarts the try (up
+    to --pick, default 6). At a friend's loss (460) its Sora becomes his die or card; once its player slot is that body,
+    the friend holds its stick right 1.5 s, then left 1.5 s, while the host's Sora is kept 600 away; the friend's body
+    and the host's copy are sampled every 0.1 s. PASS = no held-place write on the friend from the capture on, the
+    friend's body moved at least 100 in each half, and the copy (and the host's stand-in die / card, if found) ended
+    within 250 of it; no crash. The host's 'leaves the friend's Sora moving' line is only printed: here his grab lets
+    go 0.2 s after the capture (bench 2026-12-02), so the host has no hold to switch; story Luxord's card holds."""
+    import math
+    import netbench
+    import threading
+    host, friend = copies
+    secs = lambda s: int(s[0:2]) * 3600 + int(s[3:5]) * 60 + float(s[6:12])
+    xz = lambda c, x: (lambda p: (p[0], p[2]))(struct.unpack("<3f", peek.read(c.game.h, x + 0x670, 12)))
+
+    def put_near(c, d):
+        lux = bench.actor_by_model(c, "B_EX150_LV99")
+        if lux:
+            p = actor_pos(c, lux)
+            bench.debug(c.name, 15, p[0] + d, p[1], p[2], fmt="<Iifff")
+
+    for n in range(1, (a.pick or 6) + 1):
+        try:
+            load_both(copies, 45, (0x12, 0x12)) if n == 1 else luxord_retry(copies)
+            marks = {c.name: c.mark() for c in copies}
+            bench.warp(0x12, 0x0E, 101)
+            bench.wait("both in Data Luxord", lambda: all(c.room() == (0x12, 0x0E) and c.game.sora() for c in copies),
+                       90, copies)
+        except bench.Failed as e:
+            out.append(f"SETUP FAILURE (try {n}): {e}")
+            return False
+        stop = {c.name: threading.Event() for c in copies}
+
+        def mash(c):
+            while not stop[c.name].is_set():
+                c.game.pad.run(["tap", "triangle", "wait", "8", "tap", "cross", "wait", "8"])
+
+        threads = [threading.Thread(target=mash, args=(friend,), daemon=True)]
+        for t in threads:
+            t.start()
+        result, started, t0, put, seen = None, False, time.time(), 0.0, marks["A"]
+        try:
+            while time.time() - t0 < 90 and result is None:
+                for c in copies:
+                    if c.crash or not c.alive():
+                        raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+                new = host.since(seen)
+                seen += len(new)
+                for l in new:
+                    if "command 458 " in l and "B_EX150_LV99" in l:
+                        started = True
+                    for who, key in (("host", "our own command"), ("friend", "the friend used command")):
+                        if result is None and "B_EX150_LV99" in l and f"{key} 459 " in l:
+                            result = (who, "won", secs(l))
+                        elif result is None and "B_EX150_LV99" in l and f"{key} 460 " in l:
+                            result = (who, "lost", secs(l))
+                if not started and time.time() - put >= 2.0:
+                    put = time.time()
+                    put_near(friend, 80.0)
+                    put_near(host, 300.0)
+                time.sleep(0.03)
+            if result is not None and result[:2] == ("friend", "lost"):
+                stop["B"].set()
+                end, body = time.time() + 15, None
+                while time.time() < end and not body:  # its player slot becomes the die / card
+                    if time.time() - put >= 2.0:
+                        put = time.time()
+                        put_near(host, 600.0)
+                    mdl = bench.model_of(friend, head(friend))
+                    body = mdl if mdl and mdl.startswith("M_EX950") else None
+                    time.sleep(0.1)
+                if not body:
+                    raise bench.Failed("the friend's Sora never became the die or card in 15 s")
+                time.sleep(1.0)  # the capture's own motion first
+                samples, drive_done = [], threading.Event()
+
+                def drive():
+                    friend.game.pad.run(["stick", "1", "0", "1500", "stick", "-1", "0", "1500"])
+                    drive_done.set()
+
+                d0 = time.time()
+                threading.Thread(target=drive, daemon=True).start()
+                while not drive_done.is_set() and time.time() - d0 < 6:
+                    try:
+                        fb, cp = head(friend), netbench.find_copy(host.game)
+                        sb = bench.actor_by_model(host, "M_EX950_")  # the die / card the host draws for it
+                        samples.append((time.time() - d0, xz(friend, fb), xz(host, cp) if cp else None,
+                                        xz(host, sb) if sb else None))
+                    except OSError:
+                        pass
+                    time.sleep(0.1)
+                put_near(host, 600.0)
+        except bench.Failed as e:
+            out.append(f"FAIL (try {n}): {e}")
+            return False
+        finally:
+            for ev in stop.values():
+                ev.set()
+            for t in threads:
+                t.join(5)
+        if not result:
+            out.append(f"try {n}: no card pick in 90 s")
+            continue
+        who, what, at = result
+        out.append(f"try {n}: the {who}'s Sora {what} his card game at {at:.2f}")
+        if (who, what) != ("friend", "lost"):
+            continue
+        hl = [l for l in host.since(marks["A"]) if l[:2].isdigit() and secs(l) >= at]
+        fl = friend.since(marks["B"])
+        own = [l for l in hl if "leaves the friend's Sora moving" in l]
+        cap = next((i for i, l in enumerate(fl) if "stand-in: a capture call on our Sora" in l), None)
+        writes = [l for l in fl[cap:] if "our held Sora follows" in l or "held trace" in l] if cap is not None else []
+        half = lambda lo, hi: [s for s in samples if lo <= s[0] < hi]
+        dist = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
+        moved = [dist(h[0][1], h[-1][1]) if len(h) > 1 else 0.0 for h in (half(0.2, 1.5), half(1.7, 3.0))]
+        last = samples[-1] if samples else None
+        gap = dist(last[1], last[2]) if last and last[2] else None
+        sgap = dist(last[1], last[3]) if last and last[3] else None
+        out.append(f"  body {body}; host's 'moving' lines {len(own)}, the friend's held writes after its capture "
+                   f"{len(writes)}; moved right {moved[0]:.0f}, left {moved[1]:.0f}; copy to body at the end "
+                   f"{'none' if gap is None else f'{gap:.0f}'}, the host's die / card to it {'none' if sgap is None else f'{sgap:.0f}'}")
+        out.extend("    " + l[:200] for l in (own + writes)[:4])
+        ok = not writes and min(moved) >= 100 and gap is not None and gap <= 250 and (sgap is None or sgap <= 250)
+        return ok and all(c.alive() and not c.crash for c in copies)
+    out.append("NOT TESTED: no friend's loss of his card game")
+    return False
 
 
 def luxord_arena(copies, a, out):
@@ -14297,7 +14431,7 @@ def high_counter(copies, a, out):
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
+SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "card_place": card_place, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip}
 
 
 def main():
@@ -14420,6 +14554,7 @@ def main():
     ap.add_argument("--where", choices=sorted(BOLT_ROOMS), default="gym")  # bolt: the room (debug_cmd.py GYMS)
     ap.add_argument("--obj", type=lambda x: int(x, 16), default=0x8BE)  # bolt: M_EX800_MU (627 M_EX800, 8F0 _DC)
     ap.add_argument("--enemies", type=int, default=0)  # claymore: this many Dusks to ride at (no enemy god mode)
+    ap.add_argument("--saix", action="store_true")  # claymore: Saïx's claymore B_EX220 instead (TODO 1.359)
     ap.add_argument("--cast-slot", type=int, default=2)  # medals: the magic slot cast at the Reaper (2 = Thunder)
     ap.add_argument("--catches", type=int, default=2)  # bolt: catches in a row (the host never caught after, 1.197)
     a = ap.parse_args()

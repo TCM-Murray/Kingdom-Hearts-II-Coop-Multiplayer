@@ -2979,6 +2979,11 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                 VariantTrace(a);
                 ApplyTransform(a, g_pose);  // after the actor's own update, so ours is final
                 StandInCopyPlaced(a);  // its ride, from where it is drawn now
+            } else if (GrabSyncCopyPlacesItself()) {  // held, but the friend's game places it (TODO 1.172, 1.359)
+                GrabSyncRideStep(a);
+                ApplyTransform(a, g_pose);
+                GrabSyncRideFrom(a);
+                StandInCopyPlaced(a);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             Log("puppet: exception writing transform");
