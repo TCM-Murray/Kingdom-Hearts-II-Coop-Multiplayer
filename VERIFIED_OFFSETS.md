@@ -1525,6 +1525,10 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1039 | In the MCP fight (11/09) each of the 24 walls (`F_TR150`, object 0x603) calls trap_obj_reset_flag(self, 8) every frame (pc 1727). In one two-PC run it never changed anything. | host trap log, two-PC run | 2026-11-30 |
 | F1040 | Sark (`N_TR010_BTL_L`, object 0x3C4) in the MCP fight breaks a boot with trap_obj_reset_parts_color(self, 128 or 256, 10) and method_obj_disable_collision(self, 2 or 1); trap_obj_set_parts_color(self, mask, 0x808080, 60) brings it back. | host trap log, two-PC run | 2026-11-30 |
 | F1044 | The MCP fight (Sark, then the MCP) is 11/09 program 59; a save at 11/08 reaches it with a warp to 11/09 programs 59 (0x3B). | warp bench, Sark and the MCP seen | 2026-12-01 |
+| F1047 | Story Luxord (`B_EX150`, 12/0E) polls `trap_obj_is_star` and `trap_obj_motion_is_capture` on his target before his desperation move, and starts it (motion 204, `trap_bg_show` 10-36) in the frame both read 0. In one run the friend's card read star its whole 24 s; he waited. | two-PC run, host trap log | 2026-12-01 |
+| F1048 | Story Luxord's card runs `trap_card_set_spec(4.0, 8.0)`, `trap_player_capture_form(1537)` and `trap_player_card(0, 0)` on a Sora; its body becomes `M_EX950_CARD` (stand-in object 0x601; the die 0x602). | two-PC run, both logs | 2026-12-01 |
+| F1049 | Story Saïx's claymore (`B_EX220`, 12/0F) steers its holder with `trap_obj_set_movement` (1/111) every frame, like the Berserker's (F782). | two-PC run, host trap log | 2026-12-01 |
+| F1051 | Saïx's claymore (`B_EX220`) rides at 1/111 speed 30, twice the Berserker's (F782); the speed is units per frame: its rider moved 29.8-30.0 in a moving frame. In our benches, with our DLL writing the rider's place each frame, it moved only every second frame. | two-copy bench `claymore --saix`, host log | 2026-12-02 |
 
 ### Rooms, loading and missions
 
@@ -1750,6 +1754,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F989 | Genie Jafar's Roll Up shot 're_b_al020-00' (base pointer `exe+0xB64F90`): at the host's own RC the base sat at Jafar's place, facing the 164 deg the script set. At the friend's RCs, run through grab sync, it sat 2966 aside and 2358 lower in all 4, so its view showed Jafar low. | two interactive jafar_play runs, shot research lines | 2026-11-29 |
 | F991 | 're_b_al020-00' takes its base from its owner (Genie Jafar) in its first frame. Measured from that base, the friend's camera matched the host's within 40 units at frames 10 to 60; with the base set to Jafar's place at the shot's start (fixed in our DLL), the friend's shot was framed as the host's. | jafar_rc benches, shot research lines | 2026-11-29 |
 | F1007 | In one run, the friend's scene camera '10' (Data Xigbar's sniper start, sent to the friend only) ended by itself after 30 frames, and the friend's camera stayed where the scene left it. | two-copy bench, the friend's camera eye in its log, the user's screenshot | 2026-11-29 |
+| F1050 | Story Xigbar (`B_EX140`, 12/0A) starts scene 're_b_ex140-00' with `trap_obj_camera_start_global` (1/164) at his sniper switch; story Luxord starts 're_b_ex150-00' with his desperation move, as Data Luxord does (F970). | two-PC run, host log | 2026-12-01 |
 
 ### Title, saves and story progress
 
@@ -2243,6 +2248,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The friend's belts in Oogie's fight:** (L1579): Confirmed: their block stays at its start (F723), and their own 576 adds to the host's mirrored zones (F725). The rest: bound with their brain off, only their zone thread runs. Source: code reading, friend log counts, decode, 2026-11-18. To verify: the friend's own zone calls counted in a bench.
 - **Own collision calls before the bind:** (L1587): in one two-PC run `M_EX790_CHRISTMAS_NM` and `M_EX120_NM` made their own 1/53 calls in their first frame, 13 to 15 ms before the bind, on ATTACK-only groups. A copy made for a host object is brain-off from birth (`BornWaits`); the host's init call can't reach it unbound. Source: friend log of the 2026-11-18 run, mdlx decode, code, 2026-11-19. To verify: a bind-time census in a bench.
 - **A friend's hit of kind 5 that takes no HP:** (L2080): `ClaimEnemyHit` (puppet.cpp) sends a hit of kind 5 (hit +0x27) by its HP change, not whole, so one that takes no HP in the friend's game reaches nothing on the host. In our benches only Donald's attack 1188 made a 0-damage hit (reaction 5). Source: our code and the `guard` benches, 2026-11-25. To verify: whether a Sora hit can be kind 5 with no damage.
+- **Luxord's card and die end with their Drive Gauge:** (L2186): a card or die lasts while its own Drive Gauge has some left; each card and die has its own gauge level, and the player's hits on Luxord lower it, as in a Drive Form. In the real game he likely waits for Sora to leave a card or die before his desperation move starts. Source: your word 2026-12-01, from play. To verify: a bench with a Sora made a card, its gauge and its end.
 
 ### Boss fights
 
