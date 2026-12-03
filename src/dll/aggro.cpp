@@ -79,7 +79,6 @@ constexpr std::uintptr_t kNextActor = 0xA90;         // cptr to the next actor i
 // (session 32, `test_extra_copy.py xend`): with the swap, the host's game stuck on a white loading screen after
 // scene re_b_ex170-61 in 2 of 2 runs and the friend's Xemnas never asked for its scenes (-11, -40, -50, -60);
 // with the swap off (1 run) or bosses left out (2 runs) the host went on to -70 / -71 / -72 every time.
-constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
 constexpr float kSwapMinDist = 1500.0f;
 constexpr std::uintptr_t kAiRun = 0x41B400;
 constexpr std::uint8_t kAiRunBytes[] = {0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54};
@@ -503,7 +502,7 @@ void NoteMadeFollows(std::uintptr_t actor, std::uintptr_t maker, bool copy, cons
 std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
     if (!g_nearestPlayerAi) return 0;
     __try {
-        std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + kPlayerPtr);
+        std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
         if (!sora) return 0;
         // A rider's own ride (TODO 1.302's rule) keeps its rider as 'the player': its action follows 'the player' each
         // update (L2145), and with the copy nearer the friend's own carpet flew off to the copy (TODO 1.313).
@@ -626,7 +625,7 @@ int __fastcall HookAiRun(std::uintptr_t thread, void* table, void* a, void* b) {
     }
     std::uintptr_t copy = owner ? AggroPlayerSwapFor(owner) : 0;
     if (!copy) return g_realAiRun(thread, table, a, b);
-    auto player = reinterpret_cast<std::uintptr_t*>(ExeBase() + kPlayerPtr);
+    auto player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
     std::uintptr_t sora = *player;
     *player = copy;
     bool outer = g_swapActive;

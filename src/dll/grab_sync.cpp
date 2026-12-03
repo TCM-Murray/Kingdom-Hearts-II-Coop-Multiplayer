@@ -143,7 +143,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
 constexpr std::uint16_t kVersion = 16;  // v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
-constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;  // "the player" (aggro.cpp swaps it to the copy for a boss's script)
 constexpr std::uintptr_t kTeam = 0x4DC, kObjRow = 0x918;
 constexpr std::uintptr_t kHook = 0xD48, kFlags18C = 0x18C, kAttachedTo = 0x6A0;  // +0x18C bit 14: grab motion
 constexpr std::uint32_t kCaptured = 1u << 14;
@@ -963,7 +962,7 @@ void LogShotFrame(std::uint64_t n) {
     std::uintptr_t base = Read<std::uintptr_t>(exe + kShotBase);
     char m[128] = "another shot's or none", player[96];
     if (base && base == g_shotBase) Matrix(m, sizeof(m), base);
-    Pose(player, sizeof(player), Read<std::uintptr_t>(exe + kPlayerPtr));
+    Pose(player, sizeof(player), Read<std::uintptr_t>(exe + game::kPlayerPtr));
     Log("shot research: '%s' frame %llu: eye (%.0f, %.0f, %.0f), look-at (%.0f, %.0f, %.0f), base %s; the player %s",
         g_shotName, static_cast<unsigned long long>(n), eye[0], eye[1], eye[2], look[0], look[1], look[2], m, player);
 }
@@ -2459,7 +2458,7 @@ bool IsPlayerFormCall(int table, int index) {
 std::uint32_t g_playerCalls = 0;
 bool HoldPlayerCall(int table, int index, const std::uint64_t* args) {
     std::uintptr_t copy = PuppetCloneActor();
-    if (!copy || Read<std::uintptr_t>(ExeBase() + kPlayerPtr) != copy) return false;  // ours: runs as usual
+    if (!copy || Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) return false;  // ours: runs as usual
     std::uintptr_t by = WorldCensusScriptActor();
     Event e{};
     e.op = kOpPlayerCall;
@@ -3095,7 +3094,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         std::uintptr_t by = WorldCensusScriptActor(), copy = PuppetCloneActor();
         if (!g_grab && !FriendsScript(by)) {
             // An enemy's flash while its script has the copy as the player: kept for its camera (ParkedFlash).
-            if (!g_holdCamera || !copy || Read<std::uintptr_t>(ExeBase() + kPlayerPtr) != copy || !EnemysScript(by) ||
+            if (!g_holdCamera || !copy || Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy || !EnemysScript(by) ||
                 g_flashCount == 4) {
                 NoteOurFlash(by, index);
                 return false;
@@ -3310,7 +3309,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         if (!cameraName[0]) ReadName(args[1], cameraName);
         if (FollowerLogs()) Log("grab sync: follower: %s's camera '%s' runs in both games", Model(by), cameraName);
     }
-    if (forCopy && Read<std::uintptr_t>(ExeBase() + kPlayerPtr) != copy) {
+    if (forCopy && Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) {
         forCopy = false;
         if (!both && g_ownPlayerCameras++ < 20)
             Log("grab sync: %s's own scene camera left in our game: its player is our Sora (%u so far)", Model(by),
@@ -3856,7 +3855,7 @@ void GrabSyncOnScene(std::uintptr_t script, std::uintptr_t base, std::uintptr_t 
     char m[128] = "none", owner[96], player[96];
     if (base) Matrix(m, sizeof(m), base);
     Pose(owner, sizeof(owner), owner80 ? owner80 - 0x80 : 0);
-    Pose(player, sizeof(player), Read<std::uintptr_t>(ExeBase() + kPlayerPtr));
+    Pose(player, sizeof(player), Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr));
     Log("shot research: '%s' starts in the %s's game: base %s; its owner %s; the player %s", g_shotName,
         g_host ? "host" : "friend", m, owner, player);
 }

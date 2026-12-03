@@ -86,7 +86,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.cpp's heal packet)
 constexpr std::uint16_t kVersion = 5;  // v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
-constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;   // the player (the AI swap may point it at the copy)
 constexpr std::uintptr_t kEncodeHandle = 0x4AD240;  // (object) -> handle
 constexpr std::uintptr_t kTargetInit = 0x3BDA50;   // (target info): empty
 constexpr std::uintptr_t kTargetSet = 0x3BEE60;    // (target info, actor, 0)
@@ -1056,7 +1055,7 @@ void RunUse() {
         // Possessor command grabbed our Sora (TODO 1.156, F418). The copy is the player for the event, and the boss
         // keeps it as its player 2 s more for the script's later steps (aggro.cpp's swap in its update).
         AggroBossActedOn(boss, true, "took the friend's command");
-        auto player = reinterpret_cast<std::uintptr_t*>(ExeBase() + kPlayerPtr);
+        auto player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
         std::uintptr_t ours = *player;
         *player = copy;
         GrabSyncFreeCopyForRc(copy);  // the press came first: no hit of ours holds the copy (F871)
@@ -1195,7 +1194,7 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
     NoteBusy(boss);
     std::uintptr_t copy = PuppetCloneActor();
     if (!copy) return false;
-    auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + kPlayerPtr);
+    auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
     const char* why = "";
     int to = OfferTo(boss, &why);  // 1 our Sora, 2 the friend's copy, 0 the script's player
     if (to == 0 && *player != copy) return false;  // ours: as the game does it
@@ -1472,7 +1471,7 @@ void ReactionSyncFrame() {
         std::uintptr_t boss = WorldSyncBoundActor(g_offer.netId, g_offer.instance);
         auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, g_offer.call));
         std::uintptr_t player = 0;  // the game's 1/165 and 1/237 read its menu with no check (exe+0x430067)
-        if (boss && fn && WorldSyncSkipsBrain(boss) && ReadAny(ExeBase() + kPlayerPtr, &player) && PlayerMenu(player)) {
+        if (boss && fn && WorldSyncSkipsBrain(boss) && ReadAny(ExeBase() + game::kPlayerPtr, &player) && PlayerMenu(player)) {
             std::uint64_t args[16] = {};
             std::uint64_t handle = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(boss);
             if (g_offer.call == 237) {

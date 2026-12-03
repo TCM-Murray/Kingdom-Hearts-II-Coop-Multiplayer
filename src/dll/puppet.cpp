@@ -581,7 +581,6 @@ void ApplyTransform(std::uintptr_t actor, const PeerPose& pose) {
 // global (exe+0x2A10620, set by the constructor exe+0x3A7A40). Fading out the copy in a Borough fight thus
 // left our Sora without a player and crashed (exe+0x3C380C reads the pointer, bench session 27). For a copy
 // we removed, the pointer is hidden during the call, so only the actor's own removal (exe+0x3D6770) runs.
-constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
 constexpr std::uintptr_t kRemovePlayerA = 0x3A8F30;  // (actor)
 constexpr std::uintptr_t kRemovePlayerB = 0x3A7120;  // (?, actor)
 constexpr std::uint8_t kRemovePlayerBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x83, 0x3D};
@@ -592,7 +591,7 @@ PFN_RemovePlayerB g_realRemovePlayerB = nullptr;
 std::uint32_t g_guardedRemovals = 0;
 
 std::uintptr_t HidePlayerFor(std::uintptr_t actor) {
-    auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + kPlayerPtr);
+    auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
     std::uintptr_t saved = *player;
     if (!actor || actor != g_removed || !saved || saved == actor) return 0;
     *player = 0;
@@ -601,7 +600,7 @@ std::uintptr_t HidePlayerFor(std::uintptr_t actor) {
 
 void RestorePlayer(std::uintptr_t saved, std::uintptr_t actor) {
     if (!saved) return;
-    auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + kPlayerPtr);
+    auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
     if (*player == 0) *player = saved;
     if (++g_guardedRemovals <= 10)
         Log("puppet: the Sora copy (actor exe+0x%llX) removed without the player's cleanup",
@@ -827,7 +826,7 @@ std::uint32_t g_comboLogs = 0;
 bool IsAttackMotion(int motion) { return motion >= kAttackMotionFirst && motion <= kAttackMotionLast; }
 
 const char* PlayerNow() {
-    std::uintptr_t player = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + kPlayerPtr);
+    std::uintptr_t player = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
     return player ? WhoIs(player) : "none";
 }
 
@@ -1124,7 +1123,7 @@ const char* ItemFxToCopy(int item) {
         !ReadAny(rec + 0x48, &def) || !def || !ReadAny(def + 2, &id) || !ReadAny(rec + 0x40, &fx))
         return "none found";
     if (owner == g_clone) return "already on the copy";  // aggro.cpp had made the copy the player
-    ReadAny(ExeBase() + kPlayerPtr, &player);
+    ReadAny(ExeBase() + game::kPlayerPtr, &player);
     if (owner != player || id != ItemEffect(item)) return "the newest isn't ours (owner or id): left";
     if (fx && ReadAny(fx + 0x30, &part) && part)
         reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kStopEffect)(fx);
@@ -2724,7 +2723,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
     std::uintptr_t outer = g_updatingActor;
     g_updatingActor = reinterpret_cast<std::uintptr_t>(actor);
     // An enemy far from our Sora and closer to the copy sees the copy as the player (aggro.cpp, TODO 1.4).
-    auto player = reinterpret_cast<std::uintptr_t*>(ExeBase() + 0x2A105D0);
+    auto player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
     std::uintptr_t swapTo = AggroPlayerSwapFor(reinterpret_cast<std::uintptr_t>(actor)), swapped = 0;
     bool outerSwap = g_swapActive;
     if (swapTo) {
@@ -3252,7 +3251,7 @@ void PuppetDebugDamage(int who, int amount) {
 
 std::uintptr_t PuppetDebugSparkle() {
     std::uintptr_t player = 0, rec = 0, owner = 0, fx = 0;
-    if (!ReadAny(ExeBase() + kPlayerPtr, &player) || !ItemFxStart(player, 1)) return 0;  // item 1: a Potion's sparkle
+    if (!ReadAny(ExeBase() + game::kPlayerPtr, &player) || !ItemFxStart(player, 1)) return 0;  // item 1: a Potion's sparkle
     if (!ReadAny(ExeBase() + game::kSystemFx + 0x18, &rec) || !rec || !ReadAny(rec + 0x50, &owner) || owner != player ||
         !ReadAny(rec + 0x40, &fx))
         return 0;  // the newest record isn't ours (L325)

@@ -87,7 +87,6 @@ constexpr std::uintptr_t kFadeEffect = 0x2BE8E0;    // (effect instance): its pa
                                                     // new ones (+0x91 = 1), the rest fade out; no null check
 constexpr std::uintptr_t kTimedEffect = 0xD38;      // an actor's timed effect instance: exe+0x3D68B0 fades it
                                                     // (exe+0x2BE8F0) once +0xD40 runs out, then clears it (F382)
-constexpr std::uintptr_t kPlayer = 0x2A105D0;       // the player's actor (our Sora, or its form body)
 constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon actors
 constexpr std::uintptr_t kNextActor = 0xA90;
 constexpr std::uintptr_t kSetMotion = 0x3C86A0;     // (motion controller, motion, blend frames, start frame)
@@ -2209,7 +2208,7 @@ void FormLookSpawnStep() {
         }
     }
     __try {  // research: our own body's weapons 1.5 s after a Drive / Revert swapped it
-        std::uintptr_t own = Read<std::uintptr_t>(ExeBase() + kPlayer);
+        std::uintptr_t own = Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr);
         if (own && own != g_ownBody) {
             g_ownBody = own;
             g_ownWeaponsAt = GetTickCount64() + 1500;

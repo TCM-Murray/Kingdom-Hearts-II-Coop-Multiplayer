@@ -119,7 +119,6 @@ constexpr std::uintptr_t kMenuOwner = 0xAE0;
 constexpr std::uintptr_t kCommandSet = 0x3DB140;
 constexpr std::uint8_t kCommandSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
                                              0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
-constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;   // "the player": Mickey while he is out
 constexpr std::uintptr_t kKeptSora = 0x2A11268;    // the Sora put aside while Mickey is the player
 constexpr std::uintptr_t kObjRow = 0x918;          // actor -> object table row (u32 id, model name at +8)
 constexpr std::uintptr_t kActorEntity = 0x640;
@@ -396,7 +395,7 @@ void Reset(const char* why) {
 // already left (his own motion's script may have done it) or the call doesn't match this build.
 bool OurMickeyLeaves(bool lastHp) {
     std::uintptr_t mickey = g_ourMickey;
-    bool out = mickey && Read<std::uintptr_t>(kPlayerPtr) == mickey;
+    bool out = mickey && Read<std::uintptr_t>(game::kPlayerPtr) == mickey;
     ForgetOurMickey();
     if (!out) return false;
     auto leave = g_realLeave;
@@ -413,11 +412,11 @@ bool OurMickeyLeaves(bool lastHp) {
         Log("mickey: exception in Mickey's leave");
         return false;
     }
-    g_handBackSora = Read<std::uintptr_t>(kPlayerPtr);  // our Sora; Mickey stays the list head a few seconds (your
+    g_handBackSora = Read<std::uintptr_t>(game::kPlayerPtr);  // our Sora; Mickey stays the list head a few seconds (your
     g_handBackMickey = mickey;                          // report 2026-10-21: the winner saw our copy spin meanwhile)
     Log("mickey: our Mickey left (the game's %s exit): the player is %s again",
         leave == g_realLeave ? "Healing Light" : "last-HP",
-        Read<std::uintptr_t>(kPlayerPtr) == Head() ? "our Sora" : ModelOf(Read<std::uintptr_t>(kPlayerPtr)));
+        Read<std::uintptr_t>(game::kPlayerPtr) == Head() ? "our Sora" : ModelOf(Read<std::uintptr_t>(game::kPlayerPtr)));
     return true;
 }
 
@@ -514,7 +513,7 @@ std::uint64_t __fastcall HookUpdate(int* obj) {
         g_role = Role::None;
         g_rescue = true;
         g_theirMickey = true;
-        std::uintptr_t player = Read<std::uintptr_t>(kPlayerPtr);
+        std::uintptr_t player = Read<std::uintptr_t>(game::kPlayerPtr);
         if (g_puppetOn && player && player != sora) {
             // Only the winner's save counts this Mickey (the spawn raised ours too).
             auto* count = reinterpret_cast<std::uint16_t*>(ExeBase() + kAppearances);
@@ -887,7 +886,7 @@ void MickeySyncFrame() {
             }
             if (g_frame % 10 == 0) Send(kRoll, g_rollEpoch, g_rollWinner);
         }
-        if (g_holdPending && Read<std::uint8_t>(game::kInField) && Head() && Head() == Read<std::uintptr_t>(kPlayerPtr)) {
+        if (g_holdPending && Read<std::uint8_t>(game::kInField) && Head() && Head() == Read<std::uintptr_t>(game::kPlayerPtr)) {
             g_holdPending = false;
             g_lyingSora = 0;
             DownedMickeyHold();
@@ -896,9 +895,9 @@ void MickeySyncFrame() {
             if (g_endAfterHold) DownedMickeyEnd();
             g_releaseAfterHold = g_reviveAfterHold = g_endAfterHold = false;
         }
-        if (g_ourMickey && (Read<std::uintptr_t>(kPlayerPtr) != g_ourMickey || !g_rescue)) {
+        if (g_ourMickey && (Read<std::uintptr_t>(game::kPlayerPtr) != g_ourMickey || !g_rescue)) {
             Log("mickey: our Mickey is no longer the player (player now %s): stand-in over",
-                ModelOf(Read<std::uintptr_t>(kPlayerPtr)));
+                ModelOf(Read<std::uintptr_t>(game::kPlayerPtr)));
             ForgetOurMickey();
         }
         if (g_ourMickey) {  // again if anything gave them back to Mickey
@@ -927,7 +926,7 @@ void MickeySyncFrame() {
         // 2026-10-21): the list head only turns back at the get-up's end (4.8 s later, bench 07:24:48.5 -> 53.3).
         if (g_handBackSora && Head() != g_handBackMickey) g_handBackSora = g_handBackMickey = 0;  // Mickey's gone
         std::int32_t hp = static_cast<std::int32_t>(Read<std::uint32_t>(game::kSoraSlot));
-        if (g_rescue && g_rescueSora && !GameOverObj() && Read<std::uintptr_t>(kPlayerPtr) == g_rescueSora && hp > 0) {
+        if (g_rescue && g_rescueSora && !GameOverObj() && Read<std::uintptr_t>(game::kPlayerPtr) == g_rescueSora && hp > 0) {
             if (Head() != g_rescueSora) {  // until the list head is our Sora again, the pose we send stays our Sora's
                 g_handBackSora = g_rescueSora;
                 g_handBackMickey = Head();
