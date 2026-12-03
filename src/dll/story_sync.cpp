@@ -103,7 +103,6 @@ using PFN_ItemWindow = void(__fastcall*)(std::uintptr_t, std::uint32_t);
 constexpr std::uintptr_t kIconLoad = 0x3B0CC0;  // (n): loads the box's icon; a box waits until it's in (exe+0x3B0BF0)
 constexpr std::uint8_t kIconLoadBytes[] = {0x83, 0xF9, 0xFF, 0x74, 0x4D, 0x53, 0x48, 0x83, 0xEC, 0x40};
 using PFN_IconLoad = void(__fastcall*)(std::uint32_t);
-constexpr std::uintptr_t kItemRecord = 0x3E39A0;  // (item) -> record (+8 u16 name message, +0x14 u16 n) or 0
 constexpr std::uint8_t kItemRecordBytes[] = {0x48, 0x8B, 0x15, 0xC9, 0x19, 0x64, 0x02, 0x45, 0x33, 0xC0};
 using PFN_ItemRecord = std::uintptr_t(__fastcall*)(std::uint32_t);
 constexpr std::uintptr_t kMessage = 0x3AD9A0;  // (message id) -> text or 0
@@ -825,11 +824,11 @@ void StorySyncInit(bool host) {
     }
     if (bytesMatch(kItemWindow, kItemWindowBytes, sizeof(kItemWindowBytes)) &&
         bytesMatch(kIconLoad, kIconLoadBytes, sizeof(kIconLoadBytes)) &&
-        bytesMatch(kItemRecord, kItemRecordBytes, sizeof(kItemRecordBytes)) &&
+        bytesMatch(game::kItemRecord, kItemRecordBytes, sizeof(kItemRecordBytes)) &&
         bytesMatch(kMessage, kMessageBytes, sizeof(kMessageBytes))) {
         g_itemWindow = reinterpret_cast<PFN_ItemWindow>(ExeBase() + kItemWindow);
         g_iconLoad = reinterpret_cast<PFN_IconLoad>(ExeBase() + kIconLoad);
-        g_itemRecord = reinterpret_cast<PFN_ItemRecord>(ExeBase() + kItemRecord);
+        g_itemRecord = reinterpret_cast<PFN_ItemRecord>(ExeBase() + game::kItemRecord);
         g_message = reinterpret_cast<PFN_Message>(ExeBase() + kMessage);
     } else {
         Log("story sync: the item window's bytes differ (different game build?): the other player's items show no box");
