@@ -792,8 +792,9 @@ def jafar_rc(copies, a, out):
     the host's copy's are logged (0xA = the carpet). The friend's Sora is kept beside Jafar's stomach, attacking (its
     break offers the RC, your note 2026-11-28) and pressing triangle, until its Roll Up / Spin Burst (640 / 641) has run
     in the host's game and let go; Jafar's HP in the host's game is logged before and after (the friend's hits count); then Jafar's height in the host's game (start
-    about -22459; F965's sink: -19318), and both Soras' motion and action 4 s later, and after an arena change if one
-    comes within 60 s. PASS = no crash, Jafar let go within 1500 of his start, no Sora left in the ground action."""
+    about -22459; F965's sink: -19318), and both Soras' motion and action 4 s later. --rounds N: N RCs in a row (TODO 1.315: after an arena change); each change of the host's
+    copy's action is listed. PASS = no crash, Jafar let go within 1500 of his start each round, no Sora left in the
+    ground action."""
     import netbench
     host, friend = copies
     load_both(copies, a.slot, a.room)
@@ -808,10 +809,7 @@ def jafar_rc(copies, a, out):
     hp = lambda: read_u(host, read_u(host, jaf["A"] + 0x5C0, 8), 4)  # stat channel 0 = HP (puppet.cpp kActorStats)
     hp0 = hp()
     out.append(f"Jafar host {jaf['A']:#x} at {f3(host, jaf['A'] + 0x70)}; actions (id, flags): {acts()}")
-    marks = {c.name: c.mark() for c in copies}
-    ran = lambda: any("carried out" in l or "run 1 (from the f" in l for l in host.since(marks["A"])
-                      if "reaction sync" in l and ("640" in l or "run" in l))
-    freed = lambda: any("grab sync: our Sora freed from the grabber's motion" in l for l in friend.since(marks["B"]))
+    import datetime
     import threading
     bases, stop = [], threading.Event()
 
@@ -834,49 +832,106 @@ def jafar_rc(copies, a, out):
                 pass
             time.sleep(0.03)
 
-    threading.Thread(target=watch_base, daemon=True).start()
-    end, put, side = time.time() + 240, 0.0, 0
-    while time.time() < end and not freed():
-        if time.time() - put >= 3.0:  # beside the stomach, about 1000 above Jafar's origin, four sides in turn
-            put, side = time.time(), side + 1
-            dx, dz = ((500, 0), (0, 500), (-500, 0), (0, -500))[side % 4]
+    changes = []
+
+    def watch_actions():  # TODO 1.315: each change of the host's copy's action (and the friend's Sora's), at the log's clock
+        seen = None
+        while not stop.is_set():
             try:
-                p = f3(friend, bench.actor_by_model(friend, "B_AL020") + 0x70)
-                bench.debug("B", 15, p[0] + dx, p[1] - 1000, p[2] + dz, fmt="<Iifff")
-            except OSError:
-                pass
-            if side % 8 == 0:
-                out.append(f"  {time.time() - end + 240:.0f} s: Jafar HP {hp()}")
-        friend.game.pad.run(["tap", "cross", "wait", "120", "tap", "triangle", "wait", "60"])
+                now = (action_of(host, copy), action_of(friend, head(friend)))
+                if now != seen:
+                    seen = now
+                    (ci, cf), (fi, ff) = now
+                    changes.append(f"{datetime.datetime.now().strftime('%H:%M:%S.%f')[:-3]} copy {ci:#x}/{cf:#x} "
+                                   f"motion {bench.motion(host, copy)} y {f3(host, copy + 0x70)[1]:.0f}; "
+                                   f"friend Sora {fi:#x}/{ff:#x}")
+            except Exception as e:  # noqa: BLE001 - a read during a load; the watch goes on
+                if not changes or "read failed" not in changes[-1]:
+                    changes.append(f"{datetime.datetime.now().strftime('%H:%M:%S.%f')[:-3]} read failed: {e!r}")
+            time.sleep(0.05)
+
+    threading.Thread(target=watch_base, daemon=True).start()
+    threading.Thread(target=watch_actions, daemon=True).start()
+    ok = True
+    for round_ in range(1, a.rounds + 1):  # TODO 1.315: the second RC comes after an arena change (F965's sink)
+        if round_ > 1:  # as on 11-29: Jafar's capture of the copy, then his arena change while it holds the copy
+            # On 11-29 his script went mode_battle_boss -> btl_super_hard -> atk_black_storm (the arena change) after
+            # the capture; on the bench it takes btl_normal, so the dev command 'act' starts atk_black_storm then.
+            import kh2cmd
+            m3, end, acted = host.mark(), time.time() + 180, 0
+            placed = lambda: any("changed the arena and placed the friend's copy" in l for l in host.since(m3))
+            caught = lambda: sum("B_AL020 grabs the friend's Sora copy" in l for l in host.since(m3))
+            while time.time() < end and not placed():
+                try:
+                    p = f3(friend, bench.actor_by_model(friend, "B_AL020") + 0x70)
+                    bench.debug("B", 15, p[0] + 500, p[1] - 1000, p[2], fmt="<Iifff")
+                except OSError:
+                    pass
+                for _ in range(15):
+                    time.sleep(0.2)
+                    host.lines()
+                    if caught() > acted:
+                        acted = caught()
+                        reply = kh2cmd.query(bench.COPIES["A"]["debug"], f"act {jaf['A']:x} atk_black_storm")
+                        out.append(f"round {round_}: capture {acted}, act atk_black_storm: {reply[-1] if reply else reply}")
+                        break
+            out.append(f"round {round_}: an arena change placed the copy: {placed()}")
+            time.sleep(2)
+            for slot in (1, 2, 1, 2):  # as on 11-29: the friend's spells in the air (0x7B, 0x7D), then the RC
+                s = read_u(friend, friend.game.base + 0x2A171C8, 8)
+                sh = read_u(friend, s + 0x5C0, 8) if s else 0
+                if sh:  # a full MP gauge (as medals)
+                    write_mem(friend, sh + 0x180, peek.read(friend.game.h, sh + 0x184, 4))
+                friend.game.pad.run(["tap", "circle", "wait", "250"])  # a carpet jump (action 0x14)
+                bench.debug("B", 14, slot)
+                out.append(f"round {round_}: the friend casts magic slot {slot} at "
+                           f"{datetime.datetime.now().strftime('%H:%M:%S.%f')[:-3]}; copy action {action_of(host, copy)}")
+                time.sleep(3)
+            out.append(f"round {round_}: after the spells: copy action {action_of(host, copy)}")
+        marks = {c.name: c.mark() for c in copies}
+        rc_mark = []  # the friend's log mark once the host ran its Spin Burst (641): only that RC's let go counts
+
+        def freed():
+            if not rc_mark and any("the friend used command 641" in l for l in host.since(marks["A"])):
+                rc_mark.append(friend.mark())
+            return bool(rc_mark) and any("grab sync: our Sora freed from the grabber's motion" in l
+                                         for l in friend.since(rc_mark[0]))
+        end, put, side = time.time() + 240, 0.0, 0
+        while time.time() < end and not freed():
+            if time.time() - put >= 3.0:  # beside the stomach, about 1000 above Jafar's origin, four sides in turn
+                put, side = time.time(), side + 1
+                dx, dz = ((500, 0), (0, 500), (-500, 0), (0, -500))[side % 4]
+                try:
+                    p = f3(friend, bench.actor_by_model(friend, "B_AL020") + 0x70)
+                    bench.debug("B", 15, p[0] + dx, p[1] - 1000, p[2] + dz, fmt="<Iifff")
+                except OSError:
+                    pass
+                if side % 8 == 0:
+                    out.append(f"  round {round_}, {time.time() - end + 240:.0f} s: Jafar HP {hp()}")
+            friend.game.pad.run(["tap", "cross", "wait", "120", "tap", "triangle", "wait", "60"])
+            for c in copies:
+                c.lines()
+                if c.crash or not c.alive():
+                    raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+        if not freed():
+            out.append(f"round {round_}: the friend's RC didn't run and let go within 240 s (Jafar HP {hp0} -> {hp()})")
+            ok = False
+            break
+        time.sleep(4)
+        jy = f3(host, jaf["A"] + 0x70)[1]
+        motions = f"host Sora motion {bench.motion(host, head(host))}, friend Sora motion {bench.motion(friend, head(friend))}"
+        host.lines()
+        before = [l[:12] + " " + l[13:].split(":")[0] for l in host.since(marks["A"])
+                  if "changed the arena and placed" in l or "the copy before the friend's RC" in l]
+        out.append(f"round {round_}: after the let go: Jafar y {jy:.0f} (start {start_y:.0f}), HP {hp0} -> {hp()}; "
+                   f"{motions}; actions {acts()}; host lines this round: {before}")
         for c in copies:
-            c.lines()
-            if c.crash or not c.alive():
-                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"jafar_rc_after{round_}_{c.name}.png"))
+        ok = ok and abs(jy - start_y) < 1500 and action_of(friend, head(friend))[0] != 0 and             action_of(host, head(host))[0] != 0
     stop.set()
     out.append(f"the friend's shot bases: {bases}")
-    if not freed():
-        out.append(f"the friend's RC didn't run and let go within 240 s (Jafar HP {hp0} -> {hp()})")
-        return False
-    time.sleep(4)
-    jy = f3(host, jaf["A"] + 0x70)[1]
-    motions = f"host Sora motion {bench.motion(host, head(host))}, friend Sora motion {bench.motion(friend, head(friend))}"
-    out.append(f"after the let go: Jafar y {jy:.0f} (start {start_y:.0f}), HP {hp0} -> {hp()}; {motions}; actions {acts()}")
-    for c in copies:
-        bench.screenshot(c.hwnd, os.path.join(OUT, f"jafar_rc_after_{c.name}.png"))
-    ok = abs(jy - start_y) < 1500 and action_of(friend, head(friend))[0] != 0 and action_of(host, head(host))[0] != 0
-    m2 = host.mark()
-    arena = lambda: any("changed the arena" in l for l in host.since(m2))
-    end = time.time() + 60
-    while time.time() < end and not arena():
-        host.lines()
-        time.sleep(0.5)
-    if arena():
-        time.sleep(4)
-        out.append(f"after an arena change: host Sora motion {bench.motion(host, head(host))}, friend Sora motion "
-                   f"{bench.motion(friend, head(friend))}; actions {acts()}")
-        ok = ok and action_of(friend, head(friend))[0] != 0 and action_of(host, head(host))[0] != 0
-    else:
-        out.append("no arena change within 60 s")
+    out.append("the copy's action changes (id/flags; 0xa = the carpet):")
+    out.extend("  " + c for c in changes[:200])
     for c in copies:
         c.lines()
         if c.crash or not c.alive():

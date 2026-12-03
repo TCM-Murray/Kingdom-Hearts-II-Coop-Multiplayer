@@ -799,10 +799,51 @@ constexpr float kBlendMin = 2.0f;  // the game blends only over this many frames
 // flags +0xC} at handle actor +0xC, flag 0x20 = the carpet's (0xA, 0x14 jump, 0x15 blow; L2141, L2142). Not the
 // airborne bit: a hit's launch may set it, and F871's idle before the friend's RC is there to stop that. Read in the
 // frame it's used: nothing kept.
-int CarpetAction(std::uintptr_t actor) {
-    std::uint32_t h = 0, id = 0, flags = 0;
+// An actor's action id and flags (the action object above); false when it can't be read.
+bool ActionOf(std::uintptr_t actor, std::uint32_t& id, std::uint32_t& flags) {
+    std::uint32_t h = 0;
     const std::uintptr_t act = actor && ReadAny(actor + kSysJumper, &h) ? DecodeHandle(h) : 0;
-    return act && ReadAny(act + 8, &id) && ReadAny(act + 0xC, &flags) && (flags & 0x20) ? static_cast<int>(id) : -1;
+    return act && ReadAny(act + 8, &id) && ReadAny(act + 0xC, &flags);
+}
+
+int CarpetAction(std::uintptr_t actor) {
+    std::uint32_t id = 0, flags = 0;
+    return ActionOf(actor, id, flags) && (flags & 0x20) ? static_cast<int>(id) : -1;
+}
+
+// TODO 1.315 (your pick 2026-12-03, F1081): in our game a hit or the copy's own air cast puts the friend's copy in the
+// carpet jump, and the friend's own jump motion played on it then drops it to action 1, out of the carpet for good; the
+// friend's next RC then got our ground idle and Jafar sank (F965). While our Sora rides a carpet and no grab holds the
+// copy, a copy out of the carpet actions for kOffCarpetFrames gets the carpet action back, by the game's own action set
+// (L2141, L2143). The wait lets a short change by the game pass. The count belongs to the copy it started on (reset
+// when the copy changes or a frame doesn't qualify); everything else is read in the frame.
+constexpr std::uint64_t kOffCarpetFrames = 30;
+std::uintptr_t g_offCarpetCopy = 0;
+std::uint64_t g_offCarpetSince = 0;
+std::uint32_t g_carpetBacks = 0;
+
+void KeepCopyOnCarpet(std::uintptr_t copy) {
+    std::uintptr_t ours = 0;
+    std::uint32_t id = 0, flags = 0;
+    const bool off = copy && ReadAny(ExeBase() + game::kListHead, &ours) && CarpetAction(ours) >= 0 &&
+                     !GrabSyncCopyHeld() && ActionOf(copy, id, flags) && !(flags & 0x20);
+    if (!off || copy != g_offCarpetCopy) {
+        g_offCarpetCopy = off ? copy : 0;
+        g_offCarpetSince = off ? g_frame : 0;
+        return;
+    }
+    if (g_frame - g_offCarpetSince < kOffCarpetFrames) return;
+    g_offCarpetCopy = 0, g_offCarpetSince = 0;
+    __try {
+        reinterpret_cast<PFN_SetAction>(ExeBase() + kSetAction)(copy, 0xA);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: putting the copy back in the carpet action failed (exception)");
+        return;
+    }
+    if (g_carpetBacks++ < 20)
+        Log("grab sync: the copy was out of the carpet actions (action %#x, flags %#x) for %llu frames while our Sora "
+            "rides one: put back in the carpet action 0xa (TODO 1.315)", id, flags,
+            static_cast<unsigned long long>(kOffCarpetFrames));
 }
 
 // The ground idle as trap_obj_idle does it, unless the actor rides a carpet (above). `what` names it for the log.
@@ -3357,6 +3398,7 @@ void GrabSyncFrame() {
         FollowerFrame();  // TODO 1.338 step 3: its end frees the copy before the held place and the let go below
         ReleaseFlashes();
         std::uintptr_t copy = PuppetCloneActor();
+        KeepCopyOnCarpet(copy);
         if (g_grab) {
             Trace(copy);
             bool held = copy && StillGrabbed(copy);
