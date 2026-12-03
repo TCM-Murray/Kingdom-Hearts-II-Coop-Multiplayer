@@ -46,7 +46,6 @@ constexpr std::uint8_t kRequestTransitionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08
                                                     0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
 // Safe-state gates (leads from Volpestyle's pointer map, logged here so they
 // can be checked against what we see in game):
-constexpr std::uintptr_t kOpenMenu = 0x7435D0;         // u8: 0xFF = no menu
 using game::kFrozenGroups;
 using game::kTreasureInfo;
 constexpr std::uintptr_t kSceneState = 0xB65210;       // u32: 3 = a story cutscene is playing
@@ -196,7 +195,7 @@ bool ItemWindowUp() {
 const char* NotSafeReason() {
     if (g_hold) return "leaving to the title screen";
     if (Read<std::uint8_t>(game::kInField) == 0) return "room loading";
-    if (Read<std::uint8_t>(kOpenMenu) != 0xFF) return "menu open";
+    if (Read<std::uint8_t>(game::kOpenMenu) != 0xFF) return "menu open";
     if (Read<std::uint32_t>(kFrozenGroups) != 0) return "entities frozen (cutscene?)";
     if (Read<std::uintptr_t>(game::kListHead) == 0) return "no Sora";
     if (Read<std::uint32_t>(game::kSoraSlot) == 0) return "Sora is down";
@@ -274,7 +273,7 @@ void LogTransition(const LocationPacket* p, std::uint32_t fade, int mode, std::u
         "%u extra %d); we are in 0x%02X/0x%02X programs %u/%u/%u, frozen 0x%X, menu 0x%02X, Sora (%.0f, %.0f, %.0f); "
         "from %s", p->world, p->room, p->door, p->map, p->btl, p->evt, fade, mode, flag, extra, Read<std::uint8_t>(game::kNow),
         Read<std::uint8_t>(game::kNow + 1), Read<std::uint16_t>(game::kNow + 4), Read<std::uint16_t>(game::kNow + 6),
-        Read<std::uint16_t>(game::kNow + 8), Read<std::uint32_t>(kFrozenGroups), Read<std::uint8_t>(kOpenMenu), x, y, z,
+        Read<std::uint16_t>(game::kNow + 8), Read<std::uint32_t>(kFrozenGroups), Read<std::uint8_t>(game::kOpenMenu), x, y, z,
         chain);
 }
 
@@ -310,7 +309,7 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
     // A scene's own move at its end (frozen 3, no menu, in the field; F538) into this room again (F536): while the
     // host is still in our version it waits for the host's load of this room (ReplayRefusedMove), TODO 5.23.
     if (g_follow && sameRoom && Read<std::uint8_t>(game::kInField) != 0 && Read<std::uint32_t>(kFrozenGroups) == 3 &&
-        Read<std::uint8_t>(kOpenMenu) == 0xFF) {
+        Read<std::uint8_t>(game::kOpenMenu) == 0xFF) {
         const char* pass = !g_lockDoors                   ? "the door lock is off"
                            : !HostPresent()               ? "the host isn't here (no Sora, or silent)"
                            : !hostRoom                    ? "the host is in another room"
@@ -420,7 +419,7 @@ bool ReplayRefusedMove(std::uint8_t world, std::uint8_t room, bool hostLoads) {
         return false;
     }
     std::uint8_t menu = 0xFF;
-    if (ReadAny(ExeBase() + kOpenMenu, &menu) && menu != 0xFF) {
+    if (ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu != 0xFF) {
         if (!g_replayLater.valid)
             Log("follow: the host goes to world 0x%02X room 0x%02X: our own refused move waits until our menu 0x%02X "
                 "has closed", world, room, menu);
@@ -511,7 +510,7 @@ void GummiProbe() {
         return;
     }
     std::uint32_t door = Read<std::uint8_t>(game::kNow + 2), inField = Read<std::uint8_t>(game::kInField),
-                  menu = Read<std::uint8_t>(kOpenMenu), route = Read<std::uint32_t>(kGummiRoute),
+                  menu = Read<std::uint8_t>(game::kOpenMenu), route = Read<std::uint32_t>(kGummiRoute),
                   ex = Read<std::uint8_t>(kGummiRoute + 4), mission = Read<std::uint32_t>(kGummiMission),
                   scrollState = Read<std::uint32_t>(kScroll + 0xD0);
     bool frozen = Read<std::uint32_t>(kFrozenGroups) != 0, sora = Read<std::uintptr_t>(game::kListHead) != 0,
@@ -748,7 +747,7 @@ void FollowFrame() {
     DebugWarpFrame();
     GummiProbe();
     if (!g_follow) return;
-    if (std::uint8_t menu = 0; g_replayLater.valid && ReadAny(ExeBase() + kOpenMenu, &menu) && menu == 0xFF) {
+    if (std::uint8_t menu = 0; g_replayLater.valid && ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu == 0xFF) {
         // Our menu has closed: one try (a menu still closing notes it again), and only for the request it was noted
         // for, in the field.
         auto later = g_replayLater;
@@ -760,7 +759,7 @@ void FollowFrame() {
     // Not under our menu (the party window after a fight, F660) nor while a replay waits for one (g_replayLater).
     if (std::uint8_t menu = 0; g_refused.valid && g_refused.shortWait && g_frame - g_refused.frame > kShortWaitFrames &&
         Read<std::uint8_t>(game::kInField) != 0 && !MoveOnItsWay() && !g_replayLater.valid &&
-        ReadAny(ExeBase() + kOpenMenu, &menu) && menu == 0xFF) {
+        ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu == 0xFF) {
         g_refused.valid = false;
         LocationPacket q = g_refused.p;
         TakeHostPrograms(q);  // the host's only if they differ from ours now

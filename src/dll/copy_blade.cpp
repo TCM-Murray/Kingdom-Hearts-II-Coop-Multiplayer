@@ -42,7 +42,6 @@ constexpr std::uint16_t kVersion = 1;
 constexpr std::uintptr_t kRecord = 0x9ABDA0;        // Sora's character record: u16 +0 the Keyblade item
 constexpr std::uintptr_t kFormItems = 0xE04;        // + 0x38 x (form - 1): the form record's Keyblade item
 constexpr int kForms = 10;
-constexpr std::uintptr_t kOpenMenu = 0x7435D0;      // u8: 0xFF no menu open (pause_sync.cpp)
 constexpr std::uint32_t kResendMs = 2000;
 constexpr std::uintptr_t kWeaponOf = 0x3EF8B0;      // (kind, item) -> weapon object
 using game::kWeaponObject;                          // (entry, slot) -> the game's pick from our save
@@ -455,7 +454,7 @@ void CopyBladeFrame() {
         ReadOurs(p);
         if (!p.main) return;
         bool changed = !g_sentAny || p.main != g_sent.main || std::memcmp(p.forms, g_sent.forms, sizeof(p.forms));
-        bool menuOpen = Read<std::uint8_t>(ExeBase() + kOpenMenu) != 0xFF;
+        bool menuOpen = Read<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF;
         std::uint64_t now = GetTickCount64();
         if (changed && !menuOpen) {
             if (g_sentAny)

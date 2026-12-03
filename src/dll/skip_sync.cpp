@@ -20,6 +20,7 @@
 // before our game has started the first; by name alone the skip was dropped and the friend sat in scenes it can't skip
 // with the host alone in the fight (F834).
 
+#include "game.hpp"
 #include "skip_sync.hpp"
 
 #include <windows.h>
@@ -40,7 +41,6 @@ constexpr std::uintptr_t kSkipRequest = 0xB64F9C;  // u8: 1 = end the scene on i
 constexpr std::uintptr_t kSceneFrame = 0xB64F98;   // s32: the scene's frame
 constexpr std::uintptr_t kSceneState = 0xB65210;  // u32: 3 = playing, 4 = ending (skipped or done)
 constexpr std::uintptr_t kSceneName = 0xB65578;   // char[]: the scene's name (SetProject), e.g. hb_event_107
-constexpr std::uintptr_t kOpenMenu = 0x7435D0;    // u8: 0xFF = no menu
 constexpr int kScenePlaying = 3;
 constexpr std::uint32_t kMagic = 0x4B32484B;  // "KH2K"
 constexpr std::uint16_t kVersion = 1;
@@ -144,7 +144,7 @@ bool CatchUpWants() {
     }
     if (!behind) return false;
     g_catchUpBehind = true;
-    if (!Skippable() || Read<std::uint8_t>(kOpenMenu) != 0xFF) return false;
+    if (!Skippable() || Read<std::uint8_t>(game::kOpenMenu) != 0xFF) return false;
     ++g_catchUpSkips;
     return true;
 }
@@ -195,7 +195,7 @@ void SkipSyncFrame() {
     if (g_pending.valid && g_frame > g_pending.until) {
         Log("skip sync: the host's skip of '%s' wasn't used: no such cutscene here within 5 s", g_pending.scene);
         g_pending.valid = false;
-    } else if (g_pending.valid && Skippable() && Read<std::uint8_t>(kOpenMenu) == 0xFF) {
+    } else if (g_pending.valid && Skippable() && Read<std::uint8_t>(game::kOpenMenu) == 0xFF) {
         char scene[32];
         SceneName(scene, sizeof(scene));
         named = g_pending.anyScene || std::strcmp(scene, g_pending.scene) == 0;

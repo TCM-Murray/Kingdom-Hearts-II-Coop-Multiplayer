@@ -49,7 +49,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kOpenMenu = 0x7435D0;
 constexpr std::uint8_t kMenuNone = 0xFF, kMenuCombatPause = 0x08, kMenuFlightPause = 0x0B, kMenuStart = 0x0A;
 constexpr std::uintptr_t kBattle = 0x2A11404;
 constexpr std::uintptr_t kSceneState = 0xB65210;  // u32: 3 = a story cutscene is playing (its pause is menu 0x08 too)
@@ -395,7 +394,7 @@ int PauseSyncScreen(const char** line) {
     return 3;
 }
 
-std::uint8_t PauseSyncOpenMenu() { return Read<std::uint8_t>(kOpenMenu); }
+std::uint8_t PauseSyncOpenMenu() { return Read<std::uint8_t>(game::kOpenMenu); }
 
 bool PauseSyncFollowing() { return g_following; }
 
@@ -415,7 +414,7 @@ void PauseSyncFrame() {
     if (!g_on) return;
     ++g_frame;
     TutorialFrame();
-    std::uint8_t menu = Read<std::uint8_t>(kOpenMenu);
+    std::uint8_t menu = Read<std::uint8_t>(game::kOpenMenu);
     if (InputRawButtons() & kStart) g_startAt = g_frame;
     StartMenuFrame(menu);
     // The Game Over screen sets the same menu value as the combat pause (bench 17:38:59 and
