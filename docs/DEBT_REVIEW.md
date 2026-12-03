@@ -230,6 +230,10 @@ Then aim it at the two P0 crashes:
 
 Run in Git Bash from the repository root, on `network` at `ce73974`.
 - Addresses: `git grep -l 0x717008 -- src/dll | wc -l` (likewise for the other four).
+- Addresses declared in 2+ files (since session 95; session 81's script wasn't kept, so its 57 isn't comparable): in
+  each `.cpp`, `.hpp` and `.inc` of `src/dll`, comments and strings stripped in one pass, the values of
+  `constexpr ... k<Name> = 0x...` declarations from 0x10000 to 0x3000000 (exe addresses; struct offsets below 0x10000
+  left out). An address counts once per file, `game.hpp` included; its extra copies are its files minus one.
 - Their names: `git grep -h "constexpr std::uintptr_t k[A-Za-z]* = 0x2A171C8" -- src/dll`.
 - The `Read` helpers: `git grep -n -A4 "^T Read(std::uintptr_t" -- src/dll`. A body with `ExeBase() +` takes an
   offset; one with `ReadAny` / `SafeRead` is safe.
@@ -268,5 +272,15 @@ signature) is missed, so the counts are lower bounds.
   `game::kX`, including 51 raw literals the section 5 counts missed (40 of them 0x2A171C8).
   Six constants nothing used were removed. Addresses declared in 2+ files: 63 to 57, extra copies 191 to 106. The
   built DLL's `.text`, `.data`, `.pdata` and `.reloc` stayed byte-identical; bench `hud2` PASS. The rest: TODO 8.13.
-- **Step 2.2:** not started: TODO 8.14.
-- **Step 3:** not started: TODO 8.15.
+- **Step 2.1, continued (session 95, 2026-12-04, commits bee0f52 to ae3c716):** eleven addresses `game.hpp` already
+  declared lost their older copies: `kFriendSlots`, `kPlayerPtr`, `kEncodeHandle`, `kOpenMenu`, `kSetMotion`,
+  `kSummonState`, `kSoraRecord`, `kSceneActors`, `kPad0`, `kObjectLoaded`, `kItemRecord`, with seven raw literals and
+  six second names (`kFriend1Actor`, `kPlayer`, `kHandleOf`, `kMotionStep`, `kRecords`, `kRecord`). Exe addresses
+  declared in 2+ files: 49 to 38, extra copies 89 to 48 (section 5's count). `.text`, `.data`, `.pdata` and `.reloc`
+  byte-identical after each step; bench `hud2` PASS.
+- **Step 2.2:** not started: TODO 8.14. The 30 helpers today (2026-12-04; section 2.2's table is older): 11 take an
+  exe offset (coop_save, downed, follow, fx_pool, game_over, link_menu, link_watch, mickey_sync, pause_sync, skip_sync,
+  title_menu), 17 a full address with a raw read, 2 use `ReadAny` (copy_blade, form_look).
+- **Step 3:** TODO 8.15. Its inventory is [`LIVENESS_INVENTORY.md`](LIVENESS_INVENTORY.md) (session 95, at ae3c716):
+  about 165 game objects held across frames, 13 guarded only by `__try` and 7 by nothing at their weakest use, 8
+  rules for actors. The registry starts with its five weakest (your pick), not the Keyblade code. No code yet.
