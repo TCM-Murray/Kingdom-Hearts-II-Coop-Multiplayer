@@ -72,7 +72,6 @@ namespace {
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
 constexpr std::uint16_t kVersion = 5;  // v5: an effect end names its effect's owner, entry and age (TODO 1.295)
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918;
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;  // u64[2] party members (Donald's and Goofy's places)
 constexpr std::uintptr_t kEncodeHandle = 0x4AD240;  // (object) -> handle
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
 constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
@@ -2160,8 +2159,8 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         // Enemies, field objects and NPCs; of a companion only its own scripts' effects (the friend's companions run no
         // script: Donald's spells were missing there, TODO 1.128, F395).
         companion = (kind == kEffectStart || kind == kEffectStartPos || IsVoiceCall(table, index)) &&
-                         (actor == Read<std::uintptr_t>(ExeBase() + kFriendSlots) ||
-                          actor == Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8));
+                         (actor == Read<std::uintptr_t>(ExeBase() + game::kFriendSlots) ||
+                          actor == Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8));
         if (!WorldSyncShared(actor) && !companion) return;
         if (table == 4 && index == 4 && ReactionSyncRcUser(actor) && GrabSyncFollows(actor)) {  // both (above)
             static std::uint32_t logs = 0;

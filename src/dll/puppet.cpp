@@ -38,7 +38,6 @@ namespace kh2coop {
 namespace {
 
 // Verified (VERIFIED_OFFSETS.md).
-constexpr std::uintptr_t kFriend1Actor = 0x2A239B0;  // u64 -> Donald's actor (model P_EX020)
 constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kEntityPos = 0x30;          // f32 x, y, z
 constexpr std::uintptr_t kEntitySin = 0x40;          // f32 sin(facing)
@@ -107,7 +106,6 @@ constexpr std::uint32_t kHitInfoOnMickey = 1u << 26;
 // helper object at actor+0xDF8, which a Sora actor lacks. So instead GetFriend
 // answers "the copy" for the empty slot to every caller outside companion AI
 // and the party manager.
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;  // u64[2]
 constexpr std::uintptr_t kGetFriend = 0x3C3270;     // (index) -> actor
 constexpr std::uint8_t kGetFriendBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D};
 struct RvaRange {
@@ -925,8 +923,8 @@ const char* WhoIs(std::uintptr_t actor) {
     std::uintptr_t exe = ExeBase();
     if (actor == *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead)) return "Sora";
     if (actor && actor == g_clone) return "Sora copy";
-    if (actor == *reinterpret_cast<const std::uintptr_t*>(exe + kFriend1Actor)) return "companion 1";
-    if (actor == *reinterpret_cast<const std::uintptr_t*>(exe + kFriend1Actor + 8)) return "companion 2";
+    if (actor == *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots)) return "companion 1";
+    if (actor == *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots + 8)) return "companion 2";
     return "other";
 }
 
@@ -2104,7 +2102,7 @@ std::uint32_t g_scanSkipped = 0;  // child pointers not read (unreadable or guar
 void ScanEnemy(std::uintptr_t enemy) {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
-    std::uintptr_t friend0 = *reinterpret_cast<const std::uintptr_t*>(exe + kFriendSlots);
+    std::uintptr_t friend0 = *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots);
     if (!sora) return;
     std::uint32_t soraHandle = *reinterpret_cast<const std::uint32_t*>(sora + 8) & 0x7FFFFFFF;
     std::uint32_t friendHandle = friend0 ? *reinterpret_cast<const std::uint32_t*>(friend0 + 8) & 0x7FFFFFFF : 0;
@@ -2158,8 +2156,8 @@ void LogCallerStats() {
 void LogPartyFlags() {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t who[] = {*reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead), g_clone,
-                            *reinterpret_cast<const std::uintptr_t*>(exe + kFriend1Actor),
-                            *reinterpret_cast<const std::uintptr_t*>(exe + kFriend1Actor + 8)};
+                            *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots),
+                            *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots + 8)};
     const char* names[] = {"Sora", "Sora copy", "companion 1", "companion 2"};
     for (int i = 0; i < 4; ++i) {
         if (!who[i]) continue;
@@ -2826,7 +2824,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                                     : g_debugWho == 3 ? g_clone
                                     : g_debugWho == 5 ? MickeyOurStandIn()
                                     : g_debugWho == 4 ? 0
-                                                      : *reinterpret_cast<const std::uintptr_t*>(exe + kFriend1Actor + 8 * (g_debugWho - 1));
+                                                      : *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots + 8 * (g_debugWho - 1));
             // who 4 (crown research): every Sora actor of the running cutscene (actor table *(exe+0xB653E0),
             // 0x60 rows of 40 bytes {object, id, handle}), each once, for 30 frames
             if (g_debugWho == 4 && a && IsSceneActor(a)) {

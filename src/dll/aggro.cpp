@@ -53,7 +53,6 @@ constexpr std::uint8_t kRecordAttackerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0
 constexpr std::uintptr_t kSetTarget = 0x3BE2B0;
 constexpr std::uint8_t kSetTargetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57};
 using game::kIsActorValid;                           // (actor) -> bool: in the entity list, not dying
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;
 constexpr std::uintptr_t kEncodeHandle = 0x4AD240;  // (object) -> compressed pointer
 constexpr std::uintptr_t kActorPos = 0x640 + 0x30;  // entity position x, y, z
 constexpr std::uintptr_t kTargetSlot = 0xBF8;        // {cptr target, u32 point, cptr, u32 mode}
@@ -182,7 +181,7 @@ int ActorClass(std::uintptr_t a) {
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
     if (a == sora) return 1;
     for (int i = 0; i < 2; ++i)
-        if (a == *reinterpret_cast<const std::uintptr_t*>(exe + kFriendSlots + 8 * i)) return 2;
+        if (a == *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots + 8 * i)) return 2;
     return IsPlayerClass(a) ? 3 : 4;
 }
 
@@ -242,7 +241,7 @@ std::uintptr_t NearUpCompanion(std::uintptr_t enemy) {
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead), copy = PuppetCloneActor();
     float bestD = kSwapMinDist * kSwapMinDist;
     for (int i = 0; i < 2; ++i) {
-        std::uintptr_t c = *reinterpret_cast<const std::uintptr_t*>(exe + kFriendSlots + 8 * i);
+        std::uintptr_t c = *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots + 8 * i);
         if (!c || c == sora || c == copy || Team(c) != 1) continue;
         if (!reinterpret_cast<PFN_IsActorValid>(exe + kIsActorValid)(c)) continue;
         auto stats = *reinterpret_cast<const std::uintptr_t*>(c + kCompanionStats);

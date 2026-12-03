@@ -67,7 +67,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;   // u64[2] companion actors
 constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kEntityPos = 0x30, kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;
 constexpr std::uintptr_t kEntityAirborne = 0x104;
@@ -614,7 +613,7 @@ void UpdateMirrors() {
     bool fresh = AvatarLinkNowMs() - g_lastPacketMs < 1000 && g_remoteRoom == RoomKey() && !ownLimit;
     for (int slot = 0; slot < 2; ++slot) {
         Mirror& m = g_mirrors[slot];
-        std::uintptr_t actor = Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * slot);
+        std::uintptr_t actor = Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot);
         std::uintptr_t want = 0;
         std::uint16_t netId = 0;
         if (fresh && InExe(actor)) {
@@ -710,7 +709,7 @@ constexpr std::uint32_t kBorrowTimeoutMs = 5000;
 
 std::uintptr_t CompanionWithId(std::uint32_t objId) {
     for (int slot = 0; slot < 2; ++slot) {
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * slot);
+        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot);
         if (InExe(a) && ObjId(a) == objId) return a;
     }
     return 0;
@@ -718,7 +717,7 @@ std::uintptr_t CompanionWithId(std::uint32_t objId) {
 
 int CompanionSlot(std::uintptr_t actor) {
     for (int slot = 0; slot < 2; ++slot)
-        if (actor && Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * slot) == actor) return slot;
+        if (actor && Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot) == actor) return slot;
     return -1;
 }
 
@@ -1610,7 +1609,7 @@ void SendWorld() {
     Entry companionsNow[2];
     int companions = 0;
     for (int slot = 0; slot < 2; ++slot) {
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * slot);
+        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot);
         if (InExe(a) && FillEntry(companionsNow[companions], a, ObjId(a), static_cast<std::uint16_t>(slot + 1), kKindCompanion)) {
             UseDrawnPlace(companionsNow[companions], a);  // our Limit's partner (your pick 2026-10-13: like the friend's, TODO 1.57)
             ++companions;

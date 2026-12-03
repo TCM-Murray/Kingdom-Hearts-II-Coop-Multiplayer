@@ -99,7 +99,6 @@ constexpr std::uintptr_t kMagicList = 0x2A23A70;   // first entry of the spells'
 constexpr std::uintptr_t kScriptThread = 0x2A250B0;  // the script thread running now (+0x60 its actor), else 0
 constexpr std::uintptr_t kCastEntry = 0xDA0, kActorFlags124 = 0x124;
 constexpr std::uintptr_t kActorFlags6C8 = 0x6C8, kActorForm = 0xDE0;  // u32: bit 7 and the form give a spell's variant (L301)
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;  // u64[2] companion actors
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918;
 constexpr std::uintptr_t kActorMotionSet = 0x158;  // the actor's motion state: +0 its own file (a BAR), +0x10 the actor
 constexpr std::uintptr_t kActorMotion = 0x180, kActorMotionBank = 0x2B8;
@@ -753,7 +752,7 @@ std::uint8_t RoleOf(std::uintptr_t a, std::uint32_t& where) {
     if (a == PuppetCloneActor() || a == PuppetDrivenActor()) return kRoleNone;  // our copy of the peer
     if (g_host || PuppetOurLimitRunning() || PuppetLimitCommand())  // the friend: its own Limit's partner
         for (int slot = 0; slot < 2; ++slot)
-            if (a == Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * slot)) return kRoleCompanion;
+            if (a == Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot)) return kRoleCompanion;
     if (!InList(a)) return kRoleNone;
     where = static_cast<std::uint32_t>(a - ExeBase());
     return kRoleSameAddress;
@@ -1293,7 +1292,7 @@ std::uintptr_t __fastcall HookCast(std::uintptr_t actor, std::uint32_t spell, st
 // two weapons (1, 2: Goofy's shield). 0 = none of theirs.
 std::uintptr_t CompanionOf(std::uintptr_t inst, std::uint32_t& part) {
     for (int slot = 0; slot < 2; ++slot) {
-        std::uintptr_t c = Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * slot);
+        std::uintptr_t c = Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot);
         if (!c) continue;
         part = 0;
         if (inst == c + 0x80) return c;

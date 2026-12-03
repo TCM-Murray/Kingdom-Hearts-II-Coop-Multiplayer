@@ -35,7 +35,6 @@ constexpr std::uint32_t kMagic = 0x4932484B;  // "KH2I"
 constexpr std::uint16_t kVersion = 1;
 constexpr std::uintptr_t kCurrentLimit = 0x2A24CC0;  // the running Limit's object, 0 = none
 constexpr std::uintptr_t kLimitFlags = 0x54;        // its flags: bit 2 set by the Limit end exe+0x3D8F40
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;   // u64[2] party members
 constexpr std::uintptr_t kSummonState = 0x2A24EDC;   // u32, 2 = a summon is out
 constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
 constexpr std::uintptr_t kLeave = 0x400990;          // (member, float fade): leave for the Limit, on the bring-back list
@@ -101,7 +100,7 @@ const char* Model(std::uintptr_t a) {
     }
 }
 
-std::uintptr_t Slot(int i) { return Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * i); }
+std::uintptr_t Slot(int i) { return Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * i); }
 
 // A party member that is here and not already leaving.
 bool Staying(std::uintptr_t a) {

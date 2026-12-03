@@ -65,7 +65,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4F32484B;  // "KH2O"
 constexpr std::uint16_t kVersion = 3;  // 2: the summon's actors and their pose (summon_sync.cpp); 3: weapons (3.22)
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;    // u64[2] party members
 constexpr std::uintptr_t kSummonState = 0x2A24EDC;    // u32, 2 = a summon is out
 constexpr std::uintptr_t kList = 0x2AE9788;           // u32[] party places to build again
 constexpr std::uintptr_t kListCount = 0x2AE9790;      // i32
@@ -235,7 +234,7 @@ T Read(std::uintptr_t a) {
 }
 
 std::uint16_t Room() { return Read<std::uint16_t>(ExeBase() + game::kNow); }
-std::uintptr_t Slot(int i) { return Read<std::uintptr_t>(ExeBase() + kFriendSlots + 8 * i); }
+std::uintptr_t Slot(int i) { return Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * i); }
 
 const char* Model(std::uintptr_t a) {
     __try {

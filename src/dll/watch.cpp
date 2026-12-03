@@ -27,7 +27,6 @@ unsigned long g_swapThread = 0;
 namespace {
 
 constexpr std::uintptr_t kActorUpdateAge = 60;  // frames without updates before switching enemy
-constexpr std::uintptr_t kFriendSlots = 0x2A239B0;
 
 std::uintptr_t g_offsets[4] = {};  // fields watched (DR0..DR3)
 int g_offsetCount = 0;             // 0 = watch off
@@ -87,7 +86,7 @@ int ValueClass(std::uint32_t h) {
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
     if (sora && v >= sora && v < sora + 0x1000) return 1;
     for (int i = 0; i < 2; ++i) {
-        std::uintptr_t f = *reinterpret_cast<const std::uintptr_t*>(exe + kFriendSlots + 8 * i);
+        std::uintptr_t f = *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots + 8 * i);
         if (f && v >= f && v < f + 0x1000) return 2;
     }
     return v && IsOtherPlayerClass(v, sora) ? 4 : 3;
