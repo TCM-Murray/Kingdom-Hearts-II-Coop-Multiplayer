@@ -35,7 +35,6 @@ constexpr std::uint32_t kMagic = 0x4932484B;  // "KH2I"
 constexpr std::uint16_t kVersion = 1;
 constexpr std::uintptr_t kCurrentLimit = 0x2A24CC0;  // the running Limit's object, 0 = none
 constexpr std::uintptr_t kLimitFlags = 0x54;        // its flags: bit 2 set by the Limit end exe+0x3D8F40
-constexpr std::uintptr_t kSummonState = 0x2A24EDC;   // u32, 2 = a summon is out
 constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
 constexpr std::uintptr_t kLeave = 0x400990;          // (member, float fade): leave for the Limit, on the bring-back list
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
@@ -185,7 +184,7 @@ void BringBack(const char* why) {
         Log("limit sync: the other player's Limit ended (%s) while ours runs: our Limit's end brings our allies back", why);
         return;
     }
-    if (Read<std::uint32_t>(ExeBase() + kSummonState) == 2) {
+    if (Read<std::uint32_t>(ExeBase() + game::kSummonState) == 2) {
         Log("limit sync: the other player's Limit ended (%s) while our summon is out: the summon's end brings them back",
             why);
         return;

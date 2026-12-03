@@ -2914,7 +2914,6 @@ std::uint32_t g_copyHitsDropped = 0, g_copyHitsDroppedLogged = 0, g_copyDamageDr
 // Data Xigbar's sniper shots, made by his script, credited to the copy) only happen in our game, so they count here;
 // the friend's game sends no claims meanwhile (GrabSyncOurSoraHeld). And the friend's claims it held back.
 std::uint32_t g_heldCopyHits = 0, g_heldCopyDamage = 0, g_heldClaimsDropped = 0;
-constexpr std::uintptr_t kSummonState = 0x2A24EDC;  // u32, 2 = a summon is out (puppet.cpp)
 
 int HitSideOf(std::uintptr_t who, bool known) {
     if (!known || !who) return kHitUnknown;
@@ -2925,7 +2924,7 @@ int HitSideOf(std::uintptr_t who, bool known) {
     std::uint32_t team = Read<std::uint32_t>(who + 0x4DC);
     if (team == 2) return kHitEnemy;
     if (team == 3) return kHitTurret;
-    if (team == 1 && Read<std::uint32_t>(ExeBase() + kSummonState) == 2) return kHitSummon;
+    if (team == 1 && Read<std::uint32_t>(ExeBase() + game::kSummonState) == 2) return kHitSummon;
     if (team == 1 && ourLimit) return kHitLimit;
     return kHitOther;
 }

@@ -2278,14 +2278,13 @@ std::uintptr_t __fastcall HookRunCommand(void* actor, const std::uint16_t* recor
 constexpr std::uintptr_t kPlayerTick = 0x404A40;
 constexpr std::uint8_t kPlayerTickBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xCA, 0x48, 0x8B, 0xDA};
 constexpr std::uintptr_t kPlayerTickBase = 0x3A89A0;  // its first call (actor)
-constexpr std::uintptr_t kSummonState = 0x2A24EDC;    // u32, 2 = a summon is out
 using PFN_PlayerTick = void(__fastcall*)(void* self, void* actor);
 PFN_PlayerTick g_realPlayerTick = nullptr;
 std::uint32_t g_copySummonChecksSkipped = 0;
 
 void __fastcall HookPlayerTick(void* self, void* actor) {
     if (IsTheCopy(reinterpret_cast<std::uintptr_t>(actor)) &&
-        *reinterpret_cast<const volatile std::uint32_t*>(ExeBase() + kSummonState) == 2) {
+        *reinterpret_cast<const volatile std::uint32_t*>(ExeBase() + game::kSummonState) == 2) {
         if (g_copySummonChecksSkipped++ == 0)
             Log("command: a summon is out: the Sora copy doesn't run the summon checks (it would dismiss it)");
         reinterpret_cast<PFN_Void1>(ExeBase() + kPlayerTickBase)(actor);

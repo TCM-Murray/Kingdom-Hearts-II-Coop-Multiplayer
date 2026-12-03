@@ -65,7 +65,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4F32484B;  // "KH2O"
 constexpr std::uint16_t kVersion = 3;  // 2: the summon's actors and their pose (summon_sync.cpp); 3: weapons (3.22)
-constexpr std::uintptr_t kSummonState = 0x2A24EDC;    // u32, 2 = a summon is out
 constexpr std::uintptr_t kList = 0x2AE9788;           // u32[] party places to build again
 constexpr std::uintptr_t kListCount = 0x2AE9790;      // i32
 constexpr int kListMax = 2;                           // the game's own list (two places; the next field follows)
@@ -529,7 +528,7 @@ void __fastcall HookBringBack() {
     std::uint32_t from = Rva(_ReturnAddress());
     // Our hold is over at the form's or summon's own end, or once neither is up: a form ended by a Game Over and
     // Mickey's revive brings the party back from elsewhere (two PCs 2026-11-01 17:22, Goofy kept away in both games).
-    bool oursUp = Read<std::uint8_t>(ExeBase() + game::kFormByte) != 0 || Read<std::uint32_t>(ExeBase() + kSummonState) == 2;
+    bool oursUp = Read<std::uint8_t>(ExeBase() + game::kFormByte) != 0 || Read<std::uint32_t>(ExeBase() + game::kSummonState) == 2;
     bool ourEnd = !g_ourCall && (from == kFromDriveEnd[0] || from == kFromDriveEnd[1] || g_summonEnding ||
                                  (g_ours && !oursUp));
     auto* list = reinterpret_cast<std::uint32_t*>(ExeBase() + kList);
@@ -808,7 +807,7 @@ void FillStitch(std::uintptr_t a, StitchScreen* s) {
 
 void Send() {
     Packet p{kMagic, kVersion, AvatarLinkBuild(), ++g_seq, Room(), g_ours, Read<std::uint8_t>(ExeBase() + game::kFormByte),
-             static_cast<std::uint8_t>(Read<std::uint32_t>(ExeBase() + kSummonState)),
+             static_cast<std::uint8_t>(Read<std::uint32_t>(ExeBase() + game::kSummonState)),
              g_host && g_target ? g_target : g_bench, g_swaps, 0, {}, {}};
     if (p.summon == 2) {
         for (int k = 0; k < 2; ++k) FillSummon(Read<std::uintptr_t>(ExeBase() + game::kSummonSlots + 8 * k), &p.summons[k]);
@@ -993,7 +992,7 @@ void CompanionSyncFrame() {
             g_bench = Bench();  // the entry is per world: a new room's bench is no swap
             g_target = g_host ? g_bench : 0;
             g_swapStuck = 0;
-            if (g_ours && Read<std::uint8_t>(ExeBase() + game::kFormByte) == 0 && Read<std::uint32_t>(ExeBase() + kSummonState) != 2) {
+            if (g_ours && Read<std::uint8_t>(ExeBase() + game::kFormByte) == 0 && Read<std::uint32_t>(ExeBase() + game::kSummonState) != 2) {
                 Log("companion sync: room changed with no form or summon of ours up: places 0x%X ours no more", g_ours);
                 g_ours = 0;
             }
@@ -1001,7 +1000,7 @@ void CompanionSyncFrame() {
         // Our summon is out and nothing of ours is held: a room change (the load resets the summon state, and the new
         // room's summon is spawned with no leave call). The other game had its companions back there while ours
         // stayed away (your two-copy run 2026-11-15): the party's active places are ours again.
-        if (!g_ours && Read<std::uint32_t>(ExeBase() + kSummonState) == 2) {
+        if (!g_ours && Read<std::uint32_t>(ExeBase() + game::kSummonState) == 2) {
             std::uint8_t bench = Bench();  // the benched place + 1; 0 = this world has no third member
             g_ours = static_cast<std::uint8_t>(bench ? 0x7 & ~Bit(bench - 1) : 0x3);
             g_oursWhy = "our summon";
