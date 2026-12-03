@@ -26,12 +26,12 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 68%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-11-29).
+**Progress: about 67%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-03).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 67 | 5 | 4 |
-| P1 (needed to play well) | 151 | 76 | 70 |
+| P0 (blocks the start-to-finish run) | 68 | 6 | 3 |
+| P1 (needed to play well) | 152 | 76 | 73 |
 | P2 (polish) | 33 | 17 | 59 |
 
 ## Route checklist
@@ -152,6 +152,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - The Land of Dragons, Storm Rider: Hang On will work for both players at once (to be made).
 - Pride Lands, Groundshaker: both players will go through its opening grab together and can climb onto its back at once (to be made).
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
+- Final Xemnas's cylinders: both players make each cylinder's jump together, not only the one who pressed.
 - Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it (Riku still can).
 - Luxord, story and Data: his desperation move's arena change, with its cards and attacks, will play its camera in both games, as Pete's does (to be made).
 - Xigbar, story and Data: his sniper phase (cameras, scope view and overlay) plays in both games, so both players see where he aims.
