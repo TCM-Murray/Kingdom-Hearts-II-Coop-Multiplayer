@@ -58,7 +58,7 @@ constexpr std::uintptr_t kActorWeapons = 0xD60;
 // An actor's scripts: its action script (the act table's, +0x390) and its main thread (OBJ_MAIN, +0x5B0: F82).
 constexpr std::uintptr_t kActorActScript = 0x390, kActorMainScript = 0x5B0;
 // (actor + 0x158, motion id, float blend frames, float start frame): plays the actor's own motion; looks it up only when
-// the controller's file (+0x158 +0) is set (F564; older files keep their own copy: kSetMotion).
+// the controller's file (+0x158 +0) is set (F564).
 constexpr std::uintptr_t kSetMotion = 0x3C86A0;
 // An actor's collision data (a pointer): +0 s32 its row count, +4 its default group mask, rows from +0x40 of 0x14
 // bytes: +0 u8 group, +2 u16 command, +4 u8 kind (5 an RC, 14 an RC whose command is actor+0xCF0) (F727, L1581).

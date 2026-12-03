@@ -89,7 +89,6 @@ constexpr std::uintptr_t kTimedEffect = 0xD38;      // an actor's timed effect i
                                                     // (exe+0x2BE8F0) once +0xD40 runs out, then clears it (F382)
 constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon actors
 constexpr std::uintptr_t kNextActor = 0xA90;
-constexpr std::uintptr_t kSetMotion = 0x3C86A0;     // (motion controller, motion, blend frames, start frame)
 using game::kWeaponObject;                          // (entry, slot) -> the object's weapon slot's object, 0 none
 constexpr std::uintptr_t kAlloc = 0x152430;         // (size) -> the game's actor memory
 constexpr std::uintptr_t kNewWeapon = 0x3EF750;     // (mem, weapon entry, owner, weapon kind, slot, group)
@@ -866,7 +865,7 @@ void SetWeaponMotions(std::uintptr_t copy, std::uint32_t obj) {
     }
     if (want != now) {
         *reinterpret_cast<std::uintptr_t*>(w + kMotionCtx) = want;
-        Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(kSetMotion)(w + kMotionCtx, 0, 0.0f, 0.0f);
+        Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, 0, 0.0f, 0.0f);
     }
     Log("form look: the copy's Keyblade: motions %.40s (were %.40s)", FileAt(want), FileAt(now));
 }
@@ -1017,7 +1016,7 @@ void BuildSecondBlade(std::uintptr_t copy, std::uintptr_t entry) {
     g_secondBlade = w;
     Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(kMotionSync)(w + kMotionCtx,
                                                                       Read<std::uint32_t>(copy + 0x188));
-    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(kSetMotion)(w + kMotionCtx, Read<int>(copy + 0x180), 0.0f,
+    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, Read<int>(copy + 0x180), 0.0f,
                                                                          Read<float>(copy + 0x19C));
     Log("form look: the copy's second Keyblade %p built: object %#x (%s), group %d, files %.40s | %.40s, motions "
         "%.40s", reinterpret_cast<void*>(w), weaponObj, theirs ? "the other player's" : "ours", group, FileAt(Read<std::uintptr_t>(w + 0x920)),

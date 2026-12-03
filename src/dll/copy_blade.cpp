@@ -51,7 +51,6 @@ constexpr std::uintptr_t kWeaponMotions = 0x3EF910; // (kind, slot, 0) -> the ki
 constexpr std::uintptr_t kAlloc = 0x152430;         // (size) -> actor memory
 constexpr std::uintptr_t kNewWeapon = 0x3EF750;     // (mem, weapon entry, owner, kind, slot, group)
 constexpr std::uintptr_t kMotionSync = 0x3C8440;    // (controller, owner+0x188)
-constexpr std::uintptr_t kSetMotion = 0x3C86A0;     // (controller, motion, blend frames, start frame)
 constexpr std::uintptr_t kDestroyWeapon = 0x3EFF20; // (weapon): hide, unlink, end, free its motion state and model now
 constexpr std::uintptr_t kIsHidden = 0x3BA840;      // (actor) -> hidden
 constexpr std::uintptr_t kLive = game::kIsActorValid;  // (actor) -> in the actor list and not going
@@ -311,7 +310,7 @@ std::uintptr_t Build(std::uintptr_t copy, std::uintptr_t weaponEntry, int kind, 
     if (!w) return 0;
     *reinterpret_cast<std::uintptr_t*>(copy + kWeapon0) = w;
     Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(kMotionSync)(w + kMotionCtx, Read<std::uint32_t>(copy + 0x188));
-    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(kSetMotion)(w + kMotionCtx, motion, 0.0f,
+    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, motion, 0.0f,
                                                                          Read<float>(copy + 0x19C));
     if (!hidden) {
         std::uintptr_t handler = Decode(Read<std::uint32_t>(w));

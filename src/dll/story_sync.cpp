@@ -91,7 +91,6 @@ using PFN_InfoBar = void(__fastcall*)(const std::uint8_t*);
 constexpr std::uintptr_t kOpenChest = 0x4025C0;
 constexpr std::uint8_t kOpenChestBytes[] = {0x48, 0x83, 0xEC, 0x48, 0x80, 0xB9, 0xF8, 0x0B, 0x00, 0x00, 0x00, 0x0F, 0x57, 0xDB};
 using PFN_OpenChest = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
-constexpr std::uintptr_t kSetMotion = 0x3C86A0;  // (actor+0x158, motion, blend, 0)
 constexpr std::uint8_t kSetMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 using PFN_SetMotion = void(__fastcall*)(std::uintptr_t, int, float, float);
 constexpr std::uintptr_t kBlend = 0x623BAC;      // float: the blend the open passes
@@ -816,9 +815,9 @@ void StorySyncInit(bool host) {
     auto bytesMatch = [](std::uintptr_t rva, const std::uint8_t* bytes, std::size_t size) {
         return std::memcmp(reinterpret_cast<const void*>(ExeBase() + rva), bytes, size) == 0;
     };
-    if (bytesMatch(kSetMotion, kSetMotionBytes, sizeof(kSetMotionBytes)) &&
+    if (bytesMatch(game::kSetMotion, kSetMotionBytes, sizeof(kSetMotionBytes)) &&
         bytesMatch(kChestState, kChestStateBytes, sizeof(kChestStateBytes))) {
-        g_setMotion = reinterpret_cast<PFN_SetMotion>(ExeBase() + kSetMotion);
+        g_setMotion = reinterpret_cast<PFN_SetMotion>(ExeBase() + game::kSetMotion);
         g_chestState = reinterpret_cast<PFN_ChestState>(ExeBase() + kChestState);
     } else {
         Log("story sync: the chest motion's bytes differ (different game build?): the other player's chests don't "

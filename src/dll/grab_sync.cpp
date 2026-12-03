@@ -148,7 +148,6 @@ constexpr std::uintptr_t kHook = 0xD48, kFlags18C = 0x18C, kAttachedTo = 0x6A0; 
 constexpr std::uint32_t kCaptured = 1u << 14;
 constexpr std::uintptr_t kFallMotion = 0x118, kLandMotion = 0x11C;  // what 1/179 and 1/180 set (F411)
 constexpr std::uintptr_t kJumpStart = 0x3CBB00;   // (actor, float[4] speed): method_obj_jump's jump (1/55, exe+0x42CC80)
-constexpr std::uintptr_t kMotionStep = 0x3C86A0;  // (actor + 0x158, motion, float, float): its motion, as 1/55 calls it
 constexpr std::uintptr_t kSysJumper = 0xC;        // actor: handle of the object whose vtable +0x20 runs trap_obj_sysjump
 // The game functions the script calls use (VERIFIED_OFFSETS lead 'Grab calls').
 constexpr std::uintptr_t kStopAction = 0x3BFB70;    // (actor)          trap_obj_idle, first part
@@ -1814,7 +1813,7 @@ void Apply(const Event& e) {
                     if (x != x) x = 0.0f;  // the game zeroes a NaN
                 std::memcpy(&f, &e.b, sizeof(f));
                 reinterpret_cast<PFN_JumpStart>(exe + kJumpStart)(sora, v);
-                reinterpret_cast<PFN_MotionStep>(exe + kMotionStep)(sora + 0x158, e.a, f, 0.0f);
+                reinterpret_cast<PFN_MotionStep>(exe + game::kSetMotion)(sora + 0x158, e.a, f, 0.0f);
                 if (e.raw) {
                     *reinterpret_cast<std::int32_t*>(sora + kFallMotion) = e.a + 1;
                     *reinterpret_cast<std::int32_t*>(sora + kLandMotion) = e.a + 2;
@@ -3592,7 +3591,7 @@ void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const fl
         std::memcpy(reinterpret_cast<void*>(weapon + 0x640 + 0x30), place, 3 * sizeof(float));
         std::memcpy(reinterpret_cast<void*>(weapon + 0x640 + 0x40), rot, 4 * sizeof(float));
         if (motion >= 0 && Read<std::int32_t>(weapon + 0x180) != motion)
-            reinterpret_cast<PFN_MotionStep>(exe + kMotionStep)(weapon + 0x158, motion, 0.0f, 0.0f);
+            reinterpret_cast<PFN_MotionStep>(exe + game::kSetMotion)(weapon + 0x158, motion, 0.0f, 0.0f);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -3650,7 +3649,7 @@ void GrabSyncShowRide(std::uintptr_t board, std::uintptr_t rider, int motion) {
             ZoneBack(board);
             if (!on) return;
             reinterpret_cast<PFN_Actor>(exe + kDetach)(board);
-            reinterpret_cast<PFN_MotionStep>(exe + kMotionStep)(board + 0x158, 0, 0.0f, 0.0f);
+            reinterpret_cast<PFN_MotionStep>(exe + game::kSetMotion)(board + 0x158, 0, 0.0f, 0.0f);
             return;
         }
         if (holder && !on) {  // our own Sora rides it (both got on at once): the copy rides without it
@@ -3663,7 +3662,7 @@ void GrabSyncShowRide(std::uintptr_t board, std::uintptr_t rider, int motion) {
             reinterpret_cast<PFN_Attach>(exe + kAttach)(board, rider, 16386, 0);
             ZoneOff(board);
         }
-        if (motion >= 0x65) reinterpret_cast<PFN_MotionStep>(exe + kMotionStep)(board + 0x158, motion - 0x65, 0.0f, 0.0f);
+        if (motion >= 0x65) reinterpret_cast<PFN_MotionStep>(exe + game::kSetMotion)(board + 0x158, motion - 0x65, 0.0f, 0.0f);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }

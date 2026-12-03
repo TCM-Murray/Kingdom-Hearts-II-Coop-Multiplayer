@@ -59,7 +59,6 @@ constexpr std::uintptr_t kFriendAi = 0x1B0020;         // friend vtable +0x10: (
 constexpr std::uint8_t kFriendAiBytes[] = {0x48, 0x8B, 0xCA, 0xE9, 0x38, 0x36, 0x21, 0x00};
 constexpr std::uintptr_t kMotionChainSet = 0x3C88C0;   // (motCtrl, motion, blend frames, start frame) -> u8 (F564)
 constexpr std::uint8_t kMotionChainSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10};
-constexpr std::uintptr_t kSetMotion = 0x3C86A0;        // (motCtrl, motion, blend frames, start frame)
 // (motCtrl, motion) -> entry index in the actor's motion set(s) (motion * 4 + variant), -1 if it has none.
 // A motion the actor lacks must never be set: SetMotion then leaves it in a T-pose (bench 2026-10-06).
 constexpr std::uintptr_t kFindMotion = 0x3C7C50;
@@ -3148,8 +3147,8 @@ void PuppetInit() {
     if (g_enemyGod) Log("puppet: ENEMY GOD MODE on (KH2COOP_ENEMY_GOD=1, test setting): hits on enemies cost no HP");
     g_testOneHit = g_realApplyStatDelta && EnvInt("KH2COOP_TEST_ONE_HIT", 0) == 1;
     if (g_testOneHit) Log("puppet: TEST setting: any damage to an enemy takes all its HP (KH2COOP_TEST_ONE_HIT=1)");
-    if (ok && std::memcmp(reinterpret_cast<void*>(ExeBase() + kSetMotion), kSetMotionBytes, sizeof(kSetMotionBytes)) == 0) {
-        g_setMotion = reinterpret_cast<PFN_SetMotion>(ExeBase() + kSetMotion);
+    if (ok && std::memcmp(reinterpret_cast<void*>(ExeBase() + game::kSetMotion), kSetMotionBytes, sizeof(kSetMotionBytes)) == 0) {
+        g_setMotion = reinterpret_cast<PFN_SetMotion>(ExeBase() + game::kSetMotion);
         g_enabled = true;
     }
     if (g_enabled && EnvInt("KH2COOP_CLONE_TARGET", 1) == 1) {
