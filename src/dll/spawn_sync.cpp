@@ -127,7 +127,6 @@ constexpr std::uint8_t kObjectPreloadBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x
                                                 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uintptr_t kFilePass = 0x39D460;      // (task or 0)
 constexpr std::uint8_t kFilePassBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0x5C, 0x24, 0x30};
-constexpr std::uintptr_t kObjectLoaded = 0x3E6100;   // (object id, objentry row or 0) -> all its files loaded
 constexpr std::uint8_t kObjectLoadedBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x57, 0xA0, 0xFF, 0xFF,
                                                0xA9, 0xF3, 0xFF, 0xFF, 0xFF};
 constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C;
@@ -343,7 +342,7 @@ void ForgetLoading(std::uint32_t objId) {
 // Are this object's files in? If not, asks for them once (per room) and waits; after `wait` frames, gives up waiting.
 enum class Files { kReady, kWaiting, kLate };
 Files EnsureLoaded(std::uint32_t objId, std::uint64_t wait) {
-    if (!g_loadOk || Fn<PFN_ObjectLoaded>(kObjectLoaded)(objId, 0)) return Files::kReady;
+    if (!g_loadOk || Fn<PFN_ObjectLoaded>(game::kObjectLoaded)(objId, 0)) return Files::kReady;
     Loading* l = nullptr;
     for (int i = 0; i < g_loadingCount; ++i)
         if (g_loading[i].objId == objId) l = &g_loading[i];
@@ -927,7 +926,7 @@ void SpawnSyncInit(bool host) {
     g_on = ok;
     g_factoryBytesOk = BytesMatch(kFactory, kFactoryBytes, sizeof(kFactoryBytes), "ActorFactory");
     g_loadOk = BytesMatch(kObjectPreload, kObjectPreloadBytes, sizeof(kObjectPreloadBytes), "ObjectPreload") &&
-               BytesMatch(kObjectLoaded, kObjectLoadedBytes, sizeof(kObjectLoadedBytes), "ObjectLoaded") &&
+               BytesMatch(game::kObjectLoaded, kObjectLoadedBytes, sizeof(kObjectLoadedBytes), "ObjectLoaded") &&
                BytesMatch(kFilePass, kFilePassBytes, sizeof(kFilePassBytes), "FilePass");
     g_battleOk = BytesMatch(kForceBattle, kForceBattleBytes, sizeof(kForceBattleBytes), "ForceBattle") &&
                  BytesMatch(kSetBattle, kSetBattleBytes, sizeof(kSetBattleBytes), "SetBattle");

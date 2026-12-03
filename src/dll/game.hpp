@@ -119,7 +119,6 @@ constexpr std::uint32_t kFlagTurnEuler = 0x8;
 // The object table.
 constexpr std::uintptr_t kObjectEntry = 0x3DFEB0;  // (object id) -> its 0x60-byte row (+0x54 u8 its Capacity weight), 0 = none
 // (object id, its row or 0) -> every file of the object is loaded (a scene object: id | 0x40000000, its .mdlx only)
-// (older files keep their own copy).
 constexpr std::uintptr_t kObjectLoaded = 0x3E6100;
 
 // Drive Forms and Sora's bodies (F173, F591, F962).
