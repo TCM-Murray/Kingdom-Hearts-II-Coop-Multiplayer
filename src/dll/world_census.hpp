@@ -14,6 +14,10 @@ void WorldCensusScriptEventBegin(int event);
 void WorldCensusScriptEventEnd();
 // The game's own function for script call table/index (ours sits in the table while the log is on).
 void* WorldCensusTrapReal(int table, int index);
+// Runs script call table/index through our thunk in the game's table, as the running script's own call would (our
+// hooks and the world mirror see it); false when the thunk isn't there (co-op off, or the table not hooked), or the
+// game's call faulted.
+bool WorldCensusCallHooked(int table, int index, std::uint64_t* args);
 // Script call table/index's name ("trap_..."), or "?".
 const char* WorldCensusTrapName(int table, int index);
 // The actor whose script is running now (inside a script call), or 0.

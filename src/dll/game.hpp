@@ -77,6 +77,16 @@ constexpr std::uint8_t kSetMovementBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57
 // +0x108 = factor, move mode 6 (it eases the velocity toward the movement, L2202).
 constexpr std::uintptr_t kHover = 0x422950;
 constexpr std::uint8_t kHoverBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x70, 0x0F, 0x29, 0x74, 0x24, 0x60, 0x48, 0x8B, 0xD9};
+// 1/58 trap_obj_fly's body (exe+0x42EEC0 -> here; TODO 1.171): as kHover's, with move mode 5 (no gravity or floor
+// until trap_obj_idle's action 0). Same prologue bytes as kHover's.
+constexpr std::uintptr_t kFly = 0x421CE0;
+// 1/217 trap_obj_set_pos_trans's body (exe+0x42B900 -> here; TODO 1.171): (actor, float vec[4]) stops its action,
+// sets the place (+0x670, w 1), rebuilds its matrix (exe+0x3CCB90) and sets +0x9B8 bit 0x1000: a teleport.
+constexpr std::uintptr_t kSetPosTrans = 0x3B6510;
+constexpr std::uint8_t kSetPosTransBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83,
+                                              0xEC, 0x20, 0x48, 0x8B, 0xDA, 0x48, 0x8B, 0xF9};
+constexpr std::uint8_t kFlyBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x70, 0x0F,
+                                      0x29, 0x74, 0x24, 0x60, 0x48, 0x8B, 0xD9};
 // A player's flags at +0x18C (rebuilt from its motion's triggers each update, L2200): the stick's movement survives
 // the update's gate only with Grounded / Air / Blend-to-idle (0x1C) or Allow movement (bit 31) (L2201); a KO
 // (kActorFlags bit 2, below) skips the stick write and the gate both.

@@ -321,7 +321,10 @@ void RepairSavedCopy() {
 // in the host's script (bench 2026-10-14 01:25:53).
 bool ShouldDrive(bool held) {
     if (g_frame - g_poseFrame > kStaleFrames || !g_pose.hasActor) return false;
-    if (!held && g_pose.pos[0] == 0.0f && g_pose.pos[1] == 0.0f && g_pose.pos[2] == 0.0f) return false;  // mid-load
+    // (0, 0, 0) is the peer mid-load, unless its motion is another file's (a capture, an RC): a scene's capture can put
+    // it at the origin itself (a cylinder's jump draws its path from there, TODO 1.171; bench 2026-12-03)
+    if (!held && !g_pose.otherBank && g_pose.pos[0] == 0.0f && g_pose.pos[1] == 0.0f && g_pose.pos[2] == 0.0f)
+        return false;
     std::uintptr_t exe = ExeBase();
     std::uint8_t world = *reinterpret_cast<const volatile std::uint8_t*>(exe + game::kNow);
     std::uint8_t room = *reinterpret_cast<const volatile std::uint8_t*>(exe + game::kNow + 1);
@@ -687,6 +690,7 @@ constexpr std::uintptr_t kActorHook = 0xD48;
 // 60 s: Data Xemnas's skyscraper chains two reaction commands in one hold, past the old 15 s (F365).
 constexpr std::uint64_t kMaxHeldFrames = 3600;
 std::uint64_t g_heldSince = 0;  // frame the hold on the copy started (0 = not held)
+bool g_jumpPlaced = false;       // this hold is a jump both make and the copy took the peer's newest place (below)
 std::uint32_t g_holds = 0;
 
 bool CopyHeldByScript(std::uintptr_t actor) {
@@ -694,9 +698,12 @@ bool CopyHeldByScript(std::uintptr_t actor) {
     std::uintptr_t hook = *reinterpret_cast<const volatile std::uintptr_t*>(actor + kActorHook);
     // Also a grab without trap_obj_hook (Data Roxas's grab with motion 256: capture, move to space, attach; his throw
     // then hits the grabbed Sora): driving the copy freed it from the grab within 0.1 s (bench 2026-10-14 01:43:43).
-    if (!hook && !GrabSyncCopyHeld()) {
+    const bool jump = GrabSyncJumpCaptureMovesCopy(actor);
+    if (!hook && !GrabSyncCopyHeld() && !jump) {
         if (g_heldSince) Log("puppet: the script let go of the Sora copy after %.1f s: it follows the other player again",
                              (g_frame - g_heldSince) / 60.0);
+        if (g_heldSince && g_jumpPlaced) GrabSyncJumpCopyLanded(actor);
+        g_jumpPlaced = false;
         g_heldSince = 0;
         return false;
     }
@@ -705,6 +712,22 @@ bool CopyHeldByScript(std::uintptr_t actor) {
         ++g_holds;
         Log("puppet: a script holds the Sora copy (%s, #%u): its motion and place are the script's",
             hook ? "hook +0xD48 set" : "an enemy's grab", g_holds);
+        g_jumpPlaced = false;
+    }
+    // A jump both make: the capture starts here as it arrives, the pose plays back later, so the copy was held where
+    // the peer stood before the script's teleport, facing as then (bench 2026-12-03). Its own capture moves it from the
+    // peer's newest place and facing, once those are the capture's (the teleport and the facing come before it there).
+    PeerPose now{};
+    if (jump && !g_jumpPlaced && AvatarLinkPeerNow(now) && now.hasActor && now.otherBank) {
+        const float* was = reinterpret_cast<const float*>(actor + kActorEntity + kEntityPos);
+        Log("puppet: a jump both make: the Sora copy starts from the other player's newest place (%.0f, %.0f, %.0f) "
+            "%.0f deg, not (%.0f, %.0f, %.0f)", now.pos[0], now.pos[1], now.pos[2], now.angle * 57.29578f, was[0],
+            was[1], was[2]);
+        ApplyTransform(actor, now);
+        const int ran = GrabSyncJumpCopyCalls(actor);
+        Log("puppet: a jump both make: the host's fly %s, its facing %s on the Sora copy too",
+            ran & 1 ? "run" : "not run", ran & 2 ? "run" : "not run");
+        g_jumpPlaced = true;
     }
     if (g_frame - g_heldSince > kMaxHeldFrames) {
         if (g_frame - g_heldSince == kMaxHeldFrames + 1)
@@ -3663,6 +3686,7 @@ void PuppetFrame() {
         // motion of our Sora (T-pose, no control; bench session 27, reload after playing on alone).
         g_holdActor = 0;
         g_clone = 0;
+        g_heldSince = 0, g_jumpPlaced = false;  // that copy's hold: its let go never comes (code review)
     }
     if (roomChanged || loading) g_removed = 0;
     // Menus and pauses stop entity updates: no updates is not "gone".

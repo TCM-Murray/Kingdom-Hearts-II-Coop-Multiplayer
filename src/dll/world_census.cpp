@@ -1425,6 +1425,25 @@ void* WorldCensusTrapReal(int table, int index) {
     return nullptr;
 }
 
+bool WorldCensusCallHooked(int table, int index, std::uint64_t* args) {
+    for (int k = 0; k < kTrapCount; ++k) {
+        if (kNames[k].table != table || kNames[k].index != index) continue;
+        std::uintptr_t t = 0, fn = 0;  // a call we patched (real kept), whose entry isn't the game's own any more
+        if (!CoopActive() || !g_trap[k].real || !ReadAny(ExeBase() + kTrapTables + 8 * table, &t) || !InExe(t) ||
+            !ReadAny(t + 16 * index, &fn) || !fn || InExe(fn))
+            return false;
+        const int depth = g_depth;  // a fault in the game's call skips the thunk's own --g_depth (code review)
+        __try {
+            reinterpret_cast<PFN_Trap>(fn)(args);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            g_depth = depth;
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 // Test command (tools/debug_cmd.py endedloop, TODO 5.2d): the guard on two records made here (one with no part, one
 // 'playing'), then the real case through the hooked 0/44 and 0/85 themselves: a Potion's sparkle made on our Sora,
 // its loop ended while it plays (the game's call runs), stopped, then both calls on its handle (skipped).

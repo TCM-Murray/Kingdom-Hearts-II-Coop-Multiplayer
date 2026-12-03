@@ -92,6 +92,15 @@ void GrabSyncOnActorFree(std::uintptr_t actor);
 // Host: the held copy is placed from the friend's pose, not by the grab: the grab leaves the friend's Sora moving (a die
 // or card, a ride it steers; TODO 1.172, 1.359). puppet.cpp then writes the pose's place, its motion stays the grab's.
 bool GrabSyncCopyPlacesItself();
+// Friend: a jump both make (the host's 'own place' 3, kBothJumps) and our copy of the host's Sora plays a capture now
+// (the motion mirror's): that capture moves it, as the host's moves theirs, not the host's pose 3-4 frames late (the
+// landing's ~800 units a frame left it off-screen, bench 2026-12-03; TODO 1.171).
+bool GrabSyncJumpCaptureMovesCopy(std::uintptr_t copy);
+// Friend, the same jump: the host's last fly (1/58: no gravity or floor) and facing (1/79) on that copy too, as the
+// host's Sora has them (without them the copy sank and turned back, bench 2026-12-03). Bits: 1 the fly ran, 2 facing.
+int GrabSyncJumpCopyCalls(std::uintptr_t copy);
+// Friend: that jump's hold on the copy ended: the ground idle (1/74's body), as the host's Sora gets at its end.
+void GrabSyncJumpCopyLanded(std::uintptr_t copy);
 // Friend, puppet.cpp's held-step detour, before our Sora's hooked step: on a steered ride, our stick's movement at the
 // host's ride speed through the game's own 1/111 body (TODO 1.359).
 void GrabSyncRideSteerOurs(std::uintptr_t sora);

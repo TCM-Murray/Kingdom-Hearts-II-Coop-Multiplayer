@@ -7041,6 +7041,10 @@ def room_smoke(copies, a, out):
     seconds = 100 if a.seconds == 420 else a.seconds
     t0, shots, put, watched, placed, turn, gimmick = time.time(), 0, 0.0, 0.0, False, 0, {}
     party_done = False
+    # --rc-shots 612,619: both games' screenshots through each of those RCs' first use (the cylinder jumps, TODO 1.171:
+    # take-off 252 at 0 s, 253 at ~1.6 s, 254 at ~5.3 s, landing 255 at ~7.2-8.8 s); the run ends after the last one
+    rc_left = [int(x) for x in a.rc_shots.split(",")] if a.rc_shots else []
+    rc_offsets = (0.3, 0.8, 1.3, 2.5, 4.0, 6.0, 7.3, 7.6, 7.9, 8.2, 8.5, 8.8, 9.3, 10.0)
     while time.time() - t0 < seconds:
         if host.room() != (w[0], w[1]):  # the fight ended and the game left: no mashing at a save point
             out.append(f"the host left the room after {time.time() - t0:.0f} s")
@@ -7093,9 +7097,25 @@ def room_smoke(copies, a, out):
             out.append(f"{time.time() - t0:.1f} s: the intro scene's move: Circle x3 on the host (the party switch)")
         bench.both(lambda c: time.sleep(2) if c.name == a.human else c.game.pad.run(steps[c.name]), copies)
         for c in copies:
-            c.lines()
+            new = c.lines()
             if c.crash or not c.alive():
                 raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            for l in new if c is host and rc_left else []:
+                m = re.search(r"(our own command|the friend used command) (\d+)", l)
+                if not m or int(m.group(2)) not in rc_left:
+                    continue
+                cmd, by = int(m.group(2)), "host" if m.group(1).startswith("our") else "friend"
+                rc_left.remove(cmd)
+                seen = time.time()
+                out.append(f"{seen - t0:.1f} s: RC {cmd} by the {by}: shots at {', '.join(map(str, rc_offsets))} s")
+                for off in rc_offsets:
+                    time.sleep(max(0.0, seen + off - time.time()))
+                    for s in copies:
+                        bench.screenshot(s.hwnd, os.path.join(OUT, f"rc{cmd}_{by}_{off:04.1f}_{s.name}.png"))
+                break
+        if a.rc_shots and not rc_left:
+            out.append(f"{time.time() - t0:.1f} s: every --rc-shots RC shot: stopped")
+            break
         if time.time() - t0 > 30 * (shots + 1):
             shots += 1
             for c in copies:
@@ -15250,6 +15270,7 @@ def main():
     ap.add_argument("--spawn", type=lambda x: int(x, 16), default=0)  # room_smoke: an object to make (hex id)
     ap.add_argument("--tri", choices=("both", "host", "friend"), default="both")  # room_smoke: who presses triangle
     ap.add_argument("--at", default="")  # talk_events: the Examine spots, 'X,Y,Z;X,Y,Z'
+    ap.add_argument("--rc-shots", default="")  # room_smoke: commands (612,619) to screenshot both games through, once
     ap.add_argument("--tri-only", action="store_true")  # room_smoke: the --tri players press triangle only, nobody attacks
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
