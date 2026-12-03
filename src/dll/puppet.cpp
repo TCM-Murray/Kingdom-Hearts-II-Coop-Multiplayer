@@ -2824,7 +2824,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
             // who 4 (crown research): every Sora actor of the running cutscene (actor table *(exe+0xB653E0),
             // 0x60 rows of 40 bytes {object, id, handle}), each once, for 30 frames
             if (g_debugWho == 4 && a && IsSceneActor(a)) {
-                auto rows = *reinterpret_cast<const std::uint8_t* const*>(exe + 0xB653E0);
+                auto rows = *reinterpret_cast<const std::uint8_t* const*>(exe + game::kSceneActors);
                 for (int i = 0; rows && i < 0x60 && !target; ++i) {
                     int object = *reinterpret_cast<const std::int32_t*>(rows + 40 * i);
                     bool sora = object == 571 || object == 572 || object == 1729 || object == 1757 || object == 84 ||

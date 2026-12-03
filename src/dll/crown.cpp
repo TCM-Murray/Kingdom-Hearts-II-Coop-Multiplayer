@@ -38,7 +38,6 @@ constexpr std::uintptr_t kSeqPart = 0x2D1310;  // cutscene command 0x0D (command
 constexpr std::uint8_t kSeqPartBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48,
                                           0x8B, 0xF9, 0x0F, 0xBF, 0x49, 0x04};
 constexpr std::uintptr_t kFindSceneActor = 0x2CB300;  // (actor id) -> int[10] {object, id, handle, ...} or 0
-constexpr std::uintptr_t kSceneActors = 0xB653E0;     // -> 0x60 rows of 40 bytes {object, id, handle, ...}
 constexpr int kSceneRows = 0x60;
 constexpr int kGold = 0x9C, kNone = 0xA4;
 constexpr int kActorSora = 571, kFieldSora = 84;  // the objects whose model has the crown (body, not close-up)
@@ -124,7 +123,7 @@ void __fastcall HookSeqPart(std::uintptr_t cmd, std::uintptr_t task) {
 }
 
 void SceneFrame() {
-    auto rows = *reinterpret_cast<const std::uint8_t* const*>(ExeBase() + kSceneActors);
+    auto rows = *reinterpret_cast<const std::uint8_t* const*>(ExeBase() + game::kSceneActors);
     if (!rows) return;
     bool any = false;
     for (int i = 0; i < kSceneRows; ++i) {
