@@ -3036,7 +3036,7 @@ constexpr std::uintptr_t kSheetRecalc = 0x3D6850;     // (actor): the refresh's 
 constexpr std::uintptr_t kSheetSetForm = 0x3C26C0;    // (sheet, form): +0x254 = handle of the form's record
 constexpr std::uintptr_t kSheetPool = 0x2A17290, kSheetPoolEnd = 0x2A23810;  // 0x278 bytes each
 constexpr std::uintptr_t kSheetCharId = 0x260, kSheetFormLink = 0x254, kActorForm = 0xDE0;
-constexpr std::uintptr_t kFormRecords = 0x9ABDA0 + 0xE04;  // form 1's save record; 0x38 bytes each, forms 1-10
+constexpr std::uintptr_t kFormRecords = game::kSoraRecord + 0xE04;  // form 1's save record; 0x38 bytes each, forms 1-10
 using PFN_SheetRefreshVt = void(__fastcall*)(std::uintptr_t self, std::uintptr_t actor);
 PFN_Void1 g_realSheetRefresh = nullptr;
 PFN_SheetRefreshVt g_realSheetRefreshVt = nullptr;

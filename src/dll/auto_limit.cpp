@@ -22,7 +22,6 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uintptr_t kSavePicked = 0xBEDF60;  // u8: the save list picked a save (title_menu.cpp)
-constexpr std::uintptr_t kRecords = 0x9ABDA0;     // character records (save+0x24F0), Sora first
 constexpr std::uintptr_t kRecordSize = 0x114;
 constexpr int kRecordCount = 13;  // they fill save+0x24F0..0x32F4, where the Drive Form records start (F191)
 constexpr std::uintptr_t kAbilities = 0x54;
@@ -74,7 +73,7 @@ void AutoLimitFrame() {
     }
     if (!CoopActive()) return;
     for (int r = 0; r < kRecordCount; ++r) {
-        auto* a = reinterpret_cast<std::uint16_t*>(exe + kRecords + r * kRecordSize + kAbilities);
+        auto* a = reinterpret_cast<std::uint16_t*>(exe + game::kSoraRecord + r * kRecordSize + kAbilities);
         for (int k = 0; k < kAbilityCount; ++k)
             if (a[k] == (kAutoLimit | kEquipped)) {
                 a[k] = kAutoLimit;

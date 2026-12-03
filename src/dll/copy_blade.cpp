@@ -39,7 +39,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4A32484B;  // "KH2J"
 constexpr std::uint16_t kVersion = 1;
-constexpr std::uintptr_t kRecord = 0x9ABDA0;        // Sora's character record: u16 +0 the Keyblade item
 constexpr std::uintptr_t kFormItems = 0xE04;        // + 0x38 x (form - 1): the form record's Keyblade item
 constexpr int kForms = 10;
 constexpr std::uint32_t kResendMs = 2000;
@@ -429,7 +428,7 @@ bool Rebuild(std::uintptr_t copy, std::uint16_t want) {
 }
 
 void ReadOurs(Packet& p) {
-    std::uintptr_t rec = ExeBase() + kRecord;
+    std::uintptr_t rec = ExeBase() + game::kSoraRecord;
     p.main = Read<std::uint16_t>(rec);
     for (int f = 0; f < kForms; ++f) p.forms[f] = Read<std::uint16_t>(rec + kFormItems + 0x38 * f);
 }

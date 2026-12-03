@@ -128,7 +128,7 @@ constexpr std::uintptr_t kFormObject = 0x405190;   // (form) -> u16 object id of
 // exe+0x3E2E40(): a fixed record filled per world (costume worlds: their own bodies): +0x10 u16 object per place.
 constexpr std::uintptr_t kPartyTable = 0x2A252F0;
 
-// The save in memory (older files keep their own copy of kSoraRecord).
+// The save in memory.
 // u8 world, room, door, pad, then u16 map, btl, evt programs; world 0xFF = the title, no save loaded.
 constexpr std::uintptr_t kNow = 0x717008;
 constexpr std::uintptr_t kSoraRecord = 0x9ABDA0;   // Sora's 0x114-byte character record (save+0x24F0, L121)
