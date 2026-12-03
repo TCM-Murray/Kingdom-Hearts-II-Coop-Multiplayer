@@ -163,8 +163,7 @@ constexpr std::uintptr_t kListHead = 0x2A171C8;
 // u64: "the player", GetPartyMember(0): our Sora, or the copy while aggro.cpp runs an enemy's script near it; Mickey while
 // he is out (F17).
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
-// (object) -> its handle, taking a slot of the 64-slot base table for a new 32 MB area (L1986; older files keep their
-// own copy: kHandleOf, kEncodeHandle).
+// (object) -> its handle, taking a slot of the 64-slot base table for a new 32 MB area (L1986).
 constexpr std::uintptr_t kEncodeHandle = 0x4AD240;
 constexpr std::uintptr_t kDecodeHandle = 0x4AD270;  // (u32 handle) -> its object, 0 for handle 0
 // (actor) -> bool: in the actor list (from kListHead) and +0x120 & 0x10080000 clear, i.e. not going (F915, L2089).

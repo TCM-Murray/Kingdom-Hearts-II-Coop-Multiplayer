@@ -87,7 +87,6 @@ constexpr std::uintptr_t kPlayerReaction = 0x3A73D0;   // player class vtable +0
 constexpr std::uintptr_t kStatusRemap = 0x3EE9B0;      // (status, hit, actor): the reaction hit+0x26 by our states
 constexpr std::uintptr_t kReactionClass = 0x3CE980;    // (reaction) -> 1, 3 (flinch), 4 (knockback), ...
 constexpr std::uintptr_t kHudHurt[3] = {0x1688F0, 0x1688B0, 0x168930};  // (actor): class 3 / 4 / other, a HUD flag
-constexpr std::uintptr_t kHandleOf = 0x4AD240;         // (object) -> handle
 constexpr std::uintptr_t kHitSpeed = 0x3CEAB0;         // (hit) -> knockback speed, from the attack object
 constexpr std::uint8_t kHitSpeedBytes[] = {0x48, 0x8B, 0xC4, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00};
 constexpr std::uintptr_t kHitPush = 0x3CEA00;          // (hit, float*, float*): knockback values, same
@@ -1530,7 +1529,7 @@ void BuildHit(std::uint8_t* hit, std::uintptr_t victim, int damage, std::uint32_
     std::memset(hit, 0, 0x40);
     std::memcpy(hit, shape.dir, sizeof(shape.dir));
     *reinterpret_cast<std::uint32_t*>(hit + 0x14) =
-        reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + kHandleOf)(victim);
+        reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle)(victim);
     hit[0x24] = shape.b24;
     hit[0x25] = static_cast<std::uint8_t>(info & 0xFF);
     hit[0x26] = static_cast<std::uint8_t>((info >> 8) & 0xFF);
@@ -3316,7 +3315,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
         std::uintptr_t cls = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(actor));
         std::uintptr_t fn = cls ? *reinterpret_cast<const std::uintptr_t*>(*reinterpret_cast<const std::uintptr_t*>(cls) + 0xC0) : 0;
         if (fn > ExeBase() && fn < ExeBase() + 0x700000) {  // the game's code, not a class we misread
-            auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + kHandleOf);
+            auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
             std::uint32_t copy = handle(g_clone);
             BuildHit(g_playHit, actor, damage, info, shape, !hp);
             built = true;
@@ -3371,7 +3370,7 @@ bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat) {
     __try {
         std::uintptr_t script = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorMainScript);
         if (script) {  // the game's own check: no main script, nothing told
-            auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + kHandleOf);
+            auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
             std::uint32_t copy = handle(g_clone);
             const HitShape none{};
             BuildHit(g_playHit, actor, damage, kHitInfoValid | static_cast<std::uint32_t>(stat), none);

@@ -898,7 +898,7 @@ void EndSecondBlade(std::uintptr_t copy) {
         else
             *reinterpret_cast<std::uintptr_t*>(owner + 0xD8) = next(child);
         if (Read<std::uintptr_t>(owner + 0xE0) == child) *reinterpret_cast<std::uintptr_t*>(owner + 0xE0) = prev;
-        *reinterpret_cast<std::uint32_t*>(child + 0xE8) = Fn<std::uint32_t(__fastcall*)(std::uintptr_t)>(0x4AD240)(0);
+        *reinterpret_cast<std::uint32_t*>(child + 0xE8) = Fn<std::uint32_t(__fastcall*)(std::uintptr_t)>(game::kEncodeHandle)(0);
         unlinked = true;
         break;
     }

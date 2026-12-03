@@ -72,7 +72,6 @@ namespace {
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
 constexpr std::uint16_t kVersion = 5;  // v5: an effect end names its effect's owner, entry and age (TODO 1.295)
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918;
-constexpr std::uintptr_t kEncodeHandle = 0x4AD240;  // (object) -> handle
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
 constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
 constexpr std::uint64_t kTagFloat = 0x544C4640ull << 32;  // "@FLT"
@@ -661,7 +660,7 @@ void ApplyStrike(const Event& e) {
         ++g_strikesFailed;
         return;
     }
-    auto encode = reinterpret_cast<PFN_Encode>(exe + kEncodeHandle);
+    auto encode = reinterpret_cast<PFN_Encode>(exe + game::kEncodeHandle);
     std::uint64_t group = e.args[1];
     __try {
         if (static_cast<std::int32_t>(group) != -1 && newGroup) {
@@ -726,7 +725,7 @@ void ApplyVacuum(const Event& e) {
             w[9] = 0.0f;
             w[10] = 100.0f;
             w[11] = 0.01f;
-            auto encode = reinterpret_cast<PFN_Encode>(exe + kEncodeHandle);
+            auto encode = reinterpret_cast<PFN_Encode>(exe + game::kEncodeHandle);
             *reinterpret_cast<std::uint32_t*>(v + 0x30) = encode(0);
             auto* head = reinterpret_cast<std::uintptr_t*>(exe + kVacuumHead);
             auto* tail = reinterpret_cast<std::uintptr_t*>(exe + kVacuumTail);
@@ -1148,12 +1147,12 @@ void Run(const Event& e) {
         }
         if (!gone) {
             if (actor != ExeBase() + e.target) ++g_byNumber;
-            args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(actor);
+            args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(actor);
         }
     } else {
         return;
     }
-    auto encode = reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle);
+    auto encode = reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle);
     if (kind == kRoom || kind == kMission) {
         for (int i = 0; i < e.argc && i < 4; ++i) args[i] = e.args[i];
         if (e.table == 6 && e.index == 46) {
@@ -1473,7 +1472,7 @@ void ApplyState(const StateEntry& s) {
                 std::memcpy(vec, s.v, sizeof(vec));
                 if (!h || DecodeHandle(h) != p) {
                     h = HandleOf(p);
-                    if (!h) h = reinterpret_cast<PFN_Encode>(exe + kEncodeHandle)(p);
+                    if (!h) h = reinterpret_cast<PFN_Encode>(exe + game::kEncodeHandle)(p);
                     if (h && DecodeHandle(h) != p) h = 0;
                 }
                 if (!h) {

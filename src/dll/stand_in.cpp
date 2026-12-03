@@ -53,7 +53,6 @@ namespace {
 
 constexpr std::uintptr_t kFactory = 0x3DF930;         // (object id, float pos[4], yaw) -> actor or 0
 constexpr std::uint32_t kSceneActor = 0x40000000;     // factory: build the object as a cutscene actor
-constexpr std::uintptr_t kEncodeHandle = 0x4AD240;    // (object) -> handle
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR": a script argument naming an actor
 constexpr std::uintptr_t kObjRow = 0x918;             // actor -> its object table row (u32 object id at +0)
 constexpr std::uintptr_t kActorEntity = 0x640;
@@ -205,7 +204,7 @@ bool SetShown(std::uintptr_t actor, bool shown) {
     if (!fn || !InList(actor)) return false;
     __try {
         std::uint64_t args[16] = {};
-        args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(actor);
+        args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(actor);
         fn(args);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -764,7 +763,7 @@ void StandInSharePlayer(std::uintptr_t asker, std::uint64_t* answer) {
     if (std::find(std::begin(kCycleEnemies), std::end(kCycleEnemies), object) == std::end(kCycleEnemies)) return;
     const std::uint16_t serial = WorldSyncSpawnSerial(asker);
     if (!DownedIsDown() && (!serial || (serial & 1))) return;  // odd serials, and enemies with none, stay ours
-    *answer = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(g_body);
+    *answer = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(g_body);
     if (++g_shared == 1)
         Log("stand-in: Light Cycle enemies with an even spawn serial ride beside the other player's cycle (the first: "
             "object %#x, serial %u)", object, serial);

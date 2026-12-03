@@ -86,7 +86,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.cpp's heal packet)
 constexpr std::uint16_t kVersion = 5;  // v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
-constexpr std::uintptr_t kEncodeHandle = 0x4AD240;  // (object) -> handle
 constexpr std::uintptr_t kTargetInit = 0x3BDA50;   // (target info): empty
 constexpr std::uintptr_t kTargetSet = 0x3BEE60;    // (target info, actor, 0)
 constexpr std::uintptr_t kUserTarget = 0xBF8;      // an actor's target slot, laid out as a target info (F416)
@@ -749,7 +748,7 @@ void OfferAttackCommands() {
         if (!body) return;
         alignas(16) std::uint32_t me[16] = {};
         reinterpret_cast<PFN_ShapeOf>(ExeBase() + kShapeOf)(me, copy, body);
-        auto encode = reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle);
+        auto encode = reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle);
         bool watched = false;
         for (std::uintptr_t a = NextAttack(0); a; a = NextAttack(a)) {
             std::uint32_t cmd = Read<std::uint32_t>(a + 0x11C);
@@ -815,7 +814,7 @@ std::uint32_t AttackFor(std::uintptr_t boss, std::uint32_t cmd, std::uintptr_t c
             }
             if (!best || gap < bestGap) best = a, bestGap = gap;
         }
-        return best ? reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(best) : 0;
+        return best ? reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(best) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -1139,7 +1138,7 @@ bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args) {
         if (g_peerLock.netId && g_frame - g_peerLock.frame <= kLockStaleFrames)
             target = WorldSyncHostActor(g_peerLock.netId, g_peerLock.instance);
         if (target) reinterpret_cast<PFN_TargetSet>(ExeBase() + kTargetSet)(g_copyLock, target, g_peerLock.part);
-        args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(
+        args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(
                                  reinterpret_cast<std::uintptr_t>(g_copyLock));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;  // the game's own answer
@@ -1175,7 +1174,7 @@ bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args) {
         reinterpret_cast<PFN_TargetInit>(ExeBase() + kTargetInit)(g_copySelf);
         reinterpret_cast<PFN_TargetSet>(ExeBase() + kTargetSet)(g_copySelf, copy, 0);
         g_copySelf[3] = 2;  // the mode SetTarget gives a player's own slot
-        args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(
+        args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(
                                  reinterpret_cast<std::uintptr_t>(g_copySelf));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;  // the game's own answer
@@ -1473,7 +1472,7 @@ void ReactionSyncFrame() {
         std::uintptr_t player = 0;  // the game's 1/165 and 1/237 read its menu with no check (exe+0x430067)
         if (boss && fn && WorldSyncSkipsBrain(boss) && ReadAny(ExeBase() + game::kPlayerPtr, &player) && PlayerMenu(player)) {
             std::uint64_t args[16] = {};
-            std::uint64_t handle = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(boss);
+            std::uint64_t handle = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(boss);
             if (g_offer.call == 237) {
                 for (int i = 0; i < 4; ++i) args[i] = kTagInt | g_offer.cmds[i];
                 args[4] = handle;

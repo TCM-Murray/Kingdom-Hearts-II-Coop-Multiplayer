@@ -53,7 +53,6 @@ constexpr std::uint8_t kRecordAttackerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0
 constexpr std::uintptr_t kSetTarget = 0x3BE2B0;
 constexpr std::uint8_t kSetTargetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57};
 using game::kIsActorValid;                           // (actor) -> bool: in the entity list, not dying
-constexpr std::uintptr_t kEncodeHandle = 0x4AD240;  // (object) -> compressed pointer
 constexpr std::uintptr_t kActorPos = 0x640 + 0x30;  // entity position x, y, z
 constexpr std::uintptr_t kTargetSlot = 0xBF8;        // {cptr target, u32 point, cptr, u32 mode}
 constexpr std::uintptr_t kNextActor = 0xA90;         // cptr to the next actor in the entity list
@@ -268,7 +267,7 @@ bool FollowHostTarget(std::uint32_t* slot, std::uintptr_t enemy) {
     std::uintptr_t want = host == 2 ? *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead) : PuppetCloneActor();
     if (!want) return false;
     if (DecodeHandle(slot[0]) != want) {
-        slot[0] = reinterpret_cast<PFN_EncodeHandle>(ExeBase() + kEncodeHandle)(want);
+        slot[0] = reinterpret_cast<PFN_EncodeHandle>(ExeBase() + game::kEncodeHandle)(want);
         slot[1] = 0;
         ++g_hostTargetsSet;
     }
@@ -308,7 +307,7 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     }
     if (want == target) return;
     if (g_downedStay && ((want == sora && !soraUp) || (want == copy && !copyUp))) ++g_stayed;
-    slot[0] = reinterpret_cast<PFN_EncodeHandle>(ExeBase() + kEncodeHandle)(want);
+    slot[0] = reinterpret_cast<PFN_EncodeHandle>(ExeBase() + game::kEncodeHandle)(want);
     slot[1] = 0;
     ++g_retargeted;
     if ((target == sora && !soraUp) || (target == copy && !copyUp)) ++g_offDowned;
