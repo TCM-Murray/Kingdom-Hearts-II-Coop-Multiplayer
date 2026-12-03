@@ -1135,6 +1135,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1011 | Groundshaker `B_LK120` (0A/0F): when its part `B_LK130`'s stomp (attack 867) lands, its script captures every actor `trap_sysobj_is_player` calls a player with motion 254 (1/29), hooked or not; it offers RC 495 during its grab. | two-PC run, host log | 2026-11-29 |
 | F1033 | In one bench run a Data Saïx claymore (`B_EX220_LV99`) that had let go of its rider still offered 658 Eclipse in the game's own RC list while it played its Eclipse motion 242; a press then made its script capture the rider again (253) and the claymore holding him left. | two-copy room smoke 0x12/0x0F, both logs | 2026-11-30 |
 | F1035 | A place written to an attached actor's `+0x670` right after the attach (1/18, flags 5) holds: in one bench the follower Sora rode Groundshaker's `B_LK130` 70 units to the side of the other, in both games. | two-copy bench groundshaker, your look | 2026-11-30 |
+| F1081 | The host's copy in the carpet jump 0x14 (after a hit or its own air cast) went to action 1 (flags 0x181, no carpet bit 0x20) about 0.1 s after puppet set the friend's jump motion 201 on it, and stayed there; seen 5 times in two bench runs. Fixed in our DLL. | jafar_rc benches, both actions read every 50 ms | 2026-12-03 |
 
 ### Party, companions and Limits
 
@@ -1563,6 +1564,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1074 | A fade from outside (0/52, no kill flag) of the friend's own Xaldin barrier (effect 101) ends his barrier thread there too: it killed 101 at pc 1490 24 frames later, as the host's did. | two-copy bench `xaldin_barrier`, twin end on | 2026-12-03 |
 | F1075 | Roxas's light pillars are PAX entry 17 (F1070): a loop end (0/44) on the friend's own entry 17 alone, run at the host's 0/85, cleared them from the friend's screen; without it they still stood 7 s later. | two-copy bench `roxas_pillars`, twin end off and on | 2026-12-03 |
 | F1076 | Any RC hit on Xaldin (`B_EX130`; `trap_damage_is_reaction`) starts his act `mode_revenge_boss` in his damage handler (pc 3388), from the host's own Sora and from the friend's copy alike; with his barrier up, it fades at pc 1416 a frame later. | two-PC host trap log 2026-11-25, script via OpenKH Bdxio | 2026-12-03 |
+| F1082 | Genie Jafar's arena change is his act `atk_black_storm`: trap_bg_hide / trap_bg_show (pc 9466-9476, back at 9832-9842), then his player placed. Started with the dev act on the host right after his capture of the copy, it placed the copy as in a two-PC fight. | jafar_rc bench, dev act, trap log | 2026-12-03 |
 
 ### Rooms, loading and missions
 
@@ -2349,6 +2351,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Xaldin's barrier thread ends with its effect:** (L2211): Confirmed: see F1074.
 - **Xaldin's barrier attack 617:** (L2212): its rows 0-2 reflect (RefactSelf and RefactOther = Reflect, power 75 / 50 / 25, enemy reaction 4), so the friend's own copy may bounce that player's swings: TODO 1.295's 'much harder fight'. Source: `00battle.bin` via OpenKH Atkp, 2026-12-03. To verify: a bench counting the friend's hits the host applies, with and without it.
 - **Xaldin's act `footwork`:** (L2214): Confirmed: see F1073.
+- **Genie Jafar's choice after a capture:** (L2219): after `mode_battle_boss` his script takes `btl_super_hard` (then `atk_black_storm`, the arena change, F1082) or `btl_normal`; the 11-29 fight took the first, four bench runs (the friend hitting him or waiting beside him) only the second. Source: two-PC log 2026-11-29, benches 2026-12-03, act names from the script's strings. To verify: decode what the branch at pc 7266-7422 compares.
 
 ### Rooms, loading and missions
 
