@@ -164,6 +164,17 @@ void SendStart(const Move& m) {
         Log("shared move: scene '%s' started, but no act of %s seen in this frame: not sent", m.scene, m.model);
         return;
     }
+    // The row's own act on that same boss (it ran an act this frame: alive, the same object) in the last second: the
+    // scene can start frames after it, with a later act of the move ('rc_crowd_laser' 13 frames on, F1093), and started
+    // there the friend's script skipped the capture of its Sora and waited forever (bench 2026-12-03).
+    const Act* now = pick;
+    for (int k = 0; k < 8; ++k) {  // oldest to newest: the last match is the newest
+        const Act& a = g_acts[(g_actNext + k) % 8];
+        if (a.actor == now->actor && std::strcmp(a.name, m.act) == 0 && g_frame - a.frame <= 60) pick = &a;
+    }
+    if (pick != now)
+        Log("shared move: scene '%s' started with act '%s'; its move began with '%s' %llu frames before: that one sent",
+            m.scene, now->name, pick->name, static_cast<unsigned long long>(g_frame - pick->frame));
     std::uint16_t instance = 0;
     std::uint16_t netId = WorldSyncNetIdOf(pick->actor, &instance);
     if (!netId) {
