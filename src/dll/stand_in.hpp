@@ -36,5 +36,8 @@ bool StandInWeAreCaptured();
 // Host: the other player's last pose says a boss's capture has them in another body (the die / a card): their own
 // game moves that body, the copy follows it (grab_sync.cpp, TODO 1.172).
 bool StandInPeerCaptureForm();
+// Our own body's object where the room makes no copy of either player and both ride the same thing (the World Map's
+// ship, the Light Cycle: F843), else 0. Both games follow the same rule there, so the other game has no copy of us.
+std::uint32_t StandInOurRideBody();
 
 }  // namespace kh2coop

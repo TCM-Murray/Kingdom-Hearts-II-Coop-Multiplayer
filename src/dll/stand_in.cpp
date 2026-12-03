@@ -469,6 +469,8 @@ bool StandInWeAreCaptured() { return g_captured; }
 static bool g_peerCaptureForm = false;  // this frame's pose: the other player is captured in another body (a die / card)
 bool StandInPeerCaptureForm() { return g_peerCaptureForm; }
 
+std::uint32_t StandInOurRideBody() { return OurMapShip(); }
+
 void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     g_peerCaptureForm = false;
     if (g_on < 0) {

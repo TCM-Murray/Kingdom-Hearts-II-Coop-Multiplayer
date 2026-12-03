@@ -745,9 +745,7 @@ bool PlaceAt(std::uint32_t at, float rem, float out[3]) {
 // kPredictSlopeMs of playback: smooth, unlike the newest packets') times that age, phased in between these speeds.
 constexpr float kPredictFrom = 1500.0f, kPredictFull = 2500.0f;  // units per second
 constexpr float kPredictCeiling = 6000.0f;  // past any ride: a jump (a start, a warp), not motion: no push
-constexpr std::uint32_t kPredictSlopeMs = 50;
 constexpr float kPredictMaxMs = 250.0f;
-constexpr float kPredictEase = 0.2f;  // of the gap to the wanted push, each frame: no jump when a frame has none
 float g_ahead[3] = {};                // the push given last frame
 std::uint16_t g_aheadRoom = 0xFFFF;
 // Past the newest sample (late packets) the base stops at it: a pushed copy keeps going at its last steady speed for
@@ -756,6 +754,34 @@ constexpr float kCoastMaxMs = 100.0f;
 float g_lastVel[3] = {};  // units per ms, the last steady window's
 bool g_pushing = false;   // last frame gave a push
 std::uint32_t g_predictLogs = 0;
+
+float PredictAheadMs() {
+    return (std::min)(kPredictMaxMs, static_cast<float>(g_interpMs) + (g_rttLow > 0.0f ? g_rttLow / 2.0f : 0.0f));
+}
+
+}  // namespace
+
+float AvatarLinkPredictPush(const float pos[3], const float back[3], const float mid[3], float want[3], float v[3],
+                            float* speedOut) {
+    float speed = 0.0f, odd = 0.0f;  // units per ms; odd: the two halves' difference
+    for (int i = 0; i < 3; ++i) {
+        v[i] = (pos[i] - back[i]) / kPredictSlopeMs;
+        speed += v[i] * v[i];
+        const float halves = (pos[i] - mid[i]) - (mid[i] - back[i]);
+        odd += halves * halves;
+    }
+    speed = std::sqrt(speed) * 1000.0f;
+    if (speedOut) *speedOut = speed;
+    // Steady motion only: a jump inside the window reads as a huge speed, or as halves that disagree.
+    const bool steady = speed < kPredictCeiling && std::sqrt(odd) < 0.25f * speed * kPredictSlopeMs / 1000.0f;
+    const float weight =
+        steady ? (std::min)(1.0f, (std::max)(0.0f, (speed - kPredictFrom) / (kPredictFull - kPredictFrom))) : 0.0f;
+    const float ahead = PredictAheadMs();
+    for (int i = 0; i < 3; ++i) want[i] = v[i] * ahead * weight;
+    return weight;
+}
+
+namespace {
 
 void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, float pos[3]) {  // once a frame
     const Sample& newest = History(0);
@@ -768,25 +794,13 @@ void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, float pos
     }
     float want[3] = {}, back[3], mid[3];
     if (PlaceAt(target - kPredictSlopeMs, rem, back) && PlaceAt(target - kPredictSlopeMs / 2, rem, mid)) {
-        float v[3], speed = 0.0f, odd = 0.0f;  // units per ms; odd: the two halves' difference
-        for (int i = 0; i < 3; ++i) {
-            v[i] = (pos[i] - back[i]) / kPredictSlopeMs;
-            speed += v[i] * v[i];
-            const float halves = (pos[i] - mid[i]) - (mid[i] - back[i]);
-            odd += halves * halves;
-        }
-        speed = std::sqrt(speed) * 1000.0f;
-        // Steady motion only: a jump inside the window reads as a huge speed, or as halves that disagree.
-        const bool steady = speed < kPredictCeiling && std::sqrt(odd) < 0.25f * speed * kPredictSlopeMs / 1000.0f;
-        const float weight =
-            steady ? (std::min)(1.0f, (std::max)(0.0f, (speed - kPredictFrom) / (kPredictFull - kPredictFrom))) : 0.0f;
-        const float ahead =
-            (std::min)(kPredictMaxMs, static_cast<float>(g_interpMs) + (g_rttLow > 0.0f ? g_rttLow / 2.0f : 0.0f));
-        for (int i = 0; i < 3; ++i) want[i] = v[i] * ahead * weight;
+        float v[3], speed = 0.0f;
+        const float weight = AvatarLinkPredictPush(pos, back, mid, want, v, &speed);
         g_pushing = weight > 0.0f;
         if (g_pushing) std::memcpy(g_lastVel, v, sizeof(v));
         if (weight >= 1.0f && ++g_predictLogs <= 5)
-            Log("avatar link: the copy drawn %.0f ms ahead of its playback (moving %.0f units/s)", ahead, speed);
+            Log("avatar link: the copy drawn %.0f ms ahead of its playback (moving %.0f units/s)", PredictAheadMs(),
+                speed);
     } else {
         g_pushing = false;
     }

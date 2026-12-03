@@ -56,6 +56,15 @@ bool AvatarLinkIsHost();  // our role (false until AvatarLinkInit has run)
 std::uint32_t AvatarLinkPlaybackSenderMs();
 int AvatarLinkInterpMs();  // the playback delay: the peer's things are shown this many ms after they happened
 
+// A fast, steady body drawn where the peer has it now, not the playback delay and the trip ago (TODO 5.36; enemies:
+// 1.340). From its places at playback (`pos`), kPredictSlopeMs before (`back`) and half that (`mid`): `want` = its
+// speed times that age, phased in from 1,500 to 2,500 units/s; none past 6,000 (a jump) or when the two halves
+// disagree. `v`: units per ms. Returns the weight (0 = no push). Ease the drawn push toward `want` by kPredictEase.
+constexpr std::uint32_t kPredictSlopeMs = 50;
+constexpr float kPredictEase = 0.2f;  // of the gap to the wanted push, each frame: no jump when a frame has none
+float AvatarLinkPredictPush(const float pos[3], const float back[3], const float mid[3], float want[3], float v[3],
+                            float* speed = nullptr);
+
 // For the diagnostic panel (diag_hud.cpp): the link's counters right now.
 struct LinkDiag {
     bool host, steam, peerKnown;

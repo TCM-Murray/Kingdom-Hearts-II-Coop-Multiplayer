@@ -59,6 +59,7 @@
 #include "mission_sync.hpp"
 #include "shared_move.hpp"
 #include "solo_copy.hpp"
+#include "stand_in.hpp"
 #include "reaction_sync.hpp"
 #include "world_mirror.hpp"
 #include "world_sync.hpp"
@@ -357,6 +358,8 @@ struct LocalEnemy {
     bool died;                    // host: our kill grant ran on it (WorldSyncHostKill): sent with HP 0 from then on
     bool boostKill;               // host: our kill grant's last attacker passed Experience Boost's check (TODO 3.21)
     std::uint8_t hostBoost;       // friend: the host's verdict on its kill: 0 not known, 1 no boost, 2 boost (TODO 3.21)
+    float ahead[3];               // friend: the push drawn last frame, a fast steady enemy (PushAhead, TODO 1.340)
+    bool pushing;                 // friend: PushAhead wanted one last frame
 };
 LocalEnemy g_enemies[64];
 int g_enemyCount = 0;
@@ -849,6 +852,7 @@ std::uint16_t MadeForNetId(std::uintptr_t actor) {
 }
 
 std::uint32_t g_claimsSent = 0, g_ownDamageDropped = 0, g_binds = 0, g_kills = 0, g_parks = 0, g_vanished = 0;
+std::uint32_t g_ownDamageKept = 0;  // hits on our Sora counted here: no game has a copy of it (TODO 1.340)
 std::uint64_t g_hostEmptySince = 0;
 
 LocalEnemy* LocalFor(std::uintptr_t actor) {
@@ -1152,6 +1156,8 @@ void BindEnemies() {
         le.bound = r.netId;
         le.parked = false;
         le.lastMotion = -1;
+        std::fill(le.ahead, le.ahead + 3, 0.0f);
+        le.pushing = false;
         ++g_binds;
         Log("world: host#%u %s bound to ours#%u (serial %u/%u, spawn spots %.0f apart)", r.netId, Model(r.objId),
             le.netId, r.serial, le.serial, std::sqrt(bestD));
@@ -1264,6 +1270,42 @@ void ApplyHostParts(LocalEnemy& le) {
     }
 }
 
+// Fast, steady host enemies (TODO 1.340, your pick 2026-12-03): drawn where the host's game has them now, as the other
+// player's copy is (AvatarLinkPredictPush). A Light Cycle enemy riding beside our cycle there was drawn 200-300 units
+// behind it here (F1079), out of our attack's reach after one hit. Past the newest sample (a late packet) the speed is
+// that window's and the push grows by the time past it, up to kEnemyCoastMaxMs, as the copy coasts.
+constexpr std::int32_t kEnemyCoastMaxMs = 100;
+std::uint32_t g_pushStarts = 0;
+
+void PushAhead(LocalEnemy& le, const Remote& r, std::uint32_t playback, Entry& e) {
+    const std::int32_t over = static_cast<std::int32_t>(playback - r.hist[r.count - 1].senderMs);
+    const std::uint32_t at = over > 0 ? r.hist[r.count - 1].senderMs : playback;
+    Entry now, back, mid;
+    float want[3] = {}, v[3] = {}, speed = 0.0f, weight = 0.0f;
+    // Not while a host script moves our Sora (a grab played here, or ours attached: a ride on a boss): our Sora is
+    // placed from the host's samples at playback then, and a pushed enemy would leave it behind.
+    std::uintptr_t ours = 0;
+    const bool oursMoved =
+        GrabSyncOurSoraHeld() || (ReadAny(ExeBase() + game::kListHead, &ours) && ours && AttachedTo(ours));
+    if (!oursMoved && PoseAt(r, at, now) && PoseAt(r, at - kPredictSlopeMs, back) &&
+        PoseAt(r, at - kPredictSlopeMs / 2, mid) && !Warped(now) && !Warped(back) && !Warped(mid)) {
+        // Across the ground only: a fall pushed ahead would sink into the floor at its landing as the push eases out
+        // (census bench: Shadow Stalker's F_BB050 at 4,500 units/s).
+        back.pos[1] = mid.pos[1] = now.pos[1];
+        weight = AvatarLinkPredictPush(now.pos, back.pos, mid.pos, want, v, &speed);
+        const float coast = over > 0 ? static_cast<float>((std::min)(over, kEnemyCoastMaxMs)) * weight : 0.0f;
+        for (int i = 0; i < 3; ++i) want[i] += v[i] * coast;
+    }
+    if (weight > 0.0f && !le.pushing && ++g_pushStarts <= 30)
+        Log("world: ours#%u %s drawn ahead of its playback (moving %.0f units/s; push %.0f units)", le.netId,
+            Model(le.objId), speed, std::sqrt(want[0] * want[0] + want[1] * want[1] + want[2] * want[2]));
+    le.pushing = weight > 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        le.ahead[i] += (want[i] - le.ahead[i]) * kPredictEase;
+        e.pos[i] += le.ahead[i];
+    }
+}
+
 void ApplyEnemy(LocalEnemy& le) {
     std::uintptr_t entity = le.actor + kActorEntity;
     auto* pos = reinterpret_cast<float*>(entity + kEntityPos);
@@ -1305,6 +1347,7 @@ void ApplyEnemy(LocalEnemy& le) {
         le.attachedAlone = 0;
     }
     if (!bothAttached && !aloneWait && !Warped(e)) {
+        PushAhead(le, *r, playback, e);
         // Position and facing only: the velocity fields cleared on companions were
         // checked on party members; an enemy's layout past the shared part may differ.
         pos[0] = e.pos[0];
@@ -1313,6 +1356,9 @@ void ApplyEnemy(LocalEnemy& le) {
         *reinterpret_cast<float*>(entity + kEntityAngle) = e.angle;
         *reinterpret_cast<float*>(entity + kEntitySin) = std::sin(e.angle);
         *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(e.angle);
+    } else {  // attached or hidden: not written, so no push to ease out of later
+        std::fill(le.ahead, le.ahead + 3, 0.0f);
+        le.pushing = false;
     }
     if (!le.killed && static_cast<int>(e.motion) != le.lastMotion && e.motion != 0xFFFFFFFF) {
         PuppetSetMotion(le.actor, static_cast<int>(e.motion));
@@ -3027,6 +3073,12 @@ bool WorldSyncBlocksDamage(std::uintptr_t actor, int damage, int react, int stat
     // (their hits on our copy arrive through the forwarded-hit path, which
     // calls the game's HP change directly and doesn't come through here).
     if (actor == Read<std::uintptr_t>(ExeBase() + game::kListHead) && HostFresh()) {
+        // Where no game has a copy of us (the Light Cycle: the host shows a stand-in, F1077) nothing is forwarded:
+        // the hits that land here count, enemies' and crashes' (your pick 2026-12-03, TODO 1.340).
+        if (!PuppetCloneActor() && StandInOurRideBody()) {
+            ++g_ownDamageKept;
+            return false;
+        }
         ++g_ownDamageDropped;
         return true;
     }
@@ -3061,13 +3113,13 @@ void WorldSyncFrame() {
                 LogCensus();
                 LogOneBrain();
                 Log("world: companion writes %u, companion damage blocked %u | enemies bound %u, killed %u, removed %u, "
-                    "parked %u, claims sent %u, local hits on our Sora dropped %u, late host packets %u (samples kept %u, in time to be shown %u, too old %u), "
+                    "parked %u, claims sent %u, local hits on our Sora dropped %u (kept, no copy of us anywhere: %u), fast enemies pushed ahead %u, late host packets %u (samples kept %u, in time to be shown %u, too old %u), "
                     "HP bar calls %u, motion clocks set %u, copies from birth %u (brain on after the wait %u), "
                     "frames a copy attached before the host's was held in place %u, shutdown starts %u, "
                     "entries freed %u, deaths held (script gone) %u | host entities left out of our full list %u, "
                     "dropped from it after %u whole frames without them %u, after %u frames with no sample %u",
                     g_mirrorWrites, g_blockedDamage, g_binds, g_kills, g_vanished, g_parks, g_claimsSent,
-                    g_ownDamageDropped, g_latePackets, g_lateKept, g_lateInTime, g_lateTooOld, g_barUpdates, g_clockFixes, g_bornCount, g_bornLate,
+                    g_ownDamageDropped, g_ownDamageKept, g_pushStarts, g_latePackets, g_lateKept, g_lateInTime, g_lateTooOld, g_barUpdates, g_clockFixes, g_bornCount, g_bornLate,
                     g_attachedAloneHeld, g_shutdowns, g_freedEntries, g_deathsHeld, g_remoteFull, kMissingFrames,
                     g_removedMissed, kMissingFramesLossy, g_removedLossy);
             }
