@@ -247,7 +247,6 @@ bool ForgetTimedEffect(std::uintptr_t owner, std::uintptr_t inst) {
 // file). Ended while its file is in place: at the next look change, before a layout moves or our free lets go of that
 // file (StopEffectsIn); the room's own drop comes after the game ended every holder (exe+0x2C4240, L291), so
 // NegAtDrop's end is only a net for a drop without that; forgotten at a new copy.
-constexpr std::uintptr_t kHolderAt = 0x80;  // actor: its effect holder (inline, 0x30 bytes)
 constexpr std::uintptr_t kSetFx = 0x928;    // actor: its set's .a.us place
 constexpr std::uintptr_t kMotionFxHead = 0x1F8, kMotionFxTail = 0x200;  // motion controller: its looping effects
 struct CopyFx {
@@ -282,8 +281,8 @@ std::uintptr_t PaxOf(std::uintptr_t bar) {
 
 bool CopyFxLive() {
     std::uintptr_t pax = 0;
-    return g_fx.pax && ReadAny(g_fx.copy + kHolderAt, &pax) && pax == g_fx.pax &&
-           FormLookHolderListed(g_fx.copy + kHolderAt) && FormLookLiveFileAt(pax) == g_fx.entry;
+    return g_fx.pax && ReadAny(g_fx.copy + game::kHolderAt, &pax) && pax == g_fx.pax &&
+           FormLookHolderListed(g_fx.copy + game::kHolderAt) && FormLookLiveFileAt(pax) == g_fx.entry;
 }
 
 // Ends the copy's holder; its file must still be in place (the kill reads it). First what would outlive the kill:
@@ -292,7 +291,7 @@ bool CopyFxLive() {
 // while the motion plays on; its work per listed effect is only the flag 0x2000000, done here (Ghidra, L289).
 // Research: any field in the copy's first 0x1000 bytes (the whole actor, 0xE18) still holding a killed effect is logged.
 void EndCopyFx(std::uintptr_t copy, const char* why) {
-    std::uintptr_t h = copy + kHolderAt, ctl = copy + kMotionCtx, e = 0;
+    std::uintptr_t h = copy + game::kHolderAt, ctl = copy + kMotionCtx, e = 0;
     ReadAny(ctl + kMotionFxHead, &e);
     int listed = 0;
     for (; e && listed < 256; ++listed) {
@@ -330,7 +329,7 @@ void EndCopyFx(std::uintptr_t copy, const char* why) {
 // The copy's holder from the .a.us its set holds now (`oldFx`: the one it held before the set fill). Every check
 // first: on any miss the holder is left as it is (logged), so the copy never loses its effects for a whole look.
 void RefillCopyFx(std::uintptr_t copy, std::uintptr_t oldFx, std::uint32_t obj) {
-    std::uintptr_t h = copy + kHolderAt, bar = 0, cur = 0;
+    std::uintptr_t h = copy + game::kHolderAt, bar = 0, cur = 0;
     ReadAny(copy + kSetFx, &bar);
     ReadAny(h, &cur);
     std::uintptr_t pax = PaxOf(bar), entry = pax ? FormLookLiveFileAt(pax) : 0;
@@ -428,7 +427,7 @@ void CopyBodyEffects(std::uintptr_t copy, bool stop) {
     std::uintptr_t g = Read<std::uintptr_t>(ExeBase() + kEffects);
     // The copy's own holder reading its form's file: those are the form's own effects, as on the doer's form body.
     std::uintptr_t formHolder =
-        FxOn() && g_fx.pax && g_fx.copy == copy && g_fx.obj == g_wearing && g_wearing != g_ownObject ? copy + kHolderAt : 0;
+        FxOn() && g_fx.pax && g_fx.copy == copy && g_fx.obj == g_wearing && g_wearing != g_ownObject ? copy + game::kHolderAt : 0;
     for (int ng = 0; g && ng < 4096; ++ng) {
         std::uintptr_t e = g == formHolder ? 0 : Read<std::uintptr_t>(g + 0x18);
         for (int ne = 0; e && ne < 4096; ++ne) {
@@ -500,8 +499,8 @@ int StopEffectsIn(std::uintptr_t from, std::uintptr_t size, const char* file) {
     // from the new place. shortcut: in its own look (the game's P_EX100.a.us moving) nothing fills it again, so the
     // copy makes no Sora effects for the rest of the room; 0 worn-file moves seen in 22 logs since option B.
     std::uintptr_t copy = FxOn() ? PuppetCloneActor() : 0, pax = 0;
-    if (copy && copy == g_copyWas && ReadAny(copy + kHolderAt, &pax) && pax >= from && pax < from + size &&
-        FormLookHolderListed(copy + kHolderAt))
+    if (copy && copy == g_copyWas && ReadAny(copy + game::kHolderAt, &pax) && pax >= from && pax < from + size &&
+        FormLookHolderListed(copy + game::kHolderAt))
         EndCopyFx(copy, file);
     std::uintptr_t g = Read<std::uintptr_t>(ExeBase() + kEffects);
     for (int ng = 0; g && ng < 4096; ++ng) {
@@ -2083,7 +2082,7 @@ std::uintptr_t FormLookCopyHolder(std::uint32_t obj, std::uintptr_t* pax) {
         !CopyFxLive())
         return 0;
     if (pax) *pax = g_fx.pax;
-    return g_fx.copy + kHolderAt;
+    return g_fx.copy + game::kHolderAt;
 }
 
 void FormLookFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
