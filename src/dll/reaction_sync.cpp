@@ -1160,6 +1160,33 @@ bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args) {
     return true;
 }
 
+// TODO 1.365: the copy's own spell asks for its caster's target (2/23 reads the actor's slot +0xBF8, L2220). A
+// player's own game answers with the player itself (F1094), but the copy's slot can hold an enemy (one that grabbed
+// it): the copy's Cure centred on it and its 1/83 read that enemy as a Sora (host crash 2026-12-03, L2221). Both
+// games answer with a target info of our own set to the copy, as SetTarget's mode 2 sets a player's (exe+0x3BE2B0);
+// the copy's slot stays as it is. Rebuilt at each call from the live copy; the spells take it at once (Bdxio).
+alignas(16) std::uint32_t g_copySelf[4];
+std::uint32_t g_selfAsks = 0;
+
+bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args) {
+    if (table != 2 || index != 23 || !CoopActive() || !MotionMirrorCopySpellRunning()) return false;
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (!copy || ActorArg(args[0]) != copy) return false;  // about another actor: the game's own answer
+    __try {
+        reinterpret_cast<PFN_TargetInit>(ExeBase() + kTargetInit)(g_copySelf);
+        reinterpret_cast<PFN_TargetSet>(ExeBase() + kTargetSet)(g_copySelf, copy, 0);
+        g_copySelf[3] = 2;  // the mode SetTarget gives a player's own slot
+        args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + kEncodeHandle)(
+                                 reinterpret_cast<std::uintptr_t>(g_copySelf));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;  // the game's own answer
+    }
+    if (g_selfAsks++ < 40)
+        Log("reaction sync: the copy's spell asked for its caster's target (2/23): the copy given, as a player's own "
+            "game gives its player (#%u)", g_selfAsks);
+    return true;
+}
+
 bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
     if (g_on && CoopActive() && KeptActCleared(table, index, args)) return true;  // a boss's kept act (kKeptActs)
     if (!g_on || table != 1 || (index != 237 && index != 165) || !CoopActive()) return false;

@@ -13,6 +13,9 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args);
 // Host: answers a script's lock-on target call for the friend's copy with the friend's own lock-on (TODO 1.199);
 // true = answered in args[0], the game's call isn't made.
 bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args);
+// Both games: the copy's own spell asking for its caster's target (2/23) gets the copy (TODO 1.365); true =
+// answered in args[0], the game's call isn't made.
+bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args);
 bool ReactionSyncBusy(std::uintptr_t boss);       // host: this boss offered a reaction command in the last second
 // Host: whose this source's script is now, by the offers' rule: 1 our Sora, 2 the friend's copy, 0 neither.
 int ReactionSyncPlayerOf(std::uintptr_t source);

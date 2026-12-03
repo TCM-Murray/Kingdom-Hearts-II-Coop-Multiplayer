@@ -528,6 +528,7 @@ void Called(int k, std::uint64_t* args) {
     bool limitFx = MotionMirrorWantsTrap(name.table, name.index);  // the Limit script's effects, either game
     SharedMoveOnCall(name.table, name.index, args);  // watches only (a boss's move both players play)
     if (ReactionSyncCopyLockOn(name.table, name.index, args)) return;  // the copy's lock-on target: the friend's
+    if (ReactionSyncCopySpellTarget(name.table, name.index, args)) return;  // the copy's spell's target: the copy
     if (SummonSyncHolds(name.table, name.index, args, argc)) {  // our leaving summon's call on what its script never made
         // Its result, if any, stays 'never set': the calls that take it are held too (an int 0 from a held
         // trap_obj_sheet went into trap_sheet_get_drive_time: a crash at exe+0x536F90).
