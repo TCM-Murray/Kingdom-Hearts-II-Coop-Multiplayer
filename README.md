@@ -31,7 +31,7 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 67 | 5 | 4 |
-| P1 (needed to play well) | 151 | 76 | 69 |
+| P1 (needed to play well) | 151 | 76 | 70 |
 | P2 (polish) | 33 | 17 | 59 |
 
 ## Route checklist
