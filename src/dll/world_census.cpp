@@ -373,6 +373,34 @@ bool EndsLoopOfEndedEffect(const TrapName& name, const std::uint64_t* args) {
     return SkipEndedLoop(name.index, DecodeHandle(static_cast<std::uint32_t>(args[0])));  // the handle: its low word
 }
 
+// 0/53 trap_effect_pos and 0/54 (its direction) read the effect's part unchecked and copy from it into a vector of the
+// exe's, whose handle they return (exe+0x41E2C0 -> exe+0x2AEA810, exe+0x41E380 -> exe+0x2AEA840; Ghidra 2026-12-03,
+// L2215). A part the game has freed (a fade or a loop end ran out, F268; world mirror's twin end fades effects a
+// host-run enemy's own script may still read, TODO 1.295) is a null read. What must exist: the effect's record and
+// its part. Not there: the game's own call isn't run, and the script gets that vector as the last call left it.
+constexpr std::uintptr_t kFxPosAnswer = 0x2AEA810, kFxDirAnswer = 0x2AEA840;
+std::uint32_t g_goneReads = 0;
+
+bool ReadsGoneEffect(const TrapName& name, std::uint64_t* args) {
+    if (name.table != 0 || (name.index != 53 && name.index != 54)) return false;
+    const std::uintptr_t effect = DecodeHandle(static_cast<std::uint32_t>(args[0]));
+    std::uint32_t flags = 0;
+    std::uintptr_t part = 0;
+    if (effect && ReadAny(effect + kFxFlags, &flags) && flags != 0xEFACCAFE && ReadAny(effect + kFxPart, &part) && part)
+        return false;  // it still plays: the game's own call
+    const std::uintptr_t answer = ExeBase() + (name.index == 53 ? kFxPosAnswer : kFxDirAnswer);
+    std::uint32_t h = HandleOf(answer);
+    if (!h) h = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle)(answer);
+    args[0] = static_cast<std::uint64_t>(kTagAddr) << 32 | h;
+    if (g_goneReads++ < 20) {
+        char by[64];
+        Name(ScriptActor(), by, sizeof(by));
+        Log("world census: script call 0/%d by %s on an effect whose part is gone: not run, its last answer given "
+            "(%u so far)", name.index, by, g_goneReads);
+    }
+    return true;
+}
+
 // TODO 1.322 research (KH2COOP_CALLBACK_CENSUS=1; the friend's game only): every script call a host-run enemy's own
 // script still makes in our game (one brain skips its brain), by model, call and where it ran from: a motion callback
 // (script event 0x11), an effect callback (0x10), another script event run at once (exe+0x3E1840), or a thread (its
@@ -516,6 +544,7 @@ void Called(int k, std::uint64_t* args) {
         return;
     }
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
+    if (ReadsGoneEffect(name, args)) return;  // 0/53, 0/54 on an effect whose part is gone (TODO 1.295)
     if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
         std::uintptr_t rider = ActorOf(args[0]), vec = DecodeHandle(static_cast<std::uint32_t>(args[1]));
         std::uint32_t bits = static_cast<std::uint32_t>(args[2]);  // the speed's float bits, as the game reads them
@@ -1043,6 +1072,7 @@ std::uintptr_t __fastcall HookMakeEffect(std::uintptr_t mgr, std::int32_t entry,
                                          std::uint32_t c, float d) {
     std::uintptr_t fx = g_realMakeEffect(mgr, entry, a, b, c, d);
     ++g_fxCount;
+    WorldMirrorEffectMade(mgr - 0x10, entry, fx, g_depth > 0);  // an enemy's own, for the twin end (TODO 1.295)
     // Our own Light Cycle bike's, while the other player's stand-in is here: told to their game (TODO 1.274).
     if (int id = StandInOurBikeEffect(mgr, entry); id >= 0) MotionMirrorSendPartFx(id);
     if (g_fxCountOn) {

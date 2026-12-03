@@ -70,11 +70,13 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
-constexpr std::uint16_t kVersion = 4;  // v4: prizes, sheets, element rates, mission setup
+constexpr std::uint16_t kVersion = 5;  // v5: an effect end names its effect's owner, entry and age (TODO 1.295)
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918;
 constexpr std::uintptr_t kFriendSlots = 0x2A239B0;  // u64[2] party members (Donald's and Goofy's places)
 constexpr std::uintptr_t kEncodeHandle = 0x4AD240;  // (object) -> handle
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
+constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
+constexpr std::uint64_t kTagFloat = 0x544C4640ull << 32;  // "@FLT"
 using PFN_Encode = std::uint32_t(__fastcall*)(std::uintptr_t);
 using PFN_Trap = void(__fastcall*)(std::uint64_t* args);
 
@@ -298,11 +300,12 @@ struct Event {
     std::uint8_t table;
     std::uint16_t index;
     std::uint8_t argc;     // arguments after the first (at most 4)
-    std::uint32_t target;  // the actor as an exe offset, or (EffectEnd) the host's effect handle
-    std::uint32_t objId;   // the actor's object (0 for EffectEnd)
+    std::uint32_t target;  // the actor as an exe offset, or (EffectEnd) the host's effect handle (0: one whose
+                           // start it never sent, for the friend's own one only)
+    std::uint32_t objId;   // the actor's object (EffectEnd: its effect's owner's, or 0)
     std::uint64_t args[4]; // the other arguments, as the script passed them (tagged)
-    std::uint32_t result;  // EffectStart: the host's effect handle
-    std::uint16_t netId;   // world sync's number for the actor on the host (0 = not tracked yet)
+    std::uint32_t result;  // EffectStart: the host's effect handle; EffectEnd: its PAX entry | its age in frames << 16
+    std::uint16_t netId;   // world sync's number for the actor on the host (0 = not tracked yet; EffectEnd: its owner)
     std::uint16_t instance;  // the host's room instance that number belongs to
 };
 struct Packet {
@@ -318,6 +321,10 @@ static_assert(sizeof(Packet) + kPerPacket * sizeof(Event) <= reliable::kMaxPaylo
 bool g_on = false, g_host = false;
 bool g_rcZonesFromHost = true;  // friend: TODO 1.248's drop (KH2COOP_RC_ZONES_FROM_HOST=0 turns it off)
 bool g_hideOwnEffects = true;   // friend: TODO 1.322 rule D (KH2COOP_HIDE_OWN_EFFECTS=0 shows them as before)
+// Both games (TODO 1.295, 1.341): the host's end of an effect also ends the friend's own one of it, EndOwnTwin
+// (KH2COOP_TWIN_END=0 turns it off).
+bool g_twinEnd = true;
+bool g_inRun = false;  // friend: Run is running a host call here (an effect it makes is the host's, not our own)
 std::uint32_t g_ownZonesDropped = 0;
 std::uint32_t g_conveyorLogs = 0;  // the room conveyor calls' lines, both sides (TODO 1.252)
 std::uint32_t g_rcStopLogs = 0;    // the RC stop-all lines, both sides (TODO 1.47)
@@ -921,6 +928,134 @@ void PicturesFrame() {
         if (p.host && (p.hasGroup || p.hasPos)) ApplyPendingPicture(p);
 }
 
+// Both games (TODO 1.295, 1.341): the effects made on an enemy's own holder, for the twin end. Host: on every enemy
+// world sync has a number for, so an end its script makes can name the effect's owner, PAX entry and age. Friend: only
+// our own on a bound enemy whose brain is the host's (not those Run makes for the host's calls): its callbacks and
+// threads (F994, F995) and its motions' effect triggers (F1070) make them, and only its skipped brain would end them.
+struct OwnFx {
+    std::uintptr_t fx, actor;
+    std::int32_t entry;
+    std::uint32_t frame;  // g_mirrorFrame at its make
+    bool script;          // made inside a script call (else by the game itself: a motion's effect trigger); logs only
+};
+OwnFx g_ownFx[kEffectSlots];
+int g_ownFxNext = 0;
+// frames: our own one's age and the host's one's, at most this far apart. Benched twins were 0-7 apart; Xaldin
+// remakes his entry 29 every ~100 frames, at the old one's address, so a wider window took the new one (2026-12-03).
+constexpr std::uint32_t kTwinWindow = 30;
+std::uint32_t g_ownEndsSent = 0, g_ownFxLost = 0;
+std::uint32_t g_twinRan = 0, g_twinRanScript = 0, g_twinGone = 0, g_twinNoRecord = 0, g_twinFar = 0, g_twinRefused = 0,
+              g_twinFailed = 0;
+std::uint32_t g_twinRanLogs = 0, g_twinMissLogs = 0;
+
+// Ended by its kill (0/51, 0/85 and a fade with its kill flag set bit 0; 0/44 sets none) or freed: its place may go.
+bool OwnFxGone(int i) {
+    std::uint32_t flags = 0;
+    return !ReadAny(g_ownFx[i].fx + kEffectFlags, &flags) || flags == kFreedFill || (flags & 1);
+}
+
+// Host: our record of the effect behind a script's handle, if it was made on an enemy world sync still numbers.
+// shortcut: no holder check here (it runs after the call; a kill may unlink the record): two other effect makers
+// (exe+0x2BD660, exe+0x2BD5D0; Ghidra, L2213) skip the maker hook, so one of theirs at a freed effect's address keeps
+// the old record and its end would name the old owner and entry (the friend then finds none). Upgrade if a bench
+// shows a wrong owner.
+OwnFx* HostOwnFx(std::uint32_t h) {
+    const std::uintptr_t fx = DecodeHandle(h);
+    for (OwnFx& r : g_ownFx)
+        if (fx && r.fx == fx) return WorldSyncNetIdOf(r.actor, nullptr) ? &r : nullptr;
+    return nullptr;
+}
+
+// A record on the holder's list (newest at +0x18, each +0x74 the handle of the one before it; L260, F479) holds the
+// effect. The game pushes an effect's record after its maker returns (Ghidra exe+0x2C6B30, L2213), so this is checked
+// when it is needed, not at the make. Effects other makers make are on no holder.
+bool HolderHolds(std::uintptr_t holder, std::uintptr_t fx) {
+    std::uintptr_t r = 0, made = 0;
+    if (!ReadAny(holder + 0x18, &r)) return false;
+    for (int n = 0; r && n < 512; ++n) {
+        if (ReadAny(r + 0x40, &made) && made == fx) return true;
+        std::uint32_t next = 0;
+        if (!ReadAny(r + 0x74, &next)) return false;
+        r = DecodeHandle(next);
+    }
+    return false;
+}
+
+// Friend (TODO 1.295, 1.341): the host's script ended an effect of a host-run enemy. Ours of that enemy with the same
+// PAX entry and about the same age ends with it: Xaldin's barrier, which his callback's thread starts in both games
+// and only his damage handler ends (F1068, F1069); Roxas's motion 206 effect, which only his act ends (F1070).
+// Only by a fade (0/52 with no kill flag) or a loop end (0/44): those end it and free its part, never the effect
+// (no bit 0, F268), so a handle our own scripts still hold stays good (Xaldin's thread polls its barrier; the motion
+// trigger hands its effects to the enemy's effect callback, exe+0x40DD70), and such a script then ends it as the host's
+// did. A kill would free it under them (the review, 2026-12-03). One end per twin: the rest is its own.
+// The proof it is still that effect: none made at its address since through the maker hook (WorldMirrorEffectMade
+// drops it), still on its owner's holder (HolderHolds), not freed, its owner still ours bound to that host enemy with
+// its brain off.
+void EndOwnTwin(const Event& e) {
+    const std::uintptr_t actor = WorldSyncBoundActor(e.netId, e.instance);
+    const std::int32_t entry = static_cast<std::int32_t>(e.result & 0xFFFF);
+    const std::uint32_t age = e.result >> 16;
+    int best = -1;
+    std::uint32_t gap = 0, nearest = 0xFFFFFFFFu;
+    if (actor && ObjId(actor) == e.objId && WorldSyncSkipsBrain(actor))
+        for (int i = 0; i < kEffectSlots; ++i) {
+            const OwnFx& r = g_ownFx[i];
+            if (!r.fx || r.actor != actor || (r.entry & 0xFFFF) != entry) continue;
+            const std::uint32_t ours = g_mirrorFrame - r.frame, d = ours > age ? ours - age : age - ours;
+            if (d < nearest) nearest = d;
+            if (d <= kTwinWindow && (best < 0 || d < gap || (d == gap && r.frame < g_ownFx[best].frame)))
+                best = i, gap = d;
+        }
+    if (best < 0) {
+        if (nearest == 0xFFFFFFFFu) {
+            ++g_twinNoRecord;  // none of ours with that entry: most ends (an effect our copy didn't make itself)
+            return;
+        }
+        ++g_twinFar;
+        if (g_twinMissLogs++ < 20)
+            Log("world mirror: twin end: the host's 0/%u on host#%u %s entry %d (age %u): none of ours that age (the "
+                "nearest %u frames apart)", e.index, e.netId, Model(actor), entry, age, nearest);
+        return;
+    }
+    const OwnFx was = g_ownFx[best];
+    g_ownFx[best] = {};
+    const std::uint32_t h = HandleOf(was.fx);
+    if (h && !LivePart(h)) {
+        ++g_twinGone;  // ended already (by itself, or by our own script)
+        return;
+    }
+    if (!h || !HolderHolds(actor + game::kHolderAt, was.fx)) {
+        if (g_twinRefused++ < 20)
+            Log("world mirror: twin end: the host's 0/%u on host#%u %s entry %d: ours not ended (%s)", e.index, e.netId,
+                Model(actor), entry, !h ? "no handle for it" : "not on its owner's holder any more");
+        return;
+    }
+    std::uint64_t args[16] = {kTagAddr | h};
+    int run = 44;  // the host's loop end, or its loop end and kill
+    if (e.index == 51 || e.index == 52) {
+        run = 52;
+        args[1] = e.index == 52 ? e.args[0] : kTagFloat | 0x3F800000u;  // the host's fade length (frames, f32), or 1
+        args[2] = kTagInt;                                                // no kill at its end
+    }
+    auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(0, run));
+    if (!fn) {
+        ++g_twinFailed;
+        return;
+    }
+    __try {
+        fn(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (g_twinFailed++ < 5) Log("world mirror: twin end 0/%d on our %s failed (exception)", run, Model(actor));
+        return;
+    }
+    ++g_twinRan;
+    if (was.script) ++g_twinRanScript;
+    if (g_twinRanLogs++ < 40)
+        Log("world mirror: twin end: the host's 0/%u on host#%u %s entry %d (age %u, ours %u): ran 0/%d on our own "
+            "effect (made by %s)", e.index, e.netId, Model(actor), entry, age, g_mirrorFrame - was.frame, run,
+            was.script ? "its script" : "the game");
+}
+
 void Run(const Event& e) {
     if (e.table == 2 && e.index == 17) {
         ApplyStrike(e);
@@ -945,9 +1080,13 @@ void Run(const Event& e) {
     std::uintptr_t actor = 0;
     int index = e.index;  // the call run here
     if (kind == kEffectEnd || kind == kEffectCall) {
+        // TODO 1.295, 1.341: an end names its effect's owner, and ours of that effect ends too; an end with no handle
+        // (of an effect the host's game made itself, whose start it never sent) is for that alone.
+        if (kind == kEffectEnd && e.netId && g_twinEnd) EndOwnTwin(e);
+        if (!e.target) return;
         int i = 0;
         while (i < kEffectSlots && g_effects[i].host != e.target) ++i;
-        if (i == kEffectSlots || !e.target) {
+        if (i == kEffectSlots) {
             ++g_noEffect;
             return;
         }
@@ -1122,13 +1261,18 @@ void Run(const Event& e) {
             place[3] = 1.0f;
             auto start = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, float*, std::uint32_t,
                                                                       std::uint32_t)>(ExeBase() + kEffectStartAt);
+            g_inRun = true;
             std::uintptr_t fx = start(actor, static_cast<std::uint32_t>(e.args[0]), place,
                                       static_cast<std::uint32_t>(e.args[0] >> 32), static_cast<std::uint32_t>(e.args[2] >> 32));
+            g_inRun = false;
             args[0] = fx ? encode(fx) : 0;
         } else {
+            g_inRun = true;
             fn(args);
+            g_inRun = false;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_inRun = false;
         if (g_failed++ < 5) Log("world mirror: call %u/%u on %s failed (exception)", e.table, e.index, actor ? Model(actor) : "-");
         return;
     }
@@ -1548,6 +1692,20 @@ void WorldMirrorOnStatePacket(const char* buf, int n) {
     }
 }
 
+void WorldMirrorEffectMade(std::uintptr_t holder, std::int32_t entry, std::uintptr_t fx, bool inCall) {
+    if (!g_on || !g_twinEnd || !fx) return;
+    for (OwnFx& r : g_ownFx)
+        if (r.fx == fx) r = {};  // the game made a new effect at that address: the old one is gone
+    const std::uintptr_t actor = holder - game::kHolderAt;
+    // world sync's own lists (pointer compares) before anything is read through it
+    if (g_host ? !WorldSyncNetIdOf(actor, nullptr)
+               : g_inRun || !WorldSyncBoundTo(actor, nullptr) || !WorldSyncSkipsBrain(actor))
+        return;
+    const int slot = EffectSlot(g_ownFxNext, [](int i) { return !g_ownFx[i].fx; }, OwnFxGone);
+    if (g_ownFx[slot].fx && !OwnFxGone(slot)) ++g_ownFxLost;  // all 256 live: the oldest in turn goes
+    g_ownFx[slot] = {fx, actor, entry, g_mirrorFrame, inCall};
+}
+
 float* WorldMirrorFxField(int index, std::uintptr_t effect) {
     return effect ? reinterpret_cast<PFN_FxField>(ExeBase() + kFxGetter[StateOf(0, index)])(effect) : nullptr;
 }
@@ -1555,6 +1713,9 @@ float* WorldMirrorFxField(int index, std::uintptr_t effect) {
 void WorldMirrorInit(bool host) {
     g_on = true;
     g_host = host;
+    g_twinEnd = EnvInt("KH2COOP_TWIN_END", 1) != 0;
+    Log("world mirror: the host's effect ends %s the friend's own ones of them (KH2COOP_TWIN_END on both PCs, TODO "
+        "1.295, 1.341)", g_twinEnd ? "also end" : "don't end");
     g_rcZonesFromHost = EnvInt("KH2COOP_RC_ZONES_FROM_HOST", 1) != 0;
     g_hideOwnEffects = EnvInt("KH2COOP_HIDE_OWN_EFFECTS", 1) != 0;
     Log("world mirror (one brain): %s", host ? "host: sending enemies' visible script calls"
@@ -1958,12 +2119,36 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         std::uint32_t h = static_cast<std::uint32_t>(args[0]);
         int i = 0;
         while (i < kEffectSlots && g_hostEffects[i] != h) ++i;
-        if (i == kEffectSlots || !h) return;  // not an effect we told the friend about
-        // An end runs after the kill cleared the part; another part = the handle went to a new effect.
-        std::uintptr_t part = EffectPart(h);
-        if (part != g_hostEffectParts[i] && (kind == kEffectCall || part)) return;
-        if (EndsEffect(table, index)) g_hostEffects[i] = 0;
-        e.target = h;
+        // TODO 1.295, 1.341: an end names its effect's owner, PAX entry and age, for the friend's own one of it (its
+        // EndOwnTwin); the end of one whose start we never sent (the game made it: a motion's effect trigger) goes
+        // for that alone.
+        OwnFx* own = kind == kEffectEnd && g_twinEnd && h ? HostOwnFx(h) : nullptr;
+        if (i < kEffectSlots && h) {
+            // An end runs after the kill cleared the part; another part = the handle went to a new effect (its own
+            // end still goes for the friend's own one; the old pair keeps its place for its finishing kill).
+            std::uintptr_t part = EffectPart(h);
+            if (part != g_hostEffectParts[i] && (kind == kEffectCall || part)) {
+                if (!own) return;
+            } else {
+                if (EndsEffect(table, index)) g_hostEffects[i] = 0;
+                e.target = h;
+            }
+        } else if (!own) {
+            return;  // not an effect we told the friend about
+        }
+        if (own) {
+            const std::uint32_t age = g_mirrorFrame - own->frame;
+            e.netId = WorldSyncNetIdOf(own->actor, &e.instance);
+            e.objId = ObjId(own->actor);
+            e.result = static_cast<std::uint32_t>(own->entry & 0xFFFF) | (age > 0xFFFF ? 0xFFFFu : age) << 16;
+            if (!e.target && g_ownEndsSent++ < 40)
+                Log("world mirror: %s's 0/%d on its effect entry %d (made by %s, %u frames ago, its start not sent) sent "
+                    "for the friend's own one", Model(own->actor), index, own->entry, own->script ? "its script" : "the game",
+                    age);
+            // Only its first end names it: the friend ends its own one once, and a later end (the kill 24 frames
+            // after Xaldin's fade) would match the next one it made within the window (bench 2026-12-03).
+            *own = {};
+        }
     } else if (IsActorKind(kind)) {
         // Room, Light, PrizeAt, Mission: the actor whose script is running (a room's own script and a mission's script
         // run in both games: not sent). SheetRate: the sheet's owner.
@@ -2234,8 +2419,9 @@ void WorldMirrorFrame() {
     g_statsTick = now;
     if (g_host) {
         Log("world mirror: script calls sent so far %u (strikes on the copy %u, repeats left out %u, pictures %u, picture "
-            "changes %u, lost to a full queue %u), states sent %u", g_sentEvents, g_strikesSent, g_repeatsSkipped,
-            g_picturesSent, g_pictureChangesSent, g_queueOverwritten, g_statesSent);
+            "changes %u, lost to a full queue %u), states sent %u, ends of effects whose start wasn't sent %u (live "
+            "records overwritten %u)", g_sentEvents, g_strikesSent, g_repeatsSkipped, g_picturesSent,
+            g_pictureChangesSent, g_queueOverwritten, g_statesSent, g_ownEndsSent, g_ownFxLost);
         if (g_sentEvents - g_sentAtStats > 3000) {
             int bt = 0, bi = 0;
             for (int t = 0; t < 9; ++t)
@@ -2252,11 +2438,13 @@ void WorldMirrorFrame() {
             "host's kill %u), failed %u; strikes on our Sora "
             "%u (failed %u); vacuums made %u, vacuum calls run %u; states set %u (no effect of ours %u, no actor %u); "
             "held for our copy's binding %u (bound in time %u), states held behind their start %u (run %u); own RC "
-            "zone calls dropped %u; own effects hidden %u%s",
+            "zone calls dropped %u; own effects hidden %u%s; twin ends run %u (on our script's own %u), gone already %u, "
+            "no record %u, none that age %u, refused %u, failed %u",
             g_applied, g_byNumber, g_notOurs, g_noEffect, g_effectGone, g_effectFinished, g_failed, g_strikes,
             g_strikesFailed,
             g_vacuumsMade, g_vacuumCalls, g_statesApplied, g_statesNoEffect, g_statesNoActor, g_heldEvents, g_heldRan,
-            g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText());
+            g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText(), g_twinRan, g_twinRanScript,
+            g_twinGone, g_twinNoRecord, g_twinFar, g_twinRefused, g_twinFailed);
     if (!g_host && (g_picPaired || g_scopeStates[0] || g_scopeStates[1] || g_scopeStates[2] || g_scopeNoView ||
                     g_ownScopeDropped || g_picNoPair || g_picPosNoPair))
         Log("world mirror: scope states run: zoom %u, close-up %u, target %u (no scope here %u, %u run at its begin); "
