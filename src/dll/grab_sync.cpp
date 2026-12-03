@@ -2023,6 +2023,23 @@ void GrabSyncInit(bool host) {
 std::uint64_t g_arenaFrame = 0;
 std::uintptr_t g_arenaBy = 0;
 std::uint32_t g_arenaPlaced = 0;
+struct ParkedArena {  // the arena place of this frame (SendParkedArena); a ride drops it (ArenaRide)
+    Event e;
+    std::uintptr_t by, placed;
+    const char* model;  // the exe's object table: outlives the actor
+    bool copyPlaced, live;
+};
+ParkedArena g_arenaParked{};
+struct Ride {  // a script carrying the Sora it placed (ArenaRide), until it places the party (RideEndPlace)
+    std::uintptr_t by, carried;
+    const char* model;
+    std::uint32_t epoch;
+    std::uint64_t frame;
+};
+Ride g_ride{};
+void BringOtherSora(std::uintptr_t by, std::uintptr_t moved, std::uintptr_t other, std::uintptr_t ours,
+                    const std::uint64_t* args, const char* why);
+void SendParkedArena();
 bool ArenaCall(int index, const std::uint64_t* args) {
     std::uintptr_t by = WorldCensusScriptActor();
     std::uint32_t team = 0;
@@ -2045,29 +2062,76 @@ bool ArenaCall(int index, const std::uint64_t* args) {
     if (!ReadVec(args[1], e.v)) return false;
     for (float& f : e.v)
         if (f != f) f = 0.0f;  // the game's trap zeroes what isn't a number
-    ++g_arenaPlaced;
     // The friend's own Sora goes there in both cases: when the copy was placed, its game removed the floor under the
     // friend's Sora too (Data Xigbar two-PC run 2026-10-17 00:17:02, it fell for the rest of the fight).
     std::uint16_t instance = 0;
     e.netId = WorldSyncNetIdOf(by, &instance);
     e.instance = instance;
     e.op = kOpArenaPlace;
-    Queue(e);
-    if (placed == copy) {  // our own Sora goes there too, and stands as the script makes the player
+    if (g_arenaParked.live) SendParkedArena();  // a second place this frame: the first goes as before
+    g_arenaParked = {e, by, placed, Model(by), placed == copy, true};  // sent at the next frame's start (SendParkedArena)
+    return true;
+}
+
+// Host, at a frame's start: last frame's arena place goes out, unless its script carried that Sora (ArenaRide).
+void SendParkedArena() {
+    if (!g_arenaParked.live) return;
+    g_arenaParked.live = false;
+    const ParkedArena& p = g_arenaParked;
+    ++g_arenaPlaced;
+    Queue(p.e);
+    std::uintptr_t ours = 0;
+    if (p.copyPlaced && ReadAny(ExeBase() + game::kListHead, &ours) && ours) {  // ours goes there too, standing
         __try {
             float v[4];
-            std::memcpy(v, e.v, sizeof(v));
+            std::memcpy(v, p.e.v, sizeof(v));
             reinterpret_cast<PFN_Vec>(ExeBase() + kPlace)(ours, v);
             IdleUnlessCarpet(ours, "our Sora placed in the changed arena");
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         Log("grab sync: %s changed the arena and placed the friend's copy at (%.0f, %.0f, %.0f): our Sora placed there "
-            "too, sent to the friend for its Sora (%u so far)", Model(by), e.v[0], e.v[1], e.v[2], g_arenaPlaced);
-        return true;
+            "too, sent to the friend for its Sora (%u so far)", p.model, p.e.v[0], p.e.v[1], p.e.v[2], g_arenaPlaced);
+        return;
     }
     Log("grab sync: %s changed the arena and placed our Sora at (%.0f, %.0f, %.0f): sent to the friend for its Sora "
-        "(%u so far)", Model(by), e.v[0], e.v[1], e.v[2], g_arenaPlaced);
-    return true;
+        "(%u so far)", p.model, p.e.v[0], p.e.v[1], p.e.v[2], g_arenaPlaced);
+}
+
+// Host: trap_obj_attach(Sora, its own script's actor, ...) in the frame of that script's arena place of the same Sora:
+// a ride (Story Xemnas's elevator F_EH110 carries the player up on its bone, F1095). Nothing would carry the other Sora
+// from that place (it fell, F1096): the arena place is dropped, and the ride's end brings it (RideEndPlace).
+void ArenaRide(const std::uint64_t* args) {
+    const std::uintptr_t by = WorldCensusScriptActor();
+    if (!g_arenaParked.live || by != g_arenaParked.by || ActorArg(args[0]) != g_arenaParked.placed ||
+        ActorArg(args[1]) != by)
+        return;
+    g_arenaParked.live = false;
+    g_ride = {by, g_arenaParked.placed, g_arenaParked.model, WorldSyncEpoch(), g_frame};
+    Log("grab sync: %s carries %s on itself (a ride, TODO 1.366): its arena place not sent; the other Sora comes when "
+        "it places the party", g_ride.model, g_arenaParked.copyPlaced ? "the copy" : "our Sora");
+}
+
+// Host: the ride's script places a party member (its end puts the party beside the player, L2222): the other Sora comes
+// beside the one it carried, as the companions do. Still the same objects: the same room (epoch), the running script's
+// actor with the ride's model, the carried Sora still ours or the same copy, within 60 s.
+void RideEndPlace(const std::uint64_t* args) {
+    if (!g_ride.by) return;
+    std::uintptr_t ours = 0;
+    const std::uintptr_t by = WorldCensusScriptActor(), copy = PuppetCloneActor(), member = ActorArg(args[0]);
+    if (g_ride.epoch != WorldSyncEpoch() || g_frame - g_ride.frame > 3600 || !copy ||
+        !ReadAny(ExeBase() + game::kListHead, &ours) || (g_ride.carried != ours && g_ride.carried != copy)) {
+        Log("grab sync: %s's ride ended with no party place: the room changed, 60 s went by or a Sora is gone",
+            g_ride.model);
+        g_ride = {};
+        return;
+    }
+    // shortcut: a ride that places no party member (none exists) leaves the other Sora below; add a fallback at its
+    // script's obj_leave if a solo ride shows up.
+    if (by != g_ride.by || std::strcmp(Model(by), g_ride.model) != 0 || !member || member == ours || member == copy)
+        return;
+    const std::uintptr_t moved = g_ride.carried;
+    g_ride = {};
+    BringOtherSora(by, moved, moved == ours ? copy : ours, ours, args, "a ride's end, TODO 1.366");
 }
 
 // EXCEPTION TABLE of 'a script moves only the Sora it took' (the gates: memory 'exceptions-to-general-rules';
@@ -2297,7 +2361,13 @@ void PartyWarpPlace(const std::uint64_t* args) {
             Model(by), oursHook ? "both Soras" : "no Sora");
         return;
     }
-    const std::uintptr_t moved = oursHook ? ours : copy, other = oursHook ? copy : ours;
+    BringOtherSora(by, oursHook ? ours : copy, oursHook ? copy : ours, ours, args, "kBothJumps, TODO 1.171");
+}
+
+// The other Sora brought to where a script put the party (args: its 1/148 on a member): halfway from the Sora it moved
+// to that member's place, at that place's height; left where it is if it is beside the moved one already.
+void BringOtherSora(std::uintptr_t by, std::uintptr_t moved, std::uintptr_t other, std::uintptr_t ours,
+                    const std::uint64_t* args, const char* why) {
     float at[3] = {}, there[3] = {}, p[4] = {};
     for (int i = 0; i < 3; ++i)
         if (!ReadAny(moved + game::kActorPlace + 4 * i, &at[i]) ||
@@ -2305,8 +2375,8 @@ void PartyWarpPlace(const std::uint64_t* args) {
             return;
     const float dx = there[0] - at[0], dz = there[2] - at[2];
     if (dx * dx + dz * dz < 600.0f * 600.0f) {
-        Log("grab sync: %s's party warp: the other Sora is beside the one it moved already (%.0f away): left there",
-            Model(by), std::sqrt(dx * dx + dz * dz));
+        Log("grab sync: %s's party warp: the other Sora is beside the one it moved already (%.0f away): left there (%s)",
+            Model(by), std::sqrt(dx * dx + dz * dz), why);
         return;
     }
     if (!ReadVec(args[1], p)) return;
@@ -2333,9 +2403,9 @@ void PartyWarpPlace(const std::uint64_t* args) {
             return;
         }
     }
-    Log("grab sync: %s's party warp after its move of %s: %s brought along to (%.0f, %.0f, %.0f) (kBothJumps, TODO "
-        "1.171; %u so far)", Model(by), moved == ours ? "our Sora" : "the copy",
-        moved == ours ? "the friend's Sora (sent)" : "our Sora", e.v[0], e.v[1], e.v[2], g_partyWarps);
+    Log("grab sync: %s's party warp after its move of %s: %s brought along to (%.0f, %.0f, %.0f) (%s; %u so far)",
+        Model(by), moved == ours ? "our Sora" : "the copy", moved == ours ? "the friend's Sora (sent)" : "our Sora",
+        e.v[0], e.v[1], e.v[2], why, g_partyWarps);
 }
 
 // Host: trap_obj_set_pos (1/148) by an enemy's script on the copy it grabs (F568, F570: Cerberus, the Thresholder, Data
@@ -3115,8 +3185,12 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
                 index == 19 ? "out" : "in", static_cast<std::uint32_t>(args[1]), e.a == 1 ? "the copy" : "our Sora");
         return false;
     }
+    if (index == 18) ArenaRide(args);  // a script carrying the Sora it just placed (TODO 1.366); the copy's below
     if (index == 36 || index == 37 || index == 148) {
-        if (index == 148) PartyWarpPlace(args);  // on a party member, never a Sora: not one of the two below
+        if (index == 148) {  // on a party member, never a Sora: not one of the two below
+            PartyWarpPlace(args);
+            RideEndPlace(args);
+        }
         if (!ArenaCall(index, args) && index == 148) ScriptPlace(args);  // never both for one call
         return false;
     }
@@ -3804,6 +3878,7 @@ void GrabSyncFrame() {
     if (g_carryWait.rider) KeepRiderOn();  // both games (HoldOn)
     if (g_host) {
         g_placeParked = false;  // a place parked last frame that no grab call took: the copy wasn't grabbed
+        SendParkedArena();
         CheckSecondCapture();
         FollowerFrame();  // TODO 1.338 step 3: its end frees the copy before the held place and the let go below
         JumpFollowFrame();  // TODO 1.171
