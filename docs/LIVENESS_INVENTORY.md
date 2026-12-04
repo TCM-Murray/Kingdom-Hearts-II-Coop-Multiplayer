@@ -2,11 +2,12 @@
 
 A snapshot for TODO 8.15, the liveness registry ([`CRASH_RISK_REVIEW.md`](CRASH_RISK_REVIEW.md) section 3 pattern 1
 and 5.3.4; [`DEBT_REVIEW.md`](DEBT_REVIEW.md) step 3). Made 2026-12-04 (session 95) at commit `ae3c716` by a
-read-only agent; every line number is from that commit and was checked against it. The five weakest (section 4) were
-read again by hand the same day. Nothing here was run in the game. Line numbers drift: search for the name.
+read-only agent; every line number is from that commit. The 172 references in section 2's first column were checked
+by a script against it (171 name their variable on that line, one a struct field it holds); the other line numbers
+(checks, clears) only by the agent. The five weakest (section 4) were read again by hand the same day. Nothing here was run in the game. Line numbers drift: search for the name.
 
-**Short version:** about 165 game objects held across frames in about 30 files. 13 are guarded only by `__try` at
-their weakest use and 7 by nothing at all. Actors alone have 8 different "is it still the same object" rules, and a
+**Short version:** about 165 game objects (the agent's count) held across frames in about 30 files, in 143 table rows
+(a row can hold several). At their weakest use, 21 rows are guarded only by `__try` and 8 by nothing at all. Actors alone have 8 different "is it still the same object" rules, and a
 room change is detected through 5 different keys. The registry starts with the five weakest (your pick, 2026-12-04).
 
 ## 1. How to read the tables
