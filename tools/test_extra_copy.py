@@ -459,8 +459,8 @@ def ship(copies, a, out):
                90, copies)
     time.sleep(10)
     host = copies[0]
-    for _ in range(30):  # the host attacks for a while (the 07:03 crash came at the first attack)
-        host.game.pad.run(["tap", "cross", "wait", "300"])
+    for _ in range(30 if a.human != "A" else 0):  # the host attacks for a while (the 07:03 crash came at the first attack)
+        host.game.pad.run(["tap", "cross", "wait", "300"])  # --human A: you play the host, no script input
     time.sleep(10)
     ok = True
     for c in copies:
