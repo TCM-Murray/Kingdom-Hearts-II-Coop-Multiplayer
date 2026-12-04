@@ -1428,6 +1428,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1032 | In all kept log pairs, `actor+0x2B8` (the motion bank) was never set on a world-synced enemy or NPC at a parity sample, in either game. | parity lines of 1,652 log pairs (about 4 million samples) | 2026-11-30 |
 | F1071 | In our DLL world mirror sends an effect's end only for a handle whose start it sent, so an effect the game's own code made on a host-run enemy (a motion's effect trigger) never gets the host's end in the friend's game; rule D (TODO 1.322) doesn't see it either. | Roxas two-PC logs, world_mirror.cpp | 2026-12-03 |
 | F1072 | Before world sync binds it, the friend's room-spawned boss runs its first script step: in one run Xaldin's OBJ_INIT started effects 1-7 (1/87 at pc 1285) 14 ms before the bind, and nothing in the friend's game ended them. | two-PC run 2026-11-25, friend trap log | 2026-12-03 |
+| F1098 | In the ship fight our world sync binds the friend's ride `B_EX270_SIDECAR` (0x841) to the host's: 0x840 isn't one of solo_copy's direct bodies, so the own-ride rule (TODO 1.302) doesn't cover it. The friend's ride and Riku then follow the host's, and the friend's Sora stays behind. | two-copy bench `ship`, save 45, both logs | 2026-12-04 |
 
 ### Boss fights
 
@@ -1582,6 +1583,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1095 | Room 12/1C's elevator `F_EH110` starts when the player touches its zone 197: it hides room parts 2 and 5, puts the player at its own place (1/148), attaches it to its bone 16386 (1/18), captures it (252) and rises (its motion 161). | trap log, two-PC run 2026-11-02 | 2026-12-03 |
 | F1096 | In one two-PC run (extra copy) the arena place (1.81) put the friend's Sora at the elevator's start (0, 9700, -5700) with no ride in its game, and it fell (y 11,515 two seconds later). The friend's game runs its own `F_EH110`, waiting for its own player's touch. | two-PC run 2026-11-02, both logs | 2026-12-03 |
 | F1097 | In one bench run (our 1.366 fix), the friend's Sora stood on the start floor (y 0) through `F_EH110`'s ride. At its end the script put party member 1 200 to the player's side on X; the top floor is at y -9710. | two-copy bench `elevator`, 12/1C | 2026-12-03 |
+| F1099 | In a played fight (interactive bench) the ship fight's dragon `B_EX330` (0x88D) called `trap_eh22_path_play` (5/32; args: the dragon, stage, flag) six times: stages 0, 1, 2, 3, then (3, 0), then 4. Our world mirror doesn't send it, so the friend's game stayed in the first stage. | two-copy bench `ship`, the host played by hand; both logs | 2026-12-04 |
+| F1100 | In one played run, when the host's ship fight ended, the friend's game ended its own fight the same way (our scene sync: mission end 0x10); both played `re_mscomp-0a` and loaded 12/1D together. The friend's energy gauge followed the host's (our mission sync). | two-copy bench `ship`, the host played by hand; both logs | 2026-12-04 |
 
 ### Rooms, loading and missions
 
@@ -2041,6 +2044,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A script thread's code:** (L2185): Confirmed: see F1045.
 - **1/73 `trap_obj_hover`:** (L2204): `exe+0x42D010` -> `exe+0x422950(actor, float vec[4], float factor)` puts vec's x/y/z normalized times its w in `+0x20`, the factor in `+0x108`, then `exe+0x3B4DA0(actor, 6)`, move mode 6 (L2202). Saïx's claymore hovers its rider at 0.7, the Berserker's at 0.95. Source: Ghidra, the decoded scripts, kept host logs (`+0xC` changed), 2026-12-02. To verify: the rider's `+0xC` and `+0x108` read during a ride.
 - **The spells' target call 2/23:** (L2220): trap_btlobj_target is `exe+0x4319D0`: it answers the actor's slot `+0xBF8`, first set to the player pointer (`exe+0x3BE2B0` mode 2) when empty, `+0x6C8` bit 4 set and `+0xC04` != 3. Cure (one script in all three `CURE_n.mag`), Thunder and Magnet center on that target if it exists, else on the caster. Source: Ghidra and Bdxio, 2026-12-03. To verify: a copy spell with our 2/23 answer, in both logs.
+- **5/32 `trap_eh22_path_play`:** (L2224): `exe+0x558190` ignores its first argument (the dragon) and calls `exe+0x5540D0(stage, flag != 0)`, which runs `exe+0x549A70` when the pointer at `exe+0x2B59840` is set, then writes the stage at its `+0x124` and the flag at `+0x128`: a room-wide path, not the dragon's. Source: Ghidra, 2026-12-04. To verify: run 5/32 with the host's stage in the friend's game and see its Sora move on.
 
 ### Hits, damage, spells and stats
 
@@ -2373,6 +2377,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Xaldin's act `footwork`:** (L2214): Confirmed: see F1073.
 - **Genie Jafar's choice after a capture:** (L2219): after `mode_battle_boss` his script takes `btl_super_hard` (then `atk_black_storm`, the arena change, F1082) or `btl_normal`; the 11-29 fight took the first, four bench runs (the friend hitting him or waiting beside him) only the second. Source: two-PC log 2026-11-29, benches 2026-12-03, act names from the script's strings. To verify: decode what the branch at pc 7266-7422 compares.
 - **The elevator's end:** (L2222): Confirmed: party member 1 goes 200 to the player's side on X, see F1097. `F_EH110` also puts party member 2 200 to the other side (1/93, 1/148), then shows parts 3 and 4 and leaves. With the copy in Donald's slot (2026-10-12) member 1's place was the copy's. Source: Bdxio decode of `F_EH110`, 2026-12-03. To verify: a trace of member 2's place.
+- **The ship fight's spawn group:** (L2223): `eh22.ard` `b_40` group 0 holds Sora 0x840 (serial 2), the ride 0x841 (3, BTLNPC), Riku 0x89B (4, FRIEND) and the dragon 0x88D (5, L_BOSS), so solo_copy's own-ride rule would mark only 0x841 once 0x840 is a direct body. Source: OpenKH SpawnPoint and objentry decode, 2026-12-04. To verify: a bench with 0x840 in `DirectBody`: the friend's ride left unbound.
 
 ### Rooms, loading and missions
 
