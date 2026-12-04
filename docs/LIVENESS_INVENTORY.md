@@ -1,5 +1,9 @@
 # Liveness inventory: the game objects the DLL holds across frames
 
+**Temporary.** Replaced by the registry itself once TODO 8.15 is built. Until then, every commit that adds or removes
+a game object kept across frames adds or removes its row here (in its file's table, rule codes as in section 1), and a
+commit that changes such an object's rule updates its row.
+
 A snapshot for TODO 8.15, the liveness registry ([`CRASH_RISK_REVIEW.md`](CRASH_RISK_REVIEW.md) section 3 pattern 1
 and 5.3.4; [`DEBT_REVIEW.md`](DEBT_REVIEW.md) step 3). Made 2026-12-04 (session 95) at commit `ae3c716` by a
 read-only agent; every line number is from that commit. The 172 references in section 2's first column were checked
