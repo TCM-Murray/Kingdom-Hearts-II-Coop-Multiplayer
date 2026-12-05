@@ -47,7 +47,6 @@ using game::kWeaponObject;                          // (entry, slot) -> the game
 using game::kObjectEntry;                           // (objId) -> object entry
 constexpr std::uintptr_t kAskWeapon = 0x3E0A20;     // (kind, slot, objId, group, -1): the swap's file request
 constexpr std::uintptr_t kWeaponMotions = 0x3EF910; // (kind, slot, 0) -> the kind's weapon motion file name
-constexpr std::uintptr_t kAlloc = 0x152430;         // (size) -> actor memory
 constexpr std::uintptr_t kNewWeapon = 0x3EF750;     // (mem, weapon entry, owner, kind, slot, group)
 constexpr std::uintptr_t kMotionSync = 0x3C8440;    // (controller, owner+0x188)
 constexpr std::uintptr_t kDestroyWeapon = 0x3EFF20; // (weapon): hide, unlink, end, free its motion state and model now
@@ -300,7 +299,7 @@ std::uintptr_t OurEntry(const char* name) {
 // `motion`: the copy's, or 0 when the copy plays another bank's motion or wears a form look (the review's 5.2.3).
 std::uintptr_t Build(std::uintptr_t copy, std::uintptr_t weaponEntry, int kind, int group, bool hidden,
                      std::uint32_t flags, int motion) {
-    std::uintptr_t mem = Fn<std::uintptr_t(__fastcall*)(std::uint64_t)>(kAlloc)(0xC10);
+    std::uintptr_t mem = Fn<std::uintptr_t(__fastcall*)(std::uint64_t)>(game::kAlloc)(0xC10);
     if (!mem) return 0;
     FormLookCopyFilesFill(true);  // its motions are found by name in 'any group': ours
     std::uintptr_t w = Fn<std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, int, int, int)>(

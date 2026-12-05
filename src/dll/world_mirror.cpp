@@ -376,7 +376,7 @@ std::uint32_t g_sentEvents = 0;
 // +0x20 speeds, +0x24 turn speed, +0x28 near range (100), +0x2C distance rate (0.01). exe+0x3F9130 adds up their
 // pull on an actor as it moves. Made with exe+0x152430(0x34), unlinked with exe+0x3F8FB0, freed with exe+0x152570.
 constexpr std::uintptr_t kVacuumHead = 0x2AE7DC0, kVacuumTail = 0x2AE7DC8;
-constexpr std::uintptr_t kAlloc = 0x152430, kFree = 0x152570, kVacuumUnlink = 0x3F8FB0;
+constexpr std::uintptr_t kFree = 0x152570, kVacuumUnlink = 0x3F8FB0;
 bool IsVacuumCall(int table, int index) { return table == 2 && index >= 77 && index <= 84; }
 bool IsVoiceCall(int table, int index) { return table == 1 && (index == 262 || index == 318); }
 // The scope view's begin (1/281: the host forgets its scope states) and its per-frame setters (1/312 to 1/315).
@@ -721,7 +721,7 @@ void ApplyVacuum(const Event& e) {
     };
     __try {
         if (e.index == 77) {  // make it as trap_vacuum_create's exe+0x3F8F20 does, at the list's end
-            std::uintptr_t v = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint64_t)>(exe + kAlloc)(0x34);
+            std::uintptr_t v = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint64_t)>(exe + game::kAlloc)(0x34);
             if (!v) return;
             auto* w = reinterpret_cast<float*>(v);
             w[0] = f(0), w[1] = f(1), w[2] = f(2), w[3] = 1.0f;
