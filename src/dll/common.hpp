@@ -18,7 +18,7 @@ std::uintptr_t ExeBase();
 // table of 32 MB-aligned bases at exe+0x2B0D720 (in the exe, always readable), bits 0..24 are the offset.
 // HandleBase: that slot's base, 0 for a free slot (0 or -1); the game's own decode ignores bit 31 and never checks.
 inline std::uintptr_t HandleBase(std::uint32_t h) {
-    std::uintptr_t base = reinterpret_cast<const volatile std::uintptr_t*>(ExeBase() + 0x2B0D720)[(h >> 25) & 0x3F];
+    std::uintptr_t base = reinterpret_cast<const volatile std::uintptr_t*>(ExeBase() + game::kBaseTable)[(h >> 25) & 0x3F];
     return base == ~std::uintptr_t(0) ? 0 : base;
 }
 // The object a handle points at, or 0 (not a handle, or its slot is free: the object's area is gone).

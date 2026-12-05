@@ -42,7 +42,6 @@ constexpr std::uint8_t kPoolInitBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0
                                            0x83, 0xEC, 0x20, 0x48, 0x89, 0x51, 0x08};
 constexpr std::uintptr_t kEffectPool = 0xB60808;  // +8 start, +0x10 end (start + size - 0x10), +0x18 u32 in use
 constexpr std::uintptr_t kPoolStart = 0x8, kPoolEnd = 0x10, kPoolInUse = 0x18;
-constexpr std::uintptr_t kBaseTable = 0x2B0D720;  // u64[64]: the handles' 32 MB bases, -1 = free
 constexpr int kBaseSlots = 64;
 constexpr std::uint32_t kGamePool = 0x80000;      // the game's own size
 constexpr int kMaxKb = 16384;
@@ -70,7 +69,7 @@ T Read(std::uintptr_t rva) {
 
 int UsedSlots() {
     int n = 0;
-    while (n < kBaseSlots && Read<std::uint64_t>(kBaseTable + 8 * n) != ~0ull) ++n;
+    while (n < kBaseSlots && Read<std::uint64_t>(game::kBaseTable + 8 * n) != ~0ull) ++n;
     return n;
 }
 
