@@ -293,7 +293,11 @@ signature) is missed, so the counts are lower bounds.
   address (seven masks and sizes, the BAR magic `0x524142`), extra copies 30 to 18. `.text`, `.data`, `.pdata` and `.reloc`
   byte-identical to `99deb4a702ff` after each step; no bench (your pick). Left: five actor field offsets with
   private copies (`game.hpp` names them), moved when their files are touched.
-- **Step 2.2:** not started: TODO 8.14. The 30 helpers today (2026-12-04; section 2.2's table is older): 11 take an
+- **Step 2.2, first part done (session 97, 2026-12-05; 585c8a6-feb9f0a):** `ReadExe<T>(offset)` in `common.hpp` reads
+  through `ReadAny` (T{} on a failed read); the 11 exe-offset files and `kh2coop.cpp`'s own `ReadExe` now use it
+  (218 uses). One bench set on `bcd750c77333`: skip, pause_race, mickey_coop, cup_retry, room_smoke PASS, downed FAIL
+  as on the old build (the save's Second Chance); the safe read's outside counts as before. Left: 19 helpers, 17 of
+  them a full address with a raw read, for `ReadAt<T>`. Before it: the 30 helpers (2026-12-04): 11 took an
   exe offset (coop_save, downed, follow, fx_pool, game_over, link_menu, link_watch, mickey_sync, pause_sync, skip_sync,
   title_menu), 17 a full address with a raw read, 2 use `ReadAny` (copy_blade, form_look).
 - **Step 3:** TODO 8.15. Its inventory is [`LIVENESS_INVENTORY.md`](LIVENESS_INVENTORY.md) (session 95, at ae3c716):
