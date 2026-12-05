@@ -138,6 +138,9 @@ Scenarios:
            (the light pillars) on the host's Roxas, twice; shots of both windows at the special and after it. Run with
            --env KH2COOP_TRAP_LOG=1 --env KH2COOP_FX_LOG=1 (and KH2COOP_TWIN_END=0 to compare). PASS = no crash and,
            with the twin end on, the friend ends its own one of each effect the host's act ends ('twin end' lines).
+           --rounds N: N rounds (default 2); enough of them fill the 256 effect records (TODO 1.341).
+  roxas_rc   TODO 1.375 / 1.376 (save 45, Data Roxas 12/15 programs 99), --human B: you play the friend's Sora; the
+           host's is kept 1000 out and 500 up on Roxas's far side. Ends when you press Start in the friend's window.
   xaldin_barrier TODO 1.295 (save 45, story Xaldin 05/0F programs 82): act atk_aero (his wind barrier), then act
            footwork (it fades a raised barrier, L2214), twice; the friend's own barrier thread must end with the host's
            (its kill at pc 1490, its attack freed at pc 1386). Same envs and PASS as roxas_pillars.
@@ -1078,21 +1081,14 @@ def jafar_thunder(copies, a, out):
     return all(c.alive() and not c.crash for c in copies)
 
 
-def boss_twin(copies, a, out, boss):
-    """TODO 1.295 / 1.341 (the twin end; F1068-F1071, L2210-L2214): see roxas_pillars / xaldin_barrier in the usage."""
-    import kh2cmd
-    host, friend = copies
-    world, room, prog, model, acts, ends = {
-        # act, seconds after it: the next act or the end of the round; the host's ends of the boss's effects to count
-        "roxas": (0x12, 0x15, 65, "B_EX390", [("atk_keyblade", 18)], ("pc 12747", "pc 17432")),
-        "xaldin": (0x05, 0x0F, 82, "B_EX130", [("atk_aero", 5), ("footwork", 6)], ("pc 1416",)),
-    }[boss]
-    twin_on = not any(e.startswith("KH2COOP_TWIN_END=0") for e in a.env)
+def enter_boss(copies, world, room, prog, model, out):
+    """Save 45 in both, then the host warps to the boss's room; its entry cutscene, if one plays, is skipped by the
+    host (skip_sync takes the friend's game along); returns the log marks from before the warp."""
+    host = copies[0]
     load_both(copies, 45, (0x12, 0x12))
     marks = {c.name: c.mark() for c in copies}
     bench.warp(world, room, prog)
     bench.wait(f"both in {world:02X}/{room:02X}", lambda: all(c.room() == (world, room) for c in copies), 90, copies)
-    # Its entry cutscene, if one plays: the host's Skip Scene (skip_sync takes the friend's game along)
     end = time.time() + 15
     while time.time() < end and not any("scene log: cutscene '" in l for l in host.since(marks["A"])):
         time.sleep(0.5)
@@ -1103,12 +1099,80 @@ def boss_twin(copies, a, out, boss):
         if any("link menu: a pause with Skip Scene" in l for l in host.since(m)):
             host.game.pad.run(["tap", "down", "wait", "400", "tap", "cross", "wait", "400"])
         else:  # the scene ended by itself (Roxas's re_13-13a is ~4 s): Start opened the combat pause; close it
-            host.game.pad.run(["tap", "start", "wait", "1000"])
+            # (one tap came too early once and the pause stayed, 2026-12-05): again until the log says it closed
+            for _ in range(3):
+                host.game.pad.run(["tap", "start", "wait", "1500"])
+                if any("our player closed the combat pause" in l for l in host.since(m)):
+                    break
+            if not any("our player closed the combat pause" in l for l in host.since(m)):
+                raise bench.Failed("the combat pause Start opened after the entry scene didn't close")
         out.append(f"entry scene: {'skipped' if any('a pause with Skip Scene' in l for l in host.since(m)) else 'ended by itself'}")
     bench.wait(f"{model} in both games", lambda: all(bench.actor_by_model(c, model) for c in copies), 120, copies)
     time.sleep(8)
+    return marks
+
+
+def roxas_rc(copies, a, out):
+    """TODO 1.375 / 1.376 (two-PC run 2026-12-05): Data Roxas (12/15 programs 99), you play the friend's Sora
+    (--human B); the host's Sora is kept out of the fight, 1000 out from the arena's middle on Roxas's far side and
+    500 up, every 0.4 s, so the boss (nearest player) takes only yours. Steal his Keyblades, let him take them back,
+    and fight on past a few light-pillar attacks: the bench ends when you open the pause menu (Start) in the friend's
+    window, or after 20 minutes. Read: the friend's grab camera lines (its attach ahead of the shot, the rider wait,
+    the base), the RC rows in its grab (rc trace) and, for TODO 1.341, the effect records over time (in use of 256)
+    with the twin ends sent and run. PASS = no crash and a take-back came; how the camera looked, whether Reversal
+    showed and whether the pillars left are yours to say."""
+    host, friend = copies
+    marks = enter_boss(copies, 0x12, 0x15, 99, "B_EX390", out)
+    f3 = lambda c, x: struct.unpack("<3f", peek.read(c.game.h, x, 12))
+    takes = lambda: [l for l in host.since(marks["A"]) if "trap_obj_motion_capture(B_EX390" in l and ", 256, " in l]
+    end, put = time.time() + 1200, 0.0
+    paused = lambda: any("pause sync: our player opened the combat pause" in l for l in friend.since(marks["B"]))
+    while time.time() < end and not paused():
+        time.sleep(0.1)
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+        if time.time() - put >= 0.4:
+            put = time.time()
+            try:
+                r = f3(host, bench.actor_by_model(host, "B_EX390") + 0x70)  # drawn: an attached Roxas's place is (0, 0, 0)
+                d = math.hypot(r[0], r[2])
+                x, z = (-r[0] / d * 1000, -r[2] / d * 1000) if d > 50 else (1000.0, 0.0)
+                bench.debug("A", 15, x, -500.0, z, fmt="<Iifff")
+            except (OSError, ZeroDivisionError):
+                pass
+    t = takes()
+    out.append(f"take-backs (grab 256) in the host's game: {len(t)}: {[l[:12] for l in t]}")
+    keys = ("ran ahead of it", "to ride our Sora", "starts after", "took its base", "scene camera '80'",
+            "rc trace: in our grab", "rc trace: our Sora motion 256")
+    fl = [l for l in friend.since(marks["B"]) if any(k in l for k in keys)]
+    out.append(f"friend's camera and RC lines ({len(fl)}):")
+    out.extend("  " + l[:300] for l in fl[:60])
+    used = [l[:200] for l in host.since(marks["A"]) if "command 675" in l and "reaction sync" in l]
+    out.append(f"host's Reversal (675) lines {len(used)}: {used[:6]}")
+    rec = [re.search(r"^(\S+) .*ends of effects whose start wasn't sent (\d+) \(records in use (\d+) of", l)
+           for l in host.since(marks["A"])]
+    out.append("host, every 10 s: twin ends sent / records in use: " +
+               ", ".join(f"{m.group(1)[3:8]} {m.group(2)}/{m.group(3)}" for m in rec if m))
+    twin = [l for l in friend.since(marks["B"]) if "world mirror: host calls run" in l]
+    out.append(f"friend's last stats: {twin[-1][13:][-260:] if twin else '-'}")
+    return bool(t) and all(c.alive() and not c.crash for c in copies)
+
+
+def boss_twin(copies, a, out, boss):
+    """TODO 1.295 / 1.341 (the twin end; F1068-F1071, L2210-L2214): see roxas_pillars / xaldin_barrier in the usage."""
+    import kh2cmd
+    host, friend = copies
+    world, room, prog, model, acts, ends = {
+        # act, seconds after it: the next act or the end of the round; the host's ends of the boss's effects to count
+        "roxas": (0x12, 0x15, 65, "B_EX390", [("atk_keyblade", 18)], ("pc 12747", "pc 17432")),
+        "xaldin": (0x05, 0x0F, 82, "B_EX130", [("atk_aero", 5), ("footwork", 6)], ("pc 1416",)),
+    }[boss]
+    twin_on = not any(e.startswith("KH2COOP_TWIN_END=0") for e in a.env)
+    marks = enter_boss(copies, world, room, prog, model, out)
     ok = True
-    for round_ in (1, 2):
+    for round_ in range(1, a.rounds + 1):
         m = {c.name: c.mark() for c in copies}
         for k, (act, secs) in enumerate(acts):
             boss_a = bench.actor_by_model(host, model)
@@ -15612,7 +15676,7 @@ def facedown_no_climb(copies, a, out, marks):
     return bool(mark) and ok()
 
 
-SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator}
+SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator}
 
 
 def main():
