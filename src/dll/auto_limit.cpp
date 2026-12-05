@@ -21,7 +21,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kSavePicked = 0xBEDF60;  // u8: the save list picked a save (title_menu.cpp)
 constexpr std::uintptr_t kRecordSize = 0x114;
 constexpr int kRecordCount = 13;  // they fill save+0x24F0..0x32F4, where the Drive Form records start (F191)
 constexpr std::uintptr_t kAbilities = 0x54;
@@ -51,7 +50,7 @@ void AutoLimitInit() {
 void AutoLimitFrame() {
     if (!g_on) return;
     std::uintptr_t exe = ExeBase();
-    bool picked = Read<std::uint8_t>(exe + kSavePicked) != 0;
+    bool picked = Read<std::uint8_t>(exe + game::kSavePicked) != 0;
     if (picked && !g_pickSeen) {
         g_window = true;
         g_loading = false;

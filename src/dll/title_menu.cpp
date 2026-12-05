@@ -52,7 +52,6 @@ using game::kTitleVariant;  // bit 25: titlejf.2ld, a 2-row title (leave alone)
 constexpr std::uintptr_t kMenuBusy = 0x9006B0;    // u8 (exe+0x1515C0): the menu input does nothing
 constexpr std::uintptr_t kPadPressed = game::kPad0 + 8;  // u64: buttons pressed this frame (exe+0x39B780(0) + 8)
 constexpr std::uint64_t kConfirm = 0x4;
-constexpr std::uintptr_t kSavePicked = 0xBEDF60;  // u8: the save list picked a save (exe+0x2E78D0)
 constexpr std::int32_t kLoadRow = 1, kCoopRow = 2, kRows = 4, kActionWaiting = 5;
 
 using PFN_TheaterCheck = std::uint8_t(__fastcall*)();
@@ -89,7 +88,7 @@ std::uint8_t __fastcall HookTheaterCheck() {
 }
 
 bool __fastcall HookMenuInput(void* task) {
-    bool picked = Read<std::uint8_t>(kSavePicked) != 0;
+    bool picked = Read<std::uint8_t>(game::kSavePicked) != 0;
     if (picked && !g_pickSeen) {
         g_coopLoad = g_coopPicked;
         g_coopPicked = false;
