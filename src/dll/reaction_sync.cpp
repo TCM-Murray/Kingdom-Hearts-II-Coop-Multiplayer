@@ -1087,6 +1087,12 @@ int OfferTo(std::uintptr_t source, const char** why) {
         *why = held == 1 ? "it holds our Sora" : "it holds the friend's copy";
         return held;
     }
+    // A boss's bind its script keeps on one Sora (Xemnas's mark): its offers go there, as its drain and its zone
+    // check do (aggro.cpp, TODO 1.370), not to whoever used a command on it last
+    if (const int marked = AggroMarkedOf(source)) {
+        *why = marked == 1 ? "its bind is on our Sora" : "its bind is on the friend's copy";
+        return marked;
+    }
     bool ours = g_hostUsed.boss == source && g_frame - g_hostUsed.frame <= kFollowFrames;
     bool theirs = g_friendUsed.boss == source && g_frame - g_friendUsed.frame <= kFollowFrames;
     if (ours || theirs) {

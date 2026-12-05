@@ -13,6 +13,13 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor);
 // Host: a boss struck or grabbed a player (copy = the friend's Sora copy, else our Sora): it keeps that player as
 // its player 2 s more (world_mirror.cpp strikes, grab_sync.cpp grabs and let go).
 void AggroBossActedOn(std::uintptr_t boss, bool copy, const char* what);
+// Host, TODO 1.370: after a script's 1/149 trap_obj_effect_start_bind_other(boss, effect, onto, keep, ...) returned
+// `fxHandle`: a boss's bind its script keeps (keep 0) onto a Sora it doesn't hold makes that Sora its player until
+// the effect ends; AggroEffectEnded: a script's 0/44, 0/51, 0/52 or 0/85 on an effect handle (`index` its call).
+void AggroAfterEffectBind(std::uintptr_t boss, std::uintptr_t onto, std::uint32_t keep, std::uint32_t fxHandle);
+void AggroEffectEnded(std::uint32_t fxHandle, int index);
+// Host: the Sora a live bind of `boss` holds (above): 1 our Sora, 2 the friend's copy, 0 none.
+int AggroMarkedOf(std::uintptr_t boss);
 // Host: whom our enemy goes for now (world_sync.cpp sends it): 1 = our Sora, 2 = the friend's copy, 0 = neither / not
 // known. A boss: its current pick (the nearer player); others: their target slot.
 // The enemy's target rule now instead of at the next 10-frame sweep: the caller holds `enemy` live in this frame (an

@@ -35,6 +35,7 @@
 #include <cstring>
 #include <utility>
 
+#include "aggro.hpp"
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "form_look.hpp"
@@ -544,6 +545,11 @@ void Called(int k, std::uint64_t* args) {
         if (returns) args[0] = static_cast<std::uint64_t>(kTagInt) << 32;
         return;
     }
+    // Host: a script's end of an effect (0/44 loop end, 0/51 kill, 0/52 fade, 0/85 loop end and kill): a boss's bind
+    // it kept ends its hold on that Sora (aggro.cpp, TODO 1.370)
+    if (name.table == 0 && (name.index == 44 || name.index == 51 || name.index == 52 || name.index == 85) &&
+        AvatarLinkIsHost())
+        AggroEffectEnded(static_cast<std::uint32_t>(args[0]), name.index);
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
     if (ReadsGoneEffect(name, args)) return;  // 0/53, 0/54 on an effect whose part is gone (TODO 1.295)
     if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
@@ -577,11 +583,14 @@ void Called(int k, std::uint64_t* args) {
     bool unsent = g_unsentLog && !mirror && !t.unsentSkip && g_unsentLines < kUnsentLines && AvatarLinkIsHost();
     // An attach, a capture or a strike: its arguments, for after the game's call (GrabSyncAfterCall, TODO 1.338 step 3)
     bool after = (name.table == 1 && (name.index == 18 || name.index == 29)) || (name.table == 2 && name.index == 17);
+    // Host: 1/149 trap_obj_effect_start_bind_other(owner, effect, onto, keep, ...): a boss's bind its script keeps, for
+    // after the game's call, args[0] its handle by then (aggro.cpp, TODO 1.370)
+    const bool bindOther = name.table == 1 && name.index == 149 && AvatarLinkIsHost();
     // trap_damage_is_reaction (2/8): its hit, for after the game's call (PuppetQuietHitReaction, TODO 1.257 case B)
     bool isReaction = name.table == 2 && name.index == 8;
     std::uint64_t reactionHit = isReaction ? args[0] : 0;
     std::uint64_t at[4] = {};
-    if (after) std::memcpy(at, args, sizeof(at));
+    if (after || bindOther) std::memcpy(at, args, sizeof(at));
     if (g_depth < 8) {
         g_curTrap[g_depth] = k;
         g_curArgs[g_depth] = args;
@@ -594,6 +603,8 @@ void Called(int k, std::uint64_t* args) {
         --g_depth;
         if (name.table == 1 && name.index == 225) StarReport(a0, args[0]);
         if (after) GrabSyncAfterCall(name.table, name.index, at, args[0]);
+        if (bindOther) AggroAfterEffectBind(ActorOf(at[0]), ActorOf(at[2]), static_cast<std::uint32_t>(at[3]),
+                                            static_cast<std::uint32_t>(args[0]));
         if (stickOf) PuppetAfterGetMovement(stickOf);
         if (secondStart) MotionMirrorSendSecondStart(secondMotion);
         if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
@@ -620,6 +631,8 @@ void Called(int k, std::uint64_t* args) {
     --g_depth;
     if (name.table == 1 && name.index == 225) StarReport(in[0], args[0]);
     if (after) GrabSyncAfterCall(name.table, name.index, at, args[0]);
+    if (bindOther) AggroAfterEffectBind(ActorOf(at[0]), ActorOf(at[2]), static_cast<std::uint32_t>(at[3]),
+                                        static_cast<std::uint32_t>(args[0]));
     if (stickOf) PuppetAfterGetMovement(stickOf);
     if (secondStart) MotionMirrorSendSecondStart(secondMotion);
     if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);

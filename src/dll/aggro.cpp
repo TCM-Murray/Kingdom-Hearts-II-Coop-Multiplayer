@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "aggro.hpp"
@@ -372,6 +373,58 @@ BossPick* FindPick(std::uintptr_t boss, BossPick** oldest) {
     return p;
 }
 
+// TODO 1.370 (your picks 2026-12-04; F1114-F1117, F1119, F1128): a boss's effect bound onto a Sora with 1/149's 4th
+// argument 0 is one its own script keeps and ends (L2240): story and Data Xemnas's mark (effect 29), Lingering Will's
+// command lock (L2239). The mark stays on the Sora it was bound to while the drain, its tether and Facedown follow "the
+// player" of each tick (F1115), so while such a bind lives the boss's player is that Sora: no nearer-player switch, no
+// act hold or follow-up offer for the other one. No cap, as in solo (F1128). Not a bind made while the boss holds a
+// Sora (Larxene's effect 9 inside her grab, F1119). Ends: its script's 0/44, 0/51, 0/52 or 0/85 on the handle, the
+// effect gone (its part cleared or changed, F268), that Sora down or gone (the copy replaced), the room changed, the
+// boss gone (the game's own check) or another model at its address.
+struct MarkHold {
+    std::uintptr_t boss;
+    char model[33];       // the boss's model at the bind
+    std::uint32_t fx;     // the bound effect's handle, as its script holds it
+    std::uintptr_t part;  // the effect's part at the bind (the liveness rule: cleared or changed once it's gone)
+    std::uintptr_t sora;  // the copy it went onto (compared only); our Sora isn't compared: a Drive swaps its actor (F78)
+    bool onCopy;
+    std::uint16_t room;   // world and room at the bind
+};
+MarkHold g_marks[4] = {};
+std::uint32_t g_markLogs = 0;      // start and end lines
+std::uint32_t g_markDropLogs = 0;  // 'its player stays' lines, apart so a long mark can't use up the start and end lines
+constexpr std::uintptr_t kFxPart = 0x30;  // an effect's part (world_census.cpp, F268)
+
+void EndMark(MarkHold& m, const char* why) {
+    if (g_markLogs++ < 200)
+        Log("aggro: boss %s's bind on %s ended (%s): its player is picked as before (TODO 1.370)", m.model,
+            m.onCopy ? "the friend's copy" : "our Sora", why);
+    m = {};
+}
+
+// The Sora a live bind of `boss` holds: 1 our Sora, 2 the copy, 0 none (an ended one is cleared here).
+int LiveMark(std::uintptr_t boss) {
+    for (MarkHold& m : g_marks) {
+        if (!boss || m.boss != boss) continue;
+        char model[33];
+        std::uint16_t room = 0;
+        std::uintptr_t part = 0;
+        const std::uintptr_t fx = DecodeHandle(m.fx);
+        // The copy while paused (no update for a few frames) is still the same copy, not gone.
+        const std::uintptr_t copy = m.onCopy ? (PuppetCloneActor() ? PuppetCloneActor() : PuppetCopyPaused()) : 0;
+        const char* why = !reinterpret_cast<PFN_IsActorValid>(ExeBase() + kIsActorValid)(boss) ? "the boss is gone"
+                          : std::strcmp(Model(boss, model), m.model)                       ? "another actor at its place"
+                          : !ReadAny(ExeBase() + game::kNow, &room) || room != m.room      ? "the room changed"
+                          : !fx || !ReadAny(fx + kFxPart, &part) || part != m.part         ? "its effect is gone"
+                          : m.onCopy && copy != m.sora                                    ? "the copy is gone"
+                          : g_downedAggro && (m.onCopy ? PeerDowned() : DownedIsDown()) ? "that Sora is down"
+                                                                                         : nullptr;
+        if (!why) return m.onCopy ? 2 : 1;
+        EndMark(m, why);
+    }
+    return 0;
+}
+
 // The boss's player now: true = the copy (see g_bossNearest).
 bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, const char* model) {
     std::uint64_t now = GetTickCount64();
@@ -386,6 +439,22 @@ bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, c
             *p = {boss, false, now, 0};
         }
         return false;
+    }
+    // Its bind's Sora (TODO 1.370), before the act hold: a strike on the other one mustn't move its drain. A grab of
+    // the other Sora during it goes on below.
+    if (const int marked = LiveMark(boss)) {
+        const int held = GrabSyncHolding(boss);
+        if (!held || held == marked) {
+            const bool onCopy = marked == 2;
+            if (!p) {
+                p = oldest;
+                *p = {boss, onCopy, now, 0};
+            } else if (p->copy != onCopy) {
+                p->copy = onCopy;
+                p->since = now;
+            }
+            return onCopy;
+        }
     }
     if (p && now < p->holdUntil) return p->copy;
     // The player its script holds (hooked, grab sync's victim) stays its player until the let-go, unless that one is
@@ -430,6 +499,12 @@ void AggroBossActedOn(std::uintptr_t boss, bool copy, const char* what) {
     if (!g_bossNearest || !boss) return;
     char model[33];
     if (Model(boss, model)[0] != 'B' || model[1] != '_') return;  // bosses only (BossOnCopy)
+    if (const int marked = LiveMark(boss)) {  // its bind's Sora stays its player (TODO 1.370)
+        if ((marked == 2) != copy && g_markDropLogs++ < 40)
+            Log("aggro: boss %s %s %s: its player stays %s, the Sora its bind is on (TODO 1.370)", model, what,
+                copy ? "the friend's copy" : "our Sora", marked == 2 ? "the friend's copy" : "our Sora");
+        if ((marked == 2) != copy) return;
+    }
     std::uint64_t now = GetTickCount64();
     BossPick* oldest;
     BossPick* p = FindPick(boss, &oldest);
@@ -450,6 +525,50 @@ void AggroBossActedOn(std::uintptr_t boss, bool copy, const char* what) {
                 changed ? " (switched to it)" : "");
     }
 }
+
+void AggroAfterEffectBind(std::uintptr_t boss, std::uintptr_t onto, std::uint32_t keep, std::uint32_t fxHandle) {
+    if (!g_bossNearest || keep != 0 || !boss || !onto || !AvatarLinkIsHost()) return;
+    char model[33];
+    if (Model(boss, model)[0] != 'B' || model[1] != '_' || IsFinalXemnas(model)) return;  // bosses (BossOnCopy)
+    const std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (onto != sora && (!copy || onto != copy)) return;
+    if (GrabSyncHolding(boss)) return;  // a bind inside its own grab (Larxene's effect 9, F1119)
+    const std::uintptr_t fx = DecodeHandle(fxHandle);
+    std::uintptr_t part = 0;
+    std::uint16_t room = 0;
+    if (!fx || !ReadAny(fx + kFxPart, &part) || !part || !ReadAny(ExeBase() + game::kNow, &room)) return;
+    for (MarkHold& m : g_marks) LiveMark(m.boss);  // ended ones cleared, so a free slot is a real one
+    MarkHold* slot = nullptr;
+    for (MarkHold& m : g_marks)
+        if (m.boss == boss || (!slot && !m.boss)) slot = &m;
+    if (!slot) slot = &g_marks[0];  // four bosses binding at once: the first one's hold gives way
+    const bool onCopy = onto == copy;
+    *slot = {boss, {}, fxHandle, part, onto, onCopy, room};
+    std::memcpy(slot->model, model, sizeof(model));
+    const std::uint64_t now = GetTickCount64();
+    BossPick* oldest;
+    BossPick* p = FindPick(boss, &oldest);
+    if (!p) {
+        p = oldest;
+        *p = {boss, onCopy, now, 0};
+    } else if (p->copy != onCopy) {
+        p->copy = onCopy;
+        p->since = now;
+    }
+    if (g_markLogs++ < 200)
+        Log("aggro: boss %s bound an effect its script keeps onto %s (1/149, 4th argument 0): keeps it as its player "
+            "until that effect ends (TODO 1.370)", model, onCopy ? "the friend's copy" : "our Sora");
+}
+
+void AggroEffectEnded(std::uint32_t fxHandle, int index) {
+    char why[32];
+    std::snprintf(why, sizeof(why), "its script's 0/%d", index);
+    for (MarkHold& m : g_marks)
+        if (m.boss && m.fx == fxHandle) EndMark(m, why);
+}
+
+int AggroMarkedOf(std::uintptr_t boss) { return g_bossNearest && AvatarLinkIsHost() ? LiveMark(boss) : 0; }
 
 void AggroRetargetNow(std::uintptr_t enemy) {
     if (!g_realSetTarget || !(g_copyAggro || g_downedAggro) || !enemy) return;

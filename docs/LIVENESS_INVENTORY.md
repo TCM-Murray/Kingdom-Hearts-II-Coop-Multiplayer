@@ -68,35 +68,35 @@ every use, or the pointer is only compared.
 **grab_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :258 g_grabber | actor (the grabbing enemy) | ptr | R10+R8 | - (Trace and Model are `__try`; :3950 passes it to AggroBossActedOn after the grab) | never (overwritten :724) | Y |
-| :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R10 (log Model) + R8 + R7a | - | :3211; free hook GrabSyncOnActorFree :3672 (:3677) | Y |
-| :320 g_launchBy | actor | ptr + frame | R8+R5 (60 frames) | GrabSyncCopyLaunchedBy :3448 | never | N |
-| :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2441 | only its flag is cleared | Y |
-| :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :3916 | :729, :3944 | N |
-| :317 g_flashes[].by, :678 g_early[].by, :2022 g_arenaBy, :2030 g_arenaParked, :2335 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :646, SendEarlyMotions :702, ArenaCall :2041, SendParkedArena :2075, PartyWarpPlace :2347 | next frame | N |
+| :258 g_grabber | actor (the grabbing enemy) | ptr | R10+R8 | - (Trace and Model are `__try`; :3954 passes it to AggroBossActedOn after the grab) | never (overwritten :724) | Y |
+| :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R10 (log Model) + R8 + R7a | - | :3214; free hook GrabSyncOnActorFree :3675 (:3680) | Y |
+| :320 g_launchBy | actor | ptr + frame | R8+R5 (60 frames) | GrabSyncCopyLaunchedBy :3451 | never | N |
+| :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2444 | only its flag is cleared | Y |
+| :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :3920 | :729, :3948 | N |
+| :317 g_flashes[].by, :678 g_early[].by, :2025 g_arenaBy, :2033 g_arenaParked, :2338 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :646, SendEarlyMotions :702, ArenaCall :2044, SendParkedArena :2078, PartyWarpPlace :2350 | next frame | N |
 | :393 g_victims[].grabber, :397 g_capturedBy[] | actor | ptr | R8+R6 (map id) | ClearVictimsOnRoomChange :751 | :755-756 on a map change (misses a reload of the same room) | N |
-| :402 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :407 | :3078, room :757 | N |
+| :402 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :407 | :3081, room :757 | N |
 | :584 g_ourWhiteBy | actor | ptr | R8+R7 | - | :589, :758 | N |
 | :829 g_offCarpetCopy | actor (copy) | ptr + since | R8+R4 | KeepCopyOnCarpet :833 | same function | N |
-| :933 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :957 | :3869 | N |
-| :1214 g_flownOn | actor (our Sora) | ptr | R8+R7 | :1790 | never (only its flag) | N |
-| :1351 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1369 | same function | N |
-| :1400 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + room | R2+R6+R7a | ScopeStillThere :1434 (WorldMirrorListed) | EndScope :1425, free hook | N |
-| :1914 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :1943 | same function | N |
-| :2037 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2115 | same function | N |
-| :2175 g_jump | 2 actors | ptr + epoch + 30 s | R8+R4+R6+R5 | JumpSoras :2180, JumpFollowFrame :2323 | :2303 | N |
-| :2575 g_follower (.copy, .cameraBy) | copy + boss by netId | ptr + netId + epoch | R4+R6; cameraBy R8 | FollowerCopy :2585, FollowerFrame :2851 | FollowerOff :2712 (cameraBy never, :2713) | N |
-| :2889 g_protected[] | 2 actors | ptr + room-load count | R6+R4+R9 | NoteProtect :2891 | same function | N |
-| :2937 g_second | actor | ptr + frame | R4+R5 | CheckSecondCapture :2961 | same function | N |
-| :3505 g_lead.holder | actor (boss) | ptr + epoch | R8+R6 | GrabSyncHostLeads :3508 | new epoch | N |
-| :3568 g_thrown.weapon | weapon actor (the copy's thrown Keyblade) | ptr + bone | R8+R4 | GrabSyncThrownWeapon :3570 | :3580 only (0.2 s idle) | N |
-| :3609 g_zoneBoard, :3610 g_zoneRow | actor (Hop On board) | ptr + row | R6+R8 | ZoneBack :3627 | GrabSyncForgetRide :3637 | N |
+| :933 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :957 | :3873 | N |
+| :1216 g_flownOn | actor (our Sora) | ptr | R8+R7 | :1793 | never (only its flag) | N |
+| :1353 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1371 | same function | N |
+| :1402 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + room | R2+R6+R7a | ScopeStillThere :1436 (WorldMirrorListed) | EndScope :1427, free hook | N |
+| :1917 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :1946 | same function | N |
+| :2040 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2118 | same function | N |
+| :2178 g_jump | 2 actors | ptr + epoch + 30 s | R8+R4+R6+R5 | JumpSoras :2183, JumpFollowFrame :2326 | :2306 | N |
+| :2578 g_follower (.copy, .cameraBy) | copy + boss by netId | ptr + netId + epoch | R4+R6; cameraBy R8 | FollowerCopy :2588, FollowerFrame :2854 | FollowerOff :2715 (cameraBy never, :2716) | N |
+| :2892 g_protected[] | 2 actors | ptr + room-load count | R6+R4+R9 | NoteProtect :2894 | same function | N |
+| :2940 g_second | actor | ptr + frame | R4+R5 | CheckSecondCapture :2964 | same function | N |
+| :3508 g_lead.holder | actor (boss) | ptr + epoch | R8+R6 | GrabSyncHostLeads :3511 | new epoch | N |
+| :3571 g_thrown.weapon | weapon actor (the copy's thrown Keyblade) | ptr + bone | R8+R4 | GrabSyncThrownWeapon :3573 | :3583 only (0.2 s idle) | N |
+| :3612 g_zoneBoard, :3613 g_zoneRow | actor (Hop On board) | ptr + row | R6+R8 | ZoneBack :3630 | GrabSyncForgetRide :3640 | N |
 
 **shared_move.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :70 g_acts[].actor | actor (Xemnas) | ptr + frame | R10+R5 | SendStart :154, IsModel :106 | ring only | Y |
-| :82 g_own | actor (the friend's Xemnas) | ptr + room + since | R10+R6+R5 | SharedMoveHoldsThread :293 (read :296) | End :217 (:220): let go, map id, 10800 frames | Y |
+| :78 g_acts[].actor | actor (Xemnas) | ptr + frame | R10+R5 | SendStart :164, IsModel :116 | ring only | Y |
+| :90 g_own | actor (the friend's Xemnas) | ptr + room + since | R10+R6+R5 | SharedMoveHoldsThread :324 (read :327) | End :228 (:235): let go and control back on (its 1/43, the frozen bits clear, or 60 held runs / 300 frames after the let-go: TODO 1.369), map id, 10800 frames | Y |
 
 **world_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -114,17 +114,17 @@ every use, or the pointer is only compared.
 **world_mirror.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :341 g_queue[].actor | actor | ptr + frame | R8+R5 (6 frames) | SendQueued :604 | :615 | N |
-| :363 g_hostEffects, :366 g_hostEffectParts | effect instance | handle + part | R3+R6 | EffectPart :524 (used :1570) | :2131 | N |
-| :466 g_effects[] | effect instance (our copy of the host's) | handle + part | R10 in the research loop :2386; otherwise R6+R3 | OurEffect :1410, EndedNotFinished :549 | :1092; not at a room change | Y |
-| :386 g_vacuums[] | vacuum record | ptr | R2 | VacuumListed :698 | :744 | N |
-| :451 g_attacks[].owner | actor | ptr | R10+R7 | only InList when made (:2027, in OnAttackCall :2025) | :2037; not at a room change | Y |
-| :483 g_groups[].ours | combo-group value from the game | script value | R10 | - (passed to the game's attack maker :668-674 inside a `__try`) | ring only | Y |
-| :776 g_pictures[] | HUD picture | handle | R6+R3+R2 | PictureAlive :803 | picture gone | N |
-| :939 g_ownFx[] (.fx, .actor) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin :992 (LivePart :535, HolderHolds :970), OwnFxGone :950 | :1696 | N |
-| :432 g_toggles[].actor | actor | ptr | R8 | RepeatedCall :1637 | ring | N |
-| :416 g_hostStates[].key | actor offset or effect handle | u32 | R8; effect keys R3+R6 | at the state call | ring | N |
-| :1831 g_hiddenChecks[] | effect instance (research) | handle + part | R3+R6+R9 | the research loop | after one check | N |
+| :346 g_queue[].actor | actor | ptr + frame | R8+R5 (6 frames) | SendQueued :609 | :620 | N |
+| :368 g_hostEffects, :371 g_hostEffectParts | effect instance | handle + part | R3+R6 | EffectPart :529 (used :1590) | :2155 | N |
+| :471 g_effects[] | effect instance (our copy of the host's) | handle + part | R10 in the research loop :2410; otherwise R6+R3 | OurEffect :1430, EndedNotFinished :554 | :1111; not at a room change | Y |
+| :391 g_vacuums[] | vacuum record | ptr | R2 | VacuumListed :703 | :749 | N |
+| :456 g_attacks[].owner | actor | ptr | R10+R7 | only InList when made (:2051, in OnAttackCall :2049) | :2061; not at a room change | Y |
+| :488 g_groups[].ours | combo-group value from the game | script value | R10 | - (passed to the game's attack maker :673-679 inside a `__try`) | ring only | Y |
+| :781 g_pictures[] | HUD picture | handle | R6+R3+R2 | PictureAlive :808 | picture gone | N |
+| :945 g_ownFx[] (.fx, .actor) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin :1002 (LivePart :540, HolderHolds :976), OwnFxGone :956 | :1719 | N |
+| :437 g_toggles[].actor | actor | ptr | R8 | RepeatedCall :1657 | ring | N |
+| :421 g_hostStates[].key | actor offset or effect handle | u32 | R8; effect keys R3+R6 | at the state call | ring | N |
+| :1855 g_hiddenChecks[] | effect instance (research) | handle + part | R3+R6+R9 | the research loop | after one check | N |
 
 **crowd_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -166,17 +166,17 @@ every use, or the pointer is only compared.
 **world_census.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :815 g_owners[] .actor / .owner | made object / its maker | ptr + objId | actor R8+R6; owner R10 (aggro.cpp:537 Team, `__try` at aggro.cpp:186) | WorldCensusMadeBy :1406 returns the owner without a check | never (ring) | Y |
-| :805 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R10 | MadeFor :857 | never | Y |
-| :871 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :915 | room :922 | N |
-| :434 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :437 | ages out | N |
-| :1206 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1293 | room :1238 | N |
-| :109 g_curArgs[] | script args (on the game's stack) | ptr | R10+R7 | WorldCensusLogCrashCall :1366 | depth pop :594 | Y |
+| :828 g_owners[] .actor / .owner | made object / its maker | ptr + objId | actor R8+R6; owner R10 (aggro.cpp:656 Team, `__try` at aggro.cpp:187) | WorldCensusMadeBy :1425 returns the owner without a check | never (ring) | Y |
+| :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R10 | MadeFor :870 | never | Y |
+| :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
+| :435 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :438 | ages out | N |
+| :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 | room :1257 | N |
+| :110 g_curArgs[] | script args (on the game's stack) | ptr | R10+R7 | WorldCensusLogCrashCall :1385 | depth pop :603 | Y |
 
 **gummi_flight, gummi_menu, mission_sync, summon_sync**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| gummi_flight.cpp:884 g_tracked[].obj | Gummi enemy | ptr + kind + age + frame | R8+R5+R6; use R5+R9 | Track :888, LiveEnemy :923, LiveTracked :1215; IdOf :916 compares with no frame check | :1505 out of a flight | N |
+| gummi_flight.cpp:884 g_tracked[].obj | Gummi enemy | ptr + kind + age + frame | R8+R5+R6; use R5+R9 | Track :888, LiveEnemy :923, LiveTracked :1221; IdOf :916 compares with no frame check | :1511 out of a flight | N |
 | gummi_flight.cpp:376 g_volley[].enemy | Gummi enemy | ptr | R9 (dead bit) | FireVolley :644 | :676 | N |
 | gummi_flight.cpp:402 g_otherSlot | ship slot | index | R7+R6 | compared through ReadAny | HookFillBlueprints :601 (:603) | N |
 | gummi_menu.cpp:182 g_ours | menu window | ptr + marks | R1 (the game's window check) + R6 | StillOurs :268, every frame | :296, :301 | N |
@@ -188,15 +188,15 @@ every use, or the pointer is only compared.
 **reaction_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :215 g_busy[] | actor (boss) | ptr + frame | R8+R5 | ReactionSyncBusy :1285 | never | N |
-| :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R10+R5 | KeepUseWhileHeld :1394 (Model `__try` :290) | never (set :694, :1039) | Y |
+| :215 g_busy[] | actor (boss) | ptr + frame | R8+R5 | ReactionSyncBusy :1291 | never | N |
+| :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R10+R5 | KeepUseWhileHeld :1400 (Model `__try` :290) | never (set :694, :1039) | Y |
 | :244 g_ownSent.target | actor | ptr + ms | R8+R5 | :617 | never | N |
-| :270 g_own | actor (NPC or enemy on its own brain) | ptr | R10 (log :1442) + R5+R6 | ReactionSyncOwnBrain :1269 | :1444 | Y |
+| :270 g_own | actor (NPC or enemy on its own brain) | ptr | R10 (log :1448) + R5+R6 | ReactionSyncOwnBrain :1275 | :1450 | Y |
 | :513 g_kept[].actor | actor (boss) | ptr + epoch | R8+R6 | :540 | never | N |
 | :905 static listed | actor | ptr + frame | R8+R5 | :919 | never | N |
 | :260 g_atk.attack | attack object | handle + cmd + netId | R3+R6 | AttackFor :799 | :1074 | N |
 | :741 g_atkWatch | attack object | handle | R8 | compared at the watch check | :791 | N |
-| :254 g_info, :380 g_copyLock, :1166 g_copySelf | target info: handles in our buffers that scripts read later | handle | R11 (scripts read them later with no check of ours; rebuilt at each use) | - | never | none |
+| :254 g_info, :380 g_copyLock, :1172 g_copySelf | target info: handles in our buffers that scripts read later | handle | R11 (scripts read them later with no check of ours; rebuilt at each use) | - | never | none |
 
 **party_hud, menu_sora, target_row, watch, companion_sync, aggro**
 | name | kind | holds | rule | check | cleared | Try |
@@ -211,8 +211,9 @@ every use, or the pointer is only compared.
 | watch.cpp:33 g_enemy, :34 g_armBase | actor (research; debug registers armed on it) | ptr + frame | R8+R5 / R5 | 60 frames | :310, :312 | N |
 | watch.cpp:46 g_hits[].lastOther | actor (research) | ptr | R10 | DescribeOther :205 | never | Y |
 | companion_sync.cpp:361 g_move (.actor, .row) | our Sora + command row | ptr + room + seq + ms | R8+R4+R6+R5 | TurnFrame :376 | :381 | N |
-| aggro.cpp:134 g_bossPicks[].boss | actor (boss) | ptr | R8+R5 (holdUntil only) | FindPick :365 | never (oldest overwritten) | N |
-| aggro.cpp:342 g_rideFollows[], :483 g_madeFollows[] | actor (log dedupe) | ptr | R8 | NoteRideFollows :344, NoteMadeFollows :487 | never | N |
+| aggro.cpp:135 g_bossPicks[].boss | actor (boss) | ptr | R8+R5 (holdUntil only) | FindPick :366 | never (oldest overwritten) | N |
+| aggro.cpp:393 g_marks[] (.boss, .fx, .sora) | actor (boss), effect, actor (the copy it's bound onto) | ptr + model; handle + part; ptr | boss R1+R6 (model); fx R3+R6 (its part, F268); copy R8 (compared with the copy now, or the paused copy; our Sora isn't compared: a Drive swaps its actor, F78) | LiveMark :406 (BossOnCopy, AggroBossActedOn, AggroMarkedOf; TODO 1.370) | its script's end (AggroEffectEnded :564), any failed check | N |
+| aggro.cpp:343 g_rideFollows[], :602 g_madeFollows[] | actor (log dedupe) | ptr | R8 | NoteRideFollows :345, NoteMadeFollows :606 | never | N |
 
 **spawn_sync, cutscene_twin, stand_in, mickey_sync, downed**
 | name | kind | holds | rule | check | cleared | Try |
@@ -267,26 +268,26 @@ every use, or the pointer is only compared.
 1. The game's own check `exe+0x3BA720` (`game::kIsActorValid`) in 6 files (aggro, companion_sync, copy_blade,
    copy_sheet, limit_sync, spawn_sync); three wrap it privately: copy_blade.cpp:233 `Live`, companion_sync.cpp:249
    `Staying`, limit_sync.cpp:105 `Staying`.
-2. Our own walk of the actor list, in 4 copies: world_census.cpp:137, motion_mirror.cpp:476 and world_mirror.cpp:499
+2. Our own walk of the actor list, in 4 copies: world_census.cpp:138, motion_mirror.cpp:476 and world_mirror.cpp:504
    have the same body; stand_in.cpp:173 adds a search by object id. Only world_mirror's is shared (WorldMirrorListed
-   :1739, used by grab_sync).
+   :1763, used by grab_sync).
 3. The copy's rule: CloneAlive puppet.cpp:2010 (updated in the last 2 frames, same room, in the field, a valid
    handle at +8, player class), through PuppetCloneActor :3572; 18 other files call it and compare their own pointer.
 4. world_sync's enemy table: cleared by the free hook, AgeEnemies :441 (30 frames), SameEnemy :401 (object id,
    serial, HP). Others reach it by netId: WorldSyncBoundActor from 6 files, WorldSyncHostActor from 3.
-5. A list walk plus an object id or row: stand_in, motion_mirror IsSource :1833, grab_sync ScopeStillThere :1434,
-   world_census MadeFor :857.
+5. A list walk plus an object id or row: stand_in, motion_mirror IsSource :1833, grab_sync ScopeStillThere :1436,
+   world_census MadeFor :870.
 6. An object id plus a load epoch: summon_sync Live :131.
 7. A party or player slot read again: world_sync CompanionSlot :718, companion_heal SeenFor :86, mickey_sync,
    downed, coop_save.
 8. The game's actor-free hook, form_look.cpp:185 (`exe+0x3B4E80`): the only strong "cleared by an event", with 4
-   users (world_sync :2680, grab_sync :3672, summon_sync :429, form_look's `g_ended`). motion_mirror (a constructor
+   users (world_sync :2680, grab_sync :3675, summon_sync :429, form_look's `g_ended`). motion_mirror (a constructor
    hook, :1388) and menu_sora (FreeOurs :178) have their own game hooks; every other "cleared by an event" is one of
    our own room tests.
 
-**Effects: 2 rules:** a handle plus its saved part (world_mirror EffectPart :524 / LivePart :535, motion_mirror
+**Effects: 2 rules:** a handle plus its saved part (world_mirror EffectPart :529 / LivePart :540, motion_mirror
 FxPart :779); walks of holder and record lists (FormLookHolderListed form_look.cpp:2010, motion_mirror HolderKeeps
-:1905, world_mirror HolderHolds :970). **Files: 1 shared rule:** FormLookLiveFileAt form_look.cpp:1992 (form_look,
+:1905, world_mirror HolderHolds :976). **Files: 1 shared rule:** FormLookLiveFileAt form_look.cpp:1992 (form_look,
 motion_mirror, summon_sync).
 
 **A room change, 5 keys:** kNow's map id (puppet :3668, grab_sync :752, shared_move), kInField (puppet :3669, with the
@@ -315,9 +316,9 @@ hand on 2026-12-04; none has been seen to crash.
    has HP, :3312). :914 also reads it raw for a log (first 400 lines).
 
 Runners-up: crowd_sync.cpp:230-244 writes into crowd members guarded by `g_gone`, the layout and a `__try`; stand_in
-PlaceCopyRide (:358) reads and writes raw, checked once a frame; world_mirror.cpp:668-674 passes a combo-group value
+PlaceCopyRide (:358) reads and writes raw, checked once a frame; world_mirror.cpp:673-679 passes a combo-group value
 kept for the whole session back to the game; shared_move.cpp:296 reads `g_own` under `__try` only;
-world_census.cpp:1406 hands a maker pointer that is never cleared to aggro.cpp:537 (`__try` only).
+world_census.cpp:1425 hands a maker pointer that is never cleared to aggro.cpp:656 (`__try` only).
 
 ## 5. What could become the registry's core
 
@@ -325,7 +326,7 @@ world_census.cpp:1406 hands a maker pointer that is never cleared to aggro.cpp:5
   already with 4 users.
 - **world_sync.cpp:363 `g_enemies`** with WorldSyncOnActorFree :2680, SameEnemy :401, WorldSyncBoundActor :2775:
   already a registry for enemies, keyed by netId. CloneAlive / PuppetCloneActor is the same for the copy.
-- **One wrapper of `game::kIsActorValid`** instead of 3 private ones, and **one InList** (world_mirror.cpp:499)
+- **One wrapper of `game::kIsActorValid`** instead of 3 private ones, and **one InList** (world_mirror.cpp:504)
   instead of 4, reading through `SafeRead` instead of `__try`.
 - Effects: EffectPart / LivePart and FormLookHolderListed. Files: FormLookLiveFileAt. Handles: common.hpp
   DecodeHandle / HandleBase / HandleOf (:18-33). A room epoch: WorldSyncEpoch.
@@ -337,5 +338,5 @@ world_census.cpp:1406 hands a maker pointer that is never cleared to aggro.cpp:5
 - Whether StandInFrame runs before or after the actors' updates.
 - Whether every actor free goes through `exe+0x3B4E80`.
 - What kind of value `g_groups` holds; whether `g_recAttacker`'s callers have a `__try`.
-- Covered by search only, not read: grab_sync lines 1-145, 1050-1100 and 1116-1204; the bodies of scene_sync and
+- Covered by search only, not read: grab_sync lines 1-145, 1050-1102 and 1118-1206; the bodies of scene_sync and
   follow.
