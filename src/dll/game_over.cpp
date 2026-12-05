@@ -121,15 +121,10 @@ constexpr std::uint64_t kReleaseFrames = 10;
 // sent in the packet. TODO 8.11.
 constexpr std::uint64_t kPeerMenuGraceFrames = 180;
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
 // The Continue / Load menu: state 6 on the normal branch; on Mickey's branch after 'It's all over' the white
 // screen's callback opens the same menu and sets state 8 (exe+0x3FCD0D), where the object stays while it is up.
 bool LocalAtMenu() {
-    std::uintptr_t go = Read<std::uintptr_t>(game::kGameOver);
+    std::uintptr_t go = ReadExe<std::uintptr_t>(game::kGameOver);
     if (!go) return false;
     std::int32_t state = *reinterpret_cast<const volatile std::int32_t*>(go + kGoState);
     bool mickey = *reinterpret_cast<const volatile std::uint8_t*>(go + kGoMickey) != 0;
@@ -291,7 +286,7 @@ int GameOverSyncListInput(std::uintptr_t list, int row) {
 bool GameOverLoadScreenOpen() {
     bool open = false;
     __try {
-        open = LocalAtMenu() && Read<std::int32_t>(kMenuAbove) == kMenuLoad;
+        open = LocalAtMenu() && ReadExe<std::int32_t>(kMenuAbove) == kMenuLoad;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     return open || (g_loadSeenMs && GetTickCount64() - g_loadSeenMs < 1000);
@@ -299,7 +294,7 @@ bool GameOverLoadScreenOpen() {
 
 void GameOverSyncFrame() {
     __try {
-        if (LocalAtMenu() && Read<std::int32_t>(kMenuAbove) == kMenuLoad) g_loadSeenMs = GetTickCount64();
+        if (LocalAtMenu() && ReadExe<std::int32_t>(kMenuAbove) == kMenuLoad) g_loadSeenMs = GetTickCount64();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     if (!g_on) return;
@@ -337,7 +332,7 @@ void GameOverSyncFrame() {
         }
     }
     if (g_host) {
-        bool loadOpen = atMenu && Read<std::int32_t>(kMenuAbove) == kMenuLoad;
+        bool loadOpen = atMenu && ReadExe<std::int32_t>(kMenuAbove) == kMenuLoad;
         if (loadOpen && !g_loadOpen) {
             Log("game over: our player chose Load");
             HostChose(kOptionLoad);
