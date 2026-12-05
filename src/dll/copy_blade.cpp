@@ -56,7 +56,6 @@ constexpr std::uintptr_t kPlacePass = 0x39D590;     // (): works out every file'
 constexpr std::uint8_t kPlacePassBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
                                             0x24, 0x18, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56};
 using game::kReaderBusy;
-constexpr std::uintptr_t kLoaderBusy2 = 0x1DC340;
 constexpr std::uintptr_t kWeapon0 = 0xD60, kWeapon1 = 0xD68, kMotionCtx = 0x158, kWeaponFlags = 0x124;
 constexpr std::uint32_t kPutAway = 0x400;
 constexpr std::uint64_t kLoadTimeoutMs = 15000;
@@ -134,7 +133,7 @@ bool On() {
 
 bool LoaderIdle() {
     if (Read<std::uint64_t>(ExeBase() + kReaderBusy)) return false;
-    if (Fn<std::uint8_t(__fastcall*)()>(kLoaderBusy2)()) return false;
+    if (Fn<std::uint8_t(__fastcall*)()>(game::kLoaderBusy2)()) return false;
     for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         std::uint8_t state = Read<std::uint8_t>(r + 1);
         if (Read<int>(r + 0x48) < 10000 && state != 0 && state != 3) return false;

@@ -66,7 +66,6 @@ constexpr std::uintptr_t kLoadWait = 0x39E340;      // (task): waits for the rea
                                                     // its moves, before any actor update reads the moved files
 constexpr std::uint8_t kLoadWaitBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 using game::kReaderBusy;  // u64, non-zero while the file reader works (exe+0x3A0A30)
-constexpr std::uintptr_t kLoaderBusy2 = 0x1DC340;   // () -> non-zero: busy (exe+0x39E340's second check)
 constexpr std::uintptr_t kDrop = 0x39CCA0;          // (group): every group >= it + 10000 (5000: the Drive's)
 constexpr std::uint8_t kDropBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89};
 constexpr std::uintptr_t kHeapNegBottom = 0x29F33F0;  // the layout's bottom of the from-the-end (negative group) files
@@ -550,7 +549,7 @@ void StartLoads() {
 // No read in flight (exe+0x39E340's check): only then may the heap be laid out.
 bool LoaderIdle() {
     if (Read<std::uint64_t>(ExeBase() + kReaderBusy)) return false;
-    if (Fn<std::uint8_t(__fastcall*)()>(kLoaderBusy2)()) return false;
+    if (Fn<std::uint8_t(__fastcall*)()>(game::kLoaderBusy2)()) return false;
     for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         std::uint8_t state = Read<std::uint8_t>(r + 1);
         if (Read<int>(r + 0x48) < 10000 && state != 0 && state != 3) return false;
