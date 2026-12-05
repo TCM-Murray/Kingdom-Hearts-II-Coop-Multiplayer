@@ -39,7 +39,6 @@ namespace {
 constexpr std::uintptr_t kAreaSetup = 0x427570;  // (controller, place) -> controller
 constexpr std::uint8_t kAreaSetupBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x41, 0x54, 0x41, 0x55};
 constexpr std::uintptr_t kRandom = 0x783CA0;     // u32, x 0x10DCD per draw
-constexpr std::uintptr_t kAreas = 0x2AF8410;     // 0x20 each: place at +0, members at +0x10
 constexpr std::uintptr_t kAreaCount = 0x2AF8AA0;
 constexpr std::uintptr_t kKills = 0x2AF8AB0;     // the crowd's kill count (1000 ends it)
 constexpr std::uintptr_t kMemberList = 0xBF8;    // controller +0xBF8: the list the members are made in
@@ -194,7 +193,7 @@ std::uintptr_t __fastcall HookAreaSetup(std::uintptr_t controller, const float* 
     __try {
         std::uintptr_t exe = ExeBase();
         int area = *reinterpret_cast<const std::int32_t*>(exe + kAreaCount) - 1;
-        int members = area >= 0 ? *reinterpret_cast<const std::int32_t*>(exe + kAreas + 0x20 * area + 0x10) : -1;
+        int members = area >= 0 ? *reinterpret_cast<const std::int32_t*>(exe + game::kCrowdAreas + 0x20 * area + 0x10) : -1;
         int all = 0;
         std::uint32_t hash = 0;
         if (result) NumberMembers(result, all, hash);

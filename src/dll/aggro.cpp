@@ -775,7 +775,6 @@ constexpr std::uintptr_t kCrowdRun = 0x41F830;     // (controller): the point, t
 constexpr std::uintptr_t kCrowdMember = 0x411EA0;  // (member): runs one member's state (place at +0)
 constexpr std::uint8_t kCrowdBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 constexpr std::uintptr_t kCrowdPoint = 0x7538A0;   // float[4]
-constexpr std::uintptr_t kCrowdAreas = 0x2AF8410;  // 0x20 each: place at +0, flags at +0x1C (bit 0 on, bit 2 used up)
 constexpr std::uintptr_t kCrowdAreaCount = 0x2AF8AA0;
 constexpr std::uintptr_t kCrowdAreaReach2 = 0x5D5740;  // float: squared reach of an area that's on (1800^2)
 using PFN_Crowd = void(__fastcall*)(std::uintptr_t);
@@ -813,8 +812,8 @@ void __fastcall HookCrowdRun(std::uintptr_t controller) {
             int count = *reinterpret_cast<const std::int32_t*>(exe + kCrowdAreaCount);
             float reach2 = *reinterpret_cast<const float*>(exe + kCrowdAreaReach2);
             for (int i = 0; i < count && i < 64; ++i) {
-                auto area = reinterpret_cast<float*>(exe + kCrowdAreas + 0x20 * i);
-                auto flags = reinterpret_cast<std::uint32_t*>(exe + kCrowdAreas + 0x20 * i + 0x1C);
+                auto area = reinterpret_cast<float*>(exe + game::kCrowdAreas + 0x20 * i);
+                auto flags = reinterpret_cast<std::uint32_t*>(exe + game::kCrowdAreas + 0x20 * i + 0x1C);
                 float dx = area[0] - g_crowdCopy[0], dz = area[2] - g_crowdCopy[2];
                 if (!(*flags & 5) && dx * dx + dz * dz <= reach2) {
                     *flags |= 1;

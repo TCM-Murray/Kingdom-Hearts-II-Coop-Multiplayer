@@ -3192,6 +3192,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2AE9788` | `kList` |  | F43, L19, L46 |
 | `exe+0x2AE9790` | `kListCount` |  | F43, L19, L46 |
 | `exe+0x2AE97D8` | `kTalkActor` | section 2 | F695, L1548 |
+| `exe+0x2AF8410` | `kCrowdAreas` |  | L168 |
 | `exe+0x2B0D720` | `kBaseTable` / `kHandleBases` |  | F3, F49, F66, F96, F243, L55, L67, L97, L125, L173, L259 |
 | `exe+0x2B0EC08` | `kEffectPoolPtr` | section 2 | L55 |
 
