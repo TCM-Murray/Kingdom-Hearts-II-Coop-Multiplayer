@@ -284,8 +284,8 @@ signature) is missed, so the counts are lower bounds.
   `kRcMode`: all seven readers test one u32 battle state), `kRunningLimit`, `kFilePass`, `kTargetInit` /
   `kTargetSet`, `kMenuBusy`, `kCrowdAreas` / `kCrowdAreaCount`. Exe addresses declared in 2+ files: 36 to 0, extra
   copies 46 to 0. `.text`, `.data`, `.pdata` and `.reloc` byte-identical to `d1a318f77e0c` after each step; bench
-  `hud2` PASS. Left: ten addresses written raw in a second file (MODLOG session 97; section 5's literal count says
-  17, the other seven are masks and sizes).
+  `hud2` PASS. Left: nine addresses named in one file and written raw in another (MODLOG session 97; section 5's
+  literal count says 17: those nine, six masks and sizes, and two false hits in log strings and comments).
 - **Step 2.2:** not started: TODO 8.14. The 30 helpers today (2026-12-04; section 2.2's table is older): 11 take an
   exe offset (coop_save, downed, follow, fx_pool, game_over, link_menu, link_watch, mickey_sync, pause_sync, skip_sync,
   title_menu), 17 a full address with a raw read, 2 use `ReadAny` (copy_blade, form_look).
