@@ -459,12 +459,7 @@ std::uint32_t g_carrierHits = 0;    // hits stopped: a ride (world_sync.cpp's ca
 std::uint64_t g_holdingHitLog = 0;  // tick of the last 'holds our Sora: no hit' line: one a second (TODO 1.257)
 int g_debugCast = -1;  // test command: our Sora casts the spell of this slot (0-5) next frame
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
-std::uint16_t Room() { return Read<std::uint16_t>(ExeBase() + game::kNow); }
+std::uint16_t Room() { return ReadAt<std::uint16_t>(ExeBase() + game::kNow); }
 
 std::uint32_t ExeOffset(std::uintptr_t p) {
     std::uintptr_t exe = ExeBase();
@@ -474,8 +469,8 @@ std::uint32_t ExeOffset(std::uintptr_t p) {
 bool InList(std::uintptr_t x) {
     if (!x) return false;
     __try {
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(Read<std::uint32_t>(a + kNextActor)))
+        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor)))
             if (a == x) return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -484,8 +479,8 @@ bool InList(std::uintptr_t x) {
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
-        return ExeOffset(row) ? Read<std::uint32_t>(row) : 0;
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        return ExeOffset(row) ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -493,7 +488,7 @@ std::uint32_t ObjId(std::uintptr_t a) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = a ? Read<std::uintptr_t>(a + kObjRow) : 0;
+        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
         return ExeOffset(row) ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";
@@ -504,7 +499,7 @@ const char* Model(std::uintptr_t a) {
 std::uint32_t BarCount(std::uintptr_t p) {
     if (!ExeOffset(p) && !FormLookLiveFileAt(p)) return 0;  // or in a file of ours below the exe (TODO 1.60)
     __try {
-        return std::memcmp(reinterpret_cast<const void*>(p), "BAR", 3) == 0 ? Read<std::uint32_t>(p + 4) : 0;
+        return std::memcmp(reinterpret_cast<const void*>(p), "BAR", 3) == 0 ? ReadAt<std::uint32_t>(p + 4) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -662,7 +657,7 @@ std::uintptr_t FindBar(std::uint32_t count, std::uint32_t fileHash, std::uint32_
 
 std::uintptr_t ReadPtr(std::uintptr_t p) {
     __try {
-        return Read<std::uintptr_t>(p);
+        return ReadAt<std::uintptr_t>(p);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -679,8 +674,8 @@ bool IsPax(std::uintptr_t p) {
 
 std::uintptr_t ScriptActor() {
     __try {
-        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + game::kScriptThread);
-        return thread ? Read<std::uintptr_t>(thread + 0x60) : 0;
+        std::uintptr_t thread = ReadAt<std::uintptr_t>(ExeBase() + game::kScriptThread);
+        return thread ? ReadAt<std::uintptr_t>(thread + 0x60) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -696,8 +691,10 @@ bool CopySpellRunning() {
 int SpellSlot(std::uint32_t spell) {
     __try {
         for (int i = 0; i < 6; ++i) {
-            std::uintptr_t data = Read<std::uintptr_t>(ExeBase() + kSpellSlots + 0x50 * i + 0x48);
-            if (data && Read<std::uint16_t>(data + 0x26) == spell) return i;
+            std::uintptr_t data = ReadAt<std::uintptr_t>(ExeBase() + kSpellSlots + 0x50 * i + 0x48);
+            std::uint16_t id = 0;
+            if (data && !ReadAny(data + 0x26, &id)) return -1;
+            if (data && id == spell) return i;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -709,8 +706,8 @@ void LogSpellSlots() {
     int n = 0;
     __try {
         for (int i = 0; i < 6; ++i) {
-            std::uintptr_t data = Read<std::uintptr_t>(ExeBase() + kSpellSlots + 0x50 * i + 0x48);
-            n += std::snprintf(text + n, sizeof(text) - n, " %d:0x%X", i, data ? Read<std::uint16_t>(data + 0x26) : 0);
+            std::uintptr_t data = ReadAt<std::uintptr_t>(ExeBase() + kSpellSlots + 0x50 * i + 0x48);
+            n += std::snprintf(text + n, sizeof(text) - n, " %d:0x%X", i, data ? ReadAt<std::uint16_t>(data + 0x26) : 0);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -723,13 +720,13 @@ bool OnMagicList(std::uintptr_t entry, bool log = false) {
     std::uint32_t last = 0;
     bool found = false;
     __try {
-        std::uintptr_t e = Read<std::uintptr_t>(ExeBase() + kMagicList);
+        std::uintptr_t e = ReadAt<std::uintptr_t>(ExeBase() + kMagicList);
         for (; e && n < 128; ++n) {
             if (e == entry) {
                 found = true;
                 break;
             }
-            last = Read<std::uint32_t>(e + 0xC);
+            last = ReadAt<std::uint32_t>(e + 0xC);
             e = DecodeHandle(last);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -746,11 +743,11 @@ bool OnMagicList(std::uintptr_t entry, bool log = false) {
 std::uint8_t RoleOf(std::uintptr_t a, std::uint32_t& where) {
     where = 0;
     if (!a) return kRoleNone;
-    if (a == Read<std::uintptr_t>(ExeBase() + game::kListHead)) return kRoleSora;
+    if (a == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return kRoleSora;
     if (a == PuppetCloneActor() || a == PuppetDrivenActor()) return kRoleNone;  // our copy of the peer
     if (g_host || PuppetOurLimitRunning() || PuppetLimitCommand())  // the friend: its own Limit's partner
         for (int slot = 0; slot < 2; ++slot)
-            if (a == Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot)) return kRoleCompanion;
+            if (a == ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot)) return kRoleCompanion;
     if (!InList(a)) return kRoleNone;
     where = static_cast<std::uint32_t>(a - ExeBase());
     return kRoleSameAddress;
@@ -1270,7 +1267,7 @@ std::uintptr_t __fastcall HookCast(std::uintptr_t actor, std::uint32_t spell, st
     std::uintptr_t entry = g_realCast(actor, spell, air);
     if (!g_on || g_replaying || g_muted || !entry) return entry;
     __try {
-        if (actor == Read<std::uintptr_t>(ExeBase() + game::kListHead)) {
+        if (actor == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) {
             Event e{};
             e.kind = kKindSpell;
             e.motion = static_cast<std::int32_t>(spell & 0xFFFF);
@@ -1290,12 +1287,12 @@ std::uintptr_t __fastcall HookCast(std::uintptr_t actor, std::uint32_t spell, st
 // two weapons (1, 2: Goofy's shield). 0 = none of theirs.
 std::uintptr_t CompanionOf(std::uintptr_t inst, std::uint32_t& part) {
     for (int slot = 0; slot < 2; ++slot) {
-        std::uintptr_t c = Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot);
+        std::uintptr_t c = ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot);
         if (!c) continue;
         part = 0;
         if (inst == c + 0x80) return c;
         for (std::uint32_t w = 0; w < 2; ++w) {
-            std::uintptr_t weapon = Read<std::uintptr_t>(c + kWeapons + 8 * w);
+            std::uintptr_t weapon = ReadAt<std::uintptr_t>(c + kWeapons + 8 * w);
             part = w + 1;
             if (weapon && inst == weapon + 0x80) return c;
         }
@@ -1372,7 +1369,7 @@ std::uintptr_t __fastcall HookHitEffect(std::uintptr_t inst, std::uint64_t mask,
             Queue(e, body, kRoleSora);
             ++g_formHitsSent;
         } else if (limit) {
-            Queue(e, Read<std::uintptr_t>(ExeBase() + game::kListHead), kRoleSora);
+            Queue(e, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), kRoleSora);
             ++g_limitHitsSent;
         } else {
             Queue(e, companion, kRoleCompanion);
@@ -1402,8 +1399,8 @@ std::uintptr_t __fastcall HookAttackNew(std::uintptr_t self, std::uintptr_t owne
 // attack hits nothing; the Limit's own game deals its damage.
 bool LimitlessLimitAttack(std::uintptr_t attack) {
     __try {
-        std::uintptr_t data = Read<std::uintptr_t>(attack + 0x30);
-        return data && (Read<std::uint8_t>(data + 0x12) & 2) && Read<std::uint32_t>(attack + 0x28) == 0;
+        std::uintptr_t data = ReadAt<std::uintptr_t>(attack + 0x30);
+        return data && (ReadAt<std::uint8_t>(data + 0x12) & 2) && ReadAt<std::uint32_t>(attack + 0x28) == 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -1413,13 +1410,13 @@ std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor)
     if (g_on && attack && LimitlessLimitAttack(attack)) {
         if (g_limitlessHits++ < 10)
             Log("motion mirror: %s's Limit attack would hit %s with no Limit running here: no hit",
-                Model(DecodeHandle(Read<std::uint32_t>(attack + 0x10))), Model(actor));
+                Model(DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10))), Model(actor));
         return 0;
     }
     // A ride (TODO 1.126, world_sync.cpp's carriers): our game's tornado never takes the copy; the other player's own
     // game gives it its ride. Here, both games.
     if (g_on && attack && actor && actor == PuppetCloneActor()) {
-        std::uintptr_t owner = DecodeHandle(Read<std::uint32_t>(attack + 0x10));
+        std::uintptr_t owner = DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10));
         if (owner && WorldSyncCarrier(owner)) {
             if (g_realCanHit(attack, actor) && g_carrierHits++ < 10)
                 Log("motion mirror: our %s would take the copy: no hit (the other player's own game runs its ride)",
@@ -1432,7 +1429,7 @@ std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor)
     // card penalty on our Sora (Game Over). The friend's claims still take its HP (world_sync.cpp: not to 0 then).
     if (g_on && g_host && attack && actor) {
         std::uintptr_t copy = PuppetCloneActor();
-        if (copy && DecodeHandle(Read<std::uint32_t>(attack + 0x10)) == copy && GrabSyncHolding(actor) == 1) {
+        if (copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10)) == copy && GrabSyncHolding(actor) == 1) {
             if (GetTickCount64() - g_holdingHitLog >= 1000 && (g_holdingHitLog = GetTickCount64()))
                 Log("motion mirror: the copy's swing on our %s while it holds our Sora: no hit (no reaction; the "
                     "friend's claim takes its HP)", Model(actor));
@@ -1450,7 +1447,7 @@ std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor)
         // friend's game sends no claim for it then (puppet.cpp ClaimNoHpHit). An enemy with HP: not while any script
         // holds the copy, as the friend's game claims nothing then (TODO 1.84).
         bool here = byClaim == 2 ? GrabSyncCopyHeld() : GrabSyncCopyHookedBy(actor);
-        if (copy && DecodeHandle(Read<std::uint32_t>(attack + 0x10)) == copy && !here) return 0;
+        if (copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10)) == copy && !here) return 0;
     }
     if (g_on && attack)
         for (std::uintptr_t q : g_quietAttacks)
@@ -1590,7 +1587,7 @@ void EndRide(const Kept& k) {
         GrabSyncShowRide(k.ride, k.actor, -1);
         if (g_rideEndLogs++ < 40)
             Log("motion mirror: the ride ended: our %s let go of the copy (still on it: %s)", Model(k.ride),
-                Read<std::uint32_t>(k.ride + 0x6A0) ? "yes" : "no");
+                ReadAt<std::uint32_t>(k.ride + 0x6A0) ? "yes" : "no");
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -1818,10 +1815,10 @@ void PlaySpell(const Event& e) {
     g_castEntry = entry;
     g_castTriggered = false;
     ++g_spellsCast;
-    Keep(copy, 0, Read<std::int32_t>(copy + kActorMotion), true, false);
+    if (std::int32_t motion = 0; ReadAny(copy + kActorMotion, &motion)) Keep(copy, 0, motion, true, false);
     if (g_playLogs++ < 40)
         Log("motion mirror: cast the %s's spell 0x%X on our copy of their Sora%s (motion now %d)", g_host ? "friend" : "host",
-            e.motion, e.source ? " (in the air)" : "", Read<std::int32_t>(copy + kActorMotion));
+            e.motion, e.source ? " (in the air)" : "", ReadAt<std::int32_t>(copy + kActorMotion));
 }
 
 // shortcut: a distance (500) for 'the thing the other Sora is using', guessed with room for lag. Real state: a
@@ -1856,8 +1853,8 @@ std::uintptr_t CaptureSource(const Event& e, bool& paired) {
         if ((e.sourceNet && !WorldSyncCarrierObject(e.sourceObj)) || !e.sourceObj || !copy) return 0;
         const float* me = reinterpret_cast<const float*>(copy + 0x40) + 12;  // where the copy is drawn
         float bestGap = kNearSource * kNearSource;
-        std::uintptr_t c = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; c && n < 512; ++n, c = DecodeHandle(Read<std::uint32_t>(c + kNextActor))) {
+        std::uintptr_t c = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; c && n < 512; ++n, c = DecodeHandle(ReadAt<std::uint32_t>(c + kNextActor))) {
             if (c == copy || ObjId(c) != e.sourceObj || ReadPtr(c + kActorMotionSet + 0x10) != c) continue;
             const float* at = reinterpret_cast<const float*>(c + 0x40) + 12;
             float dx = at[0] - me[0], dy = at[1] - me[1], dz = at[2] - me[2], gap = dx * dx + dy * dy + dz * dz;
@@ -1880,7 +1877,7 @@ bool SourceNotPairedYet(const Event& e) {
 // game's own hits, L256), only in the effects' field mode (L256: mode 2 reads the owner).
 void PlayLimitHit(const Event& e) {
     const char* why = !LimitFxLive() ? "no effects of the other player's Limit here (yet)"
-                      : Read<std::uint32_t>(ExeBase() + game::kEffectMode) != 1 ? "the effects aren't in their field mode"
+                      : ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode) != 1 ? "the effects aren't in their field mode"
                                                                            : nullptr;
     std::uintptr_t fx = 0;
     if (!why) {
@@ -1920,7 +1917,7 @@ void PlayLimitFx(const Event& e) {
     if (index == 57 || index == 58 || index == 59) {
         std::uintptr_t owner = e.targetRole == kRoleNone ? 0 : Resolve(e.targetRole, 0, e.targetObj);
         const char* why = !LimitFxLive() ? "no effects of the other player's Limit here (yet)"
-                          : Read<std::uint32_t>(ExeBase() + game::kEffectMode) != 1 ? "the effects aren't in their field mode"
+                          : ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode) != 1 ? "the effects aren't in their field mode"
                           : e.targetRole != kRoleNone && !owner ? "its owner isn't in our game"
                           : !Sane(e.place) ? "its place isn't one we'd write"
                                                                 : nullptr;
@@ -2230,9 +2227,9 @@ void PlayHit(const Event& e) {
     }
     std::uintptr_t companion = Resolve(kRoleCompanion, 0, e.targetObj), owner = companion;
     if (!companion) return Skip(e, "no mirrored companion");
-    if (e.source) owner = Read<std::uintptr_t>(companion + kWeapons + 8 * (e.source - 1));
+    if (e.source) owner = ReadAt<std::uintptr_t>(companion + kWeapons + 8 * (e.source - 1));
     if (!owner) return Skip(e, "our companion has no such weapon");
-    if (Read<std::uint32_t>(ExeBase() + game::kEffectMode) != 1) return Skip(e, "the effects aren't in their field mode");
+    if (ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode) != 1) return Skip(e, "the effects aren't in their field mode");
     std::uintptr_t fx = 0;
     g_replaying = true;
     __try {
@@ -2387,7 +2384,8 @@ void Play(const Event& e) {
     }
     if (!Call(e, target, bar, source, slot)) return Skip(e, "exception in the game's call");
     std::uintptr_t bank = ReadPtr(target + kActorMotionBank);
-    if (Read<std::int32_t>(target + kActorMotion) != e.motion || !bank) return Skip(e, "the game didn't take it");
+    std::int32_t now = 0;
+    if (!ReadAny(target + kActorMotion, &now) || now != e.motion || !bank) return Skip(e, "the game didn't take it");
     ++g_played;
     if (paired) ++g_sourcePaired;
     bool ride = source && WorldSyncCarrier(source);
@@ -2395,7 +2393,7 @@ void Play(const Event& e) {
     if (ride) {
         GrabSyncShowRide(source, target, e.motion);
         Log("motion mirror: the %s rides our %s: it goes on our copy (motion %d, the board's %d)", g_host ? "friend" : "host",
-            Model(source), e.motion, Read<std::int32_t>(source + kActorMotion));
+            Model(source), e.motion, ReadAt<std::int32_t>(source + kActorMotion));
     }
     if (g_playLogs++ < 40)
         Log("motion mirror: played the %s's %s motion %d (file exe+0x%X, ours exe+0x%X) on our %s%s%s%s",
@@ -2493,9 +2491,9 @@ void MotionMirrorFrame() {
         g_debugCast = -1;
         LogSpellSlots();
         __try {
-            std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-            std::uintptr_t data = Read<std::uintptr_t>(ExeBase() + kSpellSlots + 0x50 * slot + 0x48);
-            std::uint32_t spell = data ? Read<std::uint16_t>(data + 0x26) : 0;
+            std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+            std::uintptr_t data = ReadAt<std::uintptr_t>(ExeBase() + kSpellSlots + 0x50 * slot + 0x48);
+            std::uint32_t spell = data ? ReadAt<std::uint16_t>(data + 0x26) : 0;
             Log("motion mirror: debug cast: our Sora casts slot %d (spell 0x%X)", slot, spell);
             if (sora && spell)
                 reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(ExeBase() + kCastSpell)(sora, spell);
@@ -2510,7 +2508,7 @@ void MotionMirrorFrame() {
     // the ride is forgotten untouched. The copy removed in our room (its player left): our board lets go now and offers
     // its Hop On again. A paused copy (a menu) keeps its ride.
     static std::uint16_t rideRoom = 0;
-    bool moved = Room() != rideRoom || !Read<std::uint8_t>(ExeBase() + game::kInField);
+    bool moved = Room() != rideRoom || !ReadAt<std::uint8_t>(ExeBase() + game::kInField);
     rideRoom = Room();
     std::uintptr_t copyNow = PuppetCloneActor();
     if (moved || copyNow || !PuppetCopyPaused())
@@ -2707,7 +2705,7 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
         if (k.actor != actor) continue;
         bool playing = false;
         __try {
-            playing = Read<std::int32_t>(actor + kActorMotion) == k.motion && Read<std::uintptr_t>(actor + kActorMotionBank) == k.bank;
+            playing = ReadAt<std::int32_t>(actor + kActorMotion) == k.motion && ReadAt<std::uintptr_t>(actor + kActorMotionBank) == k.bank;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         bool young = GetTickCount64() - k.tick < kKeepMs;
@@ -2725,21 +2723,21 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
             // shortcut: only -1 is refused; any other motion the board's set lacks faults the same way. Upgrade:
             // ask kFindMotion (exe+0x3C7C50, puppet.cpp) first, if such a motion is ever seen during a ride.
             if (ride && peerOtherBank && peerMotion >= 0 && (peerMotion != k.motion || again) &&
-                Read<std::uintptr_t>(actor + kActorMotionBank) == k.bank &&
-                (Read<std::int32_t>(actor + kActorMotion) == k.motion || young)) {
+                ReadAt<std::uintptr_t>(actor + kActorMotionBank) == k.bank &&
+                (ReadAt<std::int32_t>(actor + kActorMotion) == k.motion || young)) {
                 g_replaying = true;
                 g_replayTarget = actor;
                 g_realCapture(reinterpret_cast<std::uintptr_t*>(k.ride + kActorMotionSet), actor, peerMotion, 0.0f);
                 g_replaying = false;
                 g_replayTarget = 0;
-                if (Read<std::int32_t>(actor + kActorMotion) == peerMotion) {
+                if (std::int32_t now = 0; ReadAny(actor + kActorMotion, &now) && now == peerMotion) {
                     int was = k.motion;
                     k.motion = peerMotion;
                     k.tick = GetTickCount64();
                     GrabSyncShowRide(k.ride, actor, peerMotion);
                     if (g_rideLogs++ < 60)
                         Log("motion mirror: the rider's motion %d -> %d played on our copy from our %s (the board's motion %d)",
-                            was, peerMotion, Model(k.ride), Read<std::int32_t>(k.ride + kActorMotion));
+                            was, peerMotion, Model(k.ride), ReadAt<std::int32_t>(k.ride + kActorMotion));
                     return true;
                 }
             }
@@ -2760,7 +2758,7 @@ bool MotionMirrorRidden(std::uintptr_t board) {
     for (const Kept& k : g_kept) {
         if (k.ride != board || !k.actor) continue;
         __try {  // the same board (IsSource), still on our copy
-            return IsSource(board, k.rideObj) && DecodeHandle(Read<std::uint32_t>(board + 0x6A0)) == k.actor;
+            return IsSource(board, k.rideObj) && DecodeHandle(ReadAt<std::uint32_t>(board + 0x6A0)) == k.actor;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
         }
@@ -2817,8 +2815,8 @@ void MotionMirrorDebugDeadOwner() {
     std::uint32_t dead = 0;
     for (std::uint32_t i = 0; i < 64 && !dead; ++i)
         if (!HandleBase(0x80000000u | i << 25)) dead = 0x80000000u | i << 25 | 0x10;
-    std::uintptr_t first = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-    std::uint32_t live = first ? Read<std::uint32_t>(first + kNextActor) : 0;  // the second actor in the list
+    std::uintptr_t first = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    std::uint32_t live = first ? ReadAt<std::uint32_t>(first + kNextActor) : 0;  // the second actor in the list
     bool zeroOk = OwnerGone(0), liveOk = live && DecodeHandle(live) && !OwnerGone(live), deadOk = dead && OwnerGone(dead);
     std::uint32_t before = g_deadOwnerSkips, set[1] = {dead};
     if (deadOk) HookMotionAttack(set, 0, 0, 0, 0);
