@@ -1288,6 +1288,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1037 | An Anti Form costs `sstm` Anti Form Sub Count (6 on this build; Final Form 10), floored at 0: in one two-PC run the host's points went 8 to 3 and 3 to 0 at two Antis. Both fights (HB09_MS501, TR04_MS202) were boss missions with msn Anti multiplier 1. | two-PC run host log, 03system.bin, msn files | 2026-11-30 |
 | F1038 | With Two Become One (Light & Darkness, 541) equipped and Final Form not yet unlocked, the host's Sora went Anti at all three Drives in battle in one two-PC run, one at 1 Anti point. The friend's Sora, holding it too, got Final Form that way. | two-PC run host log, your word | 2026-11-30 |
 | F1053 | The player's sheet Drive bytes (+0x1AF..): mode 1 at rest, 2 in a form (the form body's sheet), 1 again after the Revert; +0x1B1 is the bars now, +0x1B2 the most (MAX when equal). In one Valor run the Drive took 3 bars and +0x1B0 to 0; +0x1B3 was 10, +0x1B4 counted down from +0x1B8 = 6000. | two-copy bench hud_drive (save 52) | 2026-12-02 |
+| F1146 | Limit Form's body in Halloween Town's costumes: `P_EX100_NM_KH1F` 0x95E in its Halloween rooms (0E/00) and `P_EX100_XM_KH1F` 0x95F in its Christmas rooms (0E/0A), third in that world's form record (F591). The base body is 0x95D (F311). | Two-PC logs 2026-11-29, the copy's form look | 2026-12-05 |
 
 ### File heap and loaded files
 
