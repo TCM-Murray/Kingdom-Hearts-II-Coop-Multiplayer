@@ -33,11 +33,6 @@ bool g_window = false;   // a save was picked; the first room isn't up yet
 bool g_loading = false;  // the room load began since the pick
 std::uint32_t g_cleared = 0;  // records unequipped in this window, bit per record
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 }  // namespace
 
 void AutoLimitInit() {
@@ -50,7 +45,7 @@ void AutoLimitInit() {
 void AutoLimitFrame() {
     if (!g_on) return;
     std::uintptr_t exe = ExeBase();
-    bool picked = Read<std::uint8_t>(exe + game::kSavePicked) != 0;
+    bool picked = ReadAt<std::uint8_t>(exe + game::kSavePicked) != 0;
     if (picked && !g_pickSeen) {
         g_window = true;
         g_loading = false;
@@ -58,7 +53,7 @@ void AutoLimitFrame() {
     }
     g_pickSeen = picked;
     if (!g_window) return;
-    bool inField = Read<std::uint8_t>(exe + game::kInField) != 0;
+    bool inField = ReadAt<std::uint8_t>(exe + game::kInField) != 0;
     if (!inField) g_loading = true;
     if (g_loading && inField) {  // the first room is up: its sheets are built
         g_window = false;
