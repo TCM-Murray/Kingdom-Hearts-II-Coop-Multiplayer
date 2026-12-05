@@ -75,8 +75,21 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | 28 | Final fights | ✅ story played; minor issues still on | ⬜ not tried|
 | | **Optional** | | |
 | — | Atlantica (songs) | 🟡 not synced yet (5.27, 5.28) | ⬜ not tried |
-| — | Data Organization (Final Mix) | 🟡 played from the last save, with open issues (1.82, 1.86, 1.92, 1.94) | ⬜ not tried |
 | — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain, single player unless the test switch is on (5.2) | ⬜ not tried |
+| | **Data Organization (Final Mix, optional)** | | |
+| — | Data Xemnas | 🟡 played; open: a crash in the second player's game, fix built (1.113) | ⬜ not tried |
+| — | Data Xigbar | ✅ played | ⬜ not tried |
+| — | Data Xaldin | ✅ played | ⬜ not tried |
+| — | Data Vexen | ⬜ not tried | ⬜ not tried |
+| — | Data Lexaeus | 🟡 played; open: he fell off the arena once and the fight couldn't end (1.134) | ⬜ not tried |
+| — | Data Zexion | ⬜ not tried | ⬜ not tried |
+| — | Data Saïx | ✅ played | ⬜ not tried |
+| — | Data Axel | ⬜ not tried | ⬜ not tried |
+| — | Data Demyx | ✅ played | ⬜ not tried |
+| — | Data Luxord | 🟡 played; open: he died early once, with no desperation move (1.92) | ⬜ not tried |
+| — | Data Marluxia | 🟡 tried once, then parked: his intro (the camera on one Sora and a count from its level) is broken; the same intro in his Absent Silhouette: 1.287 | ⬜ not tried |
+| — | Data Larxene | ✅ played | ⬜ not tried |
+| — | Data Roxas | ✅ played | ⬜ not tried |
 
 ## Saves
 The title screen gets a **LOAD (CO-OP)** row under LOAD.
