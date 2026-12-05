@@ -1057,10 +1057,12 @@ void DirTrace(std::uintptr_t sora, const char* what, float a = 0.0f, float b = 0
     if (!sora || g_frame > g_dirTraceUntil || g_dirTraceLogs >= 1500) return;
     ++g_dirTraceLogs;
     const float* m = reinterpret_cast<const float*>(sora + 0x40);
+    const float* p = reinterpret_cast<const float*>(sora + game::kActorPlace);  // the place: does the capture or the update put the anchor there (TODO 1.367)
     Log("dir trace: frame %llu %s (%.0f, %.0f): entity %.0f deg, drawn %.0f deg, the stream's %.0f deg; motion %d; cut %u, "
-        "writes %u", static_cast<unsigned long long>(g_frame), what, a, b,
+        "writes %u; place (%.0f, %.0f, %.0f), drawn (%.0f, %.0f, %.0f)", static_cast<unsigned long long>(g_frame), what, a, b,
         *reinterpret_cast<const float*>(sora + 0x640 + 0x4C) * 57.29578f, DrawnAngle(m) * 57.29578f,
-        g_stream.wroteAngle * 57.29578f, Read<std::int32_t>(sora + 0x180), g_cutMs, g_stream.writes);
+        g_stream.wroteAngle * 57.29578f, Read<std::int32_t>(sora + 0x180), g_cutMs, g_stream.writes, p[0], p[1], p[2],
+        m[12], m[13], m[14]);
 }
 
 // Friend, after our Sora's own update: its place and facing become the host copy's at the playback time.
@@ -1719,6 +1721,7 @@ void Apply(const Event& e) {
                 // so until our Sora's update a memory read sees the old grab pose there; the update redraws it.
                 float v[4];
                 std::memcpy(v, e.v, sizeof(v));
+                g_dirTraceUntil = g_frame + 12;  // the trace from the place on, through the capture (TODO 1.367)
                 DirTrace(sora, "before the script place");
                 reinterpret_cast<PFN_Vec>(exe + kPlace)(sora, v);
                 std::memcpy(g_stream.wrote, reinterpret_cast<const float*>(sora + 0x640 + 0x30), sizeof(g_stream.wrote));
@@ -3717,6 +3720,7 @@ void GrabSyncOnPacket(const char* buf, int n) {
 
 void GrabSyncAfterUpdate(std::uintptr_t actor) {
     if (!g_on || g_host || !actor || actor != Read<std::uintptr_t>(ExeBase() + game::kListHead)) return;
+    DirTrace(actor, "after our Sora's update");  // before our held write: where the game itself put it (TODO 1.367)
     if (g_grabPoseLeft) {  // this update drew our Sora's own pose: later blends start from it
         g_grabPoseLeft = false;
         if (Logs()) Log("grab sync: our Sora's first update out of the grab pose: its motions blend again");
