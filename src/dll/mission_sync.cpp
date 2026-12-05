@@ -144,11 +144,6 @@ int g_ownLogs = 0;
 bool g_timerPaused = false;  // our timer was paused last frame (ApplyTimer leaves it alone then)
 std::uint64_t g_statsTick = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 struct Place {
     std::uint8_t world, room;
     std::uint16_t programs[3];
@@ -156,12 +151,18 @@ struct Place {
 
 Place Here() {
     std::uintptr_t now = ExeBase() + game::kNow;
-    Place p {Read<std::uint8_t>(now), Read<std::uint8_t>(now + 1), {}};
-    for (int i = 0; i < 3; ++i) p.programs[i] = Read<std::uint16_t>(now + 4 + 2 * i);
+    Place p {ReadAt<std::uint8_t>(now), ReadAt<std::uint8_t>(now + 1), {}};
+    for (int i = 0; i < 3; ++i) p.programs[i] = ReadAt<std::uint16_t>(now + 4 + 2 * i);
     return p;
 }
 
-std::uintptr_t Mission() { return Read<std::uintptr_t>(ExeBase() + game::kMission); }
+// The mission object, or 0. One we can't read counts as none: every read of it lies within +0x6A4 (kMissionGaugeHold),
+// under a page, so its two ends prove each page.
+std::uintptr_t Mission() {
+    std::uintptr_t m = ReadAt<std::uintptr_t>(ExeBase() + game::kMission);
+    std::uint32_t probe = 0;
+    return m && ReadAny(m, &probe) && ReadAny(m + kMissionGaugeHold, &probe) ? m : 0;
+}
 
 void MissionName(std::uintptr_t m, char (&out)[33]) {
     out[0] = 0;
@@ -198,8 +199,8 @@ std::uintptr_t CounterSlot(std::uintptr_t m, int i) { return m + kCounters + i *
 std::uintptr_t GaugeSlot(std::uintptr_t m, int i) { return m + kGauges + i * kGaugeSize; }
 
 Slot ReadSlot(std::uintptr_t slot) {
-    return {Read<std::uint32_t>(slot + kSlotFlags), Read<std::uint32_t>(slot + kSlotValue),
-            Read<std::int32_t>(slot + kSlotMax)};
+    return {ReadAt<std::uint32_t>(slot + kSlotFlags), ReadAt<std::uint32_t>(slot + kSlotValue),
+            ReadAt<std::int32_t>(slot + kSlotMax)};
 }
 
 bool InUse(std::uint32_t flags) { return (flags & (kSlotOn | kSlotOff)) == kSlotOn; }
@@ -277,9 +278,9 @@ const PlayerCounter* PlayerCounterRow(std::uintptr_t m) {
 }
 
 bool Listed(std::uintptr_t m, std::uintptr_t part) {
-    const std::int32_t n = Read<std::int32_t>(m + kPartCount);
+    const std::int32_t n = ReadAt<std::int32_t>(m + kPartCount);
     for (std::int32_t i = 0; i < n && i < kMaxParts; ++i)
-        if (Read<std::uintptr_t>(m + kParts + 8 * i) == part) return true;
+        if (ReadAt<std::uintptr_t>(m + kParts + 8 * i) == part) return true;
     return false;
 }
 
@@ -292,7 +293,7 @@ std::uintptr_t WidgetLayer(std::uintptr_t widget) {
 void CallPart(int slot) {  // through our copy's vtable: the game's YS::MISSION_COUNT (checked when copied)
     using PFN_Part = void(__fastcall*)(std::uintptr_t);
     const std::uintptr_t vtable = ExtraField<std::uintptr_t>(0);
-    reinterpret_cast<PFN_Part>(Read<std::uintptr_t>(vtable + 8 * slot))(Extra());
+    reinterpret_cast<PFN_Part>(ReadAt<std::uintptr_t>(vtable + 8 * slot))(Extra());
 }
 
 // Host: what the friend's counter shows, or -1 (not one of ours, no copy).
@@ -317,10 +318,10 @@ void ExtraCounterFrame(std::uintptr_t m, std::int32_t value) {
         const PlayerCounter* row = PlayerCounterRow(m);
         if (!row || value < 0) return;  // not one of ours, or no other player
         const std::uintptr_t source = CounterSlot(m, row->source);
-        const std::int32_t n = Read<std::int32_t>(m + kPartCount);
+        const std::int32_t n = ReadAt<std::int32_t>(m + kPartCount);
         // The mission's loader set the source up and listed it (its look loaded, the game's class); the list has room.
-        if (!InUse(Read<std::uint32_t>(source + kSlotFlags)) || !Read<std::uintptr_t>(source + kCountImage) ||
-            Read<std::uintptr_t>(source) != ExeBase() + kCountVtable || !Listed(m, source) || n < 0 || n >= kMaxParts)
+        if (!InUse(ReadAt<std::uint32_t>(source + kSlotFlags)) || !ReadAt<std::uintptr_t>(source + kCountImage) ||
+            ReadAt<std::uintptr_t>(source) != ExeBase() + kCountVtable || !Listed(m, source) || n < 0 || n >= kMaxParts)
             return;
         std::memcpy(g_extra, reinterpret_cast<const void*>(source), kCounterSize);  // its look, group, digits, maximum
         ExtraField<std::uint32_t>(kSlotFlags) &= ~(kPartShown | kPartWarned);
@@ -342,10 +343,10 @@ void ExtraCounterFrame(std::uintptr_t m, std::int32_t value) {
                 KnownArea(sequence, 4) ? "a known area" : "outside the known areas");
     }
     const std::uintptr_t source = CounterSlot(m, g_extraRow->source);
-    const std::uint32_t sourceFlags = Read<std::uint32_t>(source + kSlotFlags);
+    const std::uint32_t sourceFlags = ReadAt<std::uint32_t>(source + kSlotFlags);
     std::uint32_t& flags = ExtraField<std::uint32_t>(kSlotFlags);
     flags = (flags & ~kPartDisabled) | (sourceFlags & kPartDisabled);  // the source's 4/44 disable is ours too (L2109)
-    const std::uintptr_t sourceWidget = Read<std::uintptr_t>(source + kCountWidget);
+    const std::uintptr_t sourceWidget = ReadAt<std::uintptr_t>(source + kCountWidget);
     const bool sourceShown = (sourceFlags & kPartShown) && sourceWidget;
     const bool shown = (flags & kPartShown) || ExtraField<std::uintptr_t>(kCountWidget);
     if (shown && !sourceShown) {
@@ -353,7 +354,7 @@ void ExtraCounterFrame(std::uintptr_t m, std::int32_t value) {
         if (g_extraLogs++ < 20) Log("mission sync: the other player's counter hidden with counter %d", g_extraRow->source);
     } else if (!shown && sourceShown) {
         // Shown with the source, in the HUD layer its widget is in (ours is made in the current one, L2110).
-        const std::uintptr_t layer = Read<std::uintptr_t>(ExeBase() + game::kHudSystem);
+        const std::uintptr_t layer = ReadAt<std::uintptr_t>(ExeBase() + game::kHudSystem);
         if (layer && layer == WidgetLayer(sourceWidget)) {
             CallPart(kPartShow);
             if (g_extraLogs++ < 20) Log("mission sync: the other player's counter shown with counter %d", g_extraRow->source);
@@ -386,10 +387,10 @@ void LogMissionChange(std::uintptr_t m) {
     int n = 0;
     for (int i = 0; i < 3; ++i)
         n += std::snprintf(uses + n, sizeof(uses) - n, "%s%c", i ? "" : "counters ",
-                           InUse(Read<std::uint32_t>(CounterSlot(m, i) + kSlotFlags)) ? 'x' : '-');
+                           InUse(ReadAt<std::uint32_t>(CounterSlot(m, i) + kSlotFlags)) ? 'x' : '-');
     for (int i = 0; i < 3; ++i)
         n += std::snprintf(uses + n, sizeof(uses) - n, "%s%c", i ? "" : ", gauges ",
-                           InUse(Read<std::uint32_t>(GaugeSlot(m, i) + kSlotFlags)) ? 'x' : '-');
+                           InUse(ReadAt<std::uint32_t>(GaugeSlot(m, i) + kSlotFlags)) ? 'x' : '-');
     Log("mission sync: mission '%s' in 0x%02X/0x%02X programs %u/%u/%u (%s)%s", text, here.world, here.room,
         here.programs[0], here.programs[1], here.programs[2], uses,
         g_host ? "; sending its timer, counters and gauges to the friend's game" : "");
@@ -438,7 +439,7 @@ void SendState() {
         if (m) {
             p.present = 1;
             p.extra = ExtraValueHost(m);
-            p.flags = Read<std::uint32_t>(m + kMissionFlags);
+            p.flags = ReadAt<std::uint32_t>(m + kMissionFlags);
             p.name = NameHash(m);
             for (int i = 0; i < 3; ++i) {
                 p.counters[i] = ReadSlot(CounterSlot(m, i));
@@ -446,11 +447,11 @@ void SendState() {
             }
         }
         std::uintptr_t t = exe + kTimer;
-        p.pause = Read<std::uint32_t>(t + kTimerPause);
-        p.duration = Read<std::int32_t>(t + kTimerDuration);
-        p.value = Read<std::int32_t>(t + kTimerValue);
-        p.state = Read<std::int32_t>(t + kTimerState);
-        p.mode = Read<std::uint8_t>(t + kTimerMode);
+        p.pause = ReadAt<std::uint32_t>(t + kTimerPause);
+        p.duration = ReadAt<std::int32_t>(t + kTimerDuration);
+        p.value = ReadAt<std::int32_t>(t + kTimerValue);
+        p.state = ReadAt<std::int32_t>(t + kTimerState);
+        p.mode = ReadAt<std::uint8_t>(t + kTimerMode);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
@@ -464,7 +465,7 @@ bool HostOwnsHere() {
     const Packet& h = g_hostPacket;
     if (!h.present || (h.flags & kEnded)) return false;
     std::uintptr_t exe = ExeBase();
-    if (!Read<std::uint8_t>(exe + game::kInField)) return false;
+    if (!ReadAt<std::uint8_t>(exe + game::kInField)) return false;
     Place here = Here();
     if (here.world != h.world || here.room != h.room || std::memcmp(here.programs, h.programs, sizeof(h.programs)) != 0)
         return false;
@@ -493,18 +494,18 @@ void SendOwnGauge(int i, std::uint32_t before, std::uint32_t after) {
 // (exe+0x3FB3A0) isn't called again: it scales by mission name and frame time, and the friend's game already did.
 void AddFriendGauges() {
     if (!g_friendAddsName) return;
-    std::uintptr_t m = Read<std::uint8_t>(ExeBase() + game::kInField) ? Mission() : 0;
+    std::uintptr_t m = ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? Mission() : 0;
     Place here = Here();
     const bool same = m && NameHash(m) == g_friendAddsName &&
                       ((static_cast<std::uint32_t>(here.world) << 8) | here.room) == g_friendAddsPlace;
-    const bool open = same && !(Read<std::uint32_t>(m + kMissionFlags) & kSettersOff) &&
-                      Read<std::int32_t>(m + kMissionGaugeHold) == 0;
+    const bool open = same && !(ReadAt<std::uint32_t>(m + kMissionFlags) & kSettersOff) &&
+                      ReadAt<std::int32_t>(m + kMissionGaugeHold) == 0;
     for (int i = 0; i < 3; ++i) {
         const float d = g_friendAdds[i];
         if (d == 0.0f) continue;
         g_friendAdds[i] = 0.0f;
         std::uintptr_t slot = open ? GaugeSlot(m, i) : 0;
-        if (!slot || !InUse(Read<std::uint32_t>(slot + kSlotFlags))) {
+        if (!slot || !InUse(ReadAt<std::uint32_t>(slot + kSlotFlags))) {
             if (g_addLogs++ < 40)
                 Log("mission sync: the friend's pickup (%+.3f to gauge %d) dropped: %s", d, i,
                     !same ? "that mission isn't running here (ended, or another room)"
@@ -512,10 +513,10 @@ void AddFriendGauges() {
             continue;
         }
         float before, after;
-        std::uint32_t raw = Read<std::uint32_t>(slot + kSlotValue);
+        std::uint32_t raw = ReadAt<std::uint32_t>(slot + kSlotValue);
         std::memcpy(&before, &raw, sizeof(before));
         reinterpret_cast<PFN_GaugeSet>(ExeBase() + kGaugeSet)(slot, before + d);
-        raw = Read<std::uint32_t>(slot + kSlotValue);
+        raw = ReadAt<std::uint32_t>(slot + kSlotValue);
         std::memcpy(&after, &raw, sizeof(after));
         ++g_friendAdded;
         if (g_addLogs++ < 40)
@@ -568,7 +569,7 @@ void ApplySlot(std::uintptr_t slot, const Slot& h, bool gauge, int i) {
     } else {
         reinterpret_cast<PFN_CounterSet>(exe + kCounterSet)(slot, static_cast<std::int32_t>(h.value));
     }
-    last = {Read<std::uint32_t>(slot + kSlotValue), true};
+    last = {ReadAt<std::uint32_t>(slot + kSlotValue), true};
     ++g_applied;
 }
 
@@ -580,8 +581,8 @@ void ApplyTimer() {
         *pause = (*pause & ~kMissionPause) | (h.pause & kMissionPause);
         ++g_timerPauses;
     }
-    std::int32_t state = Read<std::int32_t>(t + kTimerState), duration = Read<std::int32_t>(t + kTimerDuration);
-    std::uint8_t mode = Read<std::uint8_t>(t + kTimerMode);
+    std::int32_t state = ReadAt<std::int32_t>(t + kTimerState), duration = ReadAt<std::int32_t>(t + kTimerDuration);
+    std::uint8_t mode = ReadAt<std::uint8_t>(t + kTimerMode);
     if (h.state != 2 || state != 2 || mode != h.mode || duration != h.duration) {
         if (h.state == 2 || state == 2) ++g_timerMismatchFrames;
         else g_timerMismatchFrames = 0;
@@ -589,7 +590,7 @@ void ApplyTimer() {
             g_timerMismatchLogged = true;
             Log("mission sync: the timers differ: the host's state %d mode %u %d frames (now %d), ours state %d mode %u "
                 "%d frames (now %d); not moved", h.state, h.mode, h.duration, h.value, state, mode, duration,
-                Read<std::int32_t>(t + kTimerValue));
+                ReadAt<std::int32_t>(t + kTimerValue));
         }
         return;
     }
@@ -605,11 +606,11 @@ void ApplyTimer() {
         return;
     }
     g_timerPaused = false;
-    std::int32_t diff = h.value - Read<std::int32_t>(t + kTimerValue);
+    std::int32_t diff = h.value - ReadAt<std::int32_t>(t + kTimerValue);
     if (diff >= -kTimerSlack && diff <= kTimerSlack) return;
     // The tick writes value = start + duration - clock counting down, clock - start counting up (L334): a start set
     // from the clock gives the host's value at the next tick, and the same start however often it runs before then.
-    auto clock = static_cast<std::int32_t>(Read<std::uint32_t>(t + kTimerClock));
+    auto clock = static_cast<std::int32_t>(ReadAt<std::uint32_t>(t + kTimerClock));
     *reinterpret_cast<std::int32_t*>(t + kTimerStart) = mode == 1 ? clock + h.value - duration : clock - h.value;
     ++g_timerMoves;
     if (g_moveLogs++ < 20)
@@ -637,7 +638,7 @@ void FriendFrame() {
         MissionName(m, text);
         Log("mission sync: the host's game owns mission '%s' here: its timer, counters and gauges count in ours", text);
     }
-    if (Read<std::uint32_t>(m + kMissionFlags) & kSettersOff) return;  // ours ended: nothing to set
+    if (ReadAt<std::uint32_t>(m + kMissionFlags) & kSettersOff) return;  // ours ended: nothing to set
     for (int i = 0; i < 3; ++i) ApplySlot(CounterSlot(m, i), g_hostPacket.counters[i], false, i);
     for (int i = 0; i < 3; ++i) ApplySlot(GaugeSlot(m, i), g_hostPacket.gauges[i], true, i);
     ApplyTimer();
@@ -675,7 +676,7 @@ int ArgText(std::uint64_t v, char* out, int size) {
 const char* ModelOf(std::uintptr_t a) {
     if (!a) return "-";
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + 0x918);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + 0x918);
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";
@@ -696,14 +697,14 @@ void MissionSyncFrame() {
     if (!g_on) return;
     ++g_frame;
     __try {
-        LogMissionChange(Read<std::uint8_t>(ExeBase() + game::kInField) ? Mission() : 0);
+        LogMissionChange(ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? Mission() : 0);
         if (g_host) {
             AddFriendGauges();
             SendState();
         } else {
             FriendFrame();
         }
-        if (Read<std::uint8_t>(ExeBase() + game::kInField)) {
+        if (ReadAt<std::uint8_t>(ExeBase() + game::kInField)) {
             const std::uintptr_t m = Mission();
             ExtraCounterFrame(m, g_host ? (m ? ExtraValueHost(m) : -1) : HostOwnsHere() ? g_hostPacket.extra : -1);
         }
