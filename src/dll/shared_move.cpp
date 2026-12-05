@@ -8,8 +8,10 @@
 //           2026-10-14 12:16) with world sync's number for that Xemnas ("KH2X", once, over the reliable channel).
 //   Friend: its Xemnas bound to that one gets its own brain back (world_sync.cpp: no brain skip, no pose or motion
 //           from the host) and starts the same act by name (exe+0x3CAE60, what 1/8 calls), so its own script plays
-//           the move on our Sora and our Riku. It goes back to the host's brain when its script lets go of our Sora
-//           (trap_obj_hook_stop, 1/214, as at the end of '-72'), after kMaxFrames, or when the room changes.
+//           the move on our Sora and our Riku. It goes back to the host's brain once its script has let go of our Sora
+//           (trap_obj_hook_stop, 1/214, as at the end of '-72') and turned control back on (its own 1/43 a frame later,
+//           or the frozen groups' bits 0 / 1 clear; capped by kControlWaitRuns / Frames: TODO 1.369, F1104, F1110), after
+//           kMaxFrames, or when the room changes.
 // KH2COOP_SHARED_MOVE=0 turns it off.
 
 #include <windows.h>
@@ -36,6 +38,12 @@ constexpr std::uintptr_t kObjRow = 0x918, kHook = 0xD48;
 constexpr std::uintptr_t kActControl = 0x390;    // actor + 0x390: its act controller
 constexpr std::uintptr_t kActStart = 0x3CAE60;   // (actor + 0x390, act name): trap_obj_act_start's work
 constexpr std::uint64_t kMaxFrames = 60 * 180;   // the move took ~88 s on the bench
+// TODO 1.369: after its let-go our Xemnas keeps its own brain until its script's control_on, a frame later (F1104,
+// F1110); handed back at once, its 1/43 never ran and our Sora stayed frozen to the fight's end. The cap counts runs of
+// its held main thread (no runs while paused) and frames, whichever ends first. shortcut: the cap is unbenched (your
+// pick 2026-12-04); a test switch that skips his 1/43 would bench it.
+constexpr std::uint32_t kControlWaitRuns = 60;
+constexpr std::uint64_t kControlWaitFrames = 300;
 using PFN_ActStart = void(__fastcall*)(std::uintptr_t, const char*);
 
 // The moves both players play: the scene that starts it, the boss's model, the act that holds our Sora (F198).
@@ -82,7 +90,9 @@ bool g_pending = false;
 std::uintptr_t g_own = 0;          // our Xemnas running its own brain, or 0
 std::uint64_t g_ownSince = 0;
 std::uint32_t g_ownRoom = 0;
-bool g_endPending = false;
+std::uint64_t g_letGo = 0;          // frame its script let go of our Sora (1/214); 0 = not yet
+std::uint32_t g_letGoRuns = 0;      // g_heldRuns then
+bool g_controlOn = false;           // its own 1/43 seen after the let-go
 char g_ownAct[32] = "";
 std::uint32_t g_heldRuns = 0;      // runs of its main thread held this move (SharedMoveHoldsThread)
 constexpr std::uintptr_t kRootThread = 0x5B0;  // actor + 0x5B0: its main AI thread (OBJ_MAIN), F82
@@ -202,7 +212,8 @@ void Start() {
     g_own = actor;  // from now on its brain runs (WorldSyncSkipsBrain) and world sync leaves it alone
     g_ownSince = g_frame;
     g_ownRoom = RoomNow();
-    g_endPending = false;
+    g_letGo = 0;
+    g_controlOn = false;
     bool ok = true;
     __try {
         reinterpret_cast<PFN_ActStart>(ExeBase() + kActStart)(actor + kActControl, g_ownAct);
@@ -215,11 +226,16 @@ void Start() {
 }
 
 void End(const char* why) {
-    Log("shared move: our Xemnas back on the host's brain after %llu frames (%s); its main thread held %u runs",
-        static_cast<unsigned long long>(g_frame - g_ownSince), why, g_heldRuns);
+    char wait[64] = "";
+    if (g_letGo)
+        std::snprintf(wait, sizeof(wait), ", %llu frames after its let-go",
+                      static_cast<unsigned long long>(g_frame - g_letGo));
+    Log("shared move: our Xemnas back on the host's brain after %llu frames (%s%s); its main thread held %u runs",
+        static_cast<unsigned long long>(g_frame - g_ownSince), why, wait, g_heldRuns);
     g_own = 0;
     g_heldRuns = 0;
-    g_endPending = false;
+    g_letGo = 0;
+    g_controlOn = false;
 }
 
 }  // namespace
@@ -244,10 +260,16 @@ void SharedMoveOnCall(int table, int index, const std::uint64_t* args) {
         }
         return;
     }
-    // Friend: our Xemnas's script lets go of our Sora (1/214 trap_obj_hook_stop): its move is over.
-    if (index == 214 && g_own && WorldCensusScriptActor() == g_own &&
-        ActorArg(args[0]) == Read<std::uintptr_t>(ExeBase() + game::kListHead))
-        g_endPending = true;
+    // Friend: our Xemnas's script lets go of our Sora (1/214 trap_obj_hook_stop): its move is over, but its brain
+    // stays ours until its control_on (1/43) a frame later (TODO 1.369).
+    if (!g_own || WorldCensusScriptActor() != g_own) return;
+    if (index == 214 && !g_letGo && ActorArg(args[0]) == Read<std::uintptr_t>(ExeBase() + game::kListHead)) {
+        g_letGo = g_frame ? g_frame : 1;
+        g_letGoRuns = g_heldRuns;
+        Log("shared move: its script let go of our Sora; its brain stays ours until its control_on (TODO 1.369)");
+    } else if (index == 43 && g_letGo) {
+        g_controlOn = true;  // this call runs right after this hook; End waits for the next frame, its other 1/43 too
+    }
 }
 
 void SharedMoveOnScene(const char* name) {
@@ -281,14 +303,23 @@ void SharedMoveFrame() {
     }
     if (g_pending && !g_own) Start();
     if (!g_own) return;
-    if (g_endPending) End("its script let go of our Sora");
-    else if (RoomNow() != g_ownRoom) End("room changed");
-    else if (g_frame - g_ownSince > kMaxFrames) End("time limit");
+    std::uint32_t frozen = 3;  // unread: still off
+    if (RoomNow() != g_ownRoom) End("room changed");
+    else if (g_letGo && g_controlOn) End("its script let go of our Sora and turned control back on");
+    else if (g_letGo && ReadAny(ExeBase() + game::kFrozenGroups, &frozen) && !(frozen & 3))
+        End("its script let go of our Sora; control back on (frozen groups clear)");
+    else if (g_letGo && (g_heldRuns - g_letGoRuns >= kControlWaitRuns || g_frame - g_letGo >= kControlWaitFrames)) {
+        Log("shared move: its control_on not seen after its let-go (frozen groups %X)", frozen);
+        End("its script let go of our Sora; control_on not seen");
+    } else if (g_frame - g_ownSince > kMaxFrames) End("time limit");
 }
 
 bool SharedMoveOwnBrain(std::uintptr_t actor) { return g_on && !g_host && actor && actor == g_own; }
 
-bool SharedMoveHoldsOurSora() { return g_on && CoopActive() && (g_host ? g_hostHoldSince != 0 : g_own != 0); }
+// The friend's hold ends at its let-go, as the host's does (no lethal hit kept at 1 HP while it waits for control_on).
+bool SharedMoveHoldsOurSora() {
+    return g_on && CoopActive() && (g_host ? g_hostHoldSince != 0 : g_own != 0 && !g_letGo);
+}
 
 bool SharedMoveHoldsThread(std::uintptr_t thread) {
     if (!g_on || g_host || !g_own || !thread) return false;
