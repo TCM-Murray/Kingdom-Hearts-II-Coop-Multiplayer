@@ -115,7 +115,6 @@ constexpr std::uintptr_t kActorMayTrigger = game::kIsActorValid;  // (actor) -> 
 constexpr std::uint8_t kActorMayTriggerBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 constexpr std::uintptr_t kFindBySerial = 0x3B41E0;   // (serial) -> actor or 0
 constexpr std::uint8_t kFindBySerialBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x85, 0xC9, 0xBB, 0x70};
-constexpr std::uintptr_t kFactory = 0x3DF930;        // (object id, float pos[4], yaw) -> actor or 0
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 constexpr std::uint8_t kDecodeHandleBytes[] = {0x85, 0xC9, 0x75, 0x03, 0x33, 0xC0, 0xC3};
 // An object's files (Ghidra 2026-10-24, VERIFIED_OFFSETS section 1): the preload a spawn group runs for each record (object id,
@@ -520,7 +519,7 @@ void MakeUnmatched(int done) {
         g_stage = "make (game factory)";
         const float pos[4] = {h.pos[0], h.pos[1], h.pos[2], 1.0f};
         g_ourMake = true, g_admitThread = GetCurrentThreadId();
-        std::uintptr_t actor = Fn<PFN_Factory>(kFactory)(h.objId, pos, h.angle);
+        std::uintptr_t actor = Fn<PFN_Factory>(game::kFactory)(h.objId, pos, h.angle);
         g_ourMake = false;
         ++done;
         if (actor) {
@@ -670,7 +669,7 @@ void DebugBody() {
     const float pos[4] = {Read<float>(by + 0x670) + 150.0f, Read<float>(by + 0x674), Read<float>(by + 0x678), 1.0f};
     Log("body test: making object %#x%s beside %s at (%.0f, %.0f, %.0f)%s", id, scene ? " as a cutscene actor" : "",
         by == PuppetCloneActor() ? "the copy" : "our Sora", pos[0], pos[1], pos[2], restore ? ", pointers it takes set back" : "");
-    std::uintptr_t made = Fn<PFN_Factory>(kFactory)(scene ? id | 0x40000000u : id, pos, 0.0f);
+    std::uintptr_t made = Fn<PFN_Factory>(game::kFactory)(scene ? id | 0x40000000u : id, pos, 0.0f);
     g_bodyMade = made;
     if (!made) {
         Log("body test: the factory made nothing");
@@ -734,7 +733,7 @@ void DebugSpawn() {
     for (int i = 0; i < g_spawnCount; ++i) {
         float s = (i - (g_spawnCount - 1) * 0.5f) * 150.0f;
         const float pos[4] = {p[0] + fwd[0] * 300.0f + side[0] * s, p[1], p[2] + fwd[1] * 300.0f + side[1] * s, 1.0f};
-        std::uintptr_t made = Fn<PFN_Factory>(kFactory)(id, pos, a + 3.14159265f);  // facing our Sora
+        std::uintptr_t made = Fn<PFN_Factory>(game::kFactory)(id, pos, a + 3.14159265f);  // facing our Sora
         Log("spawn test: object %#x %d/%d: %s at (%.0f, %.0f, %.0f)%s%.24s", id, i + 1, g_spawnCount,
             made ? "made" : "FAILED (the factory made nothing: budget full?)", pos[0], pos[1], pos[2], made ? ", " : "",
             made ? ModelOf(made) : "");
@@ -923,7 +922,7 @@ void SpawnSyncInit(bool host) {
         Log("spawn sync: no enemy limit: the per-group count is OFF (other code or a hook failed): every enemy meets "
             "the room's Capacity, as in the game");
     g_on = ok;
-    g_factoryBytesOk = BytesMatch(kFactory, kFactoryBytes, sizeof(kFactoryBytes), "ActorFactory");
+    g_factoryBytesOk = BytesMatch(game::kFactory, kFactoryBytes, sizeof(kFactoryBytes), "ActorFactory");
     g_loadOk = BytesMatch(kObjectPreload, kObjectPreloadBytes, sizeof(kObjectPreloadBytes), "ObjectPreload") &&
                BytesMatch(game::kObjectLoaded, kObjectLoadedBytes, sizeof(kObjectLoadedBytes), "ObjectLoaded") &&
                BytesMatch(kFilePass, kFilePassBytes, sizeof(kFilePassBytes), "FilePass");
@@ -939,7 +938,7 @@ void SpawnSyncInit(bool host) {
 bool SpawnSyncFactoryOk() { return g_on && g_factoryBytesOk; }
 
 std::uintptr_t SpawnSyncMake(std::uint32_t objId, const float* pos, float yaw) {
-    return g_on && g_factoryBytesOk ? Fn<PFN_Factory>(kFactory)(objId, pos, yaw) : 0;
+    return g_on && g_factoryBytesOk ? Fn<PFN_Factory>(game::kFactory)(objId, pos, yaw) : 0;
 }
 
 void SpawnSyncDebugBody(int objId) {

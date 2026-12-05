@@ -57,7 +57,6 @@ namespace {
 
 constexpr std::uintptr_t kTrapTables = 0x753490;     // u64[12] -> tables of {fn, u32 flags} (16 bytes each)
 constexpr std::uintptr_t kScriptThread = 0x2A250B0;  // the script thread running now (exe+0x3E1C80); +0x60 = its actor
-constexpr std::uintptr_t kFactory = 0x3DF930;        // (object, pos4, yaw) -> actor
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918, kSpawnRecord = 0x9F0, kTeam = 0x4DC,
@@ -1554,7 +1553,7 @@ void WorldCensusInit() {
         HookFunction(kMakeThread, kMakeThreadBytes, sizeof(kMakeThreadBytes), reinterpret_cast<void*>(HookMakeThread),
                      reinterpret_cast<void**>(&g_realMakeThread), "script thread maker (effect log)");
     InstallTrapLog();
-    HookFunction(kFactory, kFactoryBytes, sizeof(kFactoryBytes), reinterpret_cast<void*>(HookFactory),
+    HookFunction(game::kFactory, kFactoryBytes, sizeof(kFactoryBytes), reinterpret_cast<void*>(HookFactory),
                  reinterpret_cast<void**>(&g_realFactory), "actor factory (census, objects' makers)");
 }
 

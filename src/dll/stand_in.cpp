@@ -51,7 +51,6 @@ void PlayFrom(std::uintptr_t actor, std::uintptr_t ours, std::int32_t motion, fl
 
 namespace {
 
-constexpr std::uintptr_t kFactory = 0x3DF930;         // (object id, float pos[4], yaw) -> actor or 0
 constexpr std::uint32_t kSceneActor = 0x40000000;     // factory: build the object as a cutscene actor
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR": a script argument naming an actor
 constexpr std::uintptr_t kObjRow = 0x918;             // actor -> its object table row (u32 object id at +0)
@@ -282,7 +281,7 @@ void CopyRideFrame(std::uintptr_t copy) {
         __try {
             for (int i = 0; i < 3; ++i) at[i] = Read<float>(copy + kActorEntity + kEntityPos + 4 * i);
             yaw = Read<float>(copy + kActorEntity + kEntityAngle);
-            made = reinterpret_cast<PFN_Factory>(ExeBase() + kFactory)(obj | kSceneActor, at, yaw);
+            made = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, at, yaw);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             made = 0;
         }
@@ -612,12 +611,12 @@ void StandInSpawnStep() {
     if (std::uintptr_t ours = obj == kLightCycle ? CopyBladeOurWeapon() : 0; ours && InList(ours)) bladeObj = ObjId(ours);
     std::uintptr_t made = 0, part = 0, blade = 0;
     __try {
-        made = reinterpret_cast<PFN_Factory>(ExeBase() + kFactory)(obj | kSceneActor, g_askAt, g_askYaw);
+        made = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, g_askAt, g_askYaw);
         if (made && bike) {
-            part = reinterpret_cast<PFN_Factory>(ExeBase() + kFactory)(kLightCycleBike | kSceneActor, g_askAt, g_askYaw);
+            part = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(kLightCycleBike | kSceneActor, g_askAt, g_askYaw);
         }
         if (made && bladeObj) {
-            blade = reinterpret_cast<PFN_Factory>(ExeBase() + kFactory)(bladeObj | kSceneActor, g_askAt, g_askYaw);
+            blade = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(bladeObj | kSceneActor, g_askAt, g_askYaw);
             if (blade) GrabSyncAttach(blade, made, kBladeBone, 0);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
