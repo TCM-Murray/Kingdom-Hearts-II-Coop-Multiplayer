@@ -96,7 +96,6 @@ constexpr std::uintptr_t kCameraSet = 0x164C60;
 constexpr std::uint8_t kCameraSetBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x83, 0x3D};
 // The HUD's player gauge shows entry 0 of exe+0xABCFE8; exe+0x168850(entry, actor) sets it and flags it changed. Your
 // request 2026-10-21: the loser's HUD shows its own Sora, not the stand-in Mickey.
-constexpr std::uintptr_t kHudSet = 0x168850;
 constexpr std::uint8_t kHudSetBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D};
 // The command menu (YS::FIELD_COMMAND exe+0x2A10620) is rebuilt every frame by its tick (exe+0x3B2340 -> vtable+0x10 =
 // exe+0x3F29E0) from its owner at +0xAE0, which Mickey's spawn makes Mickey. Your request 2026-10-21: the loser's menu
@@ -338,7 +337,7 @@ std::uint32_t g_hudSets = 0;
 void HudOnOurSora() {
     if (!g_hudOk || !g_loserSora || Read<std::uintptr_t>(game::kHudParty) == g_loserSora) return;
     __try {
-        reinterpret_cast<void(__fastcall*)(int, std::uintptr_t)>(ExeBase() + kHudSet)(0, g_loserSora);
+        reinterpret_cast<void(__fastcall*)(int, std::uintptr_t)>(ExeBase() + game::kHudSet)(0, g_loserSora);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_hudOk = false;
         Log("mickey: exception setting the HUD on our Sora: left on Mickey");
@@ -778,7 +777,7 @@ void MickeySyncInit(bool host) {
         if (same(game::kSoraRevive, kSoraReviveBytes, sizeof(kSoraReviveBytes)))
             g_realRevive = reinterpret_cast<PFN_Actor>(ExeBase() + game::kSoraRevive);
         g_cameraOk = same(kCameraSet, kCameraSetBytes, sizeof(kCameraSetBytes));
-        g_hudOk = same(kHudSet, kHudSetBytes, sizeof(kHudSetBytes));
+        g_hudOk = same(game::kHudSet, kHudSetBytes, sizeof(kHudSetBytes));
         if (!g_hudOk) Log("mickey sync: the HUD setter doesn't match this build: the loser's HUD shows Mickey");
         if (!g_cameraOk) Log("mickey sync: the camera setter doesn't match this build: the loser's camera stays on Mickey");
         bool hooked = g_realRevive &&

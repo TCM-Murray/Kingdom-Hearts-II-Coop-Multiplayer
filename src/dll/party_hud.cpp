@@ -67,7 +67,6 @@ constexpr std::uintptr_t kHudFlags = 0xABD000;  // u32[3]; bit 0 = entry changed
 // the HP and switches its face to the low-HP look or back (vtable +0x48, exe+0x182360). The copy's HP
 // never changes in our game, so we raise it when the peer's HP does.
 constexpr std::uint32_t kFlagHpChanged = 0x10;
-constexpr std::uintptr_t kHudSet = 0x168850;    // (i, actor): entry + changed bit
 constexpr std::uint8_t kHudSetBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D, 0x8E, 0x47, 0x95, 0x00};
 constexpr std::uintptr_t kHudClear = 0x168970;  // (i): entry 0 + changed bit
 constexpr std::uint8_t kHudClearBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D, 0x6E, 0x46, 0x95, 0x00};
@@ -831,12 +830,12 @@ void PartyHudInit() {
                      "our gauge update (KO face, no low-HP beep while down)");
     if (EnvInt("KH2COOP_COPY_HUD", 1) != 1) return;
     std::uintptr_t exe = ExeBase();
-    if (std::memcmp(reinterpret_cast<void*>(exe + kHudSet), kHudSetBytes, sizeof(kHudSetBytes)) != 0 ||
+    if (std::memcmp(reinterpret_cast<void*>(exe + game::kHudSet), kHudSetBytes, sizeof(kHudSetBytes)) != 0 ||
         std::memcmp(reinterpret_cast<void*>(exe + kHudClear), kHudClearBytes, sizeof(kHudClearBytes)) != 0) {
         Log("hud: party list functions don't match this build; the copy gets no widget");
         return;
     }
-    g_hudSet = reinterpret_cast<PFN_HudSet>(exe + kHudSet);
+    g_hudSet = reinterpret_cast<PFN_HudSet>(exe + game::kHudSet);
     g_hudClear = reinterpret_cast<PFN_HudClear>(exe + kHudClear);
     g_on = true;
     if (EnvInt("KH2COOP_COPY_HUD_HP", 1) == 1)
