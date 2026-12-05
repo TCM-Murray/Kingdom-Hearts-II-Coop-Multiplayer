@@ -428,11 +428,6 @@ void OpenLogNextToDll() {
     g_log = _wfsopen(path, L"w", _SH_DENYNO);
 }
 
-template <typename T>
-T ReadExe(std::uintptr_t offset) {
-    return *reinterpret_cast<const volatile T*>(g_exeBase + offset);
-}
-
 DWORD WINAPI HookXInputGetState(DWORD index, XINPUT_STATE* state);
 bool InstallInputOverride();
 bool OpenVirtualPad(int port);

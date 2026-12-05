@@ -77,6 +77,14 @@ inline bool ReadAny(std::uintptr_t at, T* out) {
     return ReadAnyBytes(at, out, sizeof(T));
 }
 
+// An exe global at `offset` from the exe's base, through the safe read: T{} if it can't be read (TODO 8.14).
+template <typename T>
+inline T ReadExe(std::uintptr_t offset) {
+    T value{};
+    ReadAny(ExeBase() + offset, &value);
+    return value;
+}
+
 // The caller's call chain as exe offsets ("0x152A1C <- 0x3A4F90 <- ..."; "?" outside the exe),
 // skipping `skip` frames above the function that calls this.
 void CallerChain(char* out, unsigned size, int skip);
