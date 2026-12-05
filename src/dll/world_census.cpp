@@ -746,7 +746,7 @@ void InstallTrapLog() {
                     name.name, Read<std::uint32_t>(entry + 8), static_cast<unsigned long long>(fn));
             continue;
         }
-        if (fn <= exe + 0x1000 || fn >= exe + game::kTextEnd) {  // already redirected (scene_sync.cpp, another mod): we go in front
+        if (fn <= exe + game::kTextStart || fn >= exe + game::kTextEnd) {  // already redirected (scene_sync.cpp, another mod): we go in front
             HMODULE module = nullptr;
             char path[MAX_PATH] = "?";
             if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,

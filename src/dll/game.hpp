@@ -6,7 +6,8 @@
 
 namespace kh2coop::game {
 
-// The exe's code: .text from exe+0x1000; its last page ends here, where .nep starts (PE headers, F1145).
+// The exe's code, .text: from kTextStart; its last page ends at kTextEnd, where .nep starts (PE headers, F1145).
+constexpr std::uintptr_t kTextStart = 0x1000;
 constexpr std::uintptr_t kTextEnd = 0x579000;
 
 // An effect holder (an actor's +0x80, a Limit's +0x18, one of ours): 0x30 bytes, +0 its PAX (L97, L259, L283).

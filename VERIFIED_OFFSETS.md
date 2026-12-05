@@ -1948,7 +1948,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F820 | Over Radmin VPN the link drops and reorders almost nothing: 25 of 30 kept host logs count 3 gaps or fewer in up to 222,000 packets received, and 28 no late packet. After a stall of up to about 10 s the held packets arrive in one burst, in order. | 30 kept Radmin host logs, 11-01 to 11-22 | 2026-11-23 |
 | F912 | In one bench run, writing max HP 5000 on a Large Body crashed the game at its first hit, in `exe+0x192050` (sets a 2D layout's sequence; 44 read past its table, address 0x704). Likely the enemy gauge (Ghidra only). | two-copy bench guard, host crash log | 2026-11-25 |
 | F1001 | In our DLL, the stick read for a held Sora (`avatar_link.cpp`, 1/113's `exe+0x3AA4C0`) faulted at `exe+0x3A7FE7` when the list head was `F_HE020_C1` at the end of Pete's timed fight (06/08): its `+0xDD0` held the never-set value `0xEFACCAFEEFACCAFE`. Caught; the game went on. | two bench runs, crash lines | 2026-11-29 |
-| F1145 | The exe's code section `.text` runs from `exe+0x1000` to `exe+0x5783F3`; its last page ends at `exe+0x579000` (`kTextEnd`), where `.nep` starts. Our DLL takes an address in between as the game's code. | PE section table of this build's exe | 2026-12-05 |
+| F1145 | The exe's code section `.text` runs from `exe+0x1000` (`kTextStart`) to `exe+0x5783F3`; its last page ends at `exe+0x579000` (`kTextEnd`), where `.nep` starts. Our DLL takes an address in between as the game's code. | PE section table of this build's exe | 2026-12-05 |
 
 ## 6. Leads (by topic)
 Not yet verified on this build (Ghidra, a crash, another project): the claim, its source and what would confirm it. Same topics as section 5, in L order within each. A lead confirmed in part starts with 'Confirmed: ...' and names the finding or row. Each lead's full old text is in the history file: find its L number in the 2026-11-10 snapshot; where that bullet is cut off, the 2026-10-22 snapshot has it in full under the same title. L261 to L265 were numbered after that snapshot: they are the first five bullets of its section 6, in order. A new lead takes the next free number (the highest in the file + 1: L266 next) and goes at the end of its topic.
@@ -2751,6 +2751,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 
 | Address | Name in code | Keyed row | Mentioned in |
 |---|---|---|---|
+| `exe+0x1000` | `kTextStart` |  | F1145 |
 | `exe+0x100810` | `kSaveWrite` |  | F116, L78, L80 |
 | `exe+0x103E40` | `kSavePath` |  | F116, L76 |
 | `exe+0x105810` | `kInputCollector` | section 1 |  |
