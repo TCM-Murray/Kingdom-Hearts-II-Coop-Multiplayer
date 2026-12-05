@@ -3078,7 +3078,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x783CA0` | `kRandom` | section 2 | F15, F173, F404, F430, F465, L240 |
 | `exe+0x79CB10` | `kContainer` |  | F116, F119, F210, L78 |
 | `exe+0x79CF00` | `kInputStructPtr` |  | row `exe+0x105810` / `*(exe+0x79CF00)` |
-| `exe+0x9006B0` | `kBusy1` / `kMenuBusy` |  | F114, L225 |
+| `exe+0x9006B0` | `kMenuBusy` |  | F114, L225 |
 | `exe+0x900724` | `kMenuTask` | section 2 | F936, L2116 |
 | `exe+0x9A8738` | `kMenuLock` | section 2 |  |
 | `exe+0x9A8788` | `kGummiRoute` | section 2 | L197 |

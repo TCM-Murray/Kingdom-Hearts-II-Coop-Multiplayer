@@ -49,7 +49,6 @@ constexpr std::uintptr_t kCursor = 0xB1D5E4;      // i32: row
 constexpr std::uintptr_t kRowCount = 0xB1D5F0;    // i32: 3, or 4 with the Theater row
 constexpr std::uintptr_t kTheaterFlag = 0xB0D54D; // u8
 using game::kTitleVariant;  // bit 25: titlejf.2ld, a 2-row title (leave alone)
-constexpr std::uintptr_t kMenuBusy = 0x9006B0;    // u8 (exe+0x1515C0): the menu input does nothing
 constexpr std::uintptr_t kPadPressed = game::kPad0 + 8;  // u64: buttons pressed this frame (exe+0x39B780(0) + 8)
 constexpr std::uint64_t kConfirm = 0x4;
 constexpr std::int32_t kLoadRow = 1, kCoopRow = 2, kRows = 4, kActionWaiting = 5;
@@ -99,7 +98,7 @@ bool __fastcall HookMenuInput(void* task) {
 
     bool confirm = (Read<std::uint64_t>(kPadPressed) & kConfirm) != 0;
     if (!confirm || picked || Read<std::uintptr_t>(kRowsLayout) == 0 || Read<std::int32_t>(kRowCount) != kRows ||
-        Read<std::uint8_t>(kTheaterFlag) == 0 || Read<std::uint8_t>(kMenuBusy) != 0 ||
+        Read<std::uint8_t>(kTheaterFlag) == 0 || Read<std::uint8_t>(game::kMenuBusy) != 0 ||
         Read<std::int32_t>(kAction) == kActionWaiting || TwoRowTitle())
         return g_realMenuInput(task);
 
