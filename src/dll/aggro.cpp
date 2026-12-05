@@ -379,8 +379,9 @@ BossPick* FindPick(std::uintptr_t boss, BossPick** oldest) {
 // player" of each tick (F1115), so while such a bind lives the boss's player is that Sora: no nearer-player switch, no
 // act hold or follow-up offer for the other one. No cap, as in solo (F1128). Not a bind made while the boss holds a
 // Sora (Larxene's effect 9 inside her grab, F1119). Ends: its script's 0/44, 0/51, 0/52 or 0/85 on the handle, the
-// effect gone (its part cleared or changed, F268), that Sora down or gone (the copy replaced), the room changed, the
-// boss gone (the game's own check) or another model at its address.
+// effect gone (its part cleared or changed, F268), that Sora gone (the copy replaced), the room changed, the boss gone
+// (the game's own check) or another model at its address. While that Sora is down the hold pauses (the boss picks as
+// before) and comes back with its revive (your pick 2026-12-05).
 struct MarkHold {
     std::uintptr_t boss;
     char model[33];       // the boss's model at the bind
@@ -389,6 +390,7 @@ struct MarkHold {
     std::uintptr_t sora;  // the copy it went onto (compared only); our Sora isn't compared: a Drive swaps its actor (F78)
     bool onCopy;
     std::uint16_t room;   // world and room at the bind
+    bool paused;          // that Sora is down: no hold until it's up
 };
 MarkHold g_marks[4] = {};
 std::uint32_t g_markLogs = 0;      // start and end lines
@@ -417,10 +419,17 @@ int LiveMark(std::uintptr_t boss) {
                           : !ReadAny(ExeBase() + game::kNow, &room) || room != m.room      ? "the room changed"
                           : !fx || !ReadAny(fx + kFxPart, &part) || part != m.part         ? "its effect is gone"
                           : m.onCopy && copy != m.sora                                    ? "the copy is gone"
-                          : g_downedAggro && (m.onCopy ? PeerDowned() : DownedIsDown()) ? "that Sora is down"
-                                                                                         : nullptr;
-        if (!why) return m.onCopy ? 2 : 1;
-        EndMark(m, why);
+                                                                                           : nullptr;
+        if (why) {
+            EndMark(m, why);
+            continue;
+        }
+        const bool down = g_downedAggro && (m.onCopy ? PeerDowned() : DownedIsDown());
+        if (down != m.paused && g_markLogs++ < 200)
+            Log("aggro: boss %s's bind on %s %s (TODO 1.370)", m.model, m.onCopy ? "the friend's copy" : "our Sora",
+                down ? "paused: that Sora is down, its player is picked as before" : "back: that Sora is up again");
+        m.paused = down;
+        return down ? 0 : m.onCopy ? 2 : 1;
     }
     return 0;
 }
@@ -442,7 +451,8 @@ bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, c
     }
     // Its bind's Sora (TODO 1.370), before the act hold: a strike on the other one mustn't move its drain. A grab of
     // the other Sora during it goes on below.
-    if (const int marked = LiveMark(boss)) {
+    const int marked = LiveMark(boss);
+    if (marked) {
         const int held = GrabSyncHolding(boss);
         if (!held || held == marked) {
             const bool onCopy = marked == 2;
@@ -456,7 +466,7 @@ bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, c
             return onCopy;
         }
     }
-    if (p && now < p->holdUntil) return p->copy;
+    if (p && now < p->holdUntil && !(marked && GrabSyncHolding(boss))) return p->copy;  // its grab of the other one wins
     // The player its script holds (hooked, grab sync's victim) stays its player until the let-go, unless that one is
     // down (TODO 1.191, your picks 2026-11-13; F532: the Hydra's player poll freed Urninator's attack when we switched
     // to the nearer Sora off the flung, still-hooked copy).

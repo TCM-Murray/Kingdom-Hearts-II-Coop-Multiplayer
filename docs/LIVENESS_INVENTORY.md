@@ -167,7 +167,7 @@ every use, or the pointer is only compared.
 **world_census.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :828 g_owners[] .actor / .owner | made object / its maker | ptr + objId | actor R8+R6; owner R10 (aggro.cpp:656 Team, `__try` at aggro.cpp:187) | WorldCensusMadeBy :1425 returns the owner without a check | never (ring) | Y |
+| :828 g_owners[] .actor / .owner | made object / its maker | ptr + objId | actor R8+R6; owner R10 (aggro.cpp:666 Team, `__try` at aggro.cpp:187) | WorldCensusMadeBy :1425 returns the owner without a check | never (ring) | Y |
 | :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R10 | MadeFor :870 | never | Y |
 | :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
 | :435 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :438 | ages out | N |
@@ -213,8 +213,8 @@ every use, or the pointer is only compared.
 | watch.cpp:46 g_hits[].lastOther | actor (research) | ptr | R10 | DescribeOther :205 | never | Y |
 | companion_sync.cpp:361 g_move (.actor, .row) | our Sora + command row | ptr + room + seq + ms | R8+R4+R6+R5 | TurnFrame :376 | :381 | N |
 | aggro.cpp:135 g_bossPicks[].boss | actor (boss) | ptr | R8+R5 (holdUntil only) | FindPick :366 | never (oldest overwritten) | N |
-| aggro.cpp:393 g_marks[] (.boss, .fx, .sora) | actor (boss), effect, actor (the copy it's bound onto) | ptr + model; handle + part; ptr | boss R1+R6 (model); fx R3+R6 (its part, F268); copy R8 (compared with the copy now, or the paused copy; our Sora isn't compared: a Drive swaps its actor, F78) | LiveMark :406 (BossOnCopy, AggroBossActedOn, AggroMarkedOf; TODO 1.370) | its script's end (AggroEffectEnded :564), any failed check | N |
-| aggro.cpp:343 g_rideFollows[], :602 g_madeFollows[] | actor (log dedupe) | ptr | R8 | NoteRideFollows :345, NoteMadeFollows :606 | never | N |
+| aggro.cpp:395 g_marks[] (.boss, .fx, .sora) | actor (boss), effect, actor (the copy it's bound onto) | ptr + model; handle + part; ptr | boss R1+R6 (model); fx R3+R6 (its part, F268); copy R8 (compared with the copy now, or the paused copy; our Sora isn't compared: a Drive swaps its actor, F78) | LiveMark :408 (BossOnCopy, AggroBossActedOn, AggroMarkedOf; TODO 1.370) | its script's end (AggroEffectEnded :574), any failed check (that Sora down only pauses it) | N |
+| aggro.cpp:343 g_rideFollows[], :612 g_madeFollows[] | actor (log dedupe) | ptr | R8 | NoteRideFollows :345, NoteMadeFollows :616 | never | N |
 
 **spawn_sync, cutscene_twin, stand_in, mickey_sync, downed**
 | name | kind | holds | rule | check | cleared | Try |
@@ -319,7 +319,7 @@ hand on 2026-12-04; none has been seen to crash.
 Runners-up: crowd_sync.cpp:230-244 writes into crowd members guarded by `g_gone`, the layout and a `__try`; stand_in
 PlaceCopyRide (:358) reads and writes raw, checked once a frame; world_mirror.cpp:673-679 passes a combo-group value
 kept for the whole session back to the game; shared_move.cpp:296 reads `g_own` under `__try` only;
-world_census.cpp:1425 hands a maker pointer that is never cleared to aggro.cpp:656 (`__try` only).
+world_census.cpp:1425 hands a maker pointer that is never cleared to aggro.cpp:666 (`__try` only).
 
 ## 5. What could become the registry's core
 
