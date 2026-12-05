@@ -86,7 +86,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.cpp's heal packet)
 constexpr std::uint16_t kVersion = 5;  // v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
-constexpr std::uintptr_t kTargetInit = 0x3BDA50;   // (target info): empty
 constexpr std::uintptr_t kTargetSet = 0x3BEE60;    // (target info, actor, 0)
 constexpr std::uintptr_t kUserTarget = 0xBF8;      // an actor's target slot, laid out as a target info (F416)
 constexpr std::uintptr_t kReactionEvent = 0x3B5FA0;  // (target, user, command, target info): script event 0xB
@@ -1038,7 +1037,7 @@ void RunUse() {
     g_friendUsed = {boss, g_use.cmd, g_frame, g_frame};
     GrabSyncLeadAgain(boss, g_use.cmd);  // a kBothGrabs RC that starts its grab again: our Sora leads (TODO 1.338)
     __try {
-        reinterpret_cast<PFN_TargetInit>(ExeBase() + kTargetInit)(g_info);
+        reinterpret_cast<PFN_TargetInit>(ExeBase() + game::kTargetInit)(g_info);
         reinterpret_cast<PFN_TargetSet>(ExeBase() + kTargetSet)(g_info, boss, g_use.part ? g_use.part - 1 : 0);
         if (attack) {  // part 0 and the attack, as the game's own offer of it (exe+0x3BEE00)
             g_info[1] = 0;
@@ -1139,7 +1138,7 @@ bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args) {
     ++g_lockAsks;
     std::uintptr_t target = 0;
     __try {
-        reinterpret_cast<PFN_TargetInit>(ExeBase() + kTargetInit)(g_copyLock);
+        reinterpret_cast<PFN_TargetInit>(ExeBase() + game::kTargetInit)(g_copyLock);
         if (g_peerLock.netId && g_frame - g_peerLock.frame <= kLockStaleFrames)
             target = WorldSyncHostActor(g_peerLock.netId, g_peerLock.instance);
         if (target) reinterpret_cast<PFN_TargetSet>(ExeBase() + kTargetSet)(g_copyLock, target, g_peerLock.part);
@@ -1176,7 +1175,7 @@ bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args) {
     const std::uintptr_t copy = PuppetCloneActor();
     if (!copy || ActorArg(args[0]) != copy) return false;  // about another actor: the game's own answer
     __try {
-        reinterpret_cast<PFN_TargetInit>(ExeBase() + kTargetInit)(g_copySelf);
+        reinterpret_cast<PFN_TargetInit>(ExeBase() + game::kTargetInit)(g_copySelf);
         reinterpret_cast<PFN_TargetSet>(ExeBase() + kTargetSet)(g_copySelf, copy, 0);
         g_copySelf[3] = 2;  // the mode SetTarget gives a player's own slot
         args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(
