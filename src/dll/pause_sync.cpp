@@ -117,14 +117,9 @@ constexpr std::uint16_t kPickButtons = 0x4000 | 0x2000;  // Cross and Circle
 constexpr std::int32_t kStartMenuTask = 8;      // the open task of the Start menu (F936)
 constexpr std::uint32_t kMenuClosing = 3;       // the menu scene state in a menu's last frame (F940)
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
 void Send() {
     Packet p {kMagic, kVersion, AvatarLinkBuild(), g_epoch, static_cast<std::uint8_t>(g_localPaused),
-              static_cast<std::uint8_t>(Read<std::uint32_t>(game::kBattle) != 0), static_cast<std::uint8_t>(g_closeRetry),
+              static_cast<std::uint8_t>(ReadExe<std::uint32_t>(game::kBattle) != 0), static_cast<std::uint8_t>(g_closeRetry),
               g_phase, g_menuSeq, g_session};
     AvatarLinkSendRaw(&p, sizeof(p));
 }
@@ -249,13 +244,13 @@ void StartMenuFrame(std::uint8_t menu) {
     bool hold = false;
     const char* why = nullptr;
     if (LinkMenuUp()) why = "our own screen is up";
-    else if (Read<std::uint8_t>(game::kNow) == game::kWorldMap) why = "the World Map";
+    else if (ReadExe<std::uint8_t>(game::kNow) == game::kWorldMap) why = "the World Map";
     else if (GummiFlightFlying()) why = "Gummi flight";
-    else if (Read<std::uint8_t>(game::kNow) != 0xFF && Read<std::uint32_t>(game::kSoraSlot) == 0) why = "a Game Over";
+    else if (ReadExe<std::uint8_t>(game::kNow) != 0xFF && ReadExe<std::uint32_t>(game::kSoraSlot) == 0) why = "a Game Over";
     else if (menu != kMenuNone) why = "a menu of the game's";
     else if (DownedIsDown()) why = "Sora is down", hold = true;
-    else if (Read<std::uint32_t>(game::kBattle) && Read<std::uint8_t>(game::kInField)) why = "a fight", hold = true;
-    else if (Read<std::int32_t>(game::kSceneState) == 3) why = "a cutscene", hold = true;
+    else if (ReadExe<std::uint32_t>(game::kBattle) && ReadExe<std::uint8_t>(game::kInField)) why = "a fight", hold = true;
+    else if (ReadExe<std::int32_t>(game::kSceneState) == 3) why = "a cutscene", hold = true;
     else why = LinkMenuStartRefusal(&hold);
     if (!why) {
         g_answered = s;
@@ -392,7 +387,7 @@ int PauseSyncScreen(const char** line) {
     return 3;
 }
 
-std::uint8_t PauseSyncOpenMenu() { return Read<std::uint8_t>(game::kOpenMenu); }
+std::uint8_t PauseSyncOpenMenu() { return ReadExe<std::uint8_t>(game::kOpenMenu); }
 
 bool PauseSyncFollowing() { return g_following; }
 
@@ -412,16 +407,16 @@ void PauseSyncFrame() {
     if (!g_on) return;
     ++g_frame;
     TutorialFrame();
-    std::uint8_t menu = Read<std::uint8_t>(game::kOpenMenu);
+    std::uint8_t menu = ReadExe<std::uint8_t>(game::kOpenMenu);
     if (InputRawButtons() & kStart) g_startAt = g_frame;
     StartMenuFrame(menu);
     // The Game Over screen sets the same menu value as the combat pause (bench 17:38:59 and
     // test 17:50:08, 2026-10-06: a Game Over paused the other game). Sora at 0 HP = Game Over.
-    bool gameOver = Read<std::uint8_t>(game::kNow) != 0xFF && Read<std::uint32_t>(game::kSoraSlot) == 0;
+    bool gameOver = ReadExe<std::uint8_t>(game::kNow) != 0xFF && ReadExe<std::uint32_t>(game::kSoraSlot) == 0;
     // The 'Connection lost' screen is a pause menu too, but ours, not the player's (link_menu.cpp).
     // The World Map's own menu (Continue, Jiminy's Journal, Save) reads 0x08 too and stays local: the other player's
     // close pressed Start on it (TODO 1.226).
-    bool mapMenu = menu == kMenuCombatPause && Read<std::uint8_t>(game::kNow) == game::kWorldMap;
+    bool mapMenu = menu == kMenuCombatPause && ReadExe<std::uint8_t>(game::kNow) == game::kWorldMap;
     bool paused = (menu == kMenuCombatPause && !gameOver && !LinkMenuUp() && !mapMenu) || menu == kMenuFlightPause;
     if (paused != g_localPaused) {
         g_localPaused = paused;
@@ -467,9 +462,9 @@ void PauseSyncFrame() {
         g_wantActive = false;
         return;
     }
-    bool scene = Read<std::int32_t>(game::kSceneState) == 3;
+    bool scene = ReadExe<std::int32_t>(game::kSceneState) == 3;
     bool canPause = g_want && menu == kMenuNone &&
-                    ((Read<std::uint32_t>(game::kBattle) != 0 && Read<std::uint8_t>(game::kInField)) || scene || GummiFlightFlying());
+                    ((ReadExe<std::uint32_t>(game::kBattle) != 0 && ReadExe<std::uint8_t>(game::kInField)) || scene || GummiFlightFlying());
     // Our wait screen (a pause menu too) is link_menu's to close, not a pause of ours to press shut.
     bool canUnpause = !g_want && !LinkMenuUp() &&
                       (menu == kMenuFlightPause || (menu == kMenuCombatPause && !gameOver && !mapMenu));
