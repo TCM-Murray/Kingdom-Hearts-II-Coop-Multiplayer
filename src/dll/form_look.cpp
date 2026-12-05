@@ -2047,11 +2047,10 @@ void FormLookDebug(int form) {
 // (it needs a usable Limit). Refused while the copy wears a form look: our own layout would move the look's files
 // first (bench 2026-10-27 14:23: the follow-up after copy_blade ended the moved Keyblade crashed at exe+0x3C859E).
 // F356 itself needs no command: a Revert leaves its form's files in 5000, so the preload's layout runs right after.
-constexpr std::uintptr_t kRunningLimit = 0x2A24CC0;  // the running Limit's object, 0 none (limit_sync.cpp)
 bool g_limitGap = false;
 
 void LimitGap() {
-    std::uintptr_t limit = Read<std::uintptr_t>(ExeBase() + kRunningLimit);
+    std::uintptr_t limit = Read<std::uintptr_t>(ExeBase() + game::kRunningLimit);
     std::uint8_t form = Read<std::uint8_t>(ExeBase() + game::kFormByte);
     bool idle = LoaderIdle(), look = g_copyWas && g_wearing != g_ownObject;
     if (limit || form || !idle || look) {

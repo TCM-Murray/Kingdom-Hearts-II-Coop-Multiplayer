@@ -33,7 +33,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4932484B;  // "KH2I"
 constexpr std::uint16_t kVersion = 1;
-constexpr std::uintptr_t kCurrentLimit = 0x2A24CC0;  // the running Limit's object, 0 = none
 constexpr std::uintptr_t kLimitFlags = 0x54;        // its flags: bit 2 set by the Limit end exe+0x3D8F40
 constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
 constexpr std::uintptr_t kLeave = 0x400990;          // (member, float fade): leave for the Limit, on the bring-back list
@@ -131,7 +130,7 @@ void Send(bool running) {
 bool OurLimitMoves() {
     if (!PuppetOurLimitRunning()) return false;
     __try {
-        std::uintptr_t lim = Read<std::uintptr_t>(ExeBase() + kCurrentLimit);
+        std::uintptr_t lim = Read<std::uintptr_t>(ExeBase() + game::kRunningLimit);
         return lim && !(Read<std::uint32_t>(lim + kLimitFlags) & 4);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -265,7 +264,7 @@ bool LimitSyncOurLimit() { return g_on && g_ourWas; }
 
 std::uintptr_t LimitSyncOurLimitEffects() {
     std::uintptr_t lim = 0;
-    return PuppetOurLimitRunning() && ReadAny(ExeBase() + kCurrentLimit, &lim) && lim ? lim + 0x18 : 0;
+    return PuppetOurLimitRunning() && ReadAny(ExeBase() + game::kRunningLimit, &lim) && lim ? lim + 0x18 : 0;
 }
 
 bool LimitSyncPeerHolds(std::uint32_t objId) { return g_on && g_peerWas && objId && !IsPartner(objId); }
@@ -273,7 +272,7 @@ bool LimitSyncPeerHolds(std::uint32_t objId) { return g_on && g_peerWas && objId
 bool LimitSyncAnyLimit() {
     if (!g_on) return false;
     __try {
-        return Read<std::uintptr_t>(ExeBase() + kCurrentLimit) != 0 || g_peerWas;
+        return Read<std::uintptr_t>(ExeBase() + game::kRunningLimit) != 0 || g_peerWas;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }

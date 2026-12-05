@@ -989,7 +989,6 @@ void CensusFrame() {
 // KH2COOP_FX_LOG: effect creations.
 constexpr std::uintptr_t kMakeEffect = 0x2BD510;  // (instance + 0x10, entry, u32, u32, u32, float) -> effect
 constexpr std::uint8_t kMakeEffectBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10};
-constexpr std::uintptr_t kRunningLimit = 0x2A24CC0;  // the running Limit object (+0x18 = its effect instance)
 using PFN_MakeEffect = std::uintptr_t(__fastcall*)(std::uintptr_t, std::int32_t, std::uint32_t, std::uint32_t,
                                                    std::uint32_t, float);
 PFN_MakeEffect g_realMakeEffect = nullptr;
@@ -1002,7 +1001,7 @@ std::uint32_t g_fxLogMax = 200;  // lines per room; KH2COOP_FX_LOG_MAX for a ben
 const char* FxOwner(std::uintptr_t inst, std::uintptr_t& actor) {
     actor = 0;
     __try {
-        std::uintptr_t limit = Read<std::uintptr_t>(ExeBase() + kRunningLimit);
+        std::uintptr_t limit = Read<std::uintptr_t>(ExeBase() + game::kRunningLimit);
         if ((limit && inst == limit + 0x18) || (inst && inst == MotionMirrorLimitFx())) return "limit";
         std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
         for (int n = 0; a && n < 512; ++n, a = DecodeHandle(Read<std::uint32_t>(a + kNextActor))) {

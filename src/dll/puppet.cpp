@@ -3478,7 +3478,7 @@ bool PuppetLimitCommand() { return g_limitCommand; }
 
 bool PuppetOurLimitRunning() {
     __try {
-        auto lim = *reinterpret_cast<const volatile std::uintptr_t*>(ExeBase() + 0x2A24CC0);
+        auto lim = *reinterpret_cast<const volatile std::uintptr_t*>(ExeBase() + game::kRunningLimit);
         if (!lim) return false;
         std::uintptr_t user = DecodeHandle(*reinterpret_cast<const volatile std::uint32_t*>(lim + 0xC));
         return user && user == *reinterpret_cast<const volatile std::uintptr_t*>(ExeBase() + game::kListHead);
