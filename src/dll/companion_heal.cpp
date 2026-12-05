@@ -73,18 +73,13 @@ std::uint32_t g_room = 0, g_lines = 0;
 std::uint32_t g_turns = 0, g_cures = 0, g_itemPicks = 0, g_itemsLanded = 0, g_sent = 0;
 std::uint64_t g_statsMs = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 const char* Model(std::uintptr_t a) {
-    std::uintptr_t row = a ? Read<std::uintptr_t>(a + kObjRow) : 0;
+    std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
     return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
 Seen* SeenFor(std::uintptr_t companion) {
-    std::uint32_t room = Read<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
+    std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
     if (room != g_room) {
         g_room = room;
         g_lines = 0;
@@ -93,7 +88,7 @@ Seen* SeenFor(std::uintptr_t companion) {
     // A companion that left for the other player's Limit comes back as a new actor in its slot (F893): a fresh entry.
     // Only pointer values are compared; the old actor is never read.
     for (int i = 0; i < 2; ++i) {
-        if (Read<std::uintptr_t>(ExeBase() + kTable + 8 + 8 * i) != companion) continue;
+        if (ReadAt<std::uintptr_t>(ExeBase() + kTable + 8 + 8 * i) != companion) continue;
         Seen& s = g_seen[i];
         if (s.companion != companion) s = {companion, false, 0};
         return &s;
@@ -110,10 +105,11 @@ void BeforePick(std::uintptr_t companion) {
     seen->action = seen->forCopy ? seen->action : 0;
     PeerPose peer;
     std::uintptr_t exe = ExeBase();
-    std::uintptr_t sora = Read<std::uintptr_t>(exe + kTable);
-    std::uintptr_t needs = Read<std::uintptr_t>(companion + kNeedsHelp);
-    if (copy && sora && needs != sora && Read<std::uintptr_t>(exe + kTable + 8) != copy &&
-        Read<std::uintptr_t>(exe + kTable + 16) != copy && AvatarLinkPeerNow(peer) && peer.maxHp > 0 &&
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(exe + kTable);
+    std::uintptr_t needs = 0;
+    if (!ReadAny(companion + kNeedsHelp, &needs)) return;
+    if (copy && sora && needs != sora && ReadAt<std::uintptr_t>(exe + kTable + 8) != copy &&
+        ReadAt<std::uintptr_t>(exe + kTable + 16) != copy && AvatarLinkPeerNow(peer) && peer.maxHp > 0 &&
         !peer.gettingUp && (peer.downed || peer.hp <= peer.maxHp / 4) && GetTickCount64() - g_sentMs >= HoldMs()) {
         *reinterpret_cast<std::uintptr_t*>(companion + kNeedsHelp) = copy;
         forCopy = true;
@@ -137,9 +133,9 @@ void AfterPick(std::uintptr_t companion, bool picked) {
     Seen* seen = SeenFor(companion);
     std::uintptr_t copy = PuppetCloneActor();
     if (!seen || !seen->forCopy || !copy) return;
-    std::uintptr_t action = picked ? Read<std::uintptr_t>(companion + kAction) : 0;
-    std::uintptr_t handler = action ? Read<std::uintptr_t>(action + 8) - ExeBase() : 0;
-    std::uintptr_t target = DecodeHandle(Read<std::uint32_t>(companion + kTarget));
+    std::uintptr_t action = picked ? ReadAt<std::uintptr_t>(companion + kAction) : 0;
+    std::uintptr_t handler = action ? ReadAt<std::uintptr_t>(action + 8) - ExeBase() : 0;
+    std::uintptr_t target = DecodeHandle(ReadAt<std::uint32_t>(companion + kTarget));
     if ((handler == kHpItem || handler == kCure) && target == copy) {
         for (auto& i : g_items)
             if (i.companion == companion || !i.companion || GetTickCount64() - i.ms > kItemMs) {
