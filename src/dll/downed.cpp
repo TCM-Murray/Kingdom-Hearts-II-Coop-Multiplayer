@@ -127,11 +127,6 @@ PFN_EffectStart g_realEffectStart = nullptr;
 std::uint32_t g_downs = 0, g_revives = 0, g_bothDown = 0, g_hitsDropped = 0, g_healsDropped = 0, g_healRevives = 0;
 std::uint32_t g_moveSaves = 0;  // lethal hits left at 1 HP while a boss move held our Sora (TODO 1.320)
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
 // The game's HP change does nothing (gains or hits) on an actor with +0x9B8 bit 2 ("dead", set at its death;
 // exe+0x3D2F25), which also shows the KO face in the HUD. Healing Light clears it in the Mickey winner's game only;
 // the loser's Sora keeps it (bench 2026-10-18: +1 and +59 left HP as it was, the user saw the red portrait).
@@ -159,15 +154,15 @@ void ClearDead(std::uintptr_t actor) {
 
 // If the game's HP change still leaves HP below the target, the stat slot is written directly.
 void SetHpAtLeast(std::uintptr_t actor, int target, const char* why) {
-    int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
+    int hp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
     if (hp >= target) return;
     PuppetApplyHp(actor, target - hp, 0);
-    if (static_cast<int>(Read<std::uint32_t>(game::kSoraSlot)) >= target) return;
+    if (static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot)) >= target) return;
     *reinterpret_cast<volatile std::uint32_t*>(ExeBase() + game::kSoraSlot) = static_cast<std::uint32_t>(target);
     Log("downed: HP %d -> %d written directly (%s; the game's HP change left it)", hp, target, why);
 }
 
-std::uintptr_t Sora() { return Read<std::uintptr_t>(game::kListHead); }
+std::uintptr_t Sora() { return ReadExe<std::uintptr_t>(game::kListHead); }
 
 // The get-up's HP: 26% of max, rounded up, so always above the game's low-HP line (HP <= max/4, exe+0x3C1D30).
 int ReviveHp(int maxHp) {
@@ -179,7 +174,7 @@ int ReviveHp(int maxHp) {
 bool PartnerUp() {
     PeerPose p;
     if (!AvatarLinkPeerNow(p) || !p.hasActor) return false;
-    if (p.world != Read<std::uint8_t>(game::kNow) || p.room != Read<std::uint8_t>(game::kNow + 1)) return false;
+    if (p.world != ReadExe<std::uint8_t>(game::kNow) || p.room != ReadExe<std::uint8_t>(game::kNow + 1)) return false;
     return !p.downed && p.hp > 0;
 }
 
@@ -187,7 +182,7 @@ bool PartnerUp() {
 bool PartnerOut() {
     PeerPose p;
     if (!AvatarLinkPeerNow(p)) return false;  // no news: keep waiting (the timer still runs)
-    if (p.world != Read<std::uint8_t>(game::kNow) || p.room != Read<std::uint8_t>(game::kNow + 1)) return false;
+    if (p.world != ReadExe<std::uint8_t>(game::kNow) || p.room != ReadExe<std::uint8_t>(game::kNow + 1)) return false;
     return p.downed || p.hp <= 0;
 }
 
@@ -489,7 +484,7 @@ bool DownedIsDown() { return g_on && g_state != State::Up; }
 void DownedReviveNow(const char* why) {
     if (!g_on || g_state == State::Up || !g_actor || g_actor != Sora() || g_dieWanted) return;
     std::uintptr_t actor = g_actor;
-    SetHpAtLeast(actor, ReviveHp(static_cast<int>(Read<std::uint32_t>(game::kSoraSlot + 4))), why);
+    SetHpAtLeast(actor, ReviveHp(static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot + 4))), why);
     WeaponsOut(actor, false);
     g_reviveWanted = false;
     ++g_revives;
@@ -507,7 +502,7 @@ bool DownedIsLying() { return g_on && g_state == State::Down; }
 
 bool DownedInterceptDamage(std::uintptr_t actor, int delta, int react, int* hpOut) {
     if (!g_on || delta >= 0 || actor == 0 || actor != Sora()) return false;
-    int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
+    int hp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
     if (g_state != State::Up) {  // down or getting up: nothing hurts
         ++g_hitsDropped;
         *hpOut = hp;
@@ -558,7 +553,7 @@ bool DownedInterceptHeal(std::uintptr_t actor, int amount, bool revives, const c
         return true;
     }
     if (g_reviveWanted || g_dieWanted) return true;
-    int maxHp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot + 4));
+    int maxHp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot + 4));
     int healed = 1 + amount < maxHp ? 1 + amount : maxHp;
     g_reviveHp = healed > ReviveHp(maxHp) ? healed : ReviveHp(maxHp);
     g_reviveWanted = true;
@@ -611,14 +606,14 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         g_dieWanted = false;
         GoUp("both players are down: Game Over");
         ++g_bothDown;
-        int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
+        int hp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
         if (hp > 0) PuppetApplyHp(actor, -hp, 0);  // the game's own death
         return;
     }
     if (g_reviveWanted && !StopHolds(actor)) {  // a stop holds it (TODO 1.355)
         g_reviveWanted = false;
-        int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
-        int maxHp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot + 4));
+        int hp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
+        int maxHp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot + 4));
         int target = g_reviveHp > 0 ? g_reviveHp : ReviveHp(maxHp);
         g_reviveHp = 0;
         SetHpAtLeast(actor, target, "getting up");
@@ -682,7 +677,7 @@ void DownedMickeyHold() {
     // As a normal down: alive at 1 HP (the game left it dead at 0, movement off).
     if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kSoraRevive), kSoraReviveBytes, sizeof(kSoraReviveBytes)) == 0) {
         reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kSoraRevive)(actor);
-        int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
+        int hp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
         if (hp > 1) PuppetApplyHp(actor, 1 - hp, 0);
         Log("downed: the game's revive (exe+0x3AA8D0) on our Sora, then HP %d -> 1", hp);
     } else {
@@ -708,7 +703,7 @@ void DownedMickeyHold() {
 void DownedMickeyRevive() {
     if (!g_on || g_state != State::Down || !g_mickeyHold) return;
     g_mickeyHold = false;
-    g_reviveHp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot + 4));
+    g_reviveHp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot + 4));
     g_reviveWanted = true;
     Log("downed: the other player's Healing Light: getting up with full HP");
 }
@@ -740,7 +735,7 @@ void DownedFrame() {
     if (g_state == State::Up) return;
     __try {
         // The Drive Form ended: the game made a new normal Sora the player. The down continues on it.
-        if (g_formEnding && Read<std::uint8_t>(game::kInField) && Sora() && Sora() != g_actor) {
+        if (g_formEnding && ReadExe<std::uint8_t>(game::kInField) && Sora() && Sora() != g_actor) {
             g_formEnding = false;
             g_actor = Sora();
             g_rescueMotions = PuppetHasMotion(g_actor, kMotionLying) && PuppetHasMotion(g_actor, kMotionRescueGetUp);
@@ -753,7 +748,7 @@ void DownedFrame() {
                 kFormEndFrames);
         }
         // Room change, Continue or title: our Sora is a new actor; nothing to hold.
-        if (Sora() != g_actor || !Read<std::uint8_t>(game::kInField) || Read<std::uint8_t>(game::kNow) == 0xFF) {
+        if (Sora() != g_actor || !ReadExe<std::uint8_t>(game::kInField) || ReadExe<std::uint8_t>(game::kNow) == 0xFF) {
             GoUp("our Sora changed (room load); up again");
             return;
         }
@@ -780,7 +775,7 @@ void DownedFrame() {
             g_dieWanted = true;
             return;
         }
-        bool battle = Read<std::uint32_t>(game::kBattle) != 0;
+        bool battle = ReadExe<std::uint32_t>(game::kBattle) != 0;
         g_calmSince = battle ? 0 : (g_calmSince ? g_calmSince : g_frame);
         if (g_frame - g_since >= static_cast<std::uint64_t>(g_downFrames) ||
             (g_calmSince && g_frame - g_calmSince >= kAfterBattleFrames))
