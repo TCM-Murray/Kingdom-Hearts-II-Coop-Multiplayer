@@ -152,7 +152,6 @@ constexpr std::uintptr_t kSysJumper = 0xC;        // actor: handle of the object
 // The game functions the script calls use (VERIFIED_OFFSETS lead 'Grab calls').
 constexpr std::uintptr_t kStopAction = 0x3BFB70;    // (actor)          trap_obj_idle, first part
 constexpr std::uintptr_t kSetAction = 0x3B4DA0;     // (actor, action)  trap_obj_idle(actor) = action 0
-constexpr std::uintptr_t kCapture = 0x3C6CC0;       // (grabber + 0x158, actor, motion, float blend) -> int
 constexpr std::uintptr_t kSetPos = 0x3B6100;        // (actor, float[4])
 constexpr std::uintptr_t kSetDir = 0x3B6420;        // (actor, float[4])
 constexpr std::uintptr_t kAttach = 0x3D9FE0;        // (actor, parent, a, b): actor + 0x6A0 = the parent's handle
@@ -1730,7 +1729,7 @@ void Apply(const Event& e) {
                 std::memcpy(before, place, sizeof(before));
                 g_dirTraceUntil = g_frame + 12;
                 DirTrace(sora, "before the capture: motion, 0", static_cast<float>(e.a));
-                reinterpret_cast<PFN_Capture>(exe + kCapture)(by + 0x158, sora, e.a, blend);
+                reinterpret_cast<PFN_Capture>(exe + game::kCapture)(by + 0x158, sora, e.a, blend);
                 DirTrace(sora, "after the capture");
                 g_captureFrame = g_frame;
                 g_capturedNet = WorldSyncBoundTo(by, &g_capturedInstance);
@@ -2709,7 +2708,7 @@ bool FollowerCapture(std::uintptr_t boss, std::uintptr_t copy, std::int32_t moti
     FollowerGrab(boss);
     std::int32_t id = 0;
     __try {
-        id = reinterpret_cast<PFN_Capture>(ExeBase() + kCapture)(boss + 0x158, copy, motion, blend);
+        id = reinterpret_cast<PFN_Capture>(ExeBase() + game::kCapture)(boss + 0x158, copy, motion, blend);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("grab sync: follower: %s's capture %d of the copy failed (exception)", Model(boss), motion);
         return false;
