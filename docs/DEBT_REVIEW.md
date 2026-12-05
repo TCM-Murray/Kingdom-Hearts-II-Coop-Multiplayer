@@ -286,11 +286,11 @@ signature) is missed, so the counts are lower bounds.
   copies 46 to 0. `.text`, `.data`, `.pdata` and `.reloc` byte-identical to `d1a318f77e0c` after each step; bench
   `hud2` PASS. Left: nine addresses named in one file and written raw in another (MODLOG session 97; section 5's
   literal count says 17: those nine, six masks and sizes, and two false hits in log strings and comments).
-- **Step 2.1 done (session 97, 2026-12-05, commits 30ea559 to 6c379e8):** the last nine are declared in `game.hpp`
-  and every use is `game::kX`: `kTextEnd`, `kBaseTable` (common.hpp now includes game.hpp), `kCameraTarget`,
+- **Step 2.1 done (session 97, 2026-12-05, commits 30ea559 to e6ffed9):** the last ten are declared in `game.hpp`
+  and every use is `game::kX`: `kTextStart`, `kTextEnd`, `kBaseTable` (common.hpp now includes game.hpp), `kCameraTarget`,
   `kCrownPick` (crown.cpp's `kPick`; VERIFIED_OFFSETS also names `exe+0x1B3A30` so), `kTexAnimSet` (its `kSetter`),
-  `kFindMotion`, `kPlayerProtected`, `kProtectedFlags`, `kSave`. Section 5's literal count: 17 addresses to 8 (six
-  masks and sizes, the BAR magic, two false hits), extra copies 30 to 18. `.text`, `.data`, `.pdata` and `.reloc`
+  `kFindMotion`, `kPlayerProtected`, `kProtectedFlags`, `kSave`. Section 5's literal count: 17 addresses to 8, none a game
+  address (seven masks and sizes, the BAR magic `0x524142`), extra copies 30 to 18. `.text`, `.data`, `.pdata` and `.reloc`
   byte-identical to `99deb4a702ff` after each step; no bench (your pick). Left: five actor field offsets with
   private copies (`game.hpp` names them), moved when their files are touched.
 - **Step 2.2:** not started: TODO 8.14. The 30 helpers today (2026-12-04; section 2.2's table is older): 11 take an
