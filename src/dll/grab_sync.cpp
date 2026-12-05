@@ -181,6 +181,7 @@ constexpr std::uint32_t kStreamEndMs = 2000;
 constexpr std::uint64_t kMaxWaitFrames = 30;        // friend: an event waits at most this long for its playback time
 constexpr std::uint64_t kGrabberWaitFrames = 30;    // ... and for a grabber the host just made (TODO 1.339)
 constexpr float kShotNear = 30.0f;                  // friend: a scene camera waits until its owner is this close
+constexpr float kShotTurn = 10.0f;                  // friend: and a rider's Sora is turned this close to the host's copy (deg)
 constexpr std::uint64_t kShotWaitFrames = 15;       // ... at most this long after its playback time
 constexpr std::uint32_t kCarrying = 1u << 15;       // +0x18C: a parent that keeps a flag-1 rider (F735)
 constexpr std::uintptr_t kAttachFlags = 0x6A6;      // the attach's flags (F243); bit 0: dropped unless its parent carries
@@ -336,6 +337,7 @@ struct Inbound {
     Event e;
     std::uint64_t frame;  // ours, when it came
     std::uint64_t due;    // ours, when a scene camera (ShotReady) or a call for its grabber first waited, 0 before
+    std::uint64_t rode;   // a scene camera: ours, when its owner's attach on our Sora ran ahead of it (RideAhead), 0 none
 };
 Inbound g_inbox[64];
 int g_inboxCount = 0;
@@ -368,6 +370,9 @@ struct StreamStats {
     bool anchored;
     std::uint64_t anchorFrame;  // our frame of that capture: no write in it (a due sample would blend off the anchor)
     std::uint32_t anchorCutMs;  // the cut it was for
+    // Our Sora drawn against the host's copy at the held stream's last write (ShotReady's rider rule, TODO 1.375)
+    float drawnGap, drawnTurn;  // the gap, and the facing's (degrees)
+    std::uint64_t drawnFrame;   // ours, of that write
 };
 // shortcut: a held stream's first kBlendFrames writes slide our Sora to the host copy's place (1/6, 2/6 ... of the
 // gap) instead of one step (TODO 1.195, your pick 2026-11-13); for 0.1 s it is drawn up to that gap off the host's
@@ -543,12 +548,16 @@ void SendEvents(const Event* e, int n, bool reliable) {
 // Host: each queued scene camera gets its owner's place at the end of our frame (args[0..2] its bits, args[3] = 1) for
 // the friend's wait (ShotReady): a script can move the owner right after its camera call, in the same frame (Groundshaker
 // to its rush's start, F1036), and the friend's copy shows that place: its camera waited 15 frames (TODO 1.346).
+// Not an attached owner's: its place is its offset on its parent, (0, 0, 0) on Data Roxas riding a Sora, which let
+// the friend's shot start with its Roxas 987 off (TODO 1.375).
 void StampCameraOwners() {
     for (int i = 0; i < g_queueCount; ++i) {
         Event& e = g_queue[i];
         const std::uintptr_t owner = e.op == kOpCamera && e.netId ? WorldSyncHostActor(e.netId, e.instance) : 0;
         float at[3];
-        if (owner && ReadAny(owner + game::kActorPlace, &at[0]) && ReadAny(owner + game::kActorPlace + 4, &at[1]) &&
+        std::uint32_t parent = 0;
+        if (owner && ReadAny(owner + kAttachedTo, &parent) && !DecodeHandle(parent) &&
+            ReadAny(owner + game::kActorPlace, &at[0]) && ReadAny(owner + game::kActorPlace + 4, &at[1]) &&
             ReadAny(owner + game::kActorPlace + 8, &at[2])) {
             std::memcpy(e.args, at, sizeof(at));
             e.args[3] = 1;
@@ -1255,6 +1264,12 @@ void FollowHeldStream(std::uintptr_t sora) {
     if (turn > g_stream.turnMax) g_stream.turnMax = turn;
     *reinterpret_cast<float*>(sora + 0x640 + 0x40) = std::sin(*angle);
     *reinterpret_cast<float*>(sora + 0x640 + 0x48) = std::cos(*angle);
+    // Where this write puts our Sora against the host's copy (the next frame draws it there): a rider's shot waits
+    // for it (ShotReady). Measured before the write, a slide still to come passed as 0 (bench 2026-12-05).
+    const float w[3] = {at.pos[0] - p[0], at.pos[1] - p[1], at.pos[2] - p[2]};
+    g_stream.drawnGap = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    g_stream.drawnTurn = WrapAngle(at.angle - *angle) * 57.29578f;
+    g_stream.drawnFrame = g_frame;
     if (g_stream.writes++ == 0 && Logs()) Log("grab sync: our held Sora follows the host's copy (first gap %.0f)", gap);
     g_stream.sum += gap;
     if (gap > g_stream.max) g_stream.max = gap;
@@ -1764,6 +1779,11 @@ void Apply(const Event& e) {
                 float v[4];
                 std::memcpy(v, e.v, sizeof(v));
                 reinterpret_cast<PFN_Vec>(exe + kSetPos)(sora, v);
+                // The held stream goes on from here: from the capture's put-back before it, its first writes slid our
+                // Sora back across the arena and over 6 frames to the middle, where Data Roxas's steal had put both
+                // Soras (bench 2026-12-05, TODO 1.375); later writes add their gap to this place too.
+                std::memcpy(g_stream.wrote, v, sizeof(g_stream.wrote));
+                g_stream.based = true;
                 break;
             }
             case kOpDir: {
@@ -2048,6 +2068,33 @@ bool ShotReady(Inbound& in) {
     if (!in.due) in.due = g_frame;
     std::uintptr_t by = in.e.netId ? WorldSyncBoundActor(in.e.netId, in.e.instance) : 0;
     if (!by) return true;  // Apply leaves it and says why
+    if (in.rode) {
+        // Our owner went on our Sora ahead of the shot (RideAhead): from the next frame, once our Sora is drawn where
+        // and as the host's copy is (the rider turns with it: ours turned 71 deg in a take-back's first 6 frames),
+        // the shot takes its base from our riding owner, as the host's did from its own (TODO 1.375).
+        std::uintptr_t sora = 0;
+        std::uint32_t parent = 0;
+        // ... and drawn on it (the host's shot took its base at its Sora's place), so the shot's start is the ride's
+        const bool rides = ReadAny(ExeBase() + game::kListHead, &sora) && sora &&
+                           ReadAny(by + kAttachedTo, &parent) && DecodeHandle(parent) == sora &&
+                           Gap(reinterpret_cast<const float*>(by + 0x70), reinterpret_cast<const float*>(sora + 0x70)) <=
+                               kShotNear;
+        const bool drawn = g_stream.drawnFrame + 1 >= g_frame && g_stream.drawnGap <= kShotNear &&
+                           std::fabs(g_stream.drawnTurn) <= kShotTurn;
+        auto waited = static_cast<unsigned long long>(g_frame - in.rode);
+        if (rides && g_frame > in.rode && drawn) {
+            if (Logs())
+                Log("grab sync: the host's scene camera '%.4s' waited %llu frames for our %s to ride our Sora as the "
+                    "host's copy is drawn", in.e.name, waited, Model(by));
+            return true;
+        }
+        if (waited < kShotWaitFrames) return false;
+        Log("grab sync: the host's scene camera '%.4s' starts after %llu frames anyway: our %s on our Sora %d; our "
+            "Sora drawn %.0f from the host's copy, turned %.0f deg (the held stream's frame %llu)", in.e.name, waited,
+            Model(by), rides ? 1 : 0, g_stream.drawnGap, g_stream.drawnTurn,
+            static_cast<unsigned long long>(g_stream.drawnFrame));
+        return true;
+    }
     float owner = Gap(reinterpret_cast<const float*>(by + 0x70), in.e.v);
     // ... or by its place at the end of the host's frame, against ours (TODO 1.346)
     float place = -1.0f;
@@ -2067,6 +2114,28 @@ bool ShotReady(Inbound& in) {
     Log("grab sync: the host's scene camera '%.4s' starts after %llu frames anyway: our %s %.0f from the host's (by "
         "its place at the host's frame end: %.0f, -1 none sent)", in.e.name, waited, Model(by), owner, place);
     return true;
+}
+
+// Friend: a scene camera whose owner attaches itself to our Sora in the same script step (Data Roxas's take-back:
+// camera, then attach): that attach runs first, so our owner rides our Sora when the shot takes its base. In the
+// host's order it waited behind the camera, and the shot's base went to our owner's place before its jump
+// (TODO 1.375). Index i is the camera's; the attach leaves the inbox.
+void RideAhead(int i) {
+    Inbound& cam = g_inbox[i];
+    for (int j = i + 1; j < g_inboxCount; ++j) {
+        const Event& e = g_inbox[j].e;
+        if (static_cast<std::int32_t>(e.ms - cam.e.ms) > static_cast<std::int32_t>(kStepMs)) return;
+        if (e.op != kOpAttach || e.raw == 1 || e.netId != cam.e.netId || e.instance != cam.e.instance) continue;
+        const Event attach = e;
+        std::memmove(&g_inbox[j], &g_inbox[j + 1], (g_inboxCount - j - 1) * sizeof(Inbound));
+        --g_inboxCount;
+        Apply(attach);
+        cam.rode = g_frame;
+        if (Logs())
+            Log("grab sync: the host's attach (%d, %d) of the scene camera '%.4s''s owner on our Sora ran ahead of it",
+                attach.a, attach.b, cam.e.name);
+        return;
+    }
 }
 
 }  // namespace
@@ -3812,7 +3881,7 @@ void GrabSyncOnPacket(const char* buf, int n) {
         Event e;  // the calls come once each, in order (reliable grab stream)
         std::memcpy(&e, buf + sizeof(Packet) + i * sizeof(Event), sizeof(e));
         if (e.op == kOpHeldPlace) AddHeldPlace(e);
-        else if (g_inboxCount < 64) g_inbox[g_inboxCount++] = {e, g_frame, 0};
+        else if (g_inboxCount < 64) g_inbox[g_inboxCount++] = {e, g_frame, 0, 0};
     }
 }
 
@@ -4097,6 +4166,7 @@ void GrabSyncFrame() {
                     static_cast<unsigned long long>(g_frame - in.due), in.e.netId,
                     WorldSyncBoundActor(in.e.netId, in.e.instance) ? "ours is here" : "none came");
             }
+            if (now && in.e.op == kOpCamera && !in.rode) RideAhead(i);
             if (now && in.e.op == kOpCamera && !ShotReady(in)) {
                 now = false, waiting = true;
                 if (g_placeSync) g_callsWaitMs = in.e.ms ? in.e.ms : 1;  // the held stream's start waits too
