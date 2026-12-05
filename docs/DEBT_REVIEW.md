@@ -279,6 +279,13 @@ signature) is missed, so the counts are lower bounds.
   six second names (`kFriend1Actor`, `kPlayer`, `kHandleOf`, `kMotionStep`, `kRecords`, `kRecord`). Exe addresses
   declared in 2+ files: 47 to 36, extra copies 87 to 46 (section 5's count). `.text`, `.data`, `.pdata` and `.reloc`
   byte-identical after each step; bench `hud2` PASS.
+- **Step 2.1, declared copies done (session 97, 2026-12-05, commits 1dc525b to 375a879):** `game.hpp` declares the
+  other 36 addresses and every file uses `game::kX`. One name where files differed: `kBattle` (for `kAntiInBattle`,
+  `kRcMode`: all seven readers test one u32 battle state), `kRunningLimit`, `kFilePass`, `kTargetInit` /
+  `kTargetSet`, `kMenuBusy`, `kCrowdAreas` / `kCrowdAreaCount`. Exe addresses declared in 2+ files: 36 to 0, extra
+  copies 46 to 0. `.text`, `.data`, `.pdata` and `.reloc` byte-identical to `d1a318f77e0c` after each step; bench
+  `hud2` PASS. Left: ten addresses written raw in a second file (MODLOG session 97; section 5's literal count says
+  17, the other seven are masks and sizes).
 - **Step 2.2:** not started: TODO 8.14. The 30 helpers today (2026-12-04; section 2.2's table is older): 11 take an
   exe offset (coop_save, downed, follow, fx_pool, game_over, link_menu, link_watch, mickey_sync, pause_sync, skip_sync,
   title_menu), 17 a full address with a raw read, 2 use `ReadAny` (copy_blade, form_look).
