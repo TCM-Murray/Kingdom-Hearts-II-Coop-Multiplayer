@@ -77,7 +77,6 @@ constexpr std::uintptr_t kActorTeam = 0x4DC;  // u32 lead: 0 untouchable, 1 part
 // +0x26 reaction, +0x27 hit kind, +0x28 damage.
 constexpr std::uintptr_t kApplyHit = 0x3D3BA0;
 constexpr std::uint8_t kApplyHitBytes[] = {0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
-constexpr std::uintptr_t kProtectedFlags = 0x3D3570;   // (actor) -> one of its "can't be hit" states
 constexpr std::uintptr_t kInReaction = 0x3D4880;       // (actor) -> in a hit reaction (Once More's test)
 // The body's reaction to a hit (Ghidra session 37, VERIFIED_OFFSETS Leads "The player's hit reaction"; TODO 1.79).
 constexpr std::uintptr_t kPlayerReaction = 0x3A73D0;   // player class vtable +0xC8: (class, actor, hit) -> exe+0x3D2FE0
@@ -1915,7 +1914,7 @@ int OurHitRules(std::uintptr_t sora, int damage, std::uint32_t info, int reactio
     auto u32 = [sora](std::uintptr_t off) { return *reinterpret_cast<const std::uint32_t*>(sora + off); };
     std::uint32_t status = (u32(0xD10) | u32(0xD14)) & ~u32(0xD18);
     // Protection (exe+0x3D60C0's first check).
-    bool flags = reinterpret_cast<bool(__fastcall*)(std::uintptr_t)>(ExeBase() + kProtectedFlags)(sora);
+    bool flags = reinterpret_cast<bool(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kProtectedFlags)(sora);
     bool b126 = (*reinterpret_cast<const std::uint8_t*>(sora + 0x126) & 1) != 0;
     bool timer = *reinterpret_cast<const float*>(sora + 0xD70) > 0.0f;
     bool b9b8 = (u32(0x9B8) & 4) != 0;

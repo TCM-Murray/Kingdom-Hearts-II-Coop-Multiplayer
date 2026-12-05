@@ -332,7 +332,7 @@ void StarReport(std::uint64_t arg, std::uint64_t result) {
         using PFN_One = bool(__fastcall*)(std::uintptr_t);
         std::uintptr_t cls = DecodeHandle(Read<std::uint32_t>(a));
         bool prot = cls && reinterpret_cast<PFN_Check>(ExeBase() + game::kPlayerProtected)(cls, a);
-        bool inner = reinterpret_cast<PFN_One>(ExeBase() + 0x3D3570)(a);
+        bool inner = reinterpret_cast<PFN_One>(ExeBase() + game::kProtectedFlags)(a);
         Log("star: %s reads 'star' (frame %llu): +0x6C8 %08X, class check %d (exe+0x3D3570 %d; +0x120 %08X, +0x18C "
             "%08X, +0x9B8 %08X, +0x126 %02X, +0xD70 %.1f, exe+0x2A11400 %08X), motion %d, HP slot %u",
             a == ours ? "our Sora" : a == PuppetCloneActor() ? "the copy" : "another player actor",
