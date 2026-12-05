@@ -68,29 +68,29 @@ every use, or the pointer is only compared.
 **grab_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :258 g_grabber | actor (the grabbing enemy) | ptr | R10+R8 | - (Trace and Model are `__try`; :3954 passes it to AggroBossActedOn after the grab) | never (overwritten :724) | Y |
-| :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R10 (log Model) + R8 + R7a | - | :3214; free hook GrabSyncOnActorFree :3675 (:3680) | Y |
-| :320 g_launchBy | actor | ptr + frame | R8+R5 (60 frames) | GrabSyncCopyLaunchedBy :3451 | never | N |
-| :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2444 | only its flag is cleared | Y |
-| :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :3920 | :729, :3948 | N |
-| :317 g_flashes[].by, :678 g_early[].by, :2025 g_arenaBy, :2033 g_arenaParked, :2338 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :646, SendEarlyMotions :702, ArenaCall :2044, SendParkedArena :2078, PartyWarpPlace :2350 | next frame | N |
-| :393 g_victims[].grabber, :397 g_capturedBy[] | actor | ptr | R8+R6 (map id) | ClearVictimsOnRoomChange :751 | :755-756 on a map change (misses a reload of the same room) | N |
-| :402 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :407 | :3081, room :757 | N |
-| :584 g_ourWhiteBy | actor | ptr | R8+R7 | - | :589, :758 | N |
-| :829 g_offCarpetCopy | actor (copy) | ptr + since | R8+R4 | KeepCopyOnCarpet :833 | same function | N |
-| :933 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :957 | :3873 | N |
-| :1216 g_flownOn | actor (our Sora) | ptr | R8+R7 | :1793 | never (only its flag) | N |
-| :1353 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1371 | same function | N |
-| :1402 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + room | R2+R6+R7a | ScopeStillThere :1436 (WorldMirrorListed) | EndScope :1427, free hook | N |
-| :1917 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :1946 | same function | N |
-| :2040 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2118 | same function | N |
-| :2178 g_jump | 2 actors | ptr + epoch + 30 s | R8+R4+R6+R5 | JumpSoras :2183, JumpFollowFrame :2326 | :2306 | N |
-| :2578 g_follower (.copy, .cameraBy) | copy + boss by netId | ptr + netId + epoch | R4+R6; cameraBy R8 | FollowerCopy :2588, FollowerFrame :2854 | FollowerOff :2715 (cameraBy never, :2716) | N |
-| :2892 g_protected[] | 2 actors | ptr + room-load count | R6+R4+R9 | NoteProtect :2894 | same function | N |
-| :2940 g_second | actor | ptr + frame | R4+R5 | CheckSecondCapture :2964 | same function | N |
-| :3508 g_lead.holder | actor (boss) | ptr + epoch | R8+R6 | GrabSyncHostLeads :3511 | new epoch | N |
-| :3571 g_thrown.weapon | weapon actor (the copy's thrown Keyblade) | ptr + bone | R8+R4 | GrabSyncThrownWeapon :3573 | :3583 only (0.2 s idle) | N |
-| :3612 g_zoneBoard, :3613 g_zoneRow | actor (Hop On board) | ptr + row | R6+R8 | ZoneBack :3630 | GrabSyncForgetRide :3640 | N |
+| :258 g_grabber | actor (the grabbing enemy) | ptr | R10+R8 | - (Trace and Model are `__try`; :4023 passes it to AggroBossActedOn after the grab) | never (overwritten :736) | Y |
+| :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R10 (log Model) + R8 + R7a | - | :3264; free hook GrabSyncOnActorFree :3744 (:3749) | Y |
+| :320 g_launchBy | actor | ptr + frame | R8+R5 (60 frames) | GrabSyncCopyLaunchedBy :3520 | never | N |
+| :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2487 | only its flag is cleared | Y |
+| :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :3989 | :741, :4017 | N |
+| :317 g_flashes[].by, :690 g_early[].by, :2067 g_arenaBy, :2075 g_arenaParked, :2380 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :658, SendEarlyMotions :714, ArenaCall :2086, SendParkedArena :2120, PartyWarpPlace :2392 | next frame | N |
+| :405 g_victims[].grabber, :409 g_capturedBy[] | actor | ptr | R8+R6 (map id) | ClearVictimsOnRoomChange :763 | :767-756 on a map change (misses a reload of the same room) | N |
+| :414 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :419 | :3131, room :769 | N |
+| :596 g_ourWhiteBy | actor | ptr | R8+R7 | - | :601, :770 | N |
+| :841 g_offCarpetCopy | actor (copy) | ptr + since | R8+R4 | KeepCopyOnCarpet :845 | same function | N |
+| :945 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :969 | :3942 | N |
+| :1246 g_flownOn | actor (our Sora) | ptr | R8+R7 | :1837 | never (only its flag) | N |
+| :1383 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1401 | same function | N |
+| :1432 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + room | R2+R6+R7a | ScopeStillThere :1466 (WorldMirrorListed) | EndScope :1457, free hook | N |
+| :1957 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :1986 | same function | N |
+| :2082 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2160 | same function | N |
+| :2220 g_jump | 2 actors | ptr + epoch + 30 s | R8+R4+R6+R5 | JumpSoras :2225, JumpFollowFrame :2368 | :2348 | N |
+| :2628 g_follower (.copy, .cameraBy) | copy + boss by netId | ptr + netId + epoch | R4+R6; cameraBy R8 | FollowerCopy :2638, FollowerFrame :2904 | FollowerOff :2765 (cameraBy never, :2766) | N |
+| :2942 g_protected[] | 2 actors | ptr + room-load count | R6+R4+R9 | NoteProtect :2944 | same function | N |
+| :2990 g_second | actor | ptr + frame | R4+R5 | CheckSecondCapture :3014 | same function | N |
+| :3577 g_lead.holder | actor (boss) | ptr + epoch | R8+R6 | GrabSyncHostLeads :3580 | new epoch | N |
+| :3640 g_thrown.weapon | weapon actor (the copy's thrown Keyblade) | ptr + bone | R8+R4 | GrabSyncThrownWeapon :3642 | :3652 only (0.2 s idle) | N |
+| :3681 g_zoneBoard, :3682 g_zoneRow | actor (Hop On board) | ptr + row | R6+R8 | ZoneBack :3699 | GrabSyncForgetRide :3709 | N |
 
 **shared_move.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -275,13 +275,13 @@ every use, or the pointer is only compared.
    handle at +8, player class), through PuppetCloneActor :3572; 18 other files call it and compare their own pointer.
 4. world_sync's enemy table: cleared by the free hook, AgeEnemies :441 (30 frames), SameEnemy :401 (object id,
    serial, HP). Others reach it by netId: WorldSyncBoundActor from 6 files, WorldSyncHostActor from 3.
-5. A list walk plus an object id or row: stand_in, motion_mirror IsSource :1833, grab_sync ScopeStillThere :1436,
+5. A list walk plus an object id or row: stand_in, motion_mirror IsSource :1833, grab_sync ScopeStillThere :1466,
    world_census MadeFor :870.
 6. An object id plus a load epoch: summon_sync Live :131.
 7. A party or player slot read again: world_sync CompanionSlot :718, companion_heal SeenFor :86, mickey_sync,
    downed, coop_save.
 8. The game's actor-free hook, form_look.cpp:185 (`exe+0x3B4E80`): the only strong "cleared by an event", with 4
-   users (world_sync :2680, grab_sync :3675, summon_sync :429, form_look's `g_ended`). motion_mirror (a constructor
+   users (world_sync :2680, grab_sync :3744, summon_sync :429, form_look's `g_ended`). motion_mirror (a constructor
    hook, :1388) and menu_sora (FreeOurs :178) have their own game hooks; every other "cleared by an event" is one of
    our own room tests.
 
@@ -290,7 +290,7 @@ FxPart :779); walks of holder and record lists (FormLookHolderListed form_look.c
 :1905, world_mirror HolderHolds :976). **Files: 1 shared rule:** FormLookLiveFileAt form_look.cpp:1992 (form_look,
 motion_mirror, summon_sync).
 
-**A room change, 5 keys:** kNow's map id (puppet :3668, grab_sync :752, shared_move), kInField (puppet :3669, with the
+**A room change, 5 keys:** kNow's map id (puppet :3668, grab_sync :764, shared_move), kInField (puppet :3669, with the
 map id), WorldSyncEpoch world_sync.cpp:2555 (grab_sync, reaction_sync, spawn_sync), summon_sync OwnLoad :124,
 companion_heal's own room key :88. The map-id keys of grab_sync and shared_move miss a reload of the same room.
 

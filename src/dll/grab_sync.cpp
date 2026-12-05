@@ -326,6 +326,11 @@ Event g_parkedPlace{};
 std::uintptr_t g_parkedPlaceBy = 0;  // its script's actor, this frame only, for the log
 std::uint32_t g_parkedPlaceMs = 0;   // our clock then: it goes only with a call of the same script step (kStepMs)
 bool g_placeParked = false;
+// Its turn of the copy in the same frame (1/1 trap_obj_set_rot: Genie Jafar's Roll Up between its place and its capture,
+// the Thresholder, F_TR030): sent as a facing call, parked and sent as the place is, after it (TODO 1.367, part A).
+Event g_parkedDir{};
+std::uint32_t g_parkedDirMs = 0;
+bool g_dirParked = false;
 std::uint32_t g_scriptPlaces = 0;
 bool g_placeSync = true;  // KH2COOP_GRAB_PLACE (both games): the script's place, one step's calls, the start's order
 
@@ -348,6 +353,8 @@ std::uint64_t g_letGoFrame = 0;  // host: our frame at our last let go (GrabSync
 // The host's clock at its script's last place for the held copy (kOpScriptPlace; 0 = none): the held places sampled
 // up to it are of the place before, so FollowHeldStream holds ours there until a later one is due (F568).
 std::uint32_t g_cutMs = 0;
+bool g_cutScript = false;  // that cut is a script's place (kOpScriptPlace), not a teleport (read only while g_cutMs)
+float g_cutPos[3] = {};    // and where it put our Sora
 std::uint32_t g_callsWaitMs = 0;  // this frame: the host's clock of a grab call held back behind a scene camera
 constexpr std::uint32_t kStepMs = 4;  // calls this close on the host's clock are one script step (frames are ~16)
 struct StreamStats {
@@ -359,6 +366,11 @@ struct StreamStats {
     float wroteAngle;        // and the facing
     bool based;              // wrote holds the place a capture was put back to (the first write's base)
     bool rebase;             // our Sora was attached since our last write: wrote is stale (TODO 1.347)
+    // TODO 1.367: a capture after a script place kept its own anchor in this grab (our update puts our Sora there, as
+    // the host's copy, F1129): wrote is taken from the place after that update, and 1.321's base rule stands aside
+    bool anchored;
+    std::uint64_t anchorFrame;  // our frame of that capture: no write in it (a due sample would blend off the anchor)
+    std::uint32_t anchorCutMs;  // the cut it was for
 };
 // shortcut: a held stream's first kBlendFrames writes slide our Sora to the host copy's place (1/6, 2/6 ... of the
 // gap) instead of one step (TODO 1.195, your pick 2026-11-13); for 0.1 s it is drawn up to that gap off the host's
@@ -1065,6 +1077,11 @@ void DirTrace(std::uintptr_t sora, const char* what, float a = 0.0f, float b = 0
         m[12], m[13], m[14]);
 }
 
+float Gap(const float* a, const float* b) {
+    float d[3] = {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+    return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+}
+
 // Friend, after our Sora's own update: its place and facing become the host copy's at the playback time.
 void FollowHeldStream(std::uintptr_t sora) {
     std::uint32_t target = AvatarLinkPlaybackSenderMs();
@@ -1083,14 +1100,24 @@ void FollowHeldStream(std::uintptr_t sora) {
         g_stream.rebase = false;
         auto* place = reinterpret_cast<const float*>(sora + game::kActorPlace);
         if (Logs())
-            Log("grab sync: our held Sora is off its parent: the stream goes on from its place (%.0f, %.0f, %.0f), not "
-                "our last write before the attach (%.0f, %.0f, %.0f)", place[0], place[1], place[2], g_stream.wrote[0],
+            Log("grab sync: our held Sora is %s: the stream goes on from its place (%.0f, %.0f, %.0f), not "
+                "our last write before (%.0f, %.0f, %.0f)",
+                g_stream.anchored && g_cutMs && g_stream.anchorCutMs == g_cutMs
+                    ? "on its capture's own anchor after a script place (TODO 1.367)"
+                    : "off its parent", place[0], place[1], place[2], g_stream.wrote[0],
                 g_stream.wrote[1], g_stream.wrote[2]);
         std::memcpy(g_stream.wrote, place, sizeof(g_stream.wrote));
         g_stream.wroteAngle = *reinterpret_cast<const float*>(sora + 0x640 + 0x4C);
     }
     int first = 0;  // after a script's place: the first held place sampled after it
     while (g_cutMs && first < g_placeCount && static_cast<std::int32_t>(g_places[first].ms - g_cutMs) <= 0) ++first;
+    // The host's first sample after its script's place can still be the copy drawn on that place: 1/148 rebuilds the
+    // matrix at once (F573), before the copy's update. Off the anchor we keep, one such sample pulled our Sora 0.27 of
+    // the way back (L2243). Only that one, within a host frame of the place: a copy really standing there is used next.
+    constexpr std::uint32_t kHostFrameMs = 17;
+    if (g_cutMs && g_cutScript && g_stream.anchored && g_stream.anchorCutMs == g_cutMs && first < g_placeCount &&
+        g_places[first].ms - g_cutMs <= kHostFrameMs && Gap(g_places[first].pos, g_cutPos) < 1.0f)
+        ++first;
     if (!g_cutMs && static_cast<std::int32_t>(target - g_places[0].ms) < 0) {
         ++g_stream.waiting;
         // kept where the capture was put back, or (the playback clock stepped back) at our last write, not on the
@@ -1118,10 +1145,13 @@ void FollowHeldStream(std::uintptr_t sora) {
     if (g_cutMs) {
         // Held at the script's place until a place sampled after it is due, then only those: one blended across the
         // jump drew our Sora 0.29 of the way, 1070 off, with Cerberus's throw's first pose (F568).
-        if (first == g_placeCount || static_cast<std::int32_t>(target - g_places[first].ms) < 0) {
+        // and in a capture's frame that kept its anchor: a sample due already was drawn by the host off the anchor,
+        // our update drew this frame from the script's place: blended from the anchor it would land off (TODO 1.367)
+        if (first == g_placeCount || static_cast<std::int32_t>(target - g_places[first].ms) < 0 ||
+            g_stream.anchorFrame == g_frame) {
             std::memcpy(reinterpret_cast<float*>(sora + 0x640 + 0x30), g_stream.wrote, sizeof(g_stream.wrote));
             ++g_stream.placed;
-            DirTrace(sora, "held at the script's place");
+            DirTrace(sora, g_stream.anchored ? "held at its capture's anchor" : "held at the script's place");
             return;
         }
         std::memmove(&g_places[0], &g_places[first], (g_placeCount - first) * sizeof(HeldPlace));
@@ -1653,6 +1683,7 @@ void Apply(const Event& e) {
                     g_stream.wroteAngle = *reinterpret_cast<const float*>(sora + 0x640 + 0x4C);
                     g_stream.based = true;
                     g_cutMs = e.ms ? e.ms : 1;
+                    g_cutScript = false;  // a scene's teleport: its writes ease on from there, as before (1.171)
                 }
                 if (Logs())
                     Log("grab sync: the host's teleport to (%.0f, %.0f, %.0f) %s", v[0], v[1], v[2],
@@ -1679,6 +1710,17 @@ void Apply(const Event& e) {
                 // was; the stream's last write there hung our Sora 900 off the hook (your run, 2026-11-15).
                 if (DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo))) {
                     std::memcpy(place, before, sizeof(before));
+                } else if (g_cutMs && g_cutScript) {
+                    // After the host's script place (and its facing, part A) our Sora stood and faced as the copy did,
+                    // so this capture's anchor is the copy's own: our update puts our Sora there in this frame (F1129),
+                    // where the host's shot finds it. Putting it back pulled it to the script's place and the friend's
+                    // Facedown camera was framed ~7,500 off (TODO 1.367). The stream's base is taken from the place
+                    // after that update (the rebase in FollowHeldStream), not from the call (F560 isn't relied on).
+                    g_stream.based = true;
+                    g_stream.rebase = true;
+                    g_stream.anchored = true;
+                    g_stream.anchorFrame = g_frame;
+                    g_stream.anchorCutMs = g_cutMs;
                 } else if (g_placeCount || g_cutMs) {
                     if (!g_stream.writes) {
                         std::memcpy(g_stream.wrote, before, sizeof(before));
@@ -1729,6 +1771,8 @@ void Apply(const Event& e) {
                 DirTrace(sora, "after the script place");
                 g_stream.based = true;  // the held stream's base from here: its writes, a capture's put-back
                 g_cutMs = e.ms ? e.ms : 1;
+                std::memcpy(g_cutPos, v, sizeof(g_cutPos));
+                g_cutScript = true;
                 break;
             }
             case kOpArenaPlace: {  // the host's script placed its Sora in a changed arena: ours goes there too
@@ -1897,17 +1941,13 @@ void Apply(const Event& e) {
     }
 }
 
-float Gap(const float* a, const float* b) {
-    float d[3] = {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-    return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-}
-
 // Friend (TODO 1.321, F989): a host shot takes its base matrix a frame after it starts (F491). Ours starts once our
-// owner stands where the host's did (ShotReady), but by its base frame our owner may have moved on with the host's
-// stream: Genie Jafar follows the Roll Up's swing, and the friend's shot was framed 2966 aside and 2358 low, while
-// the host's own was based on Jafar where the call found him. So a base taken from our owner after it moved past
-// kShotNear is set to our owner's matrix at the start. The owner is found again by world sync's number; the base is
-// only compared with the game's own pointer, read each frame.
+// owner stands where the host's did (ShotReady), but by its base frame our owner may have moved on: the friend's Roll
+// Up shot was framed 2966 aside and 2358 low. So a base taken from our owner after it moved past kShotNear is set to
+// our owner's matrix at the start. The likely real cause (L2242): the owner rides our held Sora's bone, and our hold
+// kept that Sora on the script's place, unturned. Where the hold now keeps the capture's own anchor (TODO 1.367) the
+// base is already the host's, so this rule stands aside in that grab. The owner is found again by world sync's
+// number; the base is only compared with the game's own pointer, read each frame.
 struct BaseFix {
     std::uint16_t netId, instance;
     std::uint64_t frame;  // ours, at the shot's start; 0 = none
@@ -1959,16 +1999,18 @@ void BaseFixFrame() {
     if (Identity(f)) return;  // not taken yet
     g_baseFix.frame = 0;
     bool fromOwner = Gap(f + 12, o + 12) < 1.0f, moved = Gap(o + 12, s + 12) > kShotNear;
-    if (fromOwner && moved) {
+    const bool anchored = g_stream.anchored;  // our hold kept the capture's anchor in this grab (TODO 1.367)
+    if (fromOwner && moved && !anchored) {
         std::memcpy(reinterpret_cast<void*>(base), g_baseFix.start, sizeof(g_baseFix.start));
         ++g_baseFixes;
     }
     if (Logs())
         Log("grab sync: the host's shot took its base %s (%.0f, %.0f, %.0f): %s", fromOwner ? "from our owner at" : "at",
             f[12], f[13], f[14],
-            fromOwner && moved ? "set to our owner's place at the start (TODO 1.321)"
-            : fromOwner        ? "our owner hadn't moved: kept"
-                               : "not our owner's: kept");
+            fromOwner && moved && anchored ? "our hold kept the capture's anchor in this grab: kept (TODO 1.367)"
+            : fromOwner && moved           ? "set to our owner's place at the start (TODO 1.321)"
+            : fromOwner                    ? "our owner hadn't moved: kept"
+                                           : "not our owner's: kept");
 }
 
 // Friend: may a host scene camera start now (see the top)? Our owner is found again each frame by world sync's number:
@@ -2441,15 +2483,23 @@ void ScriptPlace(const std::uint64_t* args) {
 // Host: a grab call on the copy is about to be queued: a place parked in the same script step goes first, in the
 // script's order; one from an earlier step that no grab took stays ours (an RC's script event runs in our frame
 // start, before GrabSyncFrame drops it).
+// Its turn (1/1) goes after the place, whichever the script made first: the place call doesn't turn (TODO 1.367).
 void QueueParkedPlace() {
-    if (!g_placeParked) return;
-    g_placeParked = false;
-    if (AvatarLinkNowMs() - g_parkedPlaceMs > kStepMs) return;
-    Queue(g_parkedPlace);
-    if (Logs())
-        Log("grab sync: %s's place for the copy (%.0f, %.0f, %.0f), made as its grab starts, sent to the friend ahead of "
-            "the grab (%u so far)", Model(g_parkedPlaceBy), g_parkedPlace.v[0], g_parkedPlace.v[1], g_parkedPlace.v[2],
-            ++g_scriptPlaces);
+    const std::uint32_t now = AvatarLinkNowMs();
+    if (g_placeParked && now - g_parkedPlaceMs <= kStepMs) {
+        Queue(g_parkedPlace);
+        if (Logs())
+            Log("grab sync: %s's place for the copy (%.0f, %.0f, %.0f), made as its grab starts, sent to the friend "
+                "ahead of the grab (%u so far)", Model(g_parkedPlaceBy), g_parkedPlace.v[0], g_parkedPlace.v[1],
+                g_parkedPlace.v[2], ++g_scriptPlaces);
+    }
+    if (g_dirParked && now - g_parkedDirMs <= kStepMs) {
+        Queue(g_parkedDir);
+        if (Logs())
+            Log("grab sync: its turn of the copy (%.1f deg), made as its grab starts, sent to the friend ahead of the "
+                "grab (TODO 1.367)", std::atan2(g_parkedDir.v[0], g_parkedDir.v[2]) * 57.29578f);
+    }
+    g_placeParked = g_dirParked = false;
 }
 
 // Host: a die / card call while a boss's script runs with the copy as the player: the friend's (see the top).
@@ -3245,6 +3295,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     switch (index) {
         case 74: case 153: case 79: case 102: case 220: case 146: target = 0; break;  // idle, reset_pos, set_dir,
                                                                                      // detach, move_to_space, hitback
+        case 1: target = 0; break;                    // set_rot (actor, angle): only held or with a grab (TODO 1.367)
         case 179: case 180: target = 0; break;        // set_fall_motion, set_land_motion (actor, motion)
         case 58: case 217: target = 0; break;         // fly (actor, vec, factor), set_pos_trans (actor, vec):
                                                       // only in a grab, below
@@ -3383,6 +3434,16 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
             e.op = index == 153 ? kOpPos : kOpDir;
             if (!ReadVec(args[1], e.v)) return false;
             break;
+        case 1: {  // (actor, angle): sent as set_dir's vector, which faces the angle (+0x680 sin, +0x688 cos)
+            const std::uint32_t bits = static_cast<std::uint32_t>(args[1]);
+            float a;
+            std::memcpy(&a, &bits, sizeof(a));
+            if (a != a) return false;
+            e.op = kOpDir;
+            e.v[0] = std::sin(a);
+            e.v[2] = std::cos(a);
+            break;
+        }
         case 102:
             e.op = kOpDetach;
             e.b = offCopy ? 1 : 0;
@@ -3430,6 +3491,14 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
             g_bothBy = both ? grabber : 0;
             SendParkedFlashes(by);  // its flash came first (Cerberus)
             break;
+    }
+    // A turn of a copy no grab holds yet: parked for this step's grab call, after its place (QueueParkedPlace); a
+    // turn with no grab after it stays ours, as before.
+    if (index == 1 && !(g_grab && StillGrabbed(copy))) {
+        g_parkedDir = e;
+        g_parkedDirMs = AvatarLinkNowMs();
+        g_dirParked = true;
+        return false;
     }
     // A friend's script's camera alone isn't a grab, nor is one the enemy starts for the copy as its player.
     if (e.op != kOpDetach && !friends && !forCopy && !launch && !bothOnly) {
@@ -3879,7 +3948,7 @@ void GrabSyncFrame() {
     }
     if (g_carryWait.rider) KeepRiderOn();  // both games (HoldOn)
     if (g_host) {
-        g_placeParked = false;  // a place parked last frame that no grab call took: the copy wasn't grabbed
+        g_placeParked = g_dirParked = false;  // parked last frame and no grab call took them: the copy wasn't grabbed
         SendParkedArena();
         CheckSecondCapture();
         FollowerFrame();  // TODO 1.338 step 3: its end frees the copy before the held place and the let go below
