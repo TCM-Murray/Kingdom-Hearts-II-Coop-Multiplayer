@@ -444,16 +444,11 @@ bool g_scriptGrabEnd = true;  // KH2COOP_SCRIPT_GRAB_END: a refused grab's one-s
 std::uint32_t g_scriptGrabsRefused = 0, g_scriptRunsEnded = 0, g_scriptRunsKept = 0;
 std::uint32_t g_traceLines = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 // A script's actor argument as these calls read it: a handle to an object whose +4 is the actor's handle.
 std::uintptr_t ActorArg(std::uint64_t arg) {
     __try {
         std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(arg));
-        return x ? DecodeHandle(Read<std::uint32_t>(x + 4)) : 0;
+        return x ? DecodeHandle(ReadAt<std::uint32_t>(x + 4)) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -461,7 +456,7 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = a ? Read<std::uintptr_t>(a + kObjRow) : 0;
+        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";
@@ -481,7 +476,7 @@ bool OwnsEveryCamera(std::uintptr_t by) {
 }
 
 bool Logs() {
-    std::uint32_t room = Read<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
+    std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
     if (room != g_room) {
         g_room = room;
         g_logs = 0;
@@ -491,8 +486,8 @@ bool Logs() {
 
 bool StillGrabbed(std::uintptr_t a) {
     __try {
-        return Read<std::uintptr_t>(a + kHook) || (Read<std::uint32_t>(a + kFlags18C) & kCaptured) ||
-               DecodeHandle(Read<std::uint32_t>(a + kAttachedTo));
+        return ReadAt<std::uintptr_t>(a + kHook) || (ReadAt<std::uint32_t>(a + kFlags18C) & kCaptured) ||
+               DecodeHandle(ReadAt<std::uint32_t>(a + kAttachedTo));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -516,7 +511,7 @@ void TraceOne(char* out, std::size_t size, std::uintptr_t a) {
     std::snprintf(out, size,
                   "motion %d clock %.1f triggers 0x%02X drawn (%.0f, %.0f, %.0f) place (%.0f, %.0f, %.0f)"
                   " facing %.0f deg",
-                  Read<std::int32_t>(a + 0x180), Read<float>(a + 0x19C), Read<std::uint8_t>(a + 0x2AD), m[12], m[13],
+                  ReadAt<std::int32_t>(a + 0x180), ReadAt<float>(a + 0x19C), ReadAt<std::uint8_t>(a + 0x2AD), m[12], m[13],
                   m[14], p[0], p[1], p[2], p[7] * 57.29578f);  // +0x640 +0x4C: the facing, radians
 }
 
@@ -587,7 +582,7 @@ bool ReadName(std::uint64_t arg, char* name) {
         std::uintptr_t p = DecodeHandle(static_cast<std::uint32_t>(arg));
         if (!p) return false;
         for (int i = 0; i < 4; ++i) {
-            name[i] = Read<char>(p + i);
+            if (!ReadAny(p + i, &name[i])) return false;
             if (!name[i]) break;
         }
         return true;
@@ -760,14 +755,14 @@ bool FriendsScript(std::uintptr_t by) { return by && ReactionSyncPlayerOf(by) ==
 bool EnemysScript(std::uintptr_t by) {
     std::uint32_t team = 0;
     __try {
-        team = by ? Read<std::uint32_t>(by + kTeam) : 0;
+        team = by ? ReadAt<std::uint32_t>(by + kTeam) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     return team == 2 || team == 3 || WorldSyncIsNpc(by);
 }
 
 void ClearVictimsOnRoomChange() {
-    std::uint32_t room = Read<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
+    std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
     if (room == g_victimRoom) return;
     g_victimRoom = room;
     std::memset(g_victims, 0, sizeof(g_victims));
@@ -779,14 +774,14 @@ void ClearVictimsOnRoomChange() {
 // trap_obj_motion_capture(grabber, actor, ...) on our Sora or the copy while that one is hooked, or
 // trap_obj_hook(actor, ...) by the grabber's script on one of them (hooking: true, the hook isn't set yet).
 void NoteVictim(std::uintptr_t grabber, std::uintptr_t actor, bool hooking = false) {
-    std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead), copy = PuppetCloneActor();
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), copy = PuppetCloneActor();
     if (!grabber || !actor || (actor != sora && actor != copy)) return;
     ClearVictimsOnRoomChange();
     if (!hooking) g_capturedBy[actor == copy] = grabber;  // any capturer (a Limit partner too): ends a boss's capture hold
     __try {
         // Enemies and NPCs (TODO 1.163: BC's wardrobe N_BB080_BTL, team 1, held the friend's copy unseen there)
-        if ((Read<std::uint32_t>(grabber + kTeam) != 2 && !WorldSyncIsNpc(grabber)) ||
-            (!hooking && !Read<std::uintptr_t>(actor + kHook)))
+        if ((ReadAt<std::uint32_t>(grabber + kTeam) != 2 && !WorldSyncIsNpc(grabber)) ||
+            (!hooking && !ReadAt<std::uintptr_t>(actor + kHook)))
             return;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
@@ -918,7 +913,7 @@ void IdleUnlessCarpet(std::uintptr_t actor, const char* what) {
 void FreeGrabMotion(std::uintptr_t sora) {
     const float* m = reinterpret_cast<const float*>(sora + 0x40);
     float at[3] = {m[12], m[13], m[14]};
-    g_grabPoseLeft = (Read<std::uint32_t>(sora + kFlags18C) & kCaptured) != 0;  // not the jump-left case
+    g_grabPoseLeft = (ReadAt<std::uint32_t>(sora + kFlags18C) & kCaptured) != 0;  // not the jump-left case
     IdleUnlessCarpet(sora, "our Sora at the let go");
     PuppetSetMotion(sora, 0);
     std::memcpy(reinterpret_cast<float*>(sora + 0x640 + 0x30), at, sizeof(at));  // its place (actor+0x670)
@@ -935,7 +930,7 @@ void FreeGrabMotion(std::uintptr_t sora) {
 // drawn up to 1460 units off for 0.2 s. The host's copy changes motion with no blend (the puppet's sets).
 void GrabSyncMotionSet(std::uintptr_t actor, int motion, float* blendFrames) {
     if (!g_grabPoseLeft || !g_releaseNoBlend || *blendFrames <= kBlendMin) return;
-    if (actor != Read<std::uintptr_t>(ExeBase() + game::kListHead)) return;
+    if (actor != ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return;
     if (g_blendsDropped++ < 40)
         Log("grab sync: our Sora's motion %d after the let go: its %.0f-frame blend dropped (it would start from the "
             "grab pose)", motion, *blendFrames);
@@ -946,17 +941,17 @@ namespace {
 
 void EndStuckGrab() {
     std::uintptr_t exe = ExeBase();
-    std::uintptr_t sora = Read<std::uintptr_t>(exe + game::kListHead);
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(exe + game::kListHead);
     if (!sora) return;
-    bool captured = (Read<std::uint32_t>(sora + kFlags18C) & kCaptured) != 0;
+    bool captured = (ReadAt<std::uint32_t>(sora + kFlags18C) & kCaptured) != 0;
     int form = PuppetDriveForm();
     const char* when = g_freeStep == 1 ? "half a second after set idle" : "at the let go";
     Log("grab sync: our Sora %s: grab motion %d, attached %d, hook %d, motion %d, motion file %s, Drive Form %d", when,
-        captured ? 1 : 0, DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo)) ? 1 : 0, Read<std::uintptr_t>(sora + kHook) ? 1 : 0,
-        Read<std::int32_t>(sora + 0x180), Read<std::uintptr_t>(sora + 0x2B8) ? "a grabber's" : "its own", form);
+        captured ? 1 : 0, DecodeHandle(ReadAt<std::uint32_t>(sora + kAttachedTo)) ? 1 : 0, ReadAt<std::uintptr_t>(sora + kHook) ? 1 : 0,
+        ReadAt<std::int32_t>(sora + 0x180), ReadAt<std::uintptr_t>(sora + 0x2B8) ? "a grabber's" : "its own", form);
     // Or still in the motion of a host jump with no grab motion after it (its grabber gone from our game in between).
     bool jumpLeft = g_jumpFrame > g_captureFrame && g_jumpFrame <= g_releaseFrame &&
-                    Read<std::int32_t>(sora + 0x180) == g_jumpMotion;
+                    ReadAt<std::int32_t>(sora + 0x180) == g_jumpMotion;
     if ((!captured && !jumpLeft) || g_captureFrame > g_releaseFrame) {  // free, or grabbed again since
         g_freeStep = 0;
         return;
@@ -1008,10 +1003,10 @@ void LogShotFrame(std::uint64_t n) {
     std::uintptr_t exe = ExeBase();
     const float* eye = reinterpret_cast<const float*>(exe + kShotEye);
     const float* look = reinterpret_cast<const float*>(exe + kShotLook);
-    std::uintptr_t base = Read<std::uintptr_t>(exe + kShotBase);
+    std::uintptr_t base = ReadAt<std::uintptr_t>(exe + kShotBase);
     char m[128] = "another shot's or none", player[96];
     if (base && base == g_shotBase) Matrix(m, sizeof(m), base);
-    Pose(player, sizeof(player), Read<std::uintptr_t>(exe + game::kPlayerPtr));
+    Pose(player, sizeof(player), ReadAt<std::uintptr_t>(exe + game::kPlayerPtr));
     Log("shot research: '%s' frame %llu: eye (%.0f, %.0f, %.0f), look-at (%.0f, %.0f, %.0f), base %s; the player %s",
         g_shotName, static_cast<unsigned long long>(n), eye[0], eye[1], eye[2], look[0], look[1], look[2], m, player);
 }
@@ -1111,7 +1106,7 @@ void DirTrace(std::uintptr_t sora, const char* what, float a = 0.0f, float b = 0
     Log("dir trace: frame %llu %s (%.0f, %.0f): entity %.0f deg, drawn %.0f deg, the stream's %.0f deg; motion %d; cut %u, "
         "writes %u; place (%.0f, %.0f, %.0f), drawn (%.0f, %.0f, %.0f)", static_cast<unsigned long long>(g_frame), what, a, b,
         *reinterpret_cast<const float*>(sora + 0x640 + 0x4C) * 57.29578f, DrawnAngle(m) * 57.29578f,
-        g_stream.wroteAngle * 57.29578f, Read<std::int32_t>(sora + 0x180), g_cutMs, g_stream.writes, p[0], p[1], p[2],
+        g_stream.wroteAngle * 57.29578f, ReadAt<std::int32_t>(sora + 0x180), g_cutMs, g_stream.writes, p[0], p[1], p[2],
         m[12], m[13], m[14]);
 }
 
@@ -1134,7 +1129,7 @@ void FollowHeldStream(std::uintptr_t sora) {
     // Free again after an attached stretch: the detach left our Sora where it was drawn, and our writes go on from
     // there, not from our last write before the attach: Groundshaker's Fend end drew the friend's Sora for a frame at
     // its spot from before the grab, then slid it 10,000 units back over 6 frames (two PCs 2026-11-30, TODO 1.347).
-    if (g_stream.rebase && !DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo))) {
+    if (g_stream.rebase && !DecodeHandle(ReadAt<std::uint32_t>(sora + kAttachedTo))) {
         g_stream.rebase = false;
         auto* place = reinterpret_cast<const float*>(sora + game::kActorPlace);
         if (Logs())
@@ -1164,17 +1159,17 @@ void FollowHeldStream(std::uintptr_t sora) {
             std::memcpy(reinterpret_cast<float*>(sora + 0x640 + 0x30), g_stream.wrote, sizeof(g_stream.wrote));
         return;
     }
-    if (std::uintptr_t parent = DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo))) {
+    if (std::uintptr_t parent = DecodeHandle(ReadAt<std::uint32_t>(sora + kAttachedTo))) {
         ++g_stream.attached;
         g_stream.rebase = true;  // its place is an offset from the parent now (F610)
         // What our attached Sora plays, at each change (your look at the steamboat's hook, 2026-11-15).
         static std::int32_t last = -2;
         static std::uint32_t logs = 0;
-        std::int32_t motion = Read<std::int32_t>(sora + 0x180);
+        std::int32_t motion = ReadAt<std::int32_t>(sora + 0x180);
         if (motion != last && logs < 300) {
             ++logs;
             Log("grab sync: our Sora on our %s: motion %d -> %d, grab motion %d, hook %d", Model(parent), last, motion,
-                (Read<std::uint32_t>(sora + kFlags18C) & kCaptured) ? 1 : 0, Read<std::uintptr_t>(sora + kHook) ? 1 : 0);
+                (ReadAt<std::uint32_t>(sora + kFlags18C) & kCaptured) ? 1 : 0, ReadAt<std::uintptr_t>(sora + kHook) ? 1 : 0);
         }
         last = motion;
         return;
@@ -1426,7 +1421,7 @@ struct CarryWait {
     std::uint64_t frame;
 } g_carryWait{};
 
-std::uintptr_t Rider() { return g_host ? PuppetCloneActor() : Read<std::uintptr_t>(ExeBase() + game::kListHead); }
+std::uintptr_t Rider() { return g_host ? PuppetCloneActor() : ReadAt<std::uintptr_t>(ExeBase() + game::kListHead); }
 const char* RiderName() { return g_host ? "the copy" : "our Sora"; }
 
 void HoldOn(std::uintptr_t rider, std::uintptr_t parent) {
@@ -1586,7 +1581,7 @@ bool NeedsGrabber(std::uint8_t op) {
 
 void Apply(const Event& e) {
     std::uintptr_t exe = ExeBase();
-    std::uintptr_t sora = Read<std::uintptr_t>(exe + game::kListHead);
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(exe + game::kListHead);
     if (e.op == kOpScopeBegin || e.op == kOpScopeEnd) {  // no Sora of ours needed
         ApplyScope(e);
         return;
@@ -1752,7 +1747,7 @@ void Apply(const Event& e) {
                 // script's place just before it (kOpScriptPlace).
                 // Attached (the steamboat's hook holds our Sora on its bone): the place is its parent's own, back as it
                 // was; the stream's last write there hung our Sora 900 off the hook (your run, 2026-11-15).
-                if (DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo))) {
+                if (DecodeHandle(ReadAt<std::uint32_t>(sora + kAttachedTo))) {
                     std::memcpy(place, before, sizeof(before));
                 } else if (g_cutMs && g_cutScript) {
                     // After the host's script place (and its facing, part A) our Sora stood and faced as the copy did,
@@ -1855,13 +1850,13 @@ void Apply(const Event& e) {
             case kOpRelease:
                 if (e.op == kOpRelease || e.b == 0) g_carryWait = {};  // our Sora off: its flag never put back
                 if (e.op == kOpDetach && e.b == 1) {  // the grabber took itself off the copy: ours off our Sora (F489)
-                    if (by && DecodeHandle(Read<std::uint32_t>(by + kAttachedTo)) == sora)
+                    if (by && DecodeHandle(ReadAt<std::uint32_t>(by + kAttachedTo)) == sora)
                         reinterpret_cast<PFN_Actor>(exe + kDetach)(by);
                     for (AttachedGrabber& g : g_attached)
                         if (g.netId == e.netId && g.instance == e.instance) g = {};
                     break;
                 }
-                if (DecodeHandle(Read<std::uint32_t>(sora + kAttachedTo))) reinterpret_cast<PFN_Actor>(exe + kDetach)(sora);
+                if (DecodeHandle(ReadAt<std::uint32_t>(sora + kAttachedTo))) reinterpret_cast<PFN_Actor>(exe + kDetach)(sora);
                 if (e.op == kOpRelease) {
                     // The host's copy has been free kQuietFrames already: free ours on the next frame (it was 30
                     // frames, which kept the friend's Sora in Data Roxas's steal ~1 s, two-PC run 2026-10-16).
@@ -1873,7 +1868,7 @@ void Apply(const Event& e) {
                     for (AttachedGrabber& g : g_attached) {
                         std::uintptr_t grabber = g.netId ? WorldSyncBoundActor(g.netId, g.instance) : 0;
                         if (!grabber && g.netId) grabber = WorldSyncDyingActor(g.netId, g.instance);  // F740
-                        if (grabber && DecodeHandle(Read<std::uint32_t>(grabber + kAttachedTo)) == sora) {
+                        if (grabber && DecodeHandle(ReadAt<std::uint32_t>(grabber + kAttachedTo)) == sora) {
                             reinterpret_cast<PFN_Actor>(exe + kDetach)(grabber);
                             if (Logs()) Log("grab sync: our %s was still on our Sora at the let go: detached", Model(grabber));
                         }
@@ -1881,7 +1876,7 @@ void Apply(const Event& e) {
                     }
                     // Still in the grab motion (no idle came): freed now, not a frame later, or that frame with no held
                     // place shows our Sora at the motion's anchor (F492).
-                    if (Read<std::uint32_t>(sora + kFlags18C) & kCaptured) FreeGrabMotion(sora);
+                    if (ReadAt<std::uint32_t>(sora + kFlags18C) & kCaptured) FreeGrabMotion(sora);
                     // Only the body that flew: Luxord's fly, then his die or card in its place (code review)
                     else if (g_flown && sora == g_flownOn && !StandInWeAreCaptured())
                         IdleUnlessCarpet(sora, "our Sora, still flying at the let go (no idle came)");
@@ -1919,9 +1914,15 @@ void Apply(const Event& e) {
                 break;
             }
             case kOpSysJump: {  // as exe+0x42CC30 does it on its actor
-                std::uintptr_t jumper = DecodeHandle(Read<std::uint32_t>(sora + kSysJumper));
+                std::uintptr_t jumper = DecodeHandle(ReadAt<std::uint32_t>(sora + kSysJumper));
                 if (!jumper) break;
-                auto fn = reinterpret_cast<PFN_SysJump>(Read<std::uintptr_t>(Read<std::uintptr_t>(jumper) + 0x20));
+                auto fn = reinterpret_cast<PFN_SysJump>(ReadAt<std::uintptr_t>(ReadAt<std::uintptr_t>(jumper) + 0x20));
+                if (!fn) {  // its jumper or the jumper's table can't be read
+                    MotionMirrorMute(false);
+                    ++g_skipped;
+                    Log("grab sync: the host's %s on our Sora failed (its jumper can't be read)", op);
+                    return;
+                }
                 fn(jumper, sora, e.a);
                 break;
             }
@@ -2185,7 +2186,7 @@ bool ArenaCall(int index, const std::uint64_t* args) {
     std::uintptr_t by = WorldCensusScriptActor();
     std::uint32_t team = 0;
     __try {
-        team = by ? Read<std::uint32_t>(by + kTeam) : 0;
+        team = by ? ReadAt<std::uint32_t>(by + kTeam) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     if (team != 2 && team != 3 && !WorldSyncIsNpc(by)) return false;
@@ -2197,7 +2198,7 @@ bool ArenaCall(int index, const std::uint64_t* args) {
     if (!g_arenaFrame || by != g_arenaBy || g_frame - g_arenaFrame > 1) return false;
     std::uintptr_t placed = ActorArg(args[0]);
     std::uintptr_t copy = PuppetCloneActor();
-    std::uintptr_t ours = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+    std::uintptr_t ours = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     if (!placed || !copy || !ours || (placed != copy && placed != ours)) return false;
     Event e{};
     if (!ReadVec(args[1], e.v)) return false;
@@ -2608,7 +2609,7 @@ bool IsPlayerFormCall(int table, int index) {
 std::uint32_t g_playerCalls = 0;
 bool HoldPlayerCall(int table, int index, const std::uint64_t* args) {
     std::uintptr_t copy = PuppetCloneActor();
-    if (!copy || Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) return false;  // ours: runs as usual
+    if (!copy || ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) return false;  // ours: runs as usual
     std::uintptr_t by = WorldCensusScriptActor();
     Event e{};
     e.op = kOpPlayerCall;
@@ -2635,7 +2636,7 @@ bool HoldPlayerCall(int table, int index, const std::uint64_t* args) {
 bool RefuseOwnGrab(int index, const std::uint64_t* args) {
     std::uintptr_t by = WorldCensusScriptActor();
     if (!by || !WorldSyncSkipsBrain(by)) return false;
-    std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead), copy = PuppetCloneActor();
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), copy = PuppetCloneActor();
     auto isSora = [&](std::uintptr_t a) { return a && (a == sora || a == copy); };
     std::uintptr_t a = ActorArg(args[index == 29 ? 1 : 0]), b = index == 18 ? ActorArg(args[1]) : 0;
     std::uintptr_t who = isSora(a) ? a : isSora(b) ? b : 0;
@@ -3244,7 +3245,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         std::uintptr_t by = WorldCensusScriptActor(), copy = PuppetCloneActor();
         if (!g_grab && !FriendsScript(by)) {
             // An enemy's flash while its script has the copy as the player: kept for its camera (ParkedFlash).
-            if (!g_holdCamera || !copy || Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy || !EnemysScript(by) ||
+            if (!g_holdCamera || !copy || ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy || !EnemysScript(by) ||
                 g_flashCount == 4) {
                 NoteOurFlash(by, index);
                 return false;
@@ -3369,7 +3370,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         if (!by || !watched || !copy || !((g_grab && by == g_grabber) || FriendsScript(by))) return false;
         Event e{};
         e.op = kOpWatch;
-        e.a = watched == copy ? 1 : watched == Read<std::uintptr_t>(ExeBase() + game::kListHead) ? 2 : 0;
+        e.a = watched == copy ? 1 : watched == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) ? 2 : 0;
         if (!e.a) {
             std::uint16_t instance = 0;
             e.netId = WorldSyncNetIdOf(watched, &instance);
@@ -3410,7 +3411,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     // A grabber taking itself off the copy (Cerberus at its '20' shot, F489): ours comes off our Sora then too, not at
     // the let go, or world sync drags it along with our thrown Sora (Data Roxas's steal now too).
     std::uintptr_t off = index == 102 ? ActorArg(args[0]) : 0;
-    bool offCopy = off && off != copy && DecodeHandle(Read<std::uint32_t>(off + kAttachedTo)) == copy;
+    bool offCopy = off && off != copy && DecodeHandle(ReadAt<std::uint32_t>(off + kAttachedTo)) == copy;
     // A scene camera on the grabber itself (or on nothing) counts while that grabber holds the copy.
     bool ownCamera = target == 2 && g_grab && by == g_grabber && ActorArg(args[0]) == by &&
                      (ActorArg(args[2]) == by || !ActorArg(args[2]));
@@ -3460,7 +3461,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         if (!cameraName[0]) ReadName(args[1], cameraName);
         if (FollowerLogs()) Log("grab sync: follower: %s's camera '%s' runs in both games", Model(by), cameraName);
     }
-    if (forCopy && Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) {
+    if (forCopy && ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) {
         forCopy = false;
         if (!both && g_ownPlayerCameras++ < 20)
             Log("grab sync: %s's own scene camera left in our game: its player is our Sora (%u so far)", Model(by),
@@ -3495,8 +3496,8 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     // flag-1 jump goes to the friend with no grab, so no held places and no let go cut the flight (a flag-1 jump
     // lands by itself, F412; a flag-0 one needs the let go to leave its motion 3, F413).
     bool launch = false;
-    if (index == 55 && !g_grab && onCopy && Read<std::uint32_t>(by + kTeam) == 3) {
-        std::uintptr_t hook = Read<std::uintptr_t>(copy + kHook);
+    if (index == 55 && !g_grab && onCopy && ReadAt<std::uint32_t>(by + kTeam) == 3) {
+        std::uintptr_t hook = ReadAt<std::uintptr_t>(copy + kHook);
         std::uint32_t flag = static_cast<std::uint32_t>(args[4]);
         launch = flag && hook;
         if (launch) g_launchBy = by, g_launchFrame = g_frame;  // from the jump seen, not its send (aggro waits on it)
@@ -3637,14 +3638,14 @@ int GrabSyncHolding(std::uintptr_t enemy) {
         ClearVictimsOnRoomChange();
         for (const Victim& v : g_victims) {
             if (v.grabber != enemy) continue;
-            std::uintptr_t player = v.copy ? PuppetCloneActor() : Read<std::uintptr_t>(ExeBase() + game::kListHead);
+            std::uintptr_t player = v.copy ? PuppetCloneActor() : ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
             if (!player) return 0;
-            if (Read<std::uintptr_t>(player + kHook) != 0) return v.copy ? 2 : 1;
+            if (ReadAt<std::uintptr_t>(player + kHook) != 0) return v.copy ? 2 : 1;
             // Its hook ended, a capture it started still plays (F749): it holds that player until the capture ends.
-            if (g_capturedBy[v.copy] == enemy && (Read<std::uint32_t>(player + kFlags18C) & kCaptured)) {
+            if (g_capturedBy[v.copy] == enemy && (ReadAt<std::uint32_t>(player + kFlags18C) & kCaptured)) {
                 if (GetTickCount64() - g_heldByCaptureLog >= 1000 && (g_heldByCaptureLog = GetTickCount64()))
                     Log("grab sync: %s holds %s by its capture (hook ended, motion %d)", Model(enemy),
-                        v.copy ? "the friend's copy" : "our Sora", Read<std::int32_t>(player + game::kActorMotion));
+                        v.copy ? "the friend's copy" : "our Sora", ReadAt<std::int32_t>(player + game::kActorMotion));
                 return v.copy ? 2 : 1;
             }
             // Its script has our control off (func_obj_control_off): still its sequence on our Sora, whatever fills
@@ -3653,7 +3654,7 @@ int GrabSyncHolding(std::uintptr_t enemy) {
             if (g_controlOffBy == enemy && ControlStillOff()) {
                 if (GetTickCount64() - g_heldByControlLog >= 1000 && (g_heldByControlLog = GetTickCount64()))
                     Log("grab sync: %s holds %s: its script has our control off (frozen groups %X)", Model(enemy),
-                        v.copy ? "the friend's copy" : "our Sora", Read<std::uint32_t>(ExeBase() + game::kFrozenGroups));
+                        v.copy ? "the friend's copy" : "our Sora", ReadAt<std::uint32_t>(ExeBase() + game::kFrozenGroups));
                 return v.copy ? 2 : 1;
             }
             return 0;
@@ -3720,9 +3721,9 @@ bool GrabSyncCopyHookedBy(std::uintptr_t actor) {
 
 bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float out[8], std::int32_t* motion) {
     __try {
-        if (!weapon || !holder || DecodeHandle(Read<std::uint32_t>(weapon + kAttachedTo)) == holder) return false;
+        if (!weapon || !holder || DecodeHandle(ReadAt<std::uint32_t>(weapon + kAttachedTo)) == holder) return false;
         std::memcpy(out, reinterpret_cast<const void*>(weapon + 0x640 + 0x30), 8 * sizeof(float));
-        if (motion) *motion = Read<std::int32_t>(weapon + 0x180);
+        if (motion) *motion = ReadAt<std::int32_t>(weapon + 0x180);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -3741,7 +3742,9 @@ void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const fl
                           std::int32_t motion) {
     std::uintptr_t exe = ExeBase();
     __try {
-        bool on = DecodeHandle(Read<std::uint32_t>(weapon + kAttachedTo)) == holder;
+        std::uint32_t handle = 0;
+        if (!ReadAny(weapon + kAttachedTo, &handle)) return;
+        bool on = DecodeHandle(handle) == holder;
         if (!place) {
             if (!on && g_thrown.weapon == weapon) {
                 reinterpret_cast<PFN_Attach>(exe + kAttach)(weapon, holder, g_thrown.bone, 0);
@@ -3751,16 +3754,16 @@ void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const fl
             return;
         }
         if (on) {
-            g_thrown = {weapon, Read<std::int32_t>(weapon + kAttachedTo + 4)};
+            g_thrown = {weapon, ReadAt<std::int32_t>(weapon + kAttachedTo + 4)};
             reinterpret_cast<PFN_Actor>(exe + kDetach)(weapon);
             Log("grab sync: the other player threw its %s: ours off the copy's bone %d, its motion %d, ours %d",
-                Model(weapon), g_thrown.bone, motion, Read<std::int32_t>(weapon + 0x180));
+                Model(weapon), g_thrown.bone, motion, ReadAt<std::int32_t>(weapon + 0x180));
         } else if (g_thrown.weapon != weapon) {
             return;
         }
         std::memcpy(reinterpret_cast<void*>(weapon + 0x640 + 0x30), place, 3 * sizeof(float));
         std::memcpy(reinterpret_cast<void*>(weapon + 0x640 + 0x40), rot, 4 * sizeof(float));
-        if (motion >= 0 && Read<std::int32_t>(weapon + 0x180) != motion)
+        if (motion >= 0 && ReadAt<std::int32_t>(weapon + 0x180) != motion)
             reinterpret_cast<PFN_MotionStep>(exe + game::kSetMotion)(weapon + 0x158, motion, 0.0f, 0.0f);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -3786,7 +3789,7 @@ void ZoneOff(std::uintptr_t board) {
     auto* off = reinterpret_cast<std::uint32_t*>(board + kCollisionOff);
     if (g_zoneBoard != board) {  // a record is written back (ZoneBack) or dropped (GrabSyncForgetRide) before the next
         g_zoneBoard = board;
-        g_zoneRow = Read<std::uintptr_t>(board + kObjRow);
+        g_zoneRow = ReadAt<std::uintptr_t>(board + kObjRow);
         g_zoneOnWas = *on;
         g_zoneOffWas = *off;
     }
@@ -3795,7 +3798,7 @@ void ZoneOff(std::uintptr_t board) {
 }
 
 void ZoneBack(std::uintptr_t board) {
-    if (board != g_zoneBoard || Read<std::uintptr_t>(board + kObjRow) != g_zoneRow) return;
+    if (board != g_zoneBoard || ReadAt<std::uintptr_t>(board + kObjRow) != g_zoneRow) return;
     auto* on = reinterpret_cast<std::uint32_t*>(board + kCollisionOn);
     auto* off = reinterpret_cast<std::uint32_t*>(board + kCollisionOff);
     *on = (*on & ~kHopOnGroup) | (g_zoneOnWas & kHopOnGroup);
@@ -3813,7 +3816,9 @@ void GrabSyncAttach(std::uintptr_t actor, std::uintptr_t parent, int bone, int f
 void GrabSyncShowRide(std::uintptr_t board, std::uintptr_t rider, int motion) {
     __try {
         std::uintptr_t exe = ExeBase();
-        std::uintptr_t holder = DecodeHandle(Read<std::uint32_t>(board + kAttachedTo));
+        std::uint32_t handle = 0;
+        if (!ReadAny(board + kAttachedTo, &handle)) return;
+        std::uintptr_t holder = DecodeHandle(handle);
         bool on = holder == rider;
         if (motion < 0) {
             ZoneBack(board);
@@ -3886,7 +3891,7 @@ void GrabSyncOnPacket(const char* buf, int n) {
 }
 
 void GrabSyncAfterUpdate(std::uintptr_t actor) {
-    if (!g_on || g_host || !actor || actor != Read<std::uintptr_t>(ExeBase() + game::kListHead)) return;
+    if (!g_on || g_host || !actor || actor != ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return;
     DirTrace(actor, "after our Sora's update");  // before our held write: where the game itself put it (TODO 1.367)
     if (g_grabPoseLeft) {  // this update drew our Sora's own pose: later blends start from it
         g_grabPoseLeft = false;
@@ -3979,9 +3984,11 @@ void GrabSyncRideTrace(std::uintptr_t copy, float stickSpeed) {
 
 void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec, float speed) {
     if (!g_on || !g_host || !g_grab || !actor || actor != PuppetCloneActor() || vec != actor + game::kActorMove) return;
+    std::uintptr_t thread = 0;
+    if (!ReadAny(actor + kHook, &thread)) return;
     g_rideSteered = true;  // GrabSyncFrame switches the copy to the friend's place
     g_setMovementFrame = g_frame;
-    g_rideThread = Read<std::uintptr_t>(actor + kHook);
+    g_rideThread = thread;
     g_rideSpeedSeen = speed;
 }
 
@@ -4030,7 +4037,7 @@ void GrabSyncOnScene(std::uintptr_t script, std::uintptr_t base, std::uintptr_t 
     char m[128] = "none", owner[96], player[96];
     if (base) Matrix(m, sizeof(m), base);
     Pose(owner, sizeof(owner), owner80 ? owner80 - 0x80 : 0);
-    Pose(player, sizeof(player), Read<std::uintptr_t>(ExeBase() + game::kPlayerPtr));
+    Pose(player, sizeof(player), ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr));
     Log("shot research: '%s' starts in the %s's game: base %s; its owner %s; the player %s", g_shotName,
         g_host ? "host" : "friend", m, owner, player);
 }
@@ -4090,7 +4097,7 @@ void GrabSyncFrame() {
             // The ride's speed to the friend as it starts or changes, 0 once the copy's ride thread is gone (an
             // Eclipse's new thread, or its timer's end: the steering never restarts, L2206).
             if (g_ownPlace == 2) {
-                float speed = copy && Read<std::uintptr_t>(copy + kHook) == g_rideThread ? g_rideSpeedSeen : 0.0f;
+                float speed = copy && ReadAt<std::uintptr_t>(copy + kHook) == g_rideThread ? g_rideSpeedSeen : 0.0f;
                 Event s{};
                 s.op = kOpRideSpeed;
                 s.v[0] = speed;
@@ -4185,13 +4192,13 @@ void GrabSyncFrame() {
         ScopeStillThere();
         if (g_releaseTrace) {  // research: where our Sora is drawn and placed, frame by frame, after a release
             --g_releaseTrace;
-            std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+            std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
             if (sora) {
                 const float* m = reinterpret_cast<const float*>(sora + 0x40);
                 const float* p = reinterpret_cast<const float*>(sora + 0x640 + 0x30);
                 Log("release trace %u: our Sora drawn (%.0f, %.0f, %.0f), place (%.0f, %.0f, %.0f), motion %d, grab "
                     "motion %d", 12 - g_releaseTrace, m[12], m[13], m[14], p[0], p[1], p[2],
-                    Read<std::int32_t>(sora + 0x180), (Read<std::uint32_t>(sora + kFlags18C) & kCaptured) ? 1 : 0);
+                    ReadAt<std::int32_t>(sora + 0x180), (ReadAt<std::uint32_t>(sora + kFlags18C) & kCaptured) ? 1 : 0);
             }
         }
         if (g_checkFrame && g_frame >= g_checkFrame) {  // is our Sora free again?
