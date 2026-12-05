@@ -56,7 +56,6 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uintptr_t kTrapTables = 0x753490;     // u64[12] -> tables of {fn, u32 flags} (16 bytes each)
-constexpr std::uintptr_t kScriptThread = 0x2A250B0;  // the script thread running now (exe+0x3E1C80); +0x60 = its actor
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918, kSpawnRecord = 0x9F0, kTeam = 0x4DC,
@@ -118,7 +117,7 @@ bool InExe(std::uintptr_t a) { return a > ExeBase() && a < ExeBase() + 0x3000000
 
 std::uintptr_t ScriptActor() {
     __try {
-        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + kScriptThread);
+        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + game::kScriptThread);
         return thread ? Read<std::uintptr_t>(thread + 0x60) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -127,7 +126,7 @@ std::uintptr_t ScriptActor() {
 
 int ScriptPc() {
     __try {
-        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + kScriptThread);
+        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + game::kScriptThread);
         return thread ? Read<std::int32_t>(thread + 8) : -1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
@@ -439,7 +438,7 @@ bool InCallbackLineage() {
         for (int d = 0; d < g_eventDepth && d < 8; ++d)
             if (g_events[d] == 0x10 || g_events[d] == 0x11) return true;
     std::uintptr_t thread = 0, owner = 0;
-    if (!ReadAny(ExeBase() + kScriptThread, &thread) || !thread || !ReadAny(thread + 0x60, &owner)) return false;
+    if (!ReadAny(ExeBase() + game::kScriptThread, &thread) || !thread || !ReadAny(thread + 0x60, &owner)) return false;
     const std::uint64_t now = GetTickCount64();
     for (const CallbackThread& t : g_cbThreads)
         if (t.thread == thread && t.owner == owner && now - t.ms < 20000) return true;
@@ -578,7 +577,7 @@ void Called(int k, std::uint64_t* args) {
     const bool cbThread = name.table == 2 && name.index == 20 && AvatarLinkIsHost() && InCallbackLineage();
     int padBit = static_cast<int>(static_cast<std::uint32_t>(args[0]) & 0x3F);
     std::uintptr_t padThread = 0;
-    if (padRead) ReadAny(ExeBase() + kScriptThread, &padThread);
+    if (padRead) ReadAny(ExeBase() + game::kScriptThread, &padThread);
     bool unsent = g_unsentLog && !mirror && !t.unsentSkip && g_unsentLines < kUnsentLines && AvatarLinkIsHost();
     // An attach, a capture or a strike: its arguments, for after the game's call (GrabSyncAfterCall, TODO 1.338 step 3)
     bool after = (name.table == 1 && (name.index == 18 || name.index == 29)) || (name.table == 2 && name.index == 17);
@@ -1337,7 +1336,7 @@ void HealTraceFrame() {
 std::uintptr_t WorldCensusScriptActor() { return ScriptActor(); }
 std::uintptr_t WorldCensusScriptThread() {
     std::uintptr_t thread = 0;
-    return ReadAny(ExeBase() + kScriptThread, &thread) ? thread : 0;
+    return ReadAny(ExeBase() + game::kScriptThread, &thread) ? thread : 0;
 }
 
 // The VM (exe+0x41B400) re-reads the pc (thread +8) before each fetch at program +0x10 + pc * 2, and halfword 0x0049
@@ -1351,7 +1350,7 @@ bool WorldCensusEndScriptThread(std::uintptr_t owner, const char** why) {
     std::uint32_t flags = 0;
     std::int32_t words = 0;
     *why = "no running thread";
-    if (!ReadAny(ExeBase() + kScriptThread, &thread) || !thread) return false;
+    if (!ReadAny(ExeBase() + game::kScriptThread, &thread) || !thread) return false;
     *why = "another actor's thread";
     if (!ReadAny(thread + 0x60, &who) || who != owner) return false;
     *why = "its root thread";

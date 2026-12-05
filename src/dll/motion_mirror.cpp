@@ -95,7 +95,6 @@ constexpr std::uintptr_t kCanHit = 0x3D2060;  // (attack, actor) -> can it hit t
 constexpr std::uint8_t kCanHitBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xFA};
 constexpr std::uintptr_t kSpellSlots = 0x2A23A80;  // 6 x 0x50: +8 script, +0x18 effects, +0x48 data (+0x26 spell id)
 constexpr std::uintptr_t kMagicList = 0x2A23A70;   // first entry of the spells' threads {thread, actor, f32, next}
-constexpr std::uintptr_t kScriptThread = 0x2A250B0;  // the script thread running now (+0x60 its actor), else 0
 constexpr std::uintptr_t kCastEntry = 0xDA0, kActorFlags124 = 0x124;
 constexpr std::uintptr_t kActorFlags6C8 = 0x6C8, kActorForm = 0xDE0;  // u32: bit 7 and the form give a spell's variant (L301)
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918;
@@ -680,7 +679,7 @@ bool IsPax(std::uintptr_t p) {
 
 std::uintptr_t ScriptActor() {
     __try {
-        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + kScriptThread);
+        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + game::kScriptThread);
         return thread ? Read<std::uintptr_t>(thread + 0x60) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
