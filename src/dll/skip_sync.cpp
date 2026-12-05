@@ -77,11 +77,6 @@ std::uint64_t g_catchUpUntil = 0;
 bool g_catchUpBehind = false;
 std::uint32_t g_catchUpSkips = 0;
 
-template <typename T>
-T Read(std::uintptr_t offset) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + offset);
-}
-
 void SceneName(char* out, std::size_t size) {
     strncpy_s(out, size, reinterpret_cast<const char*>(ExeBase() + kSceneName), _TRUNCATE);
 }
@@ -98,8 +93,8 @@ void Send(const char* scene) {
 
 // The menu asks only while the scene is playing past its first frames, with no skip pending.
 bool Skippable() {
-    return Read<std::int32_t>(game::kSceneState) == kScenePlaying && Read<std::int32_t>(game::kSceneFrame) > 9 &&
-           Read<std::uint8_t>(kSkipRequest) == 0;
+    return ReadExe<std::int32_t>(game::kSceneState) == kScenePlaying && ReadExe<std::int32_t>(game::kSceneFrame) > 9 &&
+           ReadExe<std::uint8_t>(kSkipRequest) == 0;
 }
 
 void __fastcall HookSkip() {
@@ -109,7 +104,7 @@ void __fastcall HookSkip() {
         if (g_refusedLogs++ < 50) Log("skip sync: our Skip Scene refused in '%s': only the host skips cutscenes", scene);
         return;
     }
-    bool playing = Read<std::int32_t>(game::kSceneState) == kScenePlaying;
+    bool playing = ReadExe<std::int32_t>(game::kSceneState) == kScenePlaying;
     g_real();
     if (!g_host || !playing) return;
     Send(scene);
@@ -124,7 +119,7 @@ void Apply(bool catchUp = false) {
     g_ourCall = true;
     g_real();
     g_ourCall = false;
-    bool took = Read<std::uint8_t>(kSkipRequest) != 0;
+    bool took = ReadExe<std::uint8_t>(kSkipRequest) != 0;
     Log("skip sync: skipped '%s' %s%s", scene,
         catchUp ? "to catch up: the host's game is past it already" : "like the host", took ? "" : " (the game didn't take it)");
 }
@@ -142,7 +137,7 @@ bool CatchUpWants() {
     }
     if (!behind) return false;
     g_catchUpBehind = true;
-    if (!Skippable() || Read<std::uint8_t>(game::kOpenMenu) != 0xFF) return false;
+    if (!Skippable() || ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF) return false;
     ++g_catchUpSkips;
     return true;
 }
@@ -172,7 +167,7 @@ void SkipSyncOnPacket(const char* buf, int n) {
     p.scene[sizeof(p.scene) - 1] = 0;
     char ours[32];
     SceneName(ours, sizeof(ours));
-    bool playing = Read<std::int32_t>(game::kSceneState) == kScenePlaying;
+    bool playing = ReadExe<std::int32_t>(game::kSceneState) == kScenePlaying;
     g_pending = {true, playing, {}, g_frame + kPendingFrames};
     strncpy_s(g_pending.scene, p.scene, _TRUNCATE);
     Log("skip sync: the host skipped '%s' (its skip %u); %s", p.scene, p.id,
@@ -193,7 +188,7 @@ void SkipSyncFrame() {
     if (g_pending.valid && g_frame > g_pending.until) {
         Log("skip sync: the host's skip of '%s' wasn't used: no such cutscene here within 5 s", g_pending.scene);
         g_pending.valid = false;
-    } else if (g_pending.valid && Skippable() && Read<std::uint8_t>(game::kOpenMenu) == 0xFF) {
+    } else if (g_pending.valid && Skippable() && ReadExe<std::uint8_t>(game::kOpenMenu) == 0xFF) {
         char scene[32];
         SceneName(scene, sizeof(scene));
         named = g_pending.anyScene || std::strcmp(scene, g_pending.scene) == 0;
