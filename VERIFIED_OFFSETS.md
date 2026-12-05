@@ -1703,6 +1703,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1014 | The Toy Factory's shooting minigame `NM10_MS203` (0E/0A): the actor list's player is the cannon `F_NM180` (`trap_obj_set_cannon_param`); targets `F_NM170_S/M/L/XL`, `F_NM160`; counter 0 is the score (maximum 100), counter 1 counts down from 30. | two-PC run, both logs | 2026-11-29 |
 | F1090 | In `EH26_MS108` (the cylinders' mission), a cylinder's `trap_signal_call(83, 0)` makes the mission run `trap_mission_disable_timer(0)` inside that call. | trap log, two-copy bench | 2026-12-03 |
 | F1091 | `EH26_MS108`'s signal callback runs `trap_mission_restart_timer(-1, 0)` (pc 63, a countdown) on signal 136 (0x88, a gauge emptied) for gauge 0 or 1. The host's two cylinder gauges are in use with maximum 0 for a moment at the mission's start. | Bdxio decode, three bench runs | 2026-12-03 |
+| F1137 | Marluxia's Absent Silhouette is entered from Beast's Castle room 05/03; its fight loads room 04/26 (file `hb38`, stored under Hollow Bastion's world id) with programs 126. | host log, two-PC run 2026-11-24 | 2026-12-05 |
 
 ### Menus, HUD and controller input
 
