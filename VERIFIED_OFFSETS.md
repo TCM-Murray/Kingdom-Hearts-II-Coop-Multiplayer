@@ -3066,6 +3066,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x742DA4` | `kStartMenuArg` | section 2 | F938, L2118 |
 | `exe+0x7435D0` | `kOpenMenu` | section 2 | F114, F128, F278, F673, L70 |
 | `exe+0x7435D4` | `kMenuAbove` |  | F14 |
+| `exe+0x749740` | `kHeapEnd` |  | F344, F345, F346, L17, L147, L150 |
 | `exe+0x749804` | `kTitleVariant` |  | F173, L79, L2126 |
 | `exe+0x749830` | `kMenuRemap` |  | L2122 |
 | `exe+0x74ACF0` | `kIconLoaded` | section 2 | F709, F710 |

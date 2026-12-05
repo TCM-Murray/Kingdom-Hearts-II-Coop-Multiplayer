@@ -1161,7 +1161,6 @@ constexpr int kNegFirst = -100, kNegMax = 96, kNegLetGo = 30000;
 constexpr std::uintptr_t kFindOrAdd = 0x39E000;     // (name, group, size): a file's entry, listed or new (L138)
 constexpr std::uint8_t kFindOrAddBytes[] = {0x40, 0x55, 0x56, 0x57, 0x48, 0x81, 0xEC, 0x30, 0x01, 0x00, 0x00};
 constexpr std::uintptr_t kRoomReadyByte = 0x7177B8; // u8, non-zero once the room is ready
-constexpr std::uintptr_t kHeapEnd = 0x749740;       // the file heap's end: negative groups are placed from it down
 constexpr std::uintptr_t kUnlinkFile = 0x39E2A0;    // (entry): out of the file list (head +0x29F33C8, tail +0x29F33D0)
 constexpr std::uintptr_t kFileAllocator = 0x29F33E8; // the entries' allocator object: its vtable +0x10 (obj, entry) frees one
 using PFN_FindOrAdd = std::uintptr_t(__fastcall*)(const char*, int, std::uint64_t);
@@ -1450,7 +1449,7 @@ void PlaceOurs() {
         }
         *reinterpret_cast<std::uintptr_t*>(r + 0x58) = g_negBuf[k];
     }
-    if (onlyOurs) *reinterpret_cast<std::uintptr_t*>(ExeBase() + kHeapNegBottom) = Read<std::uintptr_t>(ExeBase() + kHeapEnd);
+    if (onlyOurs) *reinterpret_cast<std::uintptr_t*>(ExeBase() + kHeapNegBottom) = Read<std::uintptr_t>(ExeBase() + game::kHeapEnd);
 }
 
 // Lets go of a file of ours. One never loaded (state 0) is taken out of the list and freed at once, as the game frees
@@ -1895,7 +1894,7 @@ void FormLookAfterLayout() {
             Log("copy files: our Drive area reached %llu KB, the largest so far: the budget holds that back", drive / 1024);
         }
         if (!g_negCount) return;
-        std::uintptr_t end = Read<std::uintptr_t>(ExeBase() + kHeapEnd);
+        std::uintptr_t end = Read<std::uintptr_t>(ExeBase() + game::kHeapEnd);
         for (int k = 0; k < g_negCount; ++k) {
             std::uintptr_t r = g_negEntry[k], place = Read<std::uintptr_t>(r + 0x58);
             int group = Read<int>(r + 0x48);
@@ -2334,7 +2333,7 @@ void FormLookFileCensus() {
     }
     flush();
 
-    std::uintptr_t end = Read<std::uintptr_t>(ExeBase() + kHeapEnd);
+    std::uintptr_t end = Read<std::uintptr_t>(ExeBase() + game::kHeapEnd);
     std::uint64_t now = GetTickCount64();
     if (!why && (neg != s_neg || area != s_area || end != s_end)) why = "negative / 5100-5199 / heap end changed";
     if (!why && std::strcmp(groups, s_groups) != 0 && now - s_at >= 1000) why = "groups changed";

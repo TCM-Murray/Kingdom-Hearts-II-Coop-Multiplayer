@@ -30,6 +30,7 @@
 
 #include "common.hpp"
 #include "event_block.hpp"
+#include "game.hpp"
 
 namespace kh2coop {
 namespace {
@@ -38,7 +39,6 @@ constexpr std::uintptr_t kTopTake = 0x39D300;  // (size) -> block: lowers the he
 constexpr std::uint8_t kTopTakeBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uintptr_t kTopGive = 0x39D400;  // (block): the sweep, then raises the end by the stack top's size
 constexpr std::uint8_t kTopGiveBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20};
-constexpr std::uintptr_t kHeapEnd = 0x749740;   // u64: the file heap's end
 constexpr std::uintptr_t kTopCount = 0x749750;  // s32: the block stack's index (counts down per take)
 constexpr std::uintptr_t kTopSizes = 0x29FB400; // u64[]: the sizes taken, by index
 constexpr std::uintptr_t kSweep = 0x12EF30;     // (low, high, 1): ends the resource objects whose data lies there
@@ -125,7 +125,7 @@ void LogTop(const char* what, std::uint64_t size, std::uintptr_t block) {
     char chain[200];
     CallerChain(chain, sizeof(chain), 1);
     Log("heap top: %s %#llx at %p (the end now %p), from %s", what, static_cast<unsigned long long>(size),
-        reinterpret_cast<void*>(block), reinterpret_cast<void*>(At<std::uintptr_t>(kHeapEnd)), chain);
+        reinterpret_cast<void*>(block), reinterpret_cast<void*>(At<std::uintptr_t>(game::kHeapEnd)), chain);
 }
 
 std::uintptr_t __fastcall HookTake(std::uint64_t size) {
@@ -147,7 +147,7 @@ std::uintptr_t __fastcall HookTake(std::uint64_t size) {
             b->out = true;
             b->handed = rounded;
             b->index = At<std::int32_t>(kTopCount);
-            b->end = At<std::uintptr_t>(kHeapEnd);
+            b->end = At<std::uintptr_t>(game::kHeapEnd);
             ++b->takes;
             Log("event block: the event's %s (%#llx) served from ours at %p (take %u, from exe+%#llx); stack index %d, "
                 "the heap's end %p", b->name, static_cast<unsigned long long>(rounded), reinterpret_cast<void*>(b->base),
@@ -186,7 +186,7 @@ void __fastcall HookGive(std::uintptr_t block) {
     if (b == &g_block && g_pool.out)
         Log("BUG: event block: the work block given back while the pool is out (the pool comes back first)");
     std::int32_t index = At<std::int32_t>(kTopCount);
-    std::uintptr_t end = At<std::uintptr_t>(kHeapEnd);
+    std::uintptr_t end = At<std::uintptr_t>(game::kHeapEnd);
     __try {
         if (!std::memcmp(reinterpret_cast<const void*>(b->base), "BAR", 3))
             Fn<void(__fastcall*)(std::uintptr_t, int)>(kSweepBar)(b->base, 1);
