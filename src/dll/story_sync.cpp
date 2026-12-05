@@ -229,18 +229,13 @@ bool g_leftToLoad = false;  // Load picked: no check until the next room load (t
 NotePacket g_note {};     // our last note, resent for a while
 std::uint64_t g_noteUntil = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 std::uintptr_t Save() { return ExeBase() + game::kSave; }
 
 bool SaveReady() { return std::memcmp(reinterpret_cast<const void*>(Save()), "KH2J", 4) == 0; }
 
 bool InRoom() {
     std::uintptr_t now = ExeBase() + game::kNow;
-    return Read<std::uint8_t>(ExeBase() + game::kInField) != 0 && Read<std::uint8_t>(now) < 0x13 && SaveReady();
+    return ReadAt<std::uint8_t>(ExeBase() + game::kInField) != 0 && ReadAt<std::uint8_t>(now) < 0x13 && SaveReady();
 }
 
 // The block's place of an area.
@@ -316,7 +311,7 @@ bool HostSends() {
         return true;
     }
     return g_roomAt && GetTickCount64() - g_roomAt < kLoadSendMs && SaveReady() &&
-           Read<std::uint8_t>(ExeBase() + game::kInField) == 0;
+           ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0;
 }
 
 void HostFrame() {
@@ -335,8 +330,8 @@ void HostFrame() {
             if (g_sentValid) DifferText(perArea, text, sizeof(text));
             else std::snprintf(text, sizeof(text), "the first block");
             std::uintptr_t at = ExeBase() + game::kNow;
-            Log("story sync: our story changed in %02X/%02X (%u bytes: %s); sent as block %u", Read<std::uint8_t>(at),
-                Read<std::uint8_t>(at + 1), total, text, g_generation);
+            Log("story sync: our story changed in %02X/%02X (%u bytes: %s); sent as block %u", ReadAt<std::uint8_t>(at),
+                ReadAt<std::uint8_t>(at + 1), total, text, g_generation);
         }
         g_sentValid = true;
         SendBlock();
@@ -345,21 +340,25 @@ void HostFrame() {
     }
 }
 
-// The treasure row with this chest bit, or 0.
-std::uintptr_t ChestRow(std::uint16_t bit) {
-    std::uintptr_t table = Read<std::uintptr_t>(ExeBase() + kTreasures);
+// The treasure row with this chest bit, or 0; *unreadable tells a table we couldn't read from a chest with no row.
+std::uintptr_t ChestRow(std::uint16_t bit, bool* unreadable = nullptr) {
+    std::uintptr_t table = ReadAt<std::uintptr_t>(ExeBase() + kTreasures);
     if (!table) return 0;
-    std::uint16_t count = Read<std::uint16_t>(table + 2);
-    if (count > 4000) return 0;
-    for (std::uint16_t i = 0; i < count; ++i) {
+    std::uint16_t count = 0;
+    bool read = ReadAny(table + 2, &count);
+    for (std::uint16_t i = 0; read && count <= 4000 && i < count; ++i) {
         std::uintptr_t row = table + 4 + 0xC * static_cast<std::uintptr_t>(i);
-        if (Read<std::uint8_t>(row + 4) == 0 && Read<std::uint16_t>(row + 0xA) == bit) return row;
+        std::uint8_t type = 0;
+        std::uint16_t rowBit = 0;
+        read = ReadAny(row + 4, &type) && ReadAny(row + 0xA, &rowBit);
+        if (read && type == 0 && rowBit == bit) return row;
     }
+    if (unreadable) *unreadable = !read;
     return 0;
 }
 
 bool OurChest(std::uint16_t bit) {
-    return (Read<std::uint8_t>(Save() + kChestsOffset + bit / 8) >> (bit % 8)) & 1;
+    return (ReadAt<std::uint8_t>(Save() + kChestsOffset + bit / 8) >> (bit % 8)) & 1;
 }
 
 void MarkChest(std::uint16_t bit) {
@@ -374,19 +373,20 @@ std::uintptr_t Decode(std::uint32_t handle) {
 // Our chest object of this treasure row in the room we're in, or 0.
 std::uintptr_t ChestActor(std::uintptr_t row) {
     std::uintptr_t now = ExeBase() + game::kNow;
-    if (!row || Read<std::uint8_t>(row + 5) != Read<std::uint8_t>(now) ||
-        Read<std::uint8_t>(row + 6) != Read<std::uint8_t>(now + 1))
+    if (!row || ReadAt<std::uint8_t>(row + 5) != ReadAt<std::uint8_t>(now) ||
+        ReadAt<std::uint8_t>(row + 6) != ReadAt<std::uint8_t>(now + 1))
         return 0;
-    std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-    for (int n = 0; a && n < 512; ++n, a = Decode(Read<std::uint32_t>(a + kNextActor)))
-        if (Read<std::uintptr_t>(a + kChestRow) == row) return a;
+    std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    for (int n = 0; a && n < 512; ++n, a = Decode(ReadAt<std::uint32_t>(a + kNextActor)))
+        if (ReadAt<std::uintptr_t>(a + kChestRow) == row) return a;
     return 0;
 }
 
 // The chest's own steps of the game's open: its opening motion, 'Open' gone. False when it was open already.
 bool PlayOpening(std::uintptr_t chest) {
-    if (!g_setMotion || !g_chestState || (Read<std::uint32_t>(chest + kChestFlags) & kChestOpened)) return false;
-    g_setMotion(chest + 0x158, kMotionOpening, Read<float>(ExeBase() + kBlend), 0.0f);
+    std::uint32_t flags = 0;
+    if (!g_setMotion || !g_chestState || !ReadAny(chest + kChestFlags, &flags) || (flags & kChestOpened)) return false;
+    g_setMotion(chest + 0x158, kMotionOpening, ReadAt<float>(ExeBase() + kBlend), 0.0f);
     g_chestState(chest + kChestStateList, 0x20, -1);
     *reinterpret_cast<std::uint32_t*>(chest + kChestFlags) |= kChestOpened;
     return true;
@@ -397,9 +397,10 @@ bool ShowItem(std::uint16_t item) {
     if (!g_itemWindow || !g_iconLoad || !g_itemRecord || !g_message) return false;
     std::uintptr_t rec = g_itemRecord(item);
     if (!rec) return false;
-    std::uintptr_t name = g_message(Read<std::uint16_t>(rec + 8));
+    std::uint16_t message = 0, icon = 0;
+    if (!ReadAny(rec + 8, &message) || !ReadAny(rec + 0x14, &icon)) return false;
+    std::uintptr_t name = g_message(message);
     if (!name) return false;
-    std::uint16_t icon = Read<std::uint16_t>(rec + 0x14);
     g_iconLoad(icon);  // as the game's chest take does
     g_itemWindow(name, icon);
     return true;
@@ -407,18 +408,23 @@ bool ShowItem(std::uint16_t item) {
 
 // A chest the other player opened: its item into our bag, its bit set; in our room, our chest object opens too.
 void GiveChest(std::uint16_t bit, const char* who) {
-    std::uintptr_t row = ChestRow(bit);
+    bool unreadable = false;
+    std::uintptr_t row = ChestRow(bit, &unreadable);
+    std::uint16_t item = 0;
+    if (unreadable || (row && !ReadAny(row + 2, &item))) {
+        Log("story sync: %s opened chest %u, but our treasure table can't be read: neither given nor marked", who, bit);
+        return;
+    }
     if (!row) {
         Log("story sync: %s opened chest %u, which has no treasure row here: only marked", who, bit);
     } else {
-        std::uint16_t item = Read<std::uint16_t>(row + 2);
         bool added = g_itemAdd && g_itemAdd(item, kToBag, 0);
         if (added) ++g_given;
         bool shown = added && ShowItem(item);
         std::uintptr_t chest = ChestActor(row);
         bool opened = chest && PlayOpening(chest);
-        Log("story sync: %s opened chest %u (%02X/%02X): its item 0x%X %s%s; %s", who, bit, Read<std::uint8_t>(row + 5),
-            Read<std::uint8_t>(row + 6), item, added ? "is ours (bag or an item slot)" : "did NOT fit",
+        Log("story sync: %s opened chest %u (%02X/%02X): its item 0x%X %s%s; %s", who, bit, ReadAt<std::uint8_t>(row + 5),
+            ReadAt<std::uint8_t>(row + 6), item, added ? "is ours (bag or an item slot)" : "did NOT fit",
             shown ? ", in the item window" : added ? ", NOT in the item window" : "",
             opened ? "our chest object opens" : chest ? "our chest object was open already" : "not in our room");
     }
@@ -477,7 +483,7 @@ constexpr std::uint64_t kMenuSettleFrames = 30;
 std::uint64_t g_menuFrame = 0;  // the last frame a menu was open
 
 bool MayGive() {
-    if (Read<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) g_menuFrame = g_frame;
+    if (ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) g_menuFrame = g_frame;
     return InRoom() && g_frame - g_menuFrame > kMenuSettleFrames;
 }
 
@@ -659,13 +665,13 @@ std::uint32_t __fastcall HookChestTake(std::uintptr_t row) {
     std::uint32_t result = g_chestTake(row);
     if (g_on && !g_host && CoopActive()) {
         __try {
-            std::uint16_t bit = Read<std::uint16_t>(row + 0xA);
-            if (Read<std::uint8_t>(row + 4) == 0 && bit && bit < kChestsSize * 8 && FindMine(bit) < 0 &&
+            std::uint16_t bit = ReadAt<std::uint16_t>(row + 0xA);
+            if (ReadAt<std::uint8_t>(row + 4) == 0 && bit && bit < kChestsSize * 8 && FindMine(bit) < 0 &&
                 g_mineCount < static_cast<int>(sizeof(g_mine) / sizeof(g_mine[0]))) {
                 g_mine[g_mineCount++] = {bit, GetTickCount64()};
                 SendChest(bit);
                 Log("story sync: we opened chest %u (%02X/%02X, item 0x%X): sent to the host", bit,
-                    Read<std::uint8_t>(row + 5), Read<std::uint8_t>(row + 6), Read<std::uint16_t>(row + 2));
+                    ReadAt<std::uint8_t>(row + 5), ReadAt<std::uint8_t>(row + 6), ReadAt<std::uint16_t>(row + 2));
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             static int logged = 0;
@@ -680,8 +686,8 @@ std::uint32_t __fastcall HookChestTake(std::uintptr_t row) {
 void __fastcall HookOpenChest(std::uintptr_t chest, std::uintptr_t user) {
     if (g_on && CoopActive()) {
         __try {
-            std::uintptr_t row = Read<std::uintptr_t>(chest + kChestRow);
-            std::uint16_t bit = row ? Read<std::uint16_t>(row + 0xA) : 0;
+            std::uintptr_t row = ReadAt<std::uintptr_t>(chest + kChestRow);
+            std::uint16_t bit = row ? ReadAt<std::uint16_t>(row + 0xA) : 0;
             if (bit && bit < kChestsSize * 8 && OurChest(bit)) {
                 bool opened = PlayOpening(chest);
                 Log("story sync: 'Open' on chest %u, which the other player took already: %s, no item", bit,
@@ -977,13 +983,13 @@ void StorySyncDebugOpen(int bit) {
     }
     __try {
         std::uintptr_t chest = ChestActor(ChestRow(static_cast<std::uint16_t>(bit)));
-        std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+        std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         if (!chest || !sora) {
             Log("story sync: test open %d: no chest object of it in this room", bit);
             return;
         }
         Log("story sync: test open %d: 'Open' on our chest object %p (flags 0x%X)", bit, reinterpret_cast<void*>(chest),
-            Read<std::uint32_t>(chest + kChestFlags));
+            ReadAt<std::uint32_t>(chest + kChestFlags));
         HookOpenChest(chest, sora);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("story sync: test open %d: exception", bit);
