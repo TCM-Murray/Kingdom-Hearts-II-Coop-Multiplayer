@@ -127,7 +127,7 @@ constexpr std::uint32_t kObjType = 0x04;  // u8: 0 = player class, 1 = party mem
 
 // Save data in memory starts with "KH2J". Leads disagree on where (0x9A98B0:
 // Volpestyle/Archipelago; 0x9A9830: KH2 Lua library / Expert595), so check both.
-constexpr std::uintptr_t kSaveCandidates[] = {0x9A98B0, 0x9A9830};
+constexpr std::uintptr_t kSaveCandidates[] = {game::kSave, 0x9A9830};
 // World party table: save+0x3534 + 4*world = {player, active 1, active 2,
 // bench}; 0x00 = the playable character, 0x01 Donald, 0x02 Goofy, 0x03 the
 // world's ally (Beast, Mulan, Auron; 0x80 seen on it in some visits), 0x12

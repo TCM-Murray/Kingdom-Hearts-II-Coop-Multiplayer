@@ -65,7 +65,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x5532484B;  // "KH2U"
 constexpr std::uint16_t kVersion = 1;
-constexpr std::uintptr_t kSave = 0x9A98B0;     // the save in memory, starts with "KH2J"
 constexpr std::uintptr_t kCommitLocation = 0x152BE0;
 constexpr std::uint8_t kCommitLocationBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x44,
                                                  0x0F, 0xB6, 0x11, 0x4C, 0x8B, 0xC1};
@@ -235,7 +234,7 @@ T Read(std::uintptr_t address) {
     return *reinterpret_cast<const volatile T*>(address);
 }
 
-std::uintptr_t Save() { return ExeBase() + kSave; }
+std::uintptr_t Save() { return ExeBase() + game::kSave; }
 
 bool SaveReady() { return std::memcmp(reinterpret_cast<const void*>(Save()), "KH2J", 4) == 0; }
 
