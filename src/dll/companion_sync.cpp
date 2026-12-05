@@ -73,7 +73,6 @@ constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4
 constexpr std::uintptr_t kCharType = 0x3B5B20;        // (actor) -> character type (2 Donald's kind, 3 Goofy's)
 constexpr std::uintptr_t kPlaceOf = 0x3E31C0;         // (type) -> party place (0 Sora, 1, 2, 3 other)
 constexpr std::uintptr_t kLive = game::kIsActorValid;  // (actor) -> in the actor list and not going
-constexpr std::uintptr_t kLeave = 0x400990;           // (member, float fade)
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
 constexpr std::uintptr_t kLeaveBoth = 0x400A30;       // (float fade): both members (summon, Mickey's Game Over)
 constexpr std::uint8_t kLeaveBothBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x7C, 0x24, 0x18, 0x41, 0x56};
@@ -935,7 +934,7 @@ void CompanionSyncInit(bool host) {
         Log("companion sync: off (COMPANION_SYNC=0)");
         return;
     }
-    g_on = HookFunction(kLeave, kLeaveBytes, sizeof(kLeaveBytes), reinterpret_cast<void*>(HookLeave),
+    g_on = HookFunction(game::kLeave, kLeaveBytes, sizeof(kLeaveBytes), reinterpret_cast<void*>(HookLeave),
                         reinterpret_cast<void**>(&g_realLeave), "party member leave (Drive Form, Limit)") &&
            HookFunction(kLeaveBoth, kLeaveBothBytes, sizeof(kLeaveBothBytes), reinterpret_cast<void*>(HookLeaveBoth),
                         reinterpret_cast<void**>(&g_realLeaveBoth), "both party members leave (summon)") &&
