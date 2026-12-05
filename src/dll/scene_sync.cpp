@@ -86,7 +86,6 @@ constexpr int kSettingsCount = 16, kSettingsSize = 0x60, kSettingsEvent = 0x10;
 constexpr std::uintptr_t kGroupFlags = 4, kGroupDesc = 8, kGroupBoxes = 0x10;
 constexpr std::uint8_t kTypeEvent = 3;
 
-constexpr std::uintptr_t kGroupTrigger = 0x3FE320;  // (group, box) -> bool
 constexpr std::uint8_t kGroupTriggerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 constexpr std::uintptr_t kGroupCheck = 0x3FF000;    // (group, const float pos[4]); SpawnTask, each group
 constexpr std::uint8_t kGroupCheckBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57};
@@ -1093,7 +1092,7 @@ void SceneSyncInit(bool host) {
         return;
     }
     g_host = host;
-    g_on = HookFunction(kGroupTrigger, kGroupTriggerBytes, sizeof(kGroupTriggerBytes),
+    g_on = HookFunction(game::kGroupTrigger, kGroupTriggerBytes, sizeof(kGroupTriggerBytes),
                         reinterpret_cast<void*>(HookGroupTrigger), reinterpret_cast<void**>(&g_realTrigger),
                         "GroupTrigger (scene sync)") &&
            HookFunction(kGroupCheck, kGroupCheckBytes, sizeof(kGroupCheckBytes), reinterpret_cast<void*>(HookGroupCheck),

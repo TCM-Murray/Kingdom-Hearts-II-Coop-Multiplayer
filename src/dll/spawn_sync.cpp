@@ -103,7 +103,6 @@ constexpr std::uintptr_t kAreaOp = 0x3A24C0;
 constexpr std::uint8_t kAreaOpBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                          0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
 // Called, not hooked (bytes checked before first use).
-constexpr std::uintptr_t kGroupTrigger = 0x3FE320;   // (group, box) -> bool
 constexpr std::uint8_t kGroupTriggerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 constexpr std::uintptr_t kSpawnEntityAt = 0x3FE650;  // (record, group, float pos[4]) -> spawned object or 0
 constexpr std::uint8_t kSpawnEntityAtBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10,
@@ -441,7 +440,7 @@ void HostFriendTriggers() {
                 Log("spawn: the friend at (%.0f, %.0f, %.0f) is in group %.4s id %u's box; triggering it", p.pos[0],
                     p.pos[1], p.pos[2], reinterpret_cast<const char*>(entry), DescId(group));
             }
-            if (Fn<PFN_GroupTrigger>(kGroupTrigger)(group, box)) break;
+            if (Fn<PFN_GroupTrigger>(game::kGroupTrigger)(group, box)) break;
         }
     }
 }
@@ -903,7 +902,7 @@ void SpawnSyncInit(bool host) {
         else if (g_noLimit)
             g_noLimit = false, Log("spawn sync: no enemy limit: OFF, the factory's check could not be hooked");
     }
-    bool ok = BytesMatch(kGroupTrigger, kGroupTriggerBytes, sizeof(kGroupTriggerBytes), "GroupTrigger") &&
+    bool ok = BytesMatch(game::kGroupTrigger, kGroupTriggerBytes, sizeof(kGroupTriggerBytes), "GroupTrigger") &&
               BytesMatch(kSpawnEntityAt, kSpawnEntityAtBytes, sizeof(kSpawnEntityAtBytes), "SpawnEntityAt") &&
               BytesMatch(kSpawnBlocked, kSpawnBlockedBytes, sizeof(kSpawnBlockedBytes), "SpawnBlocked") &&
               BytesMatch(kActorMayTrigger, kActorMayTriggerBytes, sizeof(kActorMayTriggerBytes), "ActorMayTrigger") &&
