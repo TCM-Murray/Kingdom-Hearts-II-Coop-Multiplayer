@@ -69,18 +69,13 @@ int g_sentAway = 0;  // our allies we sent away for the other player's Limit
 std::uint16_t g_room = 0;
 bool g_stayWas[2] = {true, true};  // for the log: when an ally leaves or comes back
 
-template <typename T>
-T Read(std::uintptr_t a) {
-    return *reinterpret_cast<const volatile T*>(a);
-}
-
-std::uint16_t Room() { return Read<std::uint16_t>(ExeBase() + game::kNow); }
+std::uint16_t Room() { return ReadAt<std::uint16_t>(ExeBase() + game::kNow); }
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
         std::uintptr_t exe = ExeBase();
-        return row > exe && row < exe + 0x3000000 ? Read<std::uint32_t>(row) : 0;
+        return row > exe && row < exe + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -88,7 +83,7 @@ std::uint32_t ObjId(std::uintptr_t a) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
         std::uintptr_t exe = ExeBase();
         return row > exe && row < exe + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -96,12 +91,13 @@ const char* Model(std::uintptr_t a) {
     }
 }
 
-std::uintptr_t Slot(int i) { return Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * i); }
+std::uintptr_t Slot(int i) { return ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * i); }
 
 // A party member that is here and not already leaving.
 bool Staying(std::uintptr_t a) {
     __try {
-        return a && reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a) && !(Read<std::uint32_t>(a + kRemoveFlags) & 0x10);
+        std::uint32_t flags = 0;
+        return a && reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a) && ReadAny(a + kRemoveFlags, &flags) && !(flags & 0x10);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -129,8 +125,9 @@ void Send(bool running) {
 bool OurLimitMoves() {
     if (!PuppetOurLimitRunning()) return false;
     __try {
-        std::uintptr_t lim = Read<std::uintptr_t>(ExeBase() + game::kRunningLimit);
-        return lim && !(Read<std::uint32_t>(lim + kLimitFlags) & 4);
+        std::uintptr_t lim = ReadAt<std::uintptr_t>(ExeBase() + game::kRunningLimit);
+        std::uint32_t flags = 0;
+        return lim && ReadAny(lim + kLimitFlags, &flags) && !(flags & 4);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -181,7 +178,7 @@ void BringBack(const char* why) {
         Log("limit sync: the other player's Limit ended (%s) while ours runs: our Limit's end brings our allies back", why);
         return;
     }
-    if (Read<std::uint32_t>(ExeBase() + game::kSummonState) == 2) {
+    if (ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) == 2) {
         Log("limit sync: the other player's Limit ended (%s) while our summon is out: the summon's end brings them back",
             why);
         return;
@@ -271,7 +268,7 @@ bool LimitSyncPeerHolds(std::uint32_t objId) { return g_on && g_peerWas && objId
 bool LimitSyncAnyLimit() {
     if (!g_on) return false;
     __try {
-        return Read<std::uintptr_t>(ExeBase() + game::kRunningLimit) != 0 || g_peerWas;
+        return ReadAt<std::uintptr_t>(ExeBase() + game::kRunningLimit) != 0 || g_peerWas;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
