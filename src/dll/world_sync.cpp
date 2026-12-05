@@ -1019,7 +1019,6 @@ void ApplyPendingKill(LocalEnemy& le) {
 constexpr std::uintptr_t kShutdownStart = 0x3B4700;
 constexpr std::uint8_t kShutdownStartBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0x81, 0x20, 0x01, 0x00, 0x00};
 constexpr std::uint64_t kShutdownWait = 90;         // frames after our removal
-constexpr std::uintptr_t kBudgetUsed = 0x2A0F830;   // float: the factory's used budget
 std::uint32_t g_shutdowns = 0;
 bool g_shutdownOk = false;
 
@@ -1027,7 +1026,7 @@ void FinishRemoval(LocalEnemy& le) {
     if (!g_shutdownOk || !le.vanished || le.shutdownCalled || g_frame - le.vanishedFrame < kShutdownWait) return;
     le.shutdownCalled = true;
     if (Read<std::uint32_t>(le.actor + 0x120) & kShutdownBit) return;  // the game is already on it
-    float before = Read<float>(ExeBase() + kBudgetUsed);
+    float before = Read<float>(ExeBase() + game::kBudgetUsed);
     std::uint32_t threads = Read<std::uint32_t>(le.actor + 0x5B8);
     __try {
         reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + kShutdownStart)(le.actor);
@@ -1041,7 +1040,7 @@ void FinishRemoval(LocalEnemy& le) {
         Log("world: ours#%u %s still here %llu frames after its removal (script threads %u): the game's shutdown start "
             "(exe+0x3B4700), budget used %.0f -> %.0f", le.netId, Model(le.objId),
             static_cast<unsigned long long>(g_frame - le.vanishedFrame), threads, before,
-            Read<float>(ExeBase() + kBudgetUsed));
+            Read<float>(ExeBase() + game::kBudgetUsed));
 }
 
 void UnbindAll(const char* why) {

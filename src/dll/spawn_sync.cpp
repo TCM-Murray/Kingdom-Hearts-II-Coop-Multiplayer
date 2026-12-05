@@ -55,7 +55,6 @@ namespace {
 
 constexpr std::uintptr_t kSpawnActor = 0x2A10420; // actor whose position SpawnTask tests (Sora)
 constexpr std::uintptr_t kBudgetLimit = 0x2A0F7DC; // float: the actor factory's budget (F234)
-constexpr std::uintptr_t kBudgetUsed = 0x2A0F830;  // float: its used part
 constexpr std::uintptr_t kAdmit = 0x3A1F00;        // (float weight) -> bool: the factory's check, weight <= limit - used
 constexpr std::uint8_t kAdmitBytes[] = {0xF3, 0x0F, 0x10, 0x0D, 0xD4, 0xD8, 0x66, 0x02};
 constexpr std::uintptr_t kSheetsFree = 0x2A23950;  // i32: free stat sheets of the pool's 80; exe+0x3C0280 takes one
@@ -284,7 +283,7 @@ bool __fastcall HookAdmit(float weight) {
     if (free < g_sheetLow - 4 || (free < 20 && free < g_sheetLow)) {
         g_sheetLow = free;
         float used = 0;
-        ReadAny(ExeBase() + kBudgetUsed, &used);
+        ReadAny(ExeBase() + game::kBudgetUsed, &used);
         Log("spawn: no enemy limit: %d of 80 stat sheets free, the fewest so far (budget used %.0f)", free, used);
     }
     return true;
@@ -590,7 +589,7 @@ void FriendSpawnMissing() {
         else if (!s->fails)
             Log("spawn: host enemy serial %u (group id %u) FAILED to spawn here at (%.0f, %.0f, %.0f), budget used "
                 "%.0f of %.0f: tried again every half second", h.serial, DescId(group), h.pos[0], h.pos[1], h.pos[2],
-                Read<float>(ExeBase() + kBudgetUsed), Read<float>(ExeBase() + kBudgetLimit));
+                Read<float>(ExeBase() + game::kBudgetUsed), Read<float>(ExeBase() + kBudgetLimit));
         s->fails = spawned ? 0 : static_cast<std::uint16_t>(s->fails + 1);
     }
     if (g_factoryOk) MakeUnmatched(done);
