@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "game.hpp"
+
 namespace kh2coop {
 
 // Appends a timestamped line to this process's kh2coop_<pid>.log.

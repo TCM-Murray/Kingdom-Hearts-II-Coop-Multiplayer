@@ -6,6 +6,9 @@
 
 namespace kh2coop::game {
 
+// The exe's code: .text from exe+0x1000; its last page ends here, where .nep starts (PE headers, F1145).
+constexpr std::uintptr_t kTextEnd = 0x579000;
+
 // An effect holder (an actor's +0x80, a Limit's +0x18, one of ours): 0x30 bytes, +0 its PAX (L97, L259, L283).
 constexpr std::uintptr_t kHolderZero = 0x2C4050;   // (holder): zeroes it, all but its list link +0x28
 constexpr std::uintptr_t kHolderFill = 0x2C6320;   // (holder, pax, 0): fills it, links it at the list's tail unchecked
@@ -71,6 +74,9 @@ constexpr std::uintptr_t kActorActScript = 0x390, kActorMainScript = 0x5B0;
 // the controller's file (+0x158 +0) is set (F564).
 constexpr std::uintptr_t kSetMotion = 0x3C86A0;
 constexpr std::uintptr_t kCapture = 0x3C6CC0;  // (grabber + 0x158, actor, motion, float blend) -> int
+// (actor + 0x158, motion id) -> its entry (id x 4 + variant) in the secondary, then the primary motion set; -1 if it
+// has none. A motion the actor lacks must never be set: SetMotion then leaves it in a T-pose (F242).
+constexpr std::uintptr_t kFindMotion = 0x3C7C50;
 // An actor's collision data (a pointer): +0 s32 its row count, +4 its default group mask, rows from +0x40 of 0x14
 // bytes: +0 u8 group, +2 u16 command, +4 u8 kind (5 an RC, 14 an RC whose command is actor+0xCF0) (F727, L1581).
 constexpr std::uintptr_t kActorCollision = 0xAB8;
@@ -145,10 +151,13 @@ constexpr std::uintptr_t kFormObject = 0x405190;   // (form) -> u16 object id of
 constexpr std::uintptr_t kPartyTable = 0x2A252F0;
 constexpr std::uintptr_t kNewWeapon = 0x3EF750;   // (mem, weapon entry, owner, weapon kind, slot, group)
 constexpr std::uintptr_t kMotionSync = 0x3C8440;  // (controller, owner+0x188), as exe+0x3D7C70 does
+constexpr std::uintptr_t kCrownPick = 0x3A9E20;   // (actor): Proofs owned -> its crown pattern, then kTexAnimSet (F121)
+constexpr std::uintptr_t kTexAnimSet = 0x3CD8A0;  // (actor, pattern): a texture animation pattern on that actor (1/85)
 
 // The save in memory.
 // u8 world, room, door, pad, then u16 map, btl, evt programs; world 0xFF = the title, no save loaded.
 constexpr std::uintptr_t kNow = 0x717008;
+constexpr std::uintptr_t kSave = 0x9A98B0;        // the save in memory, starts with "KH2J" (F60)
 constexpr std::uintptr_t kSoraRecord = 0x9ABDA0;   // Sora's 0x114-byte character record (save+0x24F0, L121)
 
 // Stats.
@@ -190,8 +199,11 @@ constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
 // (object) -> its handle, taking a slot of the 64-slot base table for a new 32 MB area (L1986).
 constexpr std::uintptr_t kEncodeHandle = 0x4AD240;
 constexpr std::uintptr_t kDecodeHandle = 0x4AD270;  // (u32 handle) -> its object, 0 for handle 0
+constexpr std::uintptr_t kBaseTable = 0x2B0D720;  // u64[64]: the handles' 32 MB bases (bits 25-30 pick one), -1 = free
 // (actor) -> bool: in the actor list (from kListHead) and +0x120 & 0x10080000 clear, i.e. not going (F915, L2089).
 constexpr std::uintptr_t kIsActorValid = 0x3BA720;
+constexpr std::uintptr_t kPlayerProtected = 0x3A7360;  // player class vtable +0xB8: (class, actor) -> protected (F284)
+constexpr std::uintptr_t kProtectedFlags = 0x3D3570;   // (actor) -> one of its "can't be hit" states (F284)
 // (enemy, attacker): enemy+0xD38 = the attacker's handle; enemy+0xD40 = the attacker if valid and team 1.
 constexpr std::uintptr_t kRecordAttacker = 0x411300;
 // u8: 0 while a room loads and in Gummi mode, 1 in the field and on the World Map.
@@ -263,6 +275,8 @@ constexpr std::uintptr_t kLayoutVtable = 0x5B1DF0;
 // as a raw pointer, read every frame unchecked while the mode is 7. Ghidra only (L2162).
 constexpr std::uintptr_t kCameraMode = 0x718CA8;
 constexpr std::uintptr_t kScopeActor = 0xABE5D0;
+// u64: the actor the camera follows; exe+0x164C60(actor, mode) sets it and restarts the follow (F34).
+constexpr std::uintptr_t kCameraTarget = 0x718CB0;
 
 // The scripts' target pool: 144 slots of 0x14 bytes, right after it the free list (144 x s32 slot numbers), then the
 // list's count. trap_target_dup (1/131, exe+0x3BDA80) pops a slot and trap_target_free (1/132, exe+0x3BDBA0)
