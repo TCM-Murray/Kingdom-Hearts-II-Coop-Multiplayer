@@ -85,6 +85,14 @@ inline T ReadExe(std::uintptr_t offset) {
     return value;
 }
 
+// A full address, through the safe read: T{} if it can't be read (TODO 8.14).
+template <typename T>
+inline T ReadAt(std::uintptr_t address) {
+    T value{};
+    ReadAny(address, &value);
+    return value;
+}
+
 // The caller's call chain as exe offsets ("0x152A1C <- 0x3A4F90 <- ..."; "?" outside the exe),
 // skipping `skip` frames above the function that calls this.
 void CallerChain(char* out, unsigned size, int skip);
