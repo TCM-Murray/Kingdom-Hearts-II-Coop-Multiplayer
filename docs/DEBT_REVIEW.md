@@ -293,6 +293,13 @@ signature) is missed, so the counts are lower bounds.
   address (seven masks and sizes, the BAR magic `0x524142`), extra copies 30 to 18. `.text`, `.data`, `.pdata` and `.reloc`
   byte-identical to `99deb4a702ff` after each step; no bench (your pick). Left: five actor field offsets with
   private copies (`game.hpp` names them), moved when their files are touched.
+- **Step 2.2 done (session 97, 2026-12-06; 8663e7b-9616fde):** `ReadAt<T>(address)` in `common.hpp` reads a
+  full address through `ReadAny`; the 19 files whose `Read<T>` took a full address (17 raw, copy_blade and
+  form_look already safe) use it (955 calls): no private `Read` is left. Where a failed read's 0 would go on
+  into a game call, a send or kept state, 43 places read with `ReadAny` and leave as the old handler did (your
+  pick: every place the research listed). The safe read's line also counts the reads `Readable` refused.
+  One bench set on `b0d085837484`: 8 PASS, downed FAIL as before; the outside reads rose with thread stacks
+  and our DLL's own memory, read as before.
 - **Step 2.2, first part done (session 97, 2026-12-05; 585c8a6-feb9f0a):** `ReadExe<T>(offset)` in `common.hpp` reads
   through `ReadAny` (T{} on a failed read); the 11 exe-offset files and `kh2coop.cpp`'s own `ReadExe` now use it
   (218 uses). One bench set on `bcd750c77333`: skip, pause_race, mickey_coop, cup_retry, room_smoke PASS, downed FAIL
