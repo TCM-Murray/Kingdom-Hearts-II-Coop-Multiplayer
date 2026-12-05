@@ -590,7 +590,7 @@ LONG CALLBACK OnTraceException(EXCEPTION_POINTERS* info) {
     c->Dr6 = 0;
     std::uintptr_t exe = ExeBase();
     auto rva = [exe](std::uintptr_t v) -> std::uint32_t {
-        return v > exe && v < exe + 0x579000 ? static_cast<std::uint32_t>(v - exe) : 0;
+        return v > exe && v < exe + game::kTextEnd ? static_cast<std::uint32_t>(v - exe) : 0;
     };
     std::uint32_t rip = rva(c->Rip), callers[3] = {};
     auto* stack = reinterpret_cast<const std::uintptr_t*>(c->Rsp);

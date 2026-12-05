@@ -13,6 +13,7 @@
 #include <MinHook.h>
 
 #include "common.hpp"
+#include "game.hpp"
 #include "world_census.hpp"
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
@@ -20,7 +21,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kTextStart = 0x1000, kTextEnd = 0x579000;  // exe .text (from the PE headers)
+constexpr std::uintptr_t kTextStart = 0x1000;  // exe .text (from the PE headers)
 LONG g_logged = 0;
 constexpr LONG kMaxLogged = 20;
 
@@ -59,7 +60,7 @@ void LogStackHistogram(std::uintptr_t rsp) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             break;
         }
-        if (v <= exe + kTextStart || v >= exe + kTextEnd) continue;
+        if (v <= exe + kTextStart || v >= exe + game::kTextEnd) continue;
         ++matches;
         auto rva = static_cast<std::uint32_t>(v - exe);
         int i = 0;
@@ -270,7 +271,7 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             break;
         }
-        if (v > exe + kTextStart && v < exe + kTextEnd) {
+        if (v > exe + kTextStart && v < exe + game::kTextEnd) {
             len += std::snprintf(chain + len, sizeof(chain) - len, " 0x%llX", static_cast<unsigned long long>(v - exe));
             ++found;
         } else if (v) {
