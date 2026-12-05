@@ -604,7 +604,7 @@ struct Global {
     const char* name;
     std::uintptr_t rva;
 };
-constexpr Global kGlobals[] = {{"player", game::kPlayerPtr},       {"Sora list head", game::kListHead}, {"camera target", 0x718CB0},
+constexpr Global kGlobals[] = {{"player", game::kPlayerPtr},       {"Sora list head", game::kListHead}, {"camera target", game::kCameraTarget},
                                {"spawn actor", 0x2A10420},  {"player controller", 0x2A10620},
                                {"form player", 0x2AE9A28}};
 constexpr int kGlobalCount = static_cast<int>(sizeof(kGlobals) / sizeof(kGlobals[0]));

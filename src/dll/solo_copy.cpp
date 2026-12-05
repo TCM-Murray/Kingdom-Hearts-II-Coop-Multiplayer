@@ -159,7 +159,7 @@ void CheckOurSoraLast(std::uintptr_t sora, std::uintptr_t copy) {
     auto read = [exe](std::uintptr_t rva) { return *reinterpret_cast<const std::uintptr_t*>(exe + rva); };
     auto name = [sora, copy](std::uintptr_t a) { return a == sora ? "our Sora" : a == copy ? "THE COPY" : "other"; };
     Log("extra copy: after our Sora: player pointer = %s, list head = %s, camera target = %s",
-        name(read(game::kPlayerPtr)), name(read(game::kListHead)), name(read(0x718CB0)));
+        name(read(game::kPlayerPtr)), name(read(game::kListHead)), name(read(game::kCameraTarget)));
 }
 
 std::uintptr_t __fastcall HookSpawnEntry(std::uint32_t* record, std::uintptr_t group) {

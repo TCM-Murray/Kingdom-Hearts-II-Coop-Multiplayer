@@ -91,7 +91,6 @@ using PFN_Trap = void(__fastcall*)(std::uint64_t*);
 // The camera follows exe+0x718CB0; exe+0x164C60(actor, mode) sets it and restarts the follow (the player setup
 // exe+0x3AA850 calls it, mode 0 in the field). Your report 2026-10-21: in the loser's game the camera went with the
 // stand-in Mickey; it stays on the loser's own lying Sora instead.
-constexpr std::uintptr_t kCameraTarget = 0x718CB0;
 constexpr std::uintptr_t kCameraSet = 0x164C60;
 constexpr std::uint8_t kCameraSetBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x83, 0x3D};
 // The HUD's player gauge shows entry 0 of exe+0xABCFE8; exe+0x168850(entry, actor) sets it and flags it changed. Your
@@ -347,7 +346,7 @@ void HudOnOurSora() {
 }
 
 void CameraOnOurSora() {
-    if (!g_cameraOk || !g_loserSora || Read<std::uintptr_t>(kCameraTarget) == g_loserSora) return;
+    if (!g_cameraOk || !g_loserSora || Read<std::uintptr_t>(game::kCameraTarget) == g_loserSora) return;
     __try {
         reinterpret_cast<void(__fastcall*)(std::uintptr_t, int)>(ExeBase() + kCameraSet)(g_loserSora, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
