@@ -306,15 +306,10 @@ int g_ownDepth = 0, g_commandDepth = 0;
 std::uint32_t g_callLogs = 0;
 Place g_callLogPlace {};
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 Place Here() {
     std::uintptr_t now = ExeBase() + game::kNow;
-    Place p {Read<std::uint8_t>(now), Read<std::uint8_t>(now + 1), {}};
-    for (int i = 0; i < 3; ++i) p.programs[i] = Read<std::uint16_t>(now + 4 + 2 * i);
+    Place p {ReadAt<std::uint8_t>(now), ReadAt<std::uint8_t>(now + 1), {}};
+    for (int i = 0; i < 3; ++i) p.programs[i] = ReadAt<std::uint16_t>(now + 4 + 2 * i);
     return p;
 }
 
@@ -324,9 +319,9 @@ bool SamePlace(const Place& a, const Place& b) {
 
 bool PeerConnected() { return AvatarLinkPeerAgeMs() < kPeerFreshMs; }
 
-std::uintptr_t Desc(std::uintptr_t group) { return Read<std::uintptr_t>(group + kGroupDesc); }
-std::uint16_t GroupId(std::uintptr_t group) { return Read<std::uint16_t>(Desc(group) + 2); }
-std::uint32_t GroupSettings(std::uintptr_t group) { return Read<std::uint32_t>(Desc(group) + 0x1C); }
+std::uintptr_t Desc(std::uintptr_t group) { return ReadAt<std::uintptr_t>(group + kGroupDesc); }
+std::uint16_t GroupId(std::uintptr_t group) { return ReadAt<std::uint16_t>(Desc(group) + 2); }
+std::uint32_t GroupSettings(std::uintptr_t group) { return ReadAt<std::uint32_t>(Desc(group) + 0x1C); }
 
 // The event the area's settings entry plays (its 4-char name as a u32), 0 if none: the same entry
 // exe+0x3F60D0 picks (exact id + group, else id with either group negative).
@@ -335,7 +330,7 @@ std::uintptr_t SettingsEntry(std::uint32_t settings, std::int32_t arg) {
     std::uintptr_t table = ExeBase() + kSettings, pick = 0;
     for (int i = 0; i < kSettingsCount; ++i) {
         std::uintptr_t e = table + i * kSettingsSize;
-        std::int32_t id = Read<std::int32_t>(e), g = Read<std::int32_t>(e + 4);
+        std::int32_t id = ReadAt<std::int32_t>(e), g = ReadAt<std::int32_t>(e + 4);
         if (id != static_cast<std::int32_t>(settings)) continue;
         if (g == arg) {
             pick = e;
@@ -348,7 +343,7 @@ std::uintptr_t SettingsEntry(std::uint32_t settings, std::int32_t arg) {
 
 std::uint32_t SettingsEvent(std::uint32_t settings, std::int32_t arg) {
     std::uintptr_t e = SettingsEntry(settings, arg);
-    return e ? Read<std::uint32_t>(e + kSettingsEvent) : 0;
+    return e ? ReadAt<std::uint32_t>(e + kSettingsEvent) : 0;
 }
 
 // The entry moves to another room with no cutscene here first (Port Royal's: the scene plays in the next room).
@@ -357,13 +352,13 @@ std::uint32_t SettingsEvent(std::uint32_t settings, std::int32_t arg) {
 // shows such an area.
 bool SettingsMoves(std::uint32_t settings, std::int32_t arg, bool story) {
     std::uintptr_t e = SettingsEntry(settings, arg);
-    std::int32_t kind = e ? Read<std::int32_t>(e + kMoveKind) : 0;
-    return story ? (kind == 1 || kind == 2) && Read<std::uint16_t>(e + kMoveEvt) != 0xFFFF : kind >= 1 && kind <= 4;
+    std::int32_t kind = e ? ReadAt<std::int32_t>(e + kMoveKind) : 0;
+    return story ? (kind == 1 || kind == 2) && ReadAt<std::uint16_t>(e + kMoveEvt) != 0xFFFF : kind >= 1 && kind <= 4;
 }
 
 // Where an entry's move goes: u8 world, room (L1553); 0 for no move or kind 4 (story flags pick it).
 std::uintptr_t MoveTarget(std::uintptr_t entry, std::int32_t* kind) {
-    *kind = entry ? Read<std::int32_t>(entry + kMoveKind) : 0;
+    *kind = entry ? ReadAt<std::int32_t>(entry + kMoveKind) : 0;
     return *kind == 1 || *kind == 2 ? entry + kMoveTo : *kind == 3 ? ExeBase() + kMoveBack : 0;
 }
 
@@ -375,7 +370,7 @@ bool SettingsMovesHere(std::uint32_t settings, std::int32_t arg) {
     std::int32_t kind = 0;
     std::uintptr_t to = MoveTarget(SettingsEntry(settings, arg), &kind);
     Place here = Here();
-    return to && Read<std::uint8_t>(to) == here.world && Read<std::uint8_t>(to + 1) == here.room;
+    return to && ReadAt<std::uint8_t>(to) == here.world && ReadAt<std::uint8_t>(to + 1) == here.room;
 }
 
 // No scene, and a move that stays in this room.
@@ -397,7 +392,7 @@ bool OpensShopOrMenu(std::uint32_t n) {
 // A walk-in area this module handles: type 3 whose settings play a cutscene, here or in the room they move to.
 bool IsSceneArea(std::uintptr_t group, std::uint32_t* event) {
     std::uintptr_t desc = Desc(group);
-    if (!desc || Read<std::uint8_t>(desc) != kTypeEvent) return false;
+    if (!desc || ReadAt<std::uint8_t>(desc) != kTypeEvent) return false;
     *event = SettingsEvent(GroupSettings(group), GroupId(group));
     return *event != 0 || SettingsMoves(GroupSettings(group), GroupId(group), true);
 }
@@ -444,7 +439,7 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
                 SamePlace(g_peerArea.where, here) && GetTickCount64() - g_peerArea.ms < kAreaFreshMs;
     if (allowed || both || !connected) {
         bool result = g_realTrigger(group, box);
-        if ((Read<std::uint32_t>(group + kGroupFlags) & 1) == 0) return result;  // not run: tested again next frame
+        if ((ReadAt<std::uint32_t>(group + kGroupFlags) & 1) == 0) return result;  // not run: tested again next frame
         g_allowed.valid = g_peerArea.valid = g_calledOff = false;
         g_heldGroup = 0xFFFF;
         if (g_black) {  // the screen stays black: the scene's own fade, or the room load, goes on from it
@@ -491,7 +486,7 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
         Send(kAsk, here, id, settings, 0);
     }
     // Not in a fight: a player who can't see would only be hit there; the area still waits for both to stand in it.
-    if (g_blackOn && !g_black && Read<std::uint32_t>(ExeBase() + game::kBattle) == 0) {
+    if (g_blackOn && !g_black && ReadAt<std::uint32_t>(ExeBase() + game::kBattle) == 0) {
         g_black = true;
         g_circleArmed = false;
         // Start too: with no fight on it would open our own full menu, with every other button blocked. The other
@@ -529,12 +524,18 @@ void __fastcall HookGroupCheck(std::uintptr_t group, const float* pos) {
             g_allowed.valid = false;
             return;
         }
-        if ((Read<std::uint32_t>(group + kGroupFlags) & 1) != 0 || !Desc(group) || GroupId(group) != g_allowed.group ||
+        if ((ReadAt<std::uint32_t>(group + kGroupFlags) & 1) != 0 || !Desc(group) || GroupId(group) != g_allowed.group ||
             !SamePlace(g_allowed.where, Here()))
             return;
         std::uint32_t event = 0;
         if (!IsSceneArea(group, &event)) return;
-        HookGroupTrigger(group, Read<std::uintptr_t>(group + kGroupBoxes));
+        std::uintptr_t boxes = 0;
+        if (!ReadAny(group + kGroupBoxes, &boxes)) {
+            g_allowed.valid = false;
+            Log("scene sync: exception while running an area for the other player; dropped");
+            return;
+        }
+        HookGroupTrigger(group, boxes);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_allowed.valid = false;
         Log("scene sync: exception while running an area for the other player; dropped");
@@ -542,8 +543,9 @@ void __fastcall HookGroupCheck(std::uintptr_t group, const float* pos) {
 }
 
 bool MissionRunning() {
-    std::uintptr_t mission = Read<std::uintptr_t>(ExeBase() + game::kMission);
-    return mission && (Read<std::uint32_t>(mission + 4) & 0x14) == 0;
+    std::uintptr_t mission = ReadAt<std::uintptr_t>(ExeBase() + game::kMission);
+    std::uint32_t flags = 0;
+    return mission && ReadAny(mission + 4, &flags) && (flags & 0x14) == 0;
 }
 
 void RunEnd(int slot, std::uint32_t arg) {
@@ -732,7 +734,7 @@ void Info(int which) {
                                         "The other player is back."};
     static std::uint8_t text[sizeof(kText) / sizeof(kText[0])][64];
     g_lastInfo = g_frame;
-    if (!g_infoBar || Read<std::uint8_t>(ExeBase() + game::kInField) == 0) return;
+    if (!g_infoBar || ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0) return;
     LinkMenuEncode(kText[which], text[which], sizeof(text[which]));
     g_infoBar(text[which]);
 }
@@ -745,12 +747,12 @@ void KeepInfo(int which) {
     static float start = 0.0f;
     static bool logged[8] = {};
     __try {
-        std::uintptr_t bar = Read<std::uintptr_t>(ExeBase() + kInfoBarObj);
+        std::uintptr_t bar = ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj);
         auto* left = bar ? reinterpret_cast<volatile float*>(bar + kInfoLeft) : nullptr;
         auto* x = bar ? reinterpret_cast<volatile float*>(bar + kInfoTextX) : nullptr;
-        float end = bar ? static_cast<float>(Read<std::int32_t>(bar + kInfoTextEnd)) : 0.0f;
+        float end = bar ? static_cast<float>(ReadAt<std::int32_t>(bar + kInfoTextEnd)) : 0.0f;
         if (left && *left > 0.0f) {
-            std::int16_t clip = Read<std::int16_t>(bar + kInfoClipRight);  // 0 until the bar has opened
+            std::int16_t clip = ReadAt<std::int16_t>(bar + kInfoClipRight);  // 0 until the bar has opened
             bool fits = *x + (*x - end) <= clip;
             start = *x;
             if (fits && *left < kInfoFull - 60.0f) *left = kInfoFull;
@@ -773,7 +775,7 @@ void KeepInfo(int which) {
 
 void CloseInfo() {
     __try {
-        std::uintptr_t bar = Read<std::uintptr_t>(ExeBase() + kInfoBarObj);
+        std::uintptr_t bar = ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj);
         auto* left = bar ? reinterpret_cast<volatile float*>(bar + kInfoLeft) : nullptr;
         if (left && *left > 0.0f) *left = 0.0f;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -819,7 +821,7 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
         return false;
     }
     if (!event && !moves) return false;  // no cutscene and no move to another room: not ours to share
-    if (!PeerConnected() || Read<std::uint32_t>(ExeBase() + game::kBattle) != 0) {
+    if (!PeerConnected() || ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0) {
         Log("scene sync: our %s runs settings %u (scene %s) here only: %s", how, settings, EventName(event, name),
             PeerConnected() ? "a fight is on" : "no other player connected");
         return false;
@@ -873,7 +875,7 @@ bool HoldProceed(std::int32_t route) {
 }
 
 void __fastcall HookGlandingEnd(std::uintptr_t menu) {
-    if (Read<std::int32_t>(menu + kGlandingChoice) == 1 && HoldProceed(Read<std::int32_t>(menu + kGlandingRoute) - 1))
+    if (ReadAt<std::int32_t>(menu + kGlandingChoice) == 1 && HoldProceed(ReadAt<std::int32_t>(menu + kGlandingRoute) - 1))
         *reinterpret_cast<std::int32_t*>(menu + kGlandingChoice) = 0;  // it ends as a cancel: back on the map, free to move
     g_realGlandingEnd(menu);
 }
@@ -902,7 +904,7 @@ void LogSettingsCall(std::int32_t settings, std::int32_t arg, bool direct) {
         "%s, frozen 0x%X: scene %s, move kind %d to %02X/%02X; %s",
         settings, arg, here.world, here.room, g_ownDepth, g_commandDepth,
         !talker ? "none" : talker == sora ? "our Sora" : "another", frozen, event ? EventName(event, name) : "none", kind,
-        to ? Read<std::uint8_t>(to) : 0xFF, to ? Read<std::uint8_t>(to + 1) : 0xFF, chain);
+        to ? ReadAt<std::uint8_t>(to) : 0xFF, to ? ReadAt<std::uint8_t>(to + 1) : 0xFF, chain);
 }
 
 // TODO 1.236: a call our own Talk / Examine makes (F696), or one the scripts send back from inside one of our own
@@ -965,11 +967,11 @@ std::uint64_t __fastcall HookRunSettings(std::int32_t settings, std::int32_t arg
 }
 
 void EventsFrame() {
-    bool loading = Read<std::uint8_t>(ExeBase() + game::kInField) == 0;
+    bool loading = ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0;
     if (g_mine.valid) {
         if (loading || !SamePlace(g_mine.where, Here()))
             CancelMine("we left the room", false);
-        else if (Read<std::uint32_t>(ExeBase() + game::kBattle) != 0)
+        else if (ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0)
             CancelMine("a fight started", true);
         else if (!PeerConnected())
             CancelMine("the other game went quiet", true);
@@ -993,7 +995,7 @@ void EventsFrame() {
     if (loading) g_run.valid = false;
     // A Proceed runs from here: the map's player has no Sora tick. Not while a World menu is open: the game's own
     // Proceed only comes from that menu's end.
-    if (g_run.valid && (g_run.settings & kRouteFlag) && !Read<std::uintptr_t>(ExeBase() + kGlandingOpen)) {
+    if (g_run.valid && (g_run.settings & kRouteFlag) && !ReadAt<std::uintptr_t>(ExeBase() + kGlandingOpen)) {
         std::int32_t route = static_cast<std::int32_t>(g_run.settings & ~kRouteFlag);
         g_run.valid = false;
         CloseInfo();
@@ -1058,11 +1060,11 @@ void SceneSyncSayClientInGummi() { Info(6); }
 void SceneSyncSaySettingsDiffer() { g_say |= 1u << 8; }
 void SceneSyncSayJoined(bool back) { g_say |= 1u << (back ? 10 : 9); }
 
-std::uintptr_t SceneSyncInfoBarObject() { return Read<std::uintptr_t>(ExeBase() + kInfoBarObj); }
+std::uintptr_t SceneSyncInfoBarObject() { return ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj); }
 
 // Our Sora's tick (puppet.cpp HookPlayerTick, before the game's): an accepted event runs here, where the RC runs it.
 void SceneSyncOurTick(std::uintptr_t actor) {
-    if (!g_run.valid || (g_run.settings & kRouteFlag) || actor != Read<std::uintptr_t>(ExeBase() + game::kListHead)) return;
+    if (!g_run.valid || (g_run.settings & kRouteFlag) || actor != ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return;
     Run r = g_run;
     g_run.valid = false;
     CloseInfo();
@@ -1133,9 +1135,9 @@ void SceneSyncFrame() {
     if (!g_on) return;
     ++g_frame;
     g_ownDepth = g_commandDepth = 0;  // between frames no call is open: a lost decrement can't stay (TODO 1.236)
-    if (Read<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) g_menuFrame = g_frame;
+    if (ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) g_menuFrame = g_frame;
     // A room load (also a reload of the same room, e.g. Continue into the same fight) starts afresh.
-    bool loading = Read<std::uint8_t>(ExeBase() + game::kInField) == 0;
+    bool loading = ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0;
     if (loading) {
         g_fired.valid = g_allowed.valid = g_peerArea.valid = g_calledOff = false;
         g_sentEnd.valid = g_endedValid = g_endOrder.valid = g_heldEnd.valid = false;
@@ -1154,18 +1156,18 @@ void SceneSyncFrame() {
     }
     if (g_calledOff && g_frame - g_inAreaFrame > kLeftFrames) g_calledOff = false;
     if (g_black) {
-        bool menu = Read<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF;
+        bool menu = ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF;
         bool circle = (InputRawButtons() & kCircle) != 0;
         if (!circle) g_circleArmed = true;  // a Circle held since before the wait (a jump into the area) doesn't count
         bool off = !menu && circle && g_circleArmed;
         const char* why = loading                                         ? "a room load started"
                           : g_heldGroup == 0xFFFF                         ? "our Sora is no longer in the area"
                           : !PeerConnected()                              ? "the other game is gone"
-                          : Read<std::uint32_t>(ExeBase() + game::kBattle) != 0 ? "a fight started"
+                          : ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0 ? "a fight started"
                           : off                                           ? "our player called it off"
                                                                           : nullptr;
         if (why) EndBlack(why, off && !loading && g_heldGroup != 0xFFFF && PeerConnected() &&
-                                   Read<std::uint32_t>(ExeBase() + game::kBattle) == 0, loading);
+                                   ReadAt<std::uint32_t>(ExeBase() + game::kBattle) == 0, loading);
         else if (!MenuLately()) KeepInfo(7);
     } else if (!loading && !MenuLately() && g_heldGroup == 0xFFFF && g_peerArea.valid &&
                GetTickCount64() - g_peerArea.ms < kAreaFreshMs && SamePlace(g_peerArea.where, Here())) {
