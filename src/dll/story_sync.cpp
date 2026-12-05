@@ -84,7 +84,6 @@ constexpr std::uintptr_t kChestTake = 0x3A1B60;  // (treasure row): the item int
 constexpr std::uint8_t kChestTakeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
                                             0x74, 0x24, 0x18, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x20};
 using PFN_ChestTake = std::uint32_t(__fastcall*)(std::uintptr_t);
-constexpr std::uintptr_t kInfoBar = 0x17B710;  // (text): the top-left information bar (L135)
 constexpr std::uint8_t kInfoBarBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 using PFN_InfoBar = void(__fastcall*)(const std::uint8_t*);
 // A chest object's own open, from the reaction command 'Open' (0x20): (chest, user) (L135)
@@ -805,8 +804,8 @@ void StorySyncInit(bool host) {
         g_itemAdd = reinterpret_cast<PFN_ItemAdd>(ExeBase() + kItemAdd);
     else
         Log("story sync: the item add's bytes differ (different game build?): the other player's chests give no items");
-    if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kInfoBar), kInfoBarBytes, sizeof(kInfoBarBytes)) == 0)
-        g_infoBar = reinterpret_cast<PFN_InfoBar>(ExeBase() + kInfoBar);
+    if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kInfoBar), kInfoBarBytes, sizeof(kInfoBarBytes)) == 0)
+        g_infoBar = reinterpret_cast<PFN_InfoBar>(ExeBase() + game::kInfoBar);
     else if (host)
         Log("story sync: the information bar's bytes differ (different game build?): the friend's save notes only "
             "in this log");

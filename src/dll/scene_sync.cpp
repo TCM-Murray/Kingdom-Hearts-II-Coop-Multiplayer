@@ -114,7 +114,6 @@ constexpr ULONGLONG kEndCapMs = 10000;
 constexpr std::uintptr_t kRunSettings = 0x3AABE0;  // (settings, arg) -> u64
 constexpr std::uint8_t kRunSettingsBytes[] = {0x40, 0x55, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28};
 constexpr std::uintptr_t kChoiceReturn = 0x3BCFBB;  // the choice window's call (exe+0x3BCFB6) returns here
-constexpr std::uintptr_t kInfoBar = 0x17B710;       // (text): the top-left INFO bar (story_sync.cpp)
 constexpr std::uint8_t kInfoBarBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 constexpr std::uint64_t kWantEvery = 30;   // frames between WANTs while we wait
 // The bar stays until both accepted (you, 2026-11-02): it slides out when its frames left (f32 bar+0x4A0, 175 when
@@ -1113,8 +1112,8 @@ void SceneSyncInit(bool host) {
                PatchEndCommands();
     Log("scene sync: story fight endings %s", g_endsOn ? "shared (whoever's mission ends first ends it in both games)"
                                                        : "NOT shared");
-    if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kInfoBar), kInfoBarBytes, sizeof(kInfoBarBytes)) == 0)
-        g_infoBar = reinterpret_cast<PFN_InfoBar>(ExeBase() + kInfoBar);
+    if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kInfoBar), kInfoBarBytes, sizeof(kInfoBarBytes)) == 0)
+        g_infoBar = reinterpret_cast<PFN_InfoBar>(ExeBase() + game::kInfoBar);
     g_eventsOn = HookFunction(kRunSettings, kRunSettingsBytes, sizeof(kRunSettingsBytes),
                               reinterpret_cast<void*>(HookRunSettings), reinterpret_cast<void**>(&g_realRunSettings),
                               "RunSettings (scene sync)");
