@@ -81,7 +81,6 @@ constexpr std::uint8_t kMickeyLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57
 // Mickey left that way: with Healing Light's exit there, its camera went off (your report 2026-10-21, Twin Lords bench).
 constexpr std::uintptr_t kMickeyLastHpLeave = 0x416030;
 constexpr std::uint8_t kMickeyLastHpLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xD9};
-constexpr std::uintptr_t kSoraRevive = 0x3AA8D0;  // (actor); downed.cpp checks its bytes, so it isn't hooked
 constexpr std::uint8_t kSoraReviveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30,
                                              0x83, 0xA1, 0xB8, 0x09, 0x00, 0x00, 0xFB};
 // trap_obj_reraise (1/277): Healing Light's script call for the Sora revive. Playing Healing Light (motion 192) on
@@ -778,8 +777,8 @@ void MickeySyncInit(bool host) {
            HookFunction(kChoice, kChoiceBytes, sizeof(kChoiceBytes), reinterpret_cast<void*>(HookChoice),
                         reinterpret_cast<void**>(&g_realChoice), "Mickey's white screen choice");
     if (g_on && g_puppetOn) {
-        if (same(kSoraRevive, kSoraReviveBytes, sizeof(kSoraReviveBytes)))
-            g_realRevive = reinterpret_cast<PFN_Actor>(ExeBase() + kSoraRevive);
+        if (same(game::kSoraRevive, kSoraReviveBytes, sizeof(kSoraReviveBytes)))
+            g_realRevive = reinterpret_cast<PFN_Actor>(ExeBase() + game::kSoraRevive);
         g_cameraOk = same(kCameraSet, kCameraSetBytes, sizeof(kCameraSetBytes));
         g_hudOk = same(kHudSet, kHudSetBytes, sizeof(kHudSetBytes));
         if (!g_hudOk) Log("mickey sync: the HUD setter doesn't match this build: the loser's HUD shows Mickey");

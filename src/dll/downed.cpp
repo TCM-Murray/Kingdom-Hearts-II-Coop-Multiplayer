@@ -140,7 +140,6 @@ constexpr std::uint32_t kFlagDead = 0x4;
 // Sora's death also switches its movement object (actor+0xDC0) off (exe+0x3FD5A0): no jump, and a knock-up leaves it in
 // the air (your screenshot, jump bench 2026-10-18). The game's own revive (Healing Light's, through the script call at
 // exe+0x42E1E0) undoes all of it: dead bit off, movement on (exe+0x3FD5F0), HP to max.
-constexpr std::uintptr_t kSoraRevive = 0x3AA8D0;
 constexpr std::uint8_t kSoraReviveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30,
                                              0x83, 0xA1, 0xB8, 0x09, 0x00, 0x00, 0xFB};
 
@@ -681,8 +680,8 @@ void DownedMickeyHold() {
     std::uintptr_t actor = Sora();
     if (!actor) return;
     // As a normal down: alive at 1 HP (the game left it dead at 0, movement off).
-    if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kSoraRevive), kSoraReviveBytes, sizeof(kSoraReviveBytes)) == 0) {
-        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + kSoraRevive)(actor);
+    if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kSoraRevive), kSoraReviveBytes, sizeof(kSoraReviveBytes)) == 0) {
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kSoraRevive)(actor);
         int hp = static_cast<int>(Read<std::uint32_t>(game::kSoraSlot));
         if (hp > 1) PuppetApplyHp(actor, 1 - hp, 0);
         Log("downed: the game's revive (exe+0x3AA8D0) on our Sora, then HP %d -> 1", hp);
