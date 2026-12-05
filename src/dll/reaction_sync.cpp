@@ -269,16 +269,11 @@ std::uint64_t g_ownSince = 0, g_ownLast = 0, g_ownQuiet = kOwnQuietFrames;
 char g_ownScene[24] = {};  // "re_" + its model in lower case: the scenes its command plays
 std::uint64_t g_statsFrame = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 // A script's actor argument as exe+0x4300A0 reads it: a handle to an object whose +4 is the actor's handle.
 std::uintptr_t ActorArg(std::uint64_t arg) {
     __try {
         std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(arg));
-        return x ? DecodeHandle(Read<std::uint32_t>(x + 4)) : 0;
+        return x ? DecodeHandle(ReadAt<std::uint32_t>(x + 4)) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -286,7 +281,7 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = a ? Read<std::uintptr_t>(a + 0x918) : 0;
+        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + 0x918) : 0;
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";
@@ -322,7 +317,7 @@ bool Offers(const Offer& o, std::uint16_t cmd) {
 bool MashWhileHeld(std::uint32_t command, std::uint16_t netId, std::uint16_t instance) {
     if (!GrabSyncOurSoraHeldBy(netId, instance)) return false;
     std::uintptr_t entry = reinterpret_cast<PFN_CmdEntry>(ExeBase() + kCmdEntry)(static_cast<int>(command));
-    return entry && (Read<std::uint32_t>(entry + 0xC) & 0x40);
+    return entry && (ReadAt<std::uint32_t>(entry + 0xC) & 0x40);
 }
 
 void Send(Kind kind, std::uint16_t netId, std::uint16_t instance, std::uint16_t call, const std::uint16_t* cmds,
@@ -416,7 +411,7 @@ void __fastcall HookMotionTrigger(const std::uint8_t* trigger, std::uintptr_t st
     if (g_on && trigger[4] == 0x14 && CoopActive()) {
         __try {
             std::uintptr_t copy = PuppetCloneActor();
-            if (copy && Read<std::uintptr_t>(step + 0x10) == copy) {
+            if (copy && ReadAt<std::uintptr_t>(step + 0x10) == copy) {
                 std::uint16_t cmd = *reinterpret_cast<const std::uint16_t*>(trigger + 6);
                 bool again = cmd == g_copyOffer.cmd && g_frame - g_copyOffer.frame <= 1;
                 g_copyOffer = {cmd, g_frame, again ? g_copyOffer.opened : g_frame};
@@ -578,14 +573,14 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
     GrabSyncOnRcUsed(target, user, command);  // the camera at every RC use (a log only)
     // One board, first come (your pick 2026-11-22, TODO 1.268): the other player rides this board, on our copy. Its
     // Hop On zone is off meanwhile (GrabSyncShowRide); a press already on its way is dropped here, in both games.
-    if (g_on && target && user && user == Read<std::uintptr_t>(ExeBase() + game::kListHead) &&
+    if (g_on && target && user && user == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) &&
         MotionMirrorRidden(target)) {
         static int logs = 0;
         if (logs++ < 20)
             Log("reaction sync: our command %u on our %s dropped: the other player rides it", command, Model(target));
         return;
     }
-    if (g_on && !g_host && target && user && user == Read<std::uintptr_t>(ExeBase() + game::kListHead) &&
+    if (g_on && !g_host && target && user && user == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) &&
         WorldSyncSkipsBrain(target)) {
         std::uint16_t instance = 0;
         std::uint16_t netId = WorldSyncBoundTo(target, &instance);
@@ -635,7 +630,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             }
             std::uint16_t cmds[4] = {static_cast<std::uint16_t>(command), static_cast<std::uint16_t>(hostOffered ? 0 : 1),
                                      static_cast<std::uint16_t>(part < 0xFFFF ? part + 1 : 0),
-                                     static_cast<std::uint16_t>((Read<std::uint32_t>(user + 0x18C) >> 17) & 1)};
+                                     static_cast<std::uint16_t>((ReadAt<std::uint32_t>(user + 0x18C) >> 17) & 1)};
             char text[200];
             InfoText(info, text, sizeof(text));
             Log("reaction sync: our target info for command %u: %s", command, text);
@@ -648,7 +643,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             return;
         }
     }
-    if (g_on && !g_host && target && user && user == Read<std::uintptr_t>(ExeBase() + game::kListHead) &&
+    if (g_on && !g_host && target && user && user == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) &&
         !WorldSyncSkipsBrain(target) && HostRunsRc(target, command) && WorldSyncHostPresent()) {
         // Must exist: the host's game in our room (HostPresent), and there an actor of this serial and model: the
         // host's side looks it up when it runs the press, and answers nothing if it is gone (RunUse).
@@ -665,7 +660,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             if (info) ReadAny(reinterpret_cast<std::uintptr_t>(info) + 4, &part);
             std::uint16_t cmds[4] = {static_cast<std::uint16_t>(command), 1,
                                      static_cast<std::uint16_t>(part < 0xFFFF ? part + 1 : 0),
-                                     static_cast<std::uint16_t>((Read<std::uint32_t>(user + 0x18C) >> 17) & 1)};
+                                     static_cast<std::uint16_t>((ReadAt<std::uint32_t>(user + 0x18C) >> 17) & 1)};
             Send(kUse, 0, serial, 0, cmds, 0);  // netId 0: `instance` is the spawn serial
             g_ourUseMs = GetTickCount64();
             ++g_usesSent;
@@ -675,7 +670,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
         }
         Log("reaction sync: our %s has no spawn serial: command %u runs in our game only", Model(target), command);
     }
-    if (g_on && g_host && target && user && user == Read<std::uintptr_t>(ExeBase() + game::kListHead)) {
+    if (g_on && g_host && target && user && user == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) {
         // Our player's press: dropped while a script holds the friend after its command on this boss (first press
         // wins; F414). A command that holds no one (a Large Body's Guard) works for both at once (TODO 1.142).
         // Checked now too: the friend's press may have run earlier in this same frame (Data Luxord's 458 by both,
@@ -702,8 +697,8 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
 // those with +8 bit 8.
 std::uintptr_t NextAttack(std::uintptr_t a) {
     for (int n = 0; n < 1024; ++n) {
-        a = a ? DecodeHandle(Read<std::uint32_t>(a + 0xC4)) : Read<std::uintptr_t>(ExeBase() + kAttackList);
-        if (!a || ((Read<std::uint32_t>(a + 8) >> 8) & 1)) return a;
+        a = a ? DecodeHandle(ReadAt<std::uint32_t>(a + 0xC4)) : ReadAt<std::uintptr_t>(ExeBase() + kAttackList);
+        if (!a || ((ReadAt<std::uint32_t>(a + 8) >> 8) & 1)) return a;
     }
     return 0;
 }
@@ -716,19 +711,19 @@ const char* const kAtkCheckNames[] = {"offered", "no table entry", "not in this 
 int CheckAttack(std::uintptr_t attack, std::uint32_t cmd, std::uintptr_t player, const void* me) {
     std::uintptr_t entry = reinterpret_cast<PFN_CmdEntry>(ExeBase() + kCmdEntry)(static_cast<int>(cmd));
     if (!entry) return kAtkNoEntry;
-    std::uint32_t flags = Read<std::uint32_t>(entry + 0xC);
-    if (Read<std::uint32_t>(ExeBase() + game::kBattle) && !(flags & 0x10)) return kAtkMode;
-    if ((flags & 0x40) && (!((Read<std::uint32_t>(player + 0x18C) >> 21) & 1) ||
-                           Read<std::uint32_t>(player + 0x638) != Read<std::uint16_t>(entry + 0x22)))
+    std::uint32_t flags = ReadAt<std::uint32_t>(entry + 0xC);
+    if (ReadAt<std::uint32_t>(ExeBase() + game::kBattle) && !(flags & 0x10)) return kAtkMode;
+    if ((flags & 0x40) && (!((ReadAt<std::uint32_t>(player + 0x18C) >> 21) & 1) ||
+                           ReadAt<std::uint32_t>(player + 0x638) != ReadAt<std::uint16_t>(entry + 0x22)))
         return kAtkChain;  // a chain: the player's window must be open for the command it follows
     if (!reinterpret_cast<PFN_CmdUsable>(ExeBase() + kCmdUsable)(entry, player)) return kAtkUnusable;
     // The attack's shape as exe+0x3C9B60 makes it: {kind 0, radius, height, -, no body, place}, the place being
     // the attack's +0xE4 plus its offset +0x128 (trap_attack_set_reaction_offset).
     alignas(16) std::uint32_t shape[12] = {};
-    shape[1] = Read<std::uint32_t>(attack + 0x120);
-    shape[2] = Read<std::uint32_t>(attack + 0x124);
+    shape[1] = ReadAt<std::uint32_t>(attack + 0x120);
+    shape[2] = ReadAt<std::uint32_t>(attack + 0x124);
     float* at = reinterpret_cast<float*>(&shape[6]);
-    for (int i = 0; i < 4; ++i) at[i] = Read<float>(attack + 0xE4 + 4 * i) + Read<float>(attack + 0x128 + 4 * i);
+    for (int i = 0; i < 4; ++i) at[i] = ReadAt<float>(attack + 0xE4 + 4 * i) + ReadAt<float>(attack + 0x128 + 4 * i);
     return reinterpret_cast<PFN_ShapesMeet>(ExeBase() + kShapesMeet)(shape, me) ? kAtkOffered : kAtkReach;
 }
 
@@ -748,9 +743,9 @@ void OfferAttackCommands() {
         auto encode = reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle);
         bool watched = false;
         for (std::uintptr_t a = NextAttack(0); a; a = NextAttack(a)) {
-            std::uint32_t cmd = Read<std::uint32_t>(a + 0x11C);
+            std::uint32_t cmd = ReadAt<std::uint32_t>(a + 0x11C);
             if (!cmd || cmd > 0xFFFF) continue;
-            std::uintptr_t owner = DecodeHandle(Read<std::uint32_t>(a + 0x118));
+            std::uintptr_t owner = DecodeHandle(ReadAt<std::uint32_t>(a + 0x118));
             std::uint16_t instance = 0;
             std::uint16_t netId = owner ? WorldSyncNetIdOf(owner, &instance) : 0;
             if (!netId) continue;
@@ -762,7 +757,7 @@ void OfferAttackCommands() {
                     ++g_atkLogs;
                     Log("reaction sync: %s's attack %08X carries command %u: for the friend's copy %s (copy chain %u, "
                         "window %u)", Model(owner), handle, cmd, kAtkCheckNames[check],
-                        Read<std::uint32_t>(copy + 0x638), (Read<std::uint32_t>(copy + 0x18C) >> 21) & 1);
+                        ReadAt<std::uint32_t>(copy + 0x638), (ReadAt<std::uint32_t>(copy + 0x18C) >> 21) & 1);
                 }
                 g_atkWatch = handle;
                 g_atkWatchCheck = check;
@@ -796,17 +791,17 @@ void OfferAttackCommands() {
 std::uint32_t AttackFor(std::uintptr_t boss, std::uint32_t cmd, std::uintptr_t copy) {
     __try {
         std::uintptr_t a = DecodeHandle(g_atk.attack);
-        if (a && g_atk.cmd == cmd && Read<std::uint32_t>(a + 0x11C) == cmd &&
-            DecodeHandle(Read<std::uint32_t>(a + 0x118)) == boss)
+        if (a && g_atk.cmd == cmd && ReadAt<std::uint32_t>(a + 0x11C) == cmd &&
+            DecodeHandle(ReadAt<std::uint32_t>(a + 0x118)) == boss)
             return g_atk.attack;
         const float* me = reinterpret_cast<const float*>(copy + 0x40) + 12;  // where the copy is drawn
         std::uintptr_t best = 0;
         float bestGap = 0.0f;
         for (a = NextAttack(0); a; a = NextAttack(a)) {
-            if (Read<std::uint32_t>(a + 0x11C) != cmd || DecodeHandle(Read<std::uint32_t>(a + 0x118)) != boss) continue;
+            if (ReadAt<std::uint32_t>(a + 0x11C) != cmd || DecodeHandle(ReadAt<std::uint32_t>(a + 0x118)) != boss) continue;
             float gap = 0.0f;
             for (int i = 0; i < 3; ++i) {
-                float d = Read<float>(a + 0xE4 + 4 * i) - me[i];
+                float d = ReadAt<float>(a + 0xE4 + 4 * i) - me[i];
                 gap += d * d;
             }
             if (!best || gap < bestGap) best = a, bestGap = gap;
@@ -864,7 +859,7 @@ void LogOwnListCheck(std::uintptr_t boss, std::uint32_t cmd, std::uint32_t group
     }
     Log("reaction sync: own-list check (log only): our game's list %s command %u of %s group %u now (%s; its motion "
         "%d; %s)", !skipped && on ? "offers" : "doesn't offer", cmd, Model(boss), group,
-        skipped ? "the actor left out" : on ? "on" : "off: would wait, 1 s at most", Read<std::int32_t>(boss + 0x180), rows);
+        skipped ? "the actor left out" : on ? "on" : "off: would wait, 1 s at most", ReadAt<std::int32_t>(boss + 0x180), rows);
 }
 
 // Host: the copy's chain RC window as the game reads it before it offers a chain RC (L29): +0x18C bit 21 open, +0x638
@@ -945,7 +940,7 @@ void RunUse() {
                 "follows, only the host's presses count on it (kBothGrabs; %u so far)", g_use.cmd, Model(boss), refused);
         return;
     }
-    KeepUseWhileHeld(g_hostUsed, Read<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");  // same frame (above)
+    KeepUseWhileHeld(g_hostUsed, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");  // same frame (above)
     bool ourFirst = boss && g_hostUsed.boss == boss && g_hostUsed.held && g_frame - g_hostUsed.frame <= kUseFrames &&
                     !ForBothPlayers(boss, g_use.cmd);
     if (!boss || !copy || !offered || !listed || ourFirst) {
@@ -965,7 +960,12 @@ void RunUse() {
     // a held mash's repeats, MashWhileHeld). The motion is the copy's before the run, as its script found it.
     // Within the friend's own repeat hold (one round trip + kRepeatExtraMs, 1.5 s at least): with more lag a step RC's
     // late repeat still finds its old offer in the friend's game.
-    std::int32_t motion = Read<std::int32_t>(copy + 0x180);
+    std::int32_t motion = 0;
+    if (!ReadAny(copy + 0x180, &motion)) {
+        ++g_usesRefused;
+        Log("reaction sync: the friend's command %u not run: our Sora copy can't be read", g_use.cmd);
+        return;
+    }
     LinkDiag d{};
     AvatarLinkDiag(d);
     std::uint64_t staleFrames = ((d.rttMs < 0 ? 1000 : d.rttMs) + kRepeatExtraMs) * 60 / 1000;
@@ -1208,8 +1208,10 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
         if (*player != copy) return false;
         auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, index));
         if (!fn) return false;
+        std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        if (!sora) return false;  // the game's own call, with the copy as its player
         std::uintptr_t saved = *player;
-        *player = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+        *player = sora;
         __try {
             fn(const_cast<std::uint64_t*>(args));
         } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1409,14 +1411,14 @@ void RcRowsTrace(std::uintptr_t sora) {
             if (!ReadAny(row, &group) || !ReadAny(row + 2, &c) || !ReadAny(row + 4, &kind) || (kind != 5 && kind != 14))
                 continue;
             if (kind != 5) ReadAny(a + 0xCF0, &cmd);
-            else if (c == 0x83 && ReadAny(a + 0x9F0, &ride) && ride) cmd = Read<std::uint16_t>(ride + 0x2C);
+            else if (c == 0x83 && ReadAny(a + 0x9F0, &ride) && ride) cmd = ReadAt<std::uint16_t>(ride + 0x2C);
             else cmd = c;
             const std::uintptr_t entry = cmd ? reinterpret_cast<PFN_CmdEntry>(exe + kCmdEntry)(static_cast<int>(cmd)) : 0;
             if (!entry) continue;
-            const std::uint32_t cf = Read<std::uint32_t>(entry + 0xC);
+            const std::uint32_t cf = ReadAt<std::uint32_t>(entry + 0xC);
             const bool on = reinterpret_cast<PFN_CommandOn>(exe + game::kRcCommandOn)(a, cmd, group);
-            const bool chainOk = !(cf & 0x40) || (((window >> 21) & 1) && chain == Read<std::uint16_t>(entry + 0x22));
-            const bool mode = !Read<std::uint32_t>(exe + game::kBattle) || (cf & 0x10);
+            const bool chainOk = !(cf & 0x40) || (((window >> 21) & 1) && chain == ReadAt<std::uint16_t>(entry + 0x22));
+            const bool mode = !ReadAt<std::uint32_t>(exe + game::kBattle) || (cf & 0x10);
             const bool usable = reinterpret_cast<PFN_CmdUsable>(exe + kCmdUsable)(entry, sora) != 0;
             alignas(16) std::uint32_t shape[16] = {};
             shape[9] = 0x3F800000;  // 1.0f, as exe+0x407DE0 sets it before the shape is made
@@ -1439,12 +1441,12 @@ void RcTrace() {
     }
     if (!g_rcTrace || g_rcTraceLines >= 600) return;
     __try {
-        std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+        std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         std::uintptr_t menu = PlayerMenu(sora);
         if (!menu) return;
-        std::uint32_t flags = Read<std::uint32_t>(sora + 0x18C);
-        RcState now{Read<std::uint32_t>(sora + 0x638), flags & ((1u << 21) | (1u << 17) | (1u << 14)),
-                    Read<std::uint32_t>(sora + 0x180), menu ? Read<std::uint16_t>(menu + 0x9D4 + 2) : std::uint16_t{0}};
+        std::uint32_t flags = ReadAt<std::uint32_t>(sora + 0x18C);
+        RcState now{ReadAt<std::uint32_t>(sora + 0x638), flags & ((1u << 21) | (1u << 17) | (1u << 14)),
+                    ReadAt<std::uint32_t>(sora + 0x180), menu ? ReadAt<std::uint16_t>(menu + 0x9D4 + 2) : std::uint16_t{0}};
         bool grab = (flags >> 14) & 1;
         if (grab) RcRowsTrace(sora);
         if (now.chain == g_rcLast.chain && now.flags == g_rcLast.flags && now.slot == g_rcLast.slot &&
@@ -1467,7 +1469,7 @@ namespace {
 void KeepUseWhileHeld(Used& u, std::uintptr_t player, const char* who) {
     if (!u.boss || !player || g_frame - u.frame > kUseFrames) return;
     __try {
-        if (!Read<std::uintptr_t>(player + kActorHook)) return;
+        if (!ReadAt<std::uintptr_t>(player + kActorHook)) return;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
@@ -1501,7 +1503,7 @@ void ReactionSyncFrame() {
     ++g_frame;
     RcTrace();
     if (g_host) {
-        KeepUseWhileHeld(g_hostUsed, Read<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");
+        KeepUseWhileHeld(g_hostUsed, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");
         KeepUseWhileHeld(g_friendUsed, PuppetCloneActor(), "the friend's");
     } else if (CoopActive()) {
         SendOurLock();
