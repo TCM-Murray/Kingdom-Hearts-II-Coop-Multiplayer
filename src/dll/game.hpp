@@ -28,6 +28,10 @@ constexpr std::uintptr_t kSystemFx = 0x2AE7508;  // the holder of 00effect.bar's
 constexpr std::uintptr_t kAskFile = 0x39DF10;   // (path, group, u16 kind, size; 0 = the file's own): one file asked into a
                                                 // group, as the Limit preload asks a Limit's BAR with (path, 5000, 7) (L307)
 constexpr std::uintptr_t kLanguage = 0x8EC5D0;  // the language folder's name as the Limit paths use it (L307)
+constexpr std::uintptr_t kResHead = 0x29F33C8;   // the file list's head; next = kDecodeHandle(entry +0x70)
+constexpr std::uintptr_t kFilePass = 0x39D460;   // (task or 0): lays the queued files out in the heap, starts their reads
+constexpr std::uintptr_t kLoaderBusy2 = 0x1DC340;  // () -> non-zero: busy (exe+0x39E340's second check)
+constexpr std::uintptr_t kHeapEnd = 0x749740;    // u64: the file heap's end; negative groups are placed from it down
 
 // The Limit table (limt, 00battle.bin): ptr; count at +4, 0x40-byte rows from +8: u8 characters at +1..+3 (1 Sora,
 // 2 Donald, 3 Goofy, others a world ally), u16 command at +0x28, u16 ability at +0x2A, u8 world at +0x2C.
@@ -38,6 +42,10 @@ constexpr std::uintptr_t kFriendSlots = 0x2A239B0;  // u64[2]: the party members
 constexpr std::uintptr_t kSummonSlots = 0x2A24EE8;  // u64[2]: the summon's actors (F629, L1506)
 constexpr std::uintptr_t kSummonState = 0x2A24EDC;  // u32: 1 through the entry, 2 a summon is out (F629, L1508)
 constexpr std::uintptr_t kPartyBrain = 0x1B15F0;    // (actor): a party-class actor's think and scripts (L1515)
+constexpr std::uintptr_t kThink = 0x1B53B0;         // a companion's think (actor+0xE00, run by kPartyBrain)
+constexpr std::uintptr_t kLeave = 0x400990;         // (member, float fade): it leaves; for a Limit, onto the bring-back list
+constexpr std::uintptr_t kBringBack = 0x400440;     // (): builds everyone on the bring-back list again
+constexpr std::uintptr_t kRunningLimit = 0x2A24CC0;  // the running Limit's object, 0 none (+0x18 its effect holder)
 
 // An actor's motion: +0x180 the motion it plays, +0x2B8 the other file's motion set it plays from (a capture source,
 // 0 = its own). A motion set: +4 s32 its entry count, entry n at +0x10 + 16 n with its handle at +8 (F726, L1593).
@@ -62,6 +70,7 @@ constexpr std::uintptr_t kActorActScript = 0x390, kActorMainScript = 0x5B0;
 // (actor + 0x158, motion id, float blend frames, float start frame): plays the actor's own motion; looks it up only when
 // the controller's file (+0x158 +0) is set (F564).
 constexpr std::uintptr_t kSetMotion = 0x3C86A0;
+constexpr std::uintptr_t kCapture = 0x3C6CC0;  // (grabber + 0x158, actor, motion, float blend) -> int
 // An actor's collision data (a pointer): +0 s32 its row count, +4 its default group mask, rows from +0x40 of 0x14
 // bytes: +0 u8 group, +2 u16 command, +4 u8 kind (5 an RC, 14 an RC whose command is actor+0xCF0) (F727, L1581).
 constexpr std::uintptr_t kActorCollision = 0xAB8;
@@ -122,12 +131,20 @@ constexpr std::uint32_t kFlagTurnEuler = 0x8;
 constexpr std::uintptr_t kObjectEntry = 0x3DFEB0;  // (object id) -> its 0x60-byte row (+0x54 u8 its Capacity weight), 0 = none
 // (object id, its row or 0) -> every file of the object is loaded (a scene object: id | 0x40000000, its .mdlx only)
 constexpr std::uintptr_t kObjectLoaded = 0x3E6100;
+// Its header (00objentry): u32 version, u32 count, then the 0x60-byte rows, the model name at +8.
+constexpr std::uintptr_t kObjTable = 0x2A254D0;
+constexpr std::uintptr_t kFactory = 0x3DF930;      // (object id, float pos[4], yaw) -> a new actor, or 0
+constexpr std::uintptr_t kBudgetUsed = 0x2A0F830;  // f32: the factory's used budget
+constexpr std::uintptr_t kAlloc = 0x152430;        // (size) -> the game's actor memory
+constexpr std::uintptr_t kGroupTrigger = 0x3FE320;  // (group, box) -> bool
 
 // Drive Forms and Sora's bodies (F173, F591, F962).
 constexpr std::uintptr_t kFormByte = 0x9ACDD4;     // u8 our Sora's Drive Form, 0 none (stays 0 for the die / card)
 constexpr std::uintptr_t kFormObject = 0x405190;   // (form) -> u16 object id of that form's body, from kPartyTable
 // exe+0x3E2E40(): a fixed record filled per world (costume worlds: their own bodies): +0x10 u16 object per place.
 constexpr std::uintptr_t kPartyTable = 0x2A252F0;
+constexpr std::uintptr_t kNewWeapon = 0x3EF750;   // (mem, weapon entry, owner, weapon kind, slot, group)
+constexpr std::uintptr_t kMotionSync = 0x3C8440;  // (controller, owner+0x188), as exe+0x3D7C70 does
 
 // The save in memory.
 // u8 world, room, door, pad, then u16 map, btl, evt programs; world 0xFF = the title, no save loaded.
@@ -136,6 +153,8 @@ constexpr std::uintptr_t kSoraRecord = 0x9ABDA0;   // Sora's 0x114-byte characte
 
 // Stats.
 constexpr std::uintptr_t kSoraSlot = 0x2A23598;  // u32 HP (0 = Game Over), u32 max HP; Donald's slot 0x278 below, Goofy's below it
+// (actor): the game's Sora revive, movement back on. Not hooked: downed.cpp checks its bytes.
+constexpr std::uintptr_t kSoraRevive = 0x3AA8D0;
 // A stat sheet's Drive gauge (L2187, F355): u8 +0x1AF mode (0 none, 1 the gauge, 2 a form's time, 3 a summon's, 4 not
 // known), +0x1B0 fill 0-100, +0x1B1 bars, +0x1B2 most bars, +0x1B3 the time's bars, f32 +0x1B4 time left, +0x1B8 its total.
 constexpr std::uintptr_t kSheetDrive = 0x1AF;
@@ -147,6 +166,9 @@ constexpr std::uintptr_t kAddMp = 0x3C0CD0;  // (stat block, mp, flag): an item'
 // Story cutscenes (F97, L304, L305).
 constexpr std::uintptr_t kSceneActors = 0xB653E0;   // -> 0x60 rows of 40 bytes {s32 object, s32 actor id, u32 handle, ...}
 constexpr std::uintptr_t kSceneEffects = 0xB653C8;  // -> 0x80 rows of 0x50 bytes {+0 pax, +4 effect id, +0x4C s16 tied actor row}
+constexpr std::uintptr_t kSceneState = 0xB65210;  // u32: 3 a story cutscene plays (its pause is menu 0x08 too), 4 it ends (skipped or done)
+constexpr std::uintptr_t kSceneFrame = 0xB64F98;  // s32: the scene's frame (exe+0x2C87F0 waits for it)
+constexpr std::uintptr_t kFindSceneActor = 0x2CB300;  // (actor id) -> int[10] {object, id, handle, ...} or 0
 
 // The player's lock-on object: every player-class actor's +0xDC8 points at it (the constructor exe+0x3A7A40), the
 // friend's copy's too; +4 its target info {u32 actor handle, u32 part, u32 handle, s32 -1} (F596).
@@ -169,8 +191,16 @@ constexpr std::uintptr_t kEncodeHandle = 0x4AD240;
 constexpr std::uintptr_t kDecodeHandle = 0x4AD270;  // (u32 handle) -> its object, 0 for handle 0
 // (actor) -> bool: in the actor list (from kListHead) and +0x120 & 0x10080000 clear, i.e. not going (F915, L2089).
 constexpr std::uintptr_t kIsActorValid = 0x3BA720;
+// (enemy, attacker): enemy+0xD38 = the attacker's handle; enemy+0xD40 = the attacker if valid and team 1.
+constexpr std::uintptr_t kRecordAttacker = 0x411300;
 // u8: 0 while a room loads and in Gummi mode, 1 in the field and on the World Map.
 constexpr std::uintptr_t kInField = 0x9BA8D0;
+// u32 the battle state: 0 calm, 1 while enemies are around, 2 forced (exe+0x3AB690). Non-zero: Limits and Anti Form
+// can run, and an attack's command is offered only with its entry's flag 0x10 (exe+0x3ABB20).
+constexpr std::uintptr_t kBattle = 0x2A11404;
+constexpr std::uintptr_t kRandom = 0x783CA0;  // u32: the game's random number, x 0x10DCD per draw (F404)
+// The script thread running now (exe+0x3E1C80), else 0; +0x60 its actor.
+constexpr std::uintptr_t kScriptThread = 0x2A250B0;
 
 // Screen fades. An object's +0x108 is its state (4 = fully out), +0x100 white (L1537).
 constexpr std::uintptr_t kScreenFade = 0xABB3B0;  // the fade room changes and scenes use (what exe+0x156DC0() returns)
@@ -206,6 +236,8 @@ constexpr std::uintptr_t kMenuQueued = 0x716B48;    // s32: the task the menu en
 constexpr std::uintptr_t kFieldScene = 0x716884;    // u32: the field's scene state, 1 running, 2 suspended (L2117)
 constexpr std::uintptr_t kMenuScene = 0x716A54;     // u32: the menu's scene state, 3 while it closes (L2119)
 constexpr std::uintptr_t kMenuDone = 0xBEE658;      // u8: the menu input's done flag (L2119)
+constexpr std::uintptr_t kMenuBusy = 0x9006B0;      // u8 (exe+0x1515C0): the menu input does nothing while set
+constexpr std::uintptr_t kSavePicked = 0xBEDF60;    // u8: the save list picked a save (exe+0x2E78D0)
 // What else the Start watcher reads before the Start menu (L2114, L2126; TODO 1.286's follow): with a pause list up
 // (slots 1-5 used, kTitleVariant bit 25, or kForcePauseList() true) its Start opens that list instead.
 constexpr std::uintptr_t kPauseSlots = 0x2A114A0;    // 6 x 0x40; slots 1-5 checked, first u16 non-zero = used (L2115)
@@ -218,6 +250,10 @@ constexpr std::uintptr_t kSoundPause = 0xAD803C;     // u32: the sound's pause d
 
 // The HUD.
 constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8 first 2D element (elements: +8 next handle)
+constexpr std::uintptr_t kHudParty = 0xABCFE8;   // u64[3] actors: the player, friend gauge 0, friend gauge 1
+constexpr std::uintptr_t kHudSet = 0x168850;     // (i, actor): kHudParty's entry i, and its changed bit
+constexpr std::uintptr_t kInfoBar = 0x17B710;    // (text): the top-left INFORMATION bar (L194)
+constexpr std::uintptr_t kMessage = 0x3AD9A0;    // (message id) -> its text, or 0
 // dk::Layout's vtable: a trap_obj_show_picture (1/285) picture, +0x18 its task (task +0x18 its layer, +0x20 back to it).
 // Ghidra only (L2160).
 constexpr std::uintptr_t kLayoutVtable = 0x5B1DF0;
@@ -234,8 +270,17 @@ constexpr std::uintptr_t kTargetPool = 0x2A163F0;
 constexpr std::uintptr_t kTargetFreeList = 0x2A16F30;
 constexpr std::uintptr_t kTargetFreeCount = 0x2A17170;  // s32
 constexpr int kTargetSlots = 144, kTargetSize = 0x14;
+constexpr std::uintptr_t kTargetInit = 0x3BDA50;  // (target info): empties it
+constexpr std::uintptr_t kTargetSet = 0x3BEE60;   // (target info, actor, mode 0)
 
 // Missions.
 constexpr std::uintptr_t kMissionLock = 0x2A10500;  // u32: trap_mission_lock (4/54) sets bit 0; any bit = all can't-be-hit (F504)
+constexpr std::uintptr_t kMission = 0x2A0FF68;      // the mission object, 0 none; its +4 bits 0x14 set once it ended
+constexpr std::uintptr_t kGameOver = 0x2AE8050;     // the Game Over object while its screen is up, else 0
+
+// The crowd (the 1000 Heartless), per area 0x20 bytes: its place at +0, s32 members at +0x10, flags at +0x1C (bit 0
+// on, bit 2 used up; L168).
+constexpr std::uintptr_t kCrowdAreas = 0x2AF8410;
+constexpr std::uintptr_t kCrowdAreaCount = 0x2AF8AA0;  // s32
 
 }  // namespace kh2coop::game
