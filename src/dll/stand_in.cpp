@@ -74,11 +74,6 @@ using PFN_Encode = std::uint32_t(__fastcall*)(std::uintptr_t);
 using PFN_Decode = std::uintptr_t(__fastcall*)(std::uint32_t);
 using PFN_Trap = void(__fastcall*)(std::uint64_t* args);
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 int g_on = -1;                 // STAND_IN, read once
 std::uintptr_t g_body = 0;     // the stand-in made in this room
 std::uint32_t g_bodyObj = 0;
@@ -158,8 +153,8 @@ struct {
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
-        return row > ExeBase() && row < ExeBase() + 0x3000000 ? Read<std::uint32_t>(row) : 0;
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        return row > ExeBase() && row < ExeBase() + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -173,8 +168,8 @@ bool InList(std::uintptr_t x, std::uint32_t object = 0, std::uintptr_t* found = 
     if (!x && !object) return false;
     __try {
         auto decode = reinterpret_cast<PFN_Decode>(ExeBase() + game::kDecodeHandle);
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = decode(Read<std::uint32_t>(a + kNextActor)))
+        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + kNextActor)))
             if (a == x || (object && a != except && ObjId(a) == object)) {
                 if (found) *found = a;
                 return true;
@@ -247,8 +242,8 @@ std::uintptr_t NearestRide(std::uintptr_t sora) {
     __try {
         const auto* s = reinterpret_cast<const float*>(sora + kActorEntity + kEntityPos);
         auto decode = reinterpret_cast<PFN_Decode>(ExeBase() + game::kDecodeHandle);
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = decode(Read<std::uint32_t>(a + kNextActor))) {
+        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + kNextActor))) {
             if (a == g_copyRide || !SoloCopyRideObject(ObjId(a))) continue;
             const auto* p = reinterpret_cast<const float*>(a + kActorEntity + kEntityPos);
             const float dx = p[0] - s[0], dy = p[1] - s[1], dz = p[2] - s[2], d = dx * dx + dy * dy + dz * dz;
@@ -279,9 +274,9 @@ void CopyRideFrame(std::uintptr_t copy) {
         float yaw = 0;
         std::uintptr_t made = 0;
         __try {
-            for (int i = 0; i < 3; ++i) at[i] = Read<float>(copy + kActorEntity + kEntityPos + 4 * i);
-            yaw = Read<float>(copy + kActorEntity + kEntityAngle);
-            made = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, at, yaw);
+            bool read = ReadAny(copy + kActorEntity + kEntityAngle, &yaw);
+            for (int i = 0; i < 3; ++i) read = read && ReadAny(copy + kActorEntity + kEntityPos + 4 * i, &at[i]);
+            made = read ? reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, at, yaw) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             made = 0;
         }
@@ -430,7 +425,7 @@ void WatchOurCapture(bool roomGone) {
         Log("stand-in: our capture ended (room changed)");
         return;
     }
-    std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     std::uint32_t now = sora ? ObjId(sora) : 0;
     if (!now) return;  // between bodies
     if (now != g_captureFrom) {
@@ -454,7 +449,7 @@ void StandInOurCapture() {
         Log("stand-in: a capture call on our Sora while already captured: still waiting for object %#x", g_captureFrom);
         return;
     }
-    std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     g_captureFrom = sora ? ObjId(sora) : 0;
     g_captured = g_captureFrom != 0;
     g_captureChanged = false;
@@ -538,10 +533,14 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     std::uintptr_t entity = copy + kActorEntity;
     __try {
         if (copy) {
-            for (int i = 0; i < 3; ++i) at[i] = Read<float>(entity + kEntityPos + 4 * i);
-            at[3] = Read<float>(entity + kEntitySin);
-            at[4] = Read<float>(entity + kEntityCos);
-            at[5] = Read<float>(entity + kEntityAngle);
+            bool read = ReadAny(entity + kEntitySin, &at[3]) && ReadAny(entity + kEntityCos, &at[4]) &&
+                        ReadAny(entity + kEntityAngle, &at[5]);
+            for (int i = 0; i < 3; ++i) read = read && ReadAny(entity + kEntityPos + 4 * i, &at[i]);
+            if (!read) {
+                Log("stand-in: exception placing the stand-in, forgotten");
+                Forget();
+                return;
+            }
         }
         if (!g_body) {
             if (!g_ask && want != g_failedObj) {
