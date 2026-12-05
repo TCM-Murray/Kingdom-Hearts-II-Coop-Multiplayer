@@ -167,6 +167,11 @@ Kind KindOf(int table, int index) {
             // trap_status_close / open_pete_curtain (no argument; one bit of the status word exe+0x2A11400, L1524):
             // Pete's script draws the curtain around each scenery change and the friend's Pete runs none (TODO 1.215)
             case 350: case 351:
+            // trap_status_secure_mode_start / _end (no argument; bit 1 of that word, F1106): story Xemnas's elevator
+            // F_EH110 sets it as its room loads and clears it at the ride's end; the friend's, its brain the host's,
+            // never cleared it, and its spawn gate kept the host's buildings out: no Escablade (TODO 1.368). Only
+            // F_EH110 calls them among object scripts (L2235); a mission's calls have no actor and stay unsent
+            case 154: case 264:
             // trap_bg_set_belt_conveyor (exe+0x42E990: a map command with the script vector it is passed) and
             // trap_bg_set_uvscroll_speed (exe+0x42EA90: one with a number): Oogie's belt activator F_NM140 starts and
             // changes the room's conveyors with them; the friend's ran only its first (speed 0), so the belts never
@@ -1318,7 +1323,8 @@ void Run(const Event& e) {
     }
     // A part shown or hidden, a voice or a sound: what the benches read (their own count).
     static std::uint32_t rareLogs = 0;
-    bool rare = e.table == 1 && (e.index == 108 || e.index == 109 || IsVoiceCall(e.table, e.index)) && rareLogs++ < 200;
+    bool rare = e.table == 1 && (e.index == 108 || e.index == 109 || e.index == 154 || e.index == 264 ||
+                                 IsVoiceCall(e.table, e.index)) && rareLogs++ < 200;
     if (rare || g_appliedLogs < 60) {
         if (!rare) ++g_appliedLogs;
         Log("world mirror: ran the host's call %u/%u on our %s (args %llX %llX)", e.table, e.index,
@@ -2070,7 +2076,7 @@ void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
 }  // namespace
 
 void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result) {
-    // No argument: only a mission's call or a room's (Pete's curtain) is one of ours.
+    // No argument: only a mission's call or a room's (Pete's curtain, secure mode) is one of ours.
     if (!g_on || !g_host) return;
     if (argc < 1 && KindOf(table, index) != kMission && KindOf(table, index) != kRoom) return;
     if (IsAttackCall(table, index)) {
