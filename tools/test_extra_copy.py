@@ -794,13 +794,18 @@ def action_of(c, actor):
 
 
 def jafar_rc(copies, a, out):
-    """TODO 1.314 / 1.315 (your picks 2026-11-27): Genie Jafar 07/05 (programs 62, --slot 62). Each game's Sora action and
+    """TODO 1.314 / 1.315 (your picks 2026-11-27): Genie Jafar 07/05 (programs 62, warped to from the default save; slot 62 no longer starts in 07/06). Each game's Sora action and
     the host's copy's are logged (0xA = the carpet). The friend's Sora is kept beside Jafar's stomach, attacking (its
     break offers the RC, your note 2026-11-28) and pressing triangle, until its Roll Up / Spin Burst (640 / 641) has run
     in the host's game and let go; Jafar's HP in the host's game is logged before and after (the friend's hits count); then Jafar's height in the host's game (start
     about -22459; F965's sink: -19318), and both Soras' motion and action 4 s later. --rounds N: N RCs in a row (TODO 1.315: after an arena change); each change of the host's
     copy's action is listed. PASS = no crash, Jafar let go within 1500 of his start each round, no Sora left in the
-    ground action."""
+    ground action, and (TODO 1.373) no Roll Up let go before its Spin Burst: each 640 the host ran reached 641 before
+    the script let go of the copy. TODO 1.367: the friend's 640 camera of the press that held is reported (frames 10
+    and 30: the host's own were ~6295 and ~4963 from its Sora) with its base line and held trace 0; judged: at most
+    25 deg off the view's centre, within 1500 of the host's distances, the base kept (no 'set to'). --human B: copy B is
+    yours (break his stomach, Roll Up, then Spin Burst); its pad and place aren't scripted; between rounds his arena
+    change (atk_black_storm by the dev command act, every 10 s until it places the copy, at most 2 minutes)."""
     import netbench
     host, friend = copies
     load_both(copies, a.slot, a.room)
@@ -860,7 +865,23 @@ def jafar_rc(copies, a, out):
     threading.Thread(target=watch_actions, daemon=True).start()
     ok = True
     for round_ in range(1, a.rounds + 1):  # TODO 1.315: the second RC comes after an arena change (F965's sink)
-        if round_ > 1:  # as on 11-29: Jafar's capture of the copy, then his arena change while it holds the copy
+        if round_ > 1 and a.human == "B":  # yours: his arena change only, then you retry
+            import kh2cmd
+            m3, end, tries, reply = host.mark(), time.time() + 120, 0, None
+            placed = lambda: any("changed the arena and placed" in l for l in host.since(m3))
+            while time.time() < end and not placed():
+                j = bench.actor_by_model(host, "B_AL020")
+                reply = kh2cmd.query(bench.COPIES["A"]["debug"], f"act {j:x} atk_black_storm") if j else None
+                tries += 1
+                for _ in range(50):
+                    time.sleep(0.2)
+                    host.lines()
+                    if placed():
+                        break
+            out.append(f"round {round_}: his arena change after {tries} act(s): {placed()}; last reply "
+                       f"{reply[-1] if reply else reply}")
+            time.sleep(2)
+        elif round_ > 1:  # as on 11-29: Jafar's capture of the copy, then his arena change while it holds the copy
             # On 11-29 his script went mode_battle_boss -> btl_super_hard -> atk_black_storm (the arena change) after
             # the capture; on the bench it takes btl_normal, so the dev command 'act' starts atk_black_storm then.
             import kh2cmd
@@ -902,8 +923,15 @@ def jafar_rc(copies, a, out):
                 rc_mark.append(friend.mark())
             return bool(rc_mark) and any("grab sync: our Sora freed from the grabber's motion" in l
                                          for l in friend.since(rc_mark[0]))
-        end, put, side = time.time() + 240, 0.0, 0
+        end, put, side = time.time() + (900 if a.human == "B" else 240), 0.0, 0  # yours: 15 minutes
         while time.time() < end and not freed():
+            if a.human == "B":  # yours: only the logs are read
+                time.sleep(0.3)
+                for c in copies:
+                    c.lines()
+                    if c.crash or not c.alive():
+                        raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+                continue
             if time.time() - put >= 3.0:  # beside the stomach, about 1000 above Jafar's origin, four sides in turn
                 put, side = time.time(), side + 1
                 dx, dz = ((500, 0), (0, 500), (-500, 0), (0, -500))[side % 4]
@@ -923,6 +951,30 @@ def jafar_rc(copies, a, out):
             out.append(f"round {round_}: the friend's RC didn't run and let go within 240 s (Jafar HP {hp0} -> {hp()})")
             ok = False
             break
+        held, broken, rolling = 0, 0, False  # TODO 1.373: a Roll Up (640) the host let go before its Spin Burst (641)
+        for l in host.since(marks["A"]):
+            if "the friend used command 640" in l:
+                rolling = True
+            elif "the friend used command 641" in l and rolling:
+                held, rolling = held + 1, False
+            elif "the script let go of the Sora copy" in l and rolling:
+                broken, rolling = broken + 1, False
+        fl = friend.since(marks["B"])
+        starts = [i for i, l in enumerate(fl) if "rc camera: command 640" in l and "frame 0:" in l]
+        after = fl[starts[-1]:] if starts else []
+        cam = {}
+        for l in after:
+            m = re.search(r"command 640 on .*?frame (\d+):.* (\d+) from the eye, (\d+) deg off", l)
+            if m:
+                cam.setdefault(int(m.group(1)), (int(m.group(2)), int(m.group(3))))
+        base = next((l[13:200] for l in after if "took its base" in l), "none")
+        held0 = next((l[13:260] for l in after if "held trace 0:" in l), "none")
+        cam_ok = all(f in cam and cam[f][1] <= 25 and abs(cam[f][0] - want) <= 1500
+                     for f, want in ((10, 6295), (30, 4963))) and "set to" not in base
+        out.append(f"round {round_}: Roll Ups held to 641: {held}, let go before it: {broken} (TODO 1.373: "
+                   f"{'PASS' if not broken else 'FAIL'}); the held press's camera {[(f, cam.get(f)) for f in (10, 30, 60)]}"
+                   f" -> {'PASS' if cam_ok else 'FAIL'} (TODO 1.367); its base: {base}; {held0}")
+        ok = ok and not broken and cam_ok
         time.sleep(4)
         jy = f3(host, jaf["A"] + 0x70)[1]
         motions = f"host Sora motion {bench.motion(host, head(host))}, friend Sora motion {bench.motion(friend, head(friend))}"
@@ -15311,7 +15363,10 @@ def facedown(copies, a, out):
     --seconds (at most 180) for it, then 15 s with --by's Sora's place every 0.5 s. Reports both games' 'rc camera'
     lines of 561 (eye, look-at, the user's place) and our base fix's lines. --by A: the host's own grab, the game's
     own shot (the reference: does Sora rise with the camera?); --by B: the friend's (--env B:KH2COOP_SHOT_BASE_FIX=0:
-    the fix off). PASS = the grab came on --by's Sora, no crash. --no-climb (TODO 1.370): nobody presses or climbs;
+    the fix off). PASS = the grab came on --by's Sora, no crash; --by B also (TODO 1.367): the friend's held trace 0
+    corrects under 50, its stream goes on from the capture's anchor (within 50 of (-145, -410, 3258)), the shot's
+    base is kept and within 50 of (0, 0, 0), and its 561 camera at frames 10, 30 and 60 is at most 650 from its
+    Sora and 20 deg off the view's centre (the host's own: 351 / 478 / 513). --no-climb (TODO 1.370): nobody presses or climbs;
     both Soras are kept at their spawn (teleport back past 400) for --seconds after his mark (effect 29, F1114) and
     the host's trap lines after it are reported (acts, drain ticks, the mark's end, zone checks, 561); PASS = a mark
     came, no crash. --mark-hold (TODO 1.370's hold): after his mark, the other Sora stands at the press spot pressing
@@ -15319,7 +15374,8 @@ def facedown(copies, a, out):
     then the marked one goes to the spot and presses until a grab (up to --seconds, at most 120). --marked B: the
     host's Sora waits at the spot from his arrival, so his player (and the mark) is the friend's copy; --mid form: the
     host Drives into Limit Form 6 s into the 20 s and reverts (our Sora's actor swaps, F78); --mid pause: the host
-    pauses for 3 s there. PASS = the grab came in the marked Sora's game only (the host offered no 561 to the copy
+    pauses for 3 s there; --mid down (with --marked B --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8): the friend
+    downed by a lethal hit, up again by itself (its hold pauses, then comes back, TODO 1.370). PASS = the grab came in the marked Sora's game only (the host offered no 561 to the copy
     when the host is marked), at least 10 drain ticks (effect 30), none on the other Sora, exactly one end line,
     'its script's 0/85', after the marked game's grab; --marked: the mark on that Sora; no crash."""
     host = copies[0]
@@ -15340,7 +15396,9 @@ def facedown(copies, a, out):
         else:
             host.game.pad.run(["tap", "start", "wait", "1000"])
     bench.wait("B_EX170 in both games", lambda: all(bench.actor_by_model(c, "B_EX170") for c in copies), 120, copies)
-    if a.mark_hold and a.marked == "B":  # the host far from him from the start, so his player is the copy at the mark
+    # the host far from him from the start, so his player is the copy at the mark (TODO 1.370: Facedown goes only to
+    # the Sora his mark is on; --by B pressed for nothing when he marked the host's)
+    if (a.mark_hold and a.marked == "B") or (a.by == "B" and not a.no_climb):
         bench.debug("A", 15, 4.0, -410.0, 3219.0, fmt="<Iifff")
     time.sleep(3)
     if a.no_climb:
@@ -15348,6 +15406,19 @@ def facedown(copies, a, out):
     if a.mark_hold:
         return facedown_mark_hold(copies, a, out, marks)
     spot = (4.0, -410.0, 3219.0)  # the friend's Sora at its Facedown press (its log 2026-12-04), on the roof
+    if a.by == "B":  # his mark on the copy first (the host's Sora kept on the roof), then the friend presses
+        bound = lambda: next((l for l in host.since(marks["A"]) if "aggro: boss B_EX170" in l and
+                              "bound an effect its script keeps onto" in l), None)
+        end = time.time() + 90
+        while time.time() < end and not bound() and all(c.alive() and not c.crash for c in copies):
+            s = host.game.sora()
+            if s and math.hypot(s[0] - spot[0], s[2] - spot[2]) > 600:
+                bench.debug("A", 15, *spot, fmt="<Iifff")
+            time.sleep(0.5)
+        out.append(f"his mark: {bound()[13:120] if bound() else 'none in 90 s'}")
+        if not bound() or "onto our Sora" in bound():
+            out.append("the mark isn't on the friend's copy: no result for the friend's camera")
+            return False
     grabbed, end = None, time.time() + min(a.seconds, 180)  # in play the RC came 22 s after the room's load
     while time.time() < end and not grabbed:
         if any(c.crash or not c.alive() for c in copies):
@@ -15368,14 +15439,36 @@ def facedown(copies, a, out):
     for c in copies:
         lines = c.since(marks[c.name])
         cam = [l[:12] + " " + l.split("rc camera: ")[1][:260] for l in lines
-               if "rc camera: command 56" in l and any(f"frame {f}:" in l for f in (0, 10, 30, 120, 240))]
+               if "rc camera: command 56" in l and any(f"frame {f}:" in l for f in (0, 10, 30, 60, 120, 240))]
         fix = [l[13:180] for l in lines if "took its base" in l or "shot research: 're_b_ex170-00'" in l]
-        out.append(f"{c.name}: rc camera {cam[:10]}")
+        out.append(f"{c.name}: rc camera {cam[:12]}")
         out.append(f"{c.name}: base lines {fix[:6]}")
         out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}")
         bench.screenshot(c.hwnd, os.path.join(OUT, f"facedown_{a.by}_{c.name}.png"))
     out.append(f"grab on {by.name}'s Sora: {grabbed[:12] if grabbed else 'none'}; its y every 0.5 s after: {rise}")
-    return bool(grabbed) and all(c.alive() and not c.crash for c in copies)
+    judged = True
+    if a.by == "B" and grabbed:  # TODO 1.367: the friend's camera framed as the host's
+        fl = by.since(marks[by.name])
+        after = fl[fl.index(grabbed):] if grabbed in fl else fl
+        num = lambda s: [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", s)]
+        near = lambda xyz, to: len(xyz) >= 3 and math.dist(xyz[:3], to) <= 50
+        held = next((l for l in after if "held trace 0:" in l), "")
+        corr = num(held.split("correction")[1])[0] if "correction" in held else 1e9
+        reb = next((l for l in after if "on its capture's own anchor after a script place" in l), "")
+        reb_ok = near(num(reb.split("from its place")[1]), (-145, -410, 3258)) if reb else False
+        base = next((l for l in after if "took its base" in l), "")
+        base_ok = "kept" in base and "set to" not in base and near(num(base.split(" at (")[1]), (0, 0, 0)) if base else False
+        frames = {}
+        for l in after:
+            m = re.search(r"command 561 on .*?frame (\d+):.* (\d+) from the eye, (\d+) deg off", l)
+            if m:
+                frames.setdefault(int(m.group(1)), (int(m.group(2)), int(m.group(3))))
+        cam_ok = all(f in frames and frames[f][0] <= 650 and frames[f][1] <= 20 for f in (10, 30, 60))
+        judged = corr < 50 and reb_ok and base_ok and cam_ok
+        out.append(f"judge (TODO 1.367): held trace 0 correction {corr:.0f} (<50), anchor line {reb_ok}, base kept at "
+                   f"(0, 0, 0) {base_ok}, camera frames {[(f, frames.get(f)) for f in (10, 30, 60, 120)]} (<=650, <=20 deg) "
+                   f"-> {'PASS' if judged else 'FAIL'}")
+    return bool(grabbed) and judged and all(c.alive() and not c.crash for c in copies)
 
 
 def facedown_mark_hold(copies, a, out, marks):
@@ -15410,6 +15503,19 @@ def facedown_mark_hold(copies, a, out, marks):
                 revert_to_sora(host)
                 time.sleep(3)
                 mid.append(f"form byte after the revert {read_u(host, host.game.base + 0x9ACDD4, 1)}")
+            elif a.mid == "down":  # TODO 1.370: the marked friend down (downed's lethal hit), up after DOWN_SECONDS
+                for _ in range(3):
+                    bench.debug("A", 3, 9999)
+                    time.sleep(1)
+                    if any("down instead of dead" in l for l in marked.since(marks[marked.name])):
+                        break
+                    time.sleep(3)  # kept at 1 HP by its own rules: out of the hit reaction first
+                back = lambda: any("back: that Sora is up again" in l for l in host.since(marks["A"]))
+                end = time.time() + 45  # it gets up by itself (downed.cpp, KH2COOP_DOWN_SECONDS, 30 by default)
+                while time.time() < end and not back() and ok():
+                    time.sleep(0.5)
+                mid.append(f"down {any('down instead of dead' in l for l in marked.since(marks[marked.name]))}, "
+                           f"back {back()}")
             else:
                 host.game.pad.run(["tap", "start", "wait", "3000", "tap", "start", "wait", "800"])
                 mid.append("paused 3 s")
@@ -15433,7 +15539,8 @@ def facedown_mark_hold(copies, a, out, marks):
     fx30 = [l.split(", 30, ")[1].split(",")[0] for l in after if "trap_obj_effect_start_bind_other(B_EX170#" in l
             and ", 30, " in l and "pc 1822" in l]
     aggro = [l[:12] + " " + l[13:170] for l in after if "aggro: boss B_EX170" in l]
-    ends = [l for l in after if "aggro: boss B_EX170's bind on" in l]
+    ends = [l for l in after if "aggro: boss B_EX170's bind on" in l and " ended (" in l]
+    paused = [l for l in after if "aggro: boss B_EX170's bind on" in l and (" paused: " in l or " back: " in l)]
     offers = [l[:12] + " " + l[13:150] for l in after if "offers command" in l and "561" in l and "friend's copy" in l]
     got = grab(marked)
     out.append(f"mid-mark: {a.mid} {mid}")
@@ -15451,6 +15558,11 @@ def facedown_mark_hold(copies, a, out, marks):
     copy_hex = (f"{(host.game.base + int(drives[-1].split('exe+0x')[1].split(')')[0], 16)) & 0xFFFFFF:X}"
                 if drives else "")
     on_copy = lambda x: x.split("#")[-1] == copy_hex
+    if a.mid == "down" and len(paused) >= 2:  # down, the boss picks as before (your pick): ticks after the revive
+        rest = after[after.index(paused[-1]):]
+        fx30 = [l.split(", 30, ")[1].split(",")[0] for l in rest if "trap_obj_effect_start_bind_other(B_EX170#" in l
+                and ", 30, " in l and "pc 1822" in l]
+        out.append(f"drain ticks after the revive {len(fx30)}")
     one_sora = bool(copy_hex) and (all(map(on_copy, fx30)) if marked is copies[1] else not any(map(on_copy, fx30)))
     out.append(f"the copy's label #{copy_hex or '?'}")
     end_ok = (len(ends) == 1 and "(its script's 0/85)" in ends[0] and bool(got) and ends[0][:12] >= got[:12])
@@ -15458,6 +15570,9 @@ def facedown_mark_hold(copies, a, out, marks):
               "no 561 to the copy": marked is copies[1] or not offers, "10+ ticks": len(fx30) >= 10,
               "ticks on one Sora": one_sora, "one 0/85 end after the grab": end_ok,
               "marked as asked": a.marked in (None, marked.name), "no crash": ok()}
+    if a.mid == "down":  # TODO 1.370: paused while down, back after the revive, not ended
+        checks["paused, then back"] = [(" paused: " in l, " back: " in l) for l in paused[:2]] == [(True, False), (False, True)]
+        out.append(f"pause lines {[l[:12] + ' ' + l[13:150] for l in paused]}")
     out.append(f"checks {checks}; ends {[l[:12] + ' ' + l[13:140] for l in ends]}")
     return all(checks.values())
 
@@ -15535,7 +15650,7 @@ def main():
     ap.add_argument("--no-climb", action="store_true")  # facedown: nobody climbs after Xemnas's mark (TODO 1.370)
     ap.add_argument("--mark-hold", action="store_true")  # facedown: only the marked Sora gets Facedown (TODO 1.370)
     ap.add_argument("--marked", choices=("A", "B"))  # facedown --mark-hold: steer his mark onto that Sora
-    ap.add_argument("--mid", choices=("none", "form", "pause"), default="none")  # facedown --mark-hold: mid-mark event
+    ap.add_argument("--mid", choices=("none", "form", "pause", "down"), default="none")  # facedown --mark-hold: mid-mark event
     ap.add_argument("--friend-down", action="store_true")  # xend: the friend's Sora kept down until the move (GOD=0)
     ap.add_argument("--build", action="store_true")  # summon_probe: summon_sync.cpp's build instead of the dev spawn
     ap.add_argument("--leave", action="store_true")  # summon_sync: the summoner (the host) changes room mid-summon
