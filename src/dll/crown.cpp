@@ -32,7 +32,6 @@ namespace {
 
 constexpr std::uint8_t kPickBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                        0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
-constexpr std::uintptr_t kSetter = 0x3CD8A0;  // (actor, pattern): texture animation pattern on that actor
 constexpr std::uintptr_t kSeqPart = 0x2D1310;  // cutscene command 0x0D (command, task)
 constexpr std::uint8_t kSeqPartBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48,
                                           0x8B, 0xF9, 0x0F, 0xBF, 0x49, 0x04};
@@ -60,7 +59,7 @@ int OurPattern() { return g_host ? kGold : kNone; }
 int TheirPattern() { return g_host ? kNone : kGold; }
 
 void Set(std::uintptr_t actor, int pattern) {
-    reinterpret_cast<PFN_Setter>(ExeBase() + kSetter)(actor, pattern);
+    reinterpret_cast<PFN_Setter>(ExeBase() + game::kTexAnimSet)(actor, pattern);
 }
 
 // The pattern for a field actor, or -1 = not one of the two Soras (the game's own pick).

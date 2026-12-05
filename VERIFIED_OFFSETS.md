@@ -2949,7 +2949,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3C9C00` | `kShapeOf` |  | L30 |
 | `exe+0x3CAE60` | `kActStart` |  | F199, L173 |
 | `exe+0x3CD820` | `kShadowStep` |  | F310, L116 |
-| `exe+0x3CD8A0` | `kSetter` |  | F121, L74, L116 |
+| `exe+0x3CD8A0` | `kTexAnimSet` |  | F121, L74, L116 |
 | `exe+0x3CE980` | `kReactionClass` |  | L34, L35 |
 | `exe+0x3CEA00` | `kHitPush` |  | F289, L35 |
 | `exe+0x3CEAB0` | `kHitSpeed` |  | F289, L35 |

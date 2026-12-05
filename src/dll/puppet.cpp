@@ -2848,7 +2848,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                     if (value == 0xFFFF)
                         reinterpret_cast<void (*)(std::uintptr_t)>(exe + game::kCrownPick)(a);
                     else
-                        reinterpret_cast<void (*)(std::uintptr_t, int)>(exe + 0x3CD8A0)(a, value);
+                        reinterpret_cast<void (*)(std::uintptr_t, int)>(exe + game::kTexAnimSet)(a, value);
                     Log("debug: crown: %s set %s 0x%X (actor+0x7B0 = %p, %d part(s))", WhoIs(a),
                         value == 0xFFFF ? "by the game's pick, not" : "to", value, reinterpret_cast<void*>(parts), listed);
                 } else if (g_debugAmount < 0) {  // motion command: amount = -(motion + 1)
