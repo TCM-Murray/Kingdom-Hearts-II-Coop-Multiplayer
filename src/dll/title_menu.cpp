@@ -64,16 +64,11 @@ bool g_pickSeen = false;
 bool g_theaterLogged = false;
 
 template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
-template <typename T>
 void Write(std::uintptr_t rva, T v) {
     *reinterpret_cast<volatile T*>(ExeBase() + rva) = v;
 }
 
-bool TwoRowTitle() { return (Read<std::uint32_t>(kTitleVariant) >> 25 & 1) != 0; }
+bool TwoRowTitle() { return (ReadExe<std::uint32_t>(kTitleVariant) >> 25 & 1) != 0; }
 
 std::uint8_t __fastcall HookTheaterCheck() {
     std::uint8_t real = g_realTheaterCheck();
@@ -87,7 +82,7 @@ std::uint8_t __fastcall HookTheaterCheck() {
 }
 
 bool __fastcall HookMenuInput(void* task) {
-    bool picked = Read<std::uint8_t>(game::kSavePicked) != 0;
+    bool picked = ReadExe<std::uint8_t>(game::kSavePicked) != 0;
     if (picked && !g_pickSeen) {
         g_coopLoad = g_coopPicked;
         g_coopPicked = false;
@@ -96,13 +91,13 @@ bool __fastcall HookMenuInput(void* task) {
     }
     g_pickSeen = picked;
 
-    bool confirm = (Read<std::uint64_t>(kPadPressed) & kConfirm) != 0;
-    if (!confirm || picked || Read<std::uintptr_t>(kRowsLayout) == 0 || Read<std::int32_t>(kRowCount) != kRows ||
-        Read<std::uint8_t>(kTheaterFlag) == 0 || Read<std::uint8_t>(game::kMenuBusy) != 0 ||
-        Read<std::int32_t>(kAction) == kActionWaiting || TwoRowTitle())
+    bool confirm = (ReadExe<std::uint64_t>(kPadPressed) & kConfirm) != 0;
+    if (!confirm || picked || ReadExe<std::uintptr_t>(kRowsLayout) == 0 || ReadExe<std::int32_t>(kRowCount) != kRows ||
+        ReadExe<std::uint8_t>(kTheaterFlag) == 0 || ReadExe<std::uint8_t>(game::kMenuBusy) != 0 ||
+        ReadExe<std::int32_t>(kAction) == kActionWaiting || TwoRowTitle())
         return g_realMenuInput(task);
 
-    std::int32_t row = Read<std::int32_t>(kCursor);
+    std::int32_t row = ReadExe<std::int32_t>(kCursor);
     if (row != kCoopRow) {
         if (g_coopPicked) Log("title: row %d confirmed, LOAD (CO-OP) dropped", row);
         g_coopPicked = false;
@@ -125,7 +120,7 @@ bool __fastcall HookMenuInput(void* task) {
     Log("title: LOAD (CO-OP) confirmed: opening the save list (co-op save file)");
     Write<std::int32_t>(kCursor, kLoadRow);  // the LOAD row's code runs (it may wait for the menu system)
     bool result = g_realMenuInput(task);
-    if (Read<std::int32_t>(kCursor) == kLoadRow) Write<std::int32_t>(kCursor, kCoopRow);
+    if (ReadExe<std::int32_t>(kCursor) == kLoadRow) Write<std::int32_t>(kCursor, kCoopRow);
     return result;
 }
 
