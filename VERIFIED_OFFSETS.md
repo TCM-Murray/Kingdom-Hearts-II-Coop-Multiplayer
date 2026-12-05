@@ -321,7 +321,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x3A7890` | `kSheetRefreshVt` | `40 53 48 83 EC 20 48 8B 8A C0 05 00 00` | hook | puppet.cpp |
 | `exe+0x3A8F30` | `kRemovePlayerA` | `40 53 48 83 EC 20 48 83 3D` | hook | puppet.cpp |
 | `exe+0x3A9220` | `kSheetRefresh` | `40 53 48 83 EC 20 48 8B D9` | hook | puppet.cpp |
-| `exe+0x3A9E20` | `kPick` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | hook | crown.cpp |
+| `exe+0x3A9E20` | `kCrownPick` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | hook | crown.cpp |
 | `exe+0x3AA8D0` | `kSoraRevive` | `48 89 5C 24 08 57 48 83 EC 30 83 A1 B8 09 00 00 FB` | checked | downed.cpp, mickey_sync.cpp |
 | `exe+0x3AABE0` | `kRunSettings` | `40 55 41 56 48 83 EC 28` | hook | scene_sync.cpp |
 | `exe+0x3AB690` | `kForceBattle` | `48 83 EC 28 B9 06 00 00 00 E8` | checked | spawn_sync.cpp |
@@ -2892,7 +2892,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3A8F30` | `kRemovePlayerA` |  | F133 |
 | `exe+0x3A9220` | `kSheetRefresh` |  | F308 |
 | `exe+0x3A9DD0` | `kCastSpell` |  | F159, F160, L100 |
-| `exe+0x3A9E20` | `kPick` |  | F121, L74 |
+| `exe+0x3A9E20` | `kCrownPick` |  | F121, L74 |
 | `exe+0x3AA4C0` | `kGetMovement` | section 1 | F794 |
 | `exe+0x3AA8D0` | `kSoraRevive` | section 1 | F27, F33, L83 |
 | `exe+0x3ABBB0` | `kForcePauseList` |  | L2114, L2126 |

@@ -2846,7 +2846,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                             reinterpret_cast<void*>(p), static_cast<unsigned long long>(*reinterpret_cast<const std::uintptr_t*>(p) - exe),
                             *reinterpret_cast<void* const*>(p + 0x288));
                     if (value == 0xFFFF)
-                        reinterpret_cast<void (*)(std::uintptr_t)>(exe + 0x3A9E20)(a);
+                        reinterpret_cast<void (*)(std::uintptr_t)>(exe + game::kCrownPick)(a);
                     else
                         reinterpret_cast<void (*)(std::uintptr_t, int)>(exe + 0x3CD8A0)(a, value);
                     Log("debug: crown: %s set %s 0x%X (actor+0x7B0 = %p, %d part(s))", WhoIs(a),

@@ -30,7 +30,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kPick = 0x3A9E20;  // (actor): Proofs owned -> pattern, then the setter
 constexpr std::uint8_t kPickBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                        0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
 constexpr std::uintptr_t kSetter = 0x3CD8A0;  // (actor, pattern): texture animation pattern on that actor
@@ -184,7 +183,7 @@ void CrownInit(bool host) {
         Log("crown: off (CROWN=0): each Sora shows the crown of its own save's Proofs");
         return;
     }
-    g_on = HookFunction(kPick, kPickBytes, sizeof(kPickBytes), reinterpret_cast<void*>(HookPick),
+    g_on = HookFunction(game::kCrownPick, kPickBytes, sizeof(kPickBytes), reinterpret_cast<void*>(HookPick),
                         reinterpret_cast<void**>(&g_realPick), "crown pick") &&
            HookFunction(kSeqPart, kSeqPartBytes, sizeof(kSeqPartBytes), reinterpret_cast<void*>(HookSeqPart),
                         reinterpret_cast<void**>(&g_realSeqPart), "cutscene SeqPart");
