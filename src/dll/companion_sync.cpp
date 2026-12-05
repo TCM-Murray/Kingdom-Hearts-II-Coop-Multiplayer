@@ -224,17 +224,12 @@ bool g_swapsKnown = false;       // host: the friend's count seen since the link
 std::uint32_t g_swapStartMs = 0;
 std::uint8_t g_swapStuck = 0;    // the target last logged as not possible here
 
-template <typename T>
-T Read(std::uintptr_t a) {
-    return *reinterpret_cast<const volatile T*>(a);
-}
-
-std::uint16_t Room() { return Read<std::uint16_t>(ExeBase() + game::kNow); }
-std::uintptr_t Slot(int i) { return Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * i); }
+std::uint16_t Room() { return ReadAt<std::uint16_t>(ExeBase() + game::kNow); }
+std::uintptr_t Slot(int i) { return ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * i); }
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
         std::uintptr_t exe = ExeBase();
         return row > exe && row < exe + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -245,7 +240,8 @@ const char* Model(std::uintptr_t a) {
 // A party member that is here and not already leaving.
 bool Staying(std::uintptr_t a) {
     __try {
-        return a && reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a) && !(Read<std::uint32_t>(a + kRemoveFlags) & 0x10);
+        std::uint32_t flags = 0;
+        return a && reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a) && ReadAny(a + kRemoveFlags, &flags) && !(flags & 0x10);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -364,7 +360,7 @@ std::uint32_t g_agreedAt = 0;
 
 void SendTurn(std::uint8_t kind, std::uint32_t seq, std::uint8_t ok, std::uint8_t mask, std::uint8_t held, std::uint16_t id,
               std::uint16_t type) {
-    Turn t {kStatusMagic, kVersion, AvatarLinkBuild(), seq, Read<std::uint16_t>(ExeBase() + game::kNow), kind, ok, mask,
+    Turn t {kStatusMagic, kVersion, AvatarLinkBuild(), seq, ReadAt<std::uint16_t>(ExeBase() + game::kNow), kind, ok, mask,
             held, id, type};
     AvatarLinkSendReliable(&t, sizeof(t));
 }
@@ -382,11 +378,11 @@ void TurnFrame() {
             "0x%X)", rec[0], rec[1], m.held, m.mask);
         return;
     }
-    std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead), row = 0;
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), row = 0;
     const char* why = sora != m.actor ? "our Sora is another actor now"
                       : !ReadAny(sora + kCommandRow, &row) || row != m.row ? "another command was picked since"
-                      : Read<std::uint16_t>(ExeBase() + game::kNow) != m.room ? "the room changed"
-                      : !Read<std::uint8_t>(ExeBase() + game::kInField) ? "we are not in the field"
+                      : ReadAt<std::uint16_t>(ExeBase() + game::kNow) != m.room ? "the room changed"
+                      : !ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? "we are not in the field"
                       : DownedIsDown() ? "our Sora is down" : nullptr;
     if (why) {
         Log("companion sync: our command 0x%X (type 0x%X), %s after %u ms, not carried out: %s", rec[0], rec[1],
@@ -405,7 +401,7 @@ void TurnFrame() {
 void OnTurnAsk(const Turn& t) {
     std::uint32_t now = AvatarLinkNowMs();
     std::uint8_t ours = static_cast<std::uint8_t>(g_ours | (OurLimitRuns() ? kEveryone | kOneLimit : 0));
-    std::uint8_t held = t.room == Read<std::uint16_t>(ExeBase() + game::kNow) ? static_cast<std::uint8_t>(ours & t.mask) : 0;
+    std::uint8_t held = t.room == ReadAt<std::uint16_t>(ExeBase() + game::kNow) ? static_cast<std::uint8_t>(ours & t.mask) : 0;
     if (!held) {
         g_agreed = t.mask;
         g_agreedAt = now;
@@ -426,9 +422,9 @@ struct ListSnap {
 };
 ListSnap TakeList() {
     ListSnap s{};
-    s.n = Read<std::int32_t>(ExeBase() + kListCount);
+    s.n = ReadAt<std::int32_t>(ExeBase() + kListCount);
     if (s.n < 0 || s.n > kListMax) s.n = 0;
-    for (int i = 0; i < s.n; ++i) s.e[i] = Read<std::uint32_t>(ExeBase() + kList + 4 * i);
+    for (int i = 0; i < s.n; ++i) s.e[i] = ReadAt<std::uint32_t>(ExeBase() + kList + 4 * i);
     return s;
 }
 std::uint32_t g_listRepairs = 0;
@@ -507,7 +503,7 @@ void __fastcall HookLeaveBoth(float fade) {
 // The object id the party table builds for a place (what exe+0x400440 passes to the member build exe+0x3C2FC0).
 std::uint32_t PartyObjId(int place) {
     __try {
-        return place >= 0 && place < 4 ? Read<std::uint16_t>(ExeBase() + game::kPartyTable + 0x10 + 2 * place) : 0;
+        return place >= 0 && place < 4 ? ReadAt<std::uint16_t>(ExeBase() + game::kPartyTable + 0x10 + 2 * place) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -525,7 +521,7 @@ void __fastcall HookBringBack() {
     std::uint32_t from = Rva(_ReturnAddress());
     // Our hold is over at the form's or summon's own end, or once neither is up: a form ended by a Game Over and
     // Mickey's revive brings the party back from elsewhere (two PCs 2026-11-01 17:22, Goofy kept away in both games).
-    bool oursUp = Read<std::uint8_t>(ExeBase() + game::kFormByte) != 0 || Read<std::uint32_t>(ExeBase() + game::kSummonState) == 2;
+    bool oursUp = ReadAt<std::uint8_t>(ExeBase() + game::kFormByte) != 0 || ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) == 2;
     bool ourEnd = !g_ourCall && (from == kFromDriveEnd[0] || from == kFromDriveEnd[1] || g_summonEnding ||
                                  (g_ours && !oursUp));
     auto* list = reinterpret_cast<std::uint32_t*>(ExeBase() + kList);
@@ -574,21 +570,24 @@ void __fastcall HookSummonEnd(std::uintptr_t task) {
 // ---- Status (part 2) ----
 std::uint32_t ObjIdOf(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
         std::uintptr_t exe = ExeBase();
-        return row > exe && row < exe + 0x3000000 ? Read<std::uint32_t>(row) : 0;
+        return row > exe && row < exe + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
 }
 
-bool Down(std::uintptr_t a) { return (Read<std::uint32_t>(a + kRemoveFlags) & kDownBit) != 0; }
+bool Down(std::uintptr_t a) {
+    std::uint32_t flags = 0;
+    return ReadAny(a + kRemoveFlags, &flags) && (flags & kDownBit) != 0;
+}
 
 // A member in the actor list (also KO'd): its stat block, else 0.
 std::uintptr_t StatsOf(std::uintptr_t a) {
     __try {
         if (!a || !reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a)) return 0;
-        return Read<std::uintptr_t>(a + kStats);
+        return ReadAt<std::uintptr_t>(a + kStats);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -612,13 +611,15 @@ void SendStatus() {
         for (int i = 0; i < 2; ++i) {
             std::uintptr_t a = Slot(i), st = StatsOf(a);
             if (!st) continue;
+            std::uint32_t probe = 0;
+            if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + kRemoveFlags, &probe)) return;
             Member& m = p.m[p.count++];
             m.objId = ObjIdOf(a);
-            m.hp = Read<std::int32_t>(st);
-            m.maxHp = Read<std::int32_t>(st + 4);
-            m.mp = Read<std::int32_t>(st + kMpCur);
-            m.maxMp = Read<std::int32_t>(st + kMpMax);
-            m.charge = Read<float>(st + kMpCharge);
+            m.hp = ReadAt<std::int32_t>(st);
+            m.maxHp = ReadAt<std::int32_t>(st + 4);
+            m.mp = ReadAt<std::int32_t>(st + kMpCur);
+            m.maxMp = ReadAt<std::int32_t>(st + kMpMax);
+            m.charge = ReadAt<float>(st + kMpCharge);
             m.down = Down(a) ? 1 : 0;
             m.hit = PartyHudMemberHit(a);
             hits |= static_cast<std::uint16_t>(m.hit << (8 * i));
@@ -626,7 +627,7 @@ void SendStatus() {
         }
         for (int who = 0; who < 2; ++who)
             for (int slot = 0; slot < 2; ++slot)
-                p.weapons[who][slot] = Read<std::uint16_t>(ExeBase() + game::kSoraRecord + kSoraRecordSize * (who + 1) + 2 * slot);
+                p.weapons[who][slot] = ReadAt<std::uint16_t>(ExeBase() + game::kSoraRecord + kSoraRecordSize * (who + 1) + 2 * slot);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
@@ -643,17 +644,23 @@ void SendStatus() {
 void ApplyStatus(std::uintptr_t a, const Member& m) {
     std::uintptr_t st = StatsOf(a);
     if (!st) return;
+    std::uint32_t probe = 0;
+    if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + kReviveFlags, &probe) ||
+        !ReadAny(a + kRemoveFlags, &probe)) {
+        Log("companion sync: applying the host's status to our companion failed (its stats can't be read)");
+        return;
+    }
     PartyHudHostHit(a, m.hit);
     const char* model = Model(a);
     bool down = Down(a);
     if (m.down && !down) {  // the game's HP change to 0: the KO (dead bit, timer); the host's motion stream shows it
-        int hp = Read<std::int32_t>(st);
+        int hp = ReadAt<std::int32_t>(st);
         int after = PuppetApplyHp(a, -(hp > 0 ? hp : 1), 0);
         ++g_kos;
         Log("companion sync: the host's %s is KO'd: ours too (HP %d -> %d, KO %s)", model, hp, after,
             Down(a) ? "yes" : "NO (the game didn't take it)");
     } else if (!m.down && down && m.hp > 0) {  // the game's revive: an HP gain on a KO'd member
-        bool byGain = (Read<std::uint32_t>(a + kReviveFlags) & 0x4000) != 0;
+        bool byGain = (ReadAt<std::uint32_t>(a + kReviveFlags) & 0x4000) != 0;
         if (byGain) PuppetApplyHp(a, m.hp, 0);
         bool direct = Down(a);
         if (direct) reinterpret_cast<PFN_Revive>(ExeBase() + kRevive)(a, m.hp);
@@ -663,7 +670,7 @@ void ApplyStatus(std::uintptr_t a, const Member& m) {
             direct ? "the game's revive call" : "an HP gain, the game's way", Down(a) ? ", STILL KO'd" : "");
     }
     auto* mp = reinterpret_cast<std::int32_t*>(st + kMpCur);
-    if (mp[0] != m.mp || mp[1] != m.maxMp || Read<float>(st + kMpCharge) != m.charge) {
+    if (mp[0] != m.mp || mp[1] != m.maxMp || ReadAt<float>(st + kMpCharge) != m.charge) {
         mp[0] = m.mp;
         mp[1] = m.maxMp;
         *reinterpret_cast<float*>(st + kMpCharge) = m.charge;
@@ -719,7 +726,7 @@ void FollowParty(std::uint8_t bench) {
     // A member away for a Limit, form or summon comes back through the bring-back list: not while any of that runs.
     if (PeerPlaces() || g_ours || g_ourSent || PuppetOurLimitRunning() || LimitSyncPeerLimit()) return;
     // An open menu holds its own copy of the party and starts a swap of its own when it closes (exe+0x36B460).
-    if (Read<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) return;
+    if (ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) return;
     if (!reinterpret_cast<PFN_Bool>(ExeBase() + kSwapAllowed)()) return;
     for (int i = 0; i < 2; ++i) {
         std::uintptr_t a = Slot(i);
@@ -803,12 +810,12 @@ void FillStitch(std::uintptr_t a, StitchScreen* s) {
 }
 
 void Send() {
-    Packet p{kMagic, kVersion, AvatarLinkBuild(), ++g_seq, Room(), g_ours, Read<std::uint8_t>(ExeBase() + game::kFormByte),
-             static_cast<std::uint8_t>(Read<std::uint32_t>(ExeBase() + game::kSummonState)),
+    Packet p{kMagic, kVersion, AvatarLinkBuild(), ++g_seq, Room(), g_ours, ReadAt<std::uint8_t>(ExeBase() + game::kFormByte),
+             static_cast<std::uint8_t>(ReadAt<std::uint32_t>(ExeBase() + game::kSummonState)),
              g_host && g_target ? g_target : g_bench, g_swaps, 0, {}, {}};
     if (p.summon == 2) {
-        for (int k = 0; k < 2; ++k) FillSummon(Read<std::uintptr_t>(ExeBase() + game::kSummonSlots + 8 * k), &p.summons[k]);
-        FillStitch(Read<std::uintptr_t>(ExeBase() + game::kSummonSlots), &p.stitch);
+        for (int k = 0; k < 2; ++k) FillSummon(ReadAt<std::uintptr_t>(ExeBase() + game::kSummonSlots + 8 * k), &p.summons[k]);
+        FillStitch(ReadAt<std::uintptr_t>(ExeBase() + game::kSummonSlots), &p.stitch);
     }
     // The summon's part only while one is out: without it the packet is the 22 bytes it always was (it goes every
     // frame through a Drive Form too).
@@ -828,7 +835,7 @@ void SendAway(std::uint8_t places, bool start) {
         if (!(places & Bit(place))) continue;
         __try {
             g_ourCall = true;
-            g_realLeave(a, Read<float>(ExeBase() + kDriveFade));
+            g_realLeave(a, ReadAt<float>(ExeBase() + kDriveFade));
             g_ourCall = false;
             g_ourSent |= Bit(place);
             Log("companion sync: our %s (%s) leaves: the other player's %s holds it%s", Model(a), PlaceName(place),
@@ -989,7 +996,7 @@ void CompanionSyncFrame() {
             g_bench = Bench();  // the entry is per world: a new room's bench is no swap
             g_target = g_host ? g_bench : 0;
             g_swapStuck = 0;
-            if (g_ours && Read<std::uint8_t>(ExeBase() + game::kFormByte) == 0 && Read<std::uint32_t>(ExeBase() + game::kSummonState) != 2) {
+            if (g_ours && ReadAt<std::uint8_t>(ExeBase() + game::kFormByte) == 0 && ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) != 2) {
                 Log("companion sync: room changed with no form or summon of ours up: places 0x%X ours no more", g_ours);
                 g_ours = 0;
             }
@@ -997,7 +1004,7 @@ void CompanionSyncFrame() {
         // Our summon is out and nothing of ours is held: a room change (the load resets the summon state, and the new
         // room's summon is spawned with no leave call). The other game had its companions back there while ours
         // stayed away (your two-copy run 2026-11-15): the party's active places are ours again.
-        if (!g_ours && Read<std::uint32_t>(ExeBase() + game::kSummonState) == 2) {
+        if (!g_ours && ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) == 2) {
             std::uint8_t bench = Bench();  // the benched place + 1; 0 = this world has no third member
             g_ours = static_cast<std::uint8_t>(bench ? 0x7 & ~Bit(bench - 1) : 0x3);
             g_oursWhy = "our summon";
