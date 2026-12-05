@@ -2860,7 +2860,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x39C180` |  | section 1 | L214 |
 | `exe+0x39CCA0` | `kDrop` |  | L11, L17, L18, L148 |
 | `exe+0x39D010` | `kGroupFree` | section 1 | L5, L139 |
-| `exe+0x39D460` | `kStartLoads` |  | F312, F356, F357, F359, L5, L11, L17, L141, L142, L147, L155 |
+| `exe+0x39D460` | `kFilePass` |  | F312, F356, F357, F359, L5, L11, L17, L141, L142, L147, L155 |
 | `exe+0x39D590` | `kPlacePass` | section 1 | F312, F334, F360, L17, L141, L147, L151 |
 | `exe+0x39DA10` | `kReleaseFile` |  | F312, F315, F334, L63, L258 |
 | `exe+0x39E340` | `kLoadWait` |  | F312, F356, L17, L155 |

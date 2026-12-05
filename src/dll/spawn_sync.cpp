@@ -123,7 +123,6 @@ constexpr std::uint8_t kDecodeHandleBytes[] = {0x85, 0xC9, 0x75, 0x03, 0x33, 0xC
 constexpr std::uintptr_t kObjectPreload = 0x3E0460;  // (object id, slot, kind)
 constexpr std::uint8_t kObjectPreloadBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
                                                 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
-constexpr std::uintptr_t kFilePass = 0x39D460;      // (task or 0)
 constexpr std::uint8_t kFilePassBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0x5C, 0x24, 0x30};
 constexpr std::uint8_t kObjectLoadedBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x57, 0xA0, 0xFF, 0xFF,
                                                0xA9, 0xF3, 0xFF, 0xFF, 0xFF};
@@ -348,7 +347,7 @@ Files EnsureLoaded(std::uint32_t objId, std::uint64_t wait) {
         l = &g_loading[g_loadingCount++];
         *l = {objId, g_frame, false};
         Fn<PFN_ObjectPreload>(kObjectPreload)(objId, -1, 0x1E);
-        Fn<PFN_FilePass>(kFilePass)(0);
+        Fn<PFN_FilePass>(game::kFilePass)(0);
         if (++g_loads <= 60) Log("spawn: object %#x's files aren't loaded here: loading them", objId);
         return Files::kWaiting;
     }
@@ -924,7 +923,7 @@ void SpawnSyncInit(bool host) {
     g_factoryBytesOk = BytesMatch(game::kFactory, kFactoryBytes, sizeof(kFactoryBytes), "ActorFactory");
     g_loadOk = BytesMatch(kObjectPreload, kObjectPreloadBytes, sizeof(kObjectPreloadBytes), "ObjectPreload") &&
                BytesMatch(game::kObjectLoaded, kObjectLoadedBytes, sizeof(kObjectLoadedBytes), "ObjectLoaded") &&
-               BytesMatch(kFilePass, kFilePassBytes, sizeof(kFilePassBytes), "FilePass");
+               BytesMatch(game::kFilePass, kFilePassBytes, sizeof(kFilePassBytes), "FilePass");
     g_battleOk = BytesMatch(kForceBattle, kForceBattleBytes, sizeof(kForceBattleBytes), "ForceBattle") &&
                  BytesMatch(kSetBattle, kSetBattleBytes, sizeof(kSetBattleBytes), "SetBattle");
     g_factoryOk = ok && !host && EnvInt("KH2COOP_MAKE_UNMATCHED", 1) == 1 && g_factoryBytesOk;

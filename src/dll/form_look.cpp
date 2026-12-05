@@ -59,7 +59,6 @@ namespace {
 
 using game::kObjectEntry;                           // (objId) -> object entry
 constexpr std::uintptr_t kAskFiles = 0x3E0660;      // (objId, group, 4, 7): the Drive's request
-constexpr std::uintptr_t kStartLoads = 0x39D460;    // (task or 0): lay the areas out, start the reads
 constexpr std::uintptr_t kPlaceFile = 0x39E690;     // (entry): moves a loaded file to its new place / starts a read
 constexpr std::uint8_t kPlaceFileBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x41, 0x44, 0x01};
 constexpr std::uintptr_t kLoadWait = 0x39E340;      // (task): waits for the reads; exe+0x39D460(task) calls it after
@@ -543,7 +542,7 @@ void LogWeapons(std::uintptr_t actor, const char* who) {
 // Lays the heap out and starts the reads (no wait). If it moves the copy's files, the move hook notes it and the spawn
 // step puts the look on again.
 void StartLoads() {
-    Fn<void(__fastcall*)(std::uintptr_t)>(kStartLoads)(0);
+    Fn<void(__fastcall*)(std::uintptr_t)>(game::kFilePass)(0);
 }
 
 // No read in flight (exe+0x39E340's check): only then may the heap be laid out.
