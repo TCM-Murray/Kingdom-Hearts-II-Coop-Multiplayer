@@ -113,13 +113,20 @@ namespace {
 volatile LONG g_outside = 0;
 volatile std::uintptr_t g_lastOutside = 0;
 LONG g_outsideLogged = 0;
+volatile LONG g_refused = 0;  // of those, the ones Readable refused: a bad pointer now gives T{} with no handler line
+volatile std::uintptr_t g_lastRefused = 0;
+LONG g_refusedLogged = 0;
 }  // namespace
 
 bool ReadAnyBytes(std::uintptr_t at, void* out, int size) {
     if (!KnownArea(at, static_cast<std::uint32_t>(size))) {
         InterlockedIncrement(&g_outside);
         g_lastOutside = at;
-        if (!Readable(at, static_cast<std::uint32_t>(size))) return false;
+        if (!Readable(at, static_cast<std::uint32_t>(size))) {
+            InterlockedIncrement(&g_refused);
+            g_lastRefused = at;
+            return false;
+        }
     }
     return SafeReadBytes(reinterpret_cast<const void*>(at), out, size);
 }
@@ -183,14 +190,16 @@ void SafeReadFrame() {
     if (g_testing) return;
     std::uint64_t now = GetTickCount64();
     if (now - g_lastLine < 1000 || g_lines >= 100) return;
-    LONG caught = g_caught, fellBack = g_fellBack, outside = g_outside;
+    LONG caught = g_caught, fellBack = g_fellBack, outside = g_outside, refused = g_refused;
     if (caught == g_caughtLogged && fellBack == g_fellBackLogged && outside == g_outsideLogged) return;
     Log("safe read: since the last line %ld faults landed as 'false' (the last reading 0x%llX)%s; %ld reads outside the "
-        "known areas went through Readable (the last 0x%llX)", caught - g_caughtLogged,
-        static_cast<unsigned long long>(g_lastAddress),
+        "known areas went through Readable (the last 0x%llX), %ld of them refused (the last 0x%llX)",
+        caught - g_caughtLogged, static_cast<unsigned long long>(g_lastAddress),
         fellBack != g_fellBackLogged ? ", some reached the __try fallback (our handler was not first)" : "",
-        outside - g_outsideLogged, static_cast<unsigned long long>(g_lastOutside));
+        outside - g_outsideLogged, static_cast<unsigned long long>(g_lastOutside), refused - g_refusedLogged,
+        static_cast<unsigned long long>(g_lastRefused));
     g_outsideLogged = outside;
+    g_refusedLogged = refused;
     if (++g_lines == 100) Log("safe read: no more of these lines this run");
     g_caughtLogged = caught;
     g_fellBackLogged = fellBack;
