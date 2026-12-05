@@ -620,7 +620,7 @@ Ideas from you and Aomi. Each gameplay rule gets a switch in an ini file.
 ---
 
 ## Suggested order
-**Where session 97 stands (2026-12-05): code debt before your second full playthrough on two PCs.** 8.13's last 36 copied addresses are in `game.hpp` (1dc525b-375a879, not pushed); the code bytes equal `d1a318f77e0c`'s, so session 96's two-PC queue below is unchanged; the link ID is the DLL file's hash, so the friend zip and the host need the same file (`d1a318f77e0c`, or today's `24f2fc5978d6`, both in `build/dll_backup`). Next debt: 8.15's five weakest or 8.14's read helpers, your pick; both change behaviour, so the playthrough would test them.
+**Where session 97 stands (2026-12-05): code debt before your second full playthrough on two PCs.** 8.13's last 36 copied addresses are in `game.hpp` (1dc525b-375a879, not pushed); the code bytes equal `d1a318f77e0c`'s, so session 96's two-PC queue below is unchanged; the link ID is the DLL file's hash, so the friend zip and the host need the same file: `dist/friend-pc-24f2fc5978d6.zip`, installed here (your pick 2026-12-05). Next debt: 8.15's five weakest or 8.14's read helpers, your pick; both change behaviour, so the playthrough would test them.
 
 **Where session 96 stands (2026-12-05): every fix of the final-battle run is built and committed.** 1.368, 1.369 and 1.372 are in the friend zip `af8aec27d867`; 1.367 (the camera), 1.370 (the mark hold, your picks of 12-05) and 1.373 (protocol v17) are only in build `d1a318f77e0c`, committed and pushed. Your looks at the bench windows: Facedown as the host's, Jafar's Roll Up working. Next: a friend zip from `d1a318f77e0c`, a two-PC session for 1.367-1.370, 1.372 and 1.373; then 1.50's plan, 8.15's registry, 8.14.
 
