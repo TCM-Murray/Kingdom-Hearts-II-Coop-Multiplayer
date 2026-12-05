@@ -108,17 +108,12 @@ int g_curTrap[8];
 const std::uint64_t* g_curArgs[8];
 DWORD g_trapThread = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 bool InExe(std::uintptr_t a) { return a > ExeBase() && a < ExeBase() + 0x3000000; }
 
 std::uintptr_t ScriptActor() {
     __try {
-        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + game::kScriptThread);
-        return thread ? Read<std::uintptr_t>(thread + 0x60) : 0;
+        std::uintptr_t thread = ReadAt<std::uintptr_t>(ExeBase() + game::kScriptThread);
+        return thread ? ReadAt<std::uintptr_t>(thread + 0x60) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -126,8 +121,8 @@ std::uintptr_t ScriptActor() {
 
 int ScriptPc() {
     __try {
-        std::uintptr_t thread = Read<std::uintptr_t>(ExeBase() + game::kScriptThread);
-        return thread ? Read<std::int32_t>(thread + 8) : -1;
+        std::uintptr_t thread = ReadAt<std::uintptr_t>(ExeBase() + game::kScriptThread);
+        return thread ? ReadAt<std::int32_t>(thread + 8) : -1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
@@ -136,8 +131,8 @@ int ScriptPc() {
 bool InList(std::uintptr_t x) {
     if (!x) return false;
     __try {
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(Read<std::uint32_t>(a + kNextActor)))
+        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor)))
             if (a == x) return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -151,7 +146,7 @@ std::uintptr_t ActorOf(std::uint64_t arg) {
     std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(arg));
     if (InList(x)) return x;
     __try {
-        std::uintptr_t y = x ? DecodeHandle(Read<std::uint32_t>(x + 4)) : 0;
+        std::uintptr_t y = x ? DecodeHandle(ReadAt<std::uint32_t>(x + 4)) : 0;
         return InList(y) ? y : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -172,15 +167,15 @@ void Info(std::uintptr_t a, ActorInfo& out) {
     // it once (the friend's game, 2026-10-29).
     if (!a) return;
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
         if (InExe(row)) {
-            out.objId = Read<std::uint32_t>(row);
-            out.type = Read<std::uint8_t>(row + 4);
+            out.objId = ReadAt<std::uint32_t>(row);
+            out.type = ReadAt<std::uint8_t>(row + 4);
             std::memcpy(out.model, reinterpret_cast<const void*>(row + 8), sizeof(out.model) - 1);
             out.model[sizeof(out.model) - 1] = 0;
         }
-        std::uintptr_t rec = Read<std::uintptr_t>(a + kSpawnRecord);
-        if (rec && Readable(rec + 0x1E, 2)) out.serial = Read<std::uint16_t>(rec + 0x1E);
+        std::uintptr_t rec = ReadAt<std::uintptr_t>(a + kSpawnRecord);
+        if (rec && Readable(rec + 0x1E, 2)) out.serial = ReadAt<std::uint16_t>(rec + 0x1E);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -285,7 +280,7 @@ void LogUnsent(int k, std::uintptr_t owner, const std::uint64_t* in, int argc) {
     ActorInfo info;
     std::uint32_t team = 0;
     __try {
-        team = Read<std::uint32_t>(owner + kTeam);
+        team = ReadAt<std::uint32_t>(owner + kTeam);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
@@ -307,8 +302,8 @@ void LogUnsent(int k, std::uintptr_t owner, const std::uint64_t* in, int argc) {
     const TrapName& name = kNames[k];
     ++g_unsentLines;
     Log("unsent call %u/%u %s(%s) by %s (obj 0x%X, team %u) in 0x%02X/0x%02X: not sent to the friend's game%s",
-        name.table, name.index, name.name, text, info.model, info.objId, team, Read<std::uint8_t>(ExeBase() + game::kNow),
-        Read<std::uint8_t>(ExeBase() + game::kNow + 1),
+        name.table, name.index, name.name, text, info.model, info.objId, team, ReadAt<std::uint8_t>(ExeBase() + game::kNow),
+        ReadAt<std::uint8_t>(ExeBase() + game::kNow + 1),
         g_unsentLines == kUnsentLines ? " (the last line of this log this session)" : "");
 }
 
@@ -322,7 +317,7 @@ void StarReport(std::uint64_t arg, std::uint64_t result) {
     if (!g_starLog || lines >= 60 || static_cast<std::uint32_t>(result) != 1) return;
     std::uintptr_t a = ActorOf(arg);
     if (!a || !PuppetIsFieldPlayer(a)) return;
-    std::uintptr_t ours = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+    std::uintptr_t ours = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     int who = a == ours ? 0 : 1;
     if (lastFrame[who] && g_frame - lastFrame[who] < 60) return;
     lastFrame[who] = g_frame;
@@ -330,16 +325,21 @@ void StarReport(std::uint64_t arg, std::uint64_t result) {
     __try {
         using PFN_Check = bool(__fastcall*)(std::uintptr_t, std::uintptr_t);
         using PFN_One = bool(__fastcall*)(std::uintptr_t);
-        std::uintptr_t cls = DecodeHandle(Read<std::uint32_t>(a));
+        std::uint32_t handle = 0;
+        if (!ReadAny(a, &handle)) {
+            Log("star: exception reading the protection check");
+            return;
+        }
+        std::uintptr_t cls = DecodeHandle(handle);
         bool prot = cls && reinterpret_cast<PFN_Check>(ExeBase() + game::kPlayerProtected)(cls, a);
         bool inner = reinterpret_cast<PFN_One>(ExeBase() + game::kProtectedFlags)(a);
         Log("star: %s reads 'star' (frame %llu): +0x6C8 %08X, class check %d (exe+0x3D3570 %d; +0x120 %08X, +0x18C "
             "%08X, +0x9B8 %08X, +0x126 %02X, +0xD70 %.1f, exe+0x2A11400 %08X), motion %d, HP slot %u",
             a == ours ? "our Sora" : a == PuppetCloneActor() ? "the copy" : "another player actor",
-            static_cast<unsigned long long>(g_frame), Read<std::uint32_t>(a + 0x6C8), prot, inner,
-            Read<std::uint32_t>(a + 0x120), Read<std::uint32_t>(a + 0x18C), Read<std::uint32_t>(a + 0x9B8),
-            Read<std::uint8_t>(a + 0x126), Read<float>(a + 0xD70), Read<std::uint32_t>(ExeBase() + 0x2A11400),
-            Read<std::int32_t>(a + 0x180), Read<std::uint32_t>(ExeBase() + game::kSoraSlot));
+            static_cast<unsigned long long>(g_frame), ReadAt<std::uint32_t>(a + 0x6C8), prot, inner,
+            ReadAt<std::uint32_t>(a + 0x120), ReadAt<std::uint32_t>(a + 0x18C), ReadAt<std::uint32_t>(a + 0x9B8),
+            ReadAt<std::uint8_t>(a + 0x126), ReadAt<float>(a + 0xD70), ReadAt<std::uint32_t>(ExeBase() + 0x2A11400),
+            ReadAt<std::int32_t>(a + 0x180), ReadAt<std::uint32_t>(ExeBase() + game::kSoraSlot));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("star: exception reading the protection check");
     }
@@ -733,17 +733,17 @@ void InstallTrapLog() {
     int patched = 0, skipped = 0;
     for (int k = 0; k < kTrapCount; ++k) {
         const TrapName& name = kNames[k];
-        std::uintptr_t table = Read<std::uintptr_t>(exe + kTrapTables + 8 * name.table);
+        std::uintptr_t table = ReadAt<std::uintptr_t>(exe + kTrapTables + 8 * name.table);
         if (!InExe(table)) {
             ++skipped;
             continue;
         }
         std::uintptr_t entry = table + 16 * name.index;
-        auto fn = Read<std::uintptr_t>(entry);
-        if (Read<std::uint32_t>(entry + 8) != name.flags || !fn) {
+        auto fn = ReadAt<std::uintptr_t>(entry);
+        if (ReadAt<std::uint32_t>(entry + 8) != name.flags || !fn) {
             if (skipped++ < 5)
                 Log("trap log: %u/%u %s: entry differs (flags 0x%X, fn 0x%llX); not logged", name.table, name.index,
-                    name.name, Read<std::uint32_t>(entry + 8), static_cast<unsigned long long>(fn));
+                    name.name, ReadAt<std::uint32_t>(entry + 8), static_cast<unsigned long long>(fn));
             continue;
         }
         if (fn <= exe + game::kTextStart || fn >= exe + game::kTextEnd) {  // already redirected (scene_sync.cpp, another mod): we go in front
@@ -785,7 +785,7 @@ void LogCounts() {
         if (t.count) total += t.count, ++used;
     if (!total) return;
     Log("trap counts, last 10 s: %llu calls, %d different, room 0x%02X/0x%02X", static_cast<unsigned long long>(total),
-        used, Read<std::uint8_t>(ExeBase() + game::kNow), Read<std::uint8_t>(ExeBase() + game::kNow + 1));
+        used, ReadAt<std::uint8_t>(ExeBase() + game::kNow), ReadAt<std::uint8_t>(ExeBase() + game::kNow + 1));
     char line[400];
     int n = 0;
     for (;;) {
@@ -891,19 +891,19 @@ void Describe(std::uintptr_t a, char* out, int size) {
     int n = std::snprintf(out, size, "%s#%llX obj 0x%X t%u", i.model, static_cast<unsigned long long>(a & 0xFFFFFF),
                           i.objId, i.type);
     __try {
-        std::uintptr_t stats = Read<std::uintptr_t>(a + kStats);
+        std::uintptr_t stats = ReadAt<std::uintptr_t>(a + kStats);
         const float* pos = reinterpret_cast<const float*>(a + kPos);
-        std::uintptr_t cls = DecodeHandle(Read<std::uint32_t>(a));
+        std::uintptr_t cls = DecodeHandle(ReadAt<std::uint32_t>(a));
         n += std::snprintf(out + n, size - n,
                            " team %u hp %d pos (%.0f %.0f %.0f) mot %d%s thr %u f120 0x%X 9b8 0x%X fade %.2f cls %s0x%llX "
                            "self4 %d",
-                           Read<std::uint32_t>(a + kTeam), stats && Readable(stats, 4) ? Read<std::int32_t>(stats) : -1,
+                           ReadAt<std::uint32_t>(a + kTeam), stats && Readable(stats, 4) ? ReadAt<std::int32_t>(stats) : -1,
                            pos[0], pos[1], pos[2],
-                           Read<std::int32_t>(a + kMotion), Read<std::uintptr_t>(a + kMotionBank) ? " (bank)" : "",
-                           Read<std::uint32_t>(a + kThreads), Read<std::uint32_t>(a + kFlags120),
-                           Read<std::uint32_t>(a + kFlags9B8), Read<float>(a + kFade), InExe(cls) ? "exe+" : "",
+                           ReadAt<std::int32_t>(a + kMotion), ReadAt<std::uintptr_t>(a + kMotionBank) ? " (bank)" : "",
+                           ReadAt<std::uint32_t>(a + kThreads), ReadAt<std::uint32_t>(a + kFlags120),
+                           ReadAt<std::uint32_t>(a + kFlags9B8), ReadAt<float>(a + kFade), InExe(cls) ? "exe+" : "",
                            static_cast<unsigned long long>(InExe(cls) ? cls - ExeBase() : cls),
-                           DecodeHandle(Read<std::uint32_t>(a + 4)) == a);
+                           DecodeHandle(ReadAt<std::uint32_t>(a + 4)) == a);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         std::snprintf(out + n, size - n, " (not readable)");
         return;
@@ -925,8 +925,8 @@ void Describe(std::uintptr_t a, char* out, int size) {
 
 void CensusFrame() {
     std::uintptr_t exe = ExeBase();
-    std::uint16_t room = static_cast<std::uint16_t>(Read<std::uint8_t>(exe + game::kNow) << 8 | Read<std::uint8_t>(exe + game::kNow + 1));
-    bool field = Read<std::uint8_t>(exe + game::kInField) != 0;
+    std::uint16_t room = static_cast<std::uint16_t>(ReadAt<std::uint8_t>(exe + game::kNow) << 8 | ReadAt<std::uint8_t>(exe + game::kNow + 1));
+    bool field = ReadAt<std::uint8_t>(exe + game::kInField) != 0;
     if (room != g_room || (field && !g_wasField)) {
         g_room = room;
         ++g_roomGen;
@@ -945,8 +945,8 @@ void CensusFrame() {
     char text[400];
     int count = 0;
     __try {
-        std::uintptr_t a = Read<std::uintptr_t>(exe + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(Read<std::uint32_t>(a + kNextActor))) {
+        std::uintptr_t a = ReadAt<std::uintptr_t>(exe + game::kListHead);
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor))) {
             ++count;
             ActorInfo i;
             Info(a, i);
@@ -999,15 +999,15 @@ std::uint32_t g_fxLogMax = 200;  // lines per room; KH2COOP_FX_LOG_MAX for a ben
 const char* FxOwner(std::uintptr_t inst, std::uintptr_t& actor) {
     actor = 0;
     __try {
-        std::uintptr_t limit = Read<std::uintptr_t>(ExeBase() + game::kRunningLimit);
+        std::uintptr_t limit = ReadAt<std::uintptr_t>(ExeBase() + game::kRunningLimit);
         if ((limit && inst == limit + 0x18) || (inst && inst == MotionMirrorLimitFx())) return "limit";
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(Read<std::uint32_t>(a + kNextActor))) {
+        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor))) {
             if (inst == a + 0x80) {
                 actor = a;
                 return "own";
             }
-            if (inst == Read<std::uintptr_t>(a + 0x158 + 0x148)) {
+            if (inst == ReadAt<std::uintptr_t>(a + 0x158 + 0x148)) {
                 actor = a;
                 return "motion";
             }
@@ -1037,7 +1037,7 @@ void CountEffect(std::uintptr_t mgr, std::int32_t entry, std::uint32_t from, std
     std::uintptr_t actor = 0;
     const char* kind = FxOwner(mgr - 0x10, actor);
     char model[24] = "-";
-    if (actor == Read<std::uintptr_t>(ExeBase() + game::kListHead)) {
+    if (actor == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) {
         std::snprintf(model, sizeof(model), "our Sora");
     } else if (actor && actor == PuppetCloneActor()) {
         std::snprintf(model, sizeof(model), "the copy");
@@ -1121,14 +1121,14 @@ std::uintptr_t __fastcall HookMakeEffect(std::uintptr_t mgr, std::int32_t entry,
     std::uintptr_t inst = mgr - 0x10, actor = 0, pax = 0;
     const char* owner = FxOwner(inst, actor);
     __try {
-        pax = Read<std::uintptr_t>(inst);
+        pax = ReadAt<std::uintptr_t>(inst);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     char who[48], script[48];
     Name(actor, who, sizeof(who));
     Name(ScriptActor(), script, sizeof(script));
     int trap = g_depth > 0 && g_depth <= 8 ? g_curTrap[g_depth - 1] : -1;
-    std::uintptr_t player = Read<std::uintptr_t>(exe + game::kListHead);
+    std::uintptr_t player = ReadAt<std::uintptr_t>(exe + game::kListHead);
     Log("fx: #%u entry %d (%u, %u, %u) -> %llX, instance %s %s%s (%s0x%llX), PAX %s0x%llX; call %s by %s; "
         "stack exe+0x%X <- 0x%X <- 0x%X <- 0x%X <- 0x%X <- 0x%X <- 0x%X",
         g_fxCount, entry, a, b, c, static_cast<unsigned long long>(fx & 0xFFFFFF), owner, who,
@@ -1160,7 +1160,7 @@ std::uintptr_t __fastcall HookMakeThread(std::uintptr_t parent, std::uint32_t a,
     if (!thread) return thread;
     std::uintptr_t actor = 0;
     __try {
-        actor = Read<std::uintptr_t>(thread + 0x60);
+        actor = ReadAt<std::uintptr_t>(thread + 0x60);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     ActorInfo i;
@@ -1189,12 +1189,12 @@ std::uintptr_t __fastcall HookMakeThread(std::uintptr_t parent, std::uint32_t a,
     int trap = g_depth > 0 && g_depth <= 8 ? g_curTrap[g_depth - 1] : -1;
     std::uintptr_t prog = 0;
     __try {
-        prog = Read<std::uintptr_t>(parent);
+        prog = ReadAt<std::uintptr_t>(parent);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     Log("fx: thread for %s%s at pc %u (%u args), program %s0x%llX; call %s by %s; stack exe+0x%X <- 0x%X <- 0x%X <- "
         "0x%X <- 0x%X <- 0x%X <- 0x%X",
-        who, actor == Read<std::uintptr_t>(exe + game::kListHead) ? " (our Sora)" : "", pc, n, InExe(prog) ? "exe+" : "",
+        who, actor == ReadAt<std::uintptr_t>(exe + game::kListHead) ? " (our Sora)" : "", pc, n, InExe(prog) ? "exe+" : "",
         static_cast<unsigned long long>(InExe(prog) ? prog - exe : prog), trap >= 0 ? kNames[trap].name : "-", script,
         stack[0], stack[1], stack[2], stack[3], stack[4], stack[5], stack[6]);
     return thread;
@@ -1225,7 +1225,7 @@ std::uint64_t g_mindTick = 0;
 const char* WhoFor(std::uintptr_t x, std::uintptr_t self, char* buf, unsigned size) {
     if (!x) return "nobody";
     if (x == self) return "itself";
-    if (x == Read<std::uintptr_t>(ExeBase() + game::kListHead)) return "our Sora";
+    if (x == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return "our Sora";
     if (x == PuppetCloneActor()) return "the Sora copy";
     Name(x, buf, size);
     return buf;
@@ -1234,10 +1234,10 @@ const char* WhoFor(std::uintptr_t x, std::uintptr_t self, char* buf, unsigned si
 void Hp(std::uintptr_t a, int& hp, int& max) {
     hp = max = -1;
     __try {
-        std::uintptr_t stats = a && Readable(a + kStats, 8) ? Read<std::uintptr_t>(a + kStats) : 0;
+        std::uintptr_t stats = a && Readable(a + kStats, 8) ? ReadAt<std::uintptr_t>(a + kStats) : 0;
         if (stats && Readable(stats, 8)) {
-            hp = Read<std::int32_t>(stats);
-            max = Read<std::int32_t>(stats + 4);
+            hp = ReadAt<std::int32_t>(stats);
+            max = ReadAt<std::int32_t>(stats + 4);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -1246,7 +1246,7 @@ void Hp(std::uintptr_t a, int& hp, int& max) {
 // After a companion's think (companion_sync.cpp owns the hook; skipped = it didn't run: a mirrored companion).
 void ThinkTrace(std::uintptr_t self, bool skipped) {
     __try {
-        std::uint32_t room = Read<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
+        std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
         if (g_mindRoom != room) {
             g_mindRoom = room;
             g_mindLines = 0;
@@ -1264,9 +1264,9 @@ void ThinkTrace(std::uintptr_t self, bool skipped) {
         }
         ++m->thinks;
         if (mirrored) ++m->mirrored;
-        std::uintptr_t needs = Read<std::uintptr_t>(self + kNeedsHelp), action = Read<std::uintptr_t>(self + kAction);
-        std::uintptr_t target = DecodeHandle(Read<std::uint32_t>(self + kTarget));
-        std::uintptr_t player = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+        std::uintptr_t needs = ReadAt<std::uintptr_t>(self + kNeedsHelp), action = ReadAt<std::uintptr_t>(self + kAction);
+        std::uintptr_t target = DecodeHandle(ReadAt<std::uint32_t>(self + kTarget));
+        std::uintptr_t player = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         if (needs) ++m->help[needs == player ? 0 : needs == PuppetCloneActor() ? 1 : needs == self ? 2 : 3];
         if (action && action != m->action) ++m->picks;
         bool changed = needs != m->needs || action != m->action || target != m->target;
@@ -1279,11 +1279,11 @@ void ThinkTrace(std::uintptr_t self, bool skipped) {
         Name(self, me, sizeof(me));
         int hp, max;
         Hp(needs, hp, max);
-        std::uintptr_t handler = action ? Read<std::uintptr_t>(action + 8) : 0;
+        std::uintptr_t handler = action ? ReadAt<std::uintptr_t>(action + 8) : 0;
         Log("heal trace: %s%s: needs help %s (HP %d/%d), action %s0x%llX (flags 0x%X), target %s, motion %d", me,
             mirrored ? " (mirrored: its brain still ran)" : "", WhoFor(needs, self, b1, sizeof(b1)), hp, max,
             InExe(handler) ? "exe+" : "", static_cast<unsigned long long>(InExe(handler) ? handler - ExeBase() : handler),
-            action ? Read<std::uint8_t>(action) : 0, WhoFor(target, self, b2, sizeof(b2)), Read<std::int32_t>(self + kMotion));
+            action ? ReadAt<std::uint8_t>(action) : 0, WhoFor(target, self, b2, sizeof(b2)), ReadAt<std::int32_t>(self + kMotion));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -1318,12 +1318,12 @@ void HealTraceFrame() {
             Hp(m.actor, hp, max);
             // Checked, not only guarded: a fault here, even caught, can kill the game in the .NET runtime's handler
             // (F335); a freed actor's sheet pointer read -1 (2-PC test 2026-10-25, this log on).
-            std::uintptr_t stats = Readable(m.actor + kStats, 8) ? Read<std::uintptr_t>(m.actor + kStats) : 0;
+            std::uintptr_t stats = Readable(m.actor + kStats, 8) ? ReadAt<std::uintptr_t>(m.actor + kStats) : 0;
             if (stats && !Readable(stats + 0x180, 8)) stats = 0;
             Log("heal trace: %s in 10 s: %u thinks (%u mirrored, %u skipped), needs help: our Sora %u, the Sora copy %u, itself %u, "
                 "other %u; %u action picks; HP %d/%d, stat +0x180/+0x184 (MP?) %d/%d",
                 me, m.thinks, m.mirrored, m.skipped, m.help[0], m.help[1], m.help[2], m.help[3], m.picks, hp, max,
-                stats ? Read<std::int32_t>(stats + 0x180) : -1, stats ? Read<std::int32_t>(stats + 0x184) : -1);
+                stats ? ReadAt<std::int32_t>(stats + 0x180) : -1, stats ? ReadAt<std::int32_t>(stats + 0x184) : -1);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         m.thinks = m.mirrored = m.skipped = m.picks = 0;
@@ -1421,9 +1421,9 @@ bool WorldCensusMadeInCallback(std::uintptr_t a) {
 std::uintptr_t WorldCensusMadeBy(std::uintptr_t a) {
     if (!a) return 0;
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
         if (!InExe(row)) return 0;
-        std::uint32_t objId = Read<std::uint32_t>(row);
+        std::uint32_t objId = ReadAt<std::uint32_t>(row);
         for (const Owner& o : g_owners)
             if (o.actor == a && (o.objId & 0xFFFF) == (objId & 0xFFFF)) return o.owner;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1435,8 +1435,8 @@ void* WorldCensusTrapReal(int table, int index) {
     for (int k = 0; k < kTrapCount; ++k)
         if (kNames[k].table == table && kNames[k].index == index) {
             if (g_trap[k].real) return reinterpret_cast<void*>(g_trap[k].real);
-            std::uintptr_t t = Read<std::uintptr_t>(ExeBase() + kTrapTables + 8 * table);
-            return InExe(t) ? reinterpret_cast<void*>(Read<std::uintptr_t>(t + 16 * index)) : nullptr;
+            std::uintptr_t t = ReadAt<std::uintptr_t>(ExeBase() + kTrapTables + 8 * table);
+            return InExe(t) ? reinterpret_cast<void*>(ReadAt<std::uintptr_t>(t + 16 * index)) : nullptr;
         }
     return nullptr;
 }
@@ -1588,22 +1588,22 @@ void WorldCensusFrame() {
 }
 
 int WorldCensusInspect(std::uintptr_t only, void (*line)(const char* text, void* ctx), void* ctx) {
-    std::uintptr_t head = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+    std::uintptr_t head = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     std::uintptr_t copy = PuppetDrivenActor() ? PuppetDrivenActor() : PuppetCloneActor();
     bool host = AvatarLinkIsHost();
     char text[560];
     int count = 0;
     __try {
         std::uintptr_t a = head;
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(Read<std::uint32_t>(a + kNextActor))) {
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor))) {
             if (only && a != only) continue;
             Describe(a, text, 440);
             // The pairing key on both sides is the host's number for the enemy (host: ours; friend: the bound one).
             std::uint16_t inst = 0, net = host ? WorldSyncNetIdOf(a, &inst) : WorldSyncBoundTo(a, &inst);
-            std::uintptr_t stats = Read<std::uintptr_t>(a + kStats);
+            std::uintptr_t stats = ReadAt<std::uintptr_t>(a + kStats);
             int len = static_cast<int>(std::strlen(text));
             std::snprintf(text + len, sizeof(text) - len, " || addr 0x%llX max %d net %u/%u who %s",
-                          static_cast<unsigned long long>(a), stats && Readable(stats + 4, 4) ? Read<std::int32_t>(stats + 4) : -1,
+                          static_cast<unsigned long long>(a), stats && Readable(stats + 4, 4) ? ReadAt<std::int32_t>(stats + 4) : -1,
                           net, net ? inst : 0,
                           a == head ? "sora" : a == copy ? "copy" : "-");
             line(text, ctx);
