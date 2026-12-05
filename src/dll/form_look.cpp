@@ -90,7 +90,6 @@ constexpr std::uintptr_t kTimedEffect = 0xD38;      // an actor's timed effect i
 constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon actors
 constexpr std::uintptr_t kNextActor = 0xA90;
 using game::kWeaponObject;                          // (entry, slot) -> the object's weapon slot's object, 0 none
-constexpr std::uintptr_t kNewWeapon = 0x3EF750;     // (mem, weapon entry, owner, weapon kind, slot, group)
 constexpr std::uintptr_t kMotionSync = 0x3C8440;    // (controller, owner+0x188), as exe+0x3D7C70 does
 constexpr std::uintptr_t kReleaseFile = 0x39DA10;   // (place): the file's users - 1
 constexpr std::uintptr_t kInstance = 0x7B0, kModel = 0xA88, kTexture = 0x7E0, kMotionCtx = 0x158, kFlags9B8 = 0x9B8;
@@ -1008,7 +1007,7 @@ void BuildSecondBlade(std::uintptr_t copy, std::uintptr_t entry) {
     if (!mem) return;
     g_fillOurs = true;  // its motions are found by name in 'any group': ours
     std::uintptr_t w = Fn<std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, int, int, int)>(
-        kNewWeapon)(mem, weaponEntry, copy, kind, 1, group);
+        game::kNewWeapon)(mem, weaponEntry, copy, kind, 1, group);
     g_fillOurs = false;
     if (!w) return;
     *reinterpret_cast<std::uintptr_t*>(copy + kWeapons[1]) = w;
