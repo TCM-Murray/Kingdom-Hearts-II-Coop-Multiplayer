@@ -62,19 +62,14 @@ std::uint32_t g_peak = 0, g_peakLogged = 0, g_poolSize = 0;
 bool g_pastGame = false;
 int g_sinceLog = 0;
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
 int UsedSlots() {
     int n = 0;
-    while (n < kBaseSlots && Read<std::uint64_t>(game::kBaseTable + 8 * n) != ~0ull) ++n;
+    while (n < kBaseSlots && ReadExe<std::uint64_t>(game::kBaseTable + 8 * n) != ~0ull) ++n;
     return n;
 }
 
 std::uint32_t PoolSize() {
-    auto start = Read<std::uintptr_t>(kEffectPool + kPoolStart), end = Read<std::uintptr_t>(kEffectPool + kPoolEnd);
+    auto start = ReadExe<std::uintptr_t>(kEffectPool + kPoolStart), end = ReadExe<std::uintptr_t>(kEffectPool + kPoolEnd);
     return start && end > start ? static_cast<std::uint32_t>(end - start + 0x10) : 0;
 }
 
@@ -128,7 +123,7 @@ void FxPoolFrame() {
     if (!g_log) return;
     auto now = reinterpret_cast<const volatile std::uint8_t*>(ExeBase() + game::kNow);
     auto programs = reinterpret_cast<const volatile std::uint16_t*>(now + 4);
-    if (!Read<std::uint8_t>(game::kInField) || now[0] == 0xFF) {  // a load or the title
+    if (!ReadExe<std::uint8_t>(game::kInField) || now[0] == 0xFF) {  // a load or the title
         if (g_inRoom && g_peak) LogPeak("room left");
         g_inRoom = false;
         return;
@@ -149,7 +144,7 @@ void FxPoolFrame() {
     }
     std::uint32_t size = PoolSize();
     if (size > g_poolSize) g_poolSize = size;
-    std::uint32_t used = Read<std::uint32_t>(kEffectPool + kPoolInUse);
+    std::uint32_t used = ReadExe<std::uint32_t>(kEffectPool + kPoolInUse);
     if (used > g_peak) g_peak = used;
     if (!g_pastGame && g_peak > kGamePool) {
         g_pastGame = true;
