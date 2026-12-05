@@ -139,11 +139,6 @@ void UpdateState() {
         Other(), age);
 }
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
 // After 'Continue Alone' and the other game's return: reload our room so the copy is in it now.
 void RejoinReload() {
     if (!g_rejoinSince) return;
@@ -151,7 +146,7 @@ void RejoinReload() {
         g_rejoinSince = 0;  // gone again
         return;
     }
-    if (Read<std::uint8_t>(game::kInField) == 0) {
+    if (ReadExe<std::uint8_t>(game::kInField) == 0) {
         Log("link watch: a room load came first (following the host?): the Sora copy comes with it");
         g_rejoinSince = 0;
         return;
@@ -164,7 +159,7 @@ void RejoinReload() {
     }
     PeerPose peer {};
     if (!AvatarLinkPeerNow(peer) || !peer.hasActor || peer.world == 0xFF) return;
-    if (!g_host && (peer.world != Read<std::uint8_t>(game::kNow) || peer.room != Read<std::uint8_t>(game::kNow + 1)))
+    if (!g_host && (peer.world != ReadExe<std::uint8_t>(game::kNow) || peer.room != ReadExe<std::uint8_t>(game::kNow + 1)))
         return;  // following the host takes us to its room, which loads the copy
     const char* why = nullptr;
     if (!FollowReloadRoom(&why)) return;  // a menu or cutscene: try again next frame
@@ -179,7 +174,7 @@ void RejoinReload() {
 // (exe+0x39DCC0) doesn't see a room change that was asked for but hasn't started.
 void LeaveWhenSafe() {
     if (!g_leaveAsked) return;
-    bool loading = Read<std::uint8_t>(game::kInField) == 0;
+    bool loading = ReadExe<std::uint8_t>(game::kInField) == 0;
     bool starting = FollowRoomChangeStarting();
     if (!loading && !starting) {
         if (g_leaveWaited)
