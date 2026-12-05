@@ -150,11 +150,6 @@ constexpr std::uint64_t kPressGap = 45;   // frames for a Start press to work be
 // counts as gone until they run again (bench session 27: 'Continue Alone' in a fight found no copy to remove).
 constexpr std::uint64_t kSettleFrames = 10;
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
 const char* ScreenName(int screen) {
     return screen == 4 ? "Back to Menu" : screen == 3 ? "wait" : screen == 2 ? "different save" : "Connection lost";
 }
@@ -262,13 +257,13 @@ const std::uint8_t* __fastcall HookMessage(int id) {
 
 void __fastcall HookFill() {
     g_realFill();
-    const auto list = Read<std::uintptr_t>(kMenuList);
+    const auto list = ReadExe<std::uintptr_t>(kMenuList);
     const std::uint8_t* line = list == reinterpret_cast<std::uintptr_t>(g_list) ||
                                        list == reinterpret_cast<std::uintptr_t>(g_waitList) ? g_textLine
                                : list == reinterpret_cast<std::uintptr_t>(g_sceneList) && g_sceneOurLine ? g_sceneLine
                                : list == reinterpret_cast<std::uintptr_t>(g_backList) ? g_backLine
                                : nullptr;
-    auto sprites = Read<std::uintptr_t>(kMenuSprites);
+    auto sprites = ReadExe<std::uintptr_t>(kMenuSprites);
     if (!line || !sprites) return;
     *reinterpret_cast<const std::uint8_t**>(sprites + kLineText) = line;
 }
@@ -280,8 +275,8 @@ void __fastcall HookOpenPause(void* list, void* def) {
     std::uint64_t copy[8];
     // Our one copy isn't overwritten under a menu still open from it.
     bool read = list && list != g_list && list != g_waitList && list != g_backList &&
-                !(Read<std::uintptr_t>(kMenuList) == reinterpret_cast<std::uintptr_t>(g_sceneList) &&
-                  Read<std::uint8_t>(game::kOpenMenu) != 0xFF);
+                !(ReadExe<std::uintptr_t>(kMenuList) == reinterpret_cast<std::uintptr_t>(g_sceneList) &&
+                  ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF);
     for (int i = 0; read && i < 8; ++i) read = ReadAny(reinterpret_cast<std::uintptr_t>(list) + 8 * i, &copy[i]);
     if (read) {
         std::uint8_t ours[sizeof(g_sceneList)];
@@ -342,11 +337,11 @@ void __fastcall HookOpenPause(void* list, void* def) {
 }
 
 bool MayOpen() {
-    return Read<std::uint8_t>(game::kNow) != 0xFF && Read<std::uint8_t>(game::kOpenMenu) == 0xFF &&
-           Read<std::uint32_t>(game::kSoraSlot) != 0 && Read<std::uint32_t>(kPauseBlock) == 0 &&
-           Read<std::uint8_t>(game::kInField) != 0 && Read<std::uint8_t>(game::kMenuBusy) == 0 &&
-           Read<std::uint32_t>(kBusy2) == 0 && Read<std::uint64_t>(kBusy3) == 0 &&
-           Read<std::uint8_t>(kMenuLock) == 0;
+    return ReadExe<std::uint8_t>(game::kNow) != 0xFF && ReadExe<std::uint8_t>(game::kOpenMenu) == 0xFF &&
+           ReadExe<std::uint32_t>(game::kSoraSlot) != 0 && ReadExe<std::uint32_t>(kPauseBlock) == 0 &&
+           ReadExe<std::uint8_t>(game::kInField) != 0 && ReadExe<std::uint8_t>(game::kMenuBusy) == 0 &&
+           ReadExe<std::uint32_t>(kBusy2) == 0 && ReadExe<std::uint64_t>(kBusy3) == 0 &&
+           ReadExe<std::uint8_t>(kMenuLock) == 0;
 }
 
 bool ReadMenuBytes(MenuBytes& b) {
@@ -379,7 +374,7 @@ void BuildList() {
     *reinterpret_cast<std::int16_t*>(g_list + 0x16) = 15;
     g_list[0x24] = 1;
     g_list[0x26] = 2;
-    auto table = Read<std::uintptr_t>(kListTable);
+    auto table = ReadExe<std::uintptr_t>(kListTable);
     bool copied = false;
     if (table) {
         int count = *reinterpret_cast<const std::int32_t*>(table + 4);
@@ -418,12 +413,12 @@ void BuildBackList() {
 // launching. The byte alone also reads the Start menu it was queued under, the one 'Back to Menu' opens, and 0xFF in
 // the hand-over frame between them (F937, F938): that 0xFF is no close.
 bool BackListOpen() {
-    return Read<std::uintptr_t>(kMenuList) == reinterpret_cast<std::uintptr_t>(g_backList) &&
-           Read<std::uint8_t>(game::kOpenMenu) == 0x08;
+    return ReadExe<std::uintptr_t>(kMenuList) == reinterpret_cast<std::uintptr_t>(g_backList) &&
+           ReadExe<std::uint8_t>(game::kOpenMenu) == 0x08;
 }
 
 bool BackComing() {
-    return Read<std::int32_t>(game::kMenuQueued) == kPauseTask || Read<std::int32_t>(game::kMenuTask) == kPauseTask;
+    return ReadExe<std::int32_t>(game::kMenuQueued) == kPauseTask || ReadExe<std::int32_t>(game::kMenuTask) == kPauseTask;
 }
 
 // A queued screen 4 that the menu end never opened (L2121, L2122, F945): no menu runs, yet our request set the Start
@@ -489,9 +484,9 @@ bool LinkMenuOn() { return g_on; }
 // size, 15 by default (F687). Each frame, from inside the menu's own update: written once after the fill, the
 // game put the offset back to 0.
 void LinkMenuVoteLineTick() {
-    auto sprites = Read<std::uintptr_t>(kMenuSprites);
-    if (!g_sceneVote || !g_sceneOurLine || !sprites || Read<std::uint8_t>(game::kOpenMenu) == 0xFF ||
-        Read<std::uintptr_t>(kMenuList) != reinterpret_cast<std::uintptr_t>(g_sceneList))
+    auto sprites = ReadExe<std::uintptr_t>(kMenuSprites);
+    if (!g_sceneVote || !g_sceneOurLine || !sprites || ReadExe<std::uint8_t>(game::kOpenMenu) == 0xFF ||
+        ReadExe<std::uintptr_t>(kMenuList) != reinterpret_cast<std::uintptr_t>(g_sceneList))
         return;
     *reinterpret_cast<std::int32_t*>(sprites + 0x220 + 0x1CC) = kVoteLineDown;
     *reinterpret_cast<std::int32_t*>(sprites + 0x220 + 0x20C) = kVoteLineSize;
@@ -511,7 +506,7 @@ void LinkMenuFrame(int screen, const char* line) {
     ++g_frame;
     if (g_trace) TraceMenu();
     bool wanted = screen != 0 && (!g_up || screen == g_screen);  // another screen wanted: this one closes first
-    if (g_lockedAt && (Read<std::uint8_t>(game::kMenuBusy) == 0 || g_frame - g_lockedAt > kOpenGrace)) {
+    if (g_lockedAt && (ReadExe<std::uint8_t>(game::kMenuBusy) == 0 || g_frame - g_lockedAt > kOpenGrace)) {
         *reinterpret_cast<volatile std::uint8_t*>(ExeBase() + kMenuLock) = 0;  // the 'menu drop' lock, ours to take off
         g_lockedAt = 0;
         Log("link menu: menu lab: kMenuLock taken off again");
@@ -523,14 +518,14 @@ void LinkMenuFrame(int screen, const char* line) {
             // Queued and never opened: the Start menu closed and no menu runs for 2 frames (the hand-over keeps busy set).
             // shortcut: 2 frames with nothing busy is a guess at 'the menu end has run'; upgrade: a hook on the menu end
             // exe+0x150CA0 telling what it opened.
-            g_lostFrames = g_queued && !g_seen && !open && Read<std::uint8_t>(game::kMenuBusy) == 0 &&
-                           Read<std::uint8_t>(game::kOpenMenu) == 0xFF && Read<std::int32_t>(game::kMenuTask) != kPauseTask
+            g_lostFrames = g_queued && !g_seen && !open && ReadExe<std::uint8_t>(game::kMenuBusy) == 0 &&
+                           ReadExe<std::uint8_t>(game::kOpenMenu) == 0xFF && ReadExe<std::int32_t>(game::kMenuTask) != kPauseTask
                                ? g_lostFrames + 1 : 0;
             if (g_lostFrames >= 2) RecoverLostQueue();
             gone = g_lostFrames >= 2 ||
                    (!open && !BackComing() && (g_seen || (!g_queued && g_frame - g_openedAt > kOpenGrace)));
         } else {
-            open = Read<std::uint8_t>(game::kOpenMenu) != 0xFF;
+            open = ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF;
             gone = !open && (g_seen || g_frame - g_openedAt > kOpenGrace);
         }
         if (open) {
@@ -619,7 +614,7 @@ void LinkMenuFrame(int screen, const char* line) {
 }
 
 int LinkMenuTakeChoice() {
-    if (!g_choice || g_up || Read<std::uint8_t>(game::kOpenMenu) != 0xFF || g_frame - g_closedAt < kSettleFrames) return 0;
+    if (!g_choice || g_up || ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF || g_frame - g_closedAt < kSettleFrames) return 0;
     int c = g_choice;
     g_choice = 0;
     return c;
@@ -684,20 +679,20 @@ bool LinkMenuBackOpen() { return g_up && g_screen == 4 && g_seen && BackListOpen
 const char* LinkMenuStartRefusal(bool* hold) {
     *hold = false;
     if (!g_on || !g_canStart || !g_canForceList) return "the opener's code differs";
-    if (Read<std::uint8_t>(game::kNow) == 0xFF || !Read<std::uint8_t>(game::kInField) ||
-        Read<std::uint64_t>(game::kLoadTask) || Read<std::uint64_t>(game::kReaderBusy))
+    if (ReadExe<std::uint8_t>(game::kNow) == 0xFF || !ReadExe<std::uint8_t>(game::kInField) ||
+        ReadExe<std::uint64_t>(game::kLoadTask) || ReadExe<std::uint64_t>(game::kReaderBusy))
         return "a load";
-    if (Read<std::uint32_t>(kBusy2)) return "a fade";
-    if (Read<std::uint8_t>(game::kOpenMenu) != 0xFF || Read<std::uint8_t>(game::kMenuBusy)) return "a menu of the game's";
-    if (Read<std::uint32_t>(kPauseBlock) || Read<std::uint64_t>(kBusy3) || Read<std::uint8_t>(kMenuLock))
+    if (ReadExe<std::uint32_t>(kBusy2)) return "a fade";
+    if (ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF || ReadExe<std::uint8_t>(game::kMenuBusy)) return "a menu of the game's";
+    if (ReadExe<std::uint32_t>(kPauseBlock) || ReadExe<std::uint64_t>(kBusy3) || ReadExe<std::uint8_t>(kMenuLock))
         return "the game blocks its Start";
     for (int i = 1; i <= 5; ++i) {
-        if (Read<std::uint16_t>(game::kPauseSlots + 0x40 * i)) {
+        if (ReadExe<std::uint16_t>(game::kPauseSlots + 0x40 * i)) {
             *hold = true;
             return "a pause list of a mission";
         }
     }
-    if ((Read<std::uint32_t>(game::kTitleVariant) >> 25 & 1) ||
+    if ((ReadExe<std::uint32_t>(game::kTitleVariant) >> 25 & 1) ||
         reinterpret_cast<bool(__fastcall*)()>(ExeBase() + game::kForcePauseList)()) {
         *hold = true;
         return "an RC, a Limit or a held object";
