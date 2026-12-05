@@ -560,7 +560,6 @@ void TwinsOff(std::uintptr_t from, const char* why) {
 constexpr std::uintptr_t kActorPositionCmd = 0x2D0BD0;  // SeqActorPosition (command, task)
 constexpr std::uint8_t kActorPositionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x55, 0x48,
                                                 0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x50};
-constexpr std::uintptr_t kSceneFrame = 0xB64F98;  // u32? current scene frame (exe+0x2C87F0 waits for it)
 bool g_trace = false;
 PFN_Command g_realActorPosition = nullptr;
 std::uint32_t g_traceFrame = 0, g_traceArmFrame = 0;
@@ -699,11 +698,11 @@ bool IsTraced(int id) { return g_trace && g_twinCount && (TwinOf(id) >= 0 || IsT
 // and after (when the handler is done, at or after its frame).
 void TracedCall(PFN_Command real, const char* what, std::uintptr_t cmd, std::uintptr_t task, int id, int frame) {
     char before[128], after[128];
-    std::uint32_t f0 = *reinterpret_cast<const std::uint32_t*>(ExeBase() + kSceneFrame);
+    std::uint32_t f0 = *reinterpret_cast<const std::uint32_t*>(ExeBase() + game::kSceneFrame);
     std::uintptr_t a0 = SceneActor(id);
     TraceState(before, sizeof(before), a0);
     real(cmd, task);
-    std::uint32_t f1 = *reinterpret_cast<const std::uint32_t*>(ExeBase() + kSceneFrame);
+    std::uint32_t f1 = *reinterpret_cast<const std::uint32_t*>(ExeBase() + game::kSceneFrame);
     std::uintptr_t a1 = SceneActor(id);
     TraceState(after, sizeof(after), a1);
     Log("twin trace: %s id %d frame %d (scene frame %u -> %u): actor 0x%llX %s -> actor 0x%llX %s", what, id, frame,
