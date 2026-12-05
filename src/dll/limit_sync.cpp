@@ -38,7 +38,6 @@ constexpr std::uintptr_t kLimitFlags = 0x54;        // its flags: bit 2 set by t
 constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
 constexpr std::uintptr_t kLeave = 0x400990;          // (member, float fade): leave for the Limit, on the bring-back list
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
-constexpr std::uintptr_t kBringBack = 0x400440;      // (): build everyone on the bring-back list again
 constexpr std::uint8_t kBringBackBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18};
 constexpr std::uintptr_t kLive = game::kIsActorValid;  // (actor) -> in the actor list and not going
 // The other game's Limit end comes reliably; this silence only ends a Limit whose game went quiet (crashed, the link
@@ -190,7 +189,7 @@ void BringBack(const char* why) {
         return;
     }
     __try {
-        reinterpret_cast<PFN_BringBack>(ExeBase() + kBringBack)();
+        reinterpret_cast<PFN_BringBack>(ExeBase() + game::kBringBack)();
         Log("limit sync: the other player's Limit ended (%s): our allies brought back (the game's own call)", why);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("limit sync: bringing our allies back failed (exception)");
@@ -201,7 +200,7 @@ void BringBack(const char* why) {
 
 void LimitSyncInit(bool /*host*/) {
     g_on = EnvInt("KH2COOP_LIMIT_SYNC", 1) == 1 && CodeMatches(kLeave, kLeaveBytes, sizeof(kLeaveBytes), "Limit leave") &&
-           CodeMatches(kBringBack, kBringBackBytes, sizeof(kBringBackBytes), "bring back");
+           CodeMatches(game::kBringBack, kBringBackBytes, sizeof(kBringBackBytes), "bring back");
     if (g_on) Log("limit sync: on: a Limit in either game sends the allies away in both, except its partner");
 }
 

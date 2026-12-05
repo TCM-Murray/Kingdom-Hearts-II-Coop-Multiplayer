@@ -71,7 +71,6 @@ constexpr std::uintptr_t kMickeyAllowed = 0x3A3BD0;  // () -> the room's mission
 constexpr std::uint8_t kMickeyAllowedBytes[] = {0x48, 0x8B, 0x05, 0x91, 0xC3, 0x66, 0x02, 0x48, 0x85, 0xC0};
 using game::kFadeIn;                               // (fade, frames, white)
 constexpr std::uint8_t kFadeInBytes[] = {0x44, 0x88, 0x81, 0x00, 0x01, 0x00, 0x00, 0xC7, 0x81, 0x08, 0x01};
-constexpr std::uintptr_t kBringBack = 0x400440;    // (): build everyone on the bring-back list again
 constexpr std::uint8_t kBringBackBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18};
 // The loser's own Mickey (step c). Mickey leaves after Healing Light: (Mickey) -> the player back to the Sora kept
 // at exe+0x2A11268, enemies back on it, Sora motion 253. Then the Sora revive (dead bit off, movement on, HP max).
@@ -658,7 +657,7 @@ void OnEvent(const Packet& p) {
                 }
             }
             __try {
-                reinterpret_cast<PFN_Void>(ExeBase() + kBringBack)();
+                reinterpret_cast<PFN_Void>(ExeBase() + game::kBringBack)();
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 Log("mickey: bringing our allies back failed (exception)");
             }
@@ -671,7 +670,7 @@ void OnEvent(const Packet& p) {
         else
             DownedMickeyRevive();
         __try {
-            reinterpret_cast<PFN_Void>(ExeBase() + kBringBack)();
+            reinterpret_cast<PFN_Void>(ExeBase() + game::kBringBack)();
             Log(p.value == kByLastHp ? "mickey: their Mickey's last HP revived the other player (half HP): we stay down, "
                                        "our allies are back"
                                      : "mickey: Healing Light revived the other player: we get up too, our allies are back");
@@ -764,7 +763,7 @@ void MickeySyncInit(bool host) {
         return std::memcmp(reinterpret_cast<const void*>(ExeBase() + rva), bytes, n) == 0;
     };
     if (!same(kMickeyAllowed, kMickeyAllowedBytes, sizeof(kMickeyAllowedBytes)) ||
-        !same(kFadeIn, kFadeInBytes, sizeof(kFadeInBytes)) || !same(kBringBack, kBringBackBytes, sizeof(kBringBackBytes))) {
+        !same(kFadeIn, kFadeInBytes, sizeof(kFadeInBytes)) || !same(game::kBringBack, kBringBackBytes, sizeof(kBringBackBytes))) {
         Log("mickey sync: OFF: function bytes differ (other game build?)");
         return;
     }

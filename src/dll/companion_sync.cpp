@@ -77,7 +77,6 @@ constexpr std::uintptr_t kLeave = 0x400990;           // (member, float fade)
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
 constexpr std::uintptr_t kLeaveBoth = 0x400A30;       // (float fade): both members (summon, Mickey's Game Over)
 constexpr std::uint8_t kLeaveBothBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x7C, 0x24, 0x18, 0x41, 0x56};
-constexpr std::uintptr_t kBringBack = 0x400440;       // (): build everyone on the list again
 constexpr std::uint8_t kBringBackBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18};
 // Return addresses of the game's calls (after the CALL).
 constexpr std::uint32_t kFromDriveLeave = 0x400B92;   // exe+0x400B20 -> exe+0x400990
@@ -940,7 +939,7 @@ void CompanionSyncInit(bool host) {
                         reinterpret_cast<void**>(&g_realLeave), "party member leave (Drive Form, Limit)") &&
            HookFunction(kLeaveBoth, kLeaveBothBytes, sizeof(kLeaveBothBytes), reinterpret_cast<void*>(HookLeaveBoth),
                         reinterpret_cast<void**>(&g_realLeaveBoth), "both party members leave (summon)") &&
-           HookFunction(kBringBack, kBringBackBytes, sizeof(kBringBackBytes), reinterpret_cast<void*>(HookBringBack),
+           HookFunction(game::kBringBack, kBringBackBytes, sizeof(kBringBackBytes), reinterpret_cast<void*>(HookBringBack),
                         reinterpret_cast<void**>(&g_realBringBack), "party bring-back") &&
            HookFunction(kSummonEnd, kSummonEndBytes, sizeof(kSummonEndBytes), reinterpret_cast<void*>(HookSummonEnd),
                         reinterpret_cast<void**>(&g_realSummonEnd), "summon end");
