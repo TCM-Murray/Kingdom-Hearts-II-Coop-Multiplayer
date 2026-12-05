@@ -489,23 +489,18 @@ GroupPair g_groups[8];  // the host's combo groups and ours (a group's attacks h
 int g_groupNext = 0;
 std::uint64_t g_statsTick = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 bool IsEffectStart(const Event& e) {
     Kind kind = KindOf(e.table, e.index);
     return kind == kEffectStart || kind == kEffectStartPos;
 }
-bool EffectModeOff() { return Read<std::uint32_t>(ExeBase() + game::kEffectMode) != 1; }
+bool EffectModeOff() { return ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode) != 1; }
 bool WaitsForMode(const Event& e) { return IsEffectStart(e) && EffectModeOff(); }
 
 bool InList(std::uintptr_t x) {
     if (!x) return false;
     __try {
-        std::uintptr_t a = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(Read<std::uint32_t>(a + kNextActor)))
+        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor)))
             if (a == x) return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -514,8 +509,8 @@ bool InList(std::uintptr_t x) {
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
-        return row > ExeBase() && row < ExeBase() + 0x3000000 ? Read<std::uint32_t>(row) : 0;
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        return row > ExeBase() && row < ExeBase() + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -529,8 +524,8 @@ constexpr std::uint32_t kFreedFill = 0xEFACCAFE;  // what a freed effect's memor
 std::uintptr_t EffectPart(std::uint32_t h) {
     __try {
         std::uintptr_t fx = DecodeHandle(h);
-        if (!fx || (Read<std::uint32_t>(fx + kEffectFlags) & kEffectKilled)) return 0;
-        return Read<std::uintptr_t>(fx + kEffectPart);
+        if (!fx || (ReadAt<std::uint32_t>(fx + kEffectFlags) & kEffectKilled)) return 0;
+        return ReadAt<std::uintptr_t>(fx + kEffectPart);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -540,7 +535,7 @@ std::uintptr_t EffectPart(std::uint32_t h) {
 bool LivePart(std::uint32_t h) {
     __try {
         std::uintptr_t fx = DecodeHandle(h);
-        return fx && Read<std::uint32_t>(fx + kEffectFlags) != kFreedFill && Read<std::uintptr_t>(fx + kEffectPart);
+        return fx && ReadAt<std::uint32_t>(fx + kEffectFlags) != kFreedFill && ReadAt<std::uintptr_t>(fx + kEffectPart);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -555,8 +550,8 @@ bool EndedNotFinished(std::uint32_t h) {
     __try {
         std::uintptr_t fx = DecodeHandle(h);
         if (!fx) return false;
-        std::uint32_t flags = Read<std::uint32_t>(fx + kEffectFlags);
-        return flags != kFreedFill && (flags & kEffectKilled) && !(flags & 1) && !Read<std::uintptr_t>(fx + kEffectPart);
+        std::uint32_t flags = ReadAt<std::uint32_t>(fx + kEffectFlags);
+        return flags != kFreedFill && (flags & kEffectKilled) && !(flags & 1) && !ReadAt<std::uintptr_t>(fx + kEffectPart);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -564,7 +559,7 @@ bool EndedNotFinished(std::uint32_t h) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";
@@ -577,7 +572,7 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
     std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(arg));
     if (InList(x)) return x;
     __try {
-        std::uintptr_t y = x ? DecodeHandle(Read<std::uint32_t>(x + 4)) : 0;
+        std::uintptr_t y = x ? DecodeHandle(ReadAt<std::uint32_t>(x + 4)) : 0;
         return InList(y) ? y : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -589,8 +584,8 @@ std::uintptr_t SheetOwner(std::uint64_t arg) {
     std::uintptr_t sheet = DecodeHandle(static_cast<std::uint32_t>(arg));
     if (!sheet) return 0;
     __try {
-        std::uintptr_t owner = DecodeHandle(Read<std::uint32_t>(sheet + kSheetOwner));
-        return InList(owner) && Read<std::uintptr_t>(owner + kActorSheet) == sheet ? owner : 0;
+        std::uintptr_t owner = DecodeHandle(ReadAt<std::uint32_t>(sheet + kSheetOwner));
+        return InList(owner) && ReadAt<std::uintptr_t>(owner + kActorSheet) == sheet ? owner : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -656,7 +651,7 @@ void ApplyStrike(const Event& e) {
                 e.netId, e.objId);
         return;
     }
-    std::uintptr_t sora = Read<std::uintptr_t>(exe + game::kListHead);
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(exe + game::kListHead);
     auto make = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(2, 10));    // trap_attack_new
     auto strike = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(2, 17));  // trap_attack_strike
     auto release = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(2, 13));  // trap_attack_free
@@ -702,8 +697,8 @@ void ApplyStrike(const Event& e) {
 
 bool VacuumListed(std::uintptr_t v) {
     __try {
-        std::uintptr_t p = Read<std::uintptr_t>(ExeBase() + kVacuumHead);
-        for (int n = 0; p && n < 64; ++n, p = DecodeHandle(Read<std::uint32_t>(p + 0x30)))
+        std::uintptr_t p = ReadAt<std::uintptr_t>(ExeBase() + kVacuumHead);
+        for (int n = 0; p && n < 64; ++n, p = DecodeHandle(ReadAt<std::uint32_t>(p + 0x30)))
             if (p == v) return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -1100,7 +1095,7 @@ void Run(const Event& e) {
     if (WaitsForMode(e)) {  // given up on after its wait: not run (see game::kEffectMode)
         if (g_effectModeDropped++ < 10)
             Log("world mirror: the host's effect start %u/%u not run: our effects are still in mode %u", e.table, e.index,
-                Read<std::uint32_t>(ExeBase() + game::kEffectMode));
+                ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode));
         return;
     }
     std::uint64_t args[16] = {};
@@ -1188,7 +1183,7 @@ void Run(const Event& e) {
             // The host's Sora is our copy of it, its copy is our Sora (as 1/149); the enemy is ours bound to the caller.
             // The call decodes both (then +4, the actor's own handle): with either missing nothing is stopped.
             std::uintptr_t user = e.args[0] == 1 ? PuppetCloneActor()
-                                  : e.args[0] == 2 ? Read<std::uintptr_t>(ExeBase() + game::kListHead) : 0;
+                                  : e.args[0] == 2 ? ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) : 0;
             std::uint32_t hu = user ? encode(user) : 0, he = actor ? encode(actor) : 0;
             if (!hu || !he) {
                 if (g_rcStopLogs++ < 40)
@@ -1240,7 +1235,7 @@ void Run(const Event& e) {
     if (e.table == 1 && e.index == 149) {
         // The host's Sora is our copy of it, its copy is our Sora. Without that one here, nothing is made.
         std::uintptr_t other = e.args[1] == 1 ? PuppetCloneActor()
-                               : e.args[1] == 2 ? Read<std::uintptr_t>(ExeBase() + game::kListHead) : 0;
+                               : e.args[1] == 2 ? ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) : 0;
         std::uint32_t h = other ? encode(other) : 0;
         if (!h) {
             ++g_failed;
@@ -1272,7 +1267,7 @@ void Run(const Event& e) {
             else if (e.index == 363) reinterpret_cast<PFN_PlaceN>(exe + kPrizeAppearXaldin)(place, a);
             else reinterpret_cast<void(__fastcall*)(float*, std::uint32_t, std::uint32_t)>(exe + kPrizeAppearNum)(place, a, b);
         } else if (kind == kSheetRate) {
-            std::uintptr_t sheet = Read<std::uintptr_t>(actor + kActorSheet);
+            std::uintptr_t sheet = ReadAt<std::uintptr_t>(actor + kActorSheet);
             if (!sheet) {
                 ++g_failed;
                 return;
@@ -1324,7 +1319,7 @@ void Run(const Event& e) {
             std::uint32_t flags = 0;
             __try {
                 std::uintptr_t fx = DecodeHandle(static_cast<std::uint32_t>(args[0]));
-                if (fx) flags = Read<std::uint32_t>(fx + kEffectFlags);
+                if (fx) flags = ReadAt<std::uint32_t>(fx + kEffectFlags);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
             }
             Log("world mirror: host's %u/%u ran on our effect 0x%08X, its flags now 0x%X", e.table, e.index,
@@ -1396,7 +1391,7 @@ void Apply(const Event& e) {
         (WaitsForBind(e) || WaitsForMode(e) || AfterHeldStart(e, g_heldCount))) {
         if (WaitsForMode(e) && g_effectModeHeld++ < 10)
             Log("world mirror: the host's effect start %u/%u waits: our effects are in mode %u, not the field's",
-                e.table, e.index, Read<std::uint32_t>(ExeBase() + game::kEffectMode));
+                e.table, e.index, ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode));
         g_held[g_heldCount++] = {e, GetTickCount64()};
         ++g_heldEvents;
         return;
@@ -2024,10 +2019,10 @@ void OnVacuumCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
     auto vec = [&](std::uint64_t handle) {  // a script vector: 4 floats behind a handle
         std::uintptr_t p = DecodeHandle(static_cast<std::uint32_t>(handle));
         if (!p) return false;
-        __try {
-            for (int i = 0; i < 3; ++i) e.args[i] = Read<std::uint32_t>(p + 4 * i);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            return false;
+        for (int i = 0; i < 3; ++i) {
+            std::uint32_t v = 0;
+            if (!ReadAny(p + 4 * i, &v)) return false;
+            e.args[i] = v;
         }
         return true;
     };
@@ -2075,7 +2070,7 @@ void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
     std::uintptr_t clone = PuppetCloneActor();
     std::uintptr_t target = argc >= 3 ? ActorArg(args[1]) : 0;
     const HostAttack& a = g_attacks[i];
-    if (target && target == Read<std::uintptr_t>(ExeBase() + game::kListHead)) AggroBossActedOn(a.owner, false, "struck");
+    if (target && target == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) AggroBossActedOn(a.owner, false, "struck");
     if (!clone || target != clone) return;
     AggroBossActedOn(a.owner, true, "struck");
     Event e{};
@@ -2192,8 +2187,8 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         // Enemies, field objects and NPCs; of a companion only its own scripts' effects (the friend's companions run no
         // script: Donald's spells were missing there, TODO 1.128, F395).
         companion = (kind == kEffectStart || kind == kEffectStartPos || IsVoiceCall(table, index)) &&
-                         (actor == Read<std::uintptr_t>(ExeBase() + game::kFriendSlots) ||
-                          actor == Read<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8));
+                         (actor == ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots) ||
+                          actor == ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8));
         if (!WorldSyncShared(actor) && !companion) return;
         if (table == 4 && index == 4 && ReactionSyncRcUser(actor) && GrabSyncFollows(actor)) {  // both (above)
             static std::uint32_t logs = 0;
@@ -2209,7 +2204,7 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         }
         if (table == 1 && index == 149) {
             std::uintptr_t other = argc >= 3 ? ActorArg(args[2]) : 0;
-            boundOn = !other ? 0 : other == Read<std::uintptr_t>(ExeBase() + game::kListHead) ? 1
+            boundOn = !other ? 0 : other == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) ? 1
                       : other == PuppetCloneActor() ? 2 : 0;
             if (!boundOn) return;  // onto a weapon or another enemy: not sent, as before
         }
@@ -2232,7 +2227,7 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
                 // The RC's user goes as which player (our Sora 1, the friend's copy 2: a handle of our game means
                 // nothing there, as 1/149's); the enemy must be the caller, whose copy the friend's game runs it from.
                 std::uintptr_t user = ActorArg(args[0]);
-                e.args[0] = !user ? 0 : user == Read<std::uintptr_t>(ExeBase() + game::kListHead) ? 1
+                e.args[0] = !user ? 0 : user == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) ? 1
                             : user == PuppetCloneActor() ? 2 : 0;
                 if (!e.args[0] || argc < 4 || ActorArg(args[3]) != actor) {
                     static int logs = 0;
@@ -2270,11 +2265,8 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
             std::uintptr_t v = DecodeHandle(static_cast<std::uint32_t>(args[0]));
             if (!v || argc < 2) return;
             std::uint32_t f[4];
-            __try {
-                for (int i = 0; i < 4; ++i) f[i] = Read<std::uint32_t>(v + 4 * i);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return;
-            }
+            for (int i = 0; i < 4; ++i)
+                if (!ReadAny(v + 4 * i, &f[i])) return;
             e.argc = 4;
             e.args[0] = f[0] | (static_cast<std::uint64_t>(f[1]) << 32);
             e.args[1] = f[2] | (static_cast<std::uint64_t>(f[3]) << 32);
@@ -2302,12 +2294,8 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
             if (argc < 5) return;
             std::uintptr_t v = DecodeHandle(static_cast<std::uint32_t>(args[2]));
             if (!v) return;
-            std::uint32_t x, y, z;
-            __try {
-                x = Read<std::uint32_t>(v), y = Read<std::uint32_t>(v + 4), z = Read<std::uint32_t>(v + 8);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return;
-            }
+            std::uint32_t x = 0, y = 0, z = 0;
+            if (!ReadAny(v, &x) || !ReadAny(v + 4, &y) || !ReadAny(v + 8, &z)) return;
             e.argc = 3;
             e.args[0] = static_cast<std::uint32_t>(args[1]) | (static_cast<std::uint64_t>(static_cast<std::uint32_t>(args[3])) << 32);
             e.args[1] = x | (static_cast<std::uint64_t>(y) << 32);
@@ -2424,7 +2412,7 @@ void WorldMirrorFrame() {
         std::uintptr_t part = 0;
         __try {
             std::uintptr_t fx = DecodeHandle(p.ours);
-            if (fx) flags = Read<std::uint32_t>(fx + kEffectFlags), part = Read<std::uintptr_t>(fx + kEffectPart);
+            if (fx) flags = ReadAt<std::uint32_t>(fx + kEffectFlags), part = ReadAt<std::uintptr_t>(fx + kEffectPart);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         static int logs = 0;
