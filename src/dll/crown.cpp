@@ -37,7 +37,6 @@ constexpr std::uintptr_t kSetter = 0x3CD8A0;  // (actor, pattern): texture anima
 constexpr std::uintptr_t kSeqPart = 0x2D1310;  // cutscene command 0x0D (command, task)
 constexpr std::uint8_t kSeqPartBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48,
                                           0x8B, 0xF9, 0x0F, 0xBF, 0x49, 0x04};
-constexpr std::uintptr_t kFindSceneActor = 0x2CB300;  // (actor id) -> int[10] {object, id, handle, ...} or 0
 constexpr int kSceneRows = 0x60;
 constexpr int kGold = 0x9C, kNone = 0xA4;
 constexpr int kActorSora = 571, kFieldSora = 84;  // the objects whose model has the crown (body, not close-up)
@@ -94,7 +93,7 @@ bool CrownModel(int object, int id) {
 void FixParts(std::uintptr_t cmd) {
     std::uint16_t size = *reinterpret_cast<const std::uint16_t*>(cmd);
     int id = *reinterpret_cast<const std::int16_t*>(cmd + 8);
-    int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(id);
+    int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + game::kFindSceneActor)(id);
     if (!row || !CrownModel(row[0], id)) return;
     auto* parts = reinterpret_cast<std::int16_t*>(cmd + 10);
     int n = 0;

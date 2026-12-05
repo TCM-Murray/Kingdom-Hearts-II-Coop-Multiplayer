@@ -56,7 +56,6 @@ constexpr std::uint8_t kPlayAnimationBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x
 constexpr std::uintptr_t kEffectCmd = 0x2D9760;  // (command, task) SeqEffect (L305)
 constexpr std::uint8_t kEffectCmdBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48,
                                             0x8B, 0xF1, 0x0F, 0xBF, 0x49, 0x04};
-constexpr std::uintptr_t kFindSceneActor = 0x2CB300;  // (actor id) -> int[10] {object, id, handle, ...} or 0
 constexpr std::uintptr_t kObjTable = 0x2A254D0;       // {u32 version, u32 count}, 0x60-byte rows, name @+8
 
 using PFN_StartCutscene = std::uint64_t(__fastcall*)(std::uintptr_t, std::uint64_t, std::uint64_t, std::uint64_t,
@@ -580,7 +579,7 @@ volatile LONG g_traceHitCount = 0;
 std::uint32_t g_traceShown[64] = {};
 
 std::uintptr_t SceneActor(int id) {
-    int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(id);
+    int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + game::kFindSceneActor)(id);
     return row ? reinterpret_cast<PFN_DecodeHandle>(ExeBase() + game::kDecodeHandle)(static_cast<std::uint32_t>(row[2])) : 0;
 }
 
@@ -787,7 +786,7 @@ void BladeNet(int id) {
     for (int i = 0; i < g_bladeCount; ++i) {
         Blade& b = g_blades[i];
         if (b.holder != id) continue;
-        int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(id);
+        int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + game::kFindSceneActor)(id);
         if (!row || row[0] != static_cast<int>(b.obj) || DecodeHandle(static_cast<std::uint32_t>(row[2]))) return;
         if (!PeerFormHolds(b)) {
             row[0] = b.standIn;
@@ -807,7 +806,7 @@ void BladeFrame() {
     for (int i = 0; i < g_bladeCount; ++i) {
         if (!g_blades[i].fellBack) continue;
         Blade& b = g_blades[i];
-        int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(b.holder);
+        int* row = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + game::kFindSceneActor)(b.holder);
         if (!row || row[0] != b.standIn || DecodeHandle(static_cast<std::uint32_t>(row[2]))) {
             b.fellBack = false;  // made already (with the game's own), or not ours any more
             continue;
@@ -844,7 +843,7 @@ void __fastcall HookPlayAnimation(std::uintptr_t cmd, std::uintptr_t task) {
         return;
     }
     if (g_twinsOff) return;
-    if (!reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(id)) {
+    if (!reinterpret_cast<PFN_FindSceneActor>(ExeBase() + game::kFindSceneActor)(id)) {
         TwinsOff(cmd, "the twin isn't in the scene's actor table");
         return;
     }
@@ -858,7 +857,7 @@ void __fastcall HookPlayAnimation(std::uintptr_t cmd, std::uintptr_t task) {
         TwinsOff(cmd, "creating the twin failed");
         return;
     }
-    int* entry = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + kFindSceneActor)(id);
+    int* entry = reinterpret_cast<PFN_FindSceneActor>(ExeBase() + game::kFindSceneActor)(id);
     if (!entry || !reinterpret_cast<PFN_DecodeHandle>(ExeBase() + game::kDecodeHandle)(static_cast<std::uint32_t>(entry[2]))) {
         TwinsOff(cmd, "the twin wasn't created");
         return;
