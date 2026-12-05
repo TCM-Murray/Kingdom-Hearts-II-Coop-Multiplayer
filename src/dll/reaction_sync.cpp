@@ -1363,6 +1363,75 @@ struct RcState {
     std::uint16_t slot;
 } g_rcLast{};
 
+// In our Sora's grab (TODO 1.376): the checks the game's per-frame RC update makes for our Sora (exe+0x4081C0's own
+// gates, then each actor's collision rows of kind 5 / 14 in exe+0x407DE0), logged when they change, to see why a
+// prompt the other game shows is missing here (Data Roxas's Reversal 675 on his part 14, F1138). Log only.
+char g_rowsLast[700] = "";  // room for a boss's several RC rows
+std::uint32_t g_rowsLines = 0;
+void RcRowsTrace(std::uintptr_t sora) {
+    if (g_rowsLines >= 300) return;
+    const std::uintptr_t exe = ExeBase();
+    const std::uintptr_t body = reinterpret_cast<PFN_Collision>(exe + kCollision)(sora, 1, -1);
+    alignas(16) std::uint32_t me[16] = {};
+    if (body) reinterpret_cast<PFN_ShapeOf>(exe + kShapeOf)(me, sora, body);
+    std::uintptr_t limit = 0;
+    std::uint32_t flags = 0, window = 0, chain = 0, kindAt = 0, e14 = 0;
+    std::uint8_t state = 0xFF;
+    ReadAny(exe + game::kRunningLimit, &limit);
+    ReadAny(sora + 0x6C8, &flags);
+    ReadAny(sora + 0x18C, &window);
+    ReadAny(sora + 0x638, &chain);
+    ReadAny(sora + 0xE14, &e14);
+    // The state exe+0x3B6A10 (kCmdUsable) reads: byte +7 of the object at handle +8; 1 / 0xE / 0x14 / 0x1B refuse a
+    // command with flag 0x400 / 0x800 / 0x1000 / 0x2000 (+0x6C8 bit 24 with +0xE14 set: flag 0x8000). Ghidra only.
+    if (ReadAny(sora + 8, &kindAt) && DecodeHandle(kindAt)) ReadAny(DecodeHandle(kindAt) + 7, &state);
+    char text[sizeof(g_rowsLast)];
+    int n = std::snprintf(text, sizeof(text),
+                          "ours left out %d, Limit %d, +0x6C8 bit 25 %d, body %d, state 0x%X (+0x6C8 bit 24 %d, "
+                          "+0xE14 %u);",
+                          reinterpret_cast<PFN_ActorCheck>(exe + game::kRcListSkips)(sora) ? 1 : 0, limit ? 1 : 0,
+                          (flags >> 25) & 1, body ? 1 : 0, state, (flags >> 24) & 1, e14);
+    std::uint32_t next = 0;
+    for (std::uintptr_t a = sora; a && n < static_cast<int>(sizeof(text)) - 80;
+         a = ReadAny(a + game::kNextActor, &next) ? DecodeHandle(next) : 0) {
+        std::uintptr_t data = 0;
+        std::int32_t count = 0;
+        if (a == sora || !WorldSyncShared(a) || !ReadAny(a + game::kActorCollision, &data) || !data ||
+            !ReadAny(data, &count))
+            continue;
+        const bool skipped = reinterpret_cast<PFN_ActorCheck>(exe + game::kRcListSkips)(a);
+        for (std::int32_t k = 0; k < count && k < 64 && n < static_cast<int>(sizeof(text)) - 80; ++k) {
+            const std::uintptr_t row = data + 0x40 + 0x14 * k;
+            std::uint8_t group = 0, kind = 0;
+            std::uint16_t c = 0;
+            std::uint32_t cmd = 0;
+            std::uintptr_t ride = 0;
+            if (!ReadAny(row, &group) || !ReadAny(row + 2, &c) || !ReadAny(row + 4, &kind) || (kind != 5 && kind != 14))
+                continue;
+            if (kind != 5) ReadAny(a + 0xCF0, &cmd);
+            else if (c == 0x83 && ReadAny(a + 0x9F0, &ride) && ride) cmd = Read<std::uint16_t>(ride + 0x2C);
+            else cmd = c;
+            const std::uintptr_t entry = cmd ? reinterpret_cast<PFN_CmdEntry>(exe + kCmdEntry)(static_cast<int>(cmd)) : 0;
+            if (!entry) continue;
+            const std::uint32_t cf = Read<std::uint32_t>(entry + 0xC);
+            const bool on = reinterpret_cast<PFN_CommandOn>(exe + game::kRcCommandOn)(a, cmd, group);
+            const bool chainOk = !(cf & 0x40) || (((window >> 21) & 1) && chain == Read<std::uint16_t>(entry + 0x22));
+            const bool mode = !Read<std::uint32_t>(exe + game::kBattle) || (cf & 0x10);
+            const bool usable = reinterpret_cast<PFN_CmdUsable>(exe + kCmdUsable)(entry, sora) != 0;
+            alignas(16) std::uint32_t shape[16] = {};
+            shape[9] = 0x3F800000;  // 1.0f, as exe+0x407DE0 sets it before the shape is made
+            reinterpret_cast<PFN_ShapeOf>(exe + kShapeOf)(shape, a, row);
+            const bool meets = body && reinterpret_cast<PFN_ShapesMeet>(exe + kShapesMeet)(shape, me);
+            n += std::snprintf(text + n, sizeof(text) - n, " %s%s part %u cmd %u on %d chain %d mode %d usable %d reach %d;",
+                               Model(a), skipped ? " (left out)" : "", group, cmd, on, chainOk, mode, usable, meets);
+        }
+    }
+    if (!std::strcmp(text, g_rowsLast)) return;
+    std::memcpy(g_rowsLast, text, sizeof(text));
+    ++g_rowsLines;
+    Log("rc trace: in our grab: %s", text);
+}
+
 void RcTrace() {
     if (g_rcTrace < 0) {
         g_rcTrace = EnvInt("KH2COOP_RC_TRACE", 1);
@@ -1377,6 +1446,7 @@ void RcTrace() {
         RcState now{Read<std::uint32_t>(sora + 0x638), flags & ((1u << 21) | (1u << 17) | (1u << 14)),
                     Read<std::uint32_t>(sora + 0x180), menu ? Read<std::uint16_t>(menu + 0x9D4 + 2) : std::uint16_t{0}};
         bool grab = (flags >> 14) & 1;
+        if (grab) RcRowsTrace(sora);
         if (now.chain == g_rcLast.chain && now.flags == g_rcLast.flags && now.slot == g_rcLast.slot &&
             (!grab || now.motion == g_rcLast.motion)) {
             g_rcLast.motion = now.motion;

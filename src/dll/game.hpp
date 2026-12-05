@@ -183,6 +183,7 @@ constexpr std::uintptr_t kFrozenGroups = 0x2A171E8;
 // u64: the actor list's head: the player body (our Sora, a Drive Form's actor, Mickey in his rescue, the World Map's
 // ship); next = the handle at +0xA90 (F17, F78, F99).
 constexpr std::uintptr_t kListHead = 0x2A171C8;
+constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's handle (private copies elsewhere)
 // u64: "the player", GetPartyMember(0): our Sora, or the copy while aggro.cpp runs an enemy's script near it; Mickey while
 // he is out (F17).
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
