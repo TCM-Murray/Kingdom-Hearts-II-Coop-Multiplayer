@@ -952,10 +952,20 @@ std::uint32_t g_twinRan = 0, g_twinRanScript = 0, g_twinGone = 0, g_twinNoRecord
               g_twinFailed = 0, g_twinLeft = 0;
 std::uint32_t g_twinRanLogs = 0, g_twinMissLogs = 0;
 
-// Ended by its kill (0/51, 0/85 and a fade with its kill flag set bit 0; 0/44 sets none) or freed: its place may go.
+// Killed, its part gone (a kill, a fade's or a loop end's end) or freed: its place may go. Not by bit 0: some are born
+// with it (Roxas's pillars, L2240), and a full table then gave their places away at once, so the host had no record
+// to send their end by (TODO 1.341).
 bool OwnFxGone(int i) {
     std::uint32_t flags = 0;
-    return !ReadAny(g_ownFx[i].fx + kEffectFlags, &flags) || flags == kFreedFill || (flags & 1);
+    std::uintptr_t part = 0;
+    return !ReadAny(g_ownFx[i].fx + kEffectFlags, &flags) || flags == kFreedFill || (flags & kEffectKilled) ||
+           !ReadAny(g_ownFx[i].fx + kEffectPart, &part) || !part;
+}
+
+int OwnFxInUse() {
+    int n = 0;
+    for (int i = 0; i < kEffectSlots; ++i) n += g_ownFx[i].fx && !OwnFxGone(i);
+    return n;
 }
 
 // Host: our record of the effect behind a script's handle, if it was made on an enemy world sync still numbers.
@@ -2441,9 +2451,10 @@ void WorldMirrorFrame() {
     g_statsTick = now;
     if (g_host) {
         Log("world mirror: script calls sent so far %u (strikes on the copy %u, repeats left out %u, pictures %u, picture "
-            "changes %u, lost to a full queue %u), states sent %u, ends of effects whose start wasn't sent %u (live "
-            "records overwritten %u)", g_sentEvents, g_strikesSent, g_repeatsSkipped, g_picturesSent,
-            g_pictureChangesSent, g_queueOverwritten, g_statesSent, g_ownEndsSent, g_ownFxLost);
+            "changes %u, lost to a full queue %u), states sent %u, ends of effects whose start wasn't sent %u (records "
+            "in use %d of %d, live ones overwritten %u)", g_sentEvents, g_strikesSent, g_repeatsSkipped, g_picturesSent,
+            g_pictureChangesSent, g_queueOverwritten, g_statesSent, g_ownEndsSent, OwnFxInUse(), kEffectSlots,
+            g_ownFxLost);
         if (g_sentEvents - g_sentAtStats > 3000) {
             int bt = 0, bi = 0;
             for (int t = 0; t < 9; ++t)
@@ -2461,12 +2472,14 @@ void WorldMirrorFrame() {
             "%u (failed %u); vacuums made %u, vacuum calls run %u; states set %u (no effect of ours %u, no actor %u); "
             "held for our copy's binding %u (bound in time %u), states held behind their start %u (run %u); own RC "
             "zone calls dropped %u; own effects hidden %u%s; twin ends run %u (on our script's own %u), gone already %u, "
-            "no record %u, none that age %u, refused %u, born-bit-0 left %u, failed %u",
+            "no record %u, none that age %u, refused %u, born-bit-0 left %u, failed %u; own effect records in use %d "
+            "of %d (live ones overwritten %u)",
             g_applied, g_byNumber, g_notOurs, g_noEffect, g_effectGone, g_effectFinished, g_failed, g_strikes,
             g_strikesFailed,
             g_vacuumsMade, g_vacuumCalls, g_statesApplied, g_statesNoEffect, g_statesNoActor, g_heldEvents, g_heldRan,
             g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText(), g_twinRan, g_twinRanScript,
-            g_twinGone, g_twinNoRecord, g_twinFar, g_twinRefused, g_twinLeft, g_twinFailed);
+            g_twinGone, g_twinNoRecord, g_twinFar, g_twinRefused, g_twinLeft, g_twinFailed, OwnFxInUse(),
+            kEffectSlots, g_ownFxLost);
     if (!g_host && (g_picPaired || g_scopeStates[0] || g_scopeStates[1] || g_scopeStates[2] || g_scopeNoView ||
                     g_ownScopeDropped || g_picNoPair || g_picPosNoPair))
         Log("world mirror: scope states run: zoom %u, close-up %u, target %u (no scope here %u, %u run at its begin); "
