@@ -1206,7 +1206,6 @@ std::uintptr_t __fastcall HookMakeThread(std::uintptr_t parent, std::uint32_t a,
 // actor+0xF78 = who needs help (the player, itself or the other companion at a quarter HP or less) and picks an
 // action (+0xEE8, a record whose handler is at +8) with a target (handle at +0xBF8). After each think, a line when
 // one of those changes; each item a companion uses (exe+0x1B7D90(companion, item, target, u32)); every 10 s a count.
-constexpr std::uintptr_t kThink = 0x1B53B0;
 constexpr std::uint8_t kThinkBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x81, 0xB8, 0x09, 0x00, 0x00};
 constexpr std::uintptr_t kUseItem = 0x1B7D90;
 constexpr std::uint8_t kUseItemBytes[] = {0x4D, 0x85, 0xC0, 0x0F, 0x84, 0x89, 0x00, 0x00, 0x00};
@@ -1536,7 +1535,7 @@ void WorldCensusInit() {
     if (g_healTrace) {
         Log("heal trace (research, TODO 1.52 / 1.58): the companions' heal choice is logged");
         if (EnvInt("KH2COOP_COMPANION_SYNC", 1) != 1)  // else companion_sync.cpp hooks the think and calls ThinkTrace
-            HookFunction(kThink, kThinkBytes, sizeof(kThinkBytes), reinterpret_cast<void*>(HookThink),
+            HookFunction(game::kThink, kThinkBytes, sizeof(kThinkBytes), reinterpret_cast<void*>(HookThink),
                          reinterpret_cast<void**>(&g_realThink), "companion think (heal trace)");
         HookFunction(kUseItem, kUseItemBytes, sizeof(kUseItemBytes), reinterpret_cast<void*>(HookUseItem),
                      reinterpret_cast<void**>(&g_realUseItem), "companion item use (heal trace)");

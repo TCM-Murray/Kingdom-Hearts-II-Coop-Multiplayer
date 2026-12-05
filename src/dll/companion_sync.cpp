@@ -98,7 +98,6 @@ constexpr int kStatMp = 32;
 constexpr std::uint32_t kDownBit = 4;               // actor+0x9B8 bit 2: KO'd
 constexpr std::uintptr_t kReviveFlags = 0x6C8;      // bit 14: an HP gain revives (exe+0x3D2EB0)
 constexpr std::uintptr_t kRevive = 0x3C3C30;        // (actor, gain) -> scaled gain: clears the KO, motion 54 -> 55
-constexpr std::uintptr_t kThink = 0x1B53B0;         // a companion's think (actor+0xE00, run by the brain exe+0x1B15F0)
 constexpr std::uint8_t kThinkBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x81, 0xB8, 0x09, 0x00, 0x00};
 // Party swaps.
 constexpr std::uintptr_t kPartyEntry = 0x3E2E20;    // (world, -1 = this one) -> u8[4] party places & 0x1F, [3] the bench
@@ -945,7 +944,7 @@ void CompanionSyncInit(bool host) {
     Log("companion sync: %s", g_on ? "on: a Drive Form or summon in either game sends the same companions away in both"
                                    : "OFF: a hook could not be installed");
     if (!g_on) return;
-    g_statusOn = HookFunction(kThink, kThinkBytes, sizeof(kThinkBytes), reinterpret_cast<void*>(HookThink),
+    g_statusOn = HookFunction(game::kThink, kThinkBytes, sizeof(kThinkBytes), reinterpret_cast<void*>(HookThink),
                               reinterpret_cast<void**>(&g_realThink), "companion think");
     g_swapOn = CodeMatches(kFieldSwap, kFieldSwapBytes, sizeof(kFieldSwapBytes), "the field party swap");
     Log("companion sync: party swaps %s", g_swapOn ? "on: a swap in either game is made in the other too" : "OFF");
