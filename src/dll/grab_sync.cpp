@@ -866,6 +866,38 @@ void KeepCopyOnCarpet(std::uintptr_t copy) {
             static_cast<unsigned long long>(kOffCarpetFrames));
 }
 
+// TODO 1.373 (your pick 2026-12-05, L2246-L2248): a hit of ours can leave the copy in the carpet jump (0x14) or blow
+// (0x15) while the friend's Sora rides (0xA) in its own game; that jump's landing then replaced Genie Jafar's Roll Up
+// capture of the copy at once, and the friend's RC ended. While the friend's newest pose says 0xA and no grab holds the
+// copy, a copy in 0x14 / 0x15 for kOffCarpetFrames gets 0xA back. The wait is above a hit's round trip, so a jump the
+// friend's game makes too shows in its pose first. Kept as above: the copy it started on and our frame then.
+std::uintptr_t g_jumpCopy = 0;
+std::uint64_t g_jumpSince = 0;
+std::uint32_t g_jumpBacks = 0;
+
+void KeepCopyRiding(std::uintptr_t copy) {
+    std::uint32_t id = 0, flags = 0;
+    PeerPose peer;
+    const bool stuck = copy && !GrabSyncCopyHeld() && ActionOf(copy, id, flags) && (flags & 0x20) &&
+                       (id == 0x14 || id == 0x15) && AvatarLinkPeerNow(peer) && peer.action == 0xA;
+    if (!stuck || copy != g_jumpCopy) {
+        g_jumpCopy = stuck ? copy : 0;
+        g_jumpSince = stuck ? g_frame : 0;
+        return;
+    }
+    if (g_frame - g_jumpSince < kOffCarpetFrames) return;
+    g_jumpCopy = 0, g_jumpSince = 0;
+    __try {
+        reinterpret_cast<PFN_SetAction>(ExeBase() + kSetAction)(copy, 0xA);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: putting the copy back on its carpet failed (exception)");
+        return;
+    }
+    if (g_jumpBacks++ < 20)
+        Log("grab sync: the copy was in carpet action %#x for %llu frames while the friend's Sora rides (0xa): put back "
+            "on the carpet (TODO 1.373)", id, static_cast<unsigned long long>(kOffCarpetFrames));
+}
+
 // The ground idle as trap_obj_idle does it, unless the actor rides a carpet (above). `what` names it for the log.
 void IdleUnlessCarpet(std::uintptr_t actor, const char* what) {
     const int carpet = CarpetAction(actor);
@@ -3892,6 +3924,11 @@ void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec, float s
 // trap_obj_idle does) and its leftover movement cleared. Storm Rider's pass hit the copy 42 ms before the Slide
 // press reached us; held by the RC's script from then on, the copy rose 295 on the hit's launch and never reached
 // the toss, the friend's Sora dragged along (F871). `copy` is the Sora copy now (compared), in the actor list.
+std::uint8_t GrabSyncActionId(std::uintptr_t actor) {
+    std::uint32_t id = 0, flags = 0;
+    return ActionOf(actor, id, flags) ? static_cast<std::uint8_t>((std::min)(id, 0xFEu)) : 0xFF;
+}
+
 void GrabSyncFreeCopyForRc(std::uintptr_t copy) {
     // Not one a script already holds (a second RC within a grab, Cerberus's three): that hold is the host's own.
     if (!g_on || !g_host || !copy || copy != PuppetCloneActor() || GrabSyncCopyHeld()) return;
@@ -3956,6 +3993,7 @@ void GrabSyncFrame() {
         ReleaseFlashes();
         std::uintptr_t copy = PuppetCloneActor();
         KeepCopyOnCarpet(copy);
+        KeepCopyRiding(copy);
         if (g_grab) {
             Trace(copy);
             bool held = copy && StillGrabbed(copy);

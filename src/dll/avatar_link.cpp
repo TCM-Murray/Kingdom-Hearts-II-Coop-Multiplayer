@@ -121,7 +121,7 @@ struct PingPacket {
 };
 std::uint32_t g_featureBits = 0;
 std::uint32_t g_peerFeatureBits = 0xFFFFFFFF;  // unknown until the first announcement
-constexpr std::uint16_t kVersion = 16;  // v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
+constexpr std::uint16_t kVersion = 17;  // v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
 
 // Both PCs must run the same DLL; packets from another build are ignored.
 // Fallback only: the compile time changes only when this file is recompiled (TODO 8.6).
@@ -198,6 +198,7 @@ struct AvatarPacket {
     float turn[3];              // euler: our body's turn as three angles x, y, z (game::kActorRotVec; the rails)
     std::uint8_t euler;         // our body's turn mode has game::kFlagTurnEuler
     std::uint8_t drive[game::kSheetDriveBytes];  // our own gauge's Drive bytes (PartyHudOwnDrive; TODO 3.24)
+    std::uint8_t action;        // our Sora's action id (GrabSyncActionId: 0xA the carpet), 0xFF unknown (TODO 1.373)
     std::uint32_t ackEpoch, ackBase, ackBits;  // our reliable receiver's confirmation (reliable::Ack)
 };
 static_assert(sizeof(PeerPose::drive) == sizeof(AvatarPacket::drive), "the pose's Drive bytes are the packet's");
@@ -460,6 +461,7 @@ T Read(std::uintptr_t address) {
 // loads the actor pointer can briefly point at freed memory.
 bool Capture(AvatarPacket& p) {
     p.motionVariant = 0xFF;  // unknown unless our Sora's actor is read below
+    p.action = 0xFF;
     p.ride = 0;
     p.rideMotion = -1;
     __try {
@@ -505,6 +507,7 @@ bool Capture(AvatarPacket& p) {
         p.motion = Read<std::uint32_t>(actor + kActorMotion);
         p.motionTime = Read<float>(actor + kActorMotionTime);
         p.motionVariant = PuppetOurMotionVariant(actor, p.motion);  // first: a variant swap sets the blend
+        p.action = GrabSyncActionId(actor);
         p.motionBlend = PuppetOurMotionBlend(actor, p.motion);
         bool rideEuler = false;
         if (StandInOurRidePose(p.rideRel, p.rideTurn, &rideEuler, &p.rideMotion)) p.ride = rideEuler ? 3 : 1;
@@ -853,6 +856,7 @@ PeerPose PoseAtPlayback() {
                    p.mp, p.maxMp};
     pose.euler = p.euler != 0;
     pose.motionVariant = p.motionVariant;
+    pose.action = p.action;
     pose.ride = p.ride;
     std::memcpy(pose.drive, p.drive, sizeof(pose.drive));
     std::memcpy(pose.rideRel, p.rideRel, sizeof(pose.rideRel));
@@ -1346,6 +1350,7 @@ bool AvatarLinkPeerLast(PeerPose& out) {
                    (p.flags & kCaptured) != 0, p.motionTime, p.motionBlend, p.hudHit,
                    p.mp, p.maxMp};
     out.motionVariant = p.motionVariant;
+    out.action = p.action;
     out.ride = p.ride;
     std::memcpy(out.drive, p.drive, sizeof(out.drive));
     std::memcpy(out.rideRel, p.rideRel, sizeof(out.rideRel));
