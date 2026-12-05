@@ -940,6 +940,7 @@ struct OwnFx {
     std::int32_t entry;
     std::uint32_t frame;  // g_mirrorFrame at its make
     bool script;          // made inside a script call (else by the game itself: a motion's effect trigger); logs only
+    bool trigger;         // made by a motion trigger's callback (game::kEffectCallback), so no script holds it
 };
 OwnFx g_ownFx[kEffectSlots];
 int g_ownFxNext = 0;
@@ -948,7 +949,7 @@ int g_ownFxNext = 0;
 constexpr std::uint32_t kTwinWindow = 30;
 std::uint32_t g_ownEndsSent = 0, g_ownFxLost = 0;
 std::uint32_t g_twinRan = 0, g_twinRanScript = 0, g_twinGone = 0, g_twinNoRecord = 0, g_twinFar = 0, g_twinRefused = 0,
-              g_twinFailed = 0;
+              g_twinFailed = 0, g_twinLeft = 0;
 std::uint32_t g_twinRanLogs = 0, g_twinMissLogs = 0;
 
 // Ended by its kill (0/51, 0/85 and a fade with its kill flag set bit 0; 0/44 sets none) or freed: its place may go.
@@ -988,7 +989,11 @@ bool HolderHolds(std::uintptr_t holder, std::uintptr_t fx) {
 // PAX entry and about the same age ends with it: Xaldin's barrier, which his callback's thread starts in both games
 // and only his damage handler ends (F1068, F1069); Roxas's motion 206 effect, which only his act ends (F1070).
 // Only by a fade (0/52 with no kill flag) or a loop end (0/44): those end it and free its part, never the effect
-// (no bit 0, F268), so a handle our own scripts still hold stays good (Xaldin's thread polls its barrier; the motion
+// (no bit 0, F268), so a handle our own scripts still hold stays good, unless it was born with bit 0 (L2240): a fade's
+// end frees that one, and our own script's end on it then crashed (F1120, TODO 1.372). So one born with bit 0 is ended
+// only when a motion trigger's callback made it (Roxas's floor: no script holds it); one a script made is left to it.
+// shortcut: the maker is told by the effect start's caller only; a script that later gets a trigger-made effect's
+// handle would still crash. Upgrade if a bench or a crash shows one (Xaldin's thread polls its barrier; the motion
 // trigger hands its effects to the enemy's effect callback, exe+0x40DD70), and such a script then ends it as the host's
 // did. A kill would free it under them (the review, 2026-12-03). One end per twin: the rest is its own.
 // The proof it is still that effect: none made at its address since through the maker hook (WorldMirrorEffectMade
@@ -1033,6 +1038,15 @@ void EndOwnTwin(const Event& e) {
                 Model(actor), entry, !h ? "no handle for it" : "not on its owner's holder any more");
         return;
     }
+    std::uint32_t flags = 0;
+    const char* maker = was.trigger ? "a motion trigger" : was.script ? "its script" : "a script call we didn't see";
+    if (!ReadAny(was.fx + kEffectFlags, &flags) || ((flags & 1) && !was.trigger)) {
+        if (g_twinLeft++ < 20)
+            Log("world mirror: twin end: the host's 0/%u on host#%u %s entry %d: ours at %llX left alone (flags %X, "
+                "made by %s: its end would free it under our own script, TODO 1.372)", e.index, e.netId, Model(actor),
+                entry, static_cast<unsigned long long>(was.fx), flags, maker);
+        return;
+    }
     std::uint64_t args[16] = {kTagAddr | h};
     int run = 44;  // the host's loop end, or its loop end and kill
     if (e.index == 51 || e.index == 52) {
@@ -1055,8 +1069,8 @@ void EndOwnTwin(const Event& e) {
     if (was.script) ++g_twinRanScript;
     if (g_twinRanLogs++ < 40)
         Log("world mirror: twin end: the host's 0/%u on host#%u %s entry %d (age %u, ours %u): ran 0/%d on our own "
-            "effect (made by %s)", e.index, e.netId, Model(actor), entry, age, g_mirrorFrame - was.frame, run,
-            was.script ? "its script" : "the game");
+            "effect at %llX (flags %X, made by %s)", e.index, e.netId, Model(actor), entry, age,
+            g_mirrorFrame - was.frame, run, static_cast<unsigned long long>(was.fx), flags, maker);
 }
 
 void Run(const Event& e) {
@@ -1696,7 +1710,10 @@ void WorldMirrorOnStatePacket(const char* buf, int n) {
     }
 }
 
-void WorldMirrorEffectMade(std::uintptr_t holder, std::int32_t entry, std::uintptr_t fx, bool inCall) {
+bool WorldMirrorWantsMaker() { return g_on && g_twinEnd && !g_host; }
+
+void WorldMirrorEffectMade(std::uintptr_t holder, std::int32_t entry, std::uintptr_t fx, bool inCall,
+                           std::uint32_t maker) {
     if (!g_on || !g_twinEnd || !fx) return;
     for (OwnFx& r : g_ownFx)
         if (r.fx == fx) r = {};  // the game made a new effect at that address: the old one is gone
@@ -1707,7 +1724,8 @@ void WorldMirrorEffectMade(std::uintptr_t holder, std::int32_t entry, std::uintp
         return;
     const int slot = EffectSlot(g_ownFxNext, [](int i) { return !g_ownFx[i].fx; }, OwnFxGone);
     if (g_ownFx[slot].fx && !OwnFxGone(slot)) ++g_ownFxLost;  // all 256 live: the oldest in turn goes
-    g_ownFx[slot] = {fx, actor, entry, g_mirrorFrame, inCall};
+    g_ownFx[slot] = {fx, actor, entry, g_mirrorFrame, inCall,
+                     maker >= game::kEffectCallback && maker < game::kEffectCallbackEnd};
 }
 
 float* WorldMirrorFxField(int index, std::uintptr_t effect) {
@@ -2443,12 +2461,12 @@ void WorldMirrorFrame() {
             "%u (failed %u); vacuums made %u, vacuum calls run %u; states set %u (no effect of ours %u, no actor %u); "
             "held for our copy's binding %u (bound in time %u), states held behind their start %u (run %u); own RC "
             "zone calls dropped %u; own effects hidden %u%s; twin ends run %u (on our script's own %u), gone already %u, "
-            "no record %u, none that age %u, refused %u, failed %u",
+            "no record %u, none that age %u, refused %u, born-bit-0 left %u, failed %u",
             g_applied, g_byNumber, g_notOurs, g_noEffect, g_effectGone, g_effectFinished, g_failed, g_strikes,
             g_strikesFailed,
             g_vacuumsMade, g_vacuumCalls, g_statesApplied, g_statesNoEffect, g_statesNoActor, g_heldEvents, g_heldRan,
             g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText(), g_twinRan, g_twinRanScript,
-            g_twinGone, g_twinNoRecord, g_twinFar, g_twinRefused, g_twinFailed);
+            g_twinGone, g_twinNoRecord, g_twinFar, g_twinRefused, g_twinLeft, g_twinFailed);
     if (!g_host && (g_picPaired || g_scopeStates[0] || g_scopeStates[1] || g_scopeStates[2] || g_scopeNoView ||
                     g_ownScopeDropped || g_picNoPair || g_picPosNoPair))
         Log("world mirror: scope states run: zoom %u, close-up %u, target %u (no scope here %u, %u run at its begin); "

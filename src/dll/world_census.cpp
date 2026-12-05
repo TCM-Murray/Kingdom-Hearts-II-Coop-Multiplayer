@@ -1073,7 +1073,13 @@ std::uintptr_t __fastcall HookMakeEffect(std::uintptr_t mgr, std::int32_t entry,
                                          std::uint32_t c, float d) {
     std::uintptr_t fx = g_realMakeEffect(mgr, entry, a, b, c, d);
     ++g_fxCount;
-    WorldMirrorEffectMade(mgr - 0x10, entry, fx, g_depth > 0);  // an enemy's own, for the twin end (TODO 1.295)
+    std::uint32_t maker = 0;  // who called the effect start: a motion trigger's callback or a script (TODO 1.372)
+    if (WorldMirrorWantsMaker()) {
+        void* up[2] = {};
+        if (RtlCaptureStackBackTrace(1, 2, up, nullptr) == 2 && InExe(reinterpret_cast<std::uintptr_t>(up[1])))
+            maker = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(up[1]) - ExeBase());
+    }
+    WorldMirrorEffectMade(mgr - 0x10, entry, fx, g_depth > 0, maker);  // an enemy's own, for the twin end (TODO 1.295)
     // Our own Light Cycle bike's, while the other player's stand-in is here: told to their game (TODO 1.274).
     if (int id = StandInOurBikeEffect(mgr, entry); id >= 0) MotionMirrorSendPartFx(id);
     if (g_fxCountOn) {
