@@ -87,7 +87,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | — | Data Axel | ⬜ not tried | ⬜ not tried |
 | — | Data Demyx | ✅ played | ⬜ not tried |
 | — | Data Luxord | 🟡 played; open: he died early once, with no desperation move (1.92) | ⬜ not tried |
-| — | Data Marluxia | 🟡 tried once, then parked: his intro (the camera on one Sora and a count from its level) is broken; the same intro in his Absent Silhouette: 1.287 | ⬜ not tried |
+| — | Data Marluxia | ⬜ not tried; in his Absent Silhouette fight the opening counter goes to one Sora only (1.287) | ⬜ not tried |
 | — | Data Larxene | ✅ played | ⬜ not tried |
 | — | Data Roxas | ✅ played | ⬜ not tried |
 
