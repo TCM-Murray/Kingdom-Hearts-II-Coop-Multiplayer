@@ -65,7 +65,6 @@ constexpr std::uint8_t kPlaceFileBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 
 constexpr std::uintptr_t kLoadWait = 0x39E340;      // (task): waits for the reads; exe+0x39D460(task) calls it after
                                                     // its moves, before any actor update reads the moved files
 constexpr std::uint8_t kLoadWaitBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
-constexpr std::uintptr_t kResHead = 0x29F33C8;      // resource list head; next = exe+0x4AD270(+0x70)
 using game::kReaderBusy;  // u64, non-zero while the file reader works (exe+0x3A0A30)
 constexpr std::uintptr_t kLoaderBusy2 = 0x1DC340;   // () -> non-zero: busy (exe+0x39E340's second check)
 constexpr std::uintptr_t kDrop = 0x39CCA0;          // (group): every group >= it + 10000 (5000: the Drive's)
@@ -520,7 +519,7 @@ int StopEffectsIn(std::uintptr_t from, std::uintptr_t size, const char* file) {
 
 const char* FileAt(std::uintptr_t place) {
     if (!place) return "-";
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r))
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r))
         if (Read<std::uintptr_t>(r + 0x58) == place) return reinterpret_cast<const char*>(r + 4);
     return "?";
 }
@@ -552,7 +551,7 @@ void StartLoads() {
 bool LoaderIdle() {
     if (Read<std::uint64_t>(ExeBase() + kReaderBusy)) return false;
     if (Fn<std::uint8_t(__fastcall*)()>(kLoaderBusy2)()) return false;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         std::uint8_t state = Read<std::uint8_t>(r + 1);
         if (Read<int>(r + 0x48) < 10000 && state != 0 && state != 3) return false;
     }
@@ -564,7 +563,7 @@ void LogDriveArea(const char* when) {
     unsigned n = 0, loaded = 0;
     unsigned long long total = 0;
     std::uintptr_t top = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         int group = Read<int>(r + 0x48);
         std::uintptr_t end = Read<std::uintptr_t>(r + 0x58) + Read<std::uint64_t>(r + 0x50);
         if (group >= 0 && group < 10000 && end > top) top = end;
@@ -735,7 +734,7 @@ const char* EnsureFiles(std::uint32_t obj, std::uintptr_t entry) {
     if (const Look* l = LookOf(obj)) {
         if (!l->group) return "declined";
         bool all = true;
-        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r && all; r = NextRes(r)) {
+        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r && all; r = NextRes(r)) {
             int group = Read<int>(r + 0x48);
             if (group >= l->group && group < l->group + kNegSpan && Read<std::uint8_t>(r + 1) != 3) all = false;
         }
@@ -796,7 +795,7 @@ void RecordWorn(std::uintptr_t copy) {
         g_wornEntry[k] = g_wornPlace[k] = 0;
         std::uintptr_t p = places[k];
         if (!p) continue;
-        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
             if (Read<std::uintptr_t>(r + 0x58) != p) continue;
             g_wornEntry[k] = r;
             g_wornPlace[k] = p;
@@ -809,7 +808,7 @@ void RecordWorn(std::uintptr_t copy) {
 // one; its place, 0 if none.
 std::uintptr_t LoadedFile(const char* name) {
     std::uintptr_t inUse = 0, cached = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         if (Read<std::uint8_t>(r + 1) != 3 || _stricmp(reinterpret_cast<const char*>(r + 4), name) != 0) continue;
         int group = Read<int>(r + 0x48);
         if (IsOurGroup(group)) return Read<std::uintptr_t>(r + 0x58);
@@ -986,7 +985,7 @@ void BuildSecondBlade(std::uintptr_t copy, std::uintptr_t entry) {
         char name[64];
         std::snprintf(name, sizeof(name), "obj/%.32s.mdlx", reinterpret_cast<const char*>(weaponEntry + 8));
         group = -1;
-        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
             int g = Read<int>(r + 0x48);
             if (Read<std::uint8_t>(r + 1) != 3 || g >= 10000 || g == -1 ||
                 _stricmp(reinterpret_cast<const char*>(r + 4), name))
@@ -1204,7 +1203,7 @@ std::uintptr_t PlacedTop(std::uintptr_t* bottom, unsigned long long* drive, bool
     std::uintptr_t top = 0;
     unsigned long long d = 0;
     int n = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r && n < 4096; r = NextRes(r), ++n) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r && n < 4096; r = NextRes(r), ++n) {
         int group = Read<int>(r + 0x48);
         std::uint64_t size = Read<std::uint64_t>(r + 0x50);
         if (group >= 5000 && group < 5100) d += size;
@@ -1222,7 +1221,7 @@ const char* RoomNotSettled() {
     if (!Read<std::uint8_t>(ExeBase() + kRoomReadyByte)) return "the room isn't ready";
     if (!LoaderIdle()) return "a read is in flight";
     int n = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r && n < 4096; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r && n < 4096; r = NextRes(r)) {
         if (Read<int>(r + 0x48) >= 10000) continue;
         ++n;
         if (Read<std::uint8_t>(r + 1) != 3) return "a file isn't loaded";
@@ -1235,7 +1234,7 @@ const char* RoomNotSettled() {
 // The first listed entry of that name (exactly in `group` if exact), else 0.
 std::uintptr_t ListedEntry(const char* name, int group, bool exact) {
     int n = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r && n < 4096; r = NextRes(r), ++n) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r && n < 4096; r = NextRes(r), ++n) {
         if (std::strncmp(reinterpret_cast<const char*>(r + 4), name, 0x40)) continue;
         if (!exact || Read<int>(r + 0x48) == group) return r;
     }
@@ -1332,7 +1331,7 @@ std::uintptr_t __fastcall HookGroupFind(const char* name, int group) {
     if (group == -1 && (g_fillOurs || g_negCount)) {
         __try {
             int n = 0, ours = 0;
-            for (std::uintptr_t e = Read<std::uintptr_t>(ExeBase() + kResHead); e && n < 4096; e = NextRes(e), ++n) {
+            for (std::uintptr_t e = Read<std::uintptr_t>(ExeBase() + game::kResHead); e && n < 4096; e = NextRes(e), ++n) {
                 if (std::strncmp(reinterpret_cast<const char*>(e + 4), name, 0x40)) continue;
                 int g = Read<int>(e + 0x48);
                 if (g_fillOurs) {
@@ -1362,7 +1361,7 @@ std::uintptr_t __fastcall HookGroupFind(const char* name, int group) {
             Log("neg files: MISS: %.40s looked up in group %d from exe+%#llx; listed entries of that name:", name, group,
                 static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - ExeBase()));
             int n = 0;
-            for (std::uintptr_t e = Read<std::uintptr_t>(ExeBase() + kResHead); e && n < 4096; e = NextRes(e), ++n) {
+            for (std::uintptr_t e = Read<std::uintptr_t>(ExeBase() + game::kResHead); e && n < 4096; e = NextRes(e), ++n) {
                 if (std::strncmp(reinterpret_cast<const char*>(e + 4), name, 0x40)) continue;
                 Log("neg files:   %p group %d (old %d), state %u, flags %#x, place %p", reinterpret_cast<void*>(e),
                     Read<int>(e + 0x48), Read<int>(e + 0x68), Read<std::uint8_t>(e + 1), Read<std::uint32_t>(e + 0x44),
@@ -1386,7 +1385,7 @@ int __fastcall HookNameGroup(const char* name) {
     if (!g_negCount || !g_negNoJoin) return g_realNameGroup(name);
     __try {
         int ours = 0x7FFFFFFF, n = 0;
-        for (std::uintptr_t e = Read<std::uintptr_t>(ExeBase() + kResHead); e && n < 4096; e = NextRes(e), ++n) {
+        for (std::uintptr_t e = Read<std::uintptr_t>(ExeBase() + game::kResHead); e && n < 4096; e = NextRes(e), ++n) {
             if (std::strncmp(reinterpret_cast<const char*>(e + 4), name, 0x40)) continue;
             int group = Read<int>(e + 0x48);
             if (!IsOurGroup(group)) {
@@ -1442,7 +1441,7 @@ void PlaceOurs() {
     if (!g_bufBase || !g_negCount) return;
     bool onlyOurs = true;
     int n = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r && n < 4096; r = NextRes(r), ++n) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r && n < 4096; r = NextRes(r), ++n) {
         if (Read<int>(r + 0x48) >= 0) continue;
         int k = 0;
         while (k < g_negCount && (g_negEntry[k] != r || !g_negBuf[k])) ++k;
@@ -1515,7 +1514,7 @@ int NegAsk(const char* what, bool budgeted, bool keep, void (*ask)(int, const vo
     std::uintptr_t mine[16];
     int n = 0;
     unsigned long long bytes = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r && n < 16; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r && n < 16; r = NextRes(r)) {
         int group = Read<int>(r + 0x48);
         if (group < first || group >= first + kNegSpan) continue;
         mine[n++] = r;
@@ -1813,7 +1812,7 @@ bool FormLookCopyFilesOurs(int group) { return IsOurGroup(group); }
 
 bool FormLookCopyFilesLoaded(int group) {
     int n = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         int g = Read<int>(r + 0x48);
         if (g < group || g >= group + kNegSpan) continue;
         if (Read<std::uint8_t>(r + 1) != 3) return false;
@@ -1855,7 +1854,7 @@ int FormLookAskFile(const char* what, const char* path, bool* declined) {
 
 bool FormLookCopyFileSpan(int group, int index, std::uintptr_t* from, std::uint64_t* size) {
     std::uintptr_t r = 0;
-    if (!IsOurGroup(group) || !ReadAny(ExeBase() + kResHead, &r)) return false;
+    if (!IsOurGroup(group) || !ReadAny(ExeBase() + game::kResHead, &r)) return false;
     for (int n = 0, k = 0; r && n < 4096; ++n, r = NextRes(r)) {
         int g = 0;
         std::uint8_t state = 0;
@@ -1976,7 +1975,7 @@ void FormLookCountEffects(std::uintptr_t owner, std::uintptr_t from, std::uint64
 
 const char* FormLookFileHolding(std::uintptr_t address) {
     std::uintptr_t r = 0;
-    if (!address || !ReadAny(ExeBase() + kResHead, &r)) return "-";
+    if (!address || !ReadAny(ExeBase() + game::kResHead, &r)) return "-";
     for (int n = 0; r && n < 4096; ++n, r = NextRes(r)) {
         std::uintptr_t at = 0;
         std::uint64_t size = 0;
@@ -1988,7 +1987,7 @@ const char* FormLookFileHolding(std::uintptr_t address) {
 
 std::uintptr_t FormLookLiveFileAt(std::uintptr_t address) {
     std::uintptr_t r = 0;
-    if (!address || !ReadAny(ExeBase() + kResHead, &r)) return 0;
+    if (!address || !ReadAny(ExeBase() + game::kResHead, &r)) return 0;
     for (int n = 0; r && n < 4096; ++n, r = NextRes(r)) {
         std::uint8_t state = 0;
         int group = 0;
@@ -2308,7 +2307,7 @@ void FormLookFileCensus() {
             len += std::snprintf(groups + len, sizeof groups - len, " %d:%d", last, lastCount);
     };
     groups[0] = 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r && n < kMaxEntries; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r && n < kMaxEntries; r = NextRes(r)) {
         ++n;
         int group = Read<int>(r + 0x48);
         std::uint64_t size = Read<std::uint64_t>(r + 0x50);

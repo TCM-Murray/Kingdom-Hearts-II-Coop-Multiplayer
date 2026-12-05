@@ -55,7 +55,6 @@ constexpr std::uint8_t kGroupFreeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 
 constexpr std::uintptr_t kPlacePass = 0x39D590;     // (): works out every file's place (old one stays at +0x60)
 constexpr std::uint8_t kPlacePassBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
                                             0x24, 0x18, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56};
-constexpr std::uintptr_t kResHead = 0x29F33C8;      // the file list; next = handle +0x70
 using game::kReaderBusy;
 constexpr std::uintptr_t kLoaderBusy2 = 0x1DC340;
 constexpr std::uintptr_t kWeapon0 = 0xD60, kWeapon1 = 0xD68, kMotionCtx = 0x158, kWeaponFlags = 0x124;
@@ -136,7 +135,7 @@ bool On() {
 bool LoaderIdle() {
     if (Read<std::uint64_t>(ExeBase() + kReaderBusy)) return false;
     if (Fn<std::uint8_t(__fastcall*)()>(kLoaderBusy2)()) return false;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         std::uint8_t state = Read<std::uint8_t>(r + 1);
         if (Read<int>(r + 0x48) < 10000 && state != 0 && state != 3) return false;
     }
@@ -163,7 +162,7 @@ std::uintptr_t WeaponReads(std::uintptr_t w, Pick pick) {
     std::uintptr_t places[4];
     int n = WeaponPlaces(w, places);
     if (!n) return 0;
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         if (!pick(r)) continue;
         std::uintptr_t at = Read<std::uintptr_t>(r + 0x60);
         if (!at) at = Read<std::uintptr_t>(r + 0x58);
@@ -189,7 +188,7 @@ void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool mo
     for (std::uintptr_t off : kByPlace) {
         if (!moving) break;
         std::uintptr_t p = Read<std::uintptr_t>(w + off);
-        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); p && r; r = NextRes(r))
+        for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); p && r; r = NextRes(r))
             if (Read<std::uintptr_t>(r + 0x60) == p && Read<std::uintptr_t>(r + 0x58) != p) {
                 *reinterpret_cast<std::uintptr_t*>(w + off) = Read<std::uintptr_t>(r + 0x58);
                 break;
@@ -201,7 +200,7 @@ void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool mo
     // owns and those reading its .a.us, which the end doesn't stop (form_look stops them for the second Keyblade).
     std::uintptr_t fxFile = 0, fxAt = 0;
     std::uintptr_t aus = Read<std::uintptr_t>(w + 0x928);
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); aus && r; r = NextRes(r)) {
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); aus && r; r = NextRes(r)) {
         std::uintptr_t at = Read<std::uintptr_t>(r + 0x60);
         if (!at) at = Read<std::uintptr_t>(r + 0x58);
         if (Inside(aus, at, Read<std::uint64_t>(r + 0x50))) {
@@ -286,7 +285,7 @@ void __fastcall HookPlacePass() {
 
 // Our entry of that name (a negative group of ours, any state); 0 if none.
 std::uintptr_t OurEntry(const char* name) {
-    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + kResHead); r; r = NextRes(r))
+    for (std::uintptr_t r = Read<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r))
         if (FormLookCopyFilesOurs(Read<int>(r + 0x48)) && !_stricmp(reinterpret_cast<const char*>(r + 4), name))
             return r;
     return 0;
