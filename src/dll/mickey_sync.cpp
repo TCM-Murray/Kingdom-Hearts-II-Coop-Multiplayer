@@ -43,7 +43,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kBattle = 0x2A11404;      // u32: 1 while enemies are around
 // shortcut: Mickey's chance is read 60 frames after the room settles, a guess that it's filled in by then (local).
 // Real state: not found yet. TODO 8.11.
 constexpr int kSettledFrames = 60;
@@ -862,7 +861,7 @@ void MickeySyncFrame() {
         }
         g_settled = inField && !moved ? g_settled + 1 : 0;
         if (moved) g_chanceKnown = false;
-        bool battle = Read<std::uint32_t>(kBattle) != 0;
+        bool battle = Read<std::uint32_t>(game::kBattle) != 0;
         if (battle != g_battle) {
             g_battle = battle;
             g_chanceKnown = false;

@@ -133,7 +133,6 @@ constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C;
 // The battle state (Ghidra 2026-10-24, lead L132): u32 0 calm, 1 a fight (the frame update sets it from the enemies
 // around), 2 forced (rooms flagged 'always battle' set it on load; the frame update leaves 2 alone). Limits are
 // greyed while it is 0.
-constexpr std::uintptr_t kBattle = 0x2A11404;
 constexpr std::uintptr_t kForceBattle = 0x3AB690;     // () -> state 2
 constexpr std::uint8_t kForceBattleBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xB9, 0x06, 0x00, 0x00, 0x00, 0xE8};
 constexpr std::uintptr_t kSetBattle = 0x3AB6B0;       // (state 0, 1 or 2)
@@ -751,7 +750,7 @@ bool g_battleHeld = false;
 void DebugBattle() {
     if (g_battleAsk >= 0) {
         if (!Read<std::uint8_t>(ExeBase() + game::kInField)) return;  // after the room load, or the load resets it
-        std::uint32_t before = Read<std::uint32_t>(ExeBase() + kBattle);
+        std::uint32_t before = Read<std::uint32_t>(ExeBase() + game::kBattle);
         if (g_battleAsk == 1) {
             if (before != 2) Fn<PFN_ForceBattle>(kForceBattle)();
         } else if (before == 2) {
@@ -759,14 +758,14 @@ void DebugBattle() {
         }
         g_battleHeld = g_battleAsk == 1;
         Log("battle test: %s (state %u -> %u)", g_battleHeld ? "forced on" : "off", before,
-            Read<std::uint32_t>(ExeBase() + kBattle));
+            Read<std::uint32_t>(ExeBase() + game::kBattle));
         g_battleAsk = -1;
         return;
     }
-    if (g_battleHeld && Read<std::uint32_t>(ExeBase() + kBattle) != 2) {
+    if (g_battleHeld && Read<std::uint32_t>(ExeBase() + game::kBattle) != 2) {
         g_battleHeld = false;
         Log("battle test: the game dropped the forced state (now %u, room %02X/%02X)",
-            Read<std::uint32_t>(ExeBase() + kBattle), Read<std::uint8_t>(ExeBase() + game::kNow),
+            Read<std::uint32_t>(ExeBase() + game::kBattle), Read<std::uint8_t>(ExeBase() + game::kNow),
             Read<std::uint8_t>(ExeBase() + game::kNow + 1));
     }
 }

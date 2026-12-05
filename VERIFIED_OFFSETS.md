@@ -518,7 +518,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x2A11208` | `kPlayerLockOn` | The player's lock-on object: every player-class actor's +0xDC8 points at it (constructor `exe+0x3A7A40`), the friend's copy's too; +4 its target info {u32 actor handle, u32 part, u32 handle, s32 -1} | obj | Two-copy bench `scaffold` (the slot read in both games); Ghidra | 2026-11-14 |
 | `exe+0x2A11270` | `kLastGimmick` | The last gimmick: the object an event with object id 0x6BE `LAST_GIMMICK` is anchored on (`exe+0x3FB000`); set by `exe+0x3AABE0` for signal 8 / 0x82 (F959) | u64 ptr | Interactive two-copy bench `AL14_MS_O`: the host's took each switch as it fired | 2026-11-27 |
 | `exe+0x2A11400` |  | Status word: bit 1 (0x2) secure mode, set by 1/154 and cleared by 1/264 (F1106); bit 0x100000 Pete's curtain (F644) | u32 | Bench `elevator --buildings`: the host copy 0x18406 to 0x18404 at its 1/264 | 2026-12-04 |
-| `exe+0x2A11404` | `kAntiInBattle` / `kBattle` / `kRcMode` | Battle state: 0 calm, 1 while enemies are around (the frame update sets it), 2 forced (`exe+0x3AB690`; rooms flagged 'always battle'); Limits need it non-zero | u32 | Bench 2026-10-05: 0 in the house, 1 near enemies, 0 after; bench `gym_limit` 2026-10-25: 2 held with no enemies and a Limit ran | 2026-10-25 |
+| `exe+0x2A11404` | `kBattle` | Battle state: 0 calm, 1 while enemies are around (the frame update sets it), 2 forced (`exe+0x3AB690`; rooms flagged 'always battle'); Limits need it non-zero | u32 | Bench 2026-10-05: 0 in the house, 1 near enemies, 0 after; bench `gym_limit` 2026-10-25: 2 held with no enemies and a Limit ran | 2026-10-25 |
 | `exe+0x2A11880` / `exe+0x2A11884` / `exe+0x2A118C0` | `kIconState` (the first) | The item window's one icon slot: u32 state (0 ready, 1 loading (Ghidra), 2 taken by a box), u32 take count, the icon image; its icon id is `exe+0x74ACF0` (F709) | u32 / u32 / image | Bench icon probe: 2, 1 while a lone box shows; 0, 0 after | 2026-11-18 |
 | `exe+0x2A163F0` | `kTargetPool` | The scripts' target pool: 144 slots of 0x14 bytes (F649) | 144 x 0x14 | Bench `scaffold`: the guard's read of the list matched the script's frees; layout from Ghidra | 2026-11-16 |
 | `exe+0x2A16F30` | `kTargetFreeList` | The pool's free list: slot numbers, the count's worth valid (F649) | 144 x s32 | Bench `scaffold`: the guard's read of the list matched the script's frees; layout from Ghidra | 2026-11-16 |
@@ -3160,7 +3160,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2A11268` | `kKeptSora` |  | F32 |
 | `exe+0x2A11270` | `kLastGimmick` | section 2 | F959, F960, L1552, L2135 |
 | `exe+0x2A11208` | `kPlayerLockOn` |  | F596, F598, L344 |
-| `exe+0x2A11404` | `kAntiInBattle` / `kBattle` / `kRcMode` | section 2 | F173, L68, L132 |
+| `exe+0x2A11404` | `kBattle` | section 2 | F173, L68, L132 |
 | `exe+0x2A11498` | `kListTable` |  | F134, L67 |
 | `exe+0x2A114A0` | `kPauseSlots` |  | L2115, L2126 |
 | `exe+0x2A11880` | `kIconState` | section 2 | F709, F711 |

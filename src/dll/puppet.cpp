@@ -2306,7 +2306,6 @@ constexpr std::uintptr_t kFormRoll = 0x421D60;
 constexpr std::uint8_t kFormRollBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
                                            0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uintptr_t kAntiPoints = 0x9ACCC0;      // i32: save (exe+0x9A98B0) + 0x3410
-constexpr std::uintptr_t kAntiInBattle = 0x2A11404;   // u32, != 0 = Anti allowed
 constexpr std::uintptr_t kFormPartyCheck = 0x400740;  // int(form): 0 = the party allows it
 constexpr std::uintptr_t kStatAntiFlags = 0x1E4;      // u32 in the stat block, bit 15 = Anti chance 100
 using PFN_FormRoll = int(__fastcall*)(std::uintptr_t player, int form);
@@ -2321,7 +2320,7 @@ int __fastcall HookFormRoll(std::uintptr_t player, int form) {
     int certain = -1;  // the stat's bit 15 before the roll: Anti certain (an ability such as Light & Darkness?)
     __try {
         before = *reinterpret_cast<const int*>(ExeBase() + kAntiPoints);
-        battle = *reinterpret_cast<const std::uint32_t*>(ExeBase() + kAntiInBattle);
+        battle = *reinterpret_cast<const std::uint32_t*>(ExeBase() + game::kBattle);
         party = reinterpret_cast<int(__fastcall*)(int)>(ExeBase() + kFormPartyCheck)(6);
         auto stats = *reinterpret_cast<const std::uintptr_t*>(player + kActorStats);
         if (stats) flags = reinterpret_cast<std::uint32_t*>(stats + kStatAntiFlags);

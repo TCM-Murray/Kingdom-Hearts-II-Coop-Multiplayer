@@ -80,7 +80,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kBattle = 0x2A11404;      // u32: 1 while enemies are around
 constexpr std::uintptr_t kActorMotion = 0x180;
 constexpr std::uintptr_t kActorMotionClock = 0x19C;  // f32 frames since the motion started
 constexpr int kMotionKnockedOut = 54, kMotionIdle = 0;
@@ -782,7 +781,7 @@ void DownedFrame() {
             g_dieWanted = true;
             return;
         }
-        bool battle = Read<std::uint32_t>(kBattle) != 0;
+        bool battle = Read<std::uint32_t>(game::kBattle) != 0;
         g_calmSince = battle ? 0 : (g_calmSince ? g_calmSince : g_frame);
         if (g_frame - g_since >= static_cast<std::uint64_t>(g_downFrames) ||
             (g_calmSince && g_frame - g_calmSince >= kAfterBattleFrames))

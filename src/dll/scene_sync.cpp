@@ -116,7 +116,6 @@ constexpr ULONGLONG kEndCapMs = 10000;
 constexpr std::uintptr_t kRunSettings = 0x3AABE0;  // (settings, arg) -> u64
 constexpr std::uint8_t kRunSettingsBytes[] = {0x40, 0x55, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28};
 constexpr std::uintptr_t kChoiceReturn = 0x3BCFBB;  // the choice window's call (exe+0x3BCFB6) returns here
-constexpr std::uintptr_t kBattle = 0x2A11404;       // u32 battle state, != 0 in a fight
 constexpr std::uintptr_t kInfoBar = 0x17B710;       // (text): the top-left INFO bar (story_sync.cpp)
 constexpr std::uint8_t kInfoBarBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 constexpr std::uint64_t kWantEvery = 30;   // frames between WANTs while we wait
@@ -495,7 +494,7 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
         Send(kAsk, here, id, settings, 0);
     }
     // Not in a fight: a player who can't see would only be hit there; the area still waits for both to stand in it.
-    if (g_blackOn && !g_black && Read<std::uint32_t>(ExeBase() + kBattle) == 0) {
+    if (g_blackOn && !g_black && Read<std::uint32_t>(ExeBase() + game::kBattle) == 0) {
         g_black = true;
         g_circleArmed = false;
         // Start too: with no fight on it would open our own full menu, with every other button blocked. The other
@@ -823,7 +822,7 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
         return false;
     }
     if (!event && !moves) return false;  // no cutscene and no move to another room: not ours to share
-    if (!PeerConnected() || Read<std::uint32_t>(ExeBase() + kBattle) != 0) {
+    if (!PeerConnected() || Read<std::uint32_t>(ExeBase() + game::kBattle) != 0) {
         Log("scene sync: our %s runs settings %u (scene %s) here only: %s", how, settings, EventName(event, name),
             PeerConnected() ? "a fight is on" : "no other player connected");
         return false;
@@ -973,7 +972,7 @@ void EventsFrame() {
     if (g_mine.valid) {
         if (loading || !SamePlace(g_mine.where, Here()))
             CancelMine("we left the room", false);
-        else if (Read<std::uint32_t>(ExeBase() + kBattle) != 0)
+        else if (Read<std::uint32_t>(ExeBase() + game::kBattle) != 0)
             CancelMine("a fight started", true);
         else if (!PeerConnected())
             CancelMine("the other game went quiet", true);
@@ -1165,11 +1164,11 @@ void SceneSyncFrame() {
         const char* why = loading                                         ? "a room load started"
                           : g_heldGroup == 0xFFFF                         ? "our Sora is no longer in the area"
                           : !PeerConnected()                              ? "the other game is gone"
-                          : Read<std::uint32_t>(ExeBase() + kBattle) != 0 ? "a fight started"
+                          : Read<std::uint32_t>(ExeBase() + game::kBattle) != 0 ? "a fight started"
                           : off                                           ? "our player called it off"
                                                                           : nullptr;
         if (why) EndBlack(why, off && !loading && g_heldGroup != 0xFFFF && PeerConnected() &&
-                                   Read<std::uint32_t>(ExeBase() + kBattle) == 0, loading);
+                                   Read<std::uint32_t>(ExeBase() + game::kBattle) == 0, loading);
         else if (!MenuLately()) KeepInfo(7);
     } else if (!loading && !MenuLately() && g_heldGroup == 0xFFFF && g_peerArea.valid &&
                GetTickCount64() - g_peerArea.ms < kAreaFreshMs && SamePlace(g_peerArea.where, Here())) {

@@ -97,7 +97,6 @@ constexpr std::uintptr_t kCmdUsable = 0x3B6A10;    // (entry, player): the playe
 constexpr std::uintptr_t kCollision = 0x3B5650;    // (actor, 1, -1): its first body shape of kind 1
 constexpr std::uintptr_t kShapeOf = 0x3C9C00;      // (shape, actor, body shape): the actor's reach shape
 constexpr std::uintptr_t kShapesMeet = 0x3C94C0;   // (shape, shape): they overlap
-constexpr std::uintptr_t kRcMode = 0x2A11404;      // u32: non-zero = only commands with entry flag 0x10 (exe+0x3ABB20)
 constexpr std::uint8_t kReactionEventBytes[] = {0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x60};
 // (trigger, motion step): a motion's trigger; type 0x14 (byte +4) offers command +6 into the player's menu slot 1 and
 // sets the player's chain (+0x638) and +0x18C bit 17, whichever actor (step +0x10) plays the motion (F366).
@@ -720,7 +719,7 @@ int CheckAttack(std::uintptr_t attack, std::uint32_t cmd, std::uintptr_t player,
     std::uintptr_t entry = reinterpret_cast<PFN_CmdEntry>(ExeBase() + kCmdEntry)(static_cast<int>(cmd));
     if (!entry) return kAtkNoEntry;
     std::uint32_t flags = Read<std::uint32_t>(entry + 0xC);
-    if (Read<std::uint32_t>(ExeBase() + kRcMode) && !(flags & 0x10)) return kAtkMode;
+    if (Read<std::uint32_t>(ExeBase() + game::kBattle) && !(flags & 0x10)) return kAtkMode;
     if ((flags & 0x40) && (!((Read<std::uint32_t>(player + 0x18C) >> 21) & 1) ||
                            Read<std::uint32_t>(player + 0x638) != Read<std::uint16_t>(entry + 0x22)))
         return kAtkChain;  // a chain: the player's window must be open for the command it follows
