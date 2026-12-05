@@ -164,7 +164,6 @@ constexpr std::uintptr_t kPlace = 0x3B64D0;         // (actor, float[4]): trap_o
 constexpr std::uintptr_t kHitback = 0x3D4960;       // (actor, float[4], float power): trap_obj_hitback (1/146, exe+0x42B720)
 // trap_camera_reset (1/295, no arguments) is run through the game's own trap: exe+0x430B60 = exe+0x165A40(the camera).
 // trap_camera_watch (1/207, exe+0x430B80; F390) = these three on a 24-byte target {handle, mode, handle, -1, ...}:
-constexpr std::uintptr_t kWatchSet = 0x3BEE60;      // (target, actor, mode 0)
 constexpr std::uintptr_t kWatch = 0x176310;         // (target): the camera's mode 3, watching it
 // host: the copy free this long = let go. 30 (0.5 s) before session 37: with the friend's own 0.5 s wait after the let
 // go, its Sora stood ~1 s in Data Roxas's steal after the host's script had let go (two-PC run 2026-10-16 20:26:48).
@@ -1636,7 +1635,7 @@ void Apply(const Event& e) {
         __try {
             alignas(8) std::uint32_t target[6] = {};  // 24 bytes as the game's own: exe+0x176310 reads +0x10 too
             reinterpret_cast<PFN_Ptr>(exe + game::kTargetInit)(target);
-            reinterpret_cast<PFN_WatchSet>(exe + kWatchSet)(target, watched, 0);
+            reinterpret_cast<PFN_WatchSet>(exe + game::kTargetSet)(target, watched, 0);
             reinterpret_cast<PFN_Ptr>(exe + kWatch)(target);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             ++g_skipped;
