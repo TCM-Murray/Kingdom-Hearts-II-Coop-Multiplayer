@@ -1431,7 +1431,6 @@ HitClaim g_hitClaimOut {};
 float g_revengeMult = 1.0f;
 constexpr float kRevengeMultMax = 10.0f;
 std::uint32_t g_hitsPlayed = 0, g_hitsHpOnly = 0, g_hitsWhole = 0;
-constexpr std::uintptr_t kRecordAttacker = 0x411300;  // (enemy, attacker): see aggro.cpp
 using PFN_RecordAttacker = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
 
 // TODO 1.40 (your decision 2026-10-13, option (a)): the friend's damage reaches the host's enemies only through its
@@ -1485,7 +1484,7 @@ void ApplyPartClaim(LocalEnemy& le, const PendingClaim& c) {
     int after = PuppetApplyStat(le.actor, -damage, c.stat, c.react);
     if (std::uintptr_t copy = PuppetCloneActor()) {
         g_recordingClaim = true;
-        reinterpret_cast<PFN_RecordAttacker>(ExeBase() + kRecordAttacker)(le.actor, copy);
+        reinterpret_cast<PFN_RecordAttacker>(ExeBase() + game::kRecordAttacker)(le.actor, copy);
         g_recordingClaim = false;
     }
     bool told = PuppetTellScriptHit(le.actor, damage, c.stat);
@@ -1552,7 +1551,7 @@ void ApplyClaims(LocalEnemy& le) {
             if (le.cachedOk) le.cached.hp = after;
             if (std::uintptr_t copy = PuppetCloneActor()) {
                 g_recordingClaim = true;
-                reinterpret_cast<PFN_RecordAttacker>(ExeBase() + kRecordAttacker)(le.actor, copy);
+                reinterpret_cast<PFN_RecordAttacker>(ExeBase() + game::kRecordAttacker)(le.actor, copy);
                 g_recordingClaim = false;
             }
             ++g_claimsApplied;

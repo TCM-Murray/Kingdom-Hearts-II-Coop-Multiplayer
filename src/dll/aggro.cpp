@@ -49,7 +49,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kRecordAttacker = 0x411300;
 constexpr std::uint8_t kRecordAttackerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uintptr_t kSetTarget = 0x3BE2B0;
 constexpr std::uint8_t kSetTargetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57};
@@ -1009,7 +1008,7 @@ void AggroInit() {
                      reinterpret_cast<void**>(&g_realBrain), "enemy brain (one brain)");
     // Also for world sync (TODO 1.40): each hit's attacker decides whether the hit counts in co-op.
     if (g_aggroLog || EnvInt("KH2COOP_OWN_HITS_ONLY", 1) == 1)
-        HookFunction(kRecordAttacker, kRecordAttackerBytes, sizeof(kRecordAttackerBytes),
+        HookFunction(game::kRecordAttacker, kRecordAttackerBytes, sizeof(kRecordAttackerBytes),
                      reinterpret_cast<void*>(HookRecordAttacker), reinterpret_cast<void**>(&g_realRecordAttacker),
                      "RecordAttacker (each hit's attacker)");
     if (!g_aggroLog && !g_copyAggro && !g_downedAggro) return;
