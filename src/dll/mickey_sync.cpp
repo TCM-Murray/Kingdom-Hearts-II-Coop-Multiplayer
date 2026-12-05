@@ -237,17 +237,12 @@ std::uintptr_t g_handBackSora = 0, g_handBackMickey = 0;
 std::uintptr_t g_lyingSora = 0;
 constexpr int kLyingMotion = 252;
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
-std::uintptr_t Head() { return Read<std::uintptr_t>(game::kListHead); }
+std::uintptr_t Head() { return ReadExe<std::uintptr_t>(game::kListHead); }
 std::uint8_t Me() { return g_host ? 1 : 2; }
-std::uintptr_t GameOverObj() { return Read<std::uintptr_t>(game::kGameOver); }
+std::uintptr_t GameOverObj() { return ReadExe<std::uintptr_t>(game::kGameOver); }
 
 bool PeerInRoom(PeerPose& p) {
-    return AvatarLinkPeerNow(p) && p.world == Read<std::uint8_t>(game::kNow) && p.room == Read<std::uint8_t>(game::kNow + 1);
+    return AvatarLinkPeerNow(p) && p.world == ReadExe<std::uint8_t>(game::kNow) && p.room == ReadExe<std::uint8_t>(game::kNow + 1);
 }
 
 // Our game's own rule (the Game Over ctor): Mickey only where the room's mission allows him; then
@@ -256,10 +251,10 @@ bool OurChance(float& chance) {
     chance = 0.0f;
     __try {
         if (!reinterpret_cast<PFN_Allowed>(ExeBase() + kMickeyAllowed)()) return false;
-        std::uintptr_t table = Read<std::uintptr_t>(kRollTable);
+        std::uintptr_t table = ReadExe<std::uintptr_t>(kRollTable);
         if (!table) return false;
         float base = *reinterpret_cast<const float*>(table + 0xD8), floor = *reinterpret_cast<const float*>(table + 0xDC);
-        chance = std::pow(base, static_cast<float>(Read<std::uint16_t>(kAppearances)));
+        chance = std::pow(base, static_cast<float>(ReadExe<std::uint16_t>(kAppearances)));
         if (chance < floor) chance = floor;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -334,7 +329,7 @@ std::uint32_t g_cameraSets = 0;
 bool g_hudOk = false;
 std::uint32_t g_hudSets = 0;
 void HudOnOurSora() {
-    if (!g_hudOk || !g_loserSora || Read<std::uintptr_t>(game::kHudParty) == g_loserSora) return;
+    if (!g_hudOk || !g_loserSora || ReadExe<std::uintptr_t>(game::kHudParty) == g_loserSora) return;
     __try {
         reinterpret_cast<void(__fastcall*)(int, std::uintptr_t)>(ExeBase() + game::kHudSet)(0, g_loserSora);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -346,7 +341,7 @@ void HudOnOurSora() {
 }
 
 void CameraOnOurSora() {
-    if (!g_cameraOk || !g_loserSora || Read<std::uintptr_t>(game::kCameraTarget) == g_loserSora) return;
+    if (!g_cameraOk || !g_loserSora || ReadExe<std::uintptr_t>(game::kCameraTarget) == g_loserSora) return;
     __try {
         reinterpret_cast<void(__fastcall*)(std::uintptr_t, int)>(ExeBase() + kCameraSet)(g_loserSora, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -388,7 +383,7 @@ void Reset(const char* why) {
 // already left (his own motion's script may have done it) or the call doesn't match this build.
 bool OurMickeyLeaves(bool lastHp) {
     std::uintptr_t mickey = g_ourMickey;
-    bool out = mickey && Read<std::uintptr_t>(game::kPlayerPtr) == mickey;
+    bool out = mickey && ReadExe<std::uintptr_t>(game::kPlayerPtr) == mickey;
     ForgetOurMickey();
     if (!out) return false;
     auto leave = g_realLeave;
@@ -405,11 +400,11 @@ bool OurMickeyLeaves(bool lastHp) {
         Log("mickey: exception in Mickey's leave");
         return false;
     }
-    g_handBackSora = Read<std::uintptr_t>(game::kPlayerPtr);  // our Sora; Mickey stays the list head a few seconds (your
+    g_handBackSora = ReadExe<std::uintptr_t>(game::kPlayerPtr);  // our Sora; Mickey stays the list head a few seconds (your
     g_handBackMickey = mickey;                          // report 2026-10-21: the winner saw our copy spin meanwhile)
     Log("mickey: our Mickey left (the game's %s exit): the player is %s again",
         leave == g_realLeave ? "Healing Light" : "last-HP",
-        Read<std::uintptr_t>(game::kPlayerPtr) == Head() ? "our Sora" : ModelOf(Read<std::uintptr_t>(game::kPlayerPtr)));
+        ReadExe<std::uintptr_t>(game::kPlayerPtr) == Head() ? "our Sora" : ModelOf(ReadExe<std::uintptr_t>(game::kPlayerPtr)));
     return true;
 }
 
@@ -496,7 +491,7 @@ std::uint64_t __fastcall HookUpdate(int* obj) {
     if (answered && g_peerChoice == kChoiceMickey) {
         obj[kGoState / 4] = kStateLeave;
         std::uintptr_t sora = Head();
-        std::uint16_t counts[2] = {Read<std::uint16_t>(kAppearances), Read<std::uint16_t>(kAppearances + 2)};
+        std::uint16_t counts[2] = {ReadExe<std::uint16_t>(kAppearances), ReadExe<std::uint16_t>(kAppearances + 2)};
         g_skipSpawn = !g_puppetOn;
         g_loserSpawning = g_puppetOn;
         g_loserSpawnSora = sora;
@@ -506,14 +501,14 @@ std::uint64_t __fastcall HookUpdate(int* obj) {
         g_role = Role::None;
         g_rescue = true;
         g_theirMickey = true;
-        std::uintptr_t player = Read<std::uintptr_t>(game::kPlayerPtr);
+        std::uintptr_t player = ReadExe<std::uintptr_t>(game::kPlayerPtr);
         if (g_puppetOn && player && player != sora) {
             // Only the winner's save counts this Mickey (the spawn raised ours too).
             auto* count = reinterpret_cast<std::uint16_t*>(ExeBase() + kAppearances);
             count[0] = counts[0];
             count[1] = counts[1];
             g_ourMickey = player;
-            g_loserSora = Read<std::uintptr_t>(kKeptSora);
+            g_loserSora = ReadExe<std::uintptr_t>(kKeptSora);
             g_poses = g_motions = g_motionsMissing = 0;
             g_lastSetMotion = 0xFFFFFFFF;
             InputBlock(static_cast<std::uint16_t>(~kStartButton));
@@ -628,7 +623,7 @@ void OnEvent(const Packet& p) {
         if (g_ourMickey) {  // our Mickey stands in: he leaves first, then our Sora as the winner's
             std::uintptr_t sora = g_loserSora;
             bool left = OurMickeyLeaves(p.value == kByLastHp);
-            bool up = static_cast<std::int32_t>(Read<std::uint32_t>(game::kSoraSlot)) > 0;
+            bool up = static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot)) > 0;
             if (p.value == kByLastHp) {
                 g_holdPending = true;  // down as in step 2 (once our Sora is the list head again), timer on
                 g_releaseAfterHold = true;
@@ -636,7 +631,7 @@ void OnEvent(const Packet& p) {
             } else if (!left) {
                 // He wasn't the player any more: his own Healing Light motion may have run the game's exit here.
                 Log("mickey: Healing Light: our Mickey had already left (our Sora HP %d)%s", static_cast<int>(
-                    Read<std::uint32_t>(game::kSoraSlot)), up ? "" : ": we get up as in step 2");
+                    ReadExe<std::uint32_t>(game::kSoraSlot)), up ? "" : ": we get up as in step 2");
                 if (!up) {
                     g_holdPending = true;
                     g_reviveAfterHold = true;
@@ -646,7 +641,7 @@ void OnEvent(const Packet& p) {
                 __try {
                     g_realRevive(sora);  // what trap_obj_reraise does
                     Log("mickey: Healing Light: our Sora revived the game's way (trap_obj_reraise), HP %d",
-                        static_cast<int>(Read<std::uint32_t>(game::kSoraSlot)));
+                        static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot)));
                 } __except (EXCEPTION_EXECUTE_HANDLER) {
                     Log("mickey: exception in the Sora revive");
                 }
@@ -844,8 +839,8 @@ void MickeySyncFrame() {
     ++g_frame;
     __try {
         // A room change or a load (Continue reloads the same room): this Game Over and rescue are over.
-        std::uint8_t room[2] = {Read<std::uint8_t>(game::kNow), Read<std::uint8_t>(game::kNow + 1)};
-        bool inField = Read<std::uint8_t>(game::kInField) != 0;
+        std::uint8_t room[2] = {ReadExe<std::uint8_t>(game::kNow), ReadExe<std::uint8_t>(game::kNow + 1)};
+        bool inField = ReadExe<std::uint8_t>(game::kInField) != 0;
         g_loadFrames = inField ? 0 : g_loadFrames + 1;
         bool moved = room[0] != g_room[0] || room[1] != g_room[1];
         if (moved || g_loadFrames == 30) {
@@ -855,7 +850,7 @@ void MickeySyncFrame() {
         }
         g_settled = inField && !moved ? g_settled + 1 : 0;
         if (moved) g_chanceKnown = false;
-        bool battle = Read<std::uint32_t>(game::kBattle) != 0;
+        bool battle = ReadExe<std::uint32_t>(game::kBattle) != 0;
         if (battle != g_battle) {
             g_battle = battle;
             g_chanceKnown = false;
@@ -867,8 +862,8 @@ void MickeySyncFrame() {
         if (g_frame % 30 == 0) Send(kInfo, 0, 0, g_chanceKnown && g_ourOk ? 1 : 0, g_ourChance);
         if (g_host) {
             PeerPose p;
-            bool together = PeerInRoom(p) && Read<std::uint8_t>(game::kInField) && Head();  // not during a load
-            bool ourDown = DownedIsLying() || static_cast<std::int32_t>(Read<std::uint32_t>(game::kSoraSlot)) <= 0 || GameOverObj();
+            bool together = PeerInRoom(p) && ReadExe<std::uint8_t>(game::kInField) && Head();  // not during a load
+            bool ourDown = DownedIsLying() || static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot)) <= 0 || GameOverObj();
             bool theirDown = together && (p.downed || p.hp <= 0);
             if (together && (ourDown || theirDown) && !g_rollEpoch) Roll();
             bool calm = !ourDown && !theirDown && !g_rescue && g_role == Role::None;
@@ -879,7 +874,7 @@ void MickeySyncFrame() {
             }
             if (g_frame % 10 == 0) Send(kRoll, g_rollEpoch, g_rollWinner);
         }
-        if (g_holdPending && Read<std::uint8_t>(game::kInField) && Head() && Head() == Read<std::uintptr_t>(game::kPlayerPtr)) {
+        if (g_holdPending && ReadExe<std::uint8_t>(game::kInField) && Head() && Head() == ReadExe<std::uintptr_t>(game::kPlayerPtr)) {
             g_holdPending = false;
             g_lyingSora = 0;
             DownedMickeyHold();
@@ -888,9 +883,9 @@ void MickeySyncFrame() {
             if (g_endAfterHold) DownedMickeyEnd();
             g_releaseAfterHold = g_reviveAfterHold = g_endAfterHold = false;
         }
-        if (g_ourMickey && (Read<std::uintptr_t>(game::kPlayerPtr) != g_ourMickey || !g_rescue)) {
+        if (g_ourMickey && (ReadExe<std::uintptr_t>(game::kPlayerPtr) != g_ourMickey || !g_rescue)) {
             Log("mickey: our Mickey is no longer the player (player now %s): stand-in over",
-                ModelOf(Read<std::uintptr_t>(game::kPlayerPtr)));
+                ModelOf(ReadExe<std::uintptr_t>(game::kPlayerPtr)));
             ForgetOurMickey();
         }
         if (g_ourMickey) {  // again if anything gave them back to Mickey
@@ -918,13 +913,13 @@ void MickeySyncFrame() {
         // Mickey's exit sets in the frame our get-up starts, so the other player's get-up starts with ours (your request
         // 2026-10-21): the list head only turns back at the get-up's end (4.8 s later, bench 07:24:48.5 -> 53.3).
         if (g_handBackSora && Head() != g_handBackMickey) g_handBackSora = g_handBackMickey = 0;  // Mickey's gone
-        std::int32_t hp = static_cast<std::int32_t>(Read<std::uint32_t>(game::kSoraSlot));
-        if (g_rescue && g_rescueSora && !GameOverObj() && Read<std::uintptr_t>(game::kPlayerPtr) == g_rescueSora && hp > 0) {
+        std::int32_t hp = static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot));
+        if (g_rescue && g_rescueSora && !GameOverObj() && ReadExe<std::uintptr_t>(game::kPlayerPtr) == g_rescueSora && hp > 0) {
             if (Head() != g_rescueSora) {  // until the list head is our Sora again, the pose we send stays our Sora's
                 g_handBackSora = g_rescueSora;
                 g_handBackMickey = Head();
             }
-            bool full = hp >= static_cast<std::int32_t>(Read<std::uint32_t>(game::kSoraSlot + 4));
+            bool full = hp >= static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot + 4));
             Log(full ? "mickey: Healing Light: our Sora is up; the other player gets up too"
                      : "mickey: Mickey's last HP got our Sora up with HP %d: the other player stays down (normal down)", hp);
             SendEvent(kRevived, g_goEpoch, full ? kByHealingLight : kByLastHp);
