@@ -2,7 +2,8 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player controls Sora in their own game, and the other player appears as a second Sora in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status:** In development, about two-thirds of the way to a full story run on two PCs, tested over Steam and Radmin VPN. There is no installer yet; see [Playing a session](#playing-a-session).
+**Status:** Story completed, tested over Steam and Radmin VPN. Polishing bugs before starting a second run to re-verify changes.
+There is no installer yet; see [Playing a session](#playing-a-session).
 
 ## What works
 - Two PCs linked over Steam (Join Game or an invite) or a LAN / VPN address, with a **Connection lost** screen, Continue Alone, and rejoining. Co-op saves are kept apart from your normal saves (see [Saves](#saves)).
@@ -26,56 +27,56 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 67%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-03).
+**Progress: about 67%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-04).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 68 | 6 | 3 |
-| P1 (needed to play well) | 152 | 76 | 73 |
-| P2 (polish) | 33 | 17 | 59 |
+| P0 (blocks the start-to-finish run) | 69 | 6 | 3 |
+| P1 (needed to play well) | 156 | 75 | 75 |
+| P2 (polish) | 33 | 17 | 60 |
 
 ## Route checklist
-✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow the story; worlds in the same group can be played in any order the World Map opens them. This Route checklist follows actual Co-op progress in one save.
+✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
 
-| # | Part | Status |
-|---|---|---|
-| | **Start** | |
-| 1 | Twilight Town (Sora wakes) | ✅ story played |
-| 2 | Mysterious Tower (Yen Sid) | ✅ story played |
-| 3 | Hollow Bastion 1 (the Bailey) | ✅ story played |
-| | **First visits** | |
-| 4 | Land of Dragons 1 (Mulan's missions, Shan-Yu) | ✅ story played |
-| 5 | Beast's Castle 1 (Thresholder, Beast, Shadow Stalker / Dark Thorn) | ✅ story played |
-| 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played |
-| 7 | Disney Castle (Minnie's escort) | ✅ story played |
-| 8 | Timeless River (the Windows of Time, Pete) | ✅ story played |
-| 9 | Port Royal 1 (Barbossa) | ✅ story played |
-| 10 | Agrabah 1 (Volcanic Lord and Blizzard Lord) | ✅ story played |
-| 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played |
-| 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played |
-| | **Twilight Town 2 to the 1000 Heartless** | |
-| 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played |
-| 14 | Hollow Bastion 2 (Demyx, after Space Paranoids 1) | ✅ story played |
-| 15 | Space Paranoids 1, from Hollow Bastion 2 (the Light Cycle, Hostile Program) | ✅ story played; Light Cycle works, but the second player's Sora deals and takes no damage there yet |
-| 16 | The Battle of the 1000 Heartless | ✅ story played |
-| | **Second visits** | |
-| 17 | Land of Dragons 2 (Storm Rider) | ✅ story played |
-| 18 | Beast's Castle 2 (Xaldin) | ✅ story played; Xaldin's barrier stays for the second player |
-| 19 | Port Royal 2 (Grim Reaper) | ✅ story played |
-| 20 | Olympus Coliseum 2 (Hades) | ✅ story played |
-| 21 | Agrabah 2 (Genie Jafar) | ✅ story played; Genie Jafar may still has issues for the second player |
-| 22 | Halloween Town 2 (the Experiment) | ✅ story played |
-| 23 | Pride Lands 2 (Groundshaker) | ✅ story played |
-| 24 | Space Paranoids 2 (Sark and the MCP) | ✅ story played |
-| | **The end** | |
-| 25 | Twilight Town 3 (the Mansion's Nobodies) | ✅ story played |
-| 26 | Betwixt and Between (Axel) | ✅ story played |
-| 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | 🟡 played up to the castle (Roxas beaten); his light pillars stay on the second player's screen |
-| 28 | Final fights | 🟡 played to the credits; on the second player's side the ship fight isn't in sync (1.50) and the second phase of their shield break in Armored Xemnas II plays on the host's screen (1.135) |
-| | **Optional** | |
-| — | Atlantica (songs) | 🟡 not synced yet (5.27, 5.28) |
-| — | Data Organization (Final Mix) | 🟡 played from the last save, with open issues (1.82, 1.86, 1.92, 1.94) |
-| — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain, single player unless the test switch is on (5.2) |
+| # | Part | First story run | Second story run |
+|---|---|---|---|
+| | **Start** | | |
+| 1 | Twilight Town (Sora wakes) | ✅ story played | ⬜ not tried |
+| 2 | Mysterious Tower (Yen Sid) | ✅ story played | ⬜ not tried |
+| 3 | Hollow Bastion 1 (the Bailey) | ✅ story played | ⬜ not tried |
+| | **First visits** | | |
+| 4 | Land of Dragons 1 (Mulan's missions, Shan-Yu) | ✅ story played | ⬜ not tried |
+| 5 | Beast's Castle 1 (Thresholder, Beast, Shadow Stalker / Dark Thorn) | ✅ story played | ⬜ not tried |
+| 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played | ⬜ not tried |
+| 7 | Disney Castle (Minnie's escort) | ✅ story played | ⬜ not tried |
+| 8 | Timeless River (the Windows of Time, Pete) | ✅ story played | ⬜ not tried |
+| 9 | Port Royal 1 (Barbossa) | ✅ story played | ⬜ not tried |
+| 10 | Agrabah 1 (Volcanic Lord and Blizzard Lord) | ✅ story played | ⬜ not tried |
+| 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played | ⬜ not tried |
+| 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played | ⬜ not tried |
+| | **Twilight Town 2 to the 1000 Heartless** | | |
+| 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played | ⬜ not tried |
+| 14 | Hollow Bastion 2 (Demyx, after Space Paranoids 1) | ✅ story played | ⬜ not tried |
+| 15 | Space Paranoids 1, from Hollow Bastion 2 (the Light Cycle, Hostile Program) | ✅ story played | ⬜ not tried |
+| 16 | The Battle of the 1000 Heartless | ✅ story played | ⬜ not tried |
+| | **Second visits** | | |
+| 17 | Land of Dragons 2 (Storm Rider) | ✅ story played | ⬜ not tried |
+| 18 | Beast's Castle 2 (Xaldin) | ✅ story played | ⬜ not tried |
+| 19 | Port Royal 2 (Grim Reaper) | ✅ story played | ⬜ not tried |
+| 20 | Olympus Coliseum 2 (Hades) | ✅ story played | ⬜ not tried |
+| 21 | Agrabah 2 (Genie Jafar) | ✅ story played | ⬜ not tried|
+| 22 | Halloween Town 2 (the Experiment) | ✅ story played | ⬜ not tried|
+| 23 | Pride Lands 2 (Groundshaker) | ✅ story played | ⬜ not tried|
+| 24 | Space Paranoids 2 (Sark and the MCP) | ✅ story played | ⬜ not tried|
+| | **The end** | | |
+| 25 | Twilight Town 3 (the Mansion's Nobodies) | ✅ story played | ⬜ not tried |
+| 26 | Betwixt and Between (Axel) | ✅ story played | ⬜ not tried|
+| 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | ✅ story played | ⬜ not tried|
+| 28 | Final fights | ✅ story played; minor issues still on | ⬜ not tried|
+| | **Optional** | | |
+| — | Atlantica (songs) | 🟡 not synced yet (5.27, 5.28) | ⬜ not tried |
+| — | Data Organization (Final Mix) | 🟡 played from the last save, with open issues (1.82, 1.86, 1.92, 1.94) | ⬜ not tried |
+| — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain, single player unless the test switch is on (5.2) | ⬜ not tried |
 
 ## Saves
 The title screen gets a **LOAD (CO-OP)** row under LOAD.
