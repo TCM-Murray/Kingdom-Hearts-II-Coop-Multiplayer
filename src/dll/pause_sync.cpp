@@ -50,7 +50,6 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint8_t kMenuNone = 0xFF, kMenuCombatPause = 0x08, kMenuFlightPause = 0x0B, kMenuStart = 0x0A;
-constexpr std::uintptr_t kSceneState = 0xB65210;  // u32: 3 = a story cutscene is playing (its pause is menu 0x08 too)
 constexpr std::uint16_t kStart = 0x0008;  // raw slot button bit (PS2 layout)
 
 constexpr std::uint32_t kMagic = 0x5032484B;  // "KH2P"
@@ -256,7 +255,7 @@ void StartMenuFrame(std::uint8_t menu) {
     else if (menu != kMenuNone) why = "a menu of the game's";
     else if (DownedIsDown()) why = "Sora is down", hold = true;
     else if (Read<std::uint32_t>(game::kBattle) && Read<std::uint8_t>(game::kInField)) why = "a fight", hold = true;
-    else if (Read<std::int32_t>(kSceneState) == 3) why = "a cutscene", hold = true;
+    else if (Read<std::int32_t>(game::kSceneState) == 3) why = "a cutscene", hold = true;
     else why = LinkMenuStartRefusal(&hold);
     if (!why) {
         g_answered = s;
@@ -468,7 +467,7 @@ void PauseSyncFrame() {
         g_wantActive = false;
         return;
     }
-    bool scene = Read<std::int32_t>(kSceneState) == 3;
+    bool scene = Read<std::int32_t>(game::kSceneState) == 3;
     bool canPause = g_want && menu == kMenuNone &&
                     ((Read<std::uint32_t>(game::kBattle) != 0 && Read<std::uint8_t>(game::kInField)) || scene || GummiFlightFlying());
     // Our wait screen (a pause menu too) is link_menu's to close, not a pause of ours to press shut.

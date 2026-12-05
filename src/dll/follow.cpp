@@ -48,7 +48,6 @@ constexpr std::uint8_t kRequestTransitionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08
 // can be checked against what we see in game):
 using game::kFrozenGroups;
 using game::kTreasureInfo;
-constexpr std::uintptr_t kSceneState = 0xB65210;       // u32: 3 = a story cutscene is playing
 // Lead (Ghidra session 28): the load task RequestTransition makes; cleared when that task starts the load.
 using game::kLoadTask;
 
@@ -606,7 +605,7 @@ void FollowOnHostLocation(std::uint8_t world, std::uint8_t room, std::uint8_t do
 
 const char* FollowNotSafeNow() {
     const char* why = NotSafeReason();
-    if (!why && Read<std::int32_t>(kSceneState) == 3) why = "in a cutscene";
+    if (!why && Read<std::int32_t>(game::kSceneState) == 3) why = "in a cutscene";
     if (!why && MoveOnItsWay()) why = "another room change is on its way";
     return why;
 }

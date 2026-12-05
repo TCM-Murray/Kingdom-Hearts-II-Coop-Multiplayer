@@ -39,7 +39,6 @@ constexpr std::uintptr_t kSkip = 0x2CFCD0;  // (): the pause menu's Skip Scene (
 constexpr std::uint8_t kSkipBytes[] = {0xC6, 0x05, 0xC5, 0x52, 0x89, 0x00, 0x01, 0xE9};
 constexpr std::uintptr_t kSkipRequest = 0xB64F9C;  // u8: 1 = end the scene on its next frame
 constexpr std::uintptr_t kSceneFrame = 0xB64F98;   // s32: the scene's frame
-constexpr std::uintptr_t kSceneState = 0xB65210;  // u32: 3 = playing, 4 = ending (skipped or done)
 constexpr std::uintptr_t kSceneName = 0xB65578;   // char[]: the scene's name (SetProject), e.g. hb_event_107
 constexpr int kScenePlaying = 3;
 constexpr std::uint32_t kMagic = 0x4B32484B;  // "KH2K"
@@ -100,7 +99,7 @@ void Send(const char* scene) {
 
 // The menu asks only while the scene is playing past its first frames, with no skip pending.
 bool Skippable() {
-    return Read<std::int32_t>(kSceneState) == kScenePlaying && Read<std::int32_t>(kSceneFrame) > 9 &&
+    return Read<std::int32_t>(game::kSceneState) == kScenePlaying && Read<std::int32_t>(kSceneFrame) > 9 &&
            Read<std::uint8_t>(kSkipRequest) == 0;
 }
 
@@ -111,7 +110,7 @@ void __fastcall HookSkip() {
         if (g_refusedLogs++ < 50) Log("skip sync: our Skip Scene refused in '%s': only the host skips cutscenes", scene);
         return;
     }
-    bool playing = Read<std::int32_t>(kSceneState) == kScenePlaying;
+    bool playing = Read<std::int32_t>(game::kSceneState) == kScenePlaying;
     g_real();
     if (!g_host || !playing) return;
     Send(scene);
@@ -174,7 +173,7 @@ void SkipSyncOnPacket(const char* buf, int n) {
     p.scene[sizeof(p.scene) - 1] = 0;
     char ours[32];
     SceneName(ours, sizeof(ours));
-    bool playing = Read<std::int32_t>(kSceneState) == kScenePlaying;
+    bool playing = Read<std::int32_t>(game::kSceneState) == kScenePlaying;
     g_pending = {true, playing, {}, g_frame + kPendingFrames};
     strncpy_s(g_pending.scene, p.scene, _TRUNCATE);
     Log("skip sync: the host skipped '%s' (its skip %u); %s", p.scene, p.id,
