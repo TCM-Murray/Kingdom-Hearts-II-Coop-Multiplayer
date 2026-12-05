@@ -1167,6 +1167,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1133 | After the host's script place (1/148), the friend's Sora left on its own capture's anchor stands where the host's copy does: in one Facedown bench held trace 0 corrected under 5, and the 561 shot took its base on story Xemnas as the host's does. | two-copy bench `facedown --by B` | 2026-12-05 |
 | F1134 | 1/1 `trap_obj_set_rot` takes the facing angle in radians as its float argument; 1/79 set_dir with (sin, 0, cos) of it gave the friend's Sora the same facing (Genie Jafar's 172.4 deg before Roll Up's capture). | interactive bench `jafar_rc --human B` | 2026-12-05 |
 | F1135 | With the friend's Sora on its anchor and turned as the copy (F1133, F1134), Genie Jafar's Roll Up and Spin Burst shots took their base on Jafar, about (300, -22450, 500), as the host's do, with no base rewrite, in four interactive Roll Ups. | interactive bench `jafar_rc --human B` | 2026-12-05 |
+| F1136 | `kSetAction` (`exe+0x3B4DA0`) with 0xA put the host's copy back from the carpet jump 0x14 onto the ride while the friend's Sora rode: 6 times in one `jafar_rc` bench, and each later Roll Up held to its Spin Burst (F1131). | two-copy bench `jafar_rc --rounds 3` | 2026-12-05 |
 
 ### Party, companions and Limits
 

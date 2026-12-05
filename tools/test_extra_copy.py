@@ -745,8 +745,8 @@ def hud_strip(copies, step, seconds, action, box=(0.80, 0.30, 1.0, 0.86), name="
 
 
 def carpet_revert(copies, a, out):
-    """TODO 1.311 (your rule 2026-11-27: the base game decides): Genie Jafar's room 07/05 (programs 62; --slot 62 loads
-    07/06 nearby). The carpet rider's action (0xA, flags 0x4012A: bit 0x20 empties the Drive list, L2142) offers no Drive:
+    """TODO 1.311 (your rule 2026-11-27: the base game decides): Genie Jafar's room 07/05 (programs 62,
+    warped to from the default save; slot 62 no longer starts in 07/06). The carpet rider's action (0xA, flags 0x4012A: bit 0x20 empties the Drive list, L2142) offers no Drive:
     with a full gauge, Drive is pressed six times, a frame each. The host's crash of 2026-11-27 came from a Revert after
     our ground idle (TODO 1.314) had let it Drive. PASS = no crash, the rider in action 0xA, the Drive page never opens."""
     host, friend = copies
