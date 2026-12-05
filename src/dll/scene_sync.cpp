@@ -106,7 +106,6 @@ constexpr int kEndCount = 4;
 constexpr int kFailedSlot = 3;  // the host's only (see above)
 constexpr std::uintptr_t kMissionTask = 0x3F4860;  // () per frame: mission gauges + up to 8 mission scripts
 constexpr std::uint8_t kMissionTaskBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8};
-constexpr std::uintptr_t kMission = 0x2A0FF68;     // current mission object; +4 bits 0x14 set once it ended
 // The friend's held ending waits for the host's END while the link is up (PeerConnected); the host answers END_NO at
 // once when this fight isn't running there. This cap only ends a wait the host never answers (logged). The old 2 s
 // ran the friend's own ending under lag, a split (TODO 8.11; 6.3).
@@ -545,7 +544,7 @@ void __fastcall HookGroupCheck(std::uintptr_t group, const float* pos) {
 }
 
 bool MissionRunning() {
-    std::uintptr_t mission = Read<std::uintptr_t>(ExeBase() + kMission);
+    std::uintptr_t mission = Read<std::uintptr_t>(ExeBase() + game::kMission);
     return mission && (Read<std::uint32_t>(mission + 4) & 0x14) == 0;
 }
 

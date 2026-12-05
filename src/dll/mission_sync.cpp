@@ -48,7 +48,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4E32484B;  // "KH2N"
 constexpr std::uint16_t kVersion = 2;  // v2: the other player's counter (TODO 1.291)
-constexpr std::uintptr_t kMission = 0x2A0FF68;  // the mission object, 0 = none
 constexpr std::uintptr_t kMissionFlags = 4;     // bit 2: the setters are off (exe+0x3A39F0); 0x14: ended or failed
 constexpr std::uint32_t kSettersOff = 4, kEnded = 0x14;
 constexpr std::uintptr_t kMissionName = 0x40;   // its file's name, e.g. "B_EX150_LV99"
@@ -162,7 +161,7 @@ Place Here() {
     return p;
 }
 
-std::uintptr_t Mission() { return Read<std::uintptr_t>(ExeBase() + kMission); }
+std::uintptr_t Mission() { return Read<std::uintptr_t>(ExeBase() + game::kMission); }
 
 void MissionName(std::uintptr_t m, char (&out)[33]) {
     out[0] = 0;
