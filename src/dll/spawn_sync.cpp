@@ -635,7 +635,7 @@ void DebugBody() {
         std::uintptr_t m = g_bodyMade;
         using PFN_FindMotion = int(__fastcall*)(std::uintptr_t, int);
         using PFN_SetMotion = void(__fastcall*)(std::uintptr_t, int, float, float);
-        auto find = reinterpret_cast<PFN_FindMotion>(ExeBase() + 0x3C7C50);
+        auto find = reinterpret_cast<PFN_FindMotion>(ExeBase() + game::kFindMotion);
         Log("body test: motions on %.24s (motion controller +0x158): 0 -> %d, 1 -> %d, 4 -> %d; playing 0", ModelOf(m),
             find(m + 0x158, 0), find(m + 0x158, 1), find(m + 0x158, 4));
         reinterpret_cast<PFN_SetMotion>(ExeBase() + game::kSetMotion)(m + 0x158, 0, 0.0f, 0.0f);

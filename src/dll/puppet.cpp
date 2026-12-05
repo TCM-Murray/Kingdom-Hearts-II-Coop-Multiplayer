@@ -61,7 +61,6 @@ constexpr std::uintptr_t kMotionChainSet = 0x3C88C0;   // (motCtrl, motion, blen
 constexpr std::uint8_t kMotionChainSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10};
 // (motCtrl, motion) -> entry index in the actor's motion set(s) (motion * 4 + variant), -1 if it has none.
 // A motion the actor lacks must never be set: SetMotion then leaves it in a T-pose (bench 2026-10-06).
-constexpr std::uintptr_t kFindMotion = 0x3C7C50;
 constexpr std::uint8_t kFindMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10};
 // (motion set, entry) -> the entry's motion, 0 if the set has none: the check kFindMotion makes per candidate (L2137).
 constexpr std::uintptr_t kMotionEntryData = 0x40D7A0;
@@ -344,11 +343,11 @@ void Release() {
 int MotionEntry(std::uintptr_t actor, int motion) {
     static int ok = -1;  // build check, once
     if (ok < 0)
-        ok = g_realFindMotion || std::memcmp(reinterpret_cast<const void*>(ExeBase() + kFindMotion),
+        ok = g_realFindMotion || std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kFindMotion),
                                              kFindMotionBytes, sizeof(kFindMotionBytes)) == 0;
     if (!ok || motion < 0) return -1;
     using PFN_FindMotion = int(__fastcall*)(std::uintptr_t, int);
-    return reinterpret_cast<PFN_FindMotion>(ExeBase() + kFindMotion)(actor + kActorMotCtrl, motion);
+    return reinterpret_cast<PFN_FindMotion>(ExeBase() + game::kFindMotion)(actor + kActorMotCtrl, motion);
 }
 
 bool HasMotion(std::uintptr_t actor, int motion) { return MotionEntry(actor, motion) >= 0; }
@@ -3077,7 +3076,7 @@ void PuppetInit() {
                            reinterpret_cast<void*>(HookMotionChainSet),
                            reinterpret_cast<void**>(&g_realMotionChainSet), "MotionChainSet");
     if (ok)  // TODO 1.309: the copy's motion variant (optional: without it the copy keeps its own stance's pick)
-        HookFunction(kFindMotion, kFindMotionBytes, sizeof(kFindMotionBytes), reinterpret_cast<void*>(HookFindMotion),
+        HookFunction(game::kFindMotion, kFindMotionBytes, sizeof(kFindMotionBytes), reinterpret_cast<void*>(HookFindMotion),
                      reinterpret_cast<void**>(&g_realFindMotion), "FindMotion (the copy's motion variant)");
     if (ok)
         HookFunction(kApplyStatDelta, kApplyStatDeltaBytes, sizeof(kApplyStatDeltaBytes),
