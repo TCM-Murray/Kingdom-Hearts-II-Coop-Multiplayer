@@ -57,7 +57,6 @@ constexpr std::uintptr_t kOpenPause = 0x2E4C20;  // (list, def): open the pause 
 constexpr std::uint8_t kOpenPauseBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uintptr_t kCloseMenu = 0x2EB790;  // (): pops the game's pause (exe+0xAD803C stack): the world runs again
 constexpr std::uint8_t kCloseMenuBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8};
-constexpr std::uintptr_t kMessage = 0x3AD9A0;  // (id) -> the message's text
 constexpr std::uint8_t kMessageBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                           0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
 constexpr std::uintptr_t kFillItems = 0x31F1F0;  // (): builds the pause menu's text sprites from its list
@@ -462,7 +461,7 @@ void LinkMenuInit(bool host) {
     g_on = open &&
            std::memcmp(reinterpret_cast<const void*>(ExeBase() + kCloseMenu), kCloseMenuBytes,
                        sizeof(kCloseMenuBytes)) == 0 &&
-           HookFunction(kMessage, kMessageBytes, sizeof(kMessageBytes), reinterpret_cast<void*>(HookMessage),
+           HookFunction(game::kMessage, kMessageBytes, sizeof(kMessageBytes), reinterpret_cast<void*>(HookMessage),
                         reinterpret_cast<void**>(&g_realMessage), "message lookup") &&
            HookFunction(kFillItems, kFillItemsBytes, sizeof(kFillItemsBytes), reinterpret_cast<void*>(HookFill),
                         reinterpret_cast<void**>(&g_realFill), "pause item fill");
