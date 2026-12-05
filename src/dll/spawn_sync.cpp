@@ -302,11 +302,6 @@ const char* g_stage = "";
 std::uint16_t g_stageSerial = 0;
 std::uint32_t g_stageObj = 0;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 template <typename F>
 F Fn(std::uintptr_t rva) {
     return reinterpret_cast<F>(ExeBase() + rva);
@@ -365,18 +360,18 @@ bool FirstLogFor(std::uintptr_t group) {
     return true;
 }
 
-std::uint16_t DescId(std::uintptr_t group) { return Read<std::uint16_t>(Read<std::uintptr_t>(group + kGroupDesc) + 2); }
+std::uint16_t DescId(std::uintptr_t group) { return ReadAt<std::uint16_t>(ReadAt<std::uintptr_t>(group + kGroupDesc) + 2); }
 
 // The same gates the game's SpawnTask applies before testing any group. Null = ok, else why not. soraFree = false
 // leaves out our Sora's own state (held by a grab, down): the gates for a host object made with the factory.
 const char* SpawnContextBlocked(bool soraFree = true) {
     std::uintptr_t exe = ExeBase();
-    if (!Read<std::uint8_t>(exe + game::kInField) || Read<std::uint8_t>(exe + game::kNow) == 0xFF) return "not in the field";
-    std::uintptr_t actor = Read<std::uintptr_t>(exe + kSpawnActor);
+    if (!ReadAt<std::uint8_t>(exe + game::kInField) || ReadAt<std::uint8_t>(exe + game::kNow) == 0xFF) return "not in the field";
+    std::uintptr_t actor = ReadAt<std::uintptr_t>(exe + kSpawnActor);
     if (!actor) return "no player actor";
     if (soraFree && !Fn<PFN_ActorBool>(kActorMayTrigger)(actor))
         return "our Sora can't trigger (+0x120 bits 0x10080000 or not listed)";
-    if (soraFree && (Read<std::uint32_t>(actor + 0x9B8) & 4)) return "our Sora is down";
+    if (soraFree && (ReadAt<std::uint32_t>(actor + 0x9B8) & 4)) return "our Sora is down";
     if (Fn<PFN_Bool>(kSpawnBlocked)()) return "spawning blocked (event?)";
     return nullptr;
 }
@@ -404,32 +399,33 @@ void HostFriendTriggers() {
     PeerPose p;
     if (!AvatarLinkPeerNow(p) || !p.hasActor) return;
     std::uintptr_t exe = ExeBase();
-    if (p.world != Read<std::uint8_t>(exe + game::kNow) || p.room != Read<std::uint8_t>(exe + game::kNow + 1)) return;
+    if (p.world != ReadAt<std::uint8_t>(exe + game::kNow) || p.room != ReadAt<std::uint8_t>(exe + game::kNow + 1)) return;
     const char* blocked = SpawnContextBlocked();
     NewEpoch();
     const float pos[4] = {p.pos[0], p.pos[1], p.pos[2], 1.0f};
-    std::uint32_t count = Read<std::uint32_t>(exe + kGroupCount);
+    std::uint32_t count = ReadAt<std::uint32_t>(exe + kGroupCount);
     for (std::uint32_t i = 0; i < count && i < 64; ++i) {
         std::uintptr_t entry = exe + kGroups + 16 * i;
-        if (Read<std::uint32_t>(entry + 4) & 1) continue;  // the game skips these too
-        std::uintptr_t group = Read<std::uintptr_t>(entry + 8);
+        if (ReadAt<std::uint32_t>(entry + 4) & 1) continue;  // the game skips these too
+        std::uintptr_t group = ReadAt<std::uintptr_t>(entry + 8);
         if (!group) continue;
-        std::uint32_t flags = Read<std::uint32_t>(group + kGroupFlags);
+        std::uint32_t flags = ReadAt<std::uint32_t>(group + kGroupFlags);
         if (flags & (1 | 8)) continue;  // done, or our own Sora already triggered it this frame
-        std::uintptr_t desc = Read<std::uintptr_t>(group + kGroupDesc);
-        if (!desc || Read<std::uint8_t>(desc) != kTypeEnemies) continue;
+        std::uintptr_t desc = ReadAt<std::uintptr_t>(group + kGroupDesc);
+        if (!desc || ReadAt<std::uint8_t>(desc) != kTypeEnemies) continue;
         if (OwnObjectsOnly(group)) continue;  // the friend's game spawns these itself
-        for (std::uintptr_t box = Read<std::uintptr_t>(group + kGroupBoxes); box;
-             box = Fn<PFN_DecodeHandle>(game::kDecodeHandle)(Read<std::uint32_t>(box + kBoxNext))) {
-            auto test = reinterpret_cast<PFN_BoxTest>(Read<std::uintptr_t>(Read<std::uintptr_t>(box) + 8));
+        for (std::uintptr_t box = ReadAt<std::uintptr_t>(group + kGroupBoxes); box;
+             box = Fn<PFN_DecodeHandle>(game::kDecodeHandle)(ReadAt<std::uint32_t>(box + kBoxNext))) {
+            auto test = reinterpret_cast<PFN_BoxTest>(ReadAt<std::uintptr_t>(ReadAt<std::uintptr_t>(box) + 8));
+            if (!test) return;  // the box or its table can't be read (or has no test): never call address 0
             if (!test(box, pos)) continue;
             if (blocked) {
                 if (GetTickCount64() - g_lastBlockedLog > 2000) {
                     g_lastBlockedLog = GetTickCount64();
-                    std::uintptr_t sora = Read<std::uintptr_t>(exe + kSpawnActor);
+                    std::uintptr_t sora = ReadAt<std::uintptr_t>(exe + kSpawnActor);
                     Log("spawn: the friend is in group %.4s id %u's box but our game can't spawn now: %s (our Sora "
                         "+0x120 = 0x%X, group cooldown %.1f)", reinterpret_cast<const char*>(entry), DescId(group), blocked,
-                        sora ? Read<std::uint32_t>(sora + 0x120) : 0, Read<float>(group + 0x20));
+                        sora ? ReadAt<std::uint32_t>(sora + 0x120) : 0, ReadAt<float>(group + 0x20));
                 }
                 break;
             }
@@ -448,17 +444,17 @@ void HostFriendTriggers() {
 // The record with this serial (and object id) in our type-2 groups.
 bool FindRecord(std::uint16_t serial, std::uint32_t objId, std::uintptr_t& group, std::uintptr_t& record) {
     std::uintptr_t exe = ExeBase();
-    std::uint32_t count = Read<std::uint32_t>(exe + kGroupCount);
+    std::uint32_t count = ReadAt<std::uint32_t>(exe + kGroupCount);
     for (std::uint32_t i = 0; i < count && i < 64; ++i) {
         // Flag 1 = unused entry; its pointer can be anything (Olympus 06/0F: entry 7 pointed into a string).
-        if (Read<std::uint32_t>(exe + kGroups + 16 * i + 4) & 1) continue;
-        std::uintptr_t g = Read<std::uintptr_t>(exe + kGroups + 16 * i + 8);
-        std::uintptr_t desc = g ? Read<std::uintptr_t>(g + kGroupDesc) : 0;
-        if (!desc || Read<std::uint8_t>(desc) != kTypeEnemies) continue;
-        std::uint16_t n = Read<std::uint16_t>(desc + 4);
+        if (ReadAt<std::uint32_t>(exe + kGroups + 16 * i + 4) & 1) continue;
+        std::uintptr_t g = ReadAt<std::uintptr_t>(exe + kGroups + 16 * i + 8);
+        std::uintptr_t desc = g ? ReadAt<std::uintptr_t>(g + kGroupDesc) : 0;
+        if (!desc || ReadAt<std::uint8_t>(desc) != kTypeEnemies) continue;
+        std::uint16_t n = ReadAt<std::uint16_t>(desc + 4);
         for (std::uint16_t k = 0; k < n && k < 64; ++k) {
             std::uintptr_t rec = desc + kDescEntities + k * kRecordSize;
-            if (Read<std::uint16_t>(rec + kRecordSerial) == serial && Read<std::uint32_t>(rec) == objId) {
+            if (ReadAt<std::uint16_t>(rec + kRecordSerial) == serial && ReadAt<std::uint32_t>(rec) == objId) {
                 group = g;
                 record = rec;
                 return true;
@@ -589,7 +585,7 @@ void FriendSpawnMissing() {
         else if (!s->fails)
             Log("spawn: host enemy serial %u (group id %u) FAILED to spawn here at (%.0f, %.0f, %.0f), budget used "
                 "%.0f of %.0f: tried again every half second", h.serial, DescId(group), h.pos[0], h.pos[1], h.pos[2],
-                Read<float>(ExeBase() + game::kBudgetUsed), Read<float>(ExeBase() + kBudgetLimit));
+                ReadAt<float>(ExeBase() + game::kBudgetUsed), ReadAt<float>(ExeBase() + kBudgetLimit));
         s->fails = spawned ? 0 : static_cast<std::uint16_t>(s->fails + 1);
     }
     if (g_factoryOk) MakeUnmatched(done);
@@ -614,14 +610,14 @@ std::uint64_t g_bodyCheck = 0;  // the frame of the second look
 std::uintptr_t g_bodyBefore[kGlobalCount];
 
 const char* ModelOf(std::uintptr_t a) {
-    std::uintptr_t row = a ? Read<std::uintptr_t>(a + 0x918) : 0;
+    std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + 0x918) : 0;
     return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
 const char* NameOf(std::uintptr_t p, std::uintptr_t made, char* buf, std::size_t size) {
     if (!p) return "0";
     if (p == made) return "THE NEW BODY";
-    if (p == Read<std::uintptr_t>(ExeBase() + game::kListHead) && p == g_bodyBefore[1]) return "our Sora";
+    if (p == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) && p == g_bodyBefore[1]) return "our Sora";
     if (p == PuppetCloneActor()) return "the copy";
     std::snprintf(buf, size, "exe+0x%llX (%.24s)", static_cast<unsigned long long>(p - ExeBase()), ModelOf(p));
     return buf;
@@ -639,18 +635,18 @@ void DebugBody() {
         Log("body test: motions on %.24s (motion controller +0x158): 0 -> %d, 1 -> %d, 4 -> %d; playing 0", ModelOf(m),
             find(m + 0x158, 0), find(m + 0x158, 1), find(m + 0x158, 4));
         reinterpret_cast<PFN_SetMotion>(ExeBase() + game::kSetMotion)(m + 0x158, 0, 0.0f, 0.0f);
-        Log("body test: motion now %d", Read<std::int32_t>(m + 0x180));
+        Log("body test: motion now %d", ReadAt<std::int32_t>(m + 0x180));
     }
     if (g_bodyCheck && g_frame >= g_bodyCheck) {
         g_bodyCheck = 0;
         char a[64], b[64];
         std::uintptr_t m = g_bodyMade;
         Log("body test: 2 s later: the new body %.24s at (%.0f, %.0f, %.0f), motion %d, team %u, +0x120 0x%08X",
-            ModelOf(m), Read<float>(m + 0x670), Read<float>(m + 0x674), Read<float>(m + 0x678), Read<std::int32_t>(m + 0x180),
-            Read<std::uint32_t>(m + 0x4DC), Read<std::uint32_t>(m + 0x120));
+            ModelOf(m), ReadAt<float>(m + 0x670), ReadAt<float>(m + 0x674), ReadAt<float>(m + 0x678), ReadAt<std::int32_t>(m + 0x180),
+            ReadAt<std::uint32_t>(m + 0x4DC), ReadAt<std::uint32_t>(m + 0x120));
         for (int i = 0; i < kGlobalCount; ++i)
             Log("body test:   %s = %s (before the body: %s)", kGlobals[i].name,
-                NameOf(Read<std::uintptr_t>(ExeBase() + kGlobals[i].rva), m, a, sizeof(a)), NameOf(g_bodyBefore[i], m, b, sizeof(b)));
+                NameOf(ReadAt<std::uintptr_t>(ExeBase() + kGlobals[i].rva), m, a, sizeof(a)), NameOf(g_bodyBefore[i], m, b, sizeof(b)));
     }
     if (!g_bodyAsk) return;
     std::uint32_t id = (g_bodyAsk - 1) & 0xFFFF;
@@ -659,10 +655,15 @@ void DebugBody() {
     bool nearOurs = ((g_bodyAsk - 1) & 0x40000) != 0;  // beside our Sora even when there is a copy
     g_bodyAsk = 0;
     std::uintptr_t by = nearOurs ? 0 : PuppetCloneActor();
-    if (!by) by = Read<std::uintptr_t>(ExeBase() + game::kListHead);
+    if (!by) by = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     if (!by) return;
-    for (int i = 0; i < kGlobalCount; ++i) g_bodyBefore[i] = Read<std::uintptr_t>(ExeBase() + kGlobals[i].rva);
-    const float pos[4] = {Read<float>(by + 0x670) + 150.0f, Read<float>(by + 0x674), Read<float>(by + 0x678), 1.0f};
+    for (int i = 0; i < kGlobalCount; ++i) g_bodyBefore[i] = ReadAt<std::uintptr_t>(ExeBase() + kGlobals[i].rva);
+    float x = 0, y = 0, z = 0;
+    if (!ReadAny(by + 0x670, &x) || !ReadAny(by + 0x674, &y) || !ReadAny(by + 0x678, &z)) {
+        Log("body test: the place beside %s can't be read: nothing made", by == PuppetCloneActor() ? "the copy" : "our Sora");
+        return;
+    }
+    const float pos[4] = {x + 150.0f, y, z, 1.0f};
     Log("body test: making object %#x%s beside %s at (%.0f, %.0f, %.0f)%s", id, scene ? " as a cutscene actor" : "",
         by == PuppetCloneActor() ? "the copy" : "our Sora", pos[0], pos[1], pos[2], restore ? ", pointers it takes set back" : "");
     std::uintptr_t made = Fn<PFN_Factory>(game::kFactory)(scene ? id | 0x40000000u : id, pos, 0.0f);
@@ -673,11 +674,11 @@ void DebugBody() {
     }
     Log("body test: made %.24s at exe+0x%llX (class exe+0x%llX, team %u, size class: next +0xA90 %p)", ModelOf(made),
         static_cast<unsigned long long>(made - ExeBase()),
-        static_cast<unsigned long long>(Read<std::uintptr_t>(made) - ExeBase()), Read<std::uint32_t>(made + 0x4DC),
-        reinterpret_cast<void*>(Read<std::uintptr_t>(made + 0xA90)));
+        static_cast<unsigned long long>(ReadAt<std::uintptr_t>(made) - ExeBase()), ReadAt<std::uint32_t>(made + 0x4DC),
+        reinterpret_cast<void*>(ReadAt<std::uintptr_t>(made + 0xA90)));
     char a[64], b[64];
     for (int i = 0; i < kGlobalCount; ++i) {
-        std::uintptr_t now = Read<std::uintptr_t>(ExeBase() + kGlobals[i].rva);
+        std::uintptr_t now = ReadAt<std::uintptr_t>(ExeBase() + kGlobals[i].rva);
         if (now == g_bodyBefore[i]) continue;
         Log("body test:   %s changed: %s -> %s%s", kGlobals[i].name, NameOf(g_bodyBefore[i], made, a, sizeof(a)),
             NameOf(now, made, b, sizeof(b)), restore ? " (set back)" : "");
@@ -701,8 +702,8 @@ void DebugSpawn() {
         g_spawnAskNew = false;
         g_spawnAskFrame = g_frame;
     }
-    std::uintptr_t sora = Read<std::uintptr_t>(ExeBase() + game::kListHead);
-    if (!Read<std::uint8_t>(ExeBase() + game::kInField) || !sora) {
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    if (!ReadAt<std::uint8_t>(ExeBase() + game::kInField) || !sora) {
         if (g_frame - g_spawnAskFrame > 600) {
             Log("spawn test: object %#x: not in the field with our Sora for 10 s; nothing made", id);
             g_spawnAsk = 0;
@@ -724,7 +725,7 @@ void DebugSpawn() {
     Log("spawn test: object %#x's files are in (%llu frames after the command); making %d in front of our Sora", id,
         static_cast<unsigned long long>(g_frame - g_spawnAskFrame), g_spawnCount);
     const float* p = reinterpret_cast<const float*>(sora + kActorPos);
-    float a = Read<float>(sora + kActorAngle);
+    float a = ReadAt<float>(sora + kActorAngle);
     float fwd[2] = {std::sin(a), std::cos(a)}, side[2] = {std::cos(a), -std::sin(a)};
     for (int i = 0; i < g_spawnCount; ++i) {
         float s = (i - (g_spawnCount - 1) * 0.5f) * 150.0f;
@@ -744,8 +745,8 @@ bool g_battleHeld = false;
 
 void DebugBattle() {
     if (g_battleAsk >= 0) {
-        if (!Read<std::uint8_t>(ExeBase() + game::kInField)) return;  // after the room load, or the load resets it
-        std::uint32_t before = Read<std::uint32_t>(ExeBase() + game::kBattle);
+        if (!ReadAt<std::uint8_t>(ExeBase() + game::kInField)) return;  // after the room load, or the load resets it
+        std::uint32_t before = ReadAt<std::uint32_t>(ExeBase() + game::kBattle);
         if (g_battleAsk == 1) {
             if (before != 2) Fn<PFN_ForceBattle>(kForceBattle)();
         } else if (before == 2) {
@@ -753,15 +754,15 @@ void DebugBattle() {
         }
         g_battleHeld = g_battleAsk == 1;
         Log("battle test: %s (state %u -> %u)", g_battleHeld ? "forced on" : "off", before,
-            Read<std::uint32_t>(ExeBase() + game::kBattle));
+            ReadAt<std::uint32_t>(ExeBase() + game::kBattle));
         g_battleAsk = -1;
         return;
     }
-    if (g_battleHeld && Read<std::uint32_t>(ExeBase() + game::kBattle) != 2) {
+    if (g_battleHeld && ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 2) {
         g_battleHeld = false;
         Log("battle test: the game dropped the forced state (now %u, room %02X/%02X)",
-            Read<std::uint32_t>(ExeBase() + game::kBattle), Read<std::uint8_t>(ExeBase() + game::kNow),
-            Read<std::uint8_t>(ExeBase() + game::kNow + 1));
+            ReadAt<std::uint32_t>(ExeBase() + game::kBattle), ReadAt<std::uint8_t>(ExeBase() + game::kNow),
+            ReadAt<std::uint8_t>(ExeBase() + game::kNow + 1));
     }
 }
 
@@ -812,8 +813,8 @@ void __fastcall HookSpawnTask(void* a, void* b) {
         static int logged = 0;
         if (logged++ < 20)
             Log("spawn sync: exception in the spawn task (step: %s, enemy serial %u object %#x, world %02X room %02X)",
-                g_stage, g_stageSerial, g_stageObj, Read<std::uint8_t>(ExeBase() + game::kNow),
-                Read<std::uint8_t>(ExeBase() + game::kNow + 1));
+                g_stage, g_stageSerial, g_stageObj, ReadAt<std::uint8_t>(ExeBase() + game::kNow),
+                ReadAt<std::uint8_t>(ExeBase() + game::kNow + 1));
     }
 }
 
