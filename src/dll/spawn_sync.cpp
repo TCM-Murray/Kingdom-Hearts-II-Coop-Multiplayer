@@ -102,7 +102,6 @@ constexpr std::uint8_t kGroupSpawnEnemiesBytes[] = {0x48, 0x8B, 0xC4, 0x48, 0x89
 constexpr std::uintptr_t kAreaOp = 0x3A24C0;
 constexpr std::uint8_t kAreaOpBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                          0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
-constexpr std::uintptr_t kRandom = 0x783CA0;  // u32, x 0x10DCD per draw (F404)
 // Called, not hooked (bytes checked before first use).
 constexpr std::uintptr_t kGroupTrigger = 0x3FE320;   // (group, box) -> bool
 constexpr std::uint8_t kGroupTriggerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
@@ -836,7 +835,7 @@ std::uint64_t __fastcall HookAreaOp(std::uintptr_t ctx, const std::uint32_t* op)
     unsigned key = LoadBarrierLoadKey();
     if (key != g_pickKey) g_pickKey = key, g_pickOps = 0;
     unsigned index = ++g_pickOps;
-    auto random = reinterpret_cast<std::uint32_t*>(ExeBase() + kRandom);
+    auto random = reinterpret_cast<std::uint32_t*>(ExeBase() + game::kRandom);
     std::uint32_t saved = *random, seed = 0;
     if (key) {
         // FNV-1a of the load, the op's place in it and its words (header, then the groups / the percent and group)
@@ -876,7 +875,7 @@ void __fastcall HookGroupSpawnEnemies(std::uintptr_t group) {
 
 }  // namespace
 
-std::uint32_t* SpawnSyncRandom() { return reinterpret_cast<std::uint32_t*>(ExeBase() + kRandom); }
+std::uint32_t* SpawnSyncRandom() { return reinterpret_cast<std::uint32_t*>(ExeBase() + game::kRandom); }
 
 std::uintptr_t SpawnSyncActorBySerial(std::uint16_t serial) {
     return g_on && serial ? Fn<PFN_FindBySerial>(kFindBySerial)(serial) : 0;

@@ -38,7 +38,6 @@ namespace {
 
 constexpr std::uintptr_t kAreaSetup = 0x427570;  // (controller, place) -> controller
 constexpr std::uint8_t kAreaSetupBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x41, 0x54, 0x41, 0x55};
-constexpr std::uintptr_t kRandom = 0x783CA0;     // u32, x 0x10DCD per draw
 constexpr std::uintptr_t kKills = 0x2AF8AB0;     // the crowd's kill count (1000 ends it)
 constexpr std::uintptr_t kMemberList = 0xBF8;    // controller +0xBF8: the list the members are made in
 constexpr std::uintptr_t kListHead = 0x10, kMemberNext = 0x24;  // first member; next member's handle
@@ -181,7 +180,7 @@ void NumberMembers(std::uintptr_t controller, int& count, std::uint32_t& hash) {
 }
 
 std::uintptr_t __fastcall HookAreaSetup(std::uintptr_t controller, const float* place) {
-    auto random = reinterpret_cast<std::uint32_t*>(ExeBase() + kRandom);
+    auto random = reinterpret_cast<std::uint32_t*>(ExeBase() + game::kRandom);
     std::uint32_t saved = *random, seed = 0;
     if (g_seed) {
         seed = Hash(2166136261u, place, 12) | 1;  // odd: a multiply-only generator stays odd
