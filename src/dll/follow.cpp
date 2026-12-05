@@ -176,15 +176,10 @@ constexpr std::uint64_t kWindowFrames = 600;
 constexpr const char* kItemWindowReason = "our item window is up";
 std::uint64_t g_windowSince = 0;
 
-template <typename T>
-T Read(std::uintptr_t offset) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + offset);
-}
-
 // The chest item window shows a box or has one queued (+0x20 0 = showing, +0x30 / +0x34 its queue's write / read
 // index): a room load now ends it unseen (TODO 1.167, F435; one box 2.7 s, bench 2026-11-02).
 bool ItemWindowUp() {
-    std::uintptr_t w = Read<std::uintptr_t>(kTreasureInfo);
+    std::uintptr_t w = ReadExe<std::uintptr_t>(kTreasureInfo);
     if (!w) return false;
     auto u32 = [w](std::uintptr_t off) { return *reinterpret_cast<const volatile std::uint32_t*>(w + off); };
     return u32(0x20) == 0 || u32(0x30) != u32(0x34);
@@ -193,12 +188,12 @@ bool ItemWindowUp() {
 // Why we can't warp right now, or nullptr when it's safe.
 const char* NotSafeReason() {
     if (g_hold) return "leaving to the title screen";
-    if (Read<std::uint8_t>(game::kInField) == 0) return "room loading";
-    if (Read<std::uint8_t>(game::kOpenMenu) != 0xFF) return "menu open";
-    if (Read<std::uint32_t>(kFrozenGroups) != 0) return "entities frozen (cutscene?)";
-    if (Read<std::uintptr_t>(game::kListHead) == 0) return "no Sora";
-    if (Read<std::uint32_t>(game::kSoraSlot) == 0) return "Sora is down";
-    if (Read<std::uint8_t>(game::kNow) == 0xFF) return "title screen";
+    if (ReadExe<std::uint8_t>(game::kInField) == 0) return "room loading";
+    if (ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF) return "menu open";
+    if (ReadExe<std::uint32_t>(kFrozenGroups) != 0) return "entities frozen (cutscene?)";
+    if (ReadExe<std::uintptr_t>(game::kListHead) == 0) return "no Sora";
+    if (ReadExe<std::uint32_t>(game::kSoraSlot) == 0) return "Sora is down";
+    if (ReadExe<std::uint8_t>(game::kNow) == 0xFF) return "title screen";
     // shortcut: a window up longer than 10 s no longer holds us (a stuck flag must not stop following); 8 queued
     // boxes would need ~22 s, raise it if a run shows that.
     if (!ItemWindowUp()) {
@@ -264,15 +259,15 @@ void LogTransition(const LocationPacket* p, std::uint32_t fade, int mode, std::u
     char chain[200];
     CallerChain(chain, sizeof(chain), 1);
     float x = 0, y = 0, z = 0;
-    if (std::uintptr_t sora = Read<std::uintptr_t>(game::kListHead)) {
+    if (std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead)) {
         auto pos = reinterpret_cast<const float*>(sora + 0x670);
         x = pos[0], y = pos[1], z = pos[2];
     }
     Log("scene log: the game asks for world 0x%02X room 0x%02X door 0x%02X programs %u/%u/%u (fade %u mode %d flag "
         "%u extra %d); we are in 0x%02X/0x%02X programs %u/%u/%u, frozen 0x%X, menu 0x%02X, Sora (%.0f, %.0f, %.0f); "
-        "from %s", p->world, p->room, p->door, p->map, p->btl, p->evt, fade, mode, flag, extra, Read<std::uint8_t>(game::kNow),
-        Read<std::uint8_t>(game::kNow + 1), Read<std::uint16_t>(game::kNow + 4), Read<std::uint16_t>(game::kNow + 6),
-        Read<std::uint16_t>(game::kNow + 8), Read<std::uint32_t>(kFrozenGroups), Read<std::uint8_t>(game::kOpenMenu), x, y, z,
+        "from %s", p->world, p->room, p->door, p->map, p->btl, p->evt, fade, mode, flag, extra, ReadExe<std::uint8_t>(game::kNow),
+        ReadExe<std::uint8_t>(game::kNow + 1), ReadExe<std::uint16_t>(game::kNow + 4), ReadExe<std::uint16_t>(game::kNow + 6),
+        ReadExe<std::uint16_t>(game::kNow + 8), ReadExe<std::uint32_t>(kFrozenGroups), ReadExe<std::uint8_t>(game::kOpenMenu), x, y, z,
         chain);
 }
 
@@ -283,13 +278,13 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
                                       int extra) {
     if (g_sceneLog) LogTransition(p, fade, mode, flag, extra);
     if (Held(p)) return;
-    std::uint8_t world = Read<std::uint8_t>(game::kNow), room = Read<std::uint8_t>(game::kNow + 1);
+    std::uint8_t world = ReadExe<std::uint8_t>(game::kNow), room = ReadExe<std::uint8_t>(game::kNow + 1);
     // A second request before the first one's load starts crashes the game (g_asked). Two-PC run session 28
     // (TWTNW, end of the ship fight, friend 00:06:07): our follow asked for the host's new room, then in the same
     // frame our game's own mission-end move asked for it too, and the door lock lets moves to the host's room
     // through. The first one goes on; a dropped move to another room is kept like a refused one (g_refused).
     // A request once the load has started (in-field 0) is the game's own business: its skip chains do that.
-    if (MoveOnItsWay() && Read<std::uint8_t>(game::kInField) != 0) {
+    if (MoveOnItsWay() && ReadExe<std::uint8_t>(game::kInField) != 0) {
         ++g_dropped;
         bool sameTarget = p->world == g_asked.world && p->room == g_asked.room;
         if (g_lockDoors && !sameTarget) g_refused = {*p, fade, mode, flag, extra, g_frame, world, room, true};
@@ -298,7 +293,7 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
                 "0x%02X/0x%02X was asked for %llu frames ago and its load hasn't started (load task %s; %u dropped "
                 "so far)", p->world, p->room, p->map, p->btl, p->evt, g_asked.world, g_asked.room,
                 static_cast<unsigned long long>(g_frame - g_asked.frame),
-                Read<std::uintptr_t>(kLoadTask) ? "waiting" : "none", g_dropped);
+                ReadExe<std::uintptr_t>(kLoadTask) ? "waiting" : "none", g_dropped);
             g_lastDroppedLog = g_frame;
         }
         return;
@@ -307,8 +302,8 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
     bool hostRoom = p->world == g_hostWorld && p->room == g_hostRoom;
     // A scene's own move at its end (frozen 3, no menu, in the field; F538) into this room again (F536): while the
     // host is still in our version it waits for the host's load of this room (ReplayRefusedMove), TODO 5.23.
-    if (g_follow && sameRoom && Read<std::uint8_t>(game::kInField) != 0 && Read<std::uint32_t>(kFrozenGroups) == 3 &&
-        Read<std::uint8_t>(game::kOpenMenu) == 0xFF) {
+    if (g_follow && sameRoom && ReadExe<std::uint8_t>(game::kInField) != 0 && ReadExe<std::uint32_t>(kFrozenGroups) == 3 &&
+        ReadExe<std::uint8_t>(game::kOpenMenu) == 0xFF) {
         const char* pass = !g_lockDoors                   ? "the door lock is off"
                            : !HostPresent()               ? "the host isn't here (no Sora, or silent)"
                            : !hostRoom                    ? "the host is in another room"
@@ -335,7 +330,7 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
     // than ours, the move takes the host's; while the host is still in ours, it waits for the host's load of this room
     // (ReplayRefusedMove, which takes the host's then) for kShortWaitFrames at most, then goes as it is.
     if (g_follow && g_lockDoors && sameRoom && hostRoom && p->map == 0xFFFF && HostPresent() &&
-        Read<std::uint8_t>(game::kInField) != 0) {  // not a skip chain's move during a load (F538)
+        ReadExe<std::uint8_t>(game::kInField) != 0) {  // not a skip chain's move during a load (F538)
         if (g_hostPrograms[0] != 0xFFFF && OurProgramsDiffer()) {
             LocationPacket q = *p;
             TakeHostPrograms(q);
@@ -404,8 +399,8 @@ void TakeHostPrograms(LocationPacket& q) {
 
 bool ReplayRefusedMove(std::uint8_t world, std::uint8_t room, bool hostLoads) {
     if (!g_refused.valid) return false;
-    bool stillHere = Read<std::uint8_t>(game::kNow) == g_refused.fromWorld && Read<std::uint8_t>(game::kNow + 1) == g_refused.fromRoom;
-    bool waiting = stillHere && Read<std::uint32_t>(kFrozenGroups) != 0;  // our event still waits for its move
+    bool stillHere = ReadExe<std::uint8_t>(game::kNow) == g_refused.fromWorld && ReadExe<std::uint8_t>(game::kNow + 1) == g_refused.fromRoom;
+    bool waiting = stillHere && ReadExe<std::uint32_t>(kFrozenGroups) != 0;  // our event still waits for its move
     if (!stillHere || (g_frame - g_refused.frame > kRefusedKeepFrames && !waiting && !g_replayLater.valid)) {
         g_refused.valid = g_replayLater.valid = false;
         return false;
@@ -442,25 +437,25 @@ bool ReplayRefusedMove(std::uint8_t world, std::uint8_t room, bool hostLoads) {
 
 bool OurProgramsDiffer() {
     for (int i = 0; i < 3; ++i)
-        if (Read<std::uint16_t>(game::kNow + 4 + 2 * i) != g_hostPrograms[i]) return true;
+        if (ReadExe<std::uint16_t>(game::kNow + 4 + 2 * i) != g_hostPrograms[i]) return true;
     return false;
 }
 
 bool HostElsewhere() {
     if (!g_follow || g_hostWorld == 0xFF || g_hostPrograms[0] == 0xFFFF) return false;  // not known: not elsewhere
-    return Read<std::uint8_t>(game::kNow) != g_hostWorld || Read<std::uint8_t>(game::kNow + 1) != g_hostRoom ||
+    return ReadExe<std::uint8_t>(game::kNow) != g_hostWorld || ReadExe<std::uint8_t>(game::kNow + 1) != g_hostRoom ||
            OurProgramsDiffer();
 }
 
 // The room we're in, same door and programs (a reload of it).
 LocationPacket OurRoom() {
     LocationPacket p {};
-    p.world = Read<std::uint8_t>(game::kNow);
-    p.room = Read<std::uint8_t>(game::kNow + 1);
-    p.door = Read<std::uint8_t>(game::kNow + 2);
-    p.map = Read<std::uint16_t>(game::kNow + 4);
-    p.btl = Read<std::uint16_t>(game::kNow + 6);
-    p.evt = Read<std::uint16_t>(game::kNow + 8);
+    p.world = ReadExe<std::uint8_t>(game::kNow);
+    p.room = ReadExe<std::uint8_t>(game::kNow + 1);
+    p.door = ReadExe<std::uint8_t>(game::kNow + 2);
+    p.map = ReadExe<std::uint16_t>(game::kNow + 4);
+    p.btl = ReadExe<std::uint16_t>(game::kNow + 6);
+    p.evt = ReadExe<std::uint16_t>(game::kNow + 8);
     return p;
 }
 
@@ -502,17 +497,17 @@ void GummiProbe() {
     constexpr std::uint32_t kMaxLines = 400, kRunningLogFrames = 300;
     static std::uint64_t last = kLeft, lastRunningLog = 0;
     static std::uint32_t lines = 0;
-    std::uint8_t world = Read<std::uint8_t>(game::kNow);
+    std::uint8_t world = ReadExe<std::uint8_t>(game::kNow);
     if (world != kWorldMap) {
         if (last != kLeft && lines++ < kMaxLines) Log("gummi probe: left the World Map for world 0x%02X", world);
         last = kLeft;
         return;
     }
-    std::uint32_t door = Read<std::uint8_t>(game::kNow + 2), inField = Read<std::uint8_t>(game::kInField),
-                  menu = Read<std::uint8_t>(game::kOpenMenu), route = Read<std::uint32_t>(kGummiRoute),
-                  ex = Read<std::uint8_t>(kGummiRoute + 4), mission = Read<std::uint32_t>(kGummiMission),
-                  scrollState = Read<std::uint32_t>(kScroll + 0xD0);
-    bool frozen = Read<std::uint32_t>(kFrozenGroups) != 0, sora = Read<std::uintptr_t>(game::kListHead) != 0,
+    std::uint32_t door = ReadExe<std::uint8_t>(game::kNow + 2), inField = ReadExe<std::uint8_t>(game::kInField),
+                  menu = ReadExe<std::uint8_t>(game::kOpenMenu), route = ReadExe<std::uint32_t>(kGummiRoute),
+                  ex = ReadExe<std::uint8_t>(kGummiRoute + 4), mission = ReadExe<std::uint32_t>(kGummiMission),
+                  scrollState = ReadExe<std::uint32_t>(kScroll + 0xD0);
+    bool frozen = ReadExe<std::uint32_t>(kFrozenGroups) != 0, sora = ReadExe<std::uintptr_t>(game::kListHead) != 0,
          bar = SceneSyncInfoBarObject() != 0;
     std::uint64_t now = door | inField << 8 | menu << 16 | std::uint32_t(frozen) << 24 | std::uint32_t(sora) << 25 |
                         std::uint32_t(bar) << 26 | std::uint64_t(scrollState & 0xFF) << 32 |
@@ -524,10 +519,10 @@ void GummiProbe() {
     if (lines++ < kMaxLines)
         Log("gummi probe: World Map door 0x%02X programs %u/%u/%u, in-field %u, menu 0x%02X, entities frozen %d, Sora "
             "actor %d, INFO bar object %d | route %u mission %u (picked %u) EX %u, scroll state %u progress %.2f "
-            "distance %.1f (frame %llu)", door, Read<std::uint16_t>(game::kNow + 4), Read<std::uint16_t>(game::kNow + 6),
-            Read<std::uint16_t>(game::kNow + 8), inField, menu, frozen, sora, bar, route, mission,
-            Read<std::uint32_t>(kGummiMission + 4), ex, scrollState, Read<float>(kScroll + 0x14),
-            Read<float>(kScroll + 0x18), static_cast<unsigned long long>(g_frame));
+            "distance %.1f (frame %llu)", door, ReadExe<std::uint16_t>(game::kNow + 4), ReadExe<std::uint16_t>(game::kNow + 6),
+            ReadExe<std::uint16_t>(game::kNow + 8), inField, menu, frozen, sora, bar, route, mission,
+            ReadExe<std::uint32_t>(kGummiMission + 4), ex, scrollState, ReadExe<float>(kScroll + 0x14),
+            ReadExe<float>(kScroll + 0x18), static_cast<unsigned long long>(g_frame));
 }
 
 }  // namespace
@@ -605,7 +600,7 @@ void FollowOnHostLocation(std::uint8_t world, std::uint8_t room, std::uint8_t do
 
 const char* FollowNotSafeNow() {
     const char* why = NotSafeReason();
-    if (!why && Read<std::int32_t>(game::kSceneState) == 3) why = "in a cutscene";
+    if (!why && ReadExe<std::int32_t>(game::kSceneState) == 3) why = "in a cutscene";
     if (!why && MoveOnItsWay()) why = "another room change is on its way";
     return why;
 }
@@ -696,9 +691,9 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     g_hostSince = g_frame;
     g_givenUp = false;
     if (ReplayRefusedMove(world, room, true)) return 1;  // our own event's move to the same room, a moment ago
-    std::uint8_t ourWorld = Read<std::uint8_t>(game::kNow), ourRoom = Read<std::uint8_t>(game::kNow + 1);
+    std::uint8_t ourWorld = ReadExe<std::uint8_t>(game::kNow), ourRoom = ReadExe<std::uint8_t>(game::kNow + 1);
     bool sameRoom = world == ourWorld && room == ourRoom;
-    if (Read<std::uint8_t>(game::kInField) == 0) {
+    if (ReadExe<std::uint8_t>(game::kInField) == 0) {
         // Already loading: fine if it's the same room (an event's own move, Continue), else not now.
         if (sameRoom) return 1;
         *why = "our game is loading another room";
@@ -715,7 +710,7 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     }
     if (sameRoom && (programs[0] == 0xFFFF || !OurProgramsDiffer())) return 2;
     if ((*why = NotSafeReason()) != nullptr)
-        return Read<std::uint32_t>(kFrozenGroups) != 0 ? 3 : *why == kItemWindowReason ? 4 : 0;
+        return ReadExe<std::uint32_t>(kFrozenGroups) != 0 ? 3 : *why == kItemWindowReason ? 4 : 0;
     LocationPacket p {};
     p.world = world;
     p.room = room;
@@ -738,7 +733,7 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
 void FollowFrame() {
     // On both PCs: the one-request-at-a-time guard (g_asked) works on the host too.
     ++g_frame;
-    if (Read<std::uint8_t>(game::kInField) == 0) {
+    if (ReadExe<std::uint8_t>(game::kInField) == 0) {
         g_asked.valid = false;  // the asked-for load has started
         g_skipLoaded = true;
         if (g_refused.valid && g_refused.shortWait) g_refused.valid = false;  // TODO 1.310: a load replaced it
@@ -751,13 +746,13 @@ void FollowFrame() {
         // for, in the field.
         auto later = g_replayLater;
         g_replayLater.valid = false;
-        if (g_refused.valid && g_refused.frame == later.refusedFrame && Read<std::uint8_t>(game::kInField) != 0)
+        if (g_refused.valid && g_refused.frame == later.refusedFrame && ReadExe<std::uint8_t>(game::kInField) != 0)
             ReplayRefusedMove(later.world, later.room, later.hostLoads);
     }
     // TODO 1.310: our held move into this room again goes once the short wait is over (the host's version didn't come).
     // Not under our menu (the party window after a fight, F660) nor while a replay waits for one (g_replayLater).
     if (std::uint8_t menu = 0; g_refused.valid && g_refused.shortWait && g_frame - g_refused.frame > kShortWaitFrames &&
-        Read<std::uint8_t>(game::kInField) != 0 && !MoveOnItsWay() && !g_replayLater.valid &&
+        ReadExe<std::uint8_t>(game::kInField) != 0 && !MoveOnItsWay() && !g_replayLater.valid &&
         ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu == 0xFF) {
         g_refused.valid = false;
         LocationPacket q = g_refused.p;
@@ -766,15 +761,15 @@ void FollowFrame() {
             "TODO 1.310)", q.world, q.room, static_cast<unsigned long long>(kShortWaitFrames), q.map, q.btl, q.evt);
         Request(&q, g_refused.fade, g_refused.mode, g_refused.flag, g_refused.extra);
     }
-    std::uint8_t world = Read<std::uint8_t>(game::kNow), room = Read<std::uint8_t>(game::kNow + 1);
+    std::uint8_t world = ReadExe<std::uint8_t>(game::kNow), room = ReadExe<std::uint8_t>(game::kNow + 1);
     // Only after a load: when the skip arrives we're often in the host's room already, in the scene
     // whose chain is about to move us.
-    if (g_frame < g_skipUntil && g_skipLoaded && Read<std::uint8_t>(game::kInField) != 0 && world == g_hostWorld &&
+    if (g_frame < g_skipUntil && g_skipLoaded && ReadExe<std::uint8_t>(game::kInField) != 0 && world == g_hostWorld &&
         room == g_hostRoom && !OurProgramsDiffer()) {
         g_skipUntil = 0;
         Log("follow: in the host's room after its skip: door lock back on");
     }
-    if (g_trailCount > 0 && Read<std::uint8_t>(game::kInField) != 0) {  // host trail: drop the rooms we've reached
+    if (g_trailCount > 0 && ReadExe<std::uint8_t>(game::kInField) != 0) {  // host trail: drop the rooms we've reached
         if (world == g_hostWorld && room == g_hostRoom)
             g_trailCount = 0;
         else if (int i = TrailIndex(world, room); i >= 0)
@@ -792,10 +787,10 @@ void FollowFrame() {
     if (g_pending) {
         // A same-room reload starts in the room we're already in: count the
         // arrival only once the load has begun (in-field 0) and finished.
-        if (Read<std::uint8_t>(game::kInField) == 0) g_pendingLoading = true;
-        if (g_pendingLoading && world == g_pendingWorld && room == g_pendingRoom && Read<std::uint8_t>(game::kInField) != 0) {
+        if (ReadExe<std::uint8_t>(game::kInField) == 0) g_pendingLoading = true;
+        if (g_pendingLoading && world == g_pendingWorld && room == g_pendingRoom && ReadExe<std::uint8_t>(game::kInField) != 0) {
             std::uint16_t now[3];
-            for (int i = 0; i < 3; ++i) now[i] = Read<std::uint16_t>(game::kNow + 4 + 2 * i);
+            for (int i = 0; i < 3; ++i) now[i] = ReadExe<std::uint16_t>(game::kNow + 4 + 2 * i);
             Log("follow: arrived in world 0x%02X room 0x%02X, programs map %u btl %u evt %u (%llu frames after the "
                 "request)", world, room, now[0], now[1], now[2],
                 static_cast<unsigned long long>(g_frame - g_pendingFrame));
@@ -838,7 +833,7 @@ void FollowFrame() {
     p.evt = g_hostPrograms[2];
     Log("follow: host is in world 0x%02X room 0x%02X (door 0x%02X, programs map %u btl %u evt %u); we are in "
         "0x%02X/0x%02X (programs %u/%u/%u) -> loading it", p.world, p.room, p.door, p.map, p.btl, p.evt, world, room,
-        Read<std::uint16_t>(game::kNow + 4), Read<std::uint16_t>(game::kNow + 6), Read<std::uint16_t>(game::kNow + 8));
+        ReadExe<std::uint16_t>(game::kNow + 4), ReadExe<std::uint16_t>(game::kNow + 6), ReadExe<std::uint16_t>(game::kNow + 8));
     Request(&p, 1, 0, 0, 0);
     g_pending = true;
     g_pendingLoading = false;
