@@ -47,7 +47,6 @@ using game::kWeaponObject;                          // (entry, slot) -> the game
 using game::kObjectEntry;                           // (objId) -> object entry
 constexpr std::uintptr_t kAskWeapon = 0x3E0A20;     // (kind, slot, objId, group, -1): the swap's file request
 constexpr std::uintptr_t kWeaponMotions = 0x3EF910; // (kind, slot, 0) -> the kind's weapon motion file name
-constexpr std::uintptr_t kMotionSync = 0x3C8440;    // (controller, owner+0x188)
 constexpr std::uintptr_t kDestroyWeapon = 0x3EFF20; // (weapon): hide, unlink, end, free its motion state and model now
 constexpr std::uintptr_t kIsHidden = 0x3BA840;      // (actor) -> hidden
 constexpr std::uintptr_t kLive = game::kIsActorValid;  // (actor) -> in the actor list and not going
@@ -306,7 +305,7 @@ std::uintptr_t Build(std::uintptr_t copy, std::uintptr_t weaponEntry, int kind, 
     FormLookCopyFilesFill(false);
     if (!w) return 0;
     *reinterpret_cast<std::uintptr_t*>(copy + kWeapon0) = w;
-    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(kMotionSync)(w + kMotionCtx, Read<std::uint32_t>(copy + 0x188));
+    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + kMotionCtx, Read<std::uint32_t>(copy + 0x188));
     Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, motion, 0.0f,
                                                                          Read<float>(copy + 0x19C));
     if (!hidden) {

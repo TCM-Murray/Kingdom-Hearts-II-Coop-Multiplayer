@@ -90,7 +90,6 @@ constexpr std::uintptr_t kTimedEffect = 0xD38;      // an actor's timed effect i
 constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon actors
 constexpr std::uintptr_t kNextActor = 0xA90;
 using game::kWeaponObject;                          // (entry, slot) -> the object's weapon slot's object, 0 none
-constexpr std::uintptr_t kMotionSync = 0x3C8440;    // (controller, owner+0x188), as exe+0x3D7C70 does
 constexpr std::uintptr_t kReleaseFile = 0x39DA10;   // (place): the file's users - 1
 constexpr std::uintptr_t kInstance = 0x7B0, kModel = 0xA88, kTexture = 0x7E0, kMotionCtx = 0x158, kFlags9B8 = 0x9B8;
 
@@ -1012,7 +1011,7 @@ void BuildSecondBlade(std::uintptr_t copy, std::uintptr_t entry) {
     if (!w) return;
     *reinterpret_cast<std::uintptr_t*>(copy + kWeapons[1]) = w;
     g_secondBlade = w;
-    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(kMotionSync)(w + kMotionCtx,
+    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + kMotionCtx,
                                                                       Read<std::uint32_t>(copy + 0x188));
     Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, Read<int>(copy + 0x180), 0.0f,
                                                                          Read<float>(copy + 0x19C));
