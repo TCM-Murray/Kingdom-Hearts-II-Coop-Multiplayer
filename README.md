@@ -27,13 +27,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 70%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-05).
+**Progress: about 72%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-05).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 0 | 0 |
-| P1 (needed to play well) | 171 | 66 | 75 |
-| P2 (polish) | 33 | 17 | 60 |
+| P1 (needed to play well) | 180 | 57 | 75 |
+| P2 (polish) | 38 | 12 | 60 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
