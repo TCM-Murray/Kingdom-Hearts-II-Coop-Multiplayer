@@ -452,11 +452,6 @@ struct RemoteView {
     AvatarPacket last {};
 } g_remote;
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 // Plain data only, so the structured exception guard can wrap it: during room
 // loads the actor pointer can briefly point at freed memory.
 bool Capture(AvatarPacket& p) {
@@ -466,32 +461,35 @@ bool Capture(AvatarPacket& p) {
     p.rideMotion = -1;
     __try {
         std::uintptr_t exe = ExeBase();
-        p.world = Read<std::uint8_t>(exe + game::kNow);
-        p.room = Read<std::uint8_t>(exe + game::kNow + 1);
-        p.door = Read<std::uint8_t>(exe + game::kNow + 2);
-        for (int i = 0; i < 3; ++i) p.programs[i] = Read<std::uint16_t>(exe + game::kNow + 4 + 2 * i);
-        p.hp = Read<std::int32_t>(exe + game::kSoraSlot);
-        p.maxHp = Read<std::int32_t>(exe + game::kSoraSlot + 4);
-        p.mp = Read<std::int32_t>(exe + game::kSoraSlot + 0x180);
-        p.maxMp = Read<std::int32_t>(exe + game::kSoraSlot + 0x184);
+        p.world = ReadAt<std::uint8_t>(exe + game::kNow);
+        p.room = ReadAt<std::uint8_t>(exe + game::kNow + 1);
+        p.door = ReadAt<std::uint8_t>(exe + game::kNow + 2);
+        for (int i = 0; i < 3; ++i) p.programs[i] = ReadAt<std::uint16_t>(exe + game::kNow + 4 + 2 * i);
+        p.hp = ReadAt<std::int32_t>(exe + game::kSoraSlot);
+        p.maxHp = ReadAt<std::int32_t>(exe + game::kSoraSlot + 4);
+        p.mp = ReadAt<std::int32_t>(exe + game::kSoraSlot + 0x180);
+        p.maxMp = ReadAt<std::int32_t>(exe + game::kSoraSlot + 0x184);
         // Before the actor check: the other game's cutscene twin takes our form at its scene's start (TODO 5.35), and a
         // scene can start while our Sora isn't the list head.
-        p.form = Read<std::uint8_t>(exe + game::kFormByte);
+        p.form = ReadAt<std::uint8_t>(exe + game::kFormByte);
         PartyHudOwnDrive(p.drive);  // for the other game's gauge of our copy (TODO 3.24)
-        std::uintptr_t actor = Read<std::uintptr_t>(exe + game::kListHead);
+        std::uintptr_t actor = ReadAt<std::uintptr_t>(exe + game::kListHead);
         std::uintptr_t lying = MickeyRescueSora();  // our Mickey is out: the other game shows our Sora lying
         std::uintptr_t handBack = lying ? 0 : MickeyHandBackSora();  // Mickey left, still the list head a while
         if (lying) actor = lying;
         if (handBack) actor = handBack;
         if (!actor || p.world == 0xFF) return true;
         std::uintptr_t entity = actor + kActorEntity;
-        for (int i = 0; i < 3; ++i) p.pos[i] = Read<float>(entity + kEntityPos + 4 * i);
-        p.angle = Read<float>(entity + kEntityAngle);
+        std::uint32_t probe = 0;
+        if (!ReadAny(actor + kActorMotion, &probe) || !ReadAny(actor + game::kActorFlags, &probe))
+            return false;  // as its handler did: no sample this frame
+        for (int i = 0; i < 3; ++i) p.pos[i] = ReadAt<float>(entity + kEntityPos + 4 * i);
+        p.angle = ReadAt<float>(entity + kEntityAngle);
         // The rails: our body turns by three angles, tilt included, not by its facing alone (F952). Not while it is
         // attached: an attach sets that mode with the angles from its parent's bone (F531), and the copy, not attached
         // there, took them as its own turn: a chest's pose drew it ~90 deg off (two PCs 2026-11-30, TODO 1.349).
-        const bool turnEuler = (Read<std::uint32_t>(actor + game::kActorFlags) & game::kFlagTurnEuler) != 0;
-        const std::uint32_t parent = Read<std::uint32_t>(actor + game::kActorParent);
+        const bool turnEuler = (ReadAt<std::uint32_t>(actor + game::kActorFlags) & game::kFlagTurnEuler) != 0;
+        const std::uint32_t parent = ReadAt<std::uint32_t>(actor + game::kActorParent);
         p.euler = turnEuler && !parent ? 1 : 0;
         static int lastMode = 0;  // research (TODO 1.349): each change of our turn mode, with its parent
         static std::uint32_t modeLogs = 0;
@@ -499,24 +497,24 @@ bool Capture(AvatarPacket& p) {
         if (mode != lastMode && modeLogs++ < 60)
             Log("avatar link: our Sora's turn mode: %s (parent %08X, motion %u, angles %.2f %.2f %.2f)",
                 mode == 0 ? "its facing" : mode == 1 ? "three angles, sent" : "three angles from its parent: sent as its facing",
-                parent, Read<std::uint32_t>(actor + kActorMotion), Read<float>(actor + game::kActorRotVec),
-                Read<float>(actor + game::kActorRotVec + 4), Read<float>(actor + game::kActorRotVec + 8));
+                parent, ReadAt<std::uint32_t>(actor + kActorMotion), ReadAt<float>(actor + game::kActorRotVec),
+                ReadAt<float>(actor + game::kActorRotVec + 4), ReadAt<float>(actor + game::kActorRotVec + 8));
         lastMode = mode;
         if (p.euler)
-            for (int i = 0; i < 3; ++i) p.turn[i] = Read<float>(actor + game::kActorRotVec + 4 * i);
-        p.motion = Read<std::uint32_t>(actor + kActorMotion);
-        p.motionTime = Read<float>(actor + kActorMotionTime);
+            for (int i = 0; i < 3; ++i) p.turn[i] = ReadAt<float>(actor + game::kActorRotVec + 4 * i);
+        p.motion = ReadAt<std::uint32_t>(actor + kActorMotion);
+        p.motionTime = ReadAt<float>(actor + kActorMotionTime);
         p.motionVariant = PuppetOurMotionVariant(actor, p.motion);  // first: a variant swap sets the blend
         p.action = GrabSyncActionId(actor);
         p.motionBlend = PuppetOurMotionBlend(actor, p.motion);
         bool rideEuler = false;
         if (StandInOurRidePose(p.rideRel, p.rideTurn, &rideEuler, &p.rideMotion)) p.ride = rideEuler ? 3 : 1;
         p.hudHit = PartyHudOwnHit();
-        std::uintptr_t row = Read<std::uintptr_t>(actor + 0x918);  // object table row: u32 object id at +0
-        p.body = row > exe && row < exe + 0x3000000 ? static_cast<std::uint16_t>(Read<std::uint32_t>(row)) : 0;
-        p.flags = kHasActor | (Read<std::uint32_t>(entity + kEntityAirborne) ? kAirborne : 0) |
+        std::uintptr_t row = ReadAt<std::uintptr_t>(actor + 0x918);  // object table row: u32 object id at +0
+        p.body = row > exe && row < exe + 0x3000000 ? static_cast<std::uint16_t>(ReadAt<std::uint32_t>(row)) : 0;
+        p.flags = kHasActor | (ReadAt<std::uint32_t>(entity + kEntityAirborne) ? kAirborne : 0) |
                   (DownedIsLying() ? kDowned : 0) | (DownedIsDown() && !DownedIsLying() ? kGettingUp : 0) |
-                  (Read<std::uintptr_t>(actor + kActorMotionBank) ? kOtherBank : 0) |
+                  (ReadAt<std::uintptr_t>(actor + kActorMotionBank) ? kOtherBank : 0) |
                   (StandInWeAreCaptured() ? kCaptured : 0) |
                   (PauseSyncHowToUp() ? kTutorial : 0);
         // Always, not only while held: a press right after boarding comes before our game knows it's held (TODO 1.126).
