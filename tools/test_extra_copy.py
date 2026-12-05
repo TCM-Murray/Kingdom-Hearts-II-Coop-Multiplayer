@@ -8,7 +8,11 @@ Scenarios:
            placeholder); both ways of adding one crashed (bench 2026-10-12 07:03 and 07:06, VERIFIED_OFFSETS).
   elevator TODO 1.366: save 45, warp to 12/1C (programs 68), the host's Sora put along the way into Story Xemnas's
            elevator; both Soras' places through the ride and after: the friend's Sora must end beside the host's.
-  alone    the friend's game closes: the host sees the link lost, picks 'play on with Donald and Goofy'
+           --buildings (TODO 1.368): then both games' status word and 12/1C's buildings, made in both games.
+  facedown TODO 1.367: save 45, warp to 12/13 (programs 59, story Xemnas); --by's Sora kept at the friend's press
+           spot of 2026-12-04 pressing cross and triangle until his Facedown grab (561) takes it; both games'
+           camera lines for it and the grabbed Sora's height after it.
+  alone   the friend's game closes: the host sees the link lost, picks 'play on with Donald and Goofy'
            (debug link 3), reloads a room (no copy expected); the friend comes back and loads the
            same save: co-op again, the copy back in both games after the next room load.
   pick_wait  TODO 6.15 (save 59, no enemies): the friend's game closes while the host presses Cross every 170 ms
@@ -2463,15 +2467,17 @@ def xend(copies, a, out):
     keeper = HpKeeper(copies) if a.hp else None
     samples, stop = {c.name: [] for c in copies}, []
 
-    def sampler():  # every 0.1 s, log-clock time: our Sora's and the copy's motions (+0x180), our Sora's HP
+    def sampler():  # every 0.1 s, log-clock time: our Sora's and the copy's motions (+0x180), our Sora's HP, and the
+        # frozen groups (game::kFrozenGroups exe+0x2A171E8; bits 0 / 1 = a script's control_off, F754): TODO 1.369
         while not stop:
             now = datetime.datetime.now().strftime("%H:%M:%S.%f")[:12]
             for c in copies:
                 try:
                     sora = struct.unpack("<Q", peek.read(c.game.h, c.game.base + 0x2A171C8, 8))[0]
                     copy = netbench.find_copy(c.game)
+                    frozen = struct.unpack("<I", peek.read(c.game.h, c.game.base + 0x2A171E8, 4))[0]
                     samples[c.name].append((now, bench.motion(c, sora) if sora else None,
-                                            bench.motion(c, copy) if copy else None, sora_hp(c)))
+                                            bench.motion(c, copy) if copy else None, sora_hp(c), frozen))
                 except (OSError, struct.error):
                     pass
             time.sleep(0.1)
@@ -2543,6 +2549,8 @@ def xend(copies, a, out):
                         pass
         out.append(f"the host's Sora moved next to Xemnas {moves} times (no HP change for 20 s); "
                    f"the friend's Sora knocked down {forced} times before the move (--friend-down)")
+        secs = lambda s: int(s[:2]) * 3600 + int(s[3:5]) * 60 + float(s[6:])  # "HH:MM:SS.fff"
+        control_off = {}  # TODO 1.369: per game, its control off this long after its move's end
         hl = copies[0].since(marks["A"])  # TODO 1.319: Riku's heals for the friend's copy, and where they landed
         out.append(f"A: Riku's heals: to the friend {sum('used on the Sora copy by a companion' in l for l in hl)}, "
                    f"items on our Sora {sum('heal: our Sora +' in l and 'from an item' in l for l in hl)}; "
@@ -2575,12 +2583,36 @@ def xend(copies, a, out):
             before = [l[13:120] for l in lines if l[:12] < t60 and "downed:" in l and "downed: downs" not in l][-2:]
             ends = [l[13:160] for l in lines if "back on the host's brain" in l or "let go of our Sora" in l][:2]
             out.append(f"{c.name}: last downed lines before '-60' {before}; from '-60' on {downs}; move ends {ends}")
+            # TODO 1.369: the move's end in each game (its script let go of our Sora, the same line in both), from
+            # '-60' on; the script's control_on comes a frame later. How long this game's control stays off after it
+            # (frozen bits 0 / 1, F754; a cutscene sets them too, so the host is the gauge), and our Sora's motions in
+            # the 2 s after (both copies mash cross: attack motions say it acts; the gauge alone doesn't prove it)
+            back = next((l[:12] for l in lines if l[:12] >= t60 and "shared move: its script let go of our Sora" in l), None)
+            if back:
+                after = [x for x in samples[c.name] if x[0] >= back]
+                on = next((x[0] for x in after if not x[4] & 3), None)
+                off_s = secs(on) - secs(back) if on else None
+                control_off[c.name] = off_s
+                first = f"{after[0][4]:#x}" if after else "-"
+                acts = sorted({x[1] for x in after if x[1] is not None and secs(x[0]) - secs(back) <= 2})
+                out.append(f"{c.name}: control after the move's end ({back}): frozen groups {first} at first, back on "
+                           f"{f'{off_s:.2f} s later' if off_s is not None else 'never (in the samples)'}; "
+                           f"our Sora's motions in the 2 s after {acts}")
         with open(os.path.join(OUT, "xend_timeline.txt"), "w") as fh:
             fh.write("\n".join(timeline) + "\n")
         for c in copies:
             if c.alive():
                 bench.screenshot(c.hwnd, os.path.join(OUT, f"xend_{c.name}.png"))
-        return all(c.alive() and not c.crash for c in copies) and left is not None
+        # TODO 1.369: the friend's control back no later than 0.5 s after the host's own (same lines, same gauge)
+        # and the friend's Xemnas handed back on its script's control_on, not on the cap (shared_move.cpp)
+        h, f = control_off.get("A"), control_off.get("B")
+        handback = [l[13:200] for l in copies[1].since(marks["B"]) if "back on the host's brain" in l]
+        by_script = bool(handback) and "turned control back on" in handback[-1]
+        control_ok = h is not None and f is not None and f <= h + 0.5 and by_script
+        out.append(f"TODO 1.369: control back after the move's end: host {h}, friend {f} s; the friend's hand-back "
+                   f"{handback[-1] if handback else 'none'}; "
+                   f"{'inconclusive (the host never got its own back)' if h is None else control_ok}")
+        return all(c.alive() and not c.crash for c in copies) and left is not None and control_ok
     finally:
         stop.append(1)
         pools.stop()
@@ -2854,7 +2886,7 @@ def pete_curtain(copies, a, out):
     shots = {}
     for c in copies:
         lines = c.since(marks[c.name])
-        cams = sorted({l[:12] for l in lines if "re_n_ex760-20' starts" in l})
+        cams = sorted({l[:12] for l in lines if "scene log: cutscene 're_n_ex760-20' starts" in l})  # one line a start
         shots[c.name] = len(cams)
         out.append(f"{c.name}: curtain bit changes {bits[c.name]}, camera '20' starts {cams}, room {c.room()}, alive "
                    f"{c.alive()}, crash {c.crash or '-'}, other Sora unprotected "
@@ -15214,9 +15246,15 @@ def elevator(copies, a, out):
     if not started():
         out.append("the ride never started: the host's Sora never touched the elevator's zone")
         return False
-    t0, rows = time.time(), []
+    status = lambda c: struct.unpack("<I", peek.read(c.game.h, c.game.base + 0x2A11400, 4))[0]
+    # the spawn gate's other terms (L2229): bit 0 of exe+0x2A10500, an event at exe+0x2A11478
+    gate = lambda c: (struct.unpack("<I", peek.read(c.game.h, c.game.base + 0x2A10500, 4))[0] & 1,
+                      struct.unpack("<Q", peek.read(c.game.h, c.game.base + 0x2A11478, 8))[0] != 0)
+    t0, rows, words = time.time(), [], []
     while time.time() - t0 < 16:  # the ride takes ~7.2 s (F1095's motion 161), then a few seconds up there
         rows.append((time.time() - t0, host.game.sora(), friend.game.sora()))
+        if a.buildings:  # TODO 1.368: the status word (exe+0x2A11400; bit 1 = secure mode, L2225) in both games
+            words.append((round(time.time() - t0, 1), status(host), status(friend), gate(host), gate(friend)))
         time.sleep(0.5)
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(OUT, f"elevator_end_{c.name}.png"))
@@ -15230,10 +15268,236 @@ def elevator(copies, a, out):
     _, h, f = rows[-1]
     near = bool(h and f and abs(h[1] - f[1]) < 400 and math.hypot(h[0] - f[0], h[2] - f[2]) < 800)
     out.append(f"ride seen {rode}, friend's Sora brought along {bool(brought)}, together at the end {near}")
-    return rode and bool(brought) and near
+    if not a.buildings:
+        return rode and bool(brought) and near
+    # TODO 1.368: the elevator's script sets secure mode as it starts and clears it at the ride's end (F1103); the
+    # host's B_EX240 makes the buildings F_EH050 within 0.3 s of that (two-PC log 2026-12-04). Each change of both
+    # games' word through the ride (the host's 2 -> 0 is the control), then 10 s and both games' F_EH050 counted.
+    changes = [w for k, w in enumerate(words) if k == 0 or w[1:] != words[k - 1][1:]]
+    out.append("status word (host, friend) and the gate's other terms (2A10500 bit 0, an event) at their changes: " +
+               ", ".join(f"{s} s {h:#x}/{f:#x} {gh}/{gf}" for s, h, f, gh, gf in changes))
+    # The fix (world_mirror.cpp): the host's 1/264 runs on the friend's bound elevator, its bit 1 then clear. Where the
+    # host's Sora used 626 on two PCs (-4, -9710, -5242), both Soras stand 5 s and each game's offered RC is read
+    # (626 Escablade, 627 / 634 Sky Scraper): reported only, never the PASS (the RC's proof is two PCs or --human B).
+    for c in copies:
+        bench.debug(c.name, 15, -4.0, -9710.0, -5242.0, fmt="<Iifff")
+    offered, t1 = {c.name: set() for c in copies}, time.time()
+    while time.time() - t1 < 5:
+        for c in copies:
+            offered[c.name].add(rc_now(c))
+        time.sleep(0.2)
+    time.sleep(5)
+    count = {c.name: sum(n.startswith("F_EH050") for _, n in bench.actors(c)) for c in copies}
+    fl = friend.since(0)
+    made = [l[:12] for l in fl if "(object 0x6e5, no spawn record)" in l and ": made at" in l]
+    bound = [l[:12] for l in fl if "F_EH050 bound to ours" in l]
+    ran = [l[:12] for l in fl if "ran the host's call 1/264" in l]
+    cleared = bool(words) and not words[-1][2] & 2
+    rcs = {k: sorted(v & {626, 627, 634}) for k, v in offered.items()}
+    out.append(f"F_EH050 actors: host {count['A']}, friend {count['B']}; the friend made {len(made)} for the host's, "
+               f"bound {len(bound)}; the host's 1/264 run there {ran}; its secure mode cleared {cleared}; "
+               f"Escablade / Sky Scraper offered at the spot {rcs if any(rcs.values()) else 'RC not checked (none offered)'}"
+               f"; the second wave of buildings (about 40 s later) not waited for")
+    for c in copies:
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"elevator_buildings_{c.name}.png"))
+    return (rode and bool(brought) and near and count["A"] > 0 and count["B"] >= count["A"] and cleared and bool(ran)
+            and len(bound) >= count["A"])
 
 
-SCENARIOS = {"ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator}
+def facedown(copies, a, out):
+    """TODO 1.367: story Xemnas's Facedown (RC 561, 12/13 programs 59, F1101): save 45, the warp, the entry scene
+    skipped. Only --by's Sora is kept at the friend's press spot of 2026-12-04 (4, roof height, 3219; teleport, no
+    ground snap) and presses cross and triangle (the other stands at its spawn), so his grab takes that Sora; up to
+    --seconds (at most 180) for it, then 15 s with --by's Sora's place every 0.5 s. Reports both games' 'rc camera'
+    lines of 561 (eye, look-at, the user's place) and our base fix's lines. --by A: the host's own grab, the game's
+    own shot (the reference: does Sora rise with the camera?); --by B: the friend's (--env B:KH2COOP_SHOT_BASE_FIX=0:
+    the fix off). PASS = the grab came on --by's Sora, no crash. --no-climb (TODO 1.370): nobody presses or climbs;
+    both Soras are kept at their spawn (teleport back past 400) for --seconds after his mark (effect 29, F1114) and
+    the host's trap lines after it are reported (acts, drain ticks, the mark's end, zone checks, 561); PASS = a mark
+    came, no crash. --mark-hold (TODO 1.370's hold): after his mark, the other Sora stands at the press spot pressing
+    (nearer him, so the old nearer-player rule would switch to it) while the marked one is kept at its spawn for 20 s;
+    then the marked one goes to the spot and presses until a grab (up to --seconds, at most 120). --marked B: the
+    host's Sora waits at the spot from his arrival, so his player (and the mark) is the friend's copy; --mid form: the
+    host Drives into Limit Form 6 s into the 20 s and reverts (our Sora's actor swaps, F78); --mid pause: the host
+    pauses for 3 s there. PASS = the grab came in the marked Sora's game only (the host offered no 561 to the copy
+    when the host is marked), at least 10 drain ticks (effect 30), none on the other Sora, exactly one end line,
+    'its script's 0/85', after the marked game's grab; --marked: the mark on that Sora; no crash."""
+    host = copies[0]
+    by = copies[0] if a.by == "A" else copies[1]
+    load_both(copies, 45, (0x12, 0x12))
+    marks = {c.name: c.mark() for c in copies}
+    bench.warp(0x12, 0x13, 59)
+    bench.wait("both in 12/13", lambda: all(c.room() == (0x12, 0x13) and c.game.sora() for c in copies), 90, copies)
+    end = time.time() + 15  # its entry scene 're_13-7a': the host's Skip Scene (as roxas_pillars)
+    while time.time() < end and not any("cutscene 're_13-7a'" in l for l in host.since(marks["A"])):
+        time.sleep(0.5)
+    if any("cutscene 're_13-7a'" in l for l in host.since(marks["A"])):
+        time.sleep(4)
+        m = host.mark()
+        host.game.pad.run(["tap", "start", "wait", "1500"])
+        if any("link menu: a pause with Skip Scene" in l for l in host.since(m)):
+            host.game.pad.run(["tap", "down", "wait", "400", "tap", "cross", "wait", "400"])
+        else:
+            host.game.pad.run(["tap", "start", "wait", "1000"])
+    bench.wait("B_EX170 in both games", lambda: all(bench.actor_by_model(c, "B_EX170") for c in copies), 120, copies)
+    if a.mark_hold and a.marked == "B":  # the host far from him from the start, so his player is the copy at the mark
+        bench.debug("A", 15, 4.0, -410.0, 3219.0, fmt="<Iifff")
+    time.sleep(3)
+    if a.no_climb:
+        return facedown_no_climb(copies, a, out, marks)
+    if a.mark_hold:
+        return facedown_mark_hold(copies, a, out, marks)
+    spot = (4.0, -410.0, 3219.0)  # the friend's Sora at its Facedown press (its log 2026-12-04), on the roof
+    grabbed, end = None, time.time() + min(a.seconds, 180)  # in play the RC came 22 s after the room's load
+    while time.time() < end and not grabbed:
+        if any(c.crash or not c.alive() for c in copies):
+            break
+        s = by.game.sora()
+        if s and math.hypot(s[0] - spot[0], s[2] - spot[2]) > 600:  # wandered off: back to the spot
+            bench.debug(by.name, 15, *spot, fmt="<Iifff")
+        by.game.pad.run(MASH_X_TRIANGLE)  # ~1 s of cross and triangle
+        grabbed = next((l for l in by.since(marks[by.name]) if "rc camera: command 561" in l), None)
+    rise = []
+    if grabbed:  # does the grabbed Sora rise with the camera (y up is negative)?
+        t0 = time.time()
+        while time.time() - t0 < 15:
+            s = by.game.sora()
+            if s:
+                rise.append((round(time.time() - t0, 1), round(s[1])))
+            time.sleep(0.5)
+    for c in copies:
+        lines = c.since(marks[c.name])
+        cam = [l[:12] + " " + l.split("rc camera: ")[1][:260] for l in lines
+               if "rc camera: command 56" in l and any(f"frame {f}:" in l for f in (0, 10, 30, 120, 240))]
+        fix = [l[13:180] for l in lines if "took its base" in l or "shot research: 're_b_ex170-00'" in l]
+        out.append(f"{c.name}: rc camera {cam[:10]}")
+        out.append(f"{c.name}: base lines {fix[:6]}")
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}")
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"facedown_{a.by}_{c.name}.png"))
+    out.append(f"grab on {by.name}'s Sora: {grabbed[:12] if grabbed else 'none'}; its y every 0.5 s after: {rise}")
+    return bool(grabbed) and all(c.alive() and not c.crash for c in copies)
+
+
+def facedown_mark_hold(copies, a, out, marks):
+    host = copies[0]
+    spot = (4.0, -410.0, 3219.0)  # the friend's Sora at its Facedown press (its log 2026-12-04), on the roof
+    home = {c.name: c.game.sora() for c in copies}
+    ok = lambda: all(c.alive() and not c.crash for c in copies)
+    is_mark = lambda l: "trap_obj_effect_start_bind_other(B_EX170#" in l and ", 29, " in l and "pc 1651" in l
+    hold = lambda l: "aggro: boss B_EX170" in l and "bound an effect its script keeps onto" in l
+    start, end = None, time.time() + 120
+    while time.time() < end and not start and ok():
+        start = next((l for l in host.since(marks["A"]) if hold(l)), None)
+        s = host.game.sora()
+        if a.marked == "B" and s and math.hypot(s[0] - spot[0], s[2] - spot[2]) > 600:
+            bench.debug("A", 15, *spot, fmt="<Iifff")
+        time.sleep(0.5)
+    mark_line = next((l for l in host.since(marks["A"]) if is_mark(l)), "")
+    if not start or not mark_line:
+        out.append(f"no {'hold line' if not start else 'trap line of the mark (pc 1651)'} after 120 s")
+        return False
+    marked = copies[0] if "onto our Sora" in start else copies[1]
+    other = copies[1] if marked is copies[0] else copies[0]
+    target = mark_line.split(", 29, ")[1].split(",")[0]
+    out.append(f"hold: {start[:12]} {start[13:160]}; the mark onto {target}; marked = {marked.name}")
+    grab = lambda c: next((l for l in c.since(marks[c.name]) if "rc camera: command 561" in l), None)
+    t0, mid = time.time(), []
+    while time.time() - t0 < 20 and ok() and not grab(other):  # the other at the spot, pressing; the marked at home
+        if a.mid != "none" and not mid and time.time() - t0 > 6:
+            if a.mid == "form":
+                mid.append(f"drive {drive_form(host, [3])}")
+                time.sleep(3)
+                revert_to_sora(host)
+                time.sleep(3)
+                mid.append(f"form byte after the revert {read_u(host, host.game.base + 0x9ACDD4, 1)}")
+            else:
+                host.game.pad.run(["tap", "start", "wait", "3000", "tap", "start", "wait", "800"])
+                mid.append("paused 3 s")
+        s, h = marked.game.sora(), home[marked.name]
+        if s and h and math.dist((s[0], s[2]), (h[0], h[2])) > 400:
+            bench.debug(marked.name, 15, *h, fmt="<Iifff")
+        s = other.game.sora()
+        if s and math.hypot(s[0] - spot[0], s[2] - spot[2]) > 600:
+            bench.debug(other.name, 15, *spot, fmt="<Iifff")
+        other.game.pad.run(MASH_X_TRIANGLE)
+    t1 = time.time()
+    while time.time() - t1 < min(a.seconds, 120) and ok() and not grab(marked) and not grab(other):
+        s = marked.game.sora()
+        if s and math.hypot(s[0] - spot[0], s[2] - spot[2]) > 600:
+            bench.debug(marked.name, 15, *spot, fmt="<Iifff")
+        marked.game.pad.run(MASH_X_TRIANGLE)
+    time.sleep(3)
+    lines = host.since(marks["A"])
+    after = lines[next((i for i, l in enumerate(lines) if is_mark(l)), len(lines)):]
+    # 1/155's lines fold and stop at 12 a room; effect 30 (pc 1822) is bound at every tick with a new handle
+    fx30 = [l.split(", 30, ")[1].split(",")[0] for l in after if "trap_obj_effect_start_bind_other(B_EX170#" in l
+            and ", 30, " in l and "pc 1822" in l]
+    aggro = [l[:12] + " " + l[13:170] for l in after if "aggro: boss B_EX170" in l]
+    ends = [l for l in after if "aggro: boss B_EX170's bind on" in l]
+    offers = [l[:12] + " " + l[13:150] for l in after if "offers command" in l and "561" in l and "friend's copy" in l]
+    got = grab(marked)
+    out.append(f"mid-mark: {a.mid} {mid}")
+    out.append(f"drain ticks (effect 30) {len(fx30)} on {sorted(set(fx30))}")
+    out.append(f"aggro lines {aggro[:12]}")
+    out.append(f"561 offers to the copy {offers[:4]}")
+    out.append(f"grab in the marked's game ({marked.name}): {(got or 'none')[:60]}; "
+               f"in the other's ({other.name}): {(grab(other) or 'none')[:60]}")
+    for c in copies:
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}")
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"facedown_markhold_{c.name}.png"))
+    # our Sora's actor changes at a Drive and again at the revert (F78), the copy's doesn't: a tick is checked against
+    # the copy's label, its address's low 24 bits (world_census.cpp), from the host's last 'driving the Sora copy' line
+    drives = [l for l in lines[:len(lines) - len(after)] if "puppet: driving the Sora copy (actor exe+0x" in l]
+    copy_hex = (f"{(host.game.base + int(drives[-1].split('exe+0x')[1].split(')')[0], 16)) & 0xFFFFFF:X}"
+                if drives else "")
+    on_copy = lambda x: x.split("#")[-1] == copy_hex
+    one_sora = bool(copy_hex) and (all(map(on_copy, fx30)) if marked is copies[1] else not any(map(on_copy, fx30)))
+    out.append(f"the copy's label #{copy_hex or '?'}")
+    end_ok = (len(ends) == 1 and "(its script's 0/85)" in ends[0] and bool(got) and ends[0][:12] >= got[:12])
+    checks = {"grab in the marked's game": bool(got), "none in the other's": not grab(other),
+              "no 561 to the copy": marked is copies[1] or not offers, "10+ ticks": len(fx30) >= 10,
+              "ticks on one Sora": one_sora, "one 0/85 end after the grab": end_ok,
+              "marked as asked": a.marked in (None, marked.name), "no crash": ok()}
+    out.append(f"checks {checks}; ends {[l[:12] + ' ' + l[13:140] for l in ends]}")
+    return all(checks.values())
+
+
+def facedown_no_climb(copies, a, out, marks):
+    host = copies[0]
+    home = {c.name: c.game.sora() for c in copies}
+    ok = lambda: all(c.alive() and not c.crash for c in copies)
+    is_mark = lambda l: "trap_obj_effect_start_bind_other(B_EX170#" in l and ", 29, " in l and "pc 1651" in l
+    mark, end = None, time.time() + 120
+    while time.time() < end and not mark and ok():
+        mark = next((l for l in host.since(marks["A"]) if is_mark(l)), None)
+        time.sleep(0.5)
+    t0 = time.time()
+    while mark and time.time() - t0 < min(a.seconds, 180) and ok():
+        for c in copies:  # off the ledge: back to the spawn when moved (knocked or carried)
+            s, h = c.game.sora(), home[c.name]
+            if s and h and math.dist((s[0], s[2]), (h[0], h[2])) > 400:
+                bench.debug(c.name, 15, *h, fmt="<Iifff")
+        time.sleep(1)
+    lines = host.since(marks["A"])
+    after = lines[next((i for i, l in enumerate(lines) if is_mark(l)), len(lines)):]
+    pick = lambda key: [l[:12] + " " + l[13:].split(" by B_EX170")[0][-90:] + " pc" + l.split(" pc")[-1][:14]
+                        for l in after if key(l)]
+    acts = pick(lambda l: "trap_obj_act_start(B_EX170#" in l)
+    ticks = pick(lambda l: "trap_obj_add_hp(" in l and "pc 1801" in l)
+    ends = pick(lambda l: "pc 1834" in l)
+    offers = [l[:150] for l in after if "561" in l and ("trap_command_override" in l or "offers command" in l)]
+    zones = sorted({l.split(") = ")[1].split(" ")[0] for l in after if "trap_obj_touch_zone(" in l and "pc 2630" in l})
+    out.append(f"homes {home}; the mark: {mark[:200] if mark else 'none'}")
+    out.append(f"after it, {round(time.time() - t0)} s: {len(acts)} acts {acts[:14]}")
+    out.append(f"drain ticks {len(ticks)} {ticks[:3]} ... {ticks[-2:]}; marks {sum(map(is_mark, after))}")
+    out.append(f"the mark's end (pc 1834) {ends[:3]}; zone values at pc 2630 {zones}; 561 offers {offers[:4]}")
+    for c in copies:
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}")
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"facedown_noclimb_{c.name}.png"))
+    return bool(mark) and ok()
+
+
+SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator}
 
 
 def main():
@@ -15268,6 +15532,10 @@ def main():
     ap.add_argument("--moves", action="store_true")  # limit_back: moves_check on the first Limit (TODO 1.189; LIMIT_FX_MOVES=1)
     ap.add_argument("--keys", default="")  # equip_menu: comma-separated pad taps after start; room_smoke, talk_events: vpad steps
     ap.add_argument("--host-only", action="store_true")  # xend: only the host attacks (the friend's hits can't kill a busy boss)
+    ap.add_argument("--no-climb", action="store_true")  # facedown: nobody climbs after Xemnas's mark (TODO 1.370)
+    ap.add_argument("--mark-hold", action="store_true")  # facedown: only the marked Sora gets Facedown (TODO 1.370)
+    ap.add_argument("--marked", choices=("A", "B"))  # facedown --mark-hold: steer his mark onto that Sora
+    ap.add_argument("--mid", choices=("none", "form", "pause"), default="none")  # facedown --mark-hold: mid-mark event
     ap.add_argument("--friend-down", action="store_true")  # xend: the friend's Sora kept down until the move (GOD=0)
     ap.add_argument("--build", action="store_true")  # summon_probe: summon_sync.cpp's build instead of the dev spawn
     ap.add_argument("--leave", action="store_true")  # summon_sync: the summoner (the host) changes room mid-summon
@@ -15297,6 +15565,7 @@ def main():
     ap.add_argument("--motions", action="store_true")  # xemnas: log every motion change of each Xemnas
     ap.add_argument("--shots", action="store_true")  # xemnas: both games every 3 s after the hit; limit: both games
     ap.add_argument("--boss-hp", type=int, default=200)  # xend: every boss's HP at the start
+    ap.add_argument("--buildings", action="store_true")  # elevator: then the status word and 12/1C's buildings (TODO 1.368)
     ap.add_argument("--program", type=int, default=74)  # xemnas/xend/...: 74 story Final Xemnas, 98 Data Xemnas (part 2)
     ap.add_argument("--stand", action="store_true")  # apart, capacity: no attacks
     ap.add_argument("--host-at", default="")  # capacity: X,Y,Z the host's Sora is put at
