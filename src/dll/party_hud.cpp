@@ -62,7 +62,6 @@ namespace kh2coop {
 namespace {
 
 // Leads (VERIFIED_OFFSETS.md, Ghidra 2026-10-09).
-constexpr std::uintptr_t kHudParty = 0xABCFE8;  // u64[3] actors: player, friend gauge 0, friend gauge 1
 constexpr std::uintptr_t kHudFlags = 0xABD000;  // u32[3]; bit 0 = entry changed (the widget re-reads it)
 // Bit 4 = HP changed: ApplyStatDelta raises it (exe+0x168870 from exe+0x3D2F55); the widget then re-reads
 // the HP and switches its face to the low-HP look or back (vtable +0x48, exe+0x182360). The copy's HP
@@ -264,7 +263,7 @@ int g_shadowScale = 140, g_shadowDx = 0, g_shadowDy = 0, g_maxDx = 8;  // bench 
 bool g_shadowOk = false;  // the colour setter matches this build; without it the copy is drawn at size 0
 std::uint32_t g_driveModes = 0;
 
-volatile std::uintptr_t* Party() { return reinterpret_cast<volatile std::uintptr_t*>(ExeBase() + kHudParty); }
+volatile std::uintptr_t* Party() { return reinterpret_cast<volatile std::uintptr_t*>(ExeBase() + game::kHudParty); }
 
 const char* Who(std::uintptr_t a, std::uintptr_t copy) {
     if (!a) return "empty";
@@ -374,7 +373,7 @@ std::uintptr_t __fastcall HookListGet(int index) {
 // Friend: list entry 1 or 2 shows our copy of a host's companion (world sync drives it).
 bool HostsCopy(int index) {
     if (AvatarLinkIsHost() || !CoopActive()) return false;
-    std::uintptr_t actor = reinterpret_cast<const std::uintptr_t*>(ExeBase() + kHudParty)[index];
+    std::uintptr_t actor = reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kHudParty)[index];
     return actor && WorldSyncSkipAi(actor);
 }
 
@@ -855,14 +854,14 @@ void PartyHudInit() {
 std::uint8_t PartyHudOwnHit() { return g_ownHit; }
 
 std::uint8_t PartyHudMemberHit(std::uintptr_t actor) {
-    auto* party = reinterpret_cast<const std::uintptr_t*>(ExeBase() + kHudParty);
+    auto* party = reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kHudParty);
     for (int i = 1; i <= 2; ++i)
         if (actor && party[i] == actor) return g_memberHit[i - 1];
     return 0;
 }
 
 void PartyHudHostHit(std::uintptr_t actor, std::uint8_t hit) {
-    auto* party = reinterpret_cast<const std::uintptr_t*>(ExeBase() + kHudParty);
+    auto* party = reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kHudParty);
     for (int i = 0; i < 2; ++i) {
         if (!actor || party[i + 1] != actor) continue;
         if (g_netActor[i] != actor) {  // a new member in this gauge: its count starts here
