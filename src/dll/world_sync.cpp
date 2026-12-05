@@ -241,7 +241,7 @@ bool Shared(std::uintptr_t actor) {
 
 std::uintptr_t ObjRow(std::uint32_t objId) {
     // Object table at exe+0x2A254D0: {u32 version, u32 count}, 0x60-byte rows, id @+0, type @+4, model @+8.
-    std::uintptr_t table = ExeBase() + 0x2A254D0;
+    std::uintptr_t table = ExeBase() + game::kObjTable;
     std::uint32_t count = Read<std::uint32_t>(table + 4);
     for (std::uint32_t i = 0; i < count && i < 8192; ++i) {
         std::uintptr_t row = table + 8 + i * 0x60;

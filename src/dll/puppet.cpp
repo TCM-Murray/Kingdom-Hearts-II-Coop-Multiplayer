@@ -125,7 +125,6 @@ constexpr std::uint8_t kSetMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 
 // Object table (00objentry, version 3): header {u32 version, u32 count} then
 // 0x60-byte rows {u32 id, u8 type, ..., char model[32] @+8, char motionSet[32] @+0x28}.
 // Verified 2026-10-04: header at exe+0x2A254D0, 1900 rows; id 92 = Donald (P_EX020, type 1 = party member).
-constexpr std::uintptr_t kObjTable = 0x2A254D0;
 constexpr std::uint32_t kObjRow = 0x60;
 constexpr std::uint32_t kObjType = 0x04;  // u8: 0 = player class, 1 = party member
 
@@ -2651,7 +2650,7 @@ void __fastcall HookSpellTrigger(void* record) {
 
 // Object table type (kObjType) of object `id`, or -1 if it has no row.
 int ObjectType(std::uint32_t id) {
-    std::uintptr_t table = ExeBase() + kObjTable;
+    std::uintptr_t table = ExeBase() + game::kObjTable;
     auto count = *reinterpret_cast<const std::uint32_t*>(table + 4);
     if (*reinterpret_cast<const std::uint32_t*>(table) != 3 || count > 8192) return -1;
     for (std::uint32_t i = 0; i < count; ++i) {

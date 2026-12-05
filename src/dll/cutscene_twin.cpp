@@ -56,7 +56,6 @@ constexpr std::uint8_t kPlayAnimationBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x
 constexpr std::uintptr_t kEffectCmd = 0x2D9760;  // (command, task) SeqEffect (L305)
 constexpr std::uint8_t kEffectCmdBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48,
                                             0x8B, 0xF1, 0x0F, 0xBF, 0x49, 0x04};
-constexpr std::uintptr_t kObjTable = 0x2A254D0;       // {u32 version, u32 count}, 0x60-byte rows, name @+8
 
 using PFN_StartCutscene = std::uint64_t(__fastcall*)(std::uintptr_t, std::uint64_t, std::uint64_t, std::uint64_t,
                                                      std::uint64_t, std::uint32_t, std::uint32_t);
@@ -163,7 +162,7 @@ int ActorField(const std::uint8_t* cmd) {
 }
 
 const char* ObjName(int objId) {
-    std::uintptr_t table = ExeBase() + kObjTable;
+    std::uintptr_t table = ExeBase() + game::kObjTable;
     std::uint32_t count = *reinterpret_cast<const std::uint32_t*>(table + 4);
     for (std::uint32_t i = 0; i < count && i < 8192; ++i) {
         std::uintptr_t row = table + 8 + i * 0x60;
