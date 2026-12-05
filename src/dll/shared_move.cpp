@@ -98,16 +98,11 @@ std::uint32_t g_heldRuns = 0;      // runs of its main thread held this move (Sh
 constexpr std::uintptr_t kRootThread = 0x5B0;  // actor + 0x5B0: its main AI thread (OBJ_MAIN), F82
 constexpr std::uintptr_t kActLock = 0x4BC;     // actor + 0x4BC bit 0: its act controller ignores starts (L331)
 
-template <typename T>
-T Read(std::uintptr_t address) {
-    return *reinterpret_cast<const volatile T*>(address);
-}
-
 // A script's actor argument: a handle to an object whose +4 is the actor's handle.
 std::uintptr_t ActorArg(std::uint64_t arg) {
     __try {
         std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(arg));
-        return x ? DecodeHandle(Read<std::uint32_t>(x + 4)) : 0;
+        return x ? DecodeHandle(ReadAt<std::uint32_t>(x + 4)) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -115,7 +110,7 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 
 bool IsModel(std::uintptr_t a, const char* model) {
     __try {
-        std::uintptr_t row = a ? Read<std::uintptr_t>(a + kObjRow) : 0;
+        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
         if (row <= ExeBase() || row >= ExeBase() + 0x3000000) return false;
         const char* name = reinterpret_cast<const char*>(row + 8);
         std::size_t n = std::strlen(model);
@@ -131,7 +126,7 @@ bool InMoves(std::uintptr_t a) {
     return false;
 }
 
-std::uint32_t RoomNow() { return Read<std::uint16_t>(ExeBase() + game::kNow) | 0x10000; }
+std::uint32_t RoomNow() { return ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000; }
 
 // Host: an act started on a boss of a shared move (1/8 trap_obj_act_start(actor, act name)).
 void NoteAct(const std::uint64_t* args) {
@@ -253,7 +248,7 @@ void SharedMoveOnCall(int table, int index, const std::uint64_t* args) {
     if (g_host) {
         if (index == 8) NoteAct(args);
         if (index == 214 && g_hostHoldSince && InMoves(WorldCensusScriptActor()) &&
-            ActorArg(args[0]) == Read<std::uintptr_t>(ExeBase() + game::kListHead)) {
+            ActorArg(args[0]) == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) {
             Log("shared move: its script let go of our Sora after %llu frames",
                 static_cast<unsigned long long>(g_frame - g_hostHoldSince));
             g_hostHoldSince = 0;
@@ -263,7 +258,7 @@ void SharedMoveOnCall(int table, int index, const std::uint64_t* args) {
     // Friend: our Xemnas's script lets go of our Sora (1/214 trap_obj_hook_stop): its move is over, but its brain
     // stays ours until its control_on (1/43) a frame later (TODO 1.369).
     if (!g_own || WorldCensusScriptActor() != g_own) return;
-    if (index == 214 && !g_letGo && ActorArg(args[0]) == Read<std::uintptr_t>(ExeBase() + game::kListHead)) {
+    if (index == 214 && !g_letGo && ActorArg(args[0]) == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) {
         g_letGo = g_frame ? g_frame : 1;
         g_letGoRuns = g_heldRuns;
         Log("shared move: its script let go of our Sora; its brain stays ours until its control_on (TODO 1.369)");
@@ -324,7 +319,7 @@ bool SharedMoveHoldsOurSora() {
 bool SharedMoveHoldsThread(std::uintptr_t thread) {
     if (!g_on || g_host || !g_own || !thread) return false;
     __try {
-        if (thread != Read<std::uintptr_t>(g_own + kRootThread)) return false;
+        if (thread != ReadAt<std::uintptr_t>(g_own + kRootThread)) return false;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -334,7 +329,7 @@ bool SharedMoveHoldsThread(std::uintptr_t thread) {
 
 const char* SharedMoveDebugAct(std::uintptr_t actor, const char* name) {
     __try {
-        std::uintptr_t row = Read<std::uintptr_t>(actor + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(actor + kObjRow);
         if (row <= ExeBase() || row >= ExeBase() + 0x3000000 ||
             (std::strncmp(reinterpret_cast<const char*>(row + 8), "B_", 2) != 0 &&
              std::strncmp(reinterpret_cast<const char*>(row + 8), "M_", 2) != 0))
@@ -351,8 +346,10 @@ const char* SharedMoveStartAct(std::uintptr_t actor, const char* name) {
     bool started = false;
     __try {
         // exe+0x3CAD00 reads *(actor + 0x5B0) + 0x38 unchecked (L331).
-        if (!Read<std::uintptr_t>(actor + kRootThread)) return "error: no main AI thread (+0x5B0)";
-        if (Read<std::uint8_t>(actor + kActLock) & 1) return "busy: its act controller ignores starts (+0x4BC bit 0)";
+        if (!ReadAt<std::uintptr_t>(actor + kRootThread)) return "error: no main AI thread (+0x5B0)";
+        std::uint8_t lock = 0;
+        if (!ReadAny(actor + kActLock, &lock)) return "error: the act start faulted";
+        if (lock & 1) return "busy: its act controller ignores starts (+0x4BC bit 0)";
         reinterpret_cast<PFN_ActStart>(ExeBase() + kActStart)(actor + kActControl, name);
         started = true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
