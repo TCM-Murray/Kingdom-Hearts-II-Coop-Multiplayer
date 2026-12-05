@@ -59,11 +59,6 @@ bool g_opening = false;     // our exe+0xFEF80 call is running
 void* g_real = nullptr;     // the game's own container (the Steam save)
 void* g_coop = nullptr;     // ours
 
-template <typename T>
-T Read(std::uintptr_t rva) {
-    return *reinterpret_cast<const volatile T*>(ExeBase() + rva);
-}
-
 const char* Str(void* container, std::size_t off) { return static_cast<const char*>(container) + off; }
 
 bool SameBytes(std::uintptr_t rva, const std::uint8_t* bytes, std::size_t size) {
@@ -83,7 +78,7 @@ void __fastcall HookSavePath(const char* name, char* dir, char* file) {
 std::int32_t __fastcall HookSaveWrite(void* container) {
     std::int32_t result = g_realSaveWrite(container);
     const char* which = container == g_coop                                  ? "the CO-OP save file"
-                        : container == (g_real ? g_real : Read<void*>(kContainer)) ? "the Steam save"
+                        : container == (g_real ? g_real : ReadExe<void*>(kContainer)) ? "the Steam save"
                                                                              : "another save file";
     Log("save: the game wrote %s (%s), result %d, co-op %s", which, container == g_coop ? g_dir : Str(container, kFileOff),
         result, CoopActive() ? "on" : "off");
@@ -93,7 +88,7 @@ std::int32_t __fastcall HookSaveWrite(void* container) {
 // Opens our container the first time (copying the Steam save to start it).
 bool OpenCoop() {
     if (g_coop) return true;
-    void* real = Read<void*>(kContainer);
+    void* real = ReadExe<void*>(kContainer);
     if (!real) {
         Log("co-op save: the game has no save file open (no Steam save yet?); LOAD (CO-OP) can't be used");
         return false;
@@ -122,8 +117,8 @@ bool OpenCoop() {
     if (!memory) return false;
     std::snprintf(name, sizeof(name), "KH2 Coop saves%s", Str(real, kFileOff));
     g_opening = true;
-    void* coop = reinterpret_cast<PFN_Open>(ExeBase() + kOpen)(memory, Read<std::int32_t>(kSlotSize),
-                                                               Read<std::int32_t>(kSlotCount), name);
+    void* coop = reinterpret_cast<PFN_Open>(ExeBase() + kOpen)(memory, ReadExe<std::int32_t>(kSlotSize),
+                                                               ReadExe<std::int32_t>(kSlotCount), name);
     g_opening = false;
     // A copy for another Steam account, or a damaged file, leaves the data empty or the header wrong.
     auto data = *reinterpret_cast<void* const*>(static_cast<char*>(coop) + kDataOff);
@@ -138,8 +133,8 @@ bool OpenCoop() {
     }
     g_real = real;
     g_coop = coop;
-    Log("co-op save: opened %s (slot size %d, %d slots)", coopPath, Read<std::int32_t>(kSlotSize),
-        Read<std::int32_t>(kSlotCount));
+    Log("co-op save: opened %s (slot size %d, %d slots)", coopPath, ReadExe<std::int32_t>(kSlotSize),
+        ReadExe<std::int32_t>(kSlotCount));
     return true;
 }
 
@@ -177,7 +172,7 @@ void CoopSaveInit() {
 }
 
 bool CoopSaveSelect(bool coop) {
-    void* now = Read<void*>(kContainer);
+    void* now = ReadExe<void*>(kContainer);
     if (!coop) {
         if (g_coop && now == g_coop) {
             *reinterpret_cast<void* volatile*>(ExeBase() + kContainer) = g_real;
