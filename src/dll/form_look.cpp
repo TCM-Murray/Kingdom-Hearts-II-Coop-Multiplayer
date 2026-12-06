@@ -136,6 +136,8 @@ std::uintptr_t g_wornEntry[kWorn] = {}, g_wornPlace[kWorn] = {};
 // form's start could have moved or gone (TODO 8.15 step 4, your pick 2026-12-06). "" not known.
 char g_weaponOwnName[64] = {};
 std::uintptr_t g_secondBlade = 0;       // the second Keyblade we built on the copy (copy+0xD68), 0 none
+live::Held g_secondHeld;               // taken at its build: put back only while still that weapon (live::Unmoved, 8.15)
+int g_secondRefused = 0;
 std::uintptr_t g_secondPending = 0;     // the form entry whose second Keyblade waits for the other player's files
 std::uint32_t g_secondGivenUp = 0;      // the other player's form Keyblade (object) whose files didn't come: ours instead
 std::uint32_t g_bladeWaitObj = 0;       // the look held for that Keyblade's files, and since when
@@ -776,6 +778,7 @@ void KnowCopy(std::uintptr_t copy) {
     g_wearing = g_ownObject;
     NoteOwnMotions(ReadAt<std::uintptr_t>(copy + kWeapons[0]));
     g_secondBlade = 0;
+    g_secondHeld = {};
     g_secondGivenUp = 0;
 }
 
@@ -889,6 +892,7 @@ void EndSecondBlade(std::uintptr_t copy) {
     if (!g_secondBlade) return;
     std::uintptr_t w = g_secondBlade;
     g_secondBlade = 0;
+    g_secondHeld = {};
     if (ReadAt<std::uintptr_t>(copy + kWeapons[1]) != w) {
         Log("form look: the copy's second Keyblade %p isn't at copy+0xD68 any more: left alone",
             reinterpret_cast<void*>(w));
@@ -1026,13 +1030,15 @@ void BuildSecondBlade(std::uintptr_t copy, std::uintptr_t entry) {
     if (!w) return;
     *reinterpret_cast<std::uintptr_t*>(copy + kWeapons[1]) = w;
     g_secondBlade = w;
+    g_secondHeld = live::TakeActor(w);  // not taken (not listed yet, out of the field): today's checks alone
     Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + kMotionCtx,
                                                                       ReadAt<std::uint32_t>(copy + 0x188));
     Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, ReadAt<int>(copy + 0x180), 0.0f,
                                                                          ReadAt<float>(copy + 0x19C));
     Log("form look: the copy's second Keyblade %p built: object %#x (%s), group %d, files %.40s | %.40s, motions "
-        "%.40s", reinterpret_cast<void*>(w), weaponObj, theirs ? "the other player's" : "ours", group, FileAt(ReadAt<std::uintptr_t>(w + 0x920)),
-        FileAt(ReadAt<std::uintptr_t>(w + 0x928)), FileAt(ReadAt<std::uintptr_t>(w + kMotionCtx)));
+        "%.40s; held %s", reinterpret_cast<void*>(w), weaponObj, theirs ? "the other player's" : "ours", group, FileAt(ReadAt<std::uintptr_t>(w + 0x920)),
+        FileAt(ReadAt<std::uintptr_t>(w + 0x928)), FileAt(ReadAt<std::uintptr_t>(w + kMotionCtx)),
+        g_secondHeld.at ? "taken" : "not taken");
 }
 
 // A two-Keyblade form (Valor, Master, Final) goes on only with its second Keyblade, as the game loads a form body's
@@ -2266,12 +2272,17 @@ void FormLookSpawnStep() {
     if (g_secondBlade) {
         __try {
             std::uintptr_t copy = PuppetCloneActor();
-            if (copy && copy == g_copyWas && !ReadAt<std::uintptr_t>(copy + kWeapons[1]) &&
-                ReadAt<std::uintptr_t>(g_secondBlade + 0xBF8) == copy &&
-                !(ReadAt<std::uint32_t>(g_secondBlade + 0x120) & 0x10000000)) {
-                *reinterpret_cast<std::uintptr_t*>(copy + kWeapons[1]) = g_secondBlade;
-                Log("form look: the copy's second Keyblade %p put back at copy+0xD68 (an ended one's teardown cleared "
-                    "it)", reinterpret_cast<void*>(g_secondBlade));
+            if (copy && copy == g_copyWas && !ReadAt<std::uintptr_t>(copy + kWeapons[1])) {
+                if (g_secondHeld.at && !live::Unmoved(g_secondHeld)) {  // first: its block is read only while still it
+                    if (g_secondRefused++ < 5)
+                        Log("form look: the copy's second Keyblade %p not put back at copy+0xD68: freed or something "
+                            "made there since we built it, or a new load (live)", reinterpret_cast<void*>(g_secondBlade));
+                } else if (ReadAt<std::uintptr_t>(g_secondBlade + 0xBF8) == copy &&
+                           !(ReadAt<std::uint32_t>(g_secondBlade + 0x120) & 0x10000000)) {
+                    *reinterpret_cast<std::uintptr_t*>(copy + kWeapons[1]) = g_secondBlade;
+                    Log("form look: the copy's second Keyblade %p put back at copy+0xD68 (an ended one's teardown "
+                        "cleared it)", reinterpret_cast<void*>(g_secondBlade));
+                }
             }
         } __except (LogException(GetExceptionInformation(), "checking the second Keyblade")) {
         }

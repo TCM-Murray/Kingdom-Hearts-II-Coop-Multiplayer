@@ -86,6 +86,9 @@ int main() {
     Check(s.Event(0x100000 * 7, kMade) && !s.Same(early) && !s.Same(late),
           "the 7th address: the floor rises past every stamp so far");
     Check(s.Used() == 1 && s.Full() == 6 && s.Peak() == 6, "the map holds only the new event; full at 6, peak kept");
+    Check(s.Unmoved(early) && s.Unmoved(late), "Unmoved (an effect's check) ignores the floor");
+    s.Event(0x2000, kMade);
+    Check(!s.Unmoved(late), "Unmoved: an event at its address after the floor rose still refuses it");
     Held after = s.Take(0x2000, 0);
     Check(s.Same(after), "taken after the floor rose: same");
     s.Event(0x2000, kFree);

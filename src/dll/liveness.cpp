@@ -83,6 +83,7 @@ void Frame() {
 std::uint32_t RoomEpoch() { return g_book.Epoch(); }
 
 bool Same(const Held& h) { return InField() && g_book.Same(h); }
+bool Unmoved(const Held& h) { return g_book.Unmoved(h); }
 
 bool ActorValid(std::uintptr_t actor) {
     // It walks the list for the address and reads the actor only once found: any value is safe to pass (the section 1
@@ -139,7 +140,7 @@ Held TakeEffect(std::uintptr_t fx) {
 
 bool SameEffect(const Held& h) {
     std::uintptr_t part = 0;
-    return Same(h) && ReadAny(h.at + kFxPart, &part) && part == h.id;
+    return Unmoved(h) && ReadAny(h.at + kFxPart, &part) && part == h.id;
 }
 
 void Debug(const char* args, void (*line)(const char* text, void* ctx), void* ctx) {

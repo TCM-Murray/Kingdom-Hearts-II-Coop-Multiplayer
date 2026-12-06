@@ -121,6 +121,8 @@ Scenarios:
   live_weapons  TODO 8.15 weapons, read only (save 59, the dev command 'live'): the friend holds its copy's Keyblade
            copy_blade built, the host swaps back; the host holds its copy's Valor second Keyblade, the friend Reverts:
            does the game's check take each, and is its end seen (same 0) or not (same 1, valid 0). No crash.
+  second_blade  TODO 8.15 weapons (save 59): the friend in Valor; the bench empties the host's copy+0xD68 and
+           form_look puts its second Keyblade back. --what fake: a fake free at it first: refused and logged.
   blend_actors  TODO 1.243 (research, no DLL change): every actor's motion changes in both games in the Borough
            fight (save 97 + its warp), read from outside: the blend the game applied (+0x1A0), its permission (+0x2C0
            bit 0), per actor name. PASS = no crash.
@@ -15896,6 +15898,57 @@ def facedown_no_climb(copies, a, out, marks):
     return bool(mark) and ok()
 
 
+def second_blade(copies, a, out):
+    """TODO 8.15 weapons (save 59, no enemies): form_look's put-back of the copy's second Keyblade checks it is still
+    the weapon it built (live::Same). The friend goes into Valor; the bench empties the host's copy+0xD68 (as an ended
+    Keyblade's teardown does) and the put-back runs. Normal: it is put back. --what fake: 'live fake' sends a free event
+    at its address first, so it is refused and logged; the bench writes it back, then the friend Reverts.
+    PASS = the build line says 'held taken', the put-back as expected, the second Keyblade ended at the Revert, no crash."""
+    import kh2cmd
+    host, friend = copies
+    fake = a.what == "fake"
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    drive_into(friend, 0)  # Valor: the host's copy of the friend wears two Keyblades
+    time.sleep(6)
+    hl = host.since(marks["A"])
+    built = [l for l in hl if "second Keyblade" in l and " built:" in l]
+    out.append(f"A: second Keyblade built {len(built)} ({(built or ['-'])[-1][13:60]}...{(built or ['-'])[-1][-14:]})")
+    reply = " | ".join(kh2cmd.query(bench.COPIES["A"]["debug"], "live") or ["no answer"])
+    copy = int(reply.rsplit("copy ", 1)[1].split()[0], 16) if "copy " in reply else 0
+    w = host.game.q(copy + 0xD68) if copy else 0
+    out.append(f"A: copy {copy:#x}, second Keyblade {w:#x}")
+    if not w:
+        out.append("no second Keyblade on the host's copy")
+        return False
+    if fake:
+        r = " | ".join(kh2cmd.query(bench.COPIES["A"]["debug"], f"live fake {w:x} 1") or ["no answer"])
+        out.append(f"A live fake: {r[:160]}")
+    m2 = host.mark()
+    write_mem(host, copy + 0xD68, (0).to_bytes(8, "little"))  # as an ended Keyblade's teardown clears it
+    time.sleep(1.5)
+    now = host.game.q(copy + 0xD68)
+    refused = find(host.since(m2), "not put back at copy+0xD68")
+    back = [l for l in find(host.since(m2), "put back at copy+0xD68") if l not in refused]
+    out.append(f"A: after the slot was emptied: copy+0xD68 {now:#x}; put back {len(back)}, refused {len(refused)} "
+               f"({(refused or back or ['-'])[0][13:150]})")
+    ok = bool(built) and "held taken" in built[-1] and (
+        (now == 0 and refused and not back) if fake else (now == w and back and not refused))
+    if not now:
+        write_mem(host, copy + 0xD68, w.to_bytes(8, "little"))  # the copy keeps its Keyblade for the Revert
+        out.append("A: the second Keyblade written back by the bench")
+    m3 = host.mark()
+    revert_form(friend)
+    time.sleep(5)
+    ended = find(host.since(m3), "second Keyblade")
+    out.append(f"A: at the Revert: {[l[13:120] for l in ended][:3]}")
+    ok = ok and any(" ended" in l for l in ended)
+    for c in copies:
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}")
+        ok = ok and c.alive() and not c.crash
+    return ok
+
+
 def live_weapons(copies, a, out):
     """TODO 8.15 weapons, read only (save 59; the dev command 'live', the shipped DLL): do weapons made outside the
     factory pass the game's check (kIsActorValid, exe+0x3BA720), and does our free hook see their end? The friend holds
@@ -16071,7 +16124,7 @@ def live_at_end(copies, out):
             out.append(f"{c.name} live at the end: {r[-1][:150]}")
 
 
-SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons}
+SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -16217,7 +16270,7 @@ def main():
             saves[int(s)] = (int(w, 16), int(r, 16))
     if a.scenario in ("formlook", "form_room", "form_share", "file_groups", "neg_group", "limit_gap", "blade_combat",
                       "blade_drive_storm", "blade_menu_move", "larxene_mem", "fx_sync1", "limit_back",
-                      "limit_watch", "hud_hits", "form_cast", "live_weapons") and a.slot == 52:
+                      "limit_watch", "hud_hits", "form_cast", "live_weapons", "second_blade") and a.slot == 52:
         a.slot = 59  # all Drive Forms but Anti
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)

@@ -79,6 +79,14 @@ public:
         return !s || s->seq <= h.stamp;
     }
 
+    // Same, less the floor: refused only by a new epoch or an event at its address after the take. For a value that
+    // can't be taken again (an effect): after the floor rises the events before it are gone, so its own check decides.
+    bool Unmoved(const Held& h) {
+        if (!h.at || h.epoch != epoch_) return false;
+        const Slot* s = Find(h.at, false);
+        return !s || s->seq <= h.stamp;
+    }
+
     // The last event at `at` in this epoch (since the floor last rose): 0 none, 1 made, 2 freed (the dev command 'live').
     int Last(std::uintptr_t at) {
         const Slot* s = at ? Find(at, false) : nullptr;
@@ -144,6 +152,9 @@ std::uint32_t RoomEpoch();
 // True while the object taken in `h` is still there: in the field, the same room epoch, and no free or make at its
 // address since the take. O(1), no list walk: fit for hot hooks.
 bool Same(const Held& h);
+// Same less the floor, for a value kept to its end that can't be taken again (an effect, a weapon we built): after a
+// full map empties, only the holder's own check decides. Refused by a new epoch or an event at its address.
+bool Unmoved(const Held& h);
 // The game's own check (exe+0x3BA720): in the actor list and not going. A list walk.
 bool ActorValid(std::uintptr_t actor);
 // ActorValid, and not being removed (+0x9B8 bit 4, set by the game's fade-out removal exe+0x400990): a party member
@@ -165,7 +176,8 @@ Held TakeSeen(std::uintptr_t actor);
 // An effect, with its part (+0x30) kept as a backstop (F1155: a looped entry remade at its own address can keep it).
 // SameEffect means 'not remade', not 'still playing': an effect has no end event yet, and an ended one keeps its
 // part until its block is reused. So it goes beside a holder's own check (its part, its holder), never alone: it
-// adds a remake at the same address keeping the part (F1155) (docs/LIVENESS_REGISTRY.md section 8).
+// adds a remake at the same address keeping the part (F1155) (docs/LIVENESS_REGISTRY.md section 8). A full map's
+// floor doesn't refuse it (Book::Unmoved): an effect can't be taken again, and its end must still run.
 Held TakeEffect(std::uintptr_t fx);
 bool SameEffect(const Held& h);
 
