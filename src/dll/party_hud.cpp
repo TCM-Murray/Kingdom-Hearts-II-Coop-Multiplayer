@@ -229,6 +229,8 @@ alignas(16) std::uint8_t g_third[kGaugeSize];  // the third gauge
 void* g_thirdVtable[12];                       // its vtable: the friend gauge's, update (+8) ours
 bool g_thirdBuilt = false;
 std::uintptr_t g_thirdActor = 0;   // whom it should show (PartyHudFrame); 0 = nobody, hidden
+// The copy's stamp from puppet, each frame (TODO 8.15): the HUD hooks check it before any read or write of the copy.
+live::Held g_copyHeld;
 std::uintptr_t g_thirdGiven = 0;   // what its refresh was last handed
 volatile std::uint32_t g_thirdFlagWord = 0;  // its list flags (bit 0 = refresh, bit 4 = HP changed)
 std::uint32_t g_thirdHudBits = ~0u;          // the hide / pause bits last copied to its parts
@@ -285,9 +287,9 @@ void LogListChanges(std::uintptr_t copy) {
     for (int i = 0; i < 3; ++i) g_lastSeen[i] = party[i];
 }
 
-bool HasStats(std::uintptr_t actor) {
-    return *reinterpret_cast<const volatile std::uintptr_t*>(actor + kActorStats) != 0;
-}
+bool HasStats(std::uintptr_t actor) { return ReadAt<std::uintptr_t>(actor + kActorStats) != 0; }
+
+bool CopyHeld(std::uintptr_t actor) { return actor && g_copyHeld.at == actor && live::Same(g_copyHeld); }
 
 // The friend gauge update, with the copy's stand-in stat block while it shows the copy. `real` = the game's
 // update (MinHook's trampoline once hooked).
@@ -297,6 +299,7 @@ void GaugeUpdateFor(void* gauge, PFN_GaugeUpdate real) {
         real(gauge);
         return;
     }
+    if (!CopyHeld(actor)) return;  // the copy isn't the one taken (TODO 8.15): no swap, nothing read off it
     auto* slot = reinterpret_cast<std::uintptr_t*>(actor + kActorStats);
     std::uintptr_t own = *slot;
     if (!own) return;  // no stat block (cutscene room): the widget would read through null
@@ -361,7 +364,7 @@ void __fastcall HookPlayerGaugeUpdate(void* gauge) {
 // ---- Third gauge ----
 
 std::uintptr_t ThirdWanted() {
-    return CoopActive() && g_thirdActor && HasStats(g_thirdActor) ? g_thirdActor : 0;
+    return CoopActive() && CopyHeld(g_thirdActor) && HasStats(g_thirdActor) ? g_thirdActor : 0;
 }
 
 std::uintptr_t __fastcall HookListGet(int index) {
@@ -914,6 +917,19 @@ void PartyHudFrame() {
     if (!g_on) return;
     __try {
         std::uintptr_t copy = PuppetCloneActor();  // 0 while loading, after a room change, or with no copy
+        // Not the one its last update stamped (TODO 8.15): as no copy, so the take-outs below run; taken again when it is.
+        const live::Held held = PuppetCloneHeld();
+        const bool refused = copy && !live::Same(held);
+        static bool wasRefused = false;
+        static std::uint32_t refusedLines = 0;
+        if (refused ? !wasRefused : copy && wasRefused) {
+            if (refusedLines++ < 40)
+                Log(refused ? "hud: the Sora copy isn't the one taken (liveness): out of the HUD until it is"
+                            : "hud: the Sora copy is held again (liveness): back in the HUD");
+            wasRefused = refused;
+        }
+        if (refused) copy = 0;
+        g_copyHeld = copy ? held : live::Held{};
         volatile std::uintptr_t* party = Party();
         if (g_listed && copy != g_listed) {
             for (int i = 1; i < 3; ++i) {
@@ -941,7 +957,8 @@ void PartyHudFrame() {
         }
         if (!ready) {
             if (g_thirdActor) {
-                Log("hud: Sora copy taken out of the third gauge: %s", !copy ? "no copy"
+                Log("hud: Sora copy taken out of the third gauge: %s", refused ? "not the one taken (liveness)"
+                    : !copy ? "no copy"
                     : !hudUp ? "the HUD isn't up in this room" : "the copy has no stat block");
                 g_thirdActor = 0;
                 g_listed = 0;

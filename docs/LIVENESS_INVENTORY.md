@@ -204,8 +204,8 @@ every use, or the pointer is only compared.
 **party_hud, menu_sora, target_row, watch, companion_sync, aggro**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| party_hud.cpp:233 g_thirdActor | actor (the copy in the third gauge) | ptr | R11 in the hook; R4 once a frame | PartyHudFrame :910 | :928; HUD init :686 | none (HasStats :290 from HookListGet :369) |
-| party_hud.cpp:202 g_listed | actor (the copy in the party list) | ptr | R11 in the hooks; R4 once a frame | PartyHudFrame :910 | :927 | none (GaugeUpdateFor :296, HookFaceLookup :807) |
+| party_hud.cpp:233 g_thirdActor, g_copyHeld | actor (the copy in the third gauge) | ptr + stamp | R12 in the hook (ThirdWanted; HasStats through ReadAt); R4+R12 once a frame | PartyHudFrame | a refused or absent copy; HUD init | N |
+| party_hud.cpp:202 g_listed | actor (the copy in the party list) | ptr | R12 in GaugeUpdateFor; HookFaceLookup reads it only after the game's own lookup of it in that call; R4+R12 once a frame | PartyHudFrame | a refused or absent copy | N |
 | party_hud.cpp:234 g_thirdGiven, :203 g_lastSeen[], :242 g_netActor[] | actor | ptr | R8 | compared (:868 for g_netActor) | :686 / never / never | N |
 | party_hud.cpp:219 g_faceFile, g_facePicture, g_faceAsked | file entry (face) | ptr | R8 | PartyHudFaceIn :905 | ForgetFace :221 (:932) | N |
 | menu_sora.cpp:116 g_root, g_boxes | menu box set (the game's allocator) | ptr | R7a-like (the game's free calls FreeOurs :178) + R4 | SwapOut :151 | :153 | N |
