@@ -199,8 +199,8 @@ Scenarios:
            closed, both mash triangle; the stomp on the host (its free), then both by the boss for the climb.
   room_smoke  an audit's smoke run of one room: --warp W,R,P1,P2,P3[,DOOR] (hex), both attack and mash triangle, enemies
            kept alive; RCs used and refused, grabs, unmatched objects, hits counted and dropped, from both logs.
-           --then-warp W,R,P1,P2,P3: leave the room at the end; with the bench-only probe DLL
-           (build/live_bench_1206_crowd.patch) each stand-in Keyblade is held ('live hold') and read before and after.
+           --then-warp W,R,P1,P2,P3: leave the room at the end; each stand-in Keyblade is held ('live hold') and read
+           before and after; --what fake: a fake free at it first, the stand-in must forget it (forced).
   talk_events  TODO 1.236 (save 20): --warp W,R,P1,P2,P3 (hex; none: the save's room), the --by player examines
            each --at spot ('--at=X,Y,Z;...'), --keys: vpad steps after it (a choice's other option); --both: then
            the other player does the same (it agrees). Both games' settings calls (caller, depth), holds, cutscenes.
@@ -209,7 +209,7 @@ Scenarios:
            (4 s each, it stays at the last); both lock on and attack (--stand: nobody presses) for --seconds (default
            90). Every second in both games: the factory's limit and used (F234), the enemies in the actor list, the
            frame rate. Run it with and without --env KH2COOP_NO_ENEMY_LIMIT=1; --env KH2COOP_TEST_ONE_HIT=1 to kill.
-  apart    TODO 1.146 (save 97, warp to the 1000 Heartless 04/11 programs 66): the Soras apart, nobody presses;
+  apart    TODO 1.146 (save 97, warp to the 1000 Heartless 04/11 programs 66): the Soras apart, both attack (one-hit kills);
            enemies near each Sora, those that left, the swap count (--env KH2COOP_AI_NEAREST_PLAYER=0: control).
   fx_sync0  TODO 1.128 step 0 (save 97, the Borough fight): the host attacks, then the friend; both games' live
            effects compared by role (tools/fx_diff.py): what one game shows and the other doesn't, and doubles.
@@ -7506,19 +7506,27 @@ def room_smoke(copies, a, out):
     except OSError:
         pass
 
+    standin_fail = False
     if a.then_warp:  # --then-warp W,R,P1,P2,P3 (hex): leave the room at the end, each stand-in Keyblade held (TODO 8.15)
         import kh2cmd
         def live(c, text=""):
             reply = " | ".join(kh2cmd.query(bench.COPIES[c.name]["debug"], f"live {text}".strip()) or ["no answer"])
             out.append(f"{c.name} live {text}: {reply[:260]}")
             return reply
-        for c in copies:  # a bench-only DLL logs the stand-in's addresses ('BENCH body ..., Keyblade ...')
-            made = [re.search(r"Keyblade ([0-9A-F]{16})", l) for l in find(c.since(marks[c.name]), "BENCH body")]
+        for c in copies:  # the stand-in's Keyblade line names its address (8.15)
+            made = [re.search(r"([0-9A-F]{16})", l) for l in find(c.since(marks[c.name]), "its Keyblade (our own's object")]
             blade = int(made[-1].group(1), 16) if made and made[-1] else 0
             out.append(f"{c.name}: stand-in Keyblade {blade:#x} ({len(made)} stand-in lines)")
             if blade:
                 live(c, f"hold {blade:x}")
                 live(c)
+                if a.what == "fake":  # forced: a free event at it; the stand-in must forget it, untouched
+                    mark = c.mark()
+                    live(c, f"fake {blade:x} 1")
+                    time.sleep(2)
+                    gone = [l for l in c.since(mark) if "Keyblade" in l and "forgotten" in l]
+                    out.append(f"{c.name}: after the fake: {gone[0][13:200] if gone else 'NO forget line: FAIL'}")
+                    standin_fail |= not gone
         v = [int(x, 16) for x in a.then_warp.split(",")]
         bench.debug("A", 12, v[0], v[1], 0, 0, v[2], v[3], v[4], 0, fmt="<IiBBBBHHHH")
         bench.wait(f"both in {v[0]:02X}/{v[1]:02X}", lambda: all(c.room() == (v[0], v[1]) for c in copies), 60, copies)
@@ -7567,7 +7575,7 @@ def room_smoke(copies, a, out):
         out.append(f"{c} mission / scene lines ({len(ms)}): " + (" || ".join(ms[-3:]) if ms else "-"))
         bad = [l[13:200] for l in lines if re.search(r"exception|EXCEPTION|fault|CRASH|BUG", l) and "exceptions 0" not in l]
         out.append(f"{c} exception lines ({len(bad)}): " + (" || ".join(bad[:3]) if bad else "-"))
-    return all(c.alive() and not c.crash for c in copies)
+    return all(c.alive() and not c.crash for c in copies) and not standin_fail
 
 
 def freeze_stop(copies, a, out):

@@ -40,6 +40,7 @@
 #include "form_look.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
+#include "liveness.hpp"
 #include "solo_copy.hpp"
 #include "spawn_sync.hpp"
 #include "world_census.hpp"
@@ -90,6 +91,8 @@ std::uintptr_t g_part = 0;
 // player's spawn: F854). Made from our own Keyblade's object, whose files are loaded while ours is listed.
 std::uintptr_t g_blade = 0;
 std::uint32_t g_bladeObj = 0;
+live::Held g_bladeHeld;  // taken at its make: used only while nothing was freed or made at it since (8.15, F1167)
+int g_bladeRefused = 0;
 // The game hides a rider's Keyblade and shows it only through the Attack and Guard motions (184, 189: our own's
 // flags sampled on a bench, F854); nothing does that for one we made, so we do, from the other player's motion.
 bool g_bladeShown = false;
@@ -225,11 +228,17 @@ void Forget() {
     g_copyRideShown = false;
 }
 
+// Our stand-in's Keyblade, still the one we made: listed with its object, and its stamp not refused (live::Unmoved:
+// we built it and can't take it again, so a full map's floor doesn't end it; a free, a make there or a load does).
+bool BladeOurs() {
+    return g_blade && InList(g_blade) && ObjId(g_blade) == g_bladeObj && (!g_bladeHeld.at || live::Unmoved(g_bladeHeld));
+}
+
 // The stand-in's part with it (trap_obj_hide on the rider isn't known to hide what is attached to it).
 void ShowPart(bool shown) {
     if (g_part && InList(g_part) && ObjId(g_part) == kLightCycleBike) SetShown(g_part, shown);
     // The Keyblade only hides with it: showing it is the motion's business (StandInFrame).
-    if (!shown && g_bladeShown && g_blade && InList(g_blade) && ObjId(g_blade) == g_bladeObj) {
+    if (!shown && g_bladeShown && BladeOurs()) {
         SetShown(g_blade, false);
         g_bladeShown = false;
     }
@@ -492,7 +501,12 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     }
     // Its parts by the same rule, each frame: StandInAfterUpdate writes to them.
     if (g_part && (!InList(g_part) || ObjId(g_part) != kLightCycleBike)) g_part = 0;
-    if (g_blade && (!InList(g_blade) || ObjId(g_blade) != g_bladeObj)) g_blade = 0;
+    if (g_blade && !BladeOurs()) {
+        if (g_bladeHeld.at && !live::Unmoved(g_bladeHeld) && g_bladeRefused++ < 5)
+            Log("stand-in: our Light Cycle's Keyblade %p forgotten: freed or something made at its address since we made "
+                "it, or a new load (live)", reinterpret_cast<void*>(g_blade));
+        g_blade = 0;
+    }
     if (g_ourBike && (!InList(g_ourBike) || ObjId(g_ourBike) != kLightCycleBike)) g_ourBike = 0;
     if (g_part && !g_ourBike) InList(0, kLightCycleBike, &g_ourBike, g_part);
     if (g_copyHidden && g_copyHidden != copy) g_copyHidden = 0;  // that copy is gone: nothing to show again
@@ -566,7 +580,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
             g_shipBlend = pose->motionBlend;
             g_shipPlace = true;
             if (const bool want = BladeMotion(g_shipMotion);
-                want != g_bladeShown && g_blade && InList(g_blade) && ObjId(g_blade) == g_bladeObj) {
+                want != g_bladeShown && BladeOurs()) {
                 SetShown(g_blade, want);
                 g_bladeShown = want;
             }
@@ -630,11 +644,13 @@ void StandInSpawnStep() {
     g_part = part;
     g_blade = blade;
     g_bladeObj = blade ? bladeObj : 0;
+    g_bladeHeld = blade ? live::TakeActor(blade) : live::Held{};
     g_bladeShown = blade != 0;  // made visible; hidden at the next frame unless they attack
     g_bodyObj = obj;
     if (obj == kLightCycle)
-        Log("stand-in: the other player's Light Cycle: its Keyblade (our own's object %#x) %s", bladeObj,
-            blade ? "made and attached to its hand" : bladeObj ? "NOT made" : "not made: ours isn't in the actor list");
+        Log("stand-in: the other player's Light Cycle: its Keyblade (our own's object %#x) %s at %p (held %s)", bladeObj,
+            blade ? "made and attached to its hand" : bladeObj ? "NOT made" : "not made: ours isn't in the actor list",
+            reinterpret_cast<void*>(blade), g_bladeHeld.at ? "taken" : "not taken");
     if (obj == kLightCycle)
         Log("stand-in: the other player's Light Cycle: its bike (object %#x) %s", kLightCycleBike,
             part ? "made (placed with it each frame)" : bike ? "NOT made" : "not made: ours isn't in the actor list");
