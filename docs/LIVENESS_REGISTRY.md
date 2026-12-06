@@ -1,0 +1,118 @@
+# Liveness registry: the design (TODO 8.15)
+
+**Design only.** Session 97, 2026-12-06. Your picks: design now, code after a two-PC run of 1.367-1.370 and 1.373; the
+five weakest first. Made from one read-only research pass at commit `e4e5a98` (four agents: actors, files, effects and
+weapons, room keys with the API and prior art; one skeptic over all four), then the advisor's review (its five
+fixes are in). Nothing here was
+run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed in
+[`LIVENESS_INVENTORY.md`](LIVENESS_INVENTORY.md). Line numbers drift: search for the name.
+
+## 1. What the registry answers
+
+- **"Is the object at this address still the one I took?"** Nothing else. Which object is the right one (the copy, our
+  Sora, the kept Sora, a party slot) stays each file's own role check.
+- **Why identity, not a safe read:** the objects we hold sit inside the exe image (F1147), so a stale pointer reads
+  leftover bytes and never faults. A `__try` or `ReadAny` stops a crash on unreadable memory, never a wrong object
+  (F335).
+- **Why not the object row at +0x918:** the copy's row is refilled at each look change (F310, form_look's `Apply`), so
+  it would refuse the copy at every Drive or Revert. Kinds whose row never changes (enemies, summons, the stand-in's
+  Keyblade) may keep it as a backstop.
+
+## 2. The model: two events, one held value, one check
+
+1. **Load epoch** `live::RoomEpoch()`: +1 when `kInField` goes 1 to 0 (load start, Continue, reload, soft reset: F54,
+   F53, F131, F130), when the room changes while in the field, and when co-op is switched on or off. Not at 0 to 1,
+   which would drop what a room's first frame took. Nothing is taken while `kInField` is 0.
+2. **Address events:** the actor-free hook (`exe+0x3B4E80`, the first line of form_look's `HookActorFree`) and the
+   effect maker hook (`exe+0x2BD510`, world_census) store `++seq` for the address in a fixed hash map, cleared at each
+   epoch. The actor factory hook (`exe+0x3DF930`, world_census's `HookFactory`) does the same as a 'made here' event
+   for the actors it makes, which closes section 8's first risk for them; copy_blade's `Build` and Mickey's spawn
+   don't go through it (the skeptic's lead). If it fills, a separate floor rises (every older stamp refused, one log line); the room epoch doesn't move,
+   so no file runs its 'room changed' branch mid-room.
+3. **Held value:** `struct live::Held { std::uintptr_t at = 0, id = 0; std::uint32_t stamp = 0, epoch = 0; };` A plain
+   value dropped by `= {}`: 20+ places clear their structs that way, so a slot table would leak.
+4. **The check** `live::Same(h)`: `kInField != 0` (one byte), `h.epoch == RoomEpoch()`, `h.stamp >= floor`, and no
+   address event at `h.at` since `h.stamp`. O(1), no list walk: fit for hot hooks (`HookEffectStart`,
+   `HookPerEntityUpdate`).
+5. **Takes, per kind:**
+   - Actors: `live::TakeActor(a)` only if `game::kIsActorValid(a)` (a list walk, at take only). An actor seen in its
+     own update hook is live, so the copy is taken where it is seen, without the walk.
+   - Effects: `TakeEffect(handle)` keeps the part (+0x30) as `id`, a backstop behind the maker event (a part is
+     probably reused with its address: L2268).
+   - Weapons: the owner and the weapon as two `Held`s plus the slot; a use needs `owner+0xD60+8*slot == w`,
+     `w+0xBF8 == owner` (F336) and `Same(w)`. Whether `TakeActor`'s `kIsActorValid` passes for a weapon is untested
+     (L2272): bench 1b decides whether a weapon is taken with it or by owner, slot and +0xBF8 alone.
+   - Files: not a `Held` (a file outlives its room and moves): a `FileRef` {entry, name hash, group, size, offset}
+     resolved at each use by a walk of the file list, for callers that run on events, not every frame.
+
+## 3. Rules every caller keeps
+
+- **Ends and unplants never wait on `kIsActorValid`.** An ended weapon fails it by design until it is freed, and a
+  skipped end leaves the weapon reading let-go files (the F333 crash class). Ends (`EndBlade`, `EndSecondBlade`,
+  `EndScope`, the HUD clear, `EndLimitFx`) use the weaker test: slot or owner unchanged and no free event.
+- **Free callbacks never call `Same`:** they run inside the free; they compare addresses and read through `ReadAny`.
+- **Where the game reads a pointer we planted** (the HUD party entry, the menu owner +0xAE0, the camera target
+  `exe+0x718CB0`, the grab scope), the once-a-frame list walk stays, as an AND with `Same`.
+- **The free hook's install result is checked** (form_look ignores it today). If it failed, nothing is taken (every
+  use takes its not-there branch) and one line says so; co-op on or off already moves the epoch.
+- **One writer:** the map and the counters are written in the free and maker hooks and read in hooks and OnFrame, all
+  assumed to be on the game thread; F339 doesn't prove it, so bench 1a proves it first.
+
+## 4. The five weakest: the first targets
+
+| Held | Today | Each use checks | Not there | Absent-case bench |
+|---|---|---|---|---|
+| party_hud `g_thirdActor` | once a frame (`PuppetCloneActor`); nothing in the HUD hooks | `ThirdWanted` and `GaugeUpdateFor`: `Same` with the copy's stamp from puppet before any read or write; `HasStats` through `ReadAny` | the gauge hides (`ThirdWanted` 0); `GaugeUpdateFor` returns without the swap | hud / hud2 with a warp and a same-room reload; `alone` |
+| form_look `g_weaponOwnMotions` | nothing (R11); safe only through other code | resolved at the Revert: a `FileRef`, or the file found by name (section 7) | `Reuse` keeps the current motions: no motion from a gone file | formlook --auto --one, a test switch that lets go of the own .mset, then the peer Reverts |
+| mickey_sync `g_loserSora` | non-zero only; `__try` around the HUD and camera sets | `== *kKeptSora` (`exe+0x2A11268`) and `Same` while our Mickey is out; `Same` only after (L2271) | that use is refused (the game's own menu owner, no HUD or camera set); `MickeySyncFrame` stays the only 'forget', which unblocks input | mickey_coop with a warp or Continue mid-rescue |
+| downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` at each hook use (not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue) | `HookEffectStart` lets the effect start; `DownedAfterUpdate` returns | downed / getup with a warp and a Revert while down |
+| puppet `g_clone` | `CloneAlive` for HP victims; only `!g_clone` for no-HP victims and the script hit | HP victims: `CloneAlive` and `Same`; no-HP victims and `PuppetTellScriptHit`: `Same` only (a paused copy still counts, as with `!g_clone` today); stamped where `HookPerEntityUpdate` sees it (not at `PuppetFrame`'s commit: a free can land between) | `PuppetPlayHit` false: the HP-only path; `PuppetTellScriptHit` false: its 'NOT told' line | core_hit / orbs with `alone` or a reload while claims wait |
+
+## 5. What stays as it is
+
+- **world_sync's enemy table:** its free callback's swap-remove, `ResetRoom` and the instance bump carry network state
+  (netIds, `g_instance` in packets, F53); the registry doesn't replace them. Found in passing, not seen in a run:
+  `PlayHitClaims` reads `le`, a pointer into the table, after `PuppetPlayHit` / `PlayEnemyHit`; if the hit handler frees
+  the enemy, the swap-remove puts another entry there. Copy its fields to locals when world_sync is next touched.
+- **Network room fields** (packet room keys, the load barrier's key) are not liveness keys.
+- **Script-thread pointers** (reaction_sync's `g_info`, world_census's `g_curArgs`): out of scope; F1147 covers actors,
+  weapons and effects, not them.
+- **Gummi and World Map holders** sit at `kInField` 0, where `Same` refuses everything: out of scope, they keep their
+  own rules.
+- **Rescue Mickey** (F17) comes back at the same static address every rescue, outside the pool, so a held Mickey
+  (mickey_sync's `g_ourMickey`, in no proposal yet) needs a stamp per rescue: step 4 settles it.
+
+## 6. Order of work
+
+1. **Benches before code** (a bench DLL swapped in and restored after; nothing shipped):
+   a. one thread-id line each in `HookActorFree`, `HookPerEntityUpdate`, the maker hook and OnFrame;
+   b. free-hook coverage: actors the factory (`exe+0x3DF930`) makes against frees through `exe+0x3B4E80`, per room,
+      Drive / Revert, Mickey and enemy deaths (L2265), and `kIsActorValid` on weapon actors (L2272);
+   c. effect address and part reuse (L2268).
+2. **The core:** `src/dll/liveness.hpp` / `.cpp` (epoch, address events, `Held`, `Same`, takes); the free hook's
+   result checked; a dev switch (`kh2cmd livefake <copy|sora|loser|third>`) that fakes a free event for a held object,
+   so every absent branch can be benched; `game.hpp`'s `kIsActorValid` comment fixed (it cites F915 / L2089, Experience
+   Boost entries; the facts are the section 1 row and L1602). No consumer yet: benches room_smoke and saferead.
+3. **puppet first** (it gives the copy's stamp the others check), **then party_hud and downed,** one commit each with
+   its absent-case bench; then a two-PC run.
+4. **mickey_sync, form_look;** then a two-PC run.
+5. **Merges:** the 3 private `kIsActorValid` wrappers, the 4 list walks, `HolderKeeps` / `HolderHolds`, the 12 room
+   keys that guard held pointers (7 miss a same-room reload), then effects and files.
+
+At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
+
+## 7. Open choices
+
+- **`g_weaponOwnMotions`:** hold a `FileRef` (entry, name, group, size, offset), or hold nothing and find the motion
+  file by name at the Revert.
+- **When step 1's benches run:** before or after the two-PC run of 1.367-1.370 and 1.373.
+
+## 8. Risks still open
+
+- A free that skips `exe+0x3B4E80`, followed by the same kind of object at that address, passes every layer: bench 1b
+  comes first.
+- Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop.
+- A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
+- **Prior art:** Volpestyle's KH2 co-op walks the active list before any read of a held actor and requires +0x918 to lie
+  in the exe image (a freed clone once read 0x3F800000 there and crashed); for enemies it keys by the spawn links
+  +0x9E8 / +0x9F0 (L111), which only spawned enemies have (L309).
