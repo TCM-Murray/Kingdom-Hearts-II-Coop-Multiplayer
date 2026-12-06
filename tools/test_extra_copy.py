@@ -4532,7 +4532,7 @@ def file_groups(copies, a, out):
         time.sleep(5)
         check(f"{who.name}'s Revert")
         dump(f"{who.name}'s Revert")
-    host.game.pad.run(MENU_FIRST_WEAPON)
+    menu_swap(copies, host, MENU_FIRST_WEAPON, "the menu swap")
     time.sleep(4)
     check("the menu swap")
     dump("the host's menu swap")
@@ -4606,9 +4606,12 @@ def neg_group(copies, a, out):
         for c in copies:
             state[c.name] = snap(c)
 
-    def verify(label, new_ok=False):
+    def verify(label, new_ok=False, look_in=None):
+        # look_in: the game that shows the other player's form or summon (DECISIONS: one look at a time; Q13, the summon
+        # joins; both after this bench was written): their files come, and a look's go at the Revert.
         for c in copies:
             was, now = state[c.name], snap(c)
+            look = c.name == look_in
             moved = [f"{k[1]} {v[1]:#x} -> {now['ours'][k][1]:#x}" for k, v in was["ours"].items()
                      if k in now["ours"] and now["ours"][k][1] != v[1]]
             gone = [k[1] for k in was["ours"] if k not in now["ours"]]
@@ -4616,9 +4619,9 @@ def neg_group(copies, a, out):
             bad = []
             if moved:
                 bad.append(f"MOVED {moved}")
-            if gone:
+            if gone and not look:
                 bad.append(f"gone {gone}")
-            if added and not new_ok:
+            if added and not (new_ok or look):
                 bad.append(f"new negative files {added}")
             if now["end"] != was["end"]:
                 bad.append(f"heap end {was['end']:#x} -> {now['end']:#x}")
@@ -4854,19 +4857,19 @@ def neg_group(copies, a, out):
             drive(host, n)    # crashes (L149: its request joins our entries, its Keyblade build finds none in its group)
             time.sleep(5)
             check(f"host Drive entry {n}")
-            verify(f"the host's Drive, entry {n} (form {form_now(host)})")
+            verify(f"the host's Drive, entry {n} (form {form_now(host)})", look_in=friend.name)
             revert(host)
             time.sleep(5)
             check(f"host Revert {n}")
-            verify(f"the host's Revert {n}")
+            verify(f"the host's Revert {n}", look_in=friend.name)
         drive(friend, 2)
         time.sleep(5)
         check("friend Drive")
-        verify(f"the friend's Drive, entry 2 (form {form_now(friend)})")
+        verify(f"the friend's Drive, entry 2 (form {form_now(friend)})", look_in=host.name)
         revert(friend)
         time.sleep(5)
-        verify("the friend's Revert")
-        host.game.pad.run(MENU_FIRST_WEAPON)
+        verify("the friend's Revert", look_in=host.name)
+        menu_swap(copies, host, MENU_FIRST_WEAPON, "the menu swap")
         time.sleep(4)
         check("the menu swap")
         verify("the host's pause-menu Keyblade swap", new_ok=True)  # the friend's copy of the host: its new Keyblade
@@ -4876,7 +4879,7 @@ def neg_group(copies, a, out):
             host.game.pad.run(["tap", "cross", "wait", "300"])
         time.sleep(12)
         check("the summon")
-        verify("the host's summon")
+        verify("the host's summon", look_in=friend.name)
         host.game.pad.run(["tap", "down", "wait", "500", "tap", "cross", "wait", "500"])
         time.sleep(12)
         check("the dismissal")
@@ -4887,7 +4890,7 @@ def neg_group(copies, a, out):
             host.game.pad.run(["tap", "cross", "wait", "300"])
         time.sleep(12)
         check("the second summon")
-        verify("the host's second summon")
+        verify("the host's second summon", look_in=friend.name)
         host.game.pad.run(["tap", "down", "wait", "500", "tap", "cross", "wait", "500"])
         time.sleep(12)
         check("the second dismissal")
@@ -5598,12 +5601,12 @@ def blade(copies, a, out):
             bench.screenshot(c.hwnd, os.path.join(OUT, f"blade_{step}_{c.name}.png"))
 
     def menu_change(c, label):
-        c.game.pad.run(MENU_FIRST_WEAPON)
+        menu_swap(copies, c, MENU_FIRST_WEAPON, label)
+        other = friend if c is host else host
         time.sleep(3)
         check(f"{label}, after the menu")
         out.append(f"   {c.name}'s item now {read_u(c, c.game.base + SORA_RECORD, 2):#x}, menu byte "
                    f"{read_u(c, c.game.base + 0x7435D0, 1):#x}")
-        other = friend if c is host else host
         attack(other)
         attack(c)
         time.sleep(1)
@@ -5635,6 +5638,19 @@ def blade(copies, a, out):
     return blade_forms(copies, host, friend, marks, out, check, attack, shots) and ok
 
 
+def menu_swap(copies, c, steps, label):
+    """Runs a pause-menu Keyblade change on copy c. The Start menu is shared (TODO 1.286, since 2026-11-26): ours opened
+    the other game's, and ours, leaving first, waits on its PAUSE until the other leaves too (left open, the other game
+    stays paused and later taps land in the menus). So the other game taps Start while its menu is up, and both run
+    again before the bench goes on; with pause sync off nothing is tapped."""
+    menu_byte = lambda x: read_u(x, x.game.base + 0x7435D0, 1)
+    c.game.pad.run(steps)
+    for other in copies:
+        if other is not c and menu_byte(other) != 0xFF:
+            other.game.pad.run(["tap", "start", "wait", "1500"])
+    bench.wait(f"{label}: both menus closed", lambda: all(menu_byte(x) == 0xFF for x in copies), 10, copies)
+
+
 def menu_weapon(n, last_wait):
     """Pause menu: Items, Sora, Weapons, the n-th Keyblade in the list, then out (the last wait after closing)."""
     return (["tap", "start", "wait", "1500"] + ["tap", "cross", "wait", "1000"] * 3 +
@@ -5650,7 +5666,7 @@ def blade_restart(copies, a, out):
     host, friend = copies
     load_both(copies, a.slot, a.room)
     m = host.mark()
-    friend.game.pad.run(menu_weapon(a.peer_blade or 2, 3000))
+    menu_swap(copies, friend, menu_weapon(a.peer_blade or 2, 3000), "the friend's menu swap")
     bench.wait("the host takes the friend's menu Keyblade",
                lambda: find(host.since(m), "copy blade: the other player's Keyblade"), 30, copies)
     menu = find(host.since(m), "copy blade: the other player's Keyblade")[-1]
@@ -5802,7 +5818,7 @@ def blade_forms(copies, host, friend, marks, out, check, attack, shots):
 
 
 # The crash review's section 6 (5.2.3 / 5.2.4, copy_blade.cpp): Keyblade rebuilds while the copy moves and fights.
-BLADE_BAD = ("BUG:", "given up", "not seen freed", "neg files: MOVED")
+BLADE_BAD = ("BUG:", ": given up", "not seen freed", "neg files: MOVED")  # ": ": not the link's "given up 0" count
 
 
 def blade_check(copies, label):
@@ -5913,7 +5929,8 @@ def blade_combat(copies, a, out):
     attack = ["tap", "cross", "wait", "300"] * 6
     rounds = a.pick or 4
     for i in range(rounds):
-        host.game.pad.run(menu_weapon(1 + i % 2, 0) + attack)
+        menu_swap(copies, host, menu_weapon(1 + i % 2, 0), f"round {i}")
+        host.game.pad.run(attack)
         time.sleep(2)
         blade_check(copies, f"round {i}, the host's swap")
         out.append(f"round {i}: host's item {read_u(host, host.game.base + SORA_RECORD, 2):#x}")
@@ -5993,7 +6010,7 @@ def blade_menu_move(copies, a, out):
     time.sleep(6)
     blade_check(copies, "the friend in Valor")
     for n in (a.pick or 3, 1):
-        host.game.pad.run(menu_weapon(n, 800))
+        menu_swap(copies, host, menu_weapon(n, 800), f"the host's swap to the {n}-th")
         time.sleep(3)
         blade_check(copies, f"the host's swap to the {n}-th")
         out.append(f"host's item {read_u(host, host.game.base + SORA_RECORD, 2):#x}")
@@ -13094,7 +13111,7 @@ def twin_blade(copies, a, out):
     peer = {}  # by game: the other player's Keyblade object its script names (5.20a)
     if a.peer_blade:
         host, friend = copies
-        friend.game.pad.run(menu_weapon(a.peer_blade, 3000))
+        menu_swap(copies, friend, menu_weapon(a.peer_blade, 3000), "the friend's menu swap")
         came = lambda: find(host.since(marks[host.name]), "peer sora: the other Sora's record")
         bench.wait("the host has the friend's new Keyblade", lambda: any("changed" in l for l in came()), 30, copies)
         out.append("host: " + came()[-1][:160])
@@ -13171,7 +13188,7 @@ def copy_sheet(copies, a, out):
     test = any("TEST: the copy's own sheet from our own record" in l for l in host.all)
     marks = {c.name: c.mark() for c in copies}
     if not test and not a.friend_slot:
-        friend.game.pad.run(menu_weapon(a.peer_blade or 1, 3000))
+        menu_swap(copies, friend, menu_weapon(a.peer_blade or 1, 3000), "the friend's menu swap")
         built = lambda: find(host.since(marks[host.name]), "copy sheet: built from the other player's record")
         bench.wait("the host's copy rebuilt from the friend's new record", built, 30, copies)
     q = lambda c, at: struct.unpack("<Q", peek.read(c.game.h, at, 8))[0]
