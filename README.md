@@ -32,8 +32,8 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 0 | 0 |
-| P1 (needed to play well) | 180 | 57 | 75 |
-| P2 (polish) | 38 | 12 | 60 |
+| P1 (needed to play well) | 182 | 55 | 75 |
+| P2 (polish) | 38 | 12 | 61 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -89,7 +89,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | — | Data Luxord | 🟡 played; open: he died early once, with no desperation move (1.92) | ⬜ not tried |
 | — | Data Marluxia | ⬜ not tried; in his Absent Silhouette fight the opening counter goes to one Sora only (1.287) | ⬜ not tried |
 | — | Data Larxene | ✅ played | ⬜ not tried |
-| — | Data Roxas | 🟡 played; open: his stolen Keyblades act for both Soras (1.374), the friend's RC prompt in the take-back (1.376); fixes for his light pillars (1.341) and the friend's grab camera (1.375) wait for two PCs | ⬜ not tried |
+| — | Data Roxas | 🟡 played; open: his stolen Keyblades act for both Soras (1.374), the friend's RC prompt in the take-back (1.376), a wrong label on the friend's Attack slot (1.377); his light pillars (1.341) and the friend's grab camera (1.375) work on two PCs | ⬜ not tried |
 
 ## Saves
 The title screen gets a **LOAD (CO-OP)** row under LOAD.
