@@ -1301,6 +1301,8 @@ void __fastcall HookUseItem(std::uintptr_t self, std::uint32_t item, std::uintpt
 }
 
 void HealTraceFrame() {
+    // Entries from an older load (cleared only at the next think): their companions may be freed or remade (F1154).
+    if (g_mindEpoch != live::RoomEpoch()) return;
     std::uint64_t now = GetTickCount64();
     if (now - g_mindTick < 10000) return;
     g_mindTick = now;

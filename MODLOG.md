@@ -4440,3 +4440,4 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   - Title tag `8f1a4c9`: `room_smoke` showed '[TEST SETTING: enemies take no HP]'; `groundshaker --gs retry-mid` / `down-copy` count as forced; each title also goes into the bench output.
   - Debt counts: `__try` 393 (391 with DEBT_REVIEW's `.cpp`-only command; unchanged), `shortcut:` 74, private `Read` 0, no hook added, address copies unchanged; lines 51,759 to 51,773.
   - Nine areas now wait for the two-PC run (registry section 9).
+- **The heal trace during a load (your pick: add it now; older than 5d):** `HealTraceFrame` returns while `g_mindEpoch` is older than `live::RoomEpoch()`, so it no longer reads companions kept from the last load. `heal` PASS (9d33c83095ef): the trace's 10-second lines came back 8 s after the room's load in both games (34 each), 0 exceptions, the companions still healed the copy. Debt counts: lines 51,773 to 51,775, the rest unchanged.
