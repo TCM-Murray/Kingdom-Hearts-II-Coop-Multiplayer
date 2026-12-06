@@ -33,7 +33,9 @@ COPIES = {"A": {"vpad": 27801, "debug": 27701, "peer": "auto"},
           "B": {"vpad": 27802, "debug": 27702, "peer": "127.0.0.1:27701"}}
 # Monitor 1 (the main screen, 2560x1440 at 0,0; back from Monitor 2 at your request 2026-11-10): side by side.
 # KH2COOP_BENCH_MONITOR=2: your Monitor 2 (the left screen, -2560,0) for a run you ask there (2026-12-06).
-MONITOR_X, MONITOR_Y, WIDTH, HEIGHT = -2560 if os.environ.get("KH2COOP_BENCH_MONITOR") == "2" else 0, 0, 1280, 760
+# KH2COOP_BENCH_MONITOR=3: your Monitor 3 (the screen above, 313,-1080, 1920x1080): 960x570 windows to fit (2026-12-06).
+MONITOR_X, MONITOR_Y, WIDTH, HEIGHT = {"2": (-2560, 0, 1280, 760), "3": (313, -1080, 960, 570)}.get(
+    os.environ.get("KH2COOP_BENCH_MONITOR", ""), (0, 0, 1280, 760))
 # Triangle mashed: 7 presses in ~0.5 s (70 ms slots, 35 on, 35 off). An RC offer is short and one tap mostly misses
 # it (you, 2026-11-05: mash wherever a test presses triangle).
 MASH_TRIANGLE = ["hold", "triangle", "35", "wait", "35"] * 7
