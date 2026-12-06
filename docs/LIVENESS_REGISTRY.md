@@ -61,6 +61,9 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
   use takes its not-there branch) and one line says so; co-op on or off already moves the epoch.
 - **One writer:** the map and the counters are written in the free and maker hooks and read in hooks and OnFrame; all
   of them ran on one thread in each game of 9 bench runs (F1157), so no lock is planned.
+- **Each `Same` gate names what still runs while it refuses,** and its bench checks that: the Mickey pose and downed's
+  flash skip both broke there (the review of 2026-12-06). A compare through `ReadAt` against the game's own pointer of
+  this frame needs no stamp; writes and pointers handed to the game do.
 
 ## 4. The five weakest: the first targets
 
@@ -69,7 +72,7 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
 | party_hud `g_thirdActor` | once a frame (`PuppetCloneActor`); nothing in the HUD hooks | `ThirdWanted` and `GaugeUpdateFor`: `Same` with the copy's stamp from puppet before any read or write; `HasStats` through `ReadAny` | the gauge hides (`ThirdWanted` 0); `GaugeUpdateFor` returns without the swap | hud / hud2 with a warp and a same-room reload; `alone` |
 | form_look `g_weaponOwnMotions` (now `g_weaponOwnName`) | nothing (R11); safe only through other code | nothing held: the Keyblade's own .mset found again by name at the Revert, one of ours or one in use; a let-go copy doesn't count (your picks, section 7) | the Keyblade keeps what it plays (logged); `UsedByOthers` keeps that file while the Keyblade reads it | formlook --auto --one, and with `KH2COOP_TEST_OWN_MOTIONS_MISS=1`: the lookup misses, the file itself isn't let go |
 | mickey_sync `g_loserSora` | non-zero only; `__try` around the HUD and camera sets | while our Mickey is out (HUD, camera, menu owner): `== *kKeptSora` (`exe+0x2A11268`) and `Same`, a refused stamp taken again while the game keeps it; the pose avatar_link sends (a fault-safe read): `== *kKeptSora` only; after his exit (the revive, keeping it lying): `Same` or `== *kPlayerPtr` (your pick, section 7) | the HUD, camera and menu owner stay the game's; the pose sent is the list head's once the game no longer keeps it; `MickeyRescueSora` still says our Mickey is out (hit routing); `MickeySyncFrame` stays the only 'forget', which unblocks input | mickey_coop; `--what fake` (refused through his exit); `--what faketake` (refused at the take and its first ~10 s); no room change mid-rescue (the debug warp waits while our Sora is at 0 HP) |
-| downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` before each Keyblade read (`HookEffectStart`, the weapon branch of `DownedAfterUpdate`; not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue); the down's own steps keep their old guard (they run in our Sora's own update) | the Keyblade reads wait; `DownedFrame` takes the list head again and the down goes on (your pick 2026-12-06, section 7) | downed / getup with a warp and a Revert while down |
+| downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` before each Keyblade read (not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue), and `Same` before the weapon branch's re-hide of `DownedAfterUpdate`; not before the flash skip in `HookEffectStart` (a compare; the review of 2026-12-06); the down's own steps keep their old guard (they run in our Sora's own update) | the re-hide waits (the Keyblade stays drawn), its flash is still skipped; `DownedFrame` takes the list head again and the down goes on (your pick 2026-12-06, section 7) | downed / getup with a warp and a Revert while down |
 | puppet `g_clone` | `CloneAlive` for HP victims; only `!g_clone` for no-HP victims and the script hit | HP victims: `CloneAlive` and `Same`; no-HP victims and `PuppetTellScriptHit`: `Same` only (a paused copy still counts, as with `!g_clone` today); stamped where `HookPerEntityUpdate` sees it (not at `PuppetFrame`'s commit: a free can land between) | `PuppetPlayHit` false: the HP-only path; `PuppetTellScriptHit` false: its 'NOT told' line | core_hit / orbs with `alone` or a reload while claims wait |
 
 ## 5. What stays as it is
@@ -153,8 +156,15 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   walking through a door would need `--human A`); Mickey's last-HP exit with the stamp refused (it ran once with
   the stamp held, `mickey_real`) and the Mickey-down exit at all (a last-HP rescue is on the two-PC list, section 9);
   form_look's only-a-let-go-copy case.
+- From the review of 2026-12-06, low risk, kept for step 5: world_sync's claim paths (`ApplyPartClaim`, `ApplyClaims`)
+  hand the copy to `kRecordAttacker` on `CloneAlive` alone, not its stamp, so a refused played hit, turned into an HP
+  claim, still records the copy as the attacker; a mid-rescue refusal leaves the camera target and HUD entry 0 on the
+  lying Sora the game still keeps (the menu goes back to it at the next build, faketake's log); party_hud's
+  `GaugeUpdateFor` guard covers only the frame of the take-out, as before step 3.
 - With `PUPPET=0` (kh2coop.ini) the free hook isn't installed (`FormLookInit` runs from `PuppetInit`): every take is
-  refused, so during a down the Keyblade reads never run (the weapons aren't hidden at the get-up). Benched in its
+  refused, so during a down our Sora's own update still hides the Keyblade each frame, the re-hide after the
+  Keyblade's own update waits (it stays drawn) and the flash skip runs on the list head (until the fix of 2026-12-06
+  it waited too: the effect pool flooded, 536 KB, in `downed_live --what refused`). Benched in its
   place by `downed_live --what refused` (the stamp refused through a whole down); `PUPPET=0` itself isn't: the Revert
   while down needs puppet's command hook.
 - `SameEffect` means 'not remade', not 'still playing': an effect has no end event, and an ended one keeps its part
@@ -174,7 +184,7 @@ each area's counts; you judge what shows on screen.
 |---|---|---|---|
 | core | `f672df6` | `live_core`, `room_smoke`, `saferead` | nothing of its own; no crash through room changes |
 | puppet (the copy) | `ad7f311` | `core_hit --by B` (and with fakes), `alone`, Shan Yu | each game's copy shows, moves and hits, through room changes and a scene |
-| party_hud | `b24797c` | `hud --by B` (and with one fake) | the partner's HUD slot slides out and back at a Drive and a Revert; its gauge moves |
+| party_hud | `b24797c` | `hud --by B` (and with one fake) | the partner's HUD slot slides out and back at a Drive and a Revert; its gauge moves; in the logs I count the gauge's out and back lines (a one-frame refusal takes it out and puts it back) |
 | downed | `0d0fc75` | `downed_live` (refused, fake, warp), `getup`, `downed` | a down ended by the partner's revive, one by the timer: the Sora stands, moves, its Keyblade back |
 | form_look | `8063be6` | `formlook --auto --one` (and with the miss switch) | the Keyblade in idle after a Revert: in the hand and still (spinning or floating = a miss, F1159) |
 | mickey_sync | `66295aa` | `mickey_coop` (plain, fake, faketake), `mickey_real` | a Healing Light rescue: the loser's HUD, camera and menu on its Sora, its copy lying in the winner's game, both up; a last-HP rescue (a hit that would KO Mickey ends it, F26): the winner up with half HP, the loser stays down, then up; judge section 7's two readings in play |
