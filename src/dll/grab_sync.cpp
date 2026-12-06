@@ -400,7 +400,7 @@ std::uint64_t g_statsFrame = 0;
 // Who each enemy last grabbed with a hook (host; you, 2026-10-14: Data Roxas's extra Keyblades "stay with the player he
 // stole from"): the objects it made follow that player (aggro.cpp) instead of its current target. Only grabs where the
 // grabbed Sora is hooked (+0xD48) count, so the steal does and Roxas's motion-256 throw (no hook) doesn't. Cleared at
-// each room change.
+// each room change or reload (ClearVictimsOnRoomChange).
 struct Victim {
     std::uintptr_t grabber;
     bool copy;
@@ -429,7 +429,7 @@ bool ControlStillOff() {
     }
     return false;
 }
-std::uint32_t g_victimRoom = 0;
+std::uint32_t g_victimRoom = 0, g_victimEpoch = 0, g_victimDropLogs = 0;
 
 // Research (KH2COOP_GRAB_TRACE=1): you, 2026-10-14: "if the Host isn't looking at Roxas while it does the attack on
 // the Host' Sora clone, Roxas' animation glitches. Only if I aim the camera at there it recovers". Every 6 frames of
@@ -762,10 +762,19 @@ bool EnemysScript(std::uintptr_t by) {
     return team == 2 || team == 3 || WorldSyncIsNpc(by);
 }
 
+// A room change or a reload of the same room: the actors kept below may be freed, or remade at their addresses (F1154).
+// The load epoch catches the reload; the map id stays beside it because this runs from hooks too, and the epoch moves
+// only at the next frame's start.
 void ClearVictimsOnRoomChange() {
-    std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
-    if (room == g_victimRoom) return;
+    const std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000, epoch = live::RoomEpoch();
+    if (room == g_victimRoom && epoch == g_victimEpoch) return;
+    int held = (g_capturedBy[0] != 0) + (g_capturedBy[1] != 0) + (g_controlOffBy != 0) + (g_ourWhiteBy != 0);
+    for (const Victim& v : g_victims) held += v.grabber != 0;
+    if (held && g_victimDropLogs++ < 20)
+        Log("grab sync: %s (%02X/%02X, load epoch %u): %d grab records dropped", room == g_victimRoom ? "the room reloaded"
+            : "the room changed", room & 0xFF, room >> 8 & 0xFF, epoch, held);
     g_victimRoom = room;
+    g_victimEpoch = epoch;
     std::memset(g_victims, 0, sizeof(g_victims));
     g_capturedBy[0] = g_capturedBy[1] = 0;
     g_controlOffBy = 0;
@@ -1470,7 +1479,7 @@ void BaseFixStart(const Event& e, const std::uint64_t* start);  // below
 // (GrabSyncOnActorFree), leaves the actor list, changes object, or the room changes (ScopeStillThere).
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // a script value's tag for an address ("@ADR")
 std::uintptr_t g_scopeActor = 0, g_scopeRow = 0;
-std::uint32_t g_scopeRoom = 0;
+std::uint32_t g_scopeEpoch = 0;  // the load epoch it began in
 const char* g_scopeModel = "?";  // its name at the start (the exe's object table): no read through a stale actor
 std::uint32_t g_scopeLogs = 0;
 
@@ -1506,7 +1515,7 @@ void EndScope(const char* why) {
 void ScopeStillThere() {
     if (!g_scopeActor) return;
     std::uintptr_t row = 0;
-    if (RoomNow() != g_scopeRoom) EndScope("the room changed");
+    if (live::RoomEpoch() != g_scopeEpoch) EndScope("the room changed or reloaded");
     else if (!live::Listed(g_scopeActor)) EndScope("our actor is no longer listed");
     else if (!ReadAny(g_scopeActor + kObjRow, &row) || row != g_scopeRow) EndScope("another object at our actor's address");
 }
@@ -1542,7 +1551,7 @@ void ApplyScope(const Event& e) {
         Log("grab sync: the host's scope begin on our %s failed (exception)", Model(by));
         return;
     }
-    g_scopeActor = by, g_scopeRow = row, g_scopeRoom = RoomNow(), g_scopeModel = Model(by);
+    g_scopeActor = by, g_scopeRow = row, g_scopeEpoch = live::RoomEpoch(), g_scopeModel = Model(by);
     WorldMirrorScopeStarted();  // the host's zoom, close-up and target that came before our begin
     ++g_run;
     if (g_scopeLogs++ < 40) Log("grab sync: scope starts here on our %s (distance bits 0x%X)", Model(by), static_cast<std::uint32_t>(e.raw));

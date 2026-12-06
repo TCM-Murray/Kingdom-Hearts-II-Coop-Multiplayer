@@ -76,7 +76,7 @@ every use, or the pointer is only compared.
 | :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2519 | only its flag is cleared | Y |
 | :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :4027 | :741, :4055 | N |
 | :317 g_flashes[].by, :690 g_early[].by, :2099 g_arenaBy, :2107 g_arenaParked, :2412 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :658, SendEarlyMotions :714, ArenaCall :2118, SendParkedArena :2152, PartyWarpPlace :2424 | next frame | N |
-| :405 g_victims[].grabber, :409 g_capturedBy[] | actor | ptr | R8+R6 (map id) | ClearVictimsOnRoomChange :763 | :767-756 on a map change (misses a reload of the same room) | N |
+| :405 g_victims[].grabber, :409 g_capturedBy[] | actor | ptr | R8+R6 (load epoch and map id) | ClearVictimsOnRoomChange :763 | on a map change or a reload of the same room (step 5d; one log line when it drops any) | N |
 | :414 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :419 | :3163, room :769 | N |
 | :596 g_ourWhiteBy | actor | ptr | R8+R7 | - | :601, :770 | N |
 | :841 g_offCarpetCopy | actor (copy) | ptr + since | R8+R4 | KeepCopyOnCarpet :845 | same function | N |
@@ -84,7 +84,7 @@ every use, or the pointer is only compared.
 | :977 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :1001 | :3979 | N |
 | :1278 g_flownOn | actor (our Sora) | ptr | R8+R7 | :1869 | never (only its flag) | N |
 | :1415 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1433 | same function | N |
-| :1464 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + room | R2+R6+R7a | ScopeStillThere :1498 (`live::Listed`) | EndScope :1489, free hook | N |
+| :1464 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + load epoch | R2+R6+R7a | ScopeStillThere :1498 (`live::Listed`, `live::RoomEpoch`) | EndScope :1489, free hook | N |
 | :1989 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :2018 | same function | N |
 | :2114 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2192 | same function | N |
 | :2252 g_jump | 2 actors | ptr + epoch + 30 s | R8+R4+R6+R5 | JumpSoras :2257, JumpFollowFrame :2400 | :2380 | N |
