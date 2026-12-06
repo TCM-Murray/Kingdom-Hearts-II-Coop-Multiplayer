@@ -16187,13 +16187,25 @@ def main():
         bench.HUMAN[a.human] = a.human_pad
     copies = bench.launch(env)
     out.append(f"pids: A {copies[0].proc.pid}, B {copies[1].proc.pid}")
+    # Test switches that change what you see, in plain words, the scenario's own included (your request 2026-12-06,
+    # after room_smoke's enemy god mode looked like hits not registering); any other KH2COOP_TEST_* by its name.
+    plain = {"KH2COOP_ENEMY_GOD": "enemies take no HP", "KH2COOP_GOD": "the party takes no HP",
+             "KH2COOP_TEST_ONE_HIT": "one hit kills an enemy", "KH2COOP_TEST_BLADE_DELAY_MS": "the copy's Keyblade built late",
+             "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
+             "KH2COOP_NET_SIM": "simulated lag and loss"}
+    tests = [plain.get(k, k) for k, _, v in (e.partition("=") for e in env) if v not in ("", "0") and
+             (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k))]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
-        forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + [
+        forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
+            [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + [
             e for e in a.env if "MISS" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else [])
-        bench.set_title(c.hwnd, f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
-                                + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]"))
+        title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
+                 + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]")
+                 + (f"  [TEST SETTING: {', '.join(tests)}]" if tests else ""))
+        bench.set_title(c.hwnd, title)
+        out.append(f"window title: {title}")
     try:
         if a.live_fake:
             import threading
