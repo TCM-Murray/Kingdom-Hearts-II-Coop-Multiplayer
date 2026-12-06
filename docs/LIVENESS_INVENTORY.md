@@ -147,7 +147,7 @@ every use, or the pointer is only compared.
 | form_look.cpp:141 g_secondBlade | weapon actor (copy +0xD68) | ptr | R4 (+R6) | EndSecondBlade :876 (reads the slot again) | :783; not at a room change | N |
 | form_look.cpp:142 g_secondPending | object-table entry | ptr | R8 | :2229 | several places | N |
 | form_look.cpp:139 g_wornEntry[], g_wornPlace[] | file entries / file places | ptr | R7+R8+R9 | FollowMovedFiles :642, behind the g_copyWas test | :799, :2114 | N |
-| form_look.cpp:140 g_weaponOwnMotions | file place (W_EX010.mset) | ptr | R11 | none; written into the weapon's controller in SetWeaponMotions :831 (:867) | never (overwritten :782, :1943) | none |
+| form_look.cpp:140 g_weaponOwnName | file name (the copy's Keyblade's own .mset) | name | R6: found again by name at its one use; a let-go copy doesn't count | SetWeaponMotions (LoadedEntry at the Revert; not found: the Keyblade keeps what it plays) | overwritten (KnowCopy, FormLookBladeRebuilt) | N |
 | form_look.cpp:1178 g_negEntry[], g_negPlace[] | file entries (our negative groups) | ptr | R6 (group below 0) + R7; FormLookAfterLayout :1882 only R9 | - | NegForget :1701; room :2294 | N |
 
 **motion_mirror.cpp**
@@ -262,7 +262,7 @@ every use, or the pointer is only compared.
 - gummi_flight.cpp:656: an enemy into the sight the game reads.
 - mickey_sync.cpp:587: `g_loserSora` as the command menu's owner.
 - stand_in.cpp:766: `g_body` as a script answer.
-- form_look.cpp:867: `g_weaponOwnMotions` into the weapon's controller.
+- form_look.cpp:867: the copy's Keyblade's own motion file, found by name (`g_weaponOwnName`), into the weapon's controller.
 - mission_sync `g_extra`: in the mission's part list.
 
 ## 3. The rules in use

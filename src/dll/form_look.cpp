@@ -132,7 +132,9 @@ bool g_wornMoved = false;        // a file the copy's look points into was moved
 // motion file.
 constexpr int kWorn = 8;
 std::uintptr_t g_wornEntry[kWorn] = {}, g_wornPlace[kWorn] = {};
-std::uintptr_t g_weaponOwnMotions = 0;  // the copy's Keyblade's own motion file (W_EX010.mset), put back at the Revert
+// The copy's Keyblade's own motion file by name (obj/W_EX010.mset), found again at the Revert: a place kept from the
+// form's start could have moved or gone (TODO 8.15 step 4, your pick 2026-12-06). "" not known.
+char g_weaponOwnName[64] = {};
 std::uintptr_t g_secondBlade = 0;       // the second Keyblade we built on the copy (copy+0xD68), 0 none
 std::uintptr_t g_secondPending = 0;     // the form entry whose second Keyblade waits for the other player's files
 std::uint32_t g_secondGivenUp = 0;      // the other player's form Keyblade (object) whose files didn't come: ours instead
@@ -761,14 +763,18 @@ const char* EnsureFiles(std::uint32_t obj, std::uintptr_t entry) {
     return "asked";
 }
 
+void NoteOwnMotions(std::uintptr_t w) {
+    const char* f = FileAt(w ? ReadAt<std::uintptr_t>(w + kMotionCtx) : 0);
+    std::snprintf(g_weaponOwnName, sizeof(g_weaponOwnName), "%s", std::strcmp(f, "-") && std::strcmp(f, "?") ? f : "");
+}
+
 void KnowCopy(std::uintptr_t copy) {
     if (copy == g_copyWas) return;
     if (g_fx.copy != copy) g_fx = {};
     g_copyWas = copy;
     g_ownObject = ReadAt<std::uint32_t>(copy + kSetObjId);
     g_wearing = g_ownObject;
-    std::uintptr_t w = ReadAt<std::uintptr_t>(copy + kWeapons[0]);
-    g_weaponOwnMotions = w ? ReadAt<std::uintptr_t>(w + kMotionCtx) : 0;
+    NoteOwnMotions(ReadAt<std::uintptr_t>(copy + kWeapons[0]));
     g_secondBlade = 0;
     g_secondGivenUp = 0;
 }
@@ -797,18 +803,24 @@ void RecordWorn(std::uintptr_t copy) {
     }
 }
 
-// A loaded file by name (state 3): one of ours first (option B), then one in use (group under 10000), then a let-go
-// one; its place, 0 if none.
-std::uintptr_t LoadedFile(const char* name) {
+// A loaded file's entry by name (state 3): one of ours first (option B), then one in use (group under 10000), then a
+// let-go one if letGo (the game can free it under a reader); 0 if none.
+std::uintptr_t LoadedEntry(const char* name, bool letGo) {
     std::uintptr_t inUse = 0, cached = 0;
     for (std::uintptr_t r = ReadAt<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
         if (ReadAt<std::uint8_t>(r + 1) != 3 || _stricmp(reinterpret_cast<const char*>(r + 4), name) != 0) continue;
         int group = ReadAt<int>(r + 0x48);
-        if (IsOurGroup(group)) return ReadAt<std::uintptr_t>(r + 0x58);
-        if (group < 10000 && !inUse) inUse = ReadAt<std::uintptr_t>(r + 0x58);
-        if (group >= 10000 && !cached) cached = ReadAt<std::uintptr_t>(r + 0x58);
+        if (IsOurGroup(group)) return r;
+        if (group < 10000 && !inUse) inUse = r;
+        if (group >= 10000 && !cached) cached = r;
     }
-    return inUse ? inUse : cached;
+    return inUse ? inUse : letGo ? cached : 0;
+}
+
+// The same, its place.
+std::uintptr_t LoadedFile(const char* name) {
+    std::uintptr_t r = LoadedEntry(name, true);
+    return r ? ReadAt<std::uintptr_t>(r + 0x58) : 0;
 }
 
 // The copy's Keyblade (weapon 0) takes the form's weapon motions, as a form body's own Keyblade has (bench 22:44:
@@ -823,7 +835,18 @@ void SetWeaponMotions(std::uintptr_t copy, std::uint32_t obj) {
     std::uintptr_t want = 0;
     char name[64] = "own";
     if (obj == g_ownObject) {
-        want = g_weaponOwnMotions;
+        // A let-go copy doesn't count (your pick 2026-12-06): the Keyblade keeps what it plays, which nothing frees
+        // under it (UsedByOthers). KH2COOP_TEST_OWN_MOTIONS_MISS=1: never found, to bench that branch.
+        static const bool testMiss = EnvInt("KH2COOP_TEST_OWN_MOTIONS_MISS", 0) != 0;
+        std::snprintf(name, sizeof(name), "%s", g_weaponOwnName[0] ? g_weaponOwnName : "its own motions (not known)");
+        std::uintptr_t r = g_weaponOwnName[0] && !testMiss ? LoadedEntry(g_weaponOwnName, false) : 0;
+        want = r ? ReadAt<std::uintptr_t>(r + 0x58) : 0;
+        if (r)
+            Log("form look: the copy's Keyblade's own motions %s found again by name (group %d)", name,
+                ReadAt<int>(r + 0x48));
+        else if (g_weaponOwnName[0])
+            Log("form look: the copy's Keyblade's own motions %s not found%s", name,
+                testMiss ? " (test switch)" : LoadedEntry(g_weaponOwnName, true) ? " (only a let-go copy)" : "");
     } else {
         const char* body = FileAt(ReadAt<std::uintptr_t>(copy + kSetMotions));
         constexpr char kPrefix[] = "obj/P_EX100";
@@ -1929,7 +1952,7 @@ void FormLookBladeRebuilt(std::uintptr_t copy) {
         if (copy != g_copyWas) return;  // KnowCopy notes the new Keyblade's motions when it meets this copy
         std::uintptr_t w = ReadAt<std::uintptr_t>(copy + kWeapons[0]);
         if (!w) return;
-        g_weaponOwnMotions = ReadAt<std::uintptr_t>(w + kMotionCtx);
+        NoteOwnMotions(w);
         if (g_wearing != g_ownObject) SetWeaponMotions(copy, g_wearing);
         RecordWorn(copy);
     } __except (LogException(GetExceptionInformation(), "after the copy's Keyblade was built again")) {
