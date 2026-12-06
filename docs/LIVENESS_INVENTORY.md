@@ -62,7 +62,7 @@ every use, or the pointer is only compared.
 | crown.cpp:57 g_sceneDone[] | scene Soras | handle (compared only) | R8+R7 | SceneFrame :125 | :152 | N |
 | copy_sheet.cpp:78 g_copy, :79 g_refused | actor (copy) | ptr | R8+R4 | Swap :180, Step :220 | :223 | N |
 | companion_heal.cpp:65 g_items[].companion | actor | ptr + ms | R8+R5 (4 s) | CompanionHealItemForCopy :200 | on use :204 | N |
-| companion_heal.cpp:71 g_seen[].companion, .action | actor / action record | ptr | R8+R4+R6 | SeenFor :86 | room change :91 | N |
+| companion_heal.cpp:71 g_seen[].companion, .action | actor / action record | ptr | R8+R4+R6 | SeenFor :86 (compared, never read) | a room change or a reload of the same room (load epoch beside the map id, step 5d) | N |
 | coop_save.cpp:59 g_real | the game's save container | ptr | R4 | CoopSaveSelect :179 (reads kContainer again) | never; replaced :193 | N |
 | story_sync.cpp:502 g_lostBox | chest box in the item window | ptr | R8+R7 | AskLostIcon :508 | :522 | N |
 | liveness.cpp g_test, g_fakeAt | actor address (dev command 'live') | ptr (+ stamp) | R8+R12: never dereferenced (an address for the book's events and `kIsActorValid`) | Debug | a new 'live hold' / the fake's last frame | N |

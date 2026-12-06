@@ -26,6 +26,7 @@
 #include "common.hpp"
 #include "companion_heal.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 
 namespace kh2coop {
@@ -69,7 +70,7 @@ struct Seen {
     std::uintptr_t action;  // the action it last picked for the copy
 };
 Seen g_seen[2] = {};  // by party slot (companion table entries 1 and 2), not by actor: TODO 1.283
-std::uint32_t g_room = 0, g_lines = 0;
+std::uint32_t g_room = 0, g_epoch = 0, g_lines = 0;
 std::uint32_t g_turns = 0, g_cures = 0, g_itemPicks = 0, g_itemsLanded = 0, g_sent = 0;
 std::uint64_t g_statsMs = 0;
 
@@ -78,10 +79,13 @@ const char* Model(std::uintptr_t a) {
     return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
+// Cleared at a room change or a reload of the same room (its actors remade, often at their old addresses: F1154). The
+// load epoch moves only at the next frame's start and this runs from the think hook, so the map id stays beside it.
 Seen* SeenFor(std::uintptr_t companion) {
-    std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
-    if (room != g_room) {
+    const std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000, epoch = live::RoomEpoch();
+    if (room != g_room || epoch != g_epoch) {
         g_room = room;
+        g_epoch = epoch;
         g_lines = 0;
         for (auto& s : g_seen) s = {};
     }
