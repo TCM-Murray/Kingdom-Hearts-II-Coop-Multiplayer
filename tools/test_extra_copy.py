@@ -84,7 +84,8 @@ Scenarios:
            attacks. Each game's lines in mickey_<copy>.txt, screenshots mickey_<copy>_<step>.png.
   mickey_coop  TODO 1.3 / Q6 (mickey_sync.cpp): Mickey allowed in both games (memory), the roll's winner set (--winner
            A/B); both down; only the winner chooses; the loser comes back down; Healing Light gets both up. --trace.
-           --end over / dies / nobody: 'It's all over', Mickey's death, no winner: both at Continue / Load, host Continues.
+           --end over / nobody: 'It's all over', no winner: both at Continue / Load, host Continues. Mickey's last
+           HP: mickey_real.
   mickey_hit  TODO 1.116: the Twin Lords' real hits on Mickey (--winner B: through the host's stand-in to the
            friend's Mickey; A: the host's own): his HP drops and he flinches.
   getup    god mode off, save 52: the friend down (KO face, no low-HP beep), up on its own with 26% of max HP.
@@ -530,6 +531,8 @@ def alone(copies, a, out):
 def downed(copies, a, out):
     host, friend = copies
     load_both(copies, a.slot, a.room)
+    # Off the save point first: standing on it refills HP, so Second Chance trimmed every lethal hit (FAIL since 10-17).
+    bench.both(lambda c: c.game.pad.run(["stick", "0", "1", "2500", "wait", "1500"]), copies)
     marks = {c.name: c.mark() for c in copies}
     # The friend's Sora: a lethal hit on its copy in the host's game, forwarded (the friend's game drops other damage on
     # its own Sora). Its own hit rules may keep it at 1 HP (Second Chance, Once More: TODO 1.77 / 1.91); then another.
@@ -3528,8 +3531,9 @@ def mickey_coop(copies, a, out):
     friend down, then the host: both games at Game Over; only the winner's has choices; the winner picks 'I won't give
     up'; the loser's game goes back to the field (white fades in), its Sora down; the winner presses triangle until its
     Sora is up; the loser gets up with full HP and its allies back; a 10 HP hit then hurts both Soras. Each step logged;
-    PASS = all of that, no crash. --end over / dies / nobody: the winner picks 'It's all over' / Mickey takes a lethal
-    hit / nobody wins the roll; then both games should be at the normal Game Over and follow the host's Continue.
+    PASS = all of that, no crash. --end over / nobody: the winner picks 'It's all over' / nobody wins the roll; then
+    both games should be at the normal Game Over and follow the host's Continue. Mickey's last HP: mickey_real (a
+    debug hit to 0 HP isn't the game's KO, F29; a real one leaves him 1 HP and ends the rescue, F26).
     TODO 8.15 step 4 (the loser's lying Sora's liveness stamp): --what fake: 'live fake loser 400' in the loser's game
     every 5 s from the first Healing Light until its Mickey left (the stamp refused through his exit); PASS adds the
     refusal line, the exit's line with the stamp refused and the game's revive, without the camera / HUD / menu counts.
@@ -3630,41 +3634,6 @@ def mickey_coop(copies, a, out):
     standin_hit = None not in mhp and mhp[0] - mhp[1] == want
     out.append(f"a 3 HP hit on the loser's stand-in Mickey: the winner's Mickey HP {mhp[0]} -> {mhp[1]} (wanted -{want}, "
                f"{'the host forwards it' if lose is host else 'the friend never forwards'}): {'ok' if standin_hit else 'WRONG'}")
-    if a.end == "dies":
-        # What the game does when Mickey's HP reaches 0 (no Game Over within 40 s, bench 01:36): watched, not assumed.
-        mickey = head(win)
-        if a.by == "B":  # --by B: the lethal hit lands on the loser's stand-in (TODO 1.116), not on the winner's Mickey
-            bench.debug(lose.name, 5, 9999)
-        else:
-            bench.debug(win.name, 0, 9999)  # the winner's list head = Mickey
-        seq, start, shots, last = [], time.time(), [2, 6, 12, 20, 30, 40, 50], None
-        steps = [(8, "a second hit at 0 HP", lambda: bench.debug(win.name, 0, 1)),
-                 (20, "Healing Light x4", lambda: win.game.pad.run(HEALING_LIGHT * 4))]
-        while time.time() - start < 55:
-            if steps and time.time() - start >= steps[0][0]:
-                seq.append((round(time.time() - start, 1), steps[0][1]))
-                steps.pop(0)[2]()
-            g = go(win)
-            s = (bench.motion(win, mickey), actor_hp(win, mickey), head(win) == mickey,
-                 bench.motion(win, soras[win.name]), actor_hp(win, soras[win.name]),
-                 read_u(win, g + 0x10) if g else None, bench.motion(lose, soras[lose.name]), bool(go(lose)))
-            if s != last:
-                seq.append((round(time.time() - start, 1), s))
-                last = s
-            if shots and time.time() - start >= shots[0]:
-                for c in copies:
-                    bench.screenshot(c.hwnd, os.path.join(OUT, f"mcoop_{c.name}_3_dies{shots[0]:02d}s.png"))
-                shots.pop(0)
-            for c in copies:
-                c.lines()
-                if c.crash or not c.alive():
-                    raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'} after Mickey's 0 HP")
-            time.sleep(0.2)
-        out.append("after Mickey's 0 HP, (s, (Mickey motion, Mickey HP, Mickey is the player, winner's Sora motion, "
-                   "its HP, winner's Game Over state, loser's Sora motion, loser at Game Over)):")
-        out.extend(f"  {t}: {s}" for t, s in seq)
-        mcoop_lines(copies, marks, stop, tracers)
-        return False  # an observation run
     lport, fake_at, next_fake = bench.COPIES[lose.name]["debug"], None, 0.0
     presses, start = 0, time.time()
     gaps, same_motion, samples, cam_on_sora, hud_on_sora = [], 0, 0, 0, 0
@@ -3851,8 +3820,22 @@ def mickey_real(copies, a, out):
             break
         time.sleep(3)
     out.append(f"friend down: {bool(find(friend.since(marks['B']), 'down instead of dead'))}")
-    bench.debug("A", 0, 9999)
     go = lambda c: read_u(c, c.game.base + GAME_OVER, 8)
+    # Both down at once: an ally's Cure or item can get the first one up within a second (2 FAILs 2026-12-06), so each
+    # round hits again whichever Sora is up (the friend's through its copy in the host's game).
+    seen = lambda c, s: len(find(c.since(marks[c.name]), s))
+    up = lambda c: not go(c) and seen(c, "down instead of dead") + seen(c, "both players are down") <= seen(
+        c, "downed: getting up with HP")
+    for _ in range(8):
+        if go(host) and go(friend):
+            break
+        if up(friend):
+            bench.debug("A", 3, 9999)
+        elif up(host):
+            bench.debug("A", 0, 9999)
+        time.sleep(2)
+    out.append(f"downs: host {seen(host, 'down instead of dead')}, friend {seen(friend, 'down instead of dead')}, "
+               f"got up by a heal: host {seen(host, 'getting up now')}, friend {seen(friend, 'getting up now')}")
     bench.wait("both Game Overs", lambda: go(host) and go(friend), 40, copies)
     bench.wait("the host's white screen choices", lambda: go(host) and read_u(host, go(host) + 0x10) == 6, 30, copies)
     time.sleep(2)
@@ -16031,7 +16014,7 @@ def main():
     ap.add_argument("--race", action="store_true")  # rodeo: Rodeo pressed late (TODO 1.255); luxord_cards: both press at once
     ap.add_argument("--fx-census", action="store_true")  # xemnas: live effects and their particles every 1 s
     ap.add_argument("--winner", choices=("A", "B"), default="A")  # mickey_coop: who wins the roll (test setting)
-    ap.add_argument("--end", choices=("rescue", "over", "dies", "nobody"), default="rescue")  # mickey_coop: how it ends
+    ap.add_argument("--end", choices=("rescue", "over", "nobody"), default="rescue")  # mickey_coop: how it ends
     ap.add_argument("--dump", action="store_true")  # mickey_coop: both Soras' actor / movement bytes before and after
     ap.add_argument("--trace", action="store_true")  # mickey: fades and Game Over flags every 50 ms (mickey_trace_<copy>.txt)
     ap.add_argument("--friend-back", action="store_true")  # mickey: the friend's game takes the Mickey branch, no Mickey
