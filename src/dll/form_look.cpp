@@ -2199,7 +2199,7 @@ void FormLookSpawnStep() {
         }
         if (g_ownWeaponsAt && GetTickCount64() >= g_ownWeaponsAt) {
             g_ownWeaponsAt = 0;
-            LogWeapons(own, "our own body");
+            if (own) LogWeapons(own, "our own body");  // 0 in a scene change: its weapon reads were refused (8.14)
         }
         BurstStep();  // the copy's Revert burst and Keyblade flash, when due
     } __except (LogException(GetExceptionInformation(), "with our weapons or the copy's burst")) {
