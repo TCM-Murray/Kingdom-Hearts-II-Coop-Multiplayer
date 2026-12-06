@@ -77,8 +77,8 @@ every use, or the pointer is only compared.
 | :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :4027 | :741, :4055 | N |
 | :317 g_flashes[].by, :690 g_early[].by, :2099 g_arenaBy, :2107 g_arenaParked, :2412 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :658, SendEarlyMotions :714, ArenaCall :2118, SendParkedArena :2152, PartyWarpPlace :2424 | next frame | N |
 | :405 g_victims[].grabber, :409 g_capturedBy[] | actor | ptr | R8+R6 (load epoch and map id) | ClearVictimsOnRoomChange :763 | on a map change or a reload of the same room (step 5d; one log line when it drops any) | N |
-| :414 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :419 | :3163, room :769 | N |
-| :596 g_ourWhiteBy | actor | ptr | R8+R7 | - | :601, :770 | N |
+| :414 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :419 (compared, never read) | :3163; ClearVictimsOnRoomChange at the next grab or aggro call after a room change or reload (lazy: compared before that) | N |
+| :596 g_ourWhiteBy | actor | ptr | R8+R7 | OurWhitein :607 (compared, never read) | its whitein :603; ClearVictimsOnRoomChange, lazy as above (OurWhitein doesn't call it first) | N |
 | :841 g_offCarpetCopy | actor (copy) | ptr + since | R8+R4 | KeepCopyOnCarpet :845 | same function | N |
 | :874 g_jumpCopy | actor (copy) | ptr + since | R8+R4 (compared only) | KeepCopyRiding :878 (TODO 1.373) | same function | N |
 | :977 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :1001 | :3979 | N |
@@ -173,7 +173,7 @@ every use, or the pointer is only compared.
 | :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R10 | MadeFor :870 | never | Y |
 | :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
 | :435 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :438 | ages out | N |
-| :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 | a room change or a reload of the same room (load epoch beside the map id, step 5d) | N |
+| :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 (reads through, every 10 s; on with DEV_LOGS) | a room change or a reload of the same room (load epoch beside the map id, step 5d), but only at the next think: HealTraceFrame can read a freed companion during a load (Readable + `__try` only) | N |
 | :110 g_curArgs[] | script args (on the game's stack) | ptr | R10+R7 | WorldCensusLogCrashCall :1385 | depth pop :603 | Y |
 
 **gummi_flight, gummi_menu, mission_sync, summon_sync**
