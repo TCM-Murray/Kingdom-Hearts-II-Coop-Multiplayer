@@ -120,7 +120,9 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    form_look on `c5e9788d4ccd`, mickey_sync on `28083b9bf82a` and `444d122e7615` (a comment apart). As built: `live fake loser`;
    the bench windows say `[normal run]` or `[FORCED FAILURE CASE: ...]`.
 5. **Merges:** the 3 private `kIsActorValid` wrappers, the 4 list walks, `HolderKeeps` / `HolderHolds`, the 12 room
-   keys that guard held pointers (7 miss a same-room reload), then effects and files.
+   keys that guard held pointers (7 miss a same-room reload), then effects and files. **5a done `9223c43`** (session 97, your
+   word: step 5 before the two-PC run): `live::ActorValid` and the new `live::ActorStaying` (also not being removed,
+   `+0x9B8` bit 4) replace copy_blade's `Live` and the two `Staying` (their `__try` dropped: F1153, `ReadAny`).
 
 At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
@@ -144,6 +146,8 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   stand up beside Mickey in the bench `mickey_coop --what fake`).
 - **form_look's own motions:** a let-go copy of the file doesn't count (the game can free it under a reader); the
   Keyblade then keeps what it plays, a look you saw (F1159) and kept: a miss should be rare.
+- **Step 5 (evening):** before the two-PC run too, each step confirmed by code and benches here ('If anything breaks
+  I'll take blame on it'); the two-PC list of section 9 grows with it.
 
 ## 8. Risks still open
 
@@ -177,7 +181,7 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
 ## 9. The two-PC run: what to see
 
-Steps 2 to 4 in one run (your word, section 7). After it I read both logs for refusals ('refused', 'liveness') and
+Steps 2 to 5 in one run (your word, section 7). After it I read both logs for refusals ('refused', 'liveness') and
 each area's counts; you judge what shows on screen.
 
 | Area | Commits | Bench on this PC | What to see on two PCs |
@@ -188,3 +192,4 @@ each area's counts; you judge what shows on screen.
 | downed | `0d0fc75` | `downed_live` (refused, fake, warp), `getup`, `downed` | a down ended by the partner's revive, one by the timer: the Sora stands, moves, its Keyblade back |
 | form_look | `8063be6` | `formlook --auto --one` (and with the miss switch) | the Keyblade in idle after a Revert: in the hand and still (spinning or floating = a miss, F1159) |
 | mickey_sync | `66295aa` | `mickey_coop` (plain, fake, faketake), `mickey_real` | a Healing Light rescue: the loser's HUD, camera and menu on its Sora, its copy lying in the winner's game, both up; a last-HP rescue (a hit that would KO Mickey ends it, F26): the winner up with half HP, the loser stays down, then up; judge section 7's two readings in play |
+| 5a: the actor check's wrappers | `9223c43` | `limit`, `companions --by A`, `blade` | a Limit with a partner, a Drive and a summon: the same companions leave and come back in both games; a Keyblade changed in the pause menu shows on the partner's copy, also during its Drives |

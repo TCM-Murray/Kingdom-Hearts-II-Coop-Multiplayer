@@ -138,7 +138,7 @@ every use, or the pointer is only compared.
 **copy_blade.cpp and form_look.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| copy_blade.cpp:93 g_copy | actor (copy) | ptr | R1+R4 | Live :233 / Copy :239; CopyBladeSpawnStep :496 (:499-501) | :501 when not Live | N |
+| copy_blade.cpp:93 g_copy | actor (copy) | ptr | R1+R4 | `live::ActorValid` in Copy and CopyBladeSpawnStep | in CopyBladeSpawnStep when not valid | N |
 | form_look.cpp:110 g_copyWas | actor (copy) | ptr | R8+R4 | compared with PuppetCloneActor :643 (FollowMovedFiles :642) | :2108 only (room gone or a new copy) | N |
 | form_look.cpp:149 g_ownBody | actor (our body, research) | ptr | R8+R4 | :2211 | never | N |
 | form_look.cpp:254 g_fx (.copy, .pax, .entry) | actor + PAX + file entry | ptr + file identity | R8 / R6+R2+R9 | CopyFxLive :280 | :324, :777 | N |
@@ -251,8 +251,7 @@ every use, or the pointer is only compared.
 - Steam or Windows objects: steam_link, kh2coop, diag_hud, crash_log, safe_read.
 - No game object held: avatar_link, scene_sync, follow, game_over (reads the Game Over object again each time),
   limit_sync, peer_sora, auto_limit, pause_sync, link_menu, link_watch, load_barrier, title_menu, skip_sync,
-  save_guard. companion_sync reads the party slot again at each use and tests it with the game's check (`Staying`
-  :249); its only held pointers are in `g_move`.
+  save_guard. companion_sync reads the party slot again at each use and tests it with the game's check (`live::ActorStaying`); its only held pointers are in `g_move`.
 
 **Pointers we plant in game objects** (the game holds them, so a registry needs these too)
 - copy_sheet.cpp:208 and :210: the copy's handle in our stat sheet, and our sheet in the copy's +0x5C0.
@@ -268,9 +267,9 @@ every use, or the pointer is only compared.
 ## 3. The rules in use
 
 **Actors: 8 rules.**
-1. The game's own check `exe+0x3BA720` (`game::kIsActorValid`) in 6 files (aggro, companion_sync, copy_blade,
-   copy_sheet, limit_sync, spawn_sync); three wrap it privately: copy_blade.cpp:233 `Live`, companion_sync.cpp:249
-   `Staying`, limit_sync.cpp:105 `Staying`.
+1. The game's own check `exe+0x3BA720` (`game::kIsActorValid`) in 4 files (aggro, copy_sheet, liveness, spawn_sync);
+   copy_blade, companion_sync and limit_sync call `live::ActorValid`, or `live::ActorStaying` (also not being
+   removed, `+0x9B8` bit 4), since step 5a; their private `Live` / `Staying` are gone.
 2. Our own walk of the actor list, in 4 copies: world_census.cpp:138, motion_mirror.cpp:476 and world_mirror.cpp:504
    have the same body; stand_in.cpp:173 adds a search by object id. Only world_mirror's is shared (WorldMirrorListed
    :1763, used by grab_sync).
