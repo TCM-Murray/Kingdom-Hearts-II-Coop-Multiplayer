@@ -59,6 +59,7 @@
 #include "common.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 #include "reliable.hpp"
 #include "reaction_sync.hpp"
@@ -71,7 +72,7 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
 constexpr std::uint16_t kVersion = 5;  // v5: an effect end names its effect's owner, entry and age (TODO 1.295)
-constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918;
+constexpr std::uintptr_t kObjRow = 0x918;
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
 constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
 constexpr std::uint64_t kTagFloat = 0x544C4640ull << 32;  // "@FLT"
@@ -496,17 +497,6 @@ bool IsEffectStart(const Event& e) {
 bool EffectModeOff() { return ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode) != 1; }
 bool WaitsForMode(const Event& e) { return IsEffectStart(e) && EffectModeOff(); }
 
-bool InList(std::uintptr_t x) {
-    if (!x) return false;
-    __try {
-        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor)))
-            if (a == x) return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    return false;
-}
-
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
         std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
@@ -570,10 +560,10 @@ const char* Model(std::uintptr_t a) {
 std::uintptr_t ActorArg(std::uint64_t arg) {
     if ((arg & 0xFFFFFFFF00000000ull) != kTagAddr) return 0;
     std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(arg));
-    if (InList(x)) return x;
+    if (live::Listed(x)) return x;
     __try {
         std::uintptr_t y = x ? DecodeHandle(ReadAt<std::uint32_t>(x + 4)) : 0;
-        return InList(y) ? y : 0;
+        return live::Listed(y) ? y : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -585,7 +575,7 @@ std::uintptr_t SheetOwner(std::uint64_t arg) {
     if (!sheet) return 0;
     __try {
         std::uintptr_t owner = DecodeHandle(ReadAt<std::uint32_t>(sheet + kSheetOwner));
-        return InList(owner) && ReadAt<std::uintptr_t>(owner + kActorSheet) == sheet ? owner : 0;
+        return live::Listed(owner) && ReadAt<std::uintptr_t>(owner + kActorSheet) == sheet ? owner : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -644,7 +634,7 @@ void ApplyStrike(const Event& e) {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t bound = WorldSyncBoundActor(e.netId, e.instance);
     std::uintptr_t actor = bound ? bound : AtHostAddress(e.netId, e.target);
-    bool listed = bound || InList(actor);
+    bool listed = bound || live::Listed(actor);
     if (!listed || ObjId(actor) != e.objId || !WorldSyncSkipsBrain(actor)) {
         if (g_notOurs++ < 20)
             Log("world mirror: the host's strike on our copy by host#%u (obj 0x%X) not run: no enemy of ours bound to it",
@@ -1143,7 +1133,7 @@ void Run(const Event& e) {
         // The host's companion: ours copying it (it doesn't think, so the call is the host's only).
         std::uintptr_t mirrored = bound || e.netId ? 0 : WorldSyncMirroredCompanion(e.objId);
         actor = bound ? bound : mirrored ? mirrored : AtHostAddress(e.netId, e.target);
-        bool listed = bound || mirrored || InList(actor);
+        bool listed = bound || mirrored || live::Listed(actor);
         std::uint32_t obj = listed ? ObjId(actor) : 0;
         // A room or light call doesn't touch its caller: the host's enemy makes them as it dies (Barbossa's B_CA000
         // gives the light back and swaps room parts), and ours, killed with it a moment before the calls arrive,
@@ -1465,7 +1455,7 @@ void ApplyState(const StateEntry& s) {
         if (s.kind == kActorRot) {
             std::uintptr_t bound = WorldSyncBoundActor(s.netId, s.instance);
             std::uintptr_t actor = bound ? bound : AtHostAddress(s.netId, s.key);
-            if ((!bound && !InList(actor)) || ObjId(actor) != s.objId || !WorldSyncSkipsBrain(actor)) {
+            if ((!bound && !live::Listed(actor)) || ObjId(actor) != s.objId || !WorldSyncSkipsBrain(actor)) {
                 ++g_statesNoActor;
                 return;
             }
@@ -1764,8 +1754,6 @@ bool WorldMirrorWants(int table, int index) {
 }
 
 std::uintptr_t WorldMirrorActorArg(std::uint64_t arg) { return ActorArg(arg); }
-
-bool WorldMirrorListed(std::uintptr_t actor) { return InList(actor); }
 
 void WorldMirrorScopeStarted() {
     const std::uint64_t now = GetTickCount64();

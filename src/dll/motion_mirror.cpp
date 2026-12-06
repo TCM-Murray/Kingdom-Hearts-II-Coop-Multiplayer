@@ -56,6 +56,7 @@
 #include "game.hpp"
 #include "grab_sync.hpp"
 #include "limit_sync.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 #include "stand_in.hpp"
 #include "reliable.hpp"
@@ -466,17 +467,6 @@ std::uint32_t ExeOffset(std::uintptr_t p) {
     return p > exe && p < exe + 0x3000000 ? static_cast<std::uint32_t>(p - exe) : 0;
 }
 
-bool InList(std::uintptr_t x) {
-    if (!x) return false;
-    __try {
-        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor)))
-            if (a == x) return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    return false;
-}
-
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
         std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
@@ -748,7 +738,7 @@ std::uint8_t RoleOf(std::uintptr_t a, std::uint32_t& where) {
     if (g_host || PuppetOurLimitRunning() || PuppetLimitCommand())  // the friend: its own Limit's partner
         for (int slot = 0; slot < 2; ++slot)
             if (a == ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * slot)) return kRoleCompanion;
-    if (!InList(a)) return kRoleNone;
+    if (!live::Listed(a)) return kRoleNone;
     where = static_cast<std::uint32_t>(a - ExeBase());
     return kRoleSameAddress;
 }
@@ -1501,7 +1491,7 @@ void __fastcall HookMotionAttack(std::uint32_t* set, int a, int b, std::uintptr_
             std::uintptr_t actor = reinterpret_cast<std::uintptr_t>(set) - 0xC10;  // the set is actor+0xC10 (L114)
             Log("motion mirror: an attack whose owner is gone (handle %08X) not made: actor %s%s, from exe+0x%llX "
                 "(%u so far)",
-                h, InList(actor) ? Model(actor) : "?", actor == PuppetDrivenActor() ? " (the Sora copy)" : "",
+                h, live::Listed(actor) ? Model(actor) : "?", actor == PuppetDrivenActor() ? " (the Sora copy)" : "",
                 static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - ExeBase()),
                 g_deadOwnerSkips);
         }
@@ -1524,7 +1514,7 @@ std::uintptr_t Resolve(std::uint8_t role, std::uint32_t where, std::uint32_t obj
             return WorldSyncMirroredCompanion(obj);
         case kRoleSameAddress: {
             std::uintptr_t a = ExeBase() + where;
-            return InList(a) && ObjId(a) == obj ? a : 0;
+            return live::Listed(a) && ObjId(a) == obj ? a : 0;
         }
     }
     return 0;
@@ -1719,7 +1709,7 @@ std::uintptr_t LimitFxFor(const Event& e, std::uintptr_t bar) {
 const char* PreloadHold() {
     if (LimitSyncPeerLimit()) return "the other player's Limit runs";
     for (const Kept& k : g_kept)
-        if (k.limit && InList(k.actor) && ReadPtr(k.actor + kActorMotionBank) == k.bank)
+        if (k.limit && live::Listed(k.actor) && ReadPtr(k.actor + kActorMotionBank) == k.bank)
             return "an actor of ours still plays a motion from the other player's Limit file";
     return nullptr;
 }
@@ -1826,7 +1816,7 @@ void PlaySpell(const Event& e) {
 constexpr float kNearSource = 500.0f;
 
 bool IsSource(std::uintptr_t a, std::uint32_t obj) {
-    return a && InList(a) && ObjId(a) == obj && ReadPtr(a + kActorMotionSet + 0x10) == a;
+    return a && live::Listed(a) && ObjId(a) == obj && ReadPtr(a + kActorMotionSet + 0x10) == a;
 }
 
 // A capture's source in our game: our copy world sync paired with the host's actor, else the actor at the same address.

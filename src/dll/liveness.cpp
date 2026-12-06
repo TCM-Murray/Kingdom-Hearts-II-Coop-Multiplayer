@@ -95,6 +95,14 @@ bool ActorStaying(std::uintptr_t actor) {
     return ActorValid(actor) && ReadAny(actor + game::kActorFlags, &flags) && !(flags & 0x10);
 }
 
+bool Listed(std::uintptr_t actor) {
+    if (!actor) return false;
+    std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + game::kNextActor)))
+        if (a == actor) return true;
+    return false;
+}
+
 Held TakeActor(std::uintptr_t actor) { return Taking() && ActorValid(actor) ? g_book.Take(actor, 0) : Held{}; }
 
 Held TakeSeen(std::uintptr_t actor) { return Taking() ? g_book.Take(actor, 0) : Held{}; }

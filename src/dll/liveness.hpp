@@ -143,6 +143,9 @@ bool ActorValid(std::uintptr_t actor);
 // ActorValid, and not being removed (+0x9B8 bit 4, set by the game's fade-out removal exe+0x400990): a party member
 // that is here and staying. The flags read through ReadAny.
 bool ActorStaying(std::uintptr_t actor);
+// In the game's actor list: our walk from the list head (next handle at +0xA90), 512 steps at most, every read through
+// ReadAt. Unlike ActorValid it doesn't test +0x120, so an actor on its way out is still listed.
+bool Listed(std::uintptr_t actor);
 // Takes give {} when nothing may be taken: co-op off, not in the field, no free hook. TakeActor walks the list
 // (ActorValid): from frame code or an update hook, never from a free callback or inside the factory.
 Held TakeActor(std::uintptr_t actor);

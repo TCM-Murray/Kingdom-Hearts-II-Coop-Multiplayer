@@ -129,6 +129,7 @@
 #include "downed.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
+#include "liveness.hpp"
 #include "motion_mirror.hpp"
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
@@ -1506,7 +1507,7 @@ void ScopeStillThere() {
     if (!g_scopeActor) return;
     std::uintptr_t row = 0;
     if (RoomNow() != g_scopeRoom) EndScope("the room changed");
-    else if (!WorldMirrorListed(g_scopeActor)) EndScope("our actor is no longer listed");
+    else if (!live::Listed(g_scopeActor)) EndScope("our actor is no longer listed");
     else if (!ReadAny(g_scopeActor + kObjRow, &row) || row != g_scopeRow) EndScope("another object at our actor's address");
 }
 
@@ -1552,7 +1553,7 @@ void ApplyScope(const Event& e) {
 std::uint32_t g_soraFadeLogs = 0;
 void ApplySoraFade(const Event& e, std::uintptr_t sora) {
     const std::uintptr_t target = e.a == 1 ? sora : e.a == 2 ? PuppetCloneActor() : 0;
-    const std::uint32_t h = target && WorldMirrorListed(target) ? HandleOf(target) : 0;
+    const std::uint32_t h = target && live::Listed(target) ? HandleOf(target) : 0;
     const auto fn = (e.b == 19 || e.b == 20) ? reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, e.b)) : nullptr;
     if (!h || DecodeHandle(h) != target || !fn) {
         ++g_skipped;
@@ -2893,7 +2894,7 @@ void FollowerEnd(const char* why) {
     const std::uintptr_t copy = FollowerCopy();
     std::uint32_t h = 0, flags = 0;
     const std::uintptr_t parent = copy && ReadAny(copy + kAttachedTo, &h) && h ? DecodeHandle(h) : 0;
-    const bool off = parent && WorldMirrorListed(parent);
+    const bool off = parent && live::Listed(parent);
     const bool captured = copy && ReadAny(copy + kFlags18C, &flags) && (flags & kCaptured);
     const bool done = !(off || captured) || FreeFollowerCopy(copy, off, captured);
     FollowerSummary(why, !done            ? "freeing the copy failed (exception)"
@@ -3015,7 +3016,7 @@ void FollowerFrame() {
     if (AvatarLinkPeerNow(peer) && peer.downed) return FollowerEnd("the copy is down");
     if (DownedIsDown()) return FollowerEnd("our Sora is down");
     const std::uintptr_t parent = ReadAny(copy + kAttachedTo, &h) && h ? DecodeHandle(h) : 0;
-    if (h && (!parent || !WorldMirrorListed(parent))) return FollowerEnd("the copy's parent is gone");
+    if (h && (!parent || !live::Listed(parent))) return FollowerEnd("the copy's parent is gone");
     if (!StillGrabbed(sora)) return FollowerEnd("our Sora is free: the grab let go of it");
     // The hold loop (script label 19413): only while our Sora keeps the grab's own hook, the first since the start.
     if (g_follower.hooks != 1 || !ReadAny(sora + kHook, &hook) || !hook) return;

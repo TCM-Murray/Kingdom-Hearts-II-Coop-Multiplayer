@@ -129,26 +129,15 @@ int ScriptPc() {
     }
 }
 
-bool InList(std::uintptr_t x) {
-    if (!x) return false;
-    __try {
-        std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor)))
-            if (a == x) return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    return false;
-}
-
 // An "@ADR" argument as an actor: the handle itself, or (the objects scripts get from trap_sysobj_*)
 // the handle at +4 of what it points to (trap_obj_hide exe+0x42B640 decodes both).
 std::uintptr_t ActorOf(std::uint64_t arg) {
     if (static_cast<std::uint32_t>(arg >> 32) != kTagAddr) return 0;
     std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(arg));
-    if (InList(x)) return x;
+    if (live::Listed(x)) return x;
     __try {
         std::uintptr_t y = x ? DecodeHandle(ReadAt<std::uint32_t>(x + 4)) : 0;
-        return InList(y) ? y : 0;
+        return live::Listed(y) ? y : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
