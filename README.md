@@ -33,7 +33,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 0 | 0 |
 | P1 (needed to play well) | 182 | 55 | 75 |
-| P2 (polish) | 38 | 12 | 61 |
+| P2 (polish) | 38 | 12 | 62 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
