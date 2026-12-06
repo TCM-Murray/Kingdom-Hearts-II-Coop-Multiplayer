@@ -1187,6 +1187,19 @@ int g_negNext = kNegFirst;     // the next request's first group
 int g_negAsking = 0;           // while our request runs: its first group (the find-or-add hook logs each file)
 int g_negJoins = 0;
 std::uintptr_t g_negEntry[kNegMax] = {}, g_negPlace[kNegMax] = {};
+char g_negName[kNegMax][0x40] = {};  // entry k's name when we asked for it (+4, 0x40 bytes)
+int g_negNameLogs = 0;
+// Still our entry k: a negative group and the name it had when we asked for it. An entry the game freed and gave
+// another negative file at that address fails the name: it is left alone, never written, let go or freed (8.15).
+bool NegOurs(int k) {
+    const std::uintptr_t r = g_negEntry[k];
+    if (ReadAt<int>(r + 0x48) >= 0) return false;  // not ours any more
+    if (!std::strncmp(reinterpret_cast<const char*>(r + 4), g_negName[k], 0x40)) return true;
+    if (g_negNameLogs++ < 10)
+        Log("neg files: the entry at %p is %.40s now, not our %.40s: left alone", reinterpret_cast<void*>(r),
+            reinterpret_cast<const char*>(r + 4), g_negName[k]);
+    return false;
+}
 int g_negCount = 0;
 std::uintptr_t g_negEnd = 0, g_negBottom = 0;
 bool g_negRebase = false;      // our request added files: the next layout gives the bottom we keep
@@ -1460,7 +1473,7 @@ void PlaceOurs() {
         if (ReadAt<int>(r + 0x48) >= 0) continue;
         int k = 0;
         while (k < g_negCount && (g_negEntry[k] != r || !g_negBuf[k])) ++k;
-        if (k == g_negCount) {
+        if (k == g_negCount || !NegOurs(k)) {
             onlyOurs = false;
             continue;
         }
@@ -1561,6 +1574,7 @@ int NegAsk(const char* what, bool budgeted, bool keep, void (*ask)(int, const vo
     std::uintptr_t place = inBuf ? g_bufBase + at : 0;
     for (int k = 0; k < n; ++k) {
         g_negEntry[g_negCount] = mine[k];
+        std::memcpy(g_negName[g_negCount], reinterpret_cast<const char*>(mine[k] + 4), 0x40);
         g_negBuf[g_negCount] = inBuf ? g_bufBase + at : 0;
         if (inBuf) at += BufSize(mine[k]);
         g_negPlace[g_negCount++] = 0;
@@ -1674,7 +1688,7 @@ void TryFreeLook() {
     }
     for (int k = g_reqs[i].firstEntry; k < g_negCount; ++k) {
         std::uintptr_t r = g_negEntry[k], who = 0;
-        if (ReadAt<int>(r + 0x48) >= 0 || !UsedByOthers(r, &who)) continue;
+        if (!NegOurs(k) || !UsedByOthers(r, &who)) continue;
         if (GetTickCount64() - g_freeLookSince < 1000) return;
         Log("copy files: object %#x's look (group %d) stays for the room: %.40s is read by %s %p, still after 1 s", obj,
             l->group, reinterpret_cast<const char*>(r + 4),
@@ -1686,7 +1700,7 @@ void TryFreeLook() {
     unsigned long long bytes = 0;
     for (int k = from; k < g_negCount; ++k) {
         std::uintptr_t r = g_negEntry[k];
-        if (ReadAt<int>(r + 0x48) >= 0) continue;  // not ours any more
+        if (!NegOurs(k)) continue;
         std::uintptr_t at = ReadAt<std::uintptr_t>(r + 0x60);
         std::uint64_t size = ReadAt<std::uint64_t>(r + 0x50);
         if (at) stopped += StopEffectsIn(at, size, reinterpret_cast<const char*>(r + 4));
@@ -1740,7 +1754,7 @@ void NegAtDrop(int from, std::uintptr_t caller) {
         int n = 0, freed = 0, states[4] = {};
         for (int k = 0; k < g_negCount; ++k) {
             std::uintptr_t r = g_negEntry[k];
-            if (ReadAt<int>(r + 0x48) >= 0) continue;  // not ours any more
+            if (!NegOurs(k)) continue;
             ++states[ReadAt<std::uint8_t>(r + 1) & 3];
             freed += LetGoOurs(r) == 0;
             ++n;
