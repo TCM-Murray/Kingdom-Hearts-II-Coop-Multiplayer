@@ -26,6 +26,7 @@
 #include "common.hpp"
 #include "companion_sync.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 
 namespace kh2coop {
@@ -34,16 +35,14 @@ namespace {
 constexpr std::uint32_t kMagic = 0x4932484B;  // "KH2I"
 constexpr std::uint16_t kVersion = 1;
 constexpr std::uintptr_t kLimitFlags = 0x54;        // its flags: bit 2 set by the Limit end exe+0x3D8F40
-constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
+constexpr std::uintptr_t kObjRow = 0x918;
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
 constexpr std::uint8_t kBringBackBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18};
-constexpr std::uintptr_t kLive = game::kIsActorValid;  // (actor) -> in the actor list and not going
 // The other game's Limit end comes reliably; this silence only ends a Limit whose game went quiet (crashed, the link
 // down), logged when it fires. The old 1 s ended it early on a lag spike (TODO 8.11; 6.3).
 constexpr std::uint32_t kPeerTimeoutMs = 5000;
 using PFN_Leave = void(__fastcall*)(std::uintptr_t, float);
 using PFN_BringBack = void(__fastcall*)();
-using PFN_Live = std::uint8_t(__fastcall*)(std::uintptr_t);
 
 #pragma pack(push, 1)
 struct Packet {
@@ -93,16 +92,6 @@ const char* Model(std::uintptr_t a) {
 
 std::uintptr_t Slot(int i) { return ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8 * i); }
 
-// A party member that is here and not already leaving.
-bool Staying(std::uintptr_t a) {
-    __try {
-        std::uint32_t flags = 0;
-        return a && reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a) && ReadAny(a + kRemoveFlags, &flags) && !(flags & 0x10);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
 bool CodeMatches(std::uintptr_t rva, const std::uint8_t* bytes, std::size_t n, const char* name) {
     if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + rva), bytes, n) == 0) return true;
     Log("limit sync: %s at exe+0x%llX isn't the expected code: off", name, static_cast<unsigned long long>(rva));
@@ -115,7 +104,7 @@ void Send(bool running) {
     Packet p{kMagic, kVersion, AvatarLinkBuild(), ++g_seq, static_cast<std::uint8_t>(running ? 1 : 0), 0, Room(), {}};
     if (!running) return AvatarLinkSendReliable(&p, static_cast<int>(sizeof(p)));
     for (int i = 0; i < 2; ++i)  // our members still staying are the Limit's partners (the start sent the others away)
-        if (Staying(Slot(i))) p.partners[i] = ObjId(Slot(i));
+        if (live::ActorStaying(Slot(i))) p.partners[i] = ObjId(Slot(i));
     AvatarLinkSendRaw(&p, static_cast<int>(sizeof(p)));
 }
 
@@ -149,7 +138,7 @@ void SendAway(bool start) {
     }
     for (int i = 0; i < 2; ++i) {
         std::uintptr_t a = Slot(i);
-        if (!Staying(a)) continue;
+        if (!live::ActorStaying(a)) continue;
         std::uint32_t id = ObjId(a);
         if (IsPartner(id)) {
             if (start) Log("limit sync: our %s stays: it plays the other player's Limit partner", Model(a));
@@ -221,7 +210,7 @@ void LimitSyncFrame() {
             g_peerWas = false;
         }
         for (int i = 0; i < 2; ++i) {
-            bool stay = Staying(Slot(i));
+            bool stay = live::ActorStaying(Slot(i));
             if (stay != g_stayWas[i] && (ours || g_peerWas || PuppetOurLimitRunning()))
                 Log("limit sync: party slot %d (%s) %s (our Limit moves %d, the other's %d)", i, Model(Slot(i)),
                     stay ? "is back" : "is gone", ours ? 1 : 0, g_peerWas ? 1 : 0);

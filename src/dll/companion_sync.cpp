@@ -53,6 +53,7 @@
 #include "downed.hpp"
 #include "game.hpp"
 #include "limit_sync.hpp"
+#include "liveness.hpp"
 #include "party_hud.hpp"
 #include "peer_sora.hpp"
 #include "puppet.hpp"
@@ -72,7 +73,6 @@ constexpr std::uintptr_t kDriveFade = 0x623BC0;       // f32: the fade exe+0x400
 constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
 constexpr std::uintptr_t kCharType = 0x3B5B20;        // (actor) -> character type (2 Donald's kind, 3 Goofy's)
 constexpr std::uintptr_t kPlaceOf = 0x3E31C0;         // (type) -> party place (0 Sora, 1, 2, 3 other)
-constexpr std::uintptr_t kLive = game::kIsActorValid;  // (actor) -> in the actor list and not going
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
 constexpr std::uintptr_t kLeaveBoth = 0x400A30;       // (float fade): both members (summon, Mickey's Game Over)
 constexpr std::uint8_t kLeaveBothBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x7C, 0x24, 0x18, 0x41, 0x56};
@@ -234,16 +234,6 @@ const char* Model(std::uintptr_t a) {
         return row > exe && row < exe + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";
-    }
-}
-
-// A party member that is here and not already leaving.
-bool Staying(std::uintptr_t a) {
-    __try {
-        std::uint32_t flags = 0;
-        return a && reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a) && ReadAny(a + kRemoveFlags, &flags) && !(flags & 0x10);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
     }
 }
 
@@ -483,7 +473,7 @@ void __fastcall HookLeaveBoth(float fade) {
         // The summon's start, or the Game Over's Mickey branch: held like a summon's until our own game brings them
         // back (Sora in control again), so the other game's allies don't come back mid get-up (you, 2026-11-15).
         for (int i = 0; i < 2; ++i)
-            if (Staying(Slot(i))) g_ours |= Bit(PlaceOf(Slot(i)));
+            if (live::ActorStaying(Slot(i))) g_ours |= Bit(PlaceOf(Slot(i)));
         g_oursWhy = from == kFromSummonLeave ? "our summon" : "our Mickey rescue";
         Log("companion sync: %s sends our party away (places 0x%X): the other game sends its own away too", g_oursWhy,
             g_ours);
@@ -492,7 +482,7 @@ void __fastcall HookLeaveBoth(float fade) {
     int added[2] = {-1, -1};
     for (int i = 0; i < 2; ++i) {
         __try {
-            if (Slot(i) && reinterpret_cast<PFN_Live>(ExeBase() + kLive)(Slot(i))) added[i] = RawPlace(Slot(i));
+            if (Slot(i) && live::ActorValid(Slot(i))) added[i] = RawPlace(Slot(i));
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
@@ -586,7 +576,7 @@ bool Down(std::uintptr_t a) {
 // A member in the actor list (also KO'd): its stat block, else 0.
 std::uintptr_t StatsOf(std::uintptr_t a) {
     __try {
-        if (!a || !reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a)) return 0;
+        if (!a || !live::ActorValid(a)) return 0;
         return ReadAt<std::uintptr_t>(a + kStats);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -731,7 +721,7 @@ void FollowParty(std::uint8_t bench) {
     if (!reinterpret_cast<PFN_Bool>(ExeBase() + kSwapAllowed)()) return;
     for (int i = 0; i < 2; ++i) {
         std::uintptr_t a = Slot(i);
-        if (!Staying(a) || RawPlace(a) != g_target - 1) continue;
+        if (!live::ActorStaying(a) || RawPlace(a) != g_target - 1) continue;
         if (!reinterpret_cast<PFN_Live>(ExeBase() + kCanSwap)(a)) return;  // held or busy: next frame
         Log("companion sync: party swap: our %s goes to the bench for %s, as in the other game (the game's own swap)",
             Model(a), BenchName(bench));
@@ -782,7 +772,7 @@ void PartyFrame() {
 // Our own summon's actor for the other game: what it is, where, and its motion.
 void FillSummon(std::uintptr_t a, SummonPose* s) {
     __try {
-        if (!a || !reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a)) return;
+        if (!a || !live::ActorValid(a)) return;
         std::uintptr_t entity = a + 0x640, row = 0, bank = 0;  // its entity: +0x30 position, +0x4C facing
         SummonPose p{};
         bool ok = ReadAny(a + kObjRow, &row) && row && ReadAny(row, &p.obj) && ReadAny(entity + 0x4C, &p.angle) &&
@@ -798,7 +788,7 @@ void FillSummon(std::uintptr_t a, SummonPose* s) {
 // Our own Stitch's screen state for the other game (see StitchScreen).
 void FillStitch(std::uintptr_t a, StitchScreen* s) {
     __try {
-        if (!a || !reinterpret_cast<PFN_Live>(ExeBase() + kLive)(a)) return;
+        if (!a || !live::ActorValid(a)) return;
         std::uintptr_t row = 0, helper = 0;
         std::uint16_t character = 0;
         if (!ReadAny(a + kObjRow, &row) || !row || !ReadAny(row + 0x4C, &character) || character != 0xC8) return;  // Stitch
@@ -831,7 +821,7 @@ void SendAway(std::uint8_t places, bool start) {
     }
     for (int i = 0; i < 2; ++i) {
         std::uintptr_t a = Slot(i);
-        if (!Staying(a)) continue;
+        if (!live::ActorStaying(a)) continue;
         int place = PlaceOf(a);
         if (!(places & Bit(place))) continue;
         __try {

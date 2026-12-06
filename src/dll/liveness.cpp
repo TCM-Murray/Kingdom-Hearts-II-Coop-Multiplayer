@@ -90,6 +90,11 @@ bool ActorValid(std::uintptr_t actor) {
     return actor && reinterpret_cast<bool(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kIsActorValid)(actor);
 }
 
+bool ActorStaying(std::uintptr_t actor) {
+    std::uint32_t flags = 0;
+    return ActorValid(actor) && ReadAny(actor + game::kActorFlags, &flags) && !(flags & 0x10);
+}
+
 Held TakeActor(std::uintptr_t actor) { return Taking() && ActorValid(actor) ? g_book.Take(actor, 0) : Held{}; }
 
 Held TakeSeen(std::uintptr_t actor) { return Taking() ? g_book.Take(actor, 0) : Held{}; }

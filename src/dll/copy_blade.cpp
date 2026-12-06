@@ -31,6 +31,7 @@
 #include "common.hpp"
 #include "form_look.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 #include "motion_mirror.hpp"
 #include "puppet.hpp"
 
@@ -49,7 +50,6 @@ constexpr std::uintptr_t kAskWeapon = 0x3E0A20;     // (kind, slot, objId, group
 constexpr std::uintptr_t kWeaponMotions = 0x3EF910; // (kind, slot, 0) -> the kind's weapon motion file name
 constexpr std::uintptr_t kDestroyWeapon = 0x3EFF20; // (weapon): hide, unlink, end, free its motion state and model now
 constexpr std::uintptr_t kIsHidden = 0x3BA840;      // (actor) -> hidden
-constexpr std::uintptr_t kLive = game::kIsActorValid;  // (actor) -> in the actor list and not going
 constexpr std::uintptr_t kGroupFree = 0x39D010;     // (group): frees that group's files now
 constexpr std::uint8_t kGroupFreeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uintptr_t kPlacePass = 0x39D590;     // (): works out every file's place (old one stays at +0x60)
@@ -218,15 +218,13 @@ void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool mo
         file ? ReadAt<int>(file + 0x48) : 0, g_endedHidden ? ", it was hidden" : "", stopped);
 }
 
-bool Live(std::uintptr_t actor) { return Fn<std::uint8_t(__fastcall*)(std::uintptr_t)>(kLive)(actor) != 0; }
-
 // The copy we know, while it's in the actor list and not going (a room's unload frees file groups too, after its
 // actors). Not PuppetCloneActor(): that one wants the copy updated in the last 2 frames, and the pause menu stops the
 // actor updates, so in the menu's Keyblade swap it said 'no copy' and the copy's Keyblade kept the freed files
 // (bench 2026-10-25 21:19:34: the 1.110 crash at exe+0x3C859E).
 std::uintptr_t Copy() {
     if (g_on != 1 || !CoopActive() || !g_copy) return 0;
-    return Live(g_copy) ? g_copy : 0;
+    return live::ActorValid(g_copy) ? g_copy : 0;
 }
 
 void __fastcall HookGroupFree(int group) {
@@ -486,7 +484,7 @@ void CopyBladeSpawnStep() {
     __try {
         std::uintptr_t copy = PuppetCloneActor();
         if (!copy) {  // the menu (no updates) or a load: the copy we know stays known while it's in the actor list
-            if (g_copy && !Live(g_copy)) g_copy = 0;
+            if (g_copy && !live::ActorValid(g_copy)) g_copy = 0;
             return;
         }
         if (copy != g_copy) {  // a new copy (room load): the game built its Keyblade from our save

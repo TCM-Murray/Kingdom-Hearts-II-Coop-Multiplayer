@@ -140,6 +140,9 @@ std::uint32_t RoomEpoch();
 bool Same(const Held& h);
 // The game's own check (exe+0x3BA720): in the actor list and not going. A list walk.
 bool ActorValid(std::uintptr_t actor);
+// ActorValid, and not being removed (+0x9B8 bit 4, set by the game's fade-out removal exe+0x400990): a party member
+// that is here and staying. The flags read through ReadAny.
+bool ActorStaying(std::uintptr_t actor);
 // Takes give {} when nothing may be taken: co-op off, not in the field, no free hook. TakeActor walks the list
 // (ActorValid): from frame code or an update hook, never from a free callback or inside the factory.
 Held TakeActor(std::uintptr_t actor);
