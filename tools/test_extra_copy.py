@@ -199,6 +199,8 @@ Scenarios:
            closed, both mash triangle; the stomp on the host (its free), then both by the boss for the climb.
   room_smoke  an audit's smoke run of one room: --warp W,R,P1,P2,P3[,DOOR] (hex), both attack and mash triangle, enemies
            kept alive; RCs used and refused, grabs, unmatched objects, hits counted and dropped, from both logs.
+           --then-warp W,R,P1,P2,P3: leave the room at the end; with the bench-only probe DLL
+           (build/live_bench_1206_crowd.patch) each stand-in Keyblade is held ('live hold') and read before and after.
   talk_events  TODO 1.236 (save 20): --warp W,R,P1,P2,P3 (hex; none: the save's room), the --by player examines
            each --at spot ('--at=X,Y,Z;...'), --keys: vpad steps after it (a choice's other option); --both: then
            the other player does the same (it agrees). Both games' settings calls (caller, depth), holds, cutscenes.
@@ -7504,6 +7506,25 @@ def room_smoke(copies, a, out):
     except OSError:
         pass
 
+    if a.then_warp:  # --then-warp W,R,P1,P2,P3 (hex): leave the room at the end, each stand-in Keyblade held (TODO 8.15)
+        import kh2cmd
+        def live(c, text=""):
+            reply = " | ".join(kh2cmd.query(bench.COPIES[c.name]["debug"], f"live {text}".strip()) or ["no answer"])
+            out.append(f"{c.name} live {text}: {reply[:260]}")
+            return reply
+        for c in copies:  # a bench-only DLL logs the stand-in's addresses ('BENCH body ..., Keyblade ...')
+            made = [re.search(r"Keyblade ([0-9A-F]{16})", l) for l in find(c.since(marks[c.name]), "BENCH body")]
+            blade = int(made[-1].group(1), 16) if made and made[-1] else 0
+            out.append(f"{c.name}: stand-in Keyblade {blade:#x} ({len(made)} stand-in lines)")
+            if blade:
+                live(c, f"hold {blade:x}")
+                live(c)
+        v = [int(x, 16) for x in a.then_warp.split(",")]
+        bench.debug("A", 12, v[0], v[1], 0, 0, v[2], v[3], v[4], 0, fmt="<IiBBBBHHHH")
+        bench.wait(f"both in {v[0]:02X}/{v[1]:02X}", lambda: all(c.room() == (v[0], v[1]) for c in copies), 60, copies)
+        time.sleep(5)
+        for c in copies:
+            live(c)
     def tally(lines, pattern, fmt=lambda m: " ".join(m.groups())):
         c = collections.Counter()
         for l in lines:
@@ -16219,6 +16240,7 @@ def main():
     ap.add_argument("--gs", default="both", choices=["both", "friend-quiet", "fend-lose", "no-fend", "down-copy", "retry-mid"])  # groundshaker: TODO 1.338 step 3 edge cases
     ap.add_argument("--party-ok", action="store_true")  # room_smoke: a fight's forced party switch (Groundshaker 0A/0F): Circle x3 on the host 2 s after the intro scene's move (your rule 2026-11-29)
     ap.add_argument("--near-once", action="store_true")  # room_smoke: --near places its player once only
+    ap.add_argument("--then-warp", default="")  # room_smoke: W,R,P1,P2,P3 (hex) at the end; holds each stand-in Keyblade
     ap.add_argument("--near-cast", action="store_true")  # room_smoke: --near's player casts --cast-slot after each move
     ap.add_argument("--near-host", action="store_true")  # room_smoke: --near moves the host, not the friend
     ap.add_argument("--air", action="store_true")  # belt_capture: put the friend at the belt's height
