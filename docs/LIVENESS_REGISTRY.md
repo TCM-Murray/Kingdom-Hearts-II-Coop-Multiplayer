@@ -77,8 +77,8 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
 - **world_sync's enemy table:** its free callback's swap-remove, `ResetRoom` and the instance bump carry network state
   (netIds, `g_instance` in packets, F53); the registry doesn't replace them. Found in passing, not seen in a run:
   `PlayHitClaims` reads `le`, a pointer into the table, after `PuppetPlayHit` / `PlayEnemyHit`; if the hit handler frees
-  the enemy, the swap-remove puts another entry there. Fixed, not committed (session 97's night): locals, and the
-  entry looked up again after the handler; in 9 bench runs no free came inside a played hit.
+  the enemy, the swap-remove puts another entry there. Fixed in 9b4c34b (session 97): locals, and the entry looked
+  up again after the handler; in 9 bench runs no free came inside a played hit.
 - **Network room fields** (packet room keys, the load barrier's key) are not liveness keys.
 - **Script-thread pointers** (reaction_sync's `g_info`, world_census's `g_curArgs`): out of scope; F1147 covers actors,
   weapons and effects, not them.
