@@ -19,6 +19,8 @@ Book<13> g_book;  // 8192 slots: in step 1's benches a room's frees and makes re
 bool g_freeHooked = false, g_makerHooked = false;
 std::uint32_t g_epochLines = 0, g_floorLines = 0;
 Held g_test;  // the dev command's held value ('live hold')
+std::uintptr_t g_fakeAt = 0;  // 'live fake <who> <frames>': a fake free event there at each frame's start, until 0
+int g_fakeLeft = 0;
 
 bool InField() { return ReadExe<std::uint8_t>(game::kInField) != 0; }
 bool Taking() { return g_freeHooked && CoopActive() && InField(); }
@@ -36,6 +38,11 @@ std::uintptr_t Who(const char* s, const char** name) {
     if (std::strncmp(s, "copy", 4) == 0) return PuppetCloneActor();
     if (std::strncmp(s, "sora", 4) == 0) return ReadExe<std::uintptr_t>(game::kListHead);
     return std::strtoull(s, nullptr, 16);
+}
+
+void FakeOnce() {
+    OnActorFree(g_fakeAt);
+    if (--g_fakeLeft == 0) Log("live: the fake free events at %p ended", reinterpret_cast<void*>(g_fakeAt));
 }
 
 }  // namespace
@@ -67,6 +74,7 @@ void Frame() {
         Log("live: room epoch %u (%s, %02X/%02X); the last one's map peaked at %d of %d addresses; %u events so far; "
             "free hook %d, maker hook %d", g_book.Epoch(), why, world, room, peak, Book<13>::kSlots, g_book.Seq(),
             g_freeHooked, g_makerHooked);
+    if (g_fakeLeft) FakeOnce();  // after the epoch: every take of the frame to come sees it
 }
 
 std::uint32_t RoomEpoch() { return g_book.Epoch(); }
@@ -105,20 +113,26 @@ void Debug(const char* args, void (*line)(const char* text, void* ctx), void* ct
                       g_test.at ? "taken" : "not taken (co-op off, not in the field, no free hook, or not a live actor)");
         line(text, ctx);
     } else if (std::strncmp(args, "fake", 4) == 0) {  // a free event the game never sent: what a held value's owner sees
+        // 'fake <who> [frames]': the who always comes first (a lone number is an address); frames 1 to 600.
         std::uintptr_t at = Who(args + 4, &name);
+        const char* count = *name ? std::strchr(name, ' ') : nullptr;
         if (!*name) at = g_test.at, name = "the held value";
         if (!at) {
-            line("error: live fake <copy|sora|address hex>, or a held value first (live hold ...)", ctx);
+            line("error: live fake <copy|sora|address hex> [frames], or a held value first (live hold ...)", ctx);
             return;
         }
+        int frames = count ? std::atoi(count) : 1;
+        frames = frames < 1 ? 1 : frames > 600 ? 600 : frames;
         const bool before = Same(g_test);
-        OnActorFree(at);
-        Log("live: a fake free event at %p (dev command)", reinterpret_cast<void*>(at));
-        std::snprintf(text, sizeof(text), "fake free event at %s %p: held value same %d -> %d", name,
-                      reinterpret_cast<void*>(at), before, Same(g_test));
+        g_fakeAt = at;
+        g_fakeLeft = frames;
+        Log("live: fake free events at %p for %d frame(s) (dev command)", reinterpret_cast<void*>(at), frames);
+        FakeOnce();
+        std::snprintf(text, sizeof(text), "fake free events at %.20s %p for %d frame(s): held value same %d -> %d", name,
+                      reinterpret_cast<void*>(at), frames, before, Same(g_test));
         line(text, ctx);
     } else if (*args) {
-        line("error: live | live hold <copy|sora|address hex> | live fake [<copy|sora|address hex>]", ctx);
+        line("error: live | live hold <copy|sora|address hex> | live fake [<copy|sora|address hex> [frames]]", ctx);
         return;
     }
     std::snprintf(text, sizeof(text),

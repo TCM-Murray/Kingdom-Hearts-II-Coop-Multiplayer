@@ -29,6 +29,7 @@ All files are in `src/dll/`. **Rule codes** (the weakest use first):
 - R9: fault-safe read only (`SafeRead` / `ReadAny`).
 - R10: only a `__try`.
 - R11: nothing.
+- R12: the liveness registry's stamp (`live::Same`, `src/dll/liveness.hpp`; TODO 8.15 step 3 on).
 
 **Try column:** Y = the weakest use is R10 (a `__try` is its only guard); none = R11 (no guard); N = a real check at
 every use, or the pointer is only compared.
@@ -38,7 +39,7 @@ every use, or the pointer is only compared.
 **puppet.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :233 g_clone | actor (copy) | ptr + room + frame | R11 at :914; R10 at :3317 and :3372; otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor :3572 | room or load :3682; refreshed from updates :3692 | none |
+| :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R11 at :914; R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | none |
 | :238 g_cloneSeen | actor | ptr | R8 | - | :3693; load :3671 | N |
 | :237 g_removed | actor | ptr | R8+R7 | - | room or load :3685 | N |
 | :256 g_actor | actor (the copy we drive) | ptr | R10+R7 | Release :330 | Release | Y |
@@ -64,6 +65,7 @@ every use, or the pointer is only compared.
 | companion_heal.cpp:71 g_seen[].companion, .action | actor / action record | ptr | R8+R4+R6 | SeenFor :86 | room change :91 | N |
 | coop_save.cpp:59 g_real | the game's save container | ptr | R4 | CoopSaveSelect :179 (reads kContainer again) | never; replaced :193 | N |
 | story_sync.cpp:502 g_lostBox | chest box in the item window | ptr | R8+R7 | AskLostIcon :508 | :522 | N |
+| liveness.cpp g_test, g_fakeAt | actor address (dev command 'live') | ptr (+ stamp) | R8+R12: never dereferenced (an address for the book's events and `kIsActorValid`) | Debug | a new 'live hold' / the fake's last frame | N |
 
 **grab_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |

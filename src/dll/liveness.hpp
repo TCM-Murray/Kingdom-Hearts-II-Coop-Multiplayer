@@ -152,7 +152,7 @@ Held TakeEffect(std::uintptr_t fx);
 bool SameEffect(const Held& h);
 
 // The dev command (avatar_link.cpp DevCommand, tools/kh2cmd.py): 'live', 'live hold <copy|sora|address hex>',
-// 'live fake [<copy|sora|address hex>]'.
+// 'live fake [<copy|sora|address hex> [frames]]' (a fake free event there at each frame's start, 1 to 600 frames).
 void Debug(const char* args, void (*line)(const char* text, void* ctx), void* ctx);
 
 }  // namespace kh2coop::live

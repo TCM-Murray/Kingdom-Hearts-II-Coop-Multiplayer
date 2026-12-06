@@ -2413,7 +2413,7 @@ void PlayHitClaims() {
         if (g_hitClaimsPlayed <= 200 || !played || freed)
             Log("world: friend hit our#%u %s (no HP): %s, its motion %d -> %d (its run +%u, due frame %llu, played %llu)",
                 netId, Model(objId), freed ? "the hit played and the game freed it in the handler" :
-                played ? "the hit played" : gone ? gone : noStats ? "not played (exception)" : "not played: it has HP",
+                played ? "the hit played" : gone ? gone : noStats ? "not played (no copy held, or an exception)" : "not played: it has HP",
                 before, after, c.runGap, static_cast<unsigned long long>(c.due), static_cast<unsigned long long>(ran));
         g_claims[i] = g_claims[--g_claimCount];
     }

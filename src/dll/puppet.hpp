@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "avatar_link.hpp"  // HitShape
+#include "liveness.hpp"
 
 namespace kh2coop {
 
@@ -101,6 +102,8 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
 bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat);
 void PuppetClearMovement(std::uintptr_t actor);  // its velocity, carried and acceleration terms zeroed
 std::uintptr_t PuppetCloneActor();
+// The copy as its last update stamped it (TODO 8.15), {} with no copy: check it with live::Same before a read or write.
+live::Held PuppetCloneHeld();
 // Host, after the game's 1/113 trap_player_get_movement(actor): with the held copy, its answer becomes the friend's
 // stick (a ride that reads its rider's stick, TODO 1.266).
 void PuppetAfterGetMovement(std::uintptr_t actor);

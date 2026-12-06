@@ -15746,6 +15746,39 @@ def live_core(copies, a, out):
     return ok
 
 
+def live_fake_later(spec, out):
+    """--live-fake NAME,WHO,SECONDS,FRAMES[,EVERY] (TODO 8.15): once NAME's game holds the copy, SECONDS later, fake
+    free events at WHO (copy, sora, or an address in hex) for FRAMES frames by the dev command 'live' (liveness.cpp):
+    each holder's not-there branch; again every EVERY seconds until the game no longer answers (20 times at most).
+    Runs beside the scenario; its replies join the run's lines."""
+    import kh2cmd
+    name, who, secs, frames, *every = spec.split(",")
+    port = bench.COPIES[name]["debug"]
+    end = time.time() + 600
+    while time.time() < end:
+        r = kh2cmd.query(port, "live")
+        if r and "copy 0000000000000000" not in r[-1]:
+            break
+        time.sleep(1)
+    time.sleep(float(secs))
+    for _ in range(20 if every else 1):
+        r = kh2cmd.query(port, f"live fake {who} {frames}")
+        if not r:
+            return
+        out.append(f"live fake in {name} ({who}, {frames} frames, {time.strftime('%H:%M:%S')}): {r[0]}")
+        if every:
+            time.sleep(float(every[0]))
+
+
+def live_at_end(copies, out):
+    """Each game's liveness state at the run's end (TODO 8.15): this room's address map peak, the events, the floor."""
+    import kh2cmd
+    for c in copies:
+        if c.alive():
+            r = kh2cmd.query(bench.COPIES[c.name]["debug"], "live") or ["no answer"]
+            out.append(f"{c.name} live at the end: {r[-1][:150]}")
+
+
 SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core}
 
 
@@ -15753,6 +15786,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario", choices=sorted(SCENARIOS))
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
+    ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--together", action="store_true")  # chest_pose: both press Triangle at their own chest at once
     ap.add_argument("--limit-first", action="store_true")  # heal: the friend's Limit, then the friend held low (TODO 1.283)
@@ -15975,7 +16009,14 @@ def main():
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         bench.set_title(c.hwnd, f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}")
     try:
+        if a.live_fake:
+            import threading
+            threading.Thread(target=live_fake_later, args=(a.live_fake, out), daemon=True).start()
         ok = SCENARIOS[a.scenario](copies, a, out)
+        try:
+            live_at_end(copies, out)
+        except OSError:
+            pass
     except (bench.Failed, SystemExit, OSError) as e:  # OSError: a read of a game that closed
         ok = False
         out.append(f"ERROR: {e}")

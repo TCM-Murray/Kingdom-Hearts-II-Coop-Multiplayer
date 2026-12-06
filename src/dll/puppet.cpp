@@ -23,6 +23,7 @@
 #include "game.hpp"
 #include "grab_sync.hpp"
 #include "limit_sync.hpp"
+#include "liveness.hpp"
 #include "mickey_sync.hpp"
 #include "motion_mirror.hpp"
 #include "spawn_step.hpp"
@@ -232,6 +233,11 @@ std::uintptr_t g_clone = 0;     // player-class actor other than Sora seen last 
 // the game dropped it (crash exe+0x3C380C, bench session 27). Cleared at the next room change or load.
 std::uintptr_t g_removed = 0;
 std::uintptr_t g_cloneSeen = 0; // ... being collected this frame
+// Their stamps (TODO 8.15): taken where the update hook sees the copy, so a free before PuppetFrame's commit refuses
+// it; always written with the pointer next to them.
+live::Held g_cloneHeld, g_cloneSeenHeld;
+bool g_copyRefused = false;           // the last use found the copy not the one taken (logged at each change)
+std::uint32_t g_copyRefusals = 0, g_copyRefusedLines = 0;
 // Actors that were the player (list head) earlier in this room. A Drive Form swaps the player to
 // another actor, and at its end the old form body stays in the room, still updated, until the next
 // room change: it is player class and not the head, so it looked like a second copy and replaced
@@ -2769,7 +2775,10 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                         static_cast<unsigned long long>(a - ExeBase()),
                         static_cast<unsigned long long>(g_clone - ExeBase()));
                 }
-                if (a == g_clone || !g_cloneSeen) g_cloneSeen = a;
+                if (a == g_clone || !g_cloneSeen) {
+                    g_cloneSeen = a;
+                    g_cloneSeenHeld = live::TakeSeen(a);  // in its own update: live, no list walk
+                }
                 g_cloneFrame = g_frame;
                 g_cloneRoom = *reinterpret_cast<const volatile std::uint16_t*>(ExeBase() + game::kNow);
             }
@@ -3296,10 +3305,23 @@ int PuppetApplyStat(std::uintptr_t actor, int delta, int stat, int react) {
 // The record is static: the script gets its handle and may read it after the call.
 alignas(16) std::uint8_t g_playHit[0x40], g_playAttack[0x100], g_playAttackData[0x100];
 
+// The copy is still the one its last update stamped (TODO 8.15, docs/LIVENESS_REGISTRY.md section 4): not freed or
+// remade at its address since, the same room epoch. A paused copy keeps its stamp. Logged when the answer changes.
+static bool CopyHeld(const char* use) {
+    const bool ok = g_clone && g_cloneHeld.at == g_clone && live::Same(g_cloneHeld);
+    if (!ok) ++g_copyRefusals;
+    if (ok == g_copyRefused && g_copyRefusedLines++ < 40)
+        Log(ok ? "puppet: the copy is held again (liveness): %s plays; %u uses refused so far"
+               : "puppet: the copy isn't the one taken (liveness: freed, remade or another room): %s refused; %u so far",
+            use, g_copyRefusals);
+    g_copyRefused = !ok;
+    return ok;
+}
+
 bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const HitShape& shape, const std::uint8_t* attackData,
                    float revengeMult, PlayedHit* out) {
     if (out) *out = {};
-    if (!(info & kHitInfoValid) || !g_clone) return false;
+    if (!(info & kHitInfoValid) || !g_clone || !CopyHeld("the friend's hit")) return false;
     bool ok = false, built = false;
     __try {
         // An enemy with HP: its handler records the attacker and its scripts may ask for it, so the copy must be alive.
@@ -3358,7 +3380,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
 // an empty attack record, its damage already taken (+0x18 bit 1, as exe+0x3D3BA0 marks it).
 
 bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat) {
-    if (!g_clone || stat < 0 || stat > 0xFF) return false;
+    if (!g_clone || stat < 0 || stat > 0xFF || !CopyHeld("the script's hit tell")) return false;
     bool ok = false;
     __try {
         std::uintptr_t script = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorMainScript);
@@ -3568,6 +3590,11 @@ std::uintptr_t PuppetCloneActor() {
     return g_enabled && CloneAlive() ? g_clone : 0;
 }
 
+live::Held PuppetCloneHeld() {
+    const std::uintptr_t copy = PuppetCloneActor();
+    return copy && g_cloneHeld.at == copy ? g_cloneHeld : live::Held{};
+}
+
 std::uintptr_t PuppetCopyPaused() {
     std::uint16_t room = 0;
     bool paused = g_enabled && g_clone && g_clone != g_removed && g_frame - g_cloneFrame > 2;
@@ -3664,6 +3691,7 @@ void PuppetFrame() {
     bool loading = *reinterpret_cast<const volatile std::uint8_t*>(ExeBase() + game::kInField) == 0;
     if (loading) {
         g_cloneSeen = 0;  // seen in this frame's updates, before the load began
+        g_cloneSeenHeld = {};
         g_exPlayerCount = 0;  // actor memory is reused by the next room
         g_lastPlayer = 0;
     }
@@ -3675,6 +3703,7 @@ void PuppetFrame() {
         // motion of our Sora (T-pose, no control; bench session 27, reload after playing on alone).
         g_holdActor = 0;
         g_clone = 0;
+        g_cloneHeld = {};
         g_heldSince = 0, g_jumpPlaced = false;  // that copy's hold: its let go never comes (code review)
     }
     if (roomChanged || loading) g_removed = 0;
@@ -3685,7 +3714,9 @@ void PuppetFrame() {
                 static_cast<unsigned long long>(g_cloneSeen ? g_cloneSeen - ExeBase() : 0));
         if (g_cloneSeen != g_clone) g_holdActor = 0;  // a hold belongs to the copy it was made on
         g_clone = g_cloneSeen;
+        g_cloneHeld = g_cloneSeenHeld;
         g_cloneSeen = 0;
+        g_cloneSeenHeld = {};
     }
     __try {
         RepairSavedCopy();
