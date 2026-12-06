@@ -96,9 +96,13 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
       Drive / Revert, Mickey and enemy deaths (L2265), and `kIsActorValid` on weapon actors (L2272);
    c. effect address and part reuse (L2268).
 2. **The core:** `src/dll/liveness.hpp` / `.cpp` (epoch, address events, `Held`, `Same`, takes); the free hook's
-   result checked; a dev switch (`kh2cmd livefake <copy|sora|loser|third>`) that fakes a free event for a held object,
-   so every absent branch can be benched; `game.hpp`'s `kIsActorValid` comment fixed (it cites F915 / L2089, Experience
-   Boost entries; the facts are the section 1 row and L1602). No consumer yet: benches room_smoke and saferead.
+   result checked; a dev switch (`kh2cmd live fake <copy|sora|address hex>`) that fakes a free event for a held
+   object, so every absent branch can be benched; `game.hpp`'s `kIsActorValid` comment fixed (it cites F915 / L2089,
+   Experience Boost entries; the facts are the section 1 row and L1602). No consumer yet. **Built, not committed**
+   (session 97, build `9a78f67da448`): `liveness_test` PASS; benches live_core, room_smoke, saferead PASS. As built:
+   the epoch rule in `Book` (tested without the game); a take refused in the frame of its address's free; `live hold`
+   keeps a test value; the names `loser` and `third` come with their holders (steps 3, 4), an address covers them now;
+   the weapon take and `FileRef` come with their first consumers.
 3. **puppet first** (it gives the copy's stamp the others check), **then party_hud and downed,** one commit each with
    its absent-case bench; then a two-PC run.
 4. **mickey_sync, form_look;** then a two-PC run.
@@ -112,6 +116,8 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - **`g_weaponOwnMotions`:** hold nothing; find the motion file by name at the Revert (not a `FileRef`).
 - **Step 1's benches:** before the two-PC run of 1.367-1.370 and 1.373, on this PC with a bench-only DLL that is
   restored after; nothing goes in the friend zip.
+- **Step 2 (later that day):** before that two-PC run too, so the mod isn't held up; the 3-4 waiting areas rule stays
+  as it is.
 
 ## 8. Risks still open
 
@@ -120,6 +126,10 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
   and it misses a looped entry remade at its own address (F1155).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
+- `SameEffect` means 'not remade', not 'still playing': an effect has no end event, and an ended one keeps its part
+  until its block is reused. An effect consumer needs an end event first.
+- Whether `kIsActorValid` refuses an address in the same frame as its free is untested (F1153 is the next frame); the
+  core refuses a take in that frame instead.
 - **Prior art:** Volpestyle's KH2 co-op walks the active list before any read of a held actor and requires +0x918 to lie
   in the exe image (a freed clone once read 0x3F800000 there and crashed); for enemies it keys by the spawn links
   +0x9E8 / +0x9F0 (L111), which only spawned enemies have (L309).
