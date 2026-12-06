@@ -4329,3 +4329,4 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   - **Found in passing (not seen in a run):** world_sync's `PlayHitClaims` reads `le` after the game's hit handler runs; if that handler frees the enemy, the swap-remove puts another entry there. Noted in the design's section 5.
   - **Open, your choices:** `g_weaponOwnMotions` as a `FileRef` or by name; step 1's benches before or after the two-PC run.
   - Docs: TODO 8.15, session 97's paragraph; `docs/LIVENESS_REGISTRY.md` (new); DECISIONS (the late press); VERIFIED_OFFSETS F1148, F1149, L2265-L2273.
+  - **Your choices on the design:** the motion file found by name at the Revert (not a `FileRef`); step 1's benches before the two-PC run, with a bench-only DLL restored after.

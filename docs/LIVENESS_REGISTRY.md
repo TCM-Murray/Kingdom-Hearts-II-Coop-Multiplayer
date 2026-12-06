@@ -63,7 +63,7 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
 | Held | Today | Each use checks | Not there | Absent-case bench |
 |---|---|---|---|---|
 | party_hud `g_thirdActor` | once a frame (`PuppetCloneActor`); nothing in the HUD hooks | `ThirdWanted` and `GaugeUpdateFor`: `Same` with the copy's stamp from puppet before any read or write; `HasStats` through `ReadAny` | the gauge hides (`ThirdWanted` 0); `GaugeUpdateFor` returns without the swap | hud / hud2 with a warp and a same-room reload; `alone` |
-| form_look `g_weaponOwnMotions` | nothing (R11); safe only through other code | resolved at the Revert: a `FileRef`, or the file found by name (section 7) | `Reuse` keeps the current motions: no motion from a gone file | formlook --auto --one, a test switch that lets go of the own .mset, then the peer Reverts |
+| form_look `g_weaponOwnMotions` | nothing (R11); safe only through other code | nothing held: the Keyblade's own .mset found by name in the file list at the Revert (your pick, section 7) | `Reuse` keeps the current motions: no motion from a gone file | formlook --auto --one, a test switch that lets go of the own .mset, then the peer Reverts |
 | mickey_sync `g_loserSora` | non-zero only; `__try` around the HUD and camera sets | `== *kKeptSora` (`exe+0x2A11268`) and `Same` while our Mickey is out; `Same` only after (L2271) | that use is refused (the game's own menu owner, no HUD or camera set); `MickeySyncFrame` stays the only 'forget', which unblocks input | mickey_coop with a warp or Continue mid-rescue |
 | downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` at each hook use (not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue) | `HookEffectStart` lets the effect start; `DownedAfterUpdate` returns | downed / getup with a warp and a Revert while down |
 | puppet `g_clone` | `CloneAlive` for HP victims; only `!g_clone` for no-HP victims and the script hit | HP victims: `CloneAlive` and `Same`; no-HP victims and `PuppetTellScriptHit`: `Same` only (a paused copy still counts, as with `!g_clone` today); stamped where `HookPerEntityUpdate` sees it (not at `PuppetFrame`'s commit: a free can land between) | `PuppetPlayHit` false: the HP-only path; `PuppetTellScriptHit` false: its 'NOT told' line | core_hit / orbs with `alone` or a reload while claims wait |
@@ -101,11 +101,11 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
 
 At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
-## 7. Open choices
+## 7. Your choices (2026-12-06)
 
-- **`g_weaponOwnMotions`:** hold a `FileRef` (entry, name, group, size, offset), or hold nothing and find the motion
-  file by name at the Revert.
-- **When step 1's benches run:** before or after the two-PC run of 1.367-1.370 and 1.373.
+- **`g_weaponOwnMotions`:** hold nothing; find the motion file by name at the Revert (not a `FileRef`).
+- **Step 1's benches:** before the two-PC run of 1.367-1.370 and 1.373, on this PC with a bench-only DLL that is
+  restored after; nothing goes in the friend zip.
 
 ## 8. Risks still open
 
