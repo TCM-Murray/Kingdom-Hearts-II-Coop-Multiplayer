@@ -430,6 +430,7 @@ Scenarios:
 Results: build/bench/extra_copy/<scenario>.txt and screenshots. PASS/FAIL exit code.
 """
 import argparse
+import glob
 import os
 import re
 import math
@@ -3850,7 +3851,14 @@ def mickey_real(copies, a, out):
     out.append(f"Mickey {mickey:#x}: HP {hp0} -> {actor_hp(host, mickey)}; now the bosses' hits")
     fy = lambda: round(struct.unpack("<f", peek.read(friend.game.h, soras["B"] + 0x674, 4))[0])
     seq, start, last, shot, up_at, ys = [], time.time(), None, set(), None, []
-    while time.time() - start < (120 if up_at is None else max(120, up_at + 25)) and time.time() - start < 220:
+    # --what potion (TODO 1.378): both games' screenshots for 6 s from Mickey's 1 HP (his Potion on the lying Sora
+    # came ~1-2 s after it, bench 2026-12-06), then the run ends.
+    burst, shots = None, 0
+    if a.what == "potion":
+        for f in glob.glob(os.path.join(OUT, "mreal_*_potion_*.png")):
+            os.remove(f)
+    while time.time() - start < (120 if up_at is None else max(120, up_at + 25)) and time.time() - start < 220 and not (
+            burst and time.time() - burst > 9):
         g = go(host)
         s = (bench.motion(host, mickey), actor_hp(host, mickey), head(host) == mickey, bench.motion(host, soras["A"]),
              actor_hp(host, soras["A"]), read_u(host, g + 0x10) if g else None, bench.motion(friend, soras["B"]),
@@ -3862,6 +3870,13 @@ def mickey_real(copies, a, out):
         if s != last:
             seq.append((round(time.time() - start, 1), s))
             last = s
+        if a.what == "potion" and burst is None and s[1] is not None and s[1] <= 1:
+            burst = time.time()
+        if burst and time.time() - burst < 6:
+            tenths = round((time.time() - burst) * 10)
+            for c in copies:
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"mreal_{c.name}_potion_{tenths:02d}.png"))
+            shots += 1
         k = int(time.time() - start)
         if k % 10 == 0 and k not in shot:
             shot.add(k)
@@ -3881,6 +3896,10 @@ def mickey_real(copies, a, out):
     for c in copies:
         with open(os.path.join(OUT, f"mreal_{c.name}.txt"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(l for l in c.since(marks[c.name]) if any(k in l for k in keys)) + "\n")
+    if a.what == "potion":
+        out.append(f"potion burst: {shots} screenshots a game from Mickey's 1 HP (mreal_<copy>_potion_<tenths of s>.png)"
+                   if burst else "potion burst: Mickey never read 1 HP")
+        return bool(burst) and all(c.alive() and not c.crash for c in copies)
     fl = friend.since(marks["B"])
     release = find(fl, "we stay down, the usual timer starts")
     gotup = find(fl, "downed: getting up with HP")
@@ -15955,7 +15974,7 @@ def main():
     ap.add_argument("--leave", action="store_true")  # summon_sync: the summoner (the host) changes room mid-summon
     ap.add_argument("--by", choices=("A", "B"), default="A")  # limit/summon/party: who opens the menu
     ap.add_argument("--other-tries", action="store_true")  # limit: the other player tries a Limit meanwhile
-    ap.add_argument("--what", choices=("form", "summon", "probe", "spikes", "rc", "bombs", "tpose", "warp", "fake", "faketake", "refused"), default="form")  # storm_rider: its step
+    ap.add_argument("--what", choices=("form", "summon", "probe", "spikes", "rc", "bombs", "tpose", "warp", "fake", "faketake", "refused", "potion"), default="form")  # storm_rider: its step
     ap.add_argument("--human", choices=("", "A", "B"), default="")  # an interactive bench: that copy takes your controller
     ap.add_argument("--human-pad", type=int, default=0)  # ... its XInput slot
     ap.add_argument("--rounds", type=int, default=2)  # storm_rider --what rc: fresh fights, one combo each; bombs: runs
