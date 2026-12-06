@@ -44,8 +44,9 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
      effect often takes a freed one's address, usually with a new part, but a looped entry remade there kept its
      part (F1155).
    - Weapons: the owner and the weapon as two `Held`s plus the slot; a use needs `owner+0xD60+8*slot == w`,
-     `w+0xBF8 == owner` (F336) and `Same(w)`. Our Sora's own weapon actors passed `kIsActorValid` (F1156); weapons
-     made outside the factory (copy_blade's, the stand-in's) are untested: a bench before their take is coded.
+     `w+0xBF8 == owner` (F336) and `Same(w)`. Our Sora's own weapon actors passed `kIsActorValid` (F1156), and so
+     did the copy's Keyblades that copy_blade and form_look build, whose frees reach our free hook (F1164); the
+     stand-in's are untested.
    - Files: not a `Held` (a file outlives its room and moves): a `FileRef` {entry, name hash, group, size, offset}
      resolved at each use by a walk of the file list, for callers that run on events, not every frame.
 
@@ -127,8 +128,12 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    for world_census, motion_mirror, world_mirror and grab_sync; stand_in keeps its object search. **5d done** (the room
    keys, your word: before the two-PC run): the 7 keys that missed a same-room reload use `live::RoomEpoch()`; a check run
    from a hook keeps the map id beside it (the epoch moves only at the next frame's start), a check in frame code uses
-   the epoch alone. `HolderKeeps` / `HolderHolds`, effects and files wait for your pick (an effect has no end event,
-   section 8).
+   the epoch alone. **Then (your picks, section 7):** `HolderKeeps` / `HolderHolds` one walk (`c73c31e`); files:
+   motion_mirror's Limit holder keyed on the epoch too (`2e24145`), form_look's negative entries matched by name too
+   (`7f3998d`), no new type; weapons: the bench `live_weapons` (F1164), then the copy's second Keyblade taken at its
+   build and put back only while `live::Unmoved` (`4d94dc7`); the other weapon holders keep their checks (inventory).
+   Effects: world_mirror's pairs take their effect and count a same-part remake, the host's call still running
+   (`46b657d`); motion_mirror's holders take nothing. Step 5 is done.
 
 At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
@@ -154,13 +159,24 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   Keyblade then keeps what it plays, a look you saw (F1159) and kept: a miss should be rare.
 - **Step 5 (evening):** before the two-PC run too, each step confirmed by code and benches here ('If anything breaks
   I'll take blame on it'); the two-PC list of section 9 grows with it.
+- **The rest of step 5 (night, after the push):** go on with nine areas waiting for two PCs (the 3-4 rule stays as
+  it is). Holder walks: one walk, committed. Files: fix the two gaps, no new type; the other file holders keep their
+  checks and their rows say which. Weapons: a bench first, then a take for the second Keyblade only (it puts our kept
+  pointer back into the copy's slot; the thrown Keyblade gets its weapon from the slot at each call).
+- **Effects (night):** first 'the remake check now' (`live::TakeEffect` at each start, `live::SameEffect` beside
+  today's part check). After its forced bench crashed (a refused call left our effect with no end), your pick: **count
+  only** (F1155's same-part remakes: in one run entries 8 and 9, remade every 2 s, kept their part; the other matches
+  weren't looked at): world_mirror's pairs count and log a remake and still run the host's call;
+  motion_mirror's holders take nothing (their rows say why).
 
 ## 8. Risks still open
 
 - A free that skips `exe+0x3B4E80`, followed by the same kind of object at that address, passes every layer: none in
   9 bench runs (F1151), but no crowd room (`exe+0x3B4700`, L2265) was benched.
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
-  and it misses a looped entry remade at its own address (F1155).
+  and it misses a looped entry remade at its own address (F1155). A remake world_mirror counts still gets the host's
+  call (your pick): a stranger effect could be ended or moved by it; 0 counted in the normal `limit` and `ended_loop`
+  runs (`mickey_coop` held no pair).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
 - Not benched in step 4: a room change mid-rescue (the debug warp waits while our Sora is at 0 HP; the winner's Mickey
   walking through a door would need `--human A`); Mickey's last-HP exit with the stamp refused (it ran once with
@@ -201,3 +217,7 @@ each area's counts; you judge what shows on screen.
 | 5a: the actor check's wrappers | `9223c43` | `limit`, `companions --by A`, `blade` | a Limit with a partner, a Drive and a summon: the same companions leave and come back in both games; a Keyblade changed in the pause menu shows on the partner's copy, also during its Drives |
 | 5b: the actor-list walk | `831bf92` | `limit`, `room_smoke --warp D,2,34,34,34`, `groundshaker --grab-stop 5`, `storm_rider --what rc` | the friend's enemies and objects as in the host's game, through room changes; Groundshaker's grab with the copy going along; the Limit and RC motions on the copy |
 | 5d: the room keys | `6090488`, `77a7cad`, `4c04ec7`, `a7c9cb1`, `6454775`, `d9e8f07` (the heal trace), `ba68d2b` (the ride state) | `groundshaker --gs retry-mid --grab-stop 0 --seconds 150` and plain, `xend --seconds 240`, `cerberus`, `heal`, `move_turn` | Groundshaker's grab, then a Retry mid-grab: after it both Soras move and the next grab works; Final Xemnas's desperation move ends normally in both games; a Drive pressed by both at once as before (one refused when they need the same companion); in the logs, 'grab records dropped' only after a reload. Not benched, watch if it comes: a Retry or Continue during Final Xemnas's desperation move (the friend's Xemnas back on the host's brain, both Soras free), and one during Data Xigbar's sniper scope (the scope ends in the friend's game) |
+| 5: holder walks | `c73c31e` | `limit`, the twin end's benches | the friend's Limit effects show and end with the Limit; an enemy effect the host ends ends in the friend's game too |
+| 5: files | `2e24145`, `7f3998d` | `limit --by B --reload-mid 2` and plain, `forms`, `larxene_mem` | a reload or Continue during the other player's Limit: no crash, its effects come back with the Limit; Drives and Reverts with looks as before; in the logs no 'left alone' line |
+| 5: weapons | `4d94dc7` | `second_blade` and `--what fake`, `live_weapons` | the partner in Valor (two Keyblades) through a Keyblade change and a Revert: both Keyblades in its hands; in the logs no 'not put back' |
+| 5: effects | `46b657d` | `limit` and with `KH2COOP_TEST_FX_MISS=1`, `ended_loop` | effects in the host's fights (Limits, bosses' loops) show and end in the friend's game as before; in the logs, 'made again at its address' near 0 in the friend's summary |

@@ -92,7 +92,7 @@ every use, or the pointer is only compared.
 | :2974 g_protected[] | 2 actors | ptr + room-load count | R6+R4+R9 | NoteProtect :2976 | same function | N |
 | :3022 g_second | actor | ptr + frame | R4+R5 | CheckSecondCapture :3046 | same function | N |
 | :3609 g_lead.holder | actor (boss) | ptr + epoch | R8+R6 | GrabSyncHostLeads :3612 | new epoch | N |
-| :3672 g_thrown.weapon | weapon actor (the copy's thrown Keyblade) | ptr + bone | R8+R4 | GrabSyncThrownWeapon :3674 | :3684 only (0.2 s idle) | N |
+| :3672 g_thrown.weapon | weapon actor (the copy's thrown Keyblade) | ptr + bone | R8+R4 (no stamp: the weapon comes from the copy's slot at each call; your pick 2026-12-06) | GrabSyncThrownWeapon :3674 | :3684 only (0.2 s idle) | N |
 | :3713 g_zoneBoard, :3714 g_zoneRow | actor (Hop On board) | ptr + row | R6+R8 | ZoneBack :3731 | GrabSyncForgetRide :3741 | N |
 
 **shared_move.cpp**
@@ -118,8 +118,8 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :346 g_queue[].actor | actor | ptr + frame | R8+R5 (6 frames) | SendQueued :609 | :620 | N |
-| :368 g_hostEffects, :371 g_hostEffectParts | effect instance | handle + part | R3+R6 | EffectPart :529 (used :1590) | :2155 | N |
-| :471 g_effects[] | effect instance (our copy of the host's) | handle + part | R10 in the research loop :2410; otherwise R6+R3 | OurEffect :1430, EndedNotFinished :554 | :1111; not at a room change | Y |
+| :368 g_hostEffects, :371 g_hostEffectParts | effect instance | handle + part | R3+R6 (no take: host side, its part decides a send; 8.15) | EffectPart :529 (used :1590) | :2155 | N |
+| :471 g_effects[] (.held) | effect instance (our copy of the host's) | handle + part + stamp | R10 in the research loop :2410; otherwise R6+R3, plus R12 (`live::SameEffect`, taken after its start) that only counts a remake: the call still runs (`46b657d`, your pick) | OurEffect :1430, EndedNotFinished :554 | :1111; not at a room change | Y |
 | :391 g_vacuums[] | vacuum record | ptr | R2 | VacuumListed :703 | :749 | N |
 | :456 g_attacks[].owner | actor | ptr | R10+R7 | only `live::Listed` when made (:2051, in OnAttackCall :2049) | :2061; not at a room change | Y |
 | :488 g_groups[].ours | combo-group value from the game | script value | R10 | - (passed to the game's attack maker :673-679 inside a `__try`) | ring only | Y |
@@ -144,11 +144,11 @@ every use, or the pointer is only compared.
 | form_look.cpp:254 g_fx (.copy, .pax, .entry) | actor + PAX + file entry | ptr + file identity | R8 / R6+R2+R9 | CopyFxLive :280 | :324, :777 | N |
 | form_look.cpp:384 g_burst.copy | actor | ptr + obj + steps | R4+R5 | BurstStep :396 | at each use | N |
 | form_look.cpp:123 g_ended[] | weapon actor (our ended second Keyblade) | ptr | R8+R7a+R5 | HookActorFree :185, EndedPending :167 (30 s) | :194 | N |
-| form_look.cpp:141 g_secondBlade | weapon actor (copy +0xD68) | ptr | R4 (+R6) | EndSecondBlade :876 (reads the slot again) | :783; not at a room change | N |
+| form_look.cpp:141 g_secondBlade, g_secondHeld | weapon actor (copy +0xD68) | ptr + stamp | R4 (+R6); the put-back R12 (`live::Unmoved`, taken at its build; `4d94dc7`) before its block is read | EndSecondBlade :876 (reads the slot again) | :783; not at a room change | N |
 | form_look.cpp:142 g_secondPending | object-table entry | ptr | R8 | :2229 | several places | N |
 | form_look.cpp:139 g_wornEntry[], g_wornPlace[] | file entries / file places | ptr | R7+R8+R9 | FollowMovedFiles :642, behind the g_copyWas test | :799, :2114 | N |
 | form_look.cpp:140 g_weaponOwnName | file name (the copy's Keyblade's own .mset) | name | R6: found again by name at its one use; a let-go copy doesn't count | SetWeaponMotions (LoadedEntry at the Revert; not found: the Keyblade keeps what it plays) | overwritten (KnowCopy, FormLookBladeRebuilt) | N |
-| form_look.cpp:1178 g_negEntry[], g_negPlace[] | file entries (our negative groups) | ptr | R6 (group below 0) + R7; FormLookAfterLayout :1882 only R9 | - | NegForget :1701; room :2294 | N |
+| form_look.cpp:1178 g_negEntry[], g_negPlace[], g_negName[] | file entries (our negative groups) | ptr + name | R6 (group below 0 and the name we asked for: NegOurs before a write, let-go or free; `7f3998d`) + R7; FormLookAfterLayout :1882 only R9 | - | NegForget :1701; room :2294 | N |
 
 **motion_mirror.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -156,11 +156,11 @@ every use, or the pointer is only compared.
 | :222 g_unnumbered[] .target, .source | actor | ptr | R10+R8+R5 | Queue :765, then ObjId :487 | :1246 (5 frames) | Y |
 | :248 g_kept[] .actor, .bank | actor + motion bank | ptr | R8+R4 | PlaysSentMotion :1489, MotionMirrorKeeps :2706 | :2754, only when seen again; not at a room change | N |
 | :248 g_kept[].ride (+ rideObj) | actor (board) | ptr + objId | R6+R2 | IsSource :1833 | :2522 (room or copy gone) | N |
-| :272 g_limitFxPax, g_limitFxEntry | PAX + file entry | ptr + entry + room | R6+R2+R9 | LimitFxLive :1617 | EndLimitFx :1643 | N |
-| :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9; record R2; owner R10+R5 (:846) | FxPart :779, PollOurFx :936, HolderKeeps :1890 (`live::HolderKeeps`) | end calls; our Limit over | Y (owner) |
-| :320 g_theirFx[] | effect instance, record, part | ptr | R6+R2+R9 | LimitFxLive, HolderKeeps, FxPart | EndLimitFx :1643 | N |
-| :378 g_ourShots[] | effect instance (shot) | handle + part + obj + room + time | R3+R6+R5 | FxPart on the decoded handle | timeouts | N |
-| :388 g_theirShots[] (+ .copy) | effect instance; copy actor | ptr | R6+R2+R4+R5; copy R8 | ShotStill :2004 | 3 s / 10 s | N |
+| :272 g_limitFxPax, g_limitFxEntry | PAX + file entry | ptr + entry + room + load epoch | R6 (map id and load epoch; `2e24145`)+R2+R9 | LimitFxLive :1617 | EndLimitFx :1643 | N |
+| :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9 (no take, as g_theirFx); record R2; owner R10+R5 (:846) | FxPart :779, PollOurFx :936, HolderKeeps :1890 (`live::HolderKeeps`) | end calls; our Limit over | Y (owner) |
+| :320 g_theirFx[] | effect instance, record, part | ptr | R6+R2+R9 (no take: a remake check could only count, as world_mirror's; 8.15) | LimitFxLive, HolderKeeps, FxPart | EndLimitFx :1643 | N |
+| :378 g_ourShots[] | effect instance (shot) | handle + part + obj + room + time | R3+R6+R5 (no take, as g_theirFx) | FxPart on the decoded handle | timeouts | N |
+| :388 g_theirShots[] (+ .copy) | effect instance; copy actor | ptr | R6+R2+R4+R5; copy R8 (no take, as g_theirFx) | ShotStill :2004 | 3 s / 10 s | N |
 | :430 g_foundBars[] | file place (BAR) | ptr + hashes | R6+R9+R10 | FindBar :616 (FormLookLiveFileAt) | when the check fails | N |
 | :453 g_castActor, g_castEntry | actor / spell thread record | ptr | R8 / R2+R8 | MotionMirrorCastTrigger :2796, OnMagicList :723 | never | N |
 | :456 g_quietAttacks[] | attack objects | ptr | R8+R7 | HookCanHit :1414 (:1458) | constructor hook HookAttackNew :1388 (:1392) | N |
@@ -227,7 +227,7 @@ every use, or the pointer is only compared.
 | cutscene_twin.cpp:569 g_traceAddr[] | addresses inside scene actors (research) | ptr | R7 | - | only disarmed | N |
 | stand_in.cpp:84 g_body | actor (stand-in) | ptr + objId | R11 at :766; otherwise R2+R6 once a frame | InList :173 + ObjId :160 in StandInFrame :473 (:491) | Forget :215 (:488) | none (StandInSharePlayer :760 encodes it with no check) |
 | stand_in.cpp:94 g_part | actor (bike) | ptr + objId | R10 (writes in StandInAfterUpdate, under the caller's `__try`) + R2+R6 | ShowPart :235 | Forget :215 | Y |
-| stand_in.cpp:97 g_blade | weapon actor | ptr + objId | R2+R6 at every use | InList + ObjId | Forget :215 | N |
+| stand_in.cpp:97 g_blade | weapon actor | ptr + objId | R2+R6 at every use (no stamp: its maker not benched; 8.15) | InList + ObjId | Forget :215 | N |
 | stand_in.cpp:135 g_ourBike | actor (our bike) | ptr + objId | R9+R2+R6 | once a frame | Forget :215 | N |
 | stand_in.cpp:87 g_copyHidden | actor (copy) | ptr | R8+R7 | compared | :421 | N |
 | stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride, copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |
@@ -294,7 +294,7 @@ motion_mirror, summon_sync).
 
 **A room change, 5 keys:** kNow's map id (puppet :3668), kInField (puppet :3669, with the map id), WorldSyncEpoch
 world_sync.cpp:2555 (grab_sync, reaction_sync, spawn_sync), summon_sync OwnLoad :124, and the load epoch
-`live::RoomEpoch` (step 5d: all 7 keys that missed a reload of the same room). Checks run from a hook keep the map id
+`live::RoomEpoch` (step 5d: the 7 keys that missed a reload of the same room; then motion_mirror's Limit holder, `2e24145`). Checks run from a hook keep the map id
 beside the epoch (grab_sync's grab records, companion_heal, world_census's think trace); checks in frame code use the
 epoch alone (grab_sync's scope, shared_move, companion_sync's held press). grab_sync's ride state (:3916) keeps no
 address; it uses both too (a hook check).
