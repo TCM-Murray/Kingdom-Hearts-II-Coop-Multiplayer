@@ -1211,7 +1211,7 @@ struct Mind {
     std::uint32_t thinks, mirrored, skipped, picks, help[4];  // help: our Sora, the Sora copy, itself, other
 };
 Mind g_minds[4];
-std::uint32_t g_mindLines = 0, g_mindRoom = 0;  // lines logged in this room (world, room | 0x10000)
+std::uint32_t g_mindLines = 0, g_mindRoom = 0, g_mindEpoch = 0;  // lines logged in this room (world, room | 0x10000) and load
 std::uint64_t g_mindTick = 0;
 
 const char* WhoFor(std::uintptr_t x, std::uintptr_t self, char* buf, unsigned size) {
@@ -1238,9 +1238,12 @@ void Hp(std::uintptr_t a, int& hp, int& max) {
 // After a companion's think (companion_sync.cpp owns the hook; skipped = it didn't run: a mirrored companion).
 void ThinkTrace(std::uintptr_t self, bool skipped) {
     __try {
-        std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000;
-        if (g_mindRoom != room) {
+        // A reload of the same room remakes the companions, often at their old addresses (F1154); from the think hook,
+        // so the map id stays beside the load epoch (which moves only at the next frame's start).
+        const std::uint32_t room = ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000, epoch = live::RoomEpoch();
+        if (g_mindRoom != room || g_mindEpoch != epoch) {
             g_mindRoom = room;
+            g_mindEpoch = epoch;
             g_mindLines = 0;
             std::memset(g_minds, 0, sizeof(g_minds));
         }

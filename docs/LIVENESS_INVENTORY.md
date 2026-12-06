@@ -173,7 +173,7 @@ every use, or the pointer is only compared.
 | :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R10 | MadeFor :870 | never | Y |
 | :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
 | :435 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :438 | ages out | N |
-| :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 | room :1257 | N |
+| :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 | a room change or a reload of the same room (load epoch beside the map id, step 5d) | N |
 | :110 g_curArgs[] | script args (on the game's stack) | ptr | R10+R7 | WorldCensusLogCrashCall :1385 | depth pop :603 | Y |
 
 **gummi_flight, gummi_menu, mission_sync, summon_sync**
