@@ -1826,6 +1826,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F777 | A song's pause offers Retry: the host's pick (the mission's row kind 3) reloaded 0x0B/0x02 with the same programs and replayed `lm_event_900`, restarting `LM02_MS102`. | host log, two-PC run | 2026-11-20 |
 | F928 | In one bench run, a Game Over's Continue in the Grim Reaper fight, entered by a debug warp, loaded 10/10 programs 0/1/1 (the room the save had loaded) in both games, not the fight: Continue likely returns to the last room entered by a door. | bench medals_retry, both logs | 2026-11-25 |
 | F1019 | In one two-PC run, a chest opened during a fight that was then lost stayed open in the friend's game after the Continue, while the host's game closed it again (the user's report). | two-PC run, the user's look | 2026-11-29 |
+| F1158 | In one bench run, our Sora left in motion 252 at 1 HP when our DLL ended its down without the get-up stayed lying for the 4 s sampled and didn't move with a 1 s stick push: the game didn't end that motion itself in that time. | two-copy bench downed_live --what fake | 2026-12-06 |
 
 ### Cutscenes and cameras
 
