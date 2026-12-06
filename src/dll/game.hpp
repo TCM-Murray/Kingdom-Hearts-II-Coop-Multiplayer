@@ -201,7 +201,8 @@ constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
 constexpr std::uintptr_t kEncodeHandle = 0x4AD240;
 constexpr std::uintptr_t kDecodeHandle = 0x4AD270;  // (u32 handle) -> its object, 0 for handle 0
 constexpr std::uintptr_t kBaseTable = 0x2B0D720;  // u64[64]: the handles' 32 MB bases (bits 25-30 pick one), -1 = free
-// (actor) -> bool: in the actor list (from kListHead) and +0x120 & 0x10080000 clear, i.e. not going (F915, L2089).
+// (actor) -> bool: in the actor list (from kListHead) and not going; any address is safe to pass (section 1's row,
+// F1153: false the frame after a free). Not going = +0x120 & 0x10080000 clear: Ghidra only (L1602).
 constexpr std::uintptr_t kIsActorValid = 0x3BA720;
 constexpr std::uintptr_t kPlayerProtected = 0x3A7360;  // player class vtable +0xB8: (class, actor) -> protected (F284)
 constexpr std::uintptr_t kProtectedFlags = 0x3D3570;   // (actor) -> one of its "can't be hit" states (F284)

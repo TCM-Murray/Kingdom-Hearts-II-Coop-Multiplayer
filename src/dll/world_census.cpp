@@ -42,6 +42,7 @@
 #include "game.hpp"
 #include "puppet.hpp"
 #include "grab_sync.hpp"
+#include "liveness.hpp"
 #include "mission_sync.hpp"
 #include "motion_mirror.hpp"
 #include "shared_move.hpp"
@@ -831,6 +832,7 @@ PFN_Factory g_realFactory = nullptr;
 
 std::uintptr_t __fastcall HookFactory(std::uint32_t objId, const float* pos, float yaw) {
     std::uintptr_t a = g_realFactory(objId, pos, yaw);
+    live::OnMade(a);  // first: something new at this address
     int trap = g_depth > 0 && g_depth <= 8 ? g_curTrap[g_depth - 1] : -1;
     if (a && trap >= 0) {
         Owner* slot = nullptr;
@@ -1082,6 +1084,7 @@ void FxCountFrame() {
 std::uintptr_t __fastcall HookMakeEffect(std::uintptr_t mgr, std::int32_t entry, std::uint32_t a, std::uint32_t b,
                                          std::uint32_t c, float d) {
     std::uintptr_t fx = g_realMakeEffect(mgr, entry, a, b, c, d);
+    live::OnMade(fx);  // first: a new effect at this address (F1155)
     ++g_fxCount;
     std::uint32_t maker = 0;  // who called the effect start: a motion trigger's callback or a script (TODO 1.372)
     if (WorldMirrorWantsMaker()) {
@@ -1545,8 +1548,9 @@ void WorldCensusInit() {
         g_fxLog ? "on" : "off", g_unsentLog ? "on" : "off");
     if (g_fxCountOn) Log("effect count (research, TODO 1.128): every effect made, by cause, every 5 s");
     // Always: the Light Cycle bike's effects go to the other game from this hook (TODO 1.274), not only the logs.
-    HookFunction(kMakeEffect, kMakeEffectBytes, sizeof(kMakeEffectBytes), reinterpret_cast<void*>(HookMakeEffect),
-                 reinterpret_cast<void**>(&g_realMakeEffect), "effect maker (the bike's effects, effect log)");
+    live::MakerHooked(HookFunction(kMakeEffect, kMakeEffectBytes, sizeof(kMakeEffectBytes),
+                                   reinterpret_cast<void*>(HookMakeEffect), reinterpret_cast<void**>(&g_realMakeEffect),
+                                   "effect maker (the bike's effects, effect log, liveness)"));
     if (g_fxLog)
         HookFunction(kMakeThread, kMakeThreadBytes, sizeof(kMakeThreadBytes), reinterpret_cast<void*>(HookMakeThread),
                      reinterpret_cast<void**>(&g_realMakeThread), "script thread maker (effect log)");

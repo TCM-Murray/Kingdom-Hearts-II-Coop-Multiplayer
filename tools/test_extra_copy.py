@@ -109,6 +109,8 @@ Scenarios:
            held, the Limit runs, 0 after, no crash.
   saferead docs/CRASH_RISK_REVIEW.md section 4 (safe_read.cpp): the saferead test command in both games (100 faulting
            reads, our guard page, another thread's stack guard page); both still running 20 s later, no BUG line.
+  live_core  TODO 8.15 step 2 (liveness.cpp): by the dev command 'live' in both games, a held copy refused after
+           a fake free and after a same-room reload, taken again after each; no full map, no crash.
   blend_actors  TODO 1.243 (research, no DLL change): every actor's motion changes in both games in the Borough
            fight (save 97 + its warp), read from outside: the blend the game applied (+0x1A0), its permission (+0x2C0
            bit 0), per actor name. PASS = no crash.
@@ -15676,7 +15678,75 @@ def facedown_no_climb(copies, a, out, marks):
     return bool(mark) and ok()
 
 
-SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator}
+def live_core(copies, a, out):
+    """TODO 8.15 step 2 (liveness.cpp, docs/LIVENESS_REGISTRY.md section 6): the registry's core in both games, no
+    consumer yet. In each game by the dev command 'live' (tools/kh2cmd.py): hold the copy, a fake free at it (same 1 ->
+    0), hold it again, hold our Sora, hold the copy; then a same-room reload (the debug warp, as forms' last step): the
+    held copy must be refused although it may come back at its old address, valid (F1154), and taken again after.
+    PASS = each step as said, the host's reload moved its epoch and its hooks counted events in it (the fake is one),
+    the copy held after the reload still the same 10 s later, no 'address map filled' line, no crash."""
+    import kh2cmd
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    time.sleep(4)
+
+    def live(c, text):
+        reply = kh2cmd.query(bench.COPIES[c.name]["debug"], f"live {text}".strip()) or ["no answer"]
+        out.append(f"{c.name} live {text}: " + " | ".join(reply))
+        time.sleep(0.2)  # the next command in a later frame: a take in the frame of a free is refused
+        return " | ".join(reply)
+
+    def events(reply):  # "events 19," in the status line
+        return int(reply.split("events ")[1].split(",")[0]) if "events " in reply else -1
+
+    def held_at(reply):  # "held 0000000002510000 same 1" in the status line
+        return reply.split("held ")[1].split(" ")[0] if "held " in reply else "?"
+
+    ok, before = True, {}
+    marks = {c.name: c.mark() for c in copies}
+    for c in copies:
+        steps = [("hold copy", ": taken", "same 1"), ("fake", "same 1 -> 0", "same 0"),
+                 ("hold copy", ": taken", "same 1"), ("hold sora", ": taken", "same 1"), ("hold copy", ": taken", "same 1")]
+        for text, first, status in steps:
+            r = live(c, text)
+            good = first in r and f"same {status[-1]}," in r.split("held ")[-1]
+            ok &= good
+            if not good:
+                out.append(f"   {c.name}: '{text}' wanted '{first}' and held {status}")
+        before[c.name] = (held_at(r), events(r))
+    m2 = {c.name: c.mark() for c in copies}
+    bench.warp(*a.room)
+    bench.wait("the host's room reloaded", lambda: find(host.since(m2["A"]), "debug warp: asked"), 30, [host])
+    time.sleep(12)
+    for c in copies:
+        moved = find(c.since(m2[c.name]), "live: room epoch")
+        r = live(c, "")
+        out.append(f"   {c.name}: epoch lines since the reload {len(moved)}; held copy was {before[c.name][0]}, now "
+                   f"{r.split('copy ')[-1]} (same address: {r.split('copy ')[-1] == before[c.name][0]}); events "
+                   f"{before[c.name][1]} -> {events(r)}")
+        if moved or c is host:
+            good = bool(moved) and "same 0," in r.split("held ")[-1] and events(r) > before[c.name][1] + 5
+            ok &= good
+            if not good:
+                out.append(f"   {c.name}: the reload must move the epoch and refuse the held copy")
+        r = live(c, "hold copy")
+        ok &= ": taken" in r and "same 1," in r.split("held ")[-1]
+    time.sleep(10)
+    for c in copies:  # no free or make at the held copy in a quiet room: still the same
+        good = "same 1," in live(c, "").split("held ")[-1]
+        ok &= good
+        if not good:
+            out.append(f"   {c.name}: the copy held after the reload was refused 10 s later")
+    for c in copies:
+        lines = c.since(marks[c.name])
+        full = find(lines, "address map filled")
+        out += [f"   {c.name} {l[13:150]}" for l in find(lines, "live: ")[:12]]
+        out.append(f"{c.name}: map filled {len(full)}, alive {c.alive()}, crash {c.crash or '-'}")
+        ok &= not full and c.alive() and not c.crash
+    return ok
+
+
+SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core}
 
 
 def main():

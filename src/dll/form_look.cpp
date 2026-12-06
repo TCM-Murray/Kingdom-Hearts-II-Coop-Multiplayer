@@ -50,6 +50,7 @@
 #include "copy_blade.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
+#include "liveness.hpp"
 #include "party_hud.hpp"
 #include "puppet.hpp"
 #include "world_sync.hpp"
@@ -170,6 +171,7 @@ bool EndedPending() {
 // The delete pass calls the actor's destructor right after this, in the same loop (logged: when an ended second
 // Keyblade of ours is really gone).
 void __fastcall HookActorFree(std::uintptr_t actor) {
+    live::OnActorFree(actor);  // first: a held value is refused before anything else hears of the free
     WorldSyncOnActorFree(actor);
     GrabSyncOnActorFree(actor);
     SummonSyncOnActorFree(actor);
@@ -1754,8 +1756,9 @@ void FormLookInit() {
                  reinterpret_cast<void*>(HookWeaponFxPlace), reinterpret_cast<void**>(&g_realWeaponFxPlace),
                  "WeaponFxPlace");
     // World sync needs every actor free (TODO 1.96), so this hook stays on with the form look off.
-    HookFunction(kActorFree, kActorFreeBytes, sizeof(kActorFreeBytes), reinterpret_cast<void*>(HookActorFree),
-                 reinterpret_cast<void**>(&g_realActorFree), "ActorFree");
+    live::FreeHooked(HookFunction(kActorFree, kActorFreeBytes, sizeof(kActorFreeBytes),
+                                  reinterpret_cast<void*>(HookActorFree), reinterpret_cast<void**>(&g_realActorFree),
+                                  "ActorFree"));  // the liveness registry takes nothing without it
     if (EnvInt("KH2COOP_FORM_LOOK", 1) != 1) return;
     HookFunction(kDrop, kDropBytes, sizeof(kDropBytes), reinterpret_cast<void*>(HookDrop),
                  reinterpret_cast<void**>(&g_realDrop), "FileDrop");

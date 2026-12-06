@@ -46,6 +46,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 #include "aggro.hpp"
 #include "follow.hpp"
@@ -972,6 +973,7 @@ extern "C" __declspec(dllexport) void OnFrame() {
     if (!g_exeBase) return;
     CrashLoggerFrame();
     ApplyCoopSwitch();
+    live::Frame();     // the room epoch, before any frame code checks a held object; also sees co-op go off
     AutoLimitFrame();  // also while co-op is off: it sees the save pick, then checks co-op itself
     if (CoopActive()) {
         AvatarLinkFrame();

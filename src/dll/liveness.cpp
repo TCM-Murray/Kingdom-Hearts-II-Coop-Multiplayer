@@ -1,0 +1,133 @@
+// The liveness registry's game side (TODO 8.15 step 2, docs/LIVENESS_REGISTRY.md section 2): the hooks' address events
+// and the frame's epoch go into one Book; takes and checks read it. No consumer yet: only the dev command holds a value.
+#include "liveness.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "common.hpp"
+#include "game.hpp"
+#include "puppet.hpp"
+
+namespace kh2coop::live {
+namespace {
+
+constexpr std::uintptr_t kFxPart = 0x30;  // an effect's part (F1155)
+
+Book<13> g_book;  // 8192 slots: in step 1's benches a room's frees and makes reused a few thousand addresses at most
+bool g_freeHooked = false, g_makerHooked = false;
+std::uint32_t g_epochLines = 0, g_floorLines = 0;
+Held g_test;  // the dev command's held value ('live hold')
+
+bool InField() { return ReadExe<std::uint8_t>(game::kInField) != 0; }
+bool Taking() { return g_freeHooked && CoopActive() && InField(); }
+
+void Floor() {
+    if (g_floorLines++ < 20)
+        Log("live: the address map filled (%d of %d): every value held so far is refused (floor %u, epoch %u)",
+            g_book.Full(), Book<13>::kSlots, g_book.Floor(), g_book.Epoch());
+}
+
+// "copy" (our copy of the other player's Sora), "sora" (the actor list's head), or an address in hex.
+std::uintptr_t Who(const char* s, const char** name) {
+    while (*s == ' ') ++s;
+    *name = s;
+    if (std::strncmp(s, "copy", 4) == 0) return PuppetCloneActor();
+    if (std::strncmp(s, "sora", 4) == 0) return ReadExe<std::uintptr_t>(game::kListHead);
+    return std::strtoull(s, nullptr, 16);
+}
+
+}  // namespace
+
+void FreeHooked(bool ok) {
+    g_freeHooked = ok;
+    if (!ok) Log("live: the actor free hook didn't go in: nothing is taken, every held object is refused");
+}
+
+void MakerHooked(bool ok) {
+    g_makerHooked = ok;
+    if (!ok) Log("live: the effect maker hook didn't go in: no effect is taken");
+}
+
+void OnActorFree(std::uintptr_t actor) {
+    if (g_book.Event(actor, true)) Floor();
+}
+
+void OnMade(std::uintptr_t at) {
+    if (g_book.Event(at, false)) Floor();
+}
+
+void Frame() {
+    const int peak = g_book.Peak();
+    const std::uint8_t world = ReadExe<std::uint8_t>(game::kNow), room = ReadExe<std::uint8_t>(game::kNow + 1);
+    const bool coop = CoopActive();
+    const char* why = g_book.Frame(InField(), static_cast<std::uint32_t>(world << 8 | room), coop);
+    if (why && (coop || !std::strcmp(why, "co-op off")) && g_epochLines++ < 200)  // solo play's loads unlogged
+        Log("live: room epoch %u (%s, %02X/%02X); the last one's map peaked at %d of %d addresses; %u events so far; "
+            "free hook %d, maker hook %d", g_book.Epoch(), why, world, room, peak, Book<13>::kSlots, g_book.Seq(),
+            g_freeHooked, g_makerHooked);
+}
+
+std::uint32_t RoomEpoch() { return g_book.Epoch(); }
+
+bool Same(const Held& h) { return InField() && g_book.Same(h); }
+
+bool ActorValid(std::uintptr_t actor) {
+    // It walks the list for the address and reads the actor only once found: any value is safe to pass (the section 1
+    // row of exe+0x3BA720; step 1's benches called it on 545 freed addresses, F1153).
+    return actor && reinterpret_cast<bool(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kIsActorValid)(actor);
+}
+
+Held TakeActor(std::uintptr_t actor) { return Taking() && ActorValid(actor) ? g_book.Take(actor, 0) : Held{}; }
+
+Held TakeSeen(std::uintptr_t actor) { return Taking() ? g_book.Take(actor, 0) : Held{}; }
+
+Held TakeEffect(std::uintptr_t fx) {
+    std::uintptr_t part = 0;
+    if (!fx || !g_makerHooked || !Taking() || !ReadAny(fx + kFxPart, &part)) return {};
+    return g_book.Take(fx, part);
+}
+
+bool SameEffect(const Held& h) {
+    std::uintptr_t part = 0;
+    return Same(h) && ReadAny(h.at + kFxPart, &part) && part == h.id;
+}
+
+void Debug(const char* args, void (*line)(const char* text, void* ctx), void* ctx) {
+    char text[200];
+    while (*args == ' ') ++args;
+    const char* name = "";
+    if (std::strncmp(args, "hold", 4) == 0) {
+        std::uintptr_t at = Who(args + 4, &name);
+        g_test = TakeActor(at);
+        std::snprintf(text, sizeof(text), "hold %s %p: %s", name, reinterpret_cast<void*>(at),
+                      g_test.at ? "taken" : "not taken (co-op off, not in the field, no free hook, or not a live actor)");
+        line(text, ctx);
+    } else if (std::strncmp(args, "fake", 4) == 0) {  // a free event the game never sent: what a held value's owner sees
+        std::uintptr_t at = Who(args + 4, &name);
+        if (!*name) at = g_test.at, name = "the held value";
+        if (!at) {
+            line("error: live fake <copy|sora|address hex>, or a held value first (live hold ...)", ctx);
+            return;
+        }
+        const bool before = Same(g_test);
+        OnActorFree(at);
+        Log("live: a fake free event at %p (dev command)", reinterpret_cast<void*>(at));
+        std::snprintf(text, sizeof(text), "fake free event at %s %p: held value same %d -> %d", name,
+                      reinterpret_cast<void*>(at), before, Same(g_test));
+        line(text, ctx);
+    } else if (*args) {
+        line("error: live | live hold <copy|sora|address hex> | live fake [<copy|sora|address hex>]", ctx);
+        return;
+    }
+    std::snprintf(text, sizeof(text),
+                  "epoch %u, events %u, floor %u, map %d (peak %d) of %d, free hook %d, maker hook %d, in field %d; "
+                  "held %p same %d, valid %d, copy %p",
+                  g_book.Epoch(), g_book.Seq(), g_book.Floor(), g_book.Used(), g_book.Peak(), Book<13>::kSlots,
+                  g_freeHooked, g_makerHooked, InField(), reinterpret_cast<void*>(g_test.at), Same(g_test),
+                  ActorValid(g_test.at), reinterpret_cast<void*>(PuppetCloneActor()));
+    line(text, ctx);
+}
+
+}  // namespace kh2coop::live

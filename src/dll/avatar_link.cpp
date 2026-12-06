@@ -18,6 +18,7 @@
 #include "diag_hud.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 #include "mickey_sync.hpp"
 #include "party_hud.hpp"
 #include "follow.hpp"
@@ -306,9 +307,11 @@ void DevCommand(const char* buf, int n, const sockaddr_in& from) {
         else CmdLine(SharedMoveDebugAct(addr, name), &r);
     } else if (std::strncmp(cmd, "menu", 4) == 0 && (cmd[4] == ' ' || !cmd[4])) {  // the menu lab (link_menu.cpp)
         LinkMenuDebug(cmd + 4, CmdLine, &r);
+    } else if (std::strncmp(cmd, "live", 4) == 0 && (cmd[4] == ' ' || !cmd[4])) {  // the liveness registry (8.15)
+        live::Debug(cmd + 4, CmdLine, &r);
     } else {
-        CmdLine("error: unknown command (ping, actors, actor <address hex>, act <address hex> <act name>, menu ...)",
-                &r);
+        CmdLine("error: unknown command (ping, actors, actor <address hex>, act <address hex> <act name>, menu ..., "
+                "live ...)", &r);
     }
     std::snprintf(text, sizeof(text), "end %d", r.lines);
     CmdLine(text, &r);
