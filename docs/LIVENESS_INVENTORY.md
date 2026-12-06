@@ -235,7 +235,7 @@ every use, or the pointer is only compared.
 | mickey_sync.cpp:231 g_loserSora | actor (our lying Sora) | ptr | R11 (:587); R10 at :346 and :358 (`__try` :345, :357) | - | :375 | none |
 | mickey_sync.cpp:216 g_rescueSora, :241 g_handBackSora, g_handBackMickey | actor | ptr | R7+R4 (against the list head) | MickeyRescueSora :710, MickeyHandBackSora :717 | Reset :379 (:384) | N (avatar_link reads them raw) |
 | mickey_sync.cpp:244 g_lyingSora, :212 g_gaveUpObj, :233 g_loserSpawnSora | actor / Game Over object | ptr | R8 | MickeyStandIn :750, HookUpdate :495 | Reset :379 / never | N |
-| downed.cpp:107 g_actor | actor (our Sora while down) | ptr | R11 (:407); otherwise R7+R4 | DownedFrame :735 (:758), once a frame | GoUp :415 (:419) | none (HookEffectStart :400) |
+| downed.cpp:107 g_actor, g_actorHeld | actor (our Sora while down) | ptr + stamp | R4+R12 before each Keyblade read (HookEffectStart, DownedAfterUpdate's weapon branch; through ReadAt); the down's own steps R8 (run only in our Sora's own update); R7+R4+R12 once a frame | DownedFrame, once a frame: a refusal takes it again | GoUp | N |
 | downed.cpp:224 g_fx[].actor, :347 g_aiFxHandle[] | actor / effect handle (research) | ptr / handle | R8 (+R5) | FxTrace :229, AiFxFor :353 | 10 s / never | N |
 
 **Not counted**

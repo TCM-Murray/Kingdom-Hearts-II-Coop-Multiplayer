@@ -41,6 +41,10 @@ Scenarios:
            the host's starts), Valor + Wisdom (both start), the friend alone (starts). PASS = those forms.
   downed   god mode off. The friend's Sora takes a lethal hit (debug damage): down, not dead; then
            the host's too: both down = Game Over in both games.
+  downed_live  TODO 8.15 (liveness): the host Drives (--pick), goes down in the form, the down moves onto the
+           normal Sora after the Revert; then --what warp (a same-room reload ends the down) or --what fake (fake
+           free events at our Sora: taken again, the down goes on to its own end) or --what refused (the fake kept
+           on until the down's own end). PASS = each as said, no crash.
   forms    the host goes into Valor Form (command menu: Drive, first form), then Reverts: the player
            switches bodies and back, the Sora copy stays in both games, no crash; then a room reload
            makes the copy again.
@@ -560,6 +564,99 @@ def downed(copies, a, out):
                    f"alive {c.alive()}, crash {c.crash or '-'}")
         bench.screenshot(c.hwnd, os.path.join(OUT, f"downed_{c.name}.png"))
     return bool(down) and all(over.values()) and all(c.alive() and not c.crash for c in copies)
+
+
+def downed_live(copies, a, out):
+    """TODO 8.15 step 3 (downed.cpp's stamp of our downed Sora). The host Drives (the menu's --pick form), takes a
+    lethal hit in it: down, the form Reverts and the down moves onto the new normal Sora (taken again there, as in
+    play). Then --what warp: a same-room reload (the debug warp, the host's game only) while it lies down ends the
+    down by the room-load rule; --what fake: fake free events at our Sora (the dev command 'live'): its stamp is
+    refused, then taken again, and the down goes on to its own end (the timer's get-up or a revive); --what refused:
+    the fake kept on until the down's own end, so its revive, get-up and end all run while the stamp is refused (a
+    still during the get-up: downed_live_refused_getup.png; also stands for PUPPET=0, no free hook). After the end:
+    our Sora's motion, HP and place for 4 s with a 1 s stick push, and a still. PASS = the down in the form, the down
+    on the normal Sora with no liveness line before the step, the step's own line (and for fake and refused, 'control
+    is back' within 45 s; for refused, no 'taken again' before it), no crash."""
+    import kh2cmd
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    host.game.pad.run(DRIVE + ["tap", "cross", "wait", "800"] + ["tap", "down", "wait", "300"] * a.pick +
+                      ["tap", "cross", "wait", "500"])
+    time.sleep(12)
+    out.append(f"host's form: player switched {len(find(host.since(marks['A']), 'the player switched actors'))}")
+    down = []
+    for n in range(3):  # its own hit rules may keep it at 1 HP (Second Chance, Once More); then another
+        bench.debug("A", 0, 9999)
+        time.sleep(1)
+        down = find(host.since(marks["A"]), "down instead of dead")
+        if down:
+            break
+        time.sleep(3)
+    out.append(f"host lethal hit: {(down or ['NOT down'])[0][13:150]}")
+    moved = []
+    end = time.time() + 10
+    while time.time() < end and down and not moved:
+        moved = find(host.since(marks["A"]), "down on the normal Sora")
+        time.sleep(0.3)
+    time.sleep(1)
+    before = find(host.since(marks["A"]), "(liveness)")
+    out.append(f"down on the normal Sora: {(moved or ['no'])[0][13:150]}; liveness lines so far {len(before)}")
+    m2 = host.mark()
+    if a.what == "fake":
+        r = kh2cmd.query(bench.COPIES["A"]["debug"], "live fake sora 60") or ["no answer"]
+        out.append(f"live fake: {r[0][:150]}")
+        want = "our Sora taken again (liveness)"
+        bench.wait("the down's own end", lambda: find(host.since(m2), "control is back"), 45, [host])
+        time.sleep(0.5)
+    elif a.what == "refused":
+        port, shot, end = bench.COPIES["A"]["debug"], False, time.time() + 45
+        while time.time() < end and not find(host.since(m2), "control is back"):
+            r = kh2cmd.query(port, "live fake sora 400") or ["no answer"]  # 400 frames, sent again every 5 s
+            for _ in range(10):
+                if not shot and find(host.since(m2), "getting up with HP"):
+                    time.sleep(1.0)
+                    bench.screenshot(host.hwnd, os.path.join(OUT, "downed_live_refused_getup.png"))
+                    shot = True
+                if find(host.since(m2), "control is back"):
+                    break
+                time.sleep(0.5)
+        kh2cmd.query(port, "live fake sora 1")  # the fakes end
+        back = find(host.since(m2), "control is back")
+        if not back:
+            raise bench.Failed("no 'control is back' within 45 s with the stamp refused")
+        again = [l for l in find(host.since(m2), "taken again (liveness)") if l[:12] < back[0][:12]]
+        out.append(f"refused through the down: control back {back[0][:12]}, a still during the get-up {shot}, "
+                   f"'taken again' before it {len(again)}")
+        want = "our Sora's stamp refused (liveness" if not again else "NO SUCH LINE: taken again before the end"
+        time.sleep(0.5)
+    else:
+        bench.warp(*a.room)
+        bench.wait("the host's room reloaded", lambda: find(host.since(m2), "debug warp: asked"), 30, [host])
+        want = "our Sora changed (room load)"
+        time.sleep(10)
+    # What the Sora does after the down's end (lying 252, its get-up 253, standing 0): motion, HP, place, then a 1 s
+    # stick push; a still at 3 s.
+    sora, seq = head(host), []
+    for k in range(16):
+        if k == 8:
+            host.game.pad.run(["stick", "0", "1", "1000", "wait", "100"])
+        if k == 12:
+            bench.screenshot(host.hwnd, os.path.join(OUT, f"downed_live_{a.what}_after.png"))
+        m = (bench.motion(host, sora), actor_hp(host, sora), tuple(round(v) for v in actor_pos(host, sora)))
+        if not seq or seq[-1] != m:
+            seq.append(m)
+        time.sleep(0.25)
+    out.append(f"after the end (motion, HP, place; stick pushed at 2 s): {seq[:12]}")
+    ended = find(host.since(m2), want)
+    downed_lines = [l for l in host.since(marks["A"]) if " downed: " in l or " live: " in l]
+    for l in downed_lines[:25]:
+        out.append("   " + l[:200])
+    for c in copies:
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}")
+    out.append(f"the down's end by the {a.what}: {(ended or ['NOT seen'])[0][13:150]}")
+    return (bool(down) and bool(moved) and not before and bool(ended)
+            and all(c.alive() and not c.crash for c in copies))
 
 
 DRIVE = ["tap", "down", "wait", "300"] * 3  # Attack -> Magic -> Items -> Drive
@@ -15779,7 +15876,7 @@ def live_at_end(copies, out):
             out.append(f"{c.name} live at the end: {r[-1][:150]}")
 
 
-SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core}
+SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core}
 
 
 def main():
@@ -15824,7 +15921,7 @@ def main():
     ap.add_argument("--leave", action="store_true")  # summon_sync: the summoner (the host) changes room mid-summon
     ap.add_argument("--by", choices=("A", "B"), default="A")  # limit/summon/party: who opens the menu
     ap.add_argument("--other-tries", action="store_true")  # limit: the other player tries a Limit meanwhile
-    ap.add_argument("--what", choices=("form", "summon", "probe", "spikes", "rc", "bombs", "tpose"), default="form")  # storm_rider: its step
+    ap.add_argument("--what", choices=("form", "summon", "probe", "spikes", "rc", "bombs", "tpose", "warp", "fake", "refused"), default="form")  # storm_rider: its step
     ap.add_argument("--human", choices=("", "A", "B"), default="")  # an interactive bench: that copy takes your controller
     ap.add_argument("--human-pad", type=int, default=0)  # ... its XInput slot
     ap.add_argument("--rounds", type=int, default=2)  # storm_rider --what rc: fresh fights, one combo each; bombs: runs
@@ -15970,7 +16067,7 @@ def main():
     a.room = saves[a.slot]
     a.friend_room = saves[a.friend_slot] if a.friend_slot else a.room
     os.makedirs(OUT, exist_ok=True)
-    env = (["KH2COOP_GOD=0"] if a.scenario in ("downed", "hud", "hud2", "item", "costume", "xcontinue", "cup_retry", "medals_retry", "mickey",
+    env = (["KH2COOP_GOD=0"] if a.scenario in ("downed", "downed_live", "hud", "hud2", "item", "costume", "xcontinue", "cup_retry", "medals_retry", "mickey",
                                                "mickey_coop",
                                                "getup", "mickey_real", "mickey_hit") else []) + (
         ["KH2COOP_HEAL_TRACE=1", "KH2COOP_ENEMY_GOD=1"] if a.scenario == "heal" else []) + (

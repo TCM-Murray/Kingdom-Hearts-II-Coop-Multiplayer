@@ -72,6 +72,7 @@
 #include "common.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 #include "shared_move.hpp"
 #include "stand_in.hpp"
@@ -104,6 +105,9 @@ enum class State { Up, Down, GettingUp };
 bool g_on = false;
 State g_state = State::Up;
 std::uintptr_t g_actor = 0;        // our Sora while down / getting up
+live::Held g_actorHeld;            // ... as taken (TODO 8.15): the Keyblade reads need it the list head and still the same
+bool g_retakeOk = true;            // the last take again (DownedFrame) got a stamp; logged at each change
+std::uint32_t g_retakeLines = 0;
 std::uint64_t g_frame = 0, g_since = 0, g_calmSince = 0;
 int g_downFrames = 1200;
 bool g_reviveWanted = false, g_dieWanted = false;
@@ -397,8 +401,8 @@ std::uint64_t __fastcall HookEffectStart(std::uintptr_t actor, std::uint64_t id,
                 static_cast<std::uint32_t>(id));
     if (g_weaponHold && g_actor &&
         reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == ExeBase() + kReshowFlashReturn &&
-        (actor == *reinterpret_cast<const volatile std::uintptr_t*>(g_actor + kWeapons) ||
-         actor == *reinterpret_cast<const volatile std::uintptr_t*>(g_actor + kWeapons + 8))) {
+        g_actor == Sora() && live::Same(g_actorHeld) &&  // else the effect starts as usual
+        (actor == ReadAt<std::uintptr_t>(g_actor + kWeapons) || actor == ReadAt<std::uintptr_t>(g_actor + kWeapons + 8))) {
         ++g_flashesSkipped;
         return 0;  // the caller ignores the result
     }
@@ -410,6 +414,8 @@ void GoUp(const char* why) {
     g_mickeyHold = false;
     g_weaponHold = false;
     g_actor = 0;
+    g_actorHeld = {};
+    g_retakeOk = true;  // each down logs its own refusal
     InputBlock(0);
     Log("downed: %s", why);
 }
@@ -519,6 +525,7 @@ bool DownedInterceptDamage(std::uintptr_t actor, int delta, int react, int* hpOu
     }
     g_state = State::Down;
     g_actor = actor;
+    g_actorHeld = live::TakeActor(actor);  // our Sora, being hit: in the list
     g_since = g_frame;
     g_calmSince = 0;
     g_reviveWanted = g_dieWanted = g_standDone = false;
@@ -571,10 +578,11 @@ void DownedAfterUpdate(std::uintptr_t actor) {
     if (!g_on || g_state == State::Up || !g_actor) return;
     if (actor != g_actor) {
         // A weapon's own update shows it again while it has the owner's motion (253 in W_EX010.mset):
-        // putting it away after that update is what the frame shows (bench 2026-10-06 19:28).
-        if (g_weaponHold && g_weaponCalls &&
-            (actor == *reinterpret_cast<const volatile std::uintptr_t*>(g_actor + kWeapons) ||
-             actor == *reinterpret_cast<const volatile std::uintptr_t*>(g_actor + kWeapons + 8)))
+        // putting it away after that update is what the frame shows (bench 2026-10-06 19:28). Its Keyblades are read
+        // through our Sora, so only while it's the list head with its stamp (TODO 8.15); the down's own steps below
+        // run in our Sora's own update, on the game's own argument.
+        if (g_weaponHold && g_weaponCalls && g_actor == Sora() && live::Same(g_actorHeld) &&
+            (actor == ReadAt<std::uintptr_t>(g_actor + kWeapons) || actor == ReadAt<std::uintptr_t>(g_actor + kWeapons + 8)))
             WeaponsOut(g_actor, true);
         return;
     }
@@ -687,6 +695,7 @@ void DownedMickeyHold() {
     SetHpAtLeast(actor, 1, "down after the other player's Mickey");
     g_state = State::Down;
     g_actor = actor;
+    g_actorHeld = live::TakeActor(actor);
     g_since = g_frame;
     g_calmSince = 0;
     g_reviveWanted = g_dieWanted = g_standDone = false;
@@ -738,6 +747,7 @@ void DownedFrame() {
         if (g_formEnding && ReadExe<std::uint8_t>(game::kInField) && Sora() && Sora() != g_actor) {
             g_formEnding = false;
             g_actor = Sora();
+            g_actorHeld = live::TakeActor(g_actor);
             g_rescueMotions = PuppetHasMotion(g_actor, kMotionLying) && PuppetHasMotion(g_actor, kMotionRescueGetUp);
             Log("downed: the %s ended after %llu frames; down on the normal Sora (%s)",
                 g_captureEnd ? "capture" : "Drive Form", static_cast<unsigned long long>(g_frame - g_formSince),
@@ -751,6 +761,18 @@ void DownedFrame() {
         if (Sora() != g_actor || !ReadExe<std::uint8_t>(game::kInField) || ReadExe<std::uint8_t>(game::kNow) == 0xFF) {
             GoUp("our Sora changed (room load); up again");
             return;
+        }
+        // Our Sora's stamp is refused (TODO 8.15: a full address map, no free hook, the dev fake), yet it's still the
+        // list head, the game's player: taken again, the down goes on; only the Keyblade reads wait for a stamp (your
+        // pick 2026-12-06: ending the down here left a Sora that was still there lying with nothing to get it up).
+        if (!live::Same(g_actorHeld)) {
+            g_actorHeld = live::TakeActor(g_actor);
+            const bool ok = g_actorHeld.at != 0;
+            if (ok != g_retakeOk && g_retakeLines++ < 40)
+                Log(ok ? "downed: our Sora taken again (liveness): the down goes on, the Keyblade reads too"
+                       : "downed: our Sora's stamp refused (liveness: a full map, no free hook, a fake): the down goes "
+                         "on, the Keyblade reads wait");
+            g_retakeOk = ok;
         }
         // A stop set on our Sora (an RC's stop-all, the Samurai's Duel, F823, F981) holds its down and get-up motions:
         // their timers wait with them, so no revive or get-up passes unseen in the freeze (your rule 2026-12-01, TODO
