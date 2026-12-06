@@ -151,7 +151,7 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
 - Not benched in step 4: a room change mid-rescue (the debug warp waits while our Sora is at 0 HP; the winner's Mickey
   walking through a door would need `--human A`); Mickey's last-HP exit with the stamp refused (it ran once with
-  the stamp held, `mickey_real`) and the Mickey-down exit at all (a last-HP rescue goes on the two-PC list);
+  the stamp held, `mickey_real`) and the Mickey-down exit at all (a last-HP rescue is on the two-PC list, section 9);
   form_look's only-a-let-go-copy case.
 - With `PUPPET=0` (kh2coop.ini) the free hook isn't installed (`FormLookInit` runs from `PuppetInit`): every take is
   refused, so during a down the Keyblade reads never run (the weapons aren't hidden at the get-up). Benched in its
@@ -164,3 +164,17 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - **Prior art:** Volpestyle's KH2 co-op walks the active list before any read of a held actor and requires +0x918 to lie
   in the exe image (a freed clone once read 0x3F800000 there and crashed); for enemies it keys by the spawn links
   +0x9E8 / +0x9F0 (L111), which only spawned enemies have (L309).
+
+## 9. The two-PC run: what to see
+
+Steps 2 to 4 in one run (your word, section 7). After it I read both logs for refusals ('refused', 'liveness') and
+each area's counts; you judge what shows on screen.
+
+| Area | Commits | Bench on this PC | What to see on two PCs |
+|---|---|---|---|
+| core | `f672df6` | `live_core`, `room_smoke`, `saferead` | nothing of its own; no crash through room changes |
+| puppet (the copy) | `ad7f311` | `core_hit --by B` (and with fakes), `alone`, Shan Yu | each game's copy shows, moves and hits, through room changes and a scene |
+| party_hud | `b24797c` | `hud --by B` (and with one fake) | the partner's HUD slot slides out and back at a Drive and a Revert; its gauge moves |
+| downed | `0d0fc75` | `downed_live` (refused, fake, warp), `getup`, `downed` | a down ended by the partner's revive, one by the timer: the Sora stands, moves, its Keyblade back |
+| form_look | `8063be6` | `formlook --auto --one` (and with the miss switch) | the Keyblade in idle after a Revert: in the hand and still (spinning or floating = a miss, F1159) |
+| mickey_sync | `66295aa` | `mickey_coop` (plain, fake, faketake), `mickey_real` | a Healing Light rescue: the loser's HUD, camera and menu on its Sora, its copy lying in the winner's game, both up; a last-HP rescue (a hit that would KO Mickey ends it, F26): the winner up with half HP, the loser stays down, then up; judge section 7's two readings in play |
