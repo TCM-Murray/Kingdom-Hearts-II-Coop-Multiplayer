@@ -16388,8 +16388,8 @@ def main():
              "KH2COOP_TEST_ONE_HIT": "one hit kills an enemy", "KH2COOP_TEST_BLADE_DELAY_MS": "the copy's Keyblade built late",
              "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
              "KH2COOP_NET_SIM": "simulated lag and loss"}
-    tests = [plain.get(k, k) for k, _, v in (e.partition("=") for e in env) if v not in ("", "0") and
-             (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k))]
+    tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if v not in ("", "0") and
+             (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k))]  # each setting's last value wins
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
