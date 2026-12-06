@@ -106,8 +106,8 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    keeps a test value; the names `loser` and `third` come with their holders (steps 3, 4), an address covers them now;
    the weapon take and `FileRef` come with their first consumers.
 3. **puppet first** (it gives the copy's stamp the others check), **then party_hud and downed,** one commit each with
-   its absent-case bench; then a two-PC run. **puppet `ad7f311` and party_hud `b24797c` committed; downed rebuilt
-   with your option A (section 7), `de280e5b4df7`, benched, not committed** (session 97; each bench on its own build): puppet `ae62d37db77d`, + party_hud `19564148fd39`, + downed `7b4d1fba1a3a`. As built: `live fake <who>
+   its absent-case bench; then a two-PC run. **Done: puppet `ad7f311`, party_hud `b24797c`, downed `0d0fc75` (your
+   option A, section 7; build `de280e5b4df7`); the two-PC run moved after step 4 (section 7)** (session 97; each bench on its own build): puppet `ae62d37db77d`, + party_hud `19564148fd39`, + downed `7b4d1fba1a3a`. As built: `live fake <who>
    <frames>` repeats the fake each frame (1-600) and the benches' `--live-fake NAME,WHO,SECONDS,FRAMES[,EVERY]` sends
    it mid-run; every bench prints each game's `live` line at its end; the new bench `downed_live` (a down in a Drive
    Form, the Revert, then `--what warp` or `fake`). `HookFaceLookup` is left as it is: it reads the copy only after the
@@ -128,6 +128,8 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - **Downed, on a refused stamp (option A):** take our Sora again from the list head and go on with the down; only the
   Keyblade reads wait for a stamp. Ending the down there (as first built) left a Sora that was still there lying with
   nothing to get it up; downed takes its stamp once, unlike puppet and party_hud, which take one every frame.
+- **Step 4 before step 3's two-PC run** (your word, the same evening): one two-PC run after step 4 covers both; the
+  3-4 waiting areas rule stays as it is.
 
 ## 8. Risks still open
 
