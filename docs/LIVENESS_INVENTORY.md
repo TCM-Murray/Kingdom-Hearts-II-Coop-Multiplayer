@@ -84,7 +84,7 @@ every use, or the pointer is only compared.
 | :977 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :1001 | :3979 | N |
 | :1278 g_flownOn | actor (our Sora) | ptr | R8+R7 | :1869 | never (only its flag) | N |
 | :1415 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1433 | same function | N |
-| :1464 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + room | R2+R6+R7a | ScopeStillThere :1498 (WorldMirrorListed) | EndScope :1489, free hook | N |
+| :1464 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + room | R2+R6+R7a | ScopeStillThere :1498 (`live::Listed`) | EndScope :1489, free hook | N |
 | :1989 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :2018 | same function | N |
 | :2114 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2192 | same function | N |
 | :2252 g_jump | 2 actors | ptr + epoch + 30 s | R8+R4+R6+R5 | JumpSoras :2257, JumpFollowFrame :2400 | :2380 | N |
@@ -121,7 +121,7 @@ every use, or the pointer is only compared.
 | :368 g_hostEffects, :371 g_hostEffectParts | effect instance | handle + part | R3+R6 | EffectPart :529 (used :1590) | :2155 | N |
 | :471 g_effects[] | effect instance (our copy of the host's) | handle + part | R10 in the research loop :2410; otherwise R6+R3 | OurEffect :1430, EndedNotFinished :554 | :1111; not at a room change | Y |
 | :391 g_vacuums[] | vacuum record | ptr | R2 | VacuumListed :703 | :749 | N |
-| :456 g_attacks[].owner | actor | ptr | R10+R7 | only InList when made (:2051, in OnAttackCall :2049) | :2061; not at a room change | Y |
+| :456 g_attacks[].owner | actor | ptr | R10+R7 | only `live::Listed` when made (:2051, in OnAttackCall :2049) | :2061; not at a room change | Y |
 | :488 g_groups[].ours | combo-group value from the game | script value | R10 | - (passed to the game's attack maker :673-679 inside a `__try`) | ring only | Y |
 | :781 g_pictures[] | HUD picture | handle | R6+R3+R2 | PictureAlive :808 | picture gone | N |
 | :945 g_ownFx[] (.fx, .actor) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin :1002 (LivePart :540, HolderHolds :976), OwnFxGone :956 | :1719 | N |
@@ -270,9 +270,9 @@ every use, or the pointer is only compared.
 1. The game's own check `exe+0x3BA720` (`game::kIsActorValid`) in 4 files (aggro, copy_sheet, liveness, spawn_sync);
    copy_blade, companion_sync and limit_sync call `live::ActorValid`, or `live::ActorStaying` (also not being
    removed, `+0x9B8` bit 4), since step 5a; their private `Live` / `Staying` are gone.
-2. Our own walk of the actor list, in 4 copies: world_census.cpp:138, motion_mirror.cpp:476 and world_mirror.cpp:504
-   have the same body; stand_in.cpp:173 adds a search by object id. Only world_mirror's is shared (WorldMirrorListed
-   :1763, used by grab_sync).
+2. Our own walk of the actor list: `live::Listed` (liveness.cpp, through `ReadAt`) since step 5b, used by world_census,
+   motion_mirror, world_mirror and grab_sync (their three private copies and WorldMirrorListed are gone);
+   stand_in.cpp:173 keeps its own, which adds a search by object id.
 3. The copy's rule: CloneAlive puppet.cpp:2010 (updated in the last 2 frames, same room, in the field, a valid
    handle at +8, player class), through PuppetCloneActor :3572; 18 other files call it and compare their own pointer.
 4. world_sync's enemy table: cleared by the free hook, AgeEnemies :441 (30 frames), SameEnemy :401 (object id,
@@ -329,7 +329,8 @@ world_census.cpp:1425 hands a maker pointer that is never cleared to aggro.cpp:6
 - **world_sync.cpp:363 `g_enemies`** with WorldSyncOnActorFree :2680, SameEnemy :401, WorldSyncBoundActor :2775:
   already a registry for enemies, keyed by netId. CloneAlive / PuppetCloneActor is the same for the copy.
 - **One wrapper of `game::kIsActorValid`** instead of 3 private ones, and **one InList** (world_mirror.cpp:504)
-  instead of 4, reading through `SafeRead` instead of `__try`.
+  instead of 4, reading through `SafeRead` instead of `__try`. Done: `live::ActorValid` / `ActorStaying` (step 5a),
+  `live::Listed` (5b; stand_in keeps its object search).
 - Effects: EffectPart / LivePart and FormLookHolderListed. Files: FormLookLiveFileAt. Handles: common.hpp
   DecodeHandle / HandleBase / HandleOf (:18-33). A room epoch: WorldSyncEpoch.
 

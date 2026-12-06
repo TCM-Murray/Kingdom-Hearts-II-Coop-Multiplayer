@@ -123,6 +123,10 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    keys that guard held pointers (7 miss a same-room reload), then effects and files. **5a done `9223c43`** (session 97, your
    word: step 5 before the two-PC run): `live::ActorValid` and the new `live::ActorStaying` (also not being removed,
    `+0x9B8` bit 4) replace copy_blade's `Live` and the two `Staying` (their `__try` dropped: F1153, `ReadAny`).
+   **5b done `831bf92`:** `live::Listed`, one walk of the actor list through `ReadAt` (no `+0x120` test, unlike `ActorValid`),
+   for world_census, motion_mirror, world_mirror and grab_sync; stand_in keeps its object search. Next the room keys
+   (your word: before the two-PC run); `HolderKeeps` / `HolderHolds`, effects and files wait for your pick (an effect
+   has no end event, section 8).
 
 At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
@@ -193,3 +197,4 @@ each area's counts; you judge what shows on screen.
 | form_look | `8063be6` | `formlook --auto --one` (and with the miss switch) | the Keyblade in idle after a Revert: in the hand and still (spinning or floating = a miss, F1159) |
 | mickey_sync | `66295aa` | `mickey_coop` (plain, fake, faketake), `mickey_real` | a Healing Light rescue: the loser's HUD, camera and menu on its Sora, its copy lying in the winner's game, both up; a last-HP rescue (a hit that would KO Mickey ends it, F26): the winner up with half HP, the loser stays down, then up; judge section 7's two readings in play |
 | 5a: the actor check's wrappers | `9223c43` | `limit`, `companions --by A`, `blade` | a Limit with a partner, a Drive and a summon: the same companions leave and come back in both games; a Keyblade changed in the pause menu shows on the partner's copy, also during its Drives |
+| 5b: the actor-list walk | `831bf92` | `limit`, `room_smoke --warp D,2,34,34,34`, `groundshaker --grab-stop 5`, `storm_rider --what rc` | the friend's enemies and objects as in the host's game, through room changes; Groundshaker's grab with the copy going along; the Limit and RC motions on the copy |
