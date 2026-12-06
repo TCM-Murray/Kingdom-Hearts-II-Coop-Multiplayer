@@ -150,9 +150,9 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   and it misses a looped entry remade at its own address (F1155).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
 - Not benched in step 4: a room change mid-rescue (the debug warp waits while our Sora is at 0 HP; the winner's Mickey
-  walking through a door would need `--human A`); Mickey's last-HP and Mickey-down exits, which now go through
-  `SoraAfterExit` and didn't run at all on this build (`mickey_coop` takes the Healing Light exit; a last-HP rescue
-  goes on the two-PC list); form_look's only-a-let-go-copy case.
+  walking through a door would need `--human A`); Mickey's last-HP exit with the stamp refused (it ran once with
+  the stamp held, `mickey_real`) and the Mickey-down exit at all (a last-HP rescue goes on the two-PC list);
+  form_look's only-a-let-go-copy case.
 - With `PUPPET=0` (kh2coop.ini) the free hook isn't installed (`FormLookInit` runs from `PuppetInit`): every take is
   refused, so during a down the Keyblade reads never run (the weapons aren't hidden at the get-up). Benched in its
   place by `downed_live --what refused` (the stamp refused through a whole down); `PUPPET=0` itself isn't: the Revert

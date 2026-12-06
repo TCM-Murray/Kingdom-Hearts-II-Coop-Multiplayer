@@ -1829,7 +1829,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1019 | In one two-PC run, a chest opened during a fight that was then lost stayed open in the friend's game after the Continue, while the host's game closed it again (the user's report). | two-PC run, the user's look | 2026-11-29 |
 | F1158 | In one bench run, our Sora left in motion 252 at 1 HP when our DLL ended its down without the get-up stayed lying for the 4 s sampled and didn't move with a 1 s stick push: the game didn't end that motion itself in that time. | two-copy bench downed_live --what fake | 2026-12-06 |
 | F1160 | Mickey's Healing Light exit `exe+0x416100` clears the kept Sora `exe+0x2A11268`: it read 0 right after the call in five bench runs, with the player pointer `exe+0x2A105D0` back on that Sora. | two-copy bench mickey_coop, five runs, the loser's log | 2026-12-06 |
-| F1161 | The Sora kept aside while the rescue Mickey is the player (`exe+0x2A11268`) passes `exe+0x3BA720` (in the actor list, not going): in five bench runs our DLL's actor take of it succeeded at the rescue's start. | two-copy bench mickey_coop, five runs, the loser's log | 2026-12-06 |
+| F1161 | The Sora kept aside while the rescue Mickey is the player (`exe+0x2A11268`) passes `exe+0x3BA720` (in the actor list, not going): in six bench runs our DLL's actor take of it succeeded at the rescue's start. | two-copy bench mickey_coop five runs, mickey_real one | 2026-12-06 |
+| F1162 | Mickey's last-HP exit `exe+0x416030`, run for the loser's Mickey, clears the kept Sora `exe+0x2A11268` too: in one bench run it read 0 right after, with the player pointer `exe+0x2A105D0` back on the lying Sora. | two-copy bench mickey_real, the loser's log | 2026-12-06 |
 
 ### Cutscenes and cameras
 
@@ -3073,7 +3074,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x40DD70` | `kEffectCallback` | section 1 | F70, F394, F1127 |
 | `exe+0x411300` | `kRecordAttacker` | section 1 | F65, F66 |
 | `exe+0x4158C0` | `kSpawn` |  | F9, F20, F32, L23 |
-| `exe+0x416030` | `kMickeyLastHpLeave` |  | F35, F47 |
+| `exe+0x416030` | `kMickeyLastHpLeave` |  | F35, F47, F1162 |
 | `exe+0x416100` | `kMickeyLeave` |  | F33, F35, F47, F1160 |
 | `exe+0x419930` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
 | `exe+0x419D70` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
@@ -3206,7 +3207,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2A105D0` | `kPlayerPtr` | section 2 | F17, F32, F36, F74, F80, F133, F207, F221, F238, F329, L5, L27, L29, L53, L74, L86, L93, L134, L156, L168, L169, L174 |
 | `exe+0x2A10620` |  | section 2 | F45, F377 |
 | `exe+0x2A11162` |  | section 2 | F707, L106 |
-| `exe+0x2A11268` | `kKeptSora` |  | F32, F1160, F1161 |
+| `exe+0x2A11268` | `kKeptSora` |  | F32, F1160, F1161, F1162 |
 | `exe+0x2A11270` | `kLastGimmick` | section 2 | F959, F960, L1552, L2135 |
 | `exe+0x2A11208` | `kPlayerLockOn` |  | F596, F598, L344 |
 | `exe+0x2A11404` | `kBattle` | section 2 | F173, L68, L132 |
