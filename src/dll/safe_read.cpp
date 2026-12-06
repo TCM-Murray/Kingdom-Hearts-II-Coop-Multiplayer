@@ -189,9 +189,13 @@ void SafeReadFrame() {
     }
     if (g_testing) return;
     std::uint64_t now = GetTickCount64();
-    if (now - g_lastLine < 1000 || g_lines >= 100) return;
     LONG caught = g_caught, fellBack = g_fellBack, outside = g_outside, refused = g_refused;
-    if (caught == g_caughtLogged && fellBack == g_fellBackLogged && outside == g_outsideLogged) return;
+    // Faults, fallbacks and refused reads get a line within a second, 100 such lines at most. Reads outside alone,
+    // routine since TODO 8.14 (thread stacks, our DLL's own memory), and everything after those 100: a line a minute.
+    const bool news = caught != g_caughtLogged || fellBack != g_fellBackLogged || refused != g_refusedLogged;
+    const bool fast = news && g_lines < 100;
+    if (!news && outside == g_outsideLogged) return;
+    if (now - g_lastLine < (fast ? 1000u : 60000u)) return;
     Log("safe read: since the last line %ld faults landed as 'false' (the last reading 0x%llX)%s; %ld reads outside the "
         "known areas went through Readable (the last 0x%llX), %ld of them refused (the last 0x%llX)",
         caught - g_caughtLogged, static_cast<unsigned long long>(g_lastAddress),
@@ -200,7 +204,7 @@ void SafeReadFrame() {
         static_cast<unsigned long long>(g_lastRefused));
     g_outsideLogged = outside;
     g_refusedLogged = refused;
-    if (++g_lines == 100) Log("safe read: no more of these lines this run");
+    if (fast && ++g_lines == 100) Log("safe read: 100 lines of faults or refused reads: from now on a line a minute");
     g_caughtLogged = caught;
     g_fellBackLogged = fellBack;
     g_lastLine = now;
