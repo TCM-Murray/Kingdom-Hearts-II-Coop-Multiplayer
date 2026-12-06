@@ -28,7 +28,9 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
    epoch. The actor factory hook (`exe+0x3DF930`, world_census's `HookFactory`) does the same as a 'made here' event
    for the actors it makes, which closes section 8's first risk for them; copy_blade's `Build` and Mickey's spawn
    don't go through it (the skeptic's lead). If it fills, a separate floor rises (every older stamp refused, one log line); the room epoch doesn't move,
-   so no file runs its 'room changed' branch mid-room.
+   so no file runs its 'room changed' branch mid-room. Step 1's benches: no free bypassed the hook in 9 runs (F1151),
+   frees run in the delete pass, never during an update (F1152), and a same-room reload remade most actors at their
+   old addresses after freeing them (F1154): the free event and the epoch both catch that.
 3. **Held value:** `struct live::Held { std::uintptr_t at = 0, id = 0; std::uint32_t stamp = 0, epoch = 0; };` A plain
    value dropped by `= {}`: 20+ places clear their structs that way, so a slot table would leak.
 4. **The check** `live::Same(h)`: `kInField != 0` (one byte), `h.epoch == RoomEpoch()`, `h.stamp >= floor`, and no
@@ -37,11 +39,12 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
 5. **Takes, per kind:**
    - Actors: `live::TakeActor(a)` only if `game::kIsActorValid(a)` (a list walk, at take only). An actor seen in its
      own update hook is live, so the copy is taken where it is seen, without the walk.
-   - Effects: `TakeEffect(handle)` keeps the part (+0x30) as `id`, a backstop behind the maker event (a part is
-     probably reused with its address: L2268).
+   - Effects: `TakeEffect(handle)` keeps the part (+0x30) as `id`, a weak backstop behind the maker event: a new
+     effect often takes a freed one's address, usually with a new part, but a looped entry remade there kept its
+     part (F1155).
    - Weapons: the owner and the weapon as two `Held`s plus the slot; a use needs `owner+0xD60+8*slot == w`,
-     `w+0xBF8 == owner` (F336) and `Same(w)`. Whether `TakeActor`'s `kIsActorValid` passes for a weapon is untested
-     (L2272): bench 1b decides whether a weapon is taken with it or by owner, slot and +0xBF8 alone.
+     `w+0xBF8 == owner` (F336) and `Same(w)`. Weapon actors pass `kIsActorValid` (F1156), so a weapon is taken with
+     `TakeActor` like any actor, and each use still checks owner, slot and +0xBF8.
    - Files: not a `Held` (a file outlives its room and moves): a `FileRef` {entry, name hash, group, size, offset}
      resolved at each use by a walk of the file list, for callers that run on events, not every frame.
 
@@ -55,8 +58,8 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
   `exe+0x718CB0`, the grab scope), the once-a-frame list walk stays, as an AND with `Same`.
 - **The free hook's install result is checked** (form_look ignores it today). If it failed, nothing is taken (every
   use takes its not-there branch) and one line says so; co-op on or off already moves the epoch.
-- **One writer:** the map and the counters are written in the free and maker hooks and read in hooks and OnFrame, all
-  assumed to be on the game thread; F339 doesn't prove it, so bench 1a proves it first.
+- **One writer:** the map and the counters are written in the free and maker hooks and read in hooks and OnFrame; all
+  of them ran on one thread in each game of 9 bench runs (F1157), so no lock is planned.
 
 ## 4. The five weakest: the first targets
 
@@ -73,7 +76,8 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
 - **world_sync's enemy table:** its free callback's swap-remove, `ResetRoom` and the instance bump carry network state
   (netIds, `g_instance` in packets, F53); the registry doesn't replace them. Found in passing, not seen in a run:
   `PlayHitClaims` reads `le`, a pointer into the table, after `PuppetPlayHit` / `PlayEnemyHit`; if the hit handler frees
-  the enemy, the swap-remove puts another entry there. Copy its fields to locals when world_sync is next touched.
+  the enemy, the swap-remove puts another entry there. Fixed, not committed (session 97's night): locals, and the
+  entry looked up again after the handler; in 9 bench runs no free came inside a played hit.
 - **Network room fields** (packet room keys, the load barrier's key) are not liveness keys.
 - **Script-thread pointers** (reaction_sync's `g_info`, world_census's `g_curArgs`): out of scope; F1147 covers actors,
   weapons and effects, not them.
@@ -84,7 +88,8 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
 
 ## 6. Order of work
 
-1. **Benches before code** (a bench DLL swapped in and restored after; nothing shipped):
+1. **Benches before code** (a bench DLL swapped in and restored after; nothing shipped). **Done** 2026-12-06, 9 runs:
+   F1151-F1157; still open, the crowd recycle (L2265):
    a. one thread-id line each in `HookActorFree`, `HookPerEntityUpdate`, the maker hook and OnFrame;
    b. free-hook coverage: actors the factory (`exe+0x3DF930`) makes against frees through `exe+0x3B4E80`, per room,
       Drive / Revert, Mickey and enemy deaths (L2265), and `kIsActorValid` on weapon actors (L2272);
@@ -109,9 +114,10 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
 ## 8. Risks still open
 
-- A free that skips `exe+0x3B4E80`, followed by the same kind of object at that address, passes every layer: bench 1b
-  comes first.
-- Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop.
+- A free that skips `exe+0x3B4E80`, followed by the same kind of object at that address, passes every layer: none in
+  9 bench runs (F1151), but no crowd room (`exe+0x3B4700`, L2265) was benched.
+- Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
+  and it misses a looped entry remade at its own address (F1155).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
 - **Prior art:** Volpestyle's KH2 co-op walks the active list before any read of a held actor and requires +0x918 to lie
   in the exe image (a freed clone once read 0x3F800000 there and crashed); for enemies it keys by the spawn links
