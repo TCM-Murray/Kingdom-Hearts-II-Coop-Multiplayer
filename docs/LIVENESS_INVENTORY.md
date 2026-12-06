@@ -124,7 +124,7 @@ every use, or the pointer is only compared.
 | :456 g_attacks[].owner | actor | ptr | R10+R7 | only `live::Listed` when made (:2051, in OnAttackCall :2049) | :2061; not at a room change | Y |
 | :488 g_groups[].ours | combo-group value from the game | script value | R10 | - (passed to the game's attack maker :673-679 inside a `__try`) | ring only | Y |
 | :781 g_pictures[] | HUD picture | handle | R6+R3+R2 | PictureAlive :808 | picture gone | N |
-| :945 g_ownFx[] (.fx, .actor) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin :1002 (LivePart :540, HolderHolds :976), OwnFxGone :956 | :1719 | N |
+| :945 g_ownFx[] (.fx, .actor) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin :1002 (LivePart :540, `live::HolderHolds`), OwnFxGone :956 | :1719 | N |
 | :437 g_toggles[].actor | actor | ptr | R8 | RepeatedCall :1657 | ring | N |
 | :421 g_hostStates[].key | actor offset or effect handle | u32 | R8; effect keys R3+R6 | at the state call | ring | N |
 | :1855 g_hiddenChecks[] | effect instance (research) | handle + part | R3+R6+R9 | the research loop | after one check | N |
@@ -157,7 +157,7 @@ every use, or the pointer is only compared.
 | :248 g_kept[] .actor, .bank | actor + motion bank | ptr | R8+R4 | PlaysSentMotion :1489, MotionMirrorKeeps :2706 | :2754, only when seen again; not at a room change | N |
 | :248 g_kept[].ride (+ rideObj) | actor (board) | ptr + objId | R6+R2 | IsSource :1833 | :2522 (room or copy gone) | N |
 | :272 g_limitFxPax, g_limitFxEntry | PAX + file entry | ptr + entry + room | R6+R2+R9 | LimitFxLive :1617 | EndLimitFx :1643 | N |
-| :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9; record R2; owner R10+R5 (:846) | FxPart :779, PollOurFx :936, HolderKeeps :1905 | end calls; our Limit over | Y (owner) |
+| :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9; record R2; owner R10+R5 (:846) | FxPart :779, PollOurFx :936, HolderKeeps :1890 (`live::HolderKeeps`) | end calls; our Limit over | Y (owner) |
 | :320 g_theirFx[] | effect instance, record, part | ptr | R6+R2+R9 | LimitFxLive, HolderKeeps, FxPart | EndLimitFx :1643 | N |
 | :378 g_ourShots[] | effect instance (shot) | handle + part + obj + room + time | R3+R6+R5 | FxPart on the decoded handle | timeouts | N |
 | :388 g_theirShots[] (+ .copy) | effect instance; copy actor | ptr | R6+R2+R4+R5; copy R8 | ShotStill :2004 | 3 s / 10 s | N |

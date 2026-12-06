@@ -965,20 +965,6 @@ OwnFx* HostOwnFx(std::uint32_t h) {
     return nullptr;
 }
 
-// A record on the holder's list (newest at +0x18, each +0x74 the handle of the one before it; L260, F479) holds the
-// effect. The game pushes an effect's record after its maker returns (Ghidra exe+0x2C6B30, L2213), so this is checked
-// when it is needed, not at the make. Effects other makers make are on no holder.
-bool HolderHolds(std::uintptr_t holder, std::uintptr_t fx) {
-    std::uintptr_t r = 0, made = 0;
-    if (!ReadAny(holder + 0x18, &r)) return false;
-    for (int n = 0; r && n < 512; ++n) {
-        if (ReadAny(r + 0x40, &made) && made == fx) return true;
-        std::uint32_t next = 0;
-        if (!ReadAny(r + 0x74, &next)) return false;
-        r = DecodeHandle(next);
-    }
-    return false;
-}
 
 // Friend (TODO 1.295, 1.341): the host's script ended an effect of a host-run enemy. Ours of that enemy with the same
 // PAX entry and about the same age ends with it: Xaldin's barrier, which his callback's thread starts in both games
@@ -992,7 +978,7 @@ bool HolderHolds(std::uintptr_t holder, std::uintptr_t fx) {
 // trigger hands its effects to the enemy's effect callback, exe+0x40DD70), and such a script then ends it as the host's
 // did. A kill would free it under them (the review, 2026-12-03). One end per twin: the rest is its own.
 // The proof it is still that effect: none made at its address since through the maker hook (WorldMirrorEffectMade
-// drops it), still on its owner's holder (HolderHolds), not freed, its owner still ours bound to that host enemy with
+// drops it), still on its owner's holder (live::HolderHolds), not freed, its owner still ours bound to that host enemy with
 // its brain off.
 void EndOwnTwin(const Event& e) {
     const std::uintptr_t actor = WorldSyncBoundActor(e.netId, e.instance);
@@ -1027,7 +1013,9 @@ void EndOwnTwin(const Event& e) {
         ++g_twinGone;  // ended already (by itself, or by our own script)
         return;
     }
-    if (!h || !HolderHolds(actor + game::kHolderAt, was.fx)) {
+    // Still on its owner's holder: the game pushes an effect's record after its maker returns (Ghidra exe+0x2C6B30,
+    // L2213), so this is checked when needed, not at the make; effects other makers make are on no holder.
+    if (!h || !live::HolderHolds(actor + game::kHolderAt, was.fx)) {
         if (g_twinRefused++ < 20)
             Log("world mirror: twin end: the host's 0/%u on host#%u %s entry %d: ours not ended (%s)", e.index, e.netId,
                 Model(actor), entry, !h ? "no handle for it" : "not on its owner's holder any more");

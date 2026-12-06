@@ -146,6 +146,11 @@ bool ActorStaying(std::uintptr_t actor);
 // In the game's actor list: our walk from the list head (next handle at +0xA90), 512 steps at most, every read through
 // ReadAt. Unlike ActorValid it doesn't test +0x120, so an actor on its way out is still listed.
 bool Listed(std::uintptr_t actor);
+// A holder's effect records (newest at +0x18, each +0x74 the handle of the one before it; L260, F479): one walk, 512
+// steps at most, every read through ReadAny. HolderHolds: some record on it holds `fx` (+0x40). HolderKeeps: that
+// `record` is still on it and holds `fx`; a zero record never is. `steps`, if given, gets the last step's index.
+bool HolderHolds(std::uintptr_t holder, std::uintptr_t fx);
+bool HolderKeeps(std::uintptr_t holder, std::uintptr_t record, std::uintptr_t fx, std::uint32_t* steps = nullptr);
 // Takes give {} when nothing may be taken: co-op off, not in the field, no free hook. TakeActor walks the list
 // (ActorValid): from frame code or an update hook, never from a free callback or inside the factory.
 Held TakeActor(std::uintptr_t actor);

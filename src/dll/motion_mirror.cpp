@@ -1885,19 +1885,13 @@ void PlayLimitHit(const Event& e) {
             static_cast<unsigned long long>(e.hitMask), e.place[0], e.place[1], e.place[2]);
 }
 
-// Receiver: `record` is still on our holder's record list (newest at +0x18, each +0x74 the handle of the one before
-// it; L260) and still holds the effect `fx`.
+// Receiver: `record` is still on our holder's record list (our Limit's holder by default) and still holds the effect
+// `fx` (live::HolderKeeps). The walk's longest run is its cost, in the per-Limit moves line.
 bool HolderKeeps(std::uintptr_t record, std::uintptr_t fx, std::uintptr_t holder) {
-    std::uintptr_t r = 0, f = 0;
-    if (!record || !ReadAny((holder ? holder : LimitFxHolder()) + 0x18, &r)) return false;
-    for (int n = 0; r && n < 512; ++n) {
-        g_holderWalkMax = (std::max)(g_holderWalkMax, static_cast<std::uint32_t>(n));  // its cost: the per-Limit moves line
-        if (r == record) return ReadAny(r + 0x40, &f) && f == fx;
-        std::uint32_t next = 0;
-        if (!ReadAny(r + 0x74, &next)) return false;
-        r = DecodeHandle(next);
-    }
-    return false;
+    std::uint32_t steps = 0;
+    const bool kept = live::HolderKeeps(holder ? holder : LimitFxHolder(), record, fx, &steps);
+    g_holderWalkMax = (std::max)(g_holderWalkMax, steps);
+    return kept;
 }
 
 // The other player's Limit script's effect: its start made from our holder of that Limit with the game's own call and

@@ -103,6 +103,30 @@ bool Listed(std::uintptr_t actor) {
     return false;
 }
 
+namespace {
+// With `record`, only that record counts; without, any record that holds `fx`.
+bool HolderWalk(std::uintptr_t holder, std::uintptr_t fx, std::uintptr_t record, std::uint32_t* steps) {
+    std::uintptr_t r = 0, f = 0;
+    if (!ReadAny(holder + 0x18, &r)) return false;
+    for (std::uint32_t n = 0; r && n < 512; ++n) {
+        if (steps) *steps = n;
+        if (!record || r == record) {
+            if (ReadAny(r + 0x40, &f) && f == fx) return true;
+            if (record) return false;
+        }
+        std::uint32_t next = 0;
+        if (!ReadAny(r + 0x74, &next)) return false;
+        r = DecodeHandle(next);
+    }
+    return false;
+}
+}  // namespace
+
+bool HolderHolds(std::uintptr_t holder, std::uintptr_t fx) { return HolderWalk(holder, fx, 0, nullptr); }
+bool HolderKeeps(std::uintptr_t holder, std::uintptr_t record, std::uintptr_t fx, std::uint32_t* steps) {
+    return record && HolderWalk(holder, fx, record, steps);
+}
+
 Held TakeActor(std::uintptr_t actor) { return Taking() && ActorValid(actor) ? g_book.Take(actor, 0) : Held{}; }
 
 Held TakeSeen(std::uintptr_t actor) { return Taking() ? g_book.Take(actor, 0) : Held{}; }
