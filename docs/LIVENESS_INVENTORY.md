@@ -1,6 +1,7 @@
 # Liveness inventory: the game objects the DLL holds across frames
 
-**Temporary.** Replaced by the registry itself once TODO 8.15 is built. Until then, every commit that adds or removes
+**The map of held objects, kept after TODO 8.15** (your pick, 2026-12-06): the registry (`LIVENESS_REGISTRY.md`, `live::`)
+holds the shared rule, this file every holder and the check it uses. Every commit that adds or removes
 a game object kept across frames adds or removes its row here (in its file's table, rule codes as in section 1), and a
 commit that changes such an object's rule updates its row.
 
@@ -227,7 +228,7 @@ every use, or the pointer is only compared.
 | cutscene_twin.cpp:569 g_traceAddr[] | addresses inside scene actors (research) | ptr | R7 | - | only disarmed | N |
 | stand_in.cpp:84 g_body | actor (stand-in) | ptr + objId | R11 at :766; otherwise R2+R6 once a frame | InList :173 + ObjId :160 in StandInFrame :473 (:491) | Forget :215 (:488) | none (StandInSharePlayer :760 encodes it with no check) |
 | stand_in.cpp:94 g_part | actor (bike) | ptr + objId | R10 (writes in StandInAfterUpdate, under the caller's `__try`) + R2+R6 | ShowPart :235 | Forget :215 | Y |
-| stand_in.cpp:97 g_blade | weapon actor | ptr + objId | R2+R6 at every use (no stamp: its maker not benched; 8.15) | InList + ObjId | Forget :215 | N |
+| stand_in.cpp:97 g_blade | weapon actor | ptr + objId | R2+R6 at every use (no stamp: it passes the actor check and its free reaches our hook, F1167; a take not decided) | InList + ObjId | Forget :215 | N |
 | stand_in.cpp:135 g_ourBike | actor (our bike) | ptr + objId | R9+R2+R6 | once a frame | Forget :215 | N |
 | stand_in.cpp:87 g_copyHidden | actor (copy) | ptr | R8+R7 | compared | :421 | N |
 | stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride, copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |

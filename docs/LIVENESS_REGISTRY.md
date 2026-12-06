@@ -45,8 +45,8 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
      part (F1155).
    - Weapons: the owner and the weapon as two `Held`s plus the slot; a use needs `owner+0xD60+8*slot == w`,
      `w+0xBF8 == owner` (F336) and `Same(w)`. Our Sora's own weapon actors passed `kIsActorValid` (F1156), and so
-     did the copy's Keyblades that copy_blade and form_look build, whose frees reach our free hook (F1164); the
-     stand-in's are untested.
+     did the copy's Keyblades that copy_blade and form_look build, whose frees reach our free hook (F1164), and
+     the stand-in's (F1167).
    - Files: not a `Held` (a file outlives its room and moves): a `FileRef` {entry, name hash, group, size, offset}
      resolved at each use by a walk of the file list, for callers that run on events, not every frame.
 
@@ -95,7 +95,7 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
 ## 6. Order of work
 
 1. **Benches before code** (a bench DLL swapped in and restored after; nothing shipped). **Done** 2026-12-06, 9 runs:
-   F1151-F1157; still open, the crowd recycle (L2265):
+   F1151-F1157; the crowd rooms and the stand-in's Keyblade later that night (F1165-F1167, your ask):
    a. one thread-id line each in `HookActorFree`, `HookPerEntityUpdate`, the maker hook and OnFrame;
    b. free-hook coverage: actors the factory (`exe+0x3DF930`) makes against frees through `exe+0x3B4E80`, per room,
       Drive / Revert, Mickey and enemy deaths (L2265), and `kIsActorValid` on weapon actors (L2272);
@@ -172,7 +172,12 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 ## 8. Risks still open
 
 - A free that skips `exe+0x3B4E80`, followed by the same kind of object at that address, passes every layer: none in
-  9 bench runs (F1151), but no crowd room (`exe+0x3B4700`, L2265) was benched.
+  9 bench runs (F1151) nor in two crowd rooms (F1165). The crowd's own actor is open (F1166, L2265): the factory hook saw its address
+  returned 26-30 times with no free through the hook between; nothing takes one.
+- In a 90 s bench of the 1000 Heartless (one-hit kills) the map peaked at 4078 addresses (host) and 2822 (friend) of
+  the 6144 that raise the floor, which didn't rise (Shan-Yu's swarm: 1540 / 1286). A full fight may reach it: then every
+  value held with `live::Same` is refused at once (`live::Unmoved` ones aren't) and its holder's refusal branch runs.
+  Not benched in game.
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
   and it misses a looped entry remade at its own address (F1155). A remake world_mirror counts still gets the host's
   call (your pick): a stranger effect could be ended or moved by it; 0 counted in the normal `limit` and `ended_loop`
