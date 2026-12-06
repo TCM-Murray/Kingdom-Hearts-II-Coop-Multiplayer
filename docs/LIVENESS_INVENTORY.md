@@ -231,8 +231,8 @@ every use, or the pointer is only compared.
 | stand_in.cpp:135 g_ourBike | actor (our bike) | ptr + objId | R9+R2+R6 | once a frame | Forget :215 | N |
 | stand_in.cpp:87 g_copyHidden | actor (copy) | ptr | R8+R7 | compared | :421 | N |
 | stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride, copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |
-| mickey_sync.cpp:230 g_ourMickey | actor (our Mickey) | ptr | R7+R4 | MickeySyncFrame :849, OurMickeyLeaves :396 | ForgetOurMickey :368 (:399) | N |
-| mickey_sync.cpp:231 g_loserSora | actor (our lying Sora) | ptr | R11 (:587); R10 at :346 and :358 (`__try` :345, :357) | - | :375 | none |
+| mickey_sync.cpp:230 g_ourMickey | actor (our Mickey) | ptr | R7+R4; every other use R8 (no stamp: a static address, F17; TODO 8.15 step 4) | MickeySyncFrame :849, OurMickeyLeaves :396 | ForgetOurMickey :368 (:399) | N |
+| mickey_sync.cpp:231 g_loserSora, g_loserHeld | actor (our lying Sora) | ptr + stamp | R4+R12 at each use while our Mickey is out (HUD and camera sets, still under `__try`; menu owner); avatar_link's pose read R4 only (`*kKeptSora`, MickeyRescueSoraKept; ReadAt under `__try`); after his exit R12 or R4 (`*kPlayerPtr`) | LoserHeld at each use: a refusal takes it again while `*kKeptSora` names it | ForgetOurMickey | N |
 | mickey_sync.cpp:216 g_rescueSora, :241 g_handBackSora, g_handBackMickey | actor | ptr | R7+R4 (against the list head) | MickeyRescueSora :710, MickeyHandBackSora :717 | Reset :379 (:384) | N (avatar_link reads them raw) |
 | mickey_sync.cpp:244 g_lyingSora, :212 g_gaveUpObj, :233 g_loserSpawnSora | actor / Game Over object | ptr | R8 | MickeyStandIn :750, HookUpdate :495 | Reset :379 / never | N |
 | downed.cpp:107 g_actor, g_actorHeld | actor (our Sora while down) | ptr + stamp | R4+R12 before each Keyblade read (HookEffectStart, DownedAfterUpdate's weapon branch; through ReadAt); the down's own steps R8 (run only in our Sora's own update); R7+R4+R12 once a frame | DownedFrame, once a frame: a refusal takes it again | GoUp | N |
@@ -260,7 +260,7 @@ every use, or the pointer is only compared.
 - reaction_sync.cpp:1052: `g_info` into the copy's +0xBF8.
 - party_hud.cpp:370 and :598: the copy as a party-list entry and as the gauge's actor.
 - gummi_flight.cpp:656: an enemy into the sight the game reads.
-- mickey_sync.cpp:587: `g_loserSora` as the command menu's owner.
+- mickey_sync.cpp:587: `g_loserSora` as the command menu's owner (only while `LoserHeld`).
 - stand_in.cpp:766: `g_body` as a script answer.
 - form_look.cpp:867: the copy's Keyblade's own motion file, found by name (`g_weaponOwnName`), into the weapon's controller.
 - mission_sync `g_extra`: in the mission's part list.

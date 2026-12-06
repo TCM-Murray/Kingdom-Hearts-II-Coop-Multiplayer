@@ -4,7 +4,7 @@ Usage: py tools/kh2cmd.py <copy's listen port, e.g. 27701> <command ...>
 Commands: ping | actors | actor <address hex> | act <address hex> <act name>   (avatar_link.cpp DevCommand; this
 PC only; act: a boss or enemy starts that act of its script, e.g. Cerberus's atk_bite_press or the Bolt Tower's
 atk_laser, shared_move.cpp)
-          | menu ... (link_menu.cpp) | live | live hold <copy|sora|address hex> | live fake [<copy|sora|address hex> [frames]]
+          | menu ... (link_menu.cpp) | live | live hold <copy|sora|loser|address hex> | live fake [<copy|sora|loser|address hex> [frames]]
 (live: the liveness registry, liveness.cpp, TODO 8.15: its state; hold keeps a test value; fake sends a free event
 the game never sent, by default at the held value)
 The answer is one packet per line, then "end <lines>". No answer = the copy isn't running, wasn't started with

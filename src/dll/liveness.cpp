@@ -8,6 +8,7 @@
 
 #include "common.hpp"
 #include "game.hpp"
+#include "mickey_sync.hpp"
 #include "puppet.hpp"
 
 namespace kh2coop::live {
@@ -31,12 +32,14 @@ void Floor() {
             g_book.Full(), Book<13>::kSlots, g_book.Floor(), g_book.Epoch());
 }
 
-// "copy" (our copy of the other player's Sora), "sora" (the actor list's head), or an address in hex.
+// "copy" (our copy of the other player's Sora), "sora" (the actor list's head), "loser" (our lying Sora while our
+// Mickey stands in), or an address in hex.
 std::uintptr_t Who(const char* s, const char** name) {
     while (*s == ' ') ++s;
     *name = s;
     if (std::strncmp(s, "copy", 4) == 0) return PuppetCloneActor();
     if (std::strncmp(s, "sora", 4) == 0) return ReadExe<std::uintptr_t>(game::kListHead);
+    if (std::strncmp(s, "loser", 5) == 0) return MickeyRescueSora();
     return std::strtoull(s, nullptr, 16);
 }
 
@@ -118,7 +121,7 @@ void Debug(const char* args, void (*line)(const char* text, void* ctx), void* ct
         const char* count = *name ? std::strchr(name, ' ') : nullptr;
         if (!*name) at = g_test.at, name = "the held value";
         if (!at) {
-            line("error: live fake <copy|sora|address hex> [frames], or a held value first (live hold ...)", ctx);
+            line("error: live fake <copy|sora|loser|address hex> [frames], or a held value first (live hold ...)", ctx);
             return;
         }
         int frames = count ? std::atoi(count) : 1;
@@ -132,7 +135,8 @@ void Debug(const char* args, void (*line)(const char* text, void* ctx), void* ct
                       reinterpret_cast<void*>(at), frames, before, Same(g_test));
         line(text, ctx);
     } else if (*args) {
-        line("error: live | live hold <copy|sora|address hex> | live fake [<copy|sora|address hex> [frames]]", ctx);
+        line("error: live | live hold <copy|sora|loser|address hex> | live fake [<copy|sora|loser|address hex> [frames]]",
+             ctx);
         return;
     }
     std::snprintf(text, sizeof(text),

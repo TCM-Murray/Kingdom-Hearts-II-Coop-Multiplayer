@@ -10,6 +10,9 @@ void MickeySyncOnPacket(const char* buf, int n);  // a "KH2Z" packet from the pe
 void MickeySyncFrame();                           // from OnFrame (game thread)
 // While our Mickey is out: our own Sora (lying), for the pose we send instead of Mickey; else 0.
 std::uintptr_t MickeyRescueSora();
+// False while that is our lying Sora and the game no longer keeps it (exe+0x2A11268, TODO 8.15 step 4): the pose
+// then comes from the list head. MickeyRescueSora alone still says whether our Mickey is out.
+bool MickeyRescueSoraKept();
 // Our Sora getting up after our Mickey (the player again, Mickey still the actor list's head): for the pose we send.
 std::uintptr_t MickeyHandBackSora();
 // The loser's own Mickey standing in for the winner's (step c): moved after each of his updates (puppet.cpp's entity

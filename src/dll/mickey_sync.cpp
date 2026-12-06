@@ -36,6 +36,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "downed.hpp"
+#include "liveness.hpp"
 #include "mickey_sync.hpp"
 #include "puppet.hpp"
 #include "target_row.hpp"
@@ -222,6 +223,9 @@ std::uint32_t g_handled[5] = {};
 bool g_puppetOn = true;            // MICKEY_PUPPET (default 1)
 std::uintptr_t g_ourMickey = 0;    // loser: our game's Mickey while he stands in for the winner's
 std::uintptr_t g_loserSora = 0;    // loser: our Sora, lying, while our Mickey is out
+live::Held g_loserHeld;            // ... as taken (TODO 8.15 step 4): each use needs it the kept Sora and still the same
+bool g_loserOk = true;             // it passed at the last use; each change logged, reset for each rescue
+std::uint32_t g_loserLines = 0, g_exitLines = 0;
 bool g_loserSpawning = false;      // loser: inside the Game Over update that spawns our stand-in Mickey
 std::uintptr_t g_loserSpawnSora = 0;
 PosePacket g_pose {};              // loser: the winner's Mickey, newest
@@ -328,8 +332,42 @@ bool g_cameraOk = false;  // the setter's bytes match
 std::uint32_t g_cameraSets = 0;
 bool g_hudOk = false;
 std::uint32_t g_hudSets = 0;
+// Our lying Sora for a use while our Mickey is out: still the Sora the game keeps (exe+0x2A11268) and still the same
+// object. A refused stamp is taken again while the game keeps it (your pick 2026-12-06, as downed's option A); while
+// that fails, the use waits.
+bool LoserHeld() {
+    if (!g_loserSora) return false;
+    const bool kept = ReadExe<std::uintptr_t>(kKeptSora) == g_loserSora;
+    if (kept && !live::Same(g_loserHeld)) g_loserHeld = live::TakeActor(g_loserSora);
+    const bool ok = kept && g_loserHeld.at;
+    if (ok != g_loserOk && g_loserLines++ < 40)
+        Log(ok     ? "mickey: our lying Sora taken again (liveness): its HUD, camera and menu owner go on"
+            : kept ? "mickey: our lying Sora's stamp refused (liveness: a full map, no free hook, a fake): its HUD, "
+                     "camera and menu owner wait"
+                   : "mickey: our lying Sora isn't the one the game keeps (exe+0x2A11268) any more: its HUD, camera, "
+                     "menu owner and pose wait");
+    g_loserOk = ok;
+    return ok;
+}
+
+// After our Mickey's exit (the leave forgets the held value): our Sora for its revive or to keep it lying, while its
+// stamp holds or the game's player pointer names it (the exit made it the player). Like downed's own steps, these
+// don't wait for a stamp: a refusal with no take possible (no free hook, a fake) would leave it at 0 HP. 0: left out.
+std::uintptr_t SoraAfterExit(std::uintptr_t sora, live::Held held) {
+    if (!sora) return 0;
+    const std::uintptr_t player = ReadExe<std::uintptr_t>(game::kPlayerPtr), kept = ReadExe<std::uintptr_t>(kKeptSora);
+    const bool same = live::Same(held);
+    if (g_exitLines++ < 10)  // L2271
+        Log("mickey: after our Mickey's exit the player %s our lying Sora (stamp %s); the kept Sora (exe+0x2A11268) %s",
+            player == sora ? "is" : "isn't", same ? "holds" : "refused",
+            kept == sora ? "still names it" : kept ? "names another" : "is 0");
+    if (same || player == sora) return sora;
+    Log("mickey: our lying Sora's stamp refused after the exit and it isn't the player: the step is left out");
+    return 0;
+}
+
 void HudOnOurSora() {
-    if (!g_hudOk || !g_loserSora || ReadExe<std::uintptr_t>(game::kHudParty) == g_loserSora) return;
+    if (!g_hudOk || !LoserHeld() || ReadExe<std::uintptr_t>(game::kHudParty) == g_loserSora) return;
     __try {
         reinterpret_cast<void(__fastcall*)(int, std::uintptr_t)>(ExeBase() + game::kHudSet)(0, g_loserSora);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -341,7 +379,7 @@ void HudOnOurSora() {
 }
 
 void CameraOnOurSora() {
-    if (!g_cameraOk || !g_loserSora || ReadExe<std::uintptr_t>(game::kCameraTarget) == g_loserSora) return;
+    if (!g_cameraOk || !LoserHeld() || ReadExe<std::uintptr_t>(game::kCameraTarget) == g_loserSora) return;
     __try {
         reinterpret_cast<void(__fastcall*)(std::uintptr_t, int)>(ExeBase() + kCameraSet)(g_loserSora, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -361,6 +399,8 @@ void ForgetOurMickey() {
     }
     g_ourMickey = 0;
     g_loserSora = 0;
+    g_loserHeld = {};
+    g_loserOk = true;
     g_lastSetMotion = 0xFFFFFFFF;
 }
 
@@ -509,6 +549,9 @@ std::uint64_t __fastcall HookUpdate(int* obj) {
             count[1] = counts[1];
             g_ourMickey = player;
             g_loserSora = ReadExe<std::uintptr_t>(kKeptSora);
+            g_loserHeld = live::TakeActor(g_loserSora);
+            Log("mickey: our lying Sora's liveness stamp %s", g_loserHeld.at ? "taken" : "refused at the take (not in "
+                "the actor list, or no free hook): taken again while the game keeps it");
             g_poses = g_motions = g_motionsMissing = 0;
             g_lastSetMotion = 0xFFFFFFFF;
             InputBlock(static_cast<std::uint16_t>(~kStartButton));
@@ -567,7 +610,7 @@ void __fastcall HookLeave(std::uintptr_t mickey) {
 std::uint32_t g_menuBuilds = 0, g_menuSlotsDropped = 0;
 void __fastcall HookMenuBuild(std::uintptr_t menu) {
     auto& owner = *reinterpret_cast<std::uintptr_t*>(menu + kMenuOwner);
-    if (!g_menuSwap || !g_ourMickey || !g_loserSora || owner != g_ourMickey) {
+    if (!g_menuSwap || !g_ourMickey || owner != g_ourMickey || !LoserHeld()) {
         g_realMenuBuild(menu);
         TargetRowAfterBuild(menu);
         return;
@@ -622,7 +665,9 @@ void OnEvent(const Packet& p) {
         g_theirMickey = false;
         if (g_ourMickey) {  // our Mickey stands in: he leaves first, then our Sora as the winner's
             std::uintptr_t sora = g_loserSora;
+            const live::Held held = g_loserHeld;  // the leave forgets both
             bool left = OurMickeyLeaves(p.value == kByLastHp);
+            sora = SoraAfterExit(sora, held);
             bool up = static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot)) > 0;
             if (p.value == kByLastHp) {
                 g_holdPending = true;  // down as in step 2 (once our Sora is the list head again), timer on
@@ -672,7 +717,8 @@ void OnEvent(const Packet& p) {
         if (!g_rescue) break;
         if (g_ourMickey) {  // our Mickey leaves, then our Sora dies as in step 2 (the normal Game Over)
             std::uintptr_t sora = g_loserSora;
-            if (OurMickeyLeaves(true)) KeepLying(sora);
+            const live::Held held = g_loserHeld;  // the leave forgets both
+            if (OurMickeyLeaves(true)) KeepLying(SoraAfterExit(sora, held));
             g_holdPending = true;
             g_endAfterHold = true;
             Log("mickey: the other player's Mickey is down: our Mickey leaves, then our Game Over too");
@@ -700,6 +746,12 @@ std::uintptr_t MickeyRescueSora() {
     if (g_ourMickey && g_loserSora) return Head() != g_loserSora ? g_loserSora : 0;  // the loser's own Mickey is out
     if (!g_rescueSora) return 0;
     return Head() != g_rescueSora ? g_rescueSora : 0;
+}
+
+// The pose's read (avatar_link's Capture: ReadAt, its own exception guard) needs only the game's pointer: with a refused
+// stamp it sent our Mickey's pose as our Sora's, and the other game's copy stood up beside Mickey (bench 2026-12-06).
+bool MickeyRescueSoraKept() {
+    return !(g_on && g_rescue && g_ourMickey && g_loserSora) || ReadExe<std::uintptr_t>(kKeptSora) == g_loserSora;
 }
 
 std::uintptr_t MickeyHandBackSora() {

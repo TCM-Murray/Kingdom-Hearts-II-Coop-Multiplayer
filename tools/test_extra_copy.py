@@ -3529,7 +3529,16 @@ def mickey_coop(copies, a, out):
     up'; the loser's game goes back to the field (white fades in), its Sora down; the winner presses triangle until its
     Sora is up; the loser gets up with full HP and its allies back; a 10 HP hit then hurts both Soras. Each step logged;
     PASS = all of that, no crash. --end over / dies / nobody: the winner picks 'It's all over' / Mickey takes a lethal
-    hit / nobody wins the roll; then both games should be at the normal Game Over and follow the host's Continue."""
+    hit / nobody wins the roll; then both games should be at the normal Game Over and follow the host's Continue.
+    TODO 8.15 step 4 (the loser's lying Sora's liveness stamp): --what fake: 'live fake loser 400' in the loser's game
+    every 5 s from the first Healing Light until its Mickey left (the stamp refused through his exit); PASS adds the
+    refusal line, the exit's line with the stamp refused and the game's revive, without the camera / HUD / menu counts.
+    --what faketake: 'live fake <the loser's Sora> 600' (about 10 s) just before the winner's choice, so the stamp is
+    refused at its take and while the HUD, camera and menu are first set; PASS = 'refused at the take', 'taken again',
+    the game's revive and the usual end; where the camera, HUD and menu sat is listed, not judged.
+    Every run: the loser's copy in the winner's game lies while the loser's Mickey stands in. No warp mid-rescue: the
+    debug warp waits while our Sora is at 0 HP (follow.cpp NotSafeReason), which it is through the whole rescue."""
+    import kh2cmd
     host, friend = copies
     win, lose = (host, friend) if a.winner == "A" else (friend, host)
     load_both(copies, a.slot, a.room)
@@ -3592,6 +3601,10 @@ def mickey_coop(copies, a, out):
     if a.end == "over":
         win.game.pad.run(["tap", "down", "wait", "400", "tap", "cross", "wait", "300"])  # 'It's all over'
         return mcoop_end(copies, out, marks, stop, tracers, go)
+    if a.what == "faketake":  # the loser's Sora is the kept one (F32): its stamp refused at the take and ~10 s on
+        r = kh2cmd.query(bench.COPIES[lose.name]["debug"], f"live fake {soras[lose.name]:X} 600") or ["no answer"]
+        out.append(f"fake before the choice: {r[0][:120]}")
+    chose = time.time()
     win.game.pad.run(["tap", "cross", "wait", "300"])  # 'I won't give up'
     bench.wait("Mickey in the winner's game", lambda: head(win) not in (0, soras[win.name]), 40, copies)
     bench.wait("the loser's Game Over to end", lambda: not go(lose), 20, copies)
@@ -3652,10 +3665,16 @@ def mickey_coop(copies, a, out):
         out.extend(f"  {t}: {s}" for t, s in seq)
         mcoop_lines(copies, marks, stop, tracers)
         return False  # an observation run
+    lport, fake_at, next_fake = bench.COPIES[lose.name]["debug"], None, 0.0
     presses, start = 0, time.time()
     gaps, same_motion, samples, cam_on_sora, hud_on_sora = [], 0, 0, 0, 0
-    menu_on_sora, menus = 0, set()
+    menu_on_sora, menus, copy_lying, copy_motions, placed = 0, set(), 0, set(), []
     while time.time() - start < 150 and head(win) != soras[win.name]:
+        if a.what == "fake" and time.time() >= next_fake and not find(lose.since(marks[lose.name]), "our Mickey left"):
+            r = kh2cmd.query(lport, "live fake loser 400") or ["no answer"]  # 400 frames, sent again every 5 s
+            m = re.search(r"at loser \d+ ([0-9A-Fa-f]{16})", r[0])
+            fake_at = fake_at or (m.group(1) if m else None)
+            next_fake = time.time() + 5
         win.game.pad.run(HEALING_LIGHT)
         presses += 1
         wm, lm = head(win), player(lose)
@@ -3670,6 +3689,15 @@ def mickey_coop(copies, a, out):
                 m = menu_cmds(lose)
                 menus.add((hex(m[0]), tuple(m[1])))
                 menu_on_sora += m[0] != 0x728 and m == menu_before
+                # The loser's copy in the winner's game lies while the loser's Mickey stands in (the pose it sends).
+                wc = next((x for x, n in bench.actors(win) if n.startswith("P_EX100") and x != soras[win.name]), 0)
+                cm = bench.motion(win, wc) if wc else None
+                copy_motions.add(cm)
+                copy_lying += cm in (252, 253)
+                now = (read_u(lose, lose.game.base + CAMERA_TARGET, 8) == soras[lose.name],
+                       read_u(lose, lose.game.base + HUD_PLAYER, 8) == soras[lose.name], m[0] != 0x728 and m == menu_before)
+                if not placed or placed[-1][1] != now:
+                    placed.append((round(time.time() - chose, 1), now))
             except OSError:
                 pass
         for c in copies:
@@ -3681,6 +3709,8 @@ def mickey_coop(copies, a, out):
                 bench.screenshot(c.hwnd, os.path.join(OUT, f"mcoop_{c.name}_3_healing.png"))
             out.append(f"command menus at 10 s (top commands, slot 1): winner {menu_cmds(win)}, loser {menu_cmds(lose)}")
     out.append(f"winner: {presses} triangle mashes in {time.time() - start:.0f} s, Sora back {head(win) == soras[win.name]}")
+    if fake_at:
+        kh2cmd.query(lport, f"live fake {fake_at} 1")  # the fakes end
     gaps.sort()
     follow = bool(gaps) and gaps[len(gaps) // 2] < 30
     if stand_in:
@@ -3688,7 +3718,8 @@ def mickey_coop(copies, a, out):
                    f"{gaps[len(gaps) // 2] if gaps else '-':.6}, max {gaps[-1] if gaps else '-':.6}, same motion "
                    f"{same_motion}/{samples}; loser's camera on its own Sora {cam_on_sora}/{samples}, HUD {hud_on_sora}/{samples}, its Sora's menu {menu_on_sora}/{samples} "
                    f"(before: {menu_before}, seen: {sorted(menus)}); loser's player "
-                   f"after: {bench.model_of(lose, player(lose))}")
+                   f"after: {bench.model_of(lose, player(lose))}; the loser's copy in the winner's game lying "
+                   f"{copy_lying}/{samples} (motions {sorted(copy_motions, key=str)})")
     seq, end = [], time.time() + 12
     while time.time() < end:  # the loser's get-up
         m = (bench.motion(lose, soras[lose.name]), actor_hp(lose, soras[lose.name]))
@@ -3733,7 +3764,27 @@ def mickey_coop(copies, a, out):
                    f"alive {c.alive()}, crash {c.crash or '-'}")
         ok &= c.alive() and not c.crash and head(c) == soras[c.name] and (hp or 0) > 0 and not go(c)
     ok &= fade == 0 and bool(bench.actor_by_model(lose, "P_EX020"))
-    ok &= stand_in and follow and samples > 0 and cam_on_sora == samples == hud_on_sora == menu_on_sora  # step c: Mickey follows, camera on Sora
+    ll = lose.since(marks[lose.name])
+    out += [f"   {lose.name} {l[13:200]}" for l in find(ll, "liveness") + find(ll, "after our Mickey's exit")][:12]
+    ok &= copy_lying == samples  # the pose sent while our Mickey is out is our lying Sora's
+    out.append(f"loser's camera / HUD / menu on its Sora, by seconds after the choice: {placed}")
+    if a.what == "faketake":
+        took, again = find(ll, "refused at the take"), find(ll, "our lying Sora taken again (liveness)")
+        revived = find(ll, "revived the game's way")
+        out.append(f"fake at the take: refused at the take {len(took)}, taken again {len(again)} "
+                   f"({again[0][:12] if again else '-'}), the game's revive {len(revived)}")
+        ok &= stand_in and follow and bool(took and again and revived)
+    elif a.what == "fake":  # the stamp refused through the exit: the planted camera / HUD may stay, the menu may not
+        left = find(ll, "our Mickey left")
+        refused = [l for l in find(ll, "our lying Sora's stamp refused (liveness") if left and l[:12] <= left[0][:12]]
+        exit_refused = find(ll, "(stamp refused)")
+        revived = find(ll, "revived the game's way")
+        out.append(f"fake through the exit: fake at {fake_at}, refused before the exit {len(refused)}, the exit with the "
+                   f"stamp refused {len(exit_refused)}, the game's revive {len(revived)}")
+        ok &= stand_in and follow and bool(fake_at and refused and exit_refused and revived)
+    else:
+        ok &= stand_in and follow and samples > 0 and cam_on_sora == samples == hud_on_sora == menu_on_sora  # step c: Mickey follows, camera on Sora
+        ok &= bool(find(ll, "liveness stamp taken"))
     return ok and standin_hit
 
 
@@ -15921,7 +15972,7 @@ def main():
     ap.add_argument("--leave", action="store_true")  # summon_sync: the summoner (the host) changes room mid-summon
     ap.add_argument("--by", choices=("A", "B"), default="A")  # limit/summon/party: who opens the menu
     ap.add_argument("--other-tries", action="store_true")  # limit: the other player tries a Limit meanwhile
-    ap.add_argument("--what", choices=("form", "summon", "probe", "spikes", "rc", "bombs", "tpose", "warp", "fake", "refused"), default="form")  # storm_rider: its step
+    ap.add_argument("--what", choices=("form", "summon", "probe", "spikes", "rc", "bombs", "tpose", "warp", "fake", "faketake", "refused"), default="form")  # storm_rider: its step
     ap.add_argument("--human", choices=("", "A", "B"), default="")  # an interactive bench: that copy takes your controller
     ap.add_argument("--human-pad", type=int, default=0)  # ... its XInput slot
     ap.add_argument("--rounds", type=int, default=2)  # storm_rider --what rc: fresh fights, one combo each; bombs: runs
@@ -16104,7 +16155,12 @@ def main():
     copies = bench.launch(env)
     out.append(f"pids: A {copies[0].proc.pid}, B {copies[1].proc.pid}")
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
-        bench.set_title(c.hwnd, f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}")
+        # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
+        # the windows show then is the fallback, not normal play (your request 2026-12-06).
+        forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + [
+            e for e in a.env if "MISS" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else [])
+        bench.set_title(c.hwnd, f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
+                                + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]"))
     try:
         if a.live_fake:
             import threading

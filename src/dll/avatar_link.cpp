@@ -478,6 +478,7 @@ bool Capture(AvatarPacket& p) {
         PartyHudOwnDrive(p.drive);  // for the other game's gauge of our copy (TODO 3.24)
         std::uintptr_t actor = ReadAt<std::uintptr_t>(exe + game::kListHead);
         std::uintptr_t lying = MickeyRescueSora();  // our Mickey is out: the other game shows our Sora lying
+        if (lying && !MickeyRescueSoraKept()) lying = 0;  // the game no longer keeps it: the list head's pose
         std::uintptr_t handBack = lying ? 0 : MickeyHandBackSora();  // Mickey left, still the list head a while
         if (lying) actor = lying;
         if (handBack) actor = handBack;
