@@ -297,7 +297,7 @@ world_sync.cpp:2555 (grab_sync, reaction_sync, spawn_sync), summon_sync OwnLoad 
 `live::RoomEpoch` (step 5d: all 7 keys that missed a reload of the same room). Checks run from a hook keep the map id
 beside the epoch (grab_sync's grab records, companion_heal, world_census's think trace); checks in frame code use the
 epoch alone (grab_sync's scope, shared_move, companion_sync's held press). grab_sync's ride state (:3916) keeps no
-address and still compares the map id alone.
+address; it uses both too (a hook check).
 
 **Where actors live (a design note, not checked for every kind):** our Sora, Donald and Goofy were seen inside the
 exe's data section (MODLOG session 1), which `KnownArea` covers. If every actor is there, a stale actor pointer

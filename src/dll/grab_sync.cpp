@@ -3912,8 +3912,15 @@ void GrabSyncAfterUpdate(std::uintptr_t actor) {
         if (target && static_cast<std::int32_t>(target - g_cutMs) > static_cast<std::int32_t>(kStreamEndMs))
             EndStream("a script place with no held place for 2 s");
     }
-    static std::uint32_t room = 0;  // a let go lost with the room (link down, a load): not kept into the next grab
-    if (RoomNow() != room) room = RoomNow(), g_ownPlaceOurs = 0, g_rideSpeed = 0.0f, g_flown = false, g_dirSet = false;
+    // A let go lost with the room or a reload of it (link down, a load, a Retry): not kept into the next grab. From a
+    // hook: the map id stays beside the load epoch, which moves only at the next frame's start.
+    static std::uint32_t room = 0, epoch = 0;
+    if (RoomNow() != room || live::RoomEpoch() != epoch) {
+        if (RoomNow() == room && (g_ownPlaceOurs || g_flown || g_dirSet) && Logs())
+            Log("grab sync: the room reloaded: our ride state dropped (own place %d, flown %d, direction %d)",
+                g_ownPlaceOurs, g_flown, g_dirSet);
+        room = RoomNow(), epoch = live::RoomEpoch(), g_ownPlaceOurs = 0, g_rideSpeed = 0.0f, g_flown = false, g_dirSet = false;
+    }
     if (g_ownPlaceOurs == 3 && g_frame - g_ownPlaceOursFrame > kJumpMaxFrames) {  // its let go lost (code review)
         g_ownPlaceOurs = 0, g_flown = false, g_dirSet = false;
         Log("grab sync: a jump both make with no let go after 30 s: our game's jump ends here");
