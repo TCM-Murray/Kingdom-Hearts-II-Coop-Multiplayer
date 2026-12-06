@@ -468,10 +468,13 @@ struct EffectPair {
     std::uint64_t started;  // research: GetTickCount64 at the start, for the alive checks below
     std::uint8_t checks;
     char what[40];
+    live::Held held;  // ours, taken after its start: an effect made at its address since is counted (8.15)
 };
 EffectPair g_effects[kEffectSlots];
 int g_effectNext = 0;
 std::uint32_t g_applied = 0, g_notOurs = 0, g_noEffect = 0, g_effectGone = 0, g_effectFinished = 0, g_failed = 0;
+std::uint32_t g_effectRemade = 0, g_fxHeld = 0, g_fxNotHeld = 0;  // the pairs' takes (live::TakeEffect) and remakes counted
+int g_testFxMiss = 0;  // KH2COOP_TEST_FX_MISS=N: a fake event at every Nth held effect of ours (the count's bench)
 // The effect system's mode (game::kEffectMode; Ghidra, 2026-10-16): 1 in the field. exe+0x2C4440(mode) switches it (to
 // 3 from exe+0x29B590, 0x29B600, 0x1512B0) and exe+0x2C4420 puts the old one back. A bound effect started in mode 3 takes its
 // owner for another kind of object (exe+0x2C5F70 -> exe+0x2FF110 reads owner+0x30 as a model), but the game has linked
@@ -1101,6 +1104,15 @@ void Run(const Event& e) {
             ++g_effectFinished;
             // 0/85 doesn't test the part (exe+0x2BE8F0 -> exe+0x2C2830 writes part+0x91, F382): 0/51 does, same finish.
             if (index == 85) index = 51;
+        } else if (pair.held.at && !live::SameEffect(pair.held)) {
+            // Same part, but an effect made at its address since (F1155): counted, the call still runs (your pick
+            // 2026-12-06: a loop remade in place is still the one the host's call means; a refused end left one running).
+            static int logged = 0;
+            if (logged++ < 5)
+                Log("world mirror: the host's %u/%u runs on our effect 0x%08X, made again at its address since its "
+                    "start (live: counted, not refused)", e.table, e.index, pair.ours);
+            ++g_effectRemade;
+            if (g_effects[i].host == pair.host) g_effects[i].held = live::TakeEffect(DecodeHandle(pair.ours));  // once
         }
         args[0] = kTagAddr | pair.ours;
     } else if (IsActorKind(kind)) {
@@ -1316,6 +1328,10 @@ void Run(const Event& e) {
             p = {e.result, ours, EffectPart(ours), GetTickCount64(), 0, {}};
             std::snprintf(p.what, sizeof(p.what), "%s effect %d", Model(actor),
                           static_cast<int>(static_cast<std::uint32_t>(e.args[0])));
+            p.held = live::TakeEffect(DecodeHandle(ours));  // after the start returned: its make came first
+            ++(p.held.at ? g_fxHeld : g_fxNotHeld);
+            if (p.held.at && g_testFxMiss > 0 && g_fxHeld % g_testFxMiss == 0)
+                live::OnActorFree(p.held.at);  // test: an event at its address, as a remake there would make
         }
     }
     // A part shown or hidden, a voice or a sound: what the benches read (their own count).
@@ -1414,6 +1430,14 @@ int OurEffect(std::uint32_t host) {
     int i = 0;
     while (i < kEffectSlots && g_effects[i].host != host) ++i;
     if (i == kEffectSlots || !host || !g_effects[i].part || EffectPart(g_effects[i].ours) != g_effects[i].part) return -1;
+    if (g_effects[i].held.at && !live::SameEffect(g_effects[i].held)) {  // made again at its address (F1155): counted
+        static int logged = 0;
+        if (logged++ < 5)
+            Log("world mirror: a host state runs on our effect 0x%08X, made again at its address since its start (live: "
+                "counted, not refused)", g_effects[i].ours);
+        ++g_effectRemade;
+        g_effects[i].held = live::TakeEffect(DecodeHandle(g_effects[i].ours));  // counted once per remake
+    }
     return i;
 }
 bool HeldStartFor(std::uint32_t host) {
@@ -1719,6 +1743,10 @@ void WorldMirrorInit(bool host) {
     g_on = true;
     g_host = host;
     g_twinEnd = EnvInt("KH2COOP_TWIN_END", 1) != 0;
+    g_testFxMiss = EnvInt("KH2COOP_TEST_FX_MISS", 0);
+    if (g_testFxMiss > 0)
+        Log("world mirror: TEST (KH2COOP_TEST_FX_MISS=%d): a fake event at every %d-th effect of ours we hold, so the "
+            "host's next call on it counts a remake (the call still runs)", g_testFxMiss, g_testFxMiss);
     Log("world mirror: the host's effect ends %s the friend's own ones of them (KH2COOP_TWIN_END on both PCs, TODO "
         "1.295, 1.341)", g_twinEnd ? "also end" : "don't end");
     g_rcZonesFromHost = EnvInt("KH2COOP_RC_ZONES_FROM_HOST", 1) != 0;
@@ -2432,13 +2460,15 @@ void WorldMirrorFrame() {
     } else
         Log("world mirror: host calls run %u (%u on our enemy bound to the host's at another address), not for a "
             "bound enemy of ours %u, effect not known %u, our effect already gone %u (ended by itself, finished by the "
-            "host's kill %u), failed %u; strikes on our Sora "
+            "host's kill %u), made again at its address %u (counted, the calls ran; ours held %u, not held %u), failed "
+            "%u; strikes on our Sora "
             "%u (failed %u); vacuums made %u, vacuum calls run %u; states set %u (no effect of ours %u, no actor %u); "
             "held for our copy's binding %u (bound in time %u), states held behind their start %u (run %u); own RC "
             "zone calls dropped %u; own effects hidden %u%s; twin ends run %u (on our script's own %u), gone already %u, "
             "no record %u, none that age %u, refused %u, born-bit-0 left %u, failed %u; own effect records in use %d "
             "of %d (live ones overwritten %u)",
-            g_applied, g_byNumber, g_notOurs, g_noEffect, g_effectGone, g_effectFinished, g_failed, g_strikes,
+            g_applied, g_byNumber, g_notOurs, g_noEffect, g_effectGone, g_effectFinished, g_effectRemade, g_fxHeld,
+            g_fxNotHeld, g_failed, g_strikes,
             g_strikesFailed,
             g_vacuumsMade, g_vacuumCalls, g_statesApplied, g_statesNoEffect, g_statesNoActor, g_heldEvents, g_heldRan,
             g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText(), g_twinRan, g_twinRanScript,
