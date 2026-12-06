@@ -1,10 +1,10 @@
 # Liveness registry: the design (TODO 8.15)
 
-**Design only.** Session 97, 2026-12-06. Your picks: design now, code after a two-PC run of 1.367-1.370 and 1.373; the
-five weakest first. Made from one read-only research pass at commit `e4e5a98` (four agents: actors, files, effects and
-weapons, room keys with the API and prior art; one skeptic over all four), then the advisor's review (its five
-fixes are in). Nothing here was
-run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed in
+Session 97, 2026-12-06. Your picks: design first, the five weakest first; step 1's benches and step 2 (the core)
+before the two-PC run of 1.367-1.370 and 1.373 (section 7). Made from one read-only research pass at commit `e4e5a98`
+(four agents: actors, files, effects and weapons, room keys with the API and prior art; one skeptic over all four),
+then the advisor's review (its five fixes are in). Benched: step 1 (section 2) and step 2 (section 6); no consumer
+yet. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed in
 [`LIVENESS_INVENTORY.md`](LIVENESS_INVENTORY.md). Line numbers drift: search for the name.
 
 ## 1. What the registry answers
@@ -57,7 +57,7 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
 - **Free callbacks never call `Same`:** they run inside the free; they compare addresses and read through `ReadAny`.
 - **Where the game reads a pointer we planted** (the HUD party entry, the menu owner +0xAE0, the camera target
   `exe+0x718CB0`, the grab scope), the once-a-frame list walk stays, as an AND with `Same`.
-- **The free hook's install result is checked** (form_look ignores it today). If it failed, nothing is taken (every
+- **The free hook's install result is checked** (step 2: `live::FreeHooked`). If it failed, nothing is taken (every
   use takes its not-there branch) and one line says so; co-op on or off already moves the epoch.
 - **One writer:** the map and the counters are written in the free and maker hooks and read in hooks and OnFrame; all
   of them ran on one thread in each game of 9 bench runs (F1157), so no lock is planned.
@@ -99,7 +99,9 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
    result checked; a dev switch (`kh2cmd live fake <copy|sora|address hex>`) that fakes a free event for a held
    object, so every absent branch can be benched; `game.hpp`'s `kIsActorValid` comment fixed (it cites F915 / L2089,
    Experience Boost entries; the facts are the section 1 row and L1602). No consumer yet. **Built, not committed**
-   (session 97, build `9a78f67da448`): `liveness_test` PASS; benches live_core, room_smoke, saferead PASS. As built:
+   (session 97, build `9a78f67da448`): `liveness_test` PASS; benches live_core and room_smoke PASS on it and on the
+   build before the review's fixes (`ab6e8528b012`), saferead on that one only (the fixes don't touch the safe read).
+   As built:
    the epoch rule in `Book` (tested without the game); a take refused in the frame of its address's free; `live hold`
    keeps a test value; the names `loser` and `third` come with their holders (steps 3, 4), an address covers them now;
    the weapon take and `FileRef` come with their first consumers.
@@ -128,8 +130,8 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
 - `SameEffect` means 'not remade', not 'still playing': an effect has no end event, and an ended one keeps its part
   until its block is reused. An effect consumer needs an end event first.
-- Whether `kIsActorValid` refuses an address in the same frame as its free is untested (F1153 is the next frame); the
-  core refuses a take in that frame instead.
+- Whether `kIsActorValid` refuses an address in the same frame as its free is untested; the core refuses a take there
+  until the next OnFrame's `live::Frame`, which is where step 1 checked freed addresses (F1153): no gap between them.
 - **Prior art:** Volpestyle's KH2 co-op walks the active list before any read of a held actor and requires +0x918 to lie
   in the exe image (a freed clone once read 0x3F800000 there and crashed); for enemies it keys by the spawn links
   +0x9E8 / +0x9F0 (L111), which only spawned enemies have (L309).
