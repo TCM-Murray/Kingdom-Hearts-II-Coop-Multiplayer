@@ -2307,49 +2307,59 @@ void WorldSyncOnParts(const char* buf, int n) {
 // reaction'; a kill is held back there), with no copy to stand in as its attacker, or when the game's handler left
 // before the damage (L2046): the friend's damage still counts (TODO 1.40).
 bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
+    // `le` points into g_enemies: if the hit handler frees the enemy, the free's swap-remove moves another entry (or
+    // leaves the dead one) there, so after the handler only these locals are read and the entry is looked up again.
+    const std::uintptr_t actor = le.actor;
+    const std::uint16_t netId = le.netId;
     const char* model = Model(le.objId);
     int stat = static_cast<int>(c.info & 0xFF);
-    const std::int32_t* part = stat ? PartOf(le.actor, stat) : nullptr;
-    int before = stat ? (part && part[1] > 0 ? part[0] : 0) : Hp(le.actor);
+    const std::int32_t* part = stat ? PartOf(actor, stat) : nullptr;
+    int before = stat ? (part && part[1] > 0 ? part[0] : 0) : Hp(actor);
     if (gone || before <= 0) {  // as its HP claim: nothing left to take, or the game is taking the enemy away (1.146)
         static std::uint32_t drops = 0;
         if (++drops <= 60)
-            Log("world: friend hit our#%u %s part %d for %d dropped: %s", le.netId, model, stat, c.damage,
+            Log("world: friend hit our#%u %s part %d for %d dropped: %s", netId, model, stat, c.damage,
                 gone ? gone : "nothing left to take");
         return true;
     }
-    if (GrabSyncHoldsPlayer(le.actor)) return false;
+    if (GrabSyncHoldsPlayer(actor)) return false;
     int damage = c.damage;
     // The game's rule: Mickey's hits leave a boss at 1 HP at least (TODO 1.109, as ApplyClaims).
     if (!stat && damage >= before && model && model[0] == 'B' && model[1] == '_' && MickeyTheirsOut()) {
         damage = before - 1;
-        Log("world: friend's Mickey hit our#%u %s for %d: %s (Mickey can't finish a boss)", le.netId, model, c.damage,
+        Log("world: friend's Mickey hit our#%u %s for %d: %s (Mickey can't finish a boss)", netId, model, c.damage,
             damage > 0 ? "HP kept at 1" : "no damage (at 1 HP)");
     }
     PlayedHit out {};
     g_playingHit = g_recordingClaim = true;  // the handler records the copy as its attacker: not a hit of this frame's own
-    bool played = PuppetPlayHit(le.actor, damage, c.info, c.shape, c.attack, c.revenge, &out);
+    bool played = PuppetPlayHit(actor, damage, c.info, c.shape, c.attack, c.revenge, &out);
     g_playingHit = g_recordingClaim = false;
     if (!out.applied) {
         if (g_hitsHpOnly < 60)
-            Log("world: friend hit our#%u %s for %d: takes HP only, %d (%s)", le.netId, model, c.damage, c.taken,
+            Log("world: friend hit our#%u %s for %d: takes HP only, %d (%s)", netId, model, c.damage, c.taken,
                 played ? "the game's hit handler left before the damage" : "not played: no copy or no class entry");
         return false;
     }
     if (!played) {  // a fault after the HP apply: its HP is taken
-        Log("world: friend hit our#%u %s for %d: the game's hit handler faulted after the damage", le.netId, model, c.damage);
+        Log("world: friend hit our#%u %s for %d: the game's hit handler faulted after the damage", netId, model, c.damage);
         return true;
     }
-    int after = stat ? part[0] : Hp(le.actor);
+    LocalEnemy* now = LocalFor(actor);
+    if (!now || now->netId != netId) {  // freed in the handler: its HP was taken, nothing more is read off it
+        static std::uint32_t freed = 0;
+        if (++freed <= 20) Log("world: friend hit our#%u %s for %d: the game freed it in the hit handler", netId, model, c.damage);
+        return true;
+    }
+    int after = stat ? part[0] : Hp(actor);
     // Sent from the cache, filled before this: the 1000th kill ends the crowd in this frame (TODO 1.153).
-    if (!stat && le.cachedOk) le.cached.hp = after;
+    if (!stat && now->cachedOk) now->cached.hp = after;
     ++g_claimsApplied;
     ++g_hitsPlayed;
     char revenge[64] = "";
     if (out.revengeClass)
         std::snprintf(revenge, sizeof(revenge), ", revenge %.2f -> %.2f (x%.2f)", out.revengeBefore, out.revengeAfter, c.revenge);
     Log("world: friend hit our#%u %s for %d: HP %d -> %d; played whole (part %d, attack %u, reaction %u, kind %u), its "
-        "scripts told %d time(s)%s", le.netId, model, c.damage, before, after, stat,
+        "scripts told %d time(s)%s", netId, model, c.damage, before, after, stat,
         static_cast<unsigned>(c.attack[2] | c.attack[3] << 8), (c.info >> 8) & 0xFF, (c.info >> 16) & 0xFF, out.tells, revenge);
     return true;
 }
@@ -2372,9 +2382,13 @@ void PlayHitClaims() {
             ++i;
             continue;
         }
+        // `le` points into g_enemies: the hit handlers below can free the enemy (see PlayEnemyHit); read these after.
+        const std::uintptr_t actor = le->actor;
+        const std::uint16_t netId = le->netId;
+        const std::uint32_t objId = le->objId;
         char why[160];
-        const char* gone = ScriptGone(le->actor, why, sizeof(why));
-        bool noStats = !ReadAt<std::uintptr_t>(le->actor + kActorStats);
+        const char* gone = ScriptGone(actor, why, sizeof(why));
+        bool noStats = !ReadAt<std::uintptr_t>(actor + kActorStats);
         if (!noStats) {  // an enemy with HP (step 2); with the switch off here its damage still counts
             if ((g_playHits && PlayEnemyHit(*le, c, gone)) || c.taken <= 0) {  // played, or the friend's game took none
                 g_claims[i] = g_claims[--g_claimCount];
@@ -2388,14 +2402,17 @@ void PlayHitClaims() {
             }
             continue;
         }
-        int before = ReadAt<std::int32_t>(le->actor + kActorMotion), after = before;
+        int before = ReadAt<std::int32_t>(actor + kActorMotion), after = before;
         g_recordingClaim = true;  // the handler records the copy as its attacker: not a hit of this frame's own
-        bool played = !gone && noStats && PuppetPlayHit(le->actor, c.damage, c.info, c.shape, c.attack);
+        bool played = !gone && noStats && PuppetPlayHit(actor, c.damage, c.info, c.shape, c.attack);
         g_recordingClaim = false;
-        if (played) after = ReadAt<std::int32_t>(le->actor + kActorMotion), ++g_hitClaimsPlayed;
-        if (g_hitClaimsPlayed <= 200 || !played)
+        const LocalEnemy* now = played ? LocalFor(actor) : nullptr;
+        const bool freed = played && (!now || now->netId != netId);  // freed in the handler: nothing read off it
+        if (played) ++g_hitClaimsPlayed;
+        if (played && !freed) after = ReadAt<std::int32_t>(actor + kActorMotion);
+        if (g_hitClaimsPlayed <= 200 || !played || freed)
             Log("world: friend hit our#%u %s (no HP): %s, its motion %d -> %d (its run +%u, due frame %llu, played %llu)",
-                le->netId, Model(le->objId),
+                netId, Model(objId), freed ? "the hit played and the game freed it in the handler" :
                 played ? "the hit played" : gone ? gone : noStats ? "not played (exception)" : "not played: it has HP",
                 before, after, c.runGap, static_cast<unsigned long long>(c.due), static_cast<unsigned long long>(ran));
         g_claims[i] = g_claims[--g_claimCount];
