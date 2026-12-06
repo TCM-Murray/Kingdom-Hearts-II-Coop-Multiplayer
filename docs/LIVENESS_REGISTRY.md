@@ -3,8 +3,8 @@
 Session 97, 2026-12-06. Your picks: design first, the five weakest first; step 1's benches and step 2 (the core)
 before the two-PC run of 1.367-1.370 and 1.373 (section 7). Made from one read-only research pass at commit `e4e5a98`
 (four agents: actors, files, effects and weapons, room keys with the API and prior art; one skeptic over all four),
-then the advisor's review (its five fixes are in). Benched: step 1 (section 2) and step 2 (section 6); no consumer
-yet. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed in
+then the advisor's review (its five fixes are in). Benched: step 1 (section 2), step 2 and step 3's three consumers
+(section 6). Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed in
 [`LIVENESS_INVENTORY.md`](LIVENESS_INVENTORY.md). Line numbers drift: search for the name.
 
 ## 1. What the registry answers
@@ -69,7 +69,7 @@ yet. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed 
 | party_hud `g_thirdActor` | once a frame (`PuppetCloneActor`); nothing in the HUD hooks | `ThirdWanted` and `GaugeUpdateFor`: `Same` with the copy's stamp from puppet before any read or write; `HasStats` through `ReadAny` | the gauge hides (`ThirdWanted` 0); `GaugeUpdateFor` returns without the swap | hud / hud2 with a warp and a same-room reload; `alone` |
 | form_look `g_weaponOwnMotions` | nothing (R11); safe only through other code | nothing held: the Keyblade's own .mset found by name in the file list at the Revert (your pick, section 7) | `Reuse` keeps the current motions: no motion from a gone file | formlook --auto --one, a test switch that lets go of the own .mset, then the peer Reverts |
 | mickey_sync `g_loserSora` | non-zero only; `__try` around the HUD and camera sets | `== *kKeptSora` (`exe+0x2A11268`) and `Same` while our Mickey is out; `Same` only after (L2271) | that use is refused (the game's own menu owner, no HUD or camera set); `MickeySyncFrame` stays the only 'forget', which unblocks input | mickey_coop with a warp or Continue mid-rescue |
-| downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` at each hook use (not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue) | `HookEffectStart` lets the effect start; `DownedAfterUpdate` returns | downed / getup with a warp and a Revert while down |
+| downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` at each hook use (not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue) | `HookEffectStart` lets the effect start; `DownedAfterUpdate` returns; `DownedFrame` ends the down (`GoUp`) when the list head is at the same address but not the Sora taken (as built this leaves the same Sora lying, unhandled: section 8) | downed / getup with a warp and a Revert while down |
 | puppet `g_clone` | `CloneAlive` for HP victims; only `!g_clone` for no-HP victims and the script hit | HP victims: `CloneAlive` and `Same`; no-HP victims and `PuppetTellScriptHit`: `Same` only (a paused copy still counts, as with `!g_clone` today); stamped where `HookPerEntityUpdate` sees it (not at `PuppetFrame`'s commit: a free can land between) | `PuppetPlayHit` false: the HP-only path; `PuppetTellScriptHit` false: its 'NOT told' line | core_hit / orbs with `alone` or a reload while claims wait |
 
 ## 5. What stays as it is
@@ -98,7 +98,7 @@ yet. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed 
 2. **The core:** `src/dll/liveness.hpp` / `.cpp` (epoch, address events, `Held`, `Same`, takes); the free hook's
    result checked; a dev switch (`kh2cmd live fake <copy|sora|address hex>`) that fakes a free event for a held
    object, so every absent branch can be benched; `game.hpp`'s `kIsActorValid` comment fixed (it cites F915 / L2089,
-   Experience Boost entries; the facts are the section 1 row and L1602). No consumer yet. **Built, not committed**
+   Experience Boost entries; the facts are the section 1 row and L1602). No consumer yet. **Committed `f672df6`**
    (session 97, build `9a78f67da448`): `liveness_test` PASS; benches live_core and room_smoke PASS on it and on the
    build before the review's fixes (`ab6e8528b012`), saferead on that one only (the fixes don't touch the safe read).
    As built:
@@ -106,7 +106,12 @@ yet. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects are listed 
    keeps a test value; the names `loser` and `third` come with their holders (steps 3, 4), an address covers them now;
    the weapon take and `FileRef` come with their first consumers.
 3. **puppet first** (it gives the copy's stamp the others check), **then party_hud and downed,** one commit each with
-   its absent-case bench; then a two-PC run.
+   its absent-case bench; then a two-PC run. **puppet `ad7f311` and party_hud `b24797c` committed; downed built,
+   benched, held** (section 8; session 97; each bench on its own build): puppet `ae62d37db77d`, + party_hud `19564148fd39`, + downed `7b4d1fba1a3a`. As built: `live fake <who>
+   <frames>` repeats the fake each frame (1-600) and the benches' `--live-fake NAME,WHO,SECONDS,FRAMES[,EVERY]` sends
+   it mid-run; every bench prints each game's `live` line at its end; the new bench `downed_live` (a down in a Drive
+   Form, the Revert, then `--what warp` or `fake`). `HookFaceLookup` is left as it is: it reads the copy only after the
+   game's own lookup of it in that call.
 4. **mickey_sync, form_look;** then a two-PC run.
 5. **Merges:** the 3 private `kIsActorValid` wrappers, the 4 list walks, `HolderKeeps` / `HolderHolds`, the 12 room
    keys that guard held pointers (7 miss a same-room reload), then effects and files.
@@ -128,6 +133,11 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
   and it misses a looped entry remade at its own address (F1155).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
+- downed's end on a refusal (`GoUp`) skips the get-up: a false refusal (a full map, the fake) leaves the same Sora
+  lying at 1 HP with no down handling it (bench `downed_live --what fake`, session 97), and the check at the top of
+  `DownedAfterUpdate` stops the down's own steps while refused. Open: your call before downed's commit.
+- With `PUPPET=0` (kh2coop.ini) the free hook isn't installed (`FormLookInit` runs from `PuppetInit`): every take is
+  refused.
 - `SameEffect` means 'not remade', not 'still playing': an effect has no end event, and an ended one keeps its part
   until its block is reused. An effect consumer needs an end event first.
 - Whether `kIsActorValid` refuses an address in the same frame as its free is untested; the core refuses a take there
