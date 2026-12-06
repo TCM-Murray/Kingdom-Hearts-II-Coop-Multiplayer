@@ -61,6 +61,25 @@ def main_window(pid):
     return found[0] if found else None
 
 
+def hide_console(pid):
+    """Hides a bench copy's loader console (showConsole in mods-manager.yml; your own game keeps it). It takes focus as
+    it opens: a click there froze a copy ('Select' title) and a Ctrl+C ended one (session 97). True if one was hidden."""
+    hidden = []
+
+    def cb(hwnd, _):
+        owner = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, cls, 64)
+        if owner.value == pid and cls.value == "ConsoleWindowClass" and user32.IsWindowVisible(hwnd):
+            user32.ShowWindow(hwnd, 0)  # SW_HIDE
+            hidden.append(hwnd)
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(cb), 0)
+    return bool(hidden)
+
+
 def launch(name, pad, listen, peer, vpad=0, extra=()):
     env = dict(os.environ, SteamAppId="2552430", SteamGameId="2552430",
                KH2COOP_PAD=str(pad), KH2COOP_BACKGROUND="1",
@@ -83,10 +102,12 @@ def wait_window(proc, timeout=60):
     while time.time() < end:
         if proc.poll() is not None:
             raise SystemExit(f"pid {proc.pid} exited (code {proc.returncode})")
+        if hide_console(proc.pid):
+            print(f"pid {proc.pid}: the loader's console hidden")
         hwnd = main_window(proc.pid)
         if hwnd:
             return hwnd
-        time.sleep(0.5)
+        time.sleep(0.1)
     raise SystemExit(f"pid {proc.pid}: no window after {timeout}s")
 
 
