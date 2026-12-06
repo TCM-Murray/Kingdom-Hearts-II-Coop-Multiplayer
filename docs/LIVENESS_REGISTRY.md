@@ -107,7 +107,7 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    the weapon take and `FileRef` come with their first consumers.
 3. **puppet first** (it gives the copy's stamp the others check), **then party_hud and downed,** one commit each with
    its absent-case bench; then a two-PC run. **puppet `ad7f311` and party_hud `b24797c` committed; downed rebuilt
-   with your option A (section 7), `f11853e7ee44`, benched, not committed** (session 97; each bench on its own build): puppet `ae62d37db77d`, + party_hud `19564148fd39`, + downed `7b4d1fba1a3a`. As built: `live fake <who>
+   with your option A (section 7), `de280e5b4df7`, benched, not committed** (session 97; each bench on its own build): puppet `ae62d37db77d`, + party_hud `19564148fd39`, + downed `7b4d1fba1a3a`. As built: `live fake <who>
    <frames>` repeats the fake each frame (1-600) and the benches' `--live-fake NAME,WHO,SECONDS,FRAMES[,EVERY]` sends
    it mid-run; every bench prints each game's `live` line at its end; the new bench `downed_live` (a down in a Drive
    Form, the Revert, then `--what warp` or `fake`). `HookFaceLookup` is left as it is: it reads the copy only after the
@@ -137,8 +137,9 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   and it misses a looped entry remade at its own address (F1155).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
 - With `PUPPET=0` (kh2coop.ini) the free hook isn't installed (`FormLookInit` runs from `PuppetInit`): every take is
-  refused, so during a down the Keyblade reads never run (the weapons aren't hidden at the get-up). Not benched: the
-  Revert while down needs puppet's command hook.
+  refused, so during a down the Keyblade reads never run (the weapons aren't hidden at the get-up). Benched in its
+  place by `downed_live --what refused` (the stamp refused through a whole down); `PUPPET=0` itself isn't: the Revert
+  while down needs puppet's command hook.
 - `SameEffect` means 'not remade', not 'still playing': an effect has no end event, and an ended one keeps its part
   until its block is reused. An effect consumer needs an end event first.
 - Whether `kIsActorValid` refuses an address in the same frame as its free is untested; the core refuses a take there
