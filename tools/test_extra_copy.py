@@ -607,6 +607,7 @@ def downed_live(copies, a, out):
     before = find(host.since(marks["A"]), "(liveness)")
     out.append(f"down on the normal Sora: {(moved or ['no'])[0][13:150]}; liveness lines so far {len(before)}")
     m2 = host.mark()
+    pools = bench.PoolWatch([host])  # the Keyblade's appear flash, unskipped each frame, filled the pool (MODLOG 640)
     if a.what == "fake":
         r = kh2cmd.query(bench.COPIES["A"]["debug"], "live fake sora 60") or ["no answer"]
         out.append(f"live fake: {r[0][:150]}")
@@ -659,7 +660,20 @@ def downed_live(copies, a, out):
     for c in copies:
         out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}")
     out.append(f"the down's end by the {a.what}: {(ended or ['NOT seen'])[0][13:150]}")
-    return (bool(down) and bool(moved) and not before and bool(ended)
+    # The Keyblade's hiding while down (fake, refused): its flash skipped, the effect pool near rest (a review found
+    # the skip waiting on the stamp while the hiding went on, 2026-12-06).
+    flash_ok = True
+    if a.what in ("fake", "refused"):
+        back = find(host.since(m2), "control is back")
+        after = lambda: [l for l in find(host.since(m2), "Keyblade flashes skipped") if back and l[:12] > back[0][:12]]
+        bench.wait("the downed stats line after the end", lambda: after(), 15, [host])
+        n = re.search(r"Keyblade flashes skipped (\d+)", after()[-1])
+        skipped = int(n.group(1)) if n else 0
+        peak = max((v for _, v in pools.samples["A"]), default=0)
+        out.append(f"Keyblade flashes skipped {skipped}; effect pool from the fake on: {pools.summary('A')}")
+        flash_ok = skipped > 0 and peak < 200 * 1024
+    pools.stop()
+    return (bool(down) and bool(moved) and not before and bool(ended) and flash_ok
             and all(c.alive() and not c.crash for c in copies))
 
 

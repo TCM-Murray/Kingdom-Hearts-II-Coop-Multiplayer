@@ -401,7 +401,9 @@ std::uint64_t __fastcall HookEffectStart(std::uintptr_t actor, std::uint64_t id,
                 static_cast<std::uint32_t>(id));
     if (g_weaponHold && g_actor &&
         reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == ExeBase() + kReshowFlashReturn &&
-        g_actor == Sora() && live::Same(g_actorHeld) &&  // else the effect starts as usual
+        // The list head this frame, compared through ReadAt: no stamp here. Our Sora's own update hides the Keyblade
+        // each frame even with the stamp refused, and each re-show would start this flash (MODLOG 640; review 2026-12-06).
+        g_actor == Sora() &&  // else the effect starts as usual
         (actor == ReadAt<std::uintptr_t>(g_actor + kWeapons) || actor == ReadAt<std::uintptr_t>(g_actor + kWeapons + 8))) {
         ++g_flashesSkipped;
         return 0;  // the caller ignores the result
