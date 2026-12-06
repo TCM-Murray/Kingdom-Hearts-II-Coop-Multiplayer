@@ -133,7 +133,8 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    (`7f3998d`), no new type; weapons: the bench `live_weapons` (F1164), then the copy's second Keyblade taken at its
    build and put back only while `live::Unmoved` (`4d94dc7`); the other weapon holders keep their checks (inventory).
    Effects: world_mirror's pairs take their effect and count a same-part remake, the host's call still running
-   (`46b657d`); motion_mirror's holders take nothing. Step 5 is done.
+   (`46b657d`); motion_mirror's holders take nothing. Step 5 is done. Then (your pick, 2026-12-07) the stand-in's
+   Keyblade is taken at its make and used only while `live::Unmoved` (F1167, `1b13c7f`).
 
 At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
@@ -172,12 +173,13 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 ## 8. Risks still open
 
 - A free that skips `exe+0x3B4E80`, followed by the same kind of object at that address, passes every layer: none in
-  9 bench runs (F1151) nor in two crowd rooms (F1165). The crowd's own actor is open (F1166, L2265): the factory hook saw its address
-  returned 26-30 times with no free through the hook between; nothing takes one.
-- In a 90 s bench of the 1000 Heartless (one-hit kills) the map peaked at 4078 addresses (host) and 2822 (friend) of
-  the 6144 that raise the floor, which didn't rise (Shan-Yu's swarm: 1540 / 1286). A full fight may reach it: then every
-  value held with `live::Same` is refused at once (`live::Unmoved` ones aren't) and its holder's refusal branch runs.
-  Not benched in game.
+  9 bench runs (F1151) nor in two crowd rooms (F1165). The crowd's own actor: the factory hook saw its address returned 26-30 times with
+  no free through the hook between (F1166); in Ghidra the factory hands back the live crowd controller at each call, for both
+  crowds (L2276); nothing takes one.
+- The whole 1000 Heartless fight on the bench (one-hit kills, 1000 kills in about 3 minutes) peaked the map at 5960
+  addresses (host) and 3796 (friend) of the 6144 that raise the floor, which didn't rise (Shan-Yu's swarm: 1540 /
+  1286). A real fight lasts longer and likely raises it: then every value held with `live::Same` is refused at once
+  (`live::Unmoved` ones aren't) and its holder's refusal branch runs. Not benched in game.
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
   and it misses a looped entry remade at its own address (F1155). A remake world_mirror counts still gets the host's
   call (your pick): a stranger effect could be ended or moved by it; 0 counted in the normal `limit` and `ended_loop`
@@ -224,5 +226,6 @@ each area's counts; you judge what shows on screen.
 | 5d: the room keys | `6090488`, `77a7cad`, `4c04ec7`, `a7c9cb1`, `6454775`, `d9e8f07` (the heal trace), `ba68d2b` (the ride state) | `groundshaker --gs retry-mid --grab-stop 0 --seconds 150` and plain, `xend --seconds 240`, `cerberus`, `heal`, `move_turn` | Groundshaker's grab, then a Retry mid-grab: after it both Soras move and the next grab works; Final Xemnas's desperation move ends normally in both games; a Drive pressed by both at once as before (one refused when they need the same companion); in the logs, 'grab records dropped' only after a reload. Not benched, watch if it comes: a Retry or Continue during Final Xemnas's desperation move (the friend's Xemnas back on the host's brain, both Soras free), and one during Data Xigbar's sniper scope (the scope ends in the friend's game) |
 | 5: holder walks | `c73c31e` | `limit`, the twin end's benches | the friend's Limit effects show and end with the Limit; an enemy effect the host ends ends in the friend's game too |
 | 5: files | `2e24145`, `7f3998d` | `limit --by B --reload-mid 2` and plain, `forms`, `larxene_mem` | a reload or Continue during the other player's Limit: no crash, its effects come back with the Limit; Drives and Reverts with looks as before; in the logs no 'left alone' line |
-| 5: weapons | `4d94dc7` | `second_blade` and `--what fake`, `live_weapons` | the partner in Valor (two Keyblades) through a Keyblade change and a Revert: both Keyblades in its hands; in the logs no 'not put back' |
+| 5: weapons | `4d94dc7`, `1b13c7f` | `second_blade` and `--what fake`, `live_weapons`; `room_smoke --slot 17 --warp 11,2,3D,3D,3D --then-warp D,2,34,34,34` and `--what fake` | the partner in Valor (two Keyblades) through a Keyblade change and a Revert: both Keyblades in its hands; on the Light Cycle the partner's rider shows its Keyblade through its attacks; in the logs no 'not put back', no 'Keyblade ... forgotten' |
 | 5: effects | `46b657d` | `limit` and with `KH2COOP_TEST_FX_MISS=1`, `ended_loop` | effects in the host's fights (Limits, bosses' loops) show and end in the friend's game as before; in the logs, 'made again at its address' near 0 in the friend's summary |
+| 5: the map's floor | (no commit) | `apart --seconds 300` (peaked at 5960 of 6144, no rise) | the 1000 Heartless played to its end: both Soras, the copy and the HUD as usual; in both logs, 'the address map filled' and what each holder did after it |
