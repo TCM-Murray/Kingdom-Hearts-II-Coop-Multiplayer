@@ -69,7 +69,7 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
 | party_hud `g_thirdActor` | once a frame (`PuppetCloneActor`); nothing in the HUD hooks | `ThirdWanted` and `GaugeUpdateFor`: `Same` with the copy's stamp from puppet before any read or write; `HasStats` through `ReadAny` | the gauge hides (`ThirdWanted` 0); `GaugeUpdateFor` returns without the swap | hud / hud2 with a warp and a same-room reload; `alone` |
 | form_look `g_weaponOwnMotions` | nothing (R11); safe only through other code | nothing held: the Keyblade's own .mset found by name in the file list at the Revert (your pick, section 7) | `Reuse` keeps the current motions: no motion from a gone file | formlook --auto --one, a test switch that lets go of the own .mset, then the peer Reverts |
 | mickey_sync `g_loserSora` | non-zero only; `__try` around the HUD and camera sets | `== *kKeptSora` (`exe+0x2A11268`) and `Same` while our Mickey is out; `Same` only after (L2271) | that use is refused (the game's own menu owner, no HUD or camera set); `MickeySyncFrame` stays the only 'forget', which unblocks input | mickey_coop with a warp or Continue mid-rescue |
-| downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` at each hook use (not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue) | `HookEffectStart` lets the effect start; `DownedAfterUpdate` returns; `DownedFrame` ends the down (`GoUp`) when the list head is at the same address but not the Sora taken (as built this leaves the same Sora lying, unhandled: section 8) | downed / getup with a warp and a Revert while down |
+| downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` before each Keyblade read (`HookEffectStart`, the weapon branch of `DownedAfterUpdate`; not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue); the down's own steps keep their old guard (they run in our Sora's own update) | the Keyblade reads wait; `DownedFrame` takes the list head again and the down goes on (your pick 2026-12-06, section 7) | downed / getup with a warp and a Revert while down |
 | puppet `g_clone` | `CloneAlive` for HP victims; only `!g_clone` for no-HP victims and the script hit | HP victims: `CloneAlive` and `Same`; no-HP victims and `PuppetTellScriptHit`: `Same` only (a paused copy still counts, as with `!g_clone` today); stamped where `HookPerEntityUpdate` sees it (not at `PuppetFrame`'s commit: a free can land between) | `PuppetPlayHit` false: the HP-only path; `PuppetTellScriptHit` false: its 'NOT told' line | core_hit / orbs with `alone` or a reload while claims wait |
 
 ## 5. What stays as it is
@@ -106,8 +106,8 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    keeps a test value; the names `loser` and `third` come with their holders (steps 3, 4), an address covers them now;
    the weapon take and `FileRef` come with their first consumers.
 3. **puppet first** (it gives the copy's stamp the others check), **then party_hud and downed,** one commit each with
-   its absent-case bench; then a two-PC run. **puppet `ad7f311` and party_hud `b24797c` committed; downed built,
-   benched, held** (section 8; session 97; each bench on its own build): puppet `ae62d37db77d`, + party_hud `19564148fd39`, + downed `7b4d1fba1a3a`. As built: `live fake <who>
+   its absent-case bench; then a two-PC run. **puppet `ad7f311` and party_hud `b24797c` committed; downed rebuilt
+   with your option A (section 7), `f11853e7ee44`, benched, not committed** (session 97; each bench on its own build): puppet `ae62d37db77d`, + party_hud `19564148fd39`, + downed `7b4d1fba1a3a`. As built: `live fake <who>
    <frames>` repeats the fake each frame (1-600) and the benches' `--live-fake NAME,WHO,SECONDS,FRAMES[,EVERY]` sends
    it mid-run; every bench prints each game's `live` line at its end; the new bench `downed_live` (a down in a Drive
    Form, the Revert, then `--what warp` or `fake`). `HookFaceLookup` is left as it is: it reads the copy only after the
@@ -125,6 +125,9 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   restored after; nothing goes in the friend zip.
 - **Step 2 (later that day):** before that two-PC run too, so the mod isn't held up; the 3-4 waiting areas rule stays
   as it is.
+- **Downed, on a refused stamp (option A):** take our Sora again from the list head and go on with the down; only the
+  Keyblade reads wait for a stamp. Ending the down there (as first built) left a Sora that was still there lying with
+  nothing to get it up; downed takes its stamp once, unlike puppet and party_hud, which take one every frame.
 
 ## 8. Risks still open
 
@@ -133,11 +136,9 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
   and it misses a looped entry remade at its own address (F1155).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
-- downed's end on a refusal (`GoUp`) skips the get-up: a false refusal (a full map, the fake) leaves the same Sora
-  lying at 1 HP with no down handling it (bench `downed_live --what fake`, session 97), and the check at the top of
-  `DownedAfterUpdate` stops the down's own steps while refused. Open: your call before downed's commit.
 - With `PUPPET=0` (kh2coop.ini) the free hook isn't installed (`FormLookInit` runs from `PuppetInit`): every take is
-  refused.
+  refused, so during a down the Keyblade reads never run (the weapons aren't hidden at the get-up). Not benched: the
+  Revert while down needs puppet's command hook.
 - `SameEffect` means 'not remade', not 'still playing': an effect has no end event, and an ended one keeps its part
   until its block is reused. An effect consumer needs an end event first.
 - Whether `kIsActorValid` refuses an address in the same frame as its free is untested; the core refuses a take there
