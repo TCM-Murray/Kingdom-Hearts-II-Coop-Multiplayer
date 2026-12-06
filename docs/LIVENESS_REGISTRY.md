@@ -29,8 +29,9 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
    for the actors it makes, which closes section 8's first risk for them; copy_blade's `Build` and Mickey's spawn
    don't go through it (the skeptic's lead). If it fills, a separate floor rises (every older stamp refused, one log line); the room epoch doesn't move,
    so no file runs its 'room changed' branch mid-room. Step 1's benches: no free bypassed the hook in 9 runs (F1151),
-   frees run in the delete pass, never during an update (F1152), and a same-room reload remade most actors at their
-   old addresses after freeing them (F1154): the free event and the epoch both catch that.
+   frees came from the delete pass or copy_blade's Keyblade end, none during an update (F1152), and a same-room
+   reload remade most actors at their old addresses after freeing them (F1154): the free event and the epoch both
+   catch that.
 3. **Held value:** `struct live::Held { std::uintptr_t at = 0, id = 0; std::uint32_t stamp = 0, epoch = 0; };` A plain
    value dropped by `= {}`: 20+ places clear their structs that way, so a slot table would leak.
 4. **The check** `live::Same(h)`: `kInField != 0` (one byte), `h.epoch == RoomEpoch()`, `h.stamp >= floor`, and no
@@ -43,8 +44,8 @@ run in the game. Game facts cite `VERIFIED_OFFSETS.md` (F / L); the held objects
      effect often takes a freed one's address, usually with a new part, but a looped entry remade there kept its
      part (F1155).
    - Weapons: the owner and the weapon as two `Held`s plus the slot; a use needs `owner+0xD60+8*slot == w`,
-     `w+0xBF8 == owner` (F336) and `Same(w)`. Weapon actors pass `kIsActorValid` (F1156), so a weapon is taken with
-     `TakeActor` like any actor, and each use still checks owner, slot and +0xBF8.
+     `w+0xBF8 == owner` (F336) and `Same(w)`. Our Sora's own weapon actors passed `kIsActorValid` (F1156); weapons
+     made outside the factory (copy_blade's, the stand-in's) are untested: a bench before their take is coded.
    - Files: not a `Held` (a file outlives its room and moves): a `FileRef` {entry, name hash, group, size, offset}
      resolved at each use by a walk of the file list, for callers that run on events, not every frame.
 
