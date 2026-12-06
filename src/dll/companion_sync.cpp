@@ -331,14 +331,13 @@ int MoveNeeds(const std::uint16_t* command) {
 bool OurLimitRuns() { return LimitSyncOurLimit(); }
 
 // Friend: the move that waits for the host's answer. Proof at the carry-out that it is still that press: our Sora is
-// the same actor, its picked command's row is the same, the room is the same, we are in the field and not down; the
-// record itself is our own copy.
+// the same actor, its picked command's row is the same, the room hasn't changed or reloaded (the load epoch), we are in
+// the field and not down; the record itself is our own copy.
 struct HeldMove {
     bool valid;
     std::uint8_t answer;  // 0 none yet, 1 yes, 2 no
     std::uint8_t mask, held;
-    std::uint16_t room;
-    std::uint32_t seq, askedMs;
+    std::uint32_t epoch, seq, askedMs;
     std::uintptr_t actor, row;
     alignas(8) std::uint8_t record[kRecordBytes];
 } g_move {};
@@ -371,7 +370,7 @@ void TurnFrame() {
     std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), row = 0;
     const char* why = sora != m.actor ? "our Sora is another actor now"
                       : !ReadAny(sora + kCommandRow, &row) || row != m.row ? "another command was picked since"
-                      : ReadAt<std::uint16_t>(ExeBase() + game::kNow) != m.room ? "the room changed"
+                      : live::RoomEpoch() != m.epoch ? "the room changed or reloaded"
                       : !ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? "we are not in the field"
                       : DownedIsDown() ? "our Sora is down" : nullptr;
     if (why) {
@@ -1093,7 +1092,7 @@ bool CompanionSyncHoldMove(std::uintptr_t actor, const std::uint16_t* command) {
         if (!ReadAny(reinterpret_cast<std::uintptr_t>(command) + i, reinterpret_cast<std::uint64_t*>(m.record + i))) return false;
     m.valid = true;
     m.mask = static_cast<std::uint8_t>(needs);
-    m.room = Room();
+    m.epoch = live::RoomEpoch();
     m.seq = ++g_turnSeq;
     m.askedMs = now;
     m.actor = actor;
