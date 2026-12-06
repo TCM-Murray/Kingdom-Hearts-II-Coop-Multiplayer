@@ -292,10 +292,12 @@ FxPart :779); walks of holder and record lists (FormLookHolderListed form_look.c
 :1905, world_mirror HolderHolds :976). **Files: 1 shared rule:** FormLookLiveFileAt form_look.cpp:1992 (form_look,
 motion_mirror, summon_sync).
 
-**A room change, 5 keys:** kNow's map id (puppet :3668, grab_sync :764 beside the load epoch), kInField (puppet :3669, with the
-map id), WorldSyncEpoch world_sync.cpp:2555 (grab_sync, reaction_sync, spawn_sync), summon_sync OwnLoad :124,
-companion_heal's own room key :88, the load epoch `live::RoomEpoch` (grab_sync, shared_move: step 5d). The other
-map-id keys miss a reload of the same room.
+**A room change, 5 keys:** kNow's map id (puppet :3668), kInField (puppet :3669, with the map id), WorldSyncEpoch
+world_sync.cpp:2555 (grab_sync, reaction_sync, spawn_sync), summon_sync OwnLoad :124, and the load epoch
+`live::RoomEpoch` (step 5d: all 7 keys that missed a reload of the same room). Checks run from a hook keep the map id
+beside the epoch (grab_sync's grab records, companion_heal, world_census's think trace); checks in frame code use the
+epoch alone (grab_sync's scope, shared_move, companion_sync's held press). grab_sync's ride state (:3916) keeps no
+address and still compares the map id alone.
 
 **Where actors live (a design note, not checked for every kind):** our Sora, Donald and Goofy were seen inside the
 exe's data section (MODLOG session 1), which `KnownArea` covers. If every actor is there, a stale actor pointer
