@@ -124,9 +124,11 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    word: step 5 before the two-PC run): `live::ActorValid` and the new `live::ActorStaying` (also not being removed,
    `+0x9B8` bit 4) replace copy_blade's `Live` and the two `Staying` (their `__try` dropped: F1153, `ReadAny`).
    **5b done `831bf92`:** `live::Listed`, one walk of the actor list through `ReadAt` (no `+0x120` test, unlike `ActorValid`),
-   for world_census, motion_mirror, world_mirror and grab_sync; stand_in keeps its object search. Next the room keys
-   (your word: before the two-PC run); `HolderKeeps` / `HolderHolds`, effects and files wait for your pick (an effect
-   has no end event, section 8).
+   for world_census, motion_mirror, world_mirror and grab_sync; stand_in keeps its object search. **5d done** (the room
+   keys, your word: before the two-PC run): the 7 keys that missed a same-room reload use `live::RoomEpoch()`; a check run
+   from a hook keeps the map id beside it (the epoch moves only at the next frame's start), a check in frame code uses
+   the epoch alone. `HolderKeeps` / `HolderHolds`, effects and files wait for your pick (an effect has no end event,
+   section 8).
 
 At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 
@@ -198,3 +200,4 @@ each area's counts; you judge what shows on screen.
 | mickey_sync | `66295aa` | `mickey_coop` (plain, fake, faketake), `mickey_real` | a Healing Light rescue: the loser's HUD, camera and menu on its Sora, its copy lying in the winner's game, both up; a last-HP rescue (a hit that would KO Mickey ends it, F26): the winner up with half HP, the loser stays down, then up; judge section 7's two readings in play |
 | 5a: the actor check's wrappers | `9223c43` | `limit`, `companions --by A`, `blade` | a Limit with a partner, a Drive and a summon: the same companions leave and come back in both games; a Keyblade changed in the pause menu shows on the partner's copy, also during its Drives |
 | 5b: the actor-list walk | `831bf92` | `limit`, `room_smoke --warp D,2,34,34,34`, `groundshaker --grab-stop 5`, `storm_rider --what rc` | the friend's enemies and objects as in the host's game, through room changes; Groundshaker's grab with the copy going along; the Limit and RC motions on the copy |
+| 5d: the room keys | `6090488`, `77a7cad`, `4c04ec7`, `a7c9cb1`, `6454775` | `groundshaker --gs retry-mid` and plain, `xend --seconds 240`, `cerberus`, `heal`, `move_turn` | Groundshaker's grab, then a Retry mid-grab: after it both Soras move and the next grab works; Final Xemnas's desperation move ends normally in both games; a Drive pressed by both at once as before (one refused when they need the same companion); in the logs, 'grab records dropped' only after a reload |
