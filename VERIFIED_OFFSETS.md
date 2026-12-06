@@ -125,7 +125,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x3B6510(actor, vec)` | `kSetPosTrans` | 1/217 `trap_obj_set_pos_trans`'s body (via `exe+0x42B900`): stops the action, puts the place `+0x670` at vec (w 1), rebuilds the matrix (`exe+0x3CCB90`), sets `+0x9B8` bit 0x1000 (F1084) | fn | two-copy bench, cylinder jumps: run on the friend's Sora | 2026-12-03 |
 | `exe+0x3B6630` | `kEffectStartPlain` | Start one of an actor's effects with no owner: (actor, effect id, a, b) = `exe+0x2C6B30(actor+0x80, id, a, 1, b, 0)`; script call 1/21 `trap_obj_effect_start` uses it (F496). Our DLL makes the other player's Wisdom shots on the copy with it (F498) | fn | Ghidra; Wisdom's trap log; calls on the copy, bench `fx_sync1 --forms 2` | 2026-11-11 |
 | `exe+0x3B6670` | `kEffectStart` | Start an actor's effect: (actor, effect id, u8, u32, u64 attach actor or 0) -> handle; returns 0 if actor+0x80 (its holder) +0 is 0, else `exe+0x2C6B30(actor+0x80, id, u8, 1, u32, attach or actor)` (Ghidra). Our DLL makes a Revert's burst and a form's appear effects on the copy with it (F475, F494) | fn | Ghidra; hooked in downed.cpp; calls on the copy, bench `fx_sync1` | 2026-11-11 |
-| `exe+0x3BA720` | `kActorMayTrigger` / `kIsActorValid` / `kLive` | (actor) → bool: in the entity list and not dying; also SpawnTask's gate for the actor that triggers spawn groups; null/unknown actor → false (exe+0x3BFB70 walks the entity list looking for it), so party loops skip an empty member | fn | Called live by aggro and spawn sync; false for removed actors, false the frame after a free, true for our weapon actors (F1153, F1156) | 2026-12-06 |
+| `exe+0x3BA720` | `kActorMayTrigger` / `kIsActorValid` / `kLive` | (actor) → bool: in the entity list and not dying; also SpawnTask's gate for the actor that triggers spawn groups; null/unknown actor → false (exe+0x3BFB70 walks the entity list looking for it), so party loops skip an empty member | fn | Called live by aggro and spawn sync; false for removed actors, false the frame after a free, true for our weapon actors and for the Sora kept aside in a Mickey rescue (F1153, F1156, F1161) | 2026-12-06 |
 | `exe+0x3BA840(actor)` | `kIsHidden` | → the actor is hidden | fn | copy_blade.cpp: the copy's Keyblade built while the copy was hidden (its player in the menu) logged 'hidden' and stayed so; visible again with the copy (bench `blade` (two copies, session 44)) | 2026-10-25 |
 | `exe+0x3BE2B0` | `kSetTarget` | SetTarget(slot, mode, enemy). Mode 0 = player (or the priority list at exe+0x2A16370), 1 = last party attacker (enemy+0xD40), 2 = player, 3/5 nearest flagged (0x3BE7F0), 4 = 0x3BEA30, 6 = 0x3BE4B0 | fn | Decompiled (Ghidra) + MinHook pass-through; mode tally matches (HB Heartless: modes 0/2, then 1 after being hit) | 2026-10-05 |
 | `exe+0x3BFD30` | `kPerEntityUpdate` | PerEntityUpdate(actor): one actor's update each frame (the entity list walk calls it) | fn | MinHook (prologue `40 53 48 83 EC 30 48 8B D9`); every co-op feature runs from it; the frame-trigger dispatch and command menu run inside it (crash stacks) | 2026-10-04 |
@@ -1298,6 +1298,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1053 | The player's sheet Drive bytes (+0x1AF..): mode 1 at rest, 2 in a form (the form body's sheet), 1 again after the Revert; +0x1B1 is the bars now, +0x1B2 the most (MAX when equal). In one Valor run the Drive took 3 bars and +0x1B0 to 0; +0x1B3 was 10, +0x1B4 counted down from +0x1B8 = 6000. | two-copy bench hud_drive (save 52) | 2026-12-02 |
 | F1146 | Limit Form's body in Halloween Town's costumes: `P_EX100_NM_KH1F` 0x95E in its Halloween rooms (0E/00) and `P_EX100_XM_KH1F` 0x95F in its Christmas rooms (0E/0A), third in that world's form record (F591). The base body is 0x95D (F311). | Two-PC logs 2026-11-29, the copy's form look | 2026-12-05 |
 | F1156 | Our Sora's weapon actors (`+0xD60`, and `+0xD68` in Valor Form) are in the actor list and pass `exe+0x3BA720` (kIsActorValid), in 9 bench runs. | bench-only DLL, 9 runs (Valor Form in 2) | 2026-12-06 |
+| F1159 | In one bench run, the copy's Keyblade left on a form's weapon motion file after the Revert (our DLL's test switch) looked wrong only in the plain idle: Wisdom's and Final's kept it spinning and floating, Valor's showed none. In attacks it looked right. | bench formlook --auto --one, miss switch; the user watching | 2026-12-06 |
 
 ### File heap and loaded files
 
@@ -1827,6 +1828,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F928 | In one bench run, a Game Over's Continue in the Grim Reaper fight, entered by a debug warp, loaded 10/10 programs 0/1/1 (the room the save had loaded) in both games, not the fight: Continue likely returns to the last room entered by a door. | bench medals_retry, both logs | 2026-11-25 |
 | F1019 | In one two-PC run, a chest opened during a fight that was then lost stayed open in the friend's game after the Continue, while the host's game closed it again (the user's report). | two-PC run, the user's look | 2026-11-29 |
 | F1158 | In one bench run, our Sora left in motion 252 at 1 HP when our DLL ended its down without the get-up stayed lying for the 4 s sampled and didn't move with a 1 s stick push: the game didn't end that motion itself in that time. | two-copy bench downed_live --what fake | 2026-12-06 |
+| F1160 | Mickey's Healing Light exit `exe+0x416100` clears the kept Sora `exe+0x2A11268`: it read 0 right after the call in five bench runs, with the player pointer `exe+0x2A105D0` back on that Sora. | two-copy bench mickey_coop, five runs, the loser's log | 2026-12-06 |
+| F1161 | The Sora kept aside while the rescue Mickey is the player (`exe+0x2A11268`) passes `exe+0x3BA720` (in the actor list, not going): in five bench runs our DLL's actor take of it succeeded at the rescue's start. | two-copy bench mickey_coop, five runs, the loser's log | 2026-12-06 |
 
 ### Cutscenes and cameras
 
@@ -2615,7 +2618,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Mickey's class has no hit entries of its own:** (L345): his class vtables (`exe+0x5D0EE0` and four more, 0x1B0 apart; +8 his init `exe+0x414E30`) hold stubs at +0xB8 (protected: always 0), +0xC0 and +0xC8, where the player class (`exe+0x5C4720`) has `exe+0x3A7360`, `exe+0x3A73A0` (the hit handler `exe+0x3D60C0`) and `exe+0x3A73D0` (the reaction `exe+0x3D2FE0`, also called by 30 other classes' entries). Which path plays his flinch (F597) isn't known. Source: Ghidra 2026-11-14. To verify: a breakpoint in `exe+0x3D2FE0` at a hit on him.
 - **Game Over kinds and the Retry / Quit menu:** (L1523): Confirmed: kind 3 at an Underdrome round's Game Over, see F643. Lead: mission failed `exe+0x3A3800` picks it by the mission header's pause byte: 2, 0x1E or 0x23 makes kind 3 (`exe+0x3FCAD0`; list 0x21, no callback), any other kind 1 (`exe+0x3FCB10`; list 1, callback `exe+0x3FCBE0`). Source: Ghidra 2026-11-15, OpenKH msn.md for the byte. To verify: a kind 1 mission's Game Over.
 - **Status word bit 17 and death:** (L2232): while bit 17 (0x20000) of `exe+0x2A11400` is set, the death handler `exe+0x404D60` skips its Game Over requests. Source: Volpestyle inject code (DownedSpike.inl, from their Ghidra), 2026-12-04. To verify: Ghidra on `exe+0x404D60`.
-- **The kept Sora after Mickey leaves:** (L2271): Whether the game clears `exe+0x2A11268` when the rescue Mickey leaves is unknown (F32 covers his spawn only). Source: mickey_sync.cpp, 2026-12-06. To verify: read it after Mickey's exit in bench mickey_coop.
+- **The kept Sora after Mickey leaves:** (L2271): Confirmed: see F1160.
 
 ### Cutscenes and cameras
 
@@ -2953,7 +2956,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3B6A10` | `kCmdUsable` |  | L47 |
 | `exe+0x3B9AC0` | `kMoveToSpace` |  | L48 |
 | `exe+0x3B9DA0` | `kSetMovement` | section 1 | F786, F1063, L1596 |
-| `exe+0x3BA720` | `kActorMayTrigger` / `kIsActorValid` / `kLive` | section 1 | F197, L19, L32, L41, L46 |
+| `exe+0x3BA720` | `kActorMayTrigger` / `kIsActorValid` / `kLive` | section 1 | F197, F1161, L19, L32, L41, L46 |
 | `exe+0x3BA840` | `kIsHidden` | section 1 |  |
 | `exe+0x3BDA50` | `kTargetInit` |  | F390, L29 |
 | `exe+0x3BE2B0` | `kSetTarget` | section 1 | L93 |
@@ -3071,7 +3074,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x411300` | `kRecordAttacker` | section 1 | F65, F66 |
 | `exe+0x4158C0` | `kSpawn` |  | F9, F20, F32, L23 |
 | `exe+0x416030` | `kMickeyLastHpLeave` |  | F35, F47 |
-| `exe+0x416100` | `kMickeyLeave` |  | F33, F35, F47 |
+| `exe+0x416100` | `kMickeyLeave` |  | F33, F35, F47, F1160 |
 | `exe+0x419930` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
 | `exe+0x419D70` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
 | `exe+0x41B400` | `kAiRun` |  | F82, F107, F139, F140, L81, row `exe+0x42D540` |
@@ -3203,7 +3206,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2A105D0` | `kPlayerPtr` | section 2 | F17, F32, F36, F74, F80, F133, F207, F221, F238, F329, L5, L27, L29, L53, L74, L86, L93, L134, L156, L168, L169, L174 |
 | `exe+0x2A10620` |  | section 2 | F45, F377 |
 | `exe+0x2A11162` |  | section 2 | F707, L106 |
-| `exe+0x2A11268` | `kKeptSora` |  | F32 |
+| `exe+0x2A11268` | `kKeptSora` |  | F32, F1160, F1161 |
 | `exe+0x2A11270` | `kLastGimmick` | section 2 | F959, F960, L1552, L2135 |
 | `exe+0x2A11208` | `kPlayerLockOn` |  | F596, F598, L344 |
 | `exe+0x2A11404` | `kBattle` | section 2 | F173, L68, L132 |

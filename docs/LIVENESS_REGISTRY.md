@@ -67,8 +67,8 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
 | Held | Today | Each use checks | Not there | Absent-case bench |
 |---|---|---|---|---|
 | party_hud `g_thirdActor` | once a frame (`PuppetCloneActor`); nothing in the HUD hooks | `ThirdWanted` and `GaugeUpdateFor`: `Same` with the copy's stamp from puppet before any read or write; `HasStats` through `ReadAny` | the gauge hides (`ThirdWanted` 0); `GaugeUpdateFor` returns without the swap | hud / hud2 with a warp and a same-room reload; `alone` |
-| form_look `g_weaponOwnMotions` | nothing (R11); safe only through other code | nothing held: the Keyblade's own .mset found by name in the file list at the Revert (your pick, section 7) | `Reuse` keeps the current motions: no motion from a gone file | formlook --auto --one, a test switch that lets go of the own .mset, then the peer Reverts |
-| mickey_sync `g_loserSora` | non-zero only; `__try` around the HUD and camera sets | `== *kKeptSora` (`exe+0x2A11268`) and `Same` while our Mickey is out; `Same` only after (L2271) | that use is refused (the game's own menu owner, no HUD or camera set); `MickeySyncFrame` stays the only 'forget', which unblocks input | mickey_coop with a warp or Continue mid-rescue |
+| form_look `g_weaponOwnMotions` (now `g_weaponOwnName`) | nothing (R11); safe only through other code | nothing held: the Keyblade's own .mset found again by name at the Revert, one of ours or one in use; a let-go copy doesn't count (your picks, section 7) | the Keyblade keeps what it plays (logged); `UsedByOthers` keeps that file while the Keyblade reads it | formlook --auto --one, and with `KH2COOP_TEST_OWN_MOTIONS_MISS=1`: the lookup misses, the file itself isn't let go |
+| mickey_sync `g_loserSora` | non-zero only; `__try` around the HUD and camera sets | while our Mickey is out (HUD, camera, menu owner): `== *kKeptSora` (`exe+0x2A11268`) and `Same`, a refused stamp taken again while the game keeps it; the pose avatar_link sends (a fault-safe read): `== *kKeptSora` only; after his exit (the revive, keeping it lying): `Same` or `== *kPlayerPtr` (your pick, section 7) | the HUD, camera and menu owner stay the game's; the pose sent is the list head's once the game no longer keeps it; `MickeyRescueSora` still says our Mickey is out (hit routing); `MickeySyncFrame` stays the only 'forget', which unblocks input | mickey_coop; `--what fake` (refused through his exit); `--what faketake` (refused at the take and its first ~10 s); no room change mid-rescue (the debug warp waits while our Sora is at 0 HP) |
 | downed `g_actor` | once a frame; raw +0xD60 / +0xD68 reads in `HookEffectStart` | `== *kListHead` and `Same` before each Keyblade read (`HookEffectStart`, the weapon branch of `DownedAfterUpdate`; not `kPlayerPtr`: the copy in an enemy's update, Mickey in a rescue); the down's own steps keep their old guard (they run in our Sora's own update) | the Keyblade reads wait; `DownedFrame` takes the list head again and the down goes on (your pick 2026-12-06, section 7) | downed / getup with a warp and a Revert while down |
 | puppet `g_clone` | `CloneAlive` for HP victims; only `!g_clone` for no-HP victims and the script hit | HP victims: `CloneAlive` and `Same`; no-HP victims and `PuppetTellScriptHit`: `Same` only (a paused copy still counts, as with `!g_clone` today); stamped where `HookPerEntityUpdate` sees it (not at `PuppetFrame`'s commit: a free can land between) | `PuppetPlayHit` false: the HP-only path; `PuppetTellScriptHit` false: its 'NOT told' line | core_hit / orbs with `alone` or a reload while claims wait |
 
@@ -84,8 +84,9 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
   weapons and effects, not them.
 - **Gummi and World Map holders** sit at `kInField` 0, where `Same` refuses everything: out of scope, they keep their
   own rules.
-- **Rescue Mickey** (F17) comes back at the same static address every rescue, outside the pool, so a held Mickey
-  (mickey_sync's `g_ourMickey`, in no proposal yet) needs a stamp per rescue: step 4 settles it.
+- **Rescue Mickey** (F17) comes back at the same static address every rescue, outside the pool. Settled in step 4:
+  mickey_sync's `g_ourMickey` takes no stamp; every use compares against it, and its one call (the leave) checks
+  `*kPlayerPtr` first.
 
 ## 6. Order of work
 
@@ -112,7 +113,9 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
    it mid-run; every bench prints each game's `live` line at its end; the new bench `downed_live` (a down in a Drive
    Form, the Revert, then `--what warp` or `fake`). `HookFaceLookup` is left as it is: it reads the copy only after the
    game's own lookup of it in that call.
-4. **mickey_sync, form_look;** then a two-PC run.
+4. **mickey_sync, form_look;** then a two-PC run. **Done: form_look `8063be6`, mickey_sync `66295aa`** (session 97):
+   form_look on `c5e9788d4ccd`, mickey_sync on `28083b9bf82a` and `444d122e7615` (a comment apart). As built: `live fake loser`;
+   the bench windows say `[normal run]` or `[FORCED FAILURE CASE: ...]`.
 5. **Merges:** the 3 private `kIsActorValid` wrappers, the 4 list walks, `HolderKeeps` / `HolderHolds`, the 12 room
    keys that guard held pointers (7 miss a same-room reload), then effects and files.
 
@@ -130,6 +133,14 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   nothing to get it up; downed takes its stamp once, unlike puppet and party_hud, which take one every frame.
 - **Step 4 before step 3's two-PC run** (your word, the same evening): one two-PC run after step 4 covers both; the
   3-4 waiting areas rule stays as it is.
+- **mickey_sync, on a refused stamp** (step 4): take our lying Sora again while the game's own pointer names it, as
+  downed's option A. Built so: while our Mickey is out, the kept Sora slot; after his exit, the revive and keeping it
+  lying run while the player pointer names it, since with no take possible (no free hook, a fake) the revive would
+  otherwise be left out with input already unblocked (my reading of your pick; your OK, real play to judge). The pose avatar_link sends
+  follows the game's pointer alone: with the stamp, a refusal sent our Mickey's pose as our Sora's (you saw the copy
+  stand up beside Mickey in the bench `mickey_coop --what fake`).
+- **form_look's own motions:** a let-go copy of the file doesn't count (the game can free it under a reader); the
+  Keyblade then keeps what it plays, a look you saw (F1159) and kept: a miss should be rare.
 
 ## 8. Risks still open
 
@@ -138,6 +149,10 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
   and it misses a looped entry remade at its own address (F1155).
 - A refusal is only as safe as its branch: every use in section 4 names its branch; the merges of step 5 need the same.
+- Not benched in step 4: a room change mid-rescue (the debug warp waits while our Sora is at 0 HP; the winner's Mickey
+  walking through a door would need `--human A`); Mickey's last-HP and Mickey-down exits, which now go through
+  `SoraAfterExit` and didn't run at all on this build (`mickey_coop` takes the Healing Light exit; a last-HP rescue
+  goes on the two-PC list); form_look's only-a-let-go-copy case.
 - With `PUPPET=0` (kh2coop.ini) the free hook isn't installed (`FormLookInit` runs from `PuppetInit`): every take is
   refused, so during a down the Keyblade reads never run (the weapons aren't hidden at the get-up). Benched in its
   place by `downed_live --what refused` (the stamp refused through a whole down); `PUPPET=0` itself isn't: the Revert
