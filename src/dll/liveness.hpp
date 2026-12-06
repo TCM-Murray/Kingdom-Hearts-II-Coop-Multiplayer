@@ -79,6 +79,12 @@ public:
         return !s || s->seq <= h.stamp;
     }
 
+    // The last event at `at` in this epoch (since the floor last rose): 0 none, 1 made, 2 freed (the dev command 'live').
+    int Last(std::uintptr_t at) {
+        const Slot* s = at ? Find(at, false) : nullptr;
+        return !s ? 0 : s->freed ? 2 : 1;
+    }
+
     std::uint32_t Epoch() const { return epoch_; }
     std::uint32_t Seq() const { return seq_; }
     std::uint32_t Floor() const { return floor_; }
@@ -158,7 +164,8 @@ Held TakeActor(std::uintptr_t actor);
 Held TakeSeen(std::uintptr_t actor);
 // An effect, with its part (+0x30) kept as a backstop (F1155: a looped entry remade at its own address can keep it).
 // SameEffect means 'not remade', not 'still playing': an effect has no end event yet, and an ended one keeps its
-// part until its block is reused. An effect consumer needs an end event first (docs/LIVENESS_REGISTRY.md section 8).
+// part until its block is reused. So it goes beside a holder's own check (its part, its holder), never alone: it
+// adds a remake at the same address keeping the part (F1155) (docs/LIVENESS_REGISTRY.md section 8).
 Held TakeEffect(std::uintptr_t fx);
 bool SameEffect(const Held& h);
 

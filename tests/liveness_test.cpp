@@ -48,6 +48,15 @@ int main() {
     b.Event(copy, kFree);
     b.Event(copy, kMade);
     Check(!b.Same(h), "remade at the same address (free, then make): refused");
+    const std::uintptr_t fx = 0x2530000;  // an effect: reused by a new make, with no free event between (F1155)
+    b.Event(fx, kMade);
+    h = b.Take(fx, 0x30);
+    Check(h.at && b.Same(h), "an effect taken right after its make, in that frame: taken, same");
+    b.Event(fx, kMade);
+    Check(!b.Same(h), "another effect made at its address (no free between): refused");
+    Check(b.Last(fx) == 1 && b.Last(copy) == 1 && b.Last(0x2540000) == 0, "the last event: made / made / none");
+    b.Event(0x2550000, kFree);
+    Check(b.Last(0x2550000) == 2, "the last event: freed");
 
     h = b.Take(copy, 0);
     Check(b.Frame(true, kRoomA, true) == nullptr && b.Same(h), "a frame in the same room: no new epoch");

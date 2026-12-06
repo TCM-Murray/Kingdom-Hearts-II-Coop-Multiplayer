@@ -176,12 +176,14 @@ void Debug(const char* args, void (*line)(const char* text, void* ctx), void* ct
              ctx);
         return;
     }
+    static const char* const kLast[] = {"none", "made", "freed"};
     std::snprintf(text, sizeof(text),
                   "epoch %u, events %u, floor %u, map %d (peak %d) of %d, free hook %d, maker hook %d, in field %d; "
-                  "held %p same %d, valid %d, copy %p",
+                  "held %p same %d, valid %d, last event %s, copy %p",
                   g_book.Epoch(), g_book.Seq(), g_book.Floor(), g_book.Used(), g_book.Peak(), Book<13>::kSlots,
                   g_freeHooked, g_makerHooked, InField(), reinterpret_cast<void*>(g_test.at), Same(g_test),
-                  ActorValid(g_test.at), reinterpret_cast<void*>(PuppetCloneActor()));
+                  ActorValid(g_test.at), kLast[g_book.Last(g_test.at)],
+                  reinterpret_cast<void*>(PuppetCloneActor()));
     line(text, ctx);
 }
 
