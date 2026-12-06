@@ -176,10 +176,13 @@ At most 3-4 areas wait for two PCs at any time (CLAUDE.md; your 12-04 rule).
   9 bench runs (F1151) nor in two crowd rooms (F1165). The crowd's own actor: the factory hook saw its address returned 26-30 times with
   no free through the hook between (F1166); in Ghidra the factory hands back the live crowd controller at each call, for both
   crowds (L2276); nothing takes one.
-- The whole 1000 Heartless fight on the bench (one-hit kills, 1000 kills in about 3 minutes) peaked the map at 5960
-  addresses (host) and 3796 (friend) of the 6144 that raise the floor, which didn't rise (Shan-Yu's swarm: 1540 /
-  1286). A real fight lasts longer and likely raises it: then every value held with `live::Same` is refused at once
-  (`live::Unmoved` ones aren't) and its holder's refusal branch runs. Not benched in game.
+- The 1000 Heartless on the bench: with one-hit kills (about 3 minutes) the map peaked at 5960 (host) and 3796
+  (friend) of the 6144 that raise the floor, no rise (Shan-Yu's swarm: 1540 / 1286). In one run at normal damage
+  (about 9 minutes, two scripted Soras) it rose twice on the host and once on the friend (once at 6118: a full probe
+  run). Every `live::Same` value was refused at once. The HUD logged the copy out of its third gauge for one frame,
+  back the next (how it looks not checked). The copy is taken again from its own update at each frame's step: a use
+  between a rise and that step is refused; none was logged. Downed (the party took no HP) and Mickey's weren't
+  active: a down's take again is benched only with a fake free. No crash, PASS.
 - Effects made by `exe+0x2BD660` / `exe+0x2BD5D0` skip the maker hook (L2213): for them the part is the only backstop,
   and it misses a looped entry remade at its own address (F1155). A remake world_mirror counts still gets the host's
   call (your pick): a stranger effect could be ended or moved by it; 0 counted in the normal `limit` and `ended_loop`
@@ -228,4 +231,4 @@ each area's counts; you judge what shows on screen.
 | 5: files | `2e24145`, `7f3998d` | `limit --by B --reload-mid 2` and plain, `forms`, `larxene_mem` | a reload or Continue during the other player's Limit: no crash, its effects come back with the Limit; Drives and Reverts with looks as before; in the logs no 'left alone' line |
 | 5: weapons | `4d94dc7`, `1b13c7f` | `second_blade` and `--what fake`, `live_weapons`; `room_smoke --slot 17 --warp 11,2,3D,3D,3D --then-warp D,2,34,34,34` and `--what fake` | the partner in Valor (two Keyblades) through a Keyblade change and a Revert: both Keyblades in its hands; on the Light Cycle the partner's rider shows its Keyblade through its attacks; in the logs no 'not put back', no 'Keyblade ... forgotten' |
 | 5: effects | `46b657d` | `limit` and with `KH2COOP_TEST_FX_MISS=1`, `ended_loop` | effects in the host's fights (Limits, bosses' loops) show and end in the friend's game as before; in the logs, 'made again at its address' near 0 in the friend's summary |
-| 5: the map's floor | (no commit) | `apart --seconds 300` (peaked at 5960 of 6144, no rise) | the 1000 Heartless played to its end: both Soras, the copy and the HUD as usual; in both logs, 'the address map filled' and what each holder did after it |
+| 5: the map's floor | (no commit) | `apart --done --env KH2COOP_TEST_ONE_HIT=0` (rose 2 + 1 times; HUD out one frame) | the 1000 Heartless played to its end: both Soras, the copy and the HUD as usual (the bench logged the third gauge out for one frame: look for a blink); in both logs, 'the address map filled' and what each holder did after it; if one of you is downed in it, 'downed: our Sora taken again' (your pick 2026-12-07) |
