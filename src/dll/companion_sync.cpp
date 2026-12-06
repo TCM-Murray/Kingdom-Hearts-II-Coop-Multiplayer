@@ -647,7 +647,8 @@ void ApplyStatus(std::uintptr_t a, const Member& m) {
     std::uint32_t probe = 0;
     if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + kReviveFlags, &probe) ||
         !ReadAny(a + kRemoveFlags, &probe)) {
-        Log("companion sync: applying the host's status to our companion failed (its stats can't be read)");
+        static int logged = 0;  // as the caller's handler: 10 lines at most
+        if (logged++ < 10) Log("companion sync: applying the host's status to our companion failed (its stats can't be read)");
         return;
     }
     PartyHudHostHit(a, m.hit);
