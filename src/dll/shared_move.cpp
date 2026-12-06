@@ -24,6 +24,7 @@
 #include "common.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 #include "shared_move.hpp"
 #include "world_census.hpp"
@@ -81,7 +82,7 @@ std::uint32_t g_sendId = 0;
 std::uint32_t g_actLogs = 0;  // research: act names seen (first kActLogs)
 // Host: the move holds our own Sora (its act started, no let-go yet); 0 = not.
 std::uint64_t g_hostHoldSince = 0;
-std::uint32_t g_hostHoldRoom = 0;
+std::uint32_t g_hostHoldEpoch = 0;  // the load epoch it began in
 constexpr std::uint32_t kActLogs = 60;
 
 // Friend.
@@ -89,7 +90,7 @@ Packet g_inbox {};
 bool g_pending = false;
 std::uintptr_t g_own = 0;          // our Xemnas running its own brain, or 0
 std::uint64_t g_ownSince = 0;
-std::uint32_t g_ownRoom = 0;
+std::uint32_t g_ownEpoch = 0;  // the load epoch it began in: a reload of the same room ends it too
 std::uint64_t g_letGo = 0;          // frame its script let go of our Sora (1/214); 0 = not yet
 std::uint32_t g_letGoRuns = 0;      // g_heldRuns then
 bool g_controlOn = false;           // its own 1/43 seen after the let-go
@@ -126,8 +127,6 @@ bool InMoves(std::uintptr_t a) {
     return false;
 }
 
-std::uint32_t RoomNow() { return ReadAt<std::uint16_t>(ExeBase() + game::kNow) | 0x10000; }
-
 // Host: an act started on a boss of a shared move (1/8 trap_obj_act_start(actor, act name)).
 void NoteAct(const std::uint64_t* args) {
     std::uintptr_t actor = ActorArg(args[0]);
@@ -151,7 +150,7 @@ void NoteAct(const std::uint64_t* args) {
     // The move's act: its script captures our Sora next (in this run, F198), which a down would block (TODO 1.320).
     if (std::strcmp(a.name, kMoves[0].act) == 0) {
         g_hostHoldSince = g_frame ? g_frame : 1;
-        g_hostHoldRoom = RoomNow();
+        g_hostHoldEpoch = live::RoomEpoch();
         DownedReviveNow("Final Xemnas's desperation move takes our Sora: up at once");
     }
 }
@@ -206,7 +205,7 @@ void Start() {
     DownedReviveNow("Final Xemnas's desperation move takes our Sora: up at once");  // TODO 1.320, before its capture
     g_own = actor;  // from now on its brain runs (WorldSyncSkipsBrain) and world sync leaves it alone
     g_ownSince = g_frame;
-    g_ownRoom = RoomNow();
+    g_ownEpoch = live::RoomEpoch();
     g_letGo = 0;
     g_controlOn = false;
     bool ok = true;
@@ -289,9 +288,9 @@ void SharedMoveFrame() {
     // TODO 1.320: a down that began before the move's start (a hit in that same frame) is ended too.
     if (SharedMoveHoldsOurSora() && DownedIsDown()) DownedReviveNow("a boss move holds our Sora: up at once");
     if (g_host) {
-        if (g_hostHoldSince && (RoomNow() != g_hostHoldRoom || g_frame - g_hostHoldSince > kMaxFrames)) {
+        if (g_hostHoldSince && (live::RoomEpoch() != g_hostHoldEpoch || g_frame - g_hostHoldSince > kMaxFrames)) {
             Log("shared move: our Sora's hold ended without a let-go (%s)",
-                RoomNow() != g_hostHoldRoom ? "room changed" : "time limit");
+                live::RoomEpoch() != g_hostHoldEpoch ? "room changed or reloaded" : "time limit");
             g_hostHoldSince = 0;
         }
         return;
@@ -299,7 +298,7 @@ void SharedMoveFrame() {
     if (g_pending && !g_own) Start();
     if (!g_own) return;
     std::uint32_t frozen = 3;  // unread: still off
-    if (RoomNow() != g_ownRoom) End("room changed");
+    if (live::RoomEpoch() != g_ownEpoch) End("room changed or reloaded");
     else if (g_letGo && g_controlOn) End("its script let go of our Sora and turned control back on");
     else if (g_letGo && ReadAny(ExeBase() + game::kFrozenGroups, &frozen) && !(frozen & 3))
         End("its script let go of our Sora; control back on (frozen groups clear)");

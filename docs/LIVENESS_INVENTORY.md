@@ -99,7 +99,7 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :78 g_acts[].actor | actor (Xemnas) | ptr + frame | R10+R5 | SendStart :164, IsModel :116 | ring only | Y |
-| :90 g_own | actor (the friend's Xemnas) | ptr + room + since | R10+R6+R5 | SharedMoveHoldsThread :324 (read :327) | End :228 (:235): let go and control back on (its 1/43, the frozen bits clear, or 60 held runs / 300 frames after the let-go: TODO 1.369), map id, 10800 frames | Y |
+| :90 g_own | actor (the friend's Xemnas) | ptr + load epoch + since | R10+R6+R5 | SharedMoveHoldsThread :324 (read :327) | End :228 (:235): let go and control back on (its 1/43, the frozen bits clear, or 60 held runs / 300 frames after the let-go: TODO 1.369), the load epoch (a room change or reload, step 5d), 10800 frames | Y |
 
 **world_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -292,9 +292,10 @@ FxPart :779); walks of holder and record lists (FormLookHolderListed form_look.c
 :1905, world_mirror HolderHolds :976). **Files: 1 shared rule:** FormLookLiveFileAt form_look.cpp:1992 (form_look,
 motion_mirror, summon_sync).
 
-**A room change, 5 keys:** kNow's map id (puppet :3668, grab_sync :764, shared_move), kInField (puppet :3669, with the
+**A room change, 5 keys:** kNow's map id (puppet :3668, grab_sync :764 beside the load epoch), kInField (puppet :3669, with the
 map id), WorldSyncEpoch world_sync.cpp:2555 (grab_sync, reaction_sync, spawn_sync), summon_sync OwnLoad :124,
-companion_heal's own room key :88. The map-id keys of grab_sync and shared_move miss a reload of the same room.
+companion_heal's own room key :88, the load epoch `live::RoomEpoch` (grab_sync, shared_move: step 5d). The other
+map-id keys miss a reload of the same room.
 
 **Where actors live (a design note, not checked for every kind):** our Sora, Donald and Goofy were seen inside the
 exe's data section (MODLOG session 1), which `KnownArea` covers. If every actor is there, a stale actor pointer
