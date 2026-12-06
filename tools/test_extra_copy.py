@@ -50,6 +50,8 @@ Scenarios:
            makes the copy again.
   limit    the host opens Limit (the command menu's second page) and uses the first Limit with the first partner;
            screenshot after each step; no crash, the copy still there after it.
+           --reload-mid S (TODO 8.15, with --by B): S s into the friend's Limit the host reloads the fight room
+           alone: its holder of the friend's Limit effects ends for the reload ('a reload of it').
   summon   the same with Summon (the first summon in the list).
   party    the command menu's Party entry: swap the first companion for the first one offered (a world ally,
            e.g. Auron in Olympus: --slot 14); then a room reload. No crash, the copy stays.
@@ -1643,8 +1645,28 @@ def limit(copies, a, out):
         other.game.pad.run(["tap", "cross", "wait", "600"])
         bench.screenshot(other.hwnd, os.path.join(OUT, f"limit_{other.name}_try3.png"))
 
+    reload_mark = {}
+
+    def reload_mid():  # --reload-mid S: S s into the user's Limit, the other game (its effects' holder) reloads alone
+        import threading
+
+        def run():
+            m0 = {c.name: c.mark() for c in copies}
+            end = time.time() + 240  # the save load and warp come first
+            while time.time() < end and not find(user.since(m0[user.name]), "our Limit started"):
+                time.sleep(0.2)
+            if time.time() >= end:
+                return
+            time.sleep(a.reload_mid)
+            reload_mark.update({c.name: c.mark() for c in copies})
+            bench.warp(*LIMIT_FIGHTS[a.slot], copy=other.name)
+
+        threading.Thread(target=run, daemon=True).start()
+
     if a.other_tries:
         other_tries()
+    if a.reload_mid:
+        reload_mid()
     ok = special(copies, a, out, "limit", [], ["tap", "down", "wait", "300"] * a.pick,
                  warp=LIMIT_FIGHTS.get(a.slot), steps=6, during=None,
                  until=lambda: find(user.since(marks[user.name]), "our Limit started"))
@@ -1656,6 +1678,18 @@ def limit(copies, a, out):
                    f"commands {len(second)} (0 expected), refused {len(refused)}, screenshots "
                    f"limit_{other.name}_try*.png")
         ok = ok and tried["user_started"] and not second
+    if a.reload_mid:  # TODO 8.15: the other game's holder ends for its reload, not only when the Limit is over
+        if not reload_mark:
+            out.append("--reload-mid: no reload made (the Limit never started)")
+            return False
+        ol = other.since(reload_mark[other.name])
+        epoch = find(ol, "live: room epoch")
+        ended = find(ol, "Limit effects ended (")
+        filled = find(ol, "our holder filled")
+        out.append(f"--reload-mid {a.reload_mid:g}: {other.name} reloaded alone: epoch moved {len(epoch)} "
+                   f"({(epoch or ['-'])[0][13:90]}); its Limit effects ended {len(ended)} "
+                   f"({(ended or ['-'])[0][13:130]}); filled again after {len(filled)}")
+        ok = ok and bool(epoch) and bool(ended) and "a reload of it" in ended[0]
     started = find(user.since(marks[user.name]), "type 0x51)")  # a Limit command
     out.append(f"{user.name}: Limit commands {len(started)}")
     for c in copies:  # limit_sync.cpp: the other game's allies leave and come back with the Limit (DECISIONS L1)
@@ -16051,6 +16085,7 @@ def main():
     ap.add_argument("--riku-attacks", type=int, default=0)  # xemnas: Cross taps at the Riku part's start (TODO 1.343)
     ap.add_argument("--watch", action="store_true")  # room_smoke: the other player stands by the --near one
     ap.add_argument("--grab-stop", type=float, default=5.0)  # groundshaker: end S s after the first grab's let go (0 = off)
+    ap.add_argument("--reload-mid", type=float, default=0)  # limit: S s into the Limit, reload its room (TODO 8.15)
     ap.add_argument("--gs", default="both", choices=["both", "friend-quiet", "fend-lose", "no-fend", "down-copy", "retry-mid"])  # groundshaker: TODO 1.338 step 3 edge cases
     ap.add_argument("--party-ok", action="store_true")  # room_smoke: a fight's forced party switch (Groundshaker 0A/0F): Circle x3 on the host 2 s after the intro scene's move (your rule 2026-11-29)
     ap.add_argument("--near-once", action="store_true")  # room_smoke: --near places its player once only
@@ -16199,7 +16234,8 @@ def main():
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
-            [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + [
+            [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
+            [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [
             e for e in a.env if "MISS" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else [])
         title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
                  + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]")

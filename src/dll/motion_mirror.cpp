@@ -270,6 +270,7 @@ constexpr std::uint32_t kHitLimit = 3;            // a kKindHit's source: the Li
 alignas(16) std::uint8_t g_limitFx[0x30] = {};
 std::uintptr_t g_limitFxPax = 0, g_limitFxEntry = 0;  // what it was filled with, and the file entry holding that
 std::uint16_t g_limitFxRoom = 0;
+std::uint32_t g_limitFxEpoch = 0;  // the load it was filled in: a reload of the same room ends it too (8.15)
 bool g_limitFxHits = false, g_limitFxTriggers = false, g_limitFxScript = false;
 std::uint32_t g_limitHitsSent = 0, g_limitHitsPlayed = 0, g_limitHitsSkipped = 0, g_limitFxFills = 0;
 // The Limit script's own effects (L260, KH2COOP_LIMIT_FX_SCRIPT=1): its three start calls (2/57 plain, 2/58 at a
@@ -1601,7 +1602,7 @@ std::uintptr_t LimitFxHolder() { return reinterpret_cast<std::uintptr_t>(g_limit
 
 bool LimitFxLive() {
     std::uintptr_t h = LimitFxHolder(), pax = 0;
-    return g_limitFxPax && ReadAny(h, &pax) && pax == g_limitFxPax && Room() == g_limitFxRoom &&
+    return g_limitFxPax && ReadAny(h, &pax) && pax == g_limitFxPax && Room() == g_limitFxRoom && live::RoomEpoch() == g_limitFxEpoch &&
            FormLookHolderListed(h) && FormLookLiveFileAt(pax) == g_limitFxEntry;
 }
 
@@ -1695,6 +1696,7 @@ std::uintptr_t LimitFxFor(const Event& e, std::uintptr_t bar) {
     g_limitFxPax = pax;
     g_limitFxEntry = entry;
     g_limitFxRoom = Room();
+    g_limitFxEpoch = live::RoomEpoch();
     ++g_limitFxFills;
     Log("motion mirror: the other player's Limit effects: our holder filled from %.40s's PAX at exe+0x%X (handle slots "
         "free %d%s)", name, ExeOffset(pax), freeSlots, ours ? "" : ", our area takes one now");
@@ -2485,8 +2487,9 @@ void MotionMirrorFrame() {
             Log("motion mirror: debug cast: exception");
         }
     }
-    if (g_limitFxPax && (Room() != g_limitFxRoom || !PreloadHold()))
-        EndLimitFx(Room() != g_limitFxRoom ? "another room" : "the other player's Limit is over");
+    const bool roomGone = Room() != g_limitFxRoom || live::RoomEpoch() != g_limitFxEpoch;
+    if (g_limitFxPax && (roomGone || !PreloadHold()))
+        EndLimitFx(roomGone ? "another room or a reload of it" : "the other player's Limit is over");
     // A kept ride whose copy is gone (TODO 1.268). Our room changed or reloads: its boards go with it, and a new board
     // can come at the same address (host log 2026-11-22: the old ride 'ended' on the next room's board 4.5 s later), so
     // the ride is forgotten untouched. The copy removed in our room (its player left): our board lets go now and offers
