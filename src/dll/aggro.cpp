@@ -333,8 +333,7 @@ void __fastcall HookSetTarget(std::uint32_t* slot, int mode, std::uintptr_t acto
 }  // namespace
 
 namespace {
-constexpr std::uintptr_t kAttachedTo = 0x6A0;  // the handle of the actor this one is attached to (F243)
-std::uintptr_t AttachedTo(std::uintptr_t a) { return DecodeHandle(*reinterpret_cast<const std::uint32_t*>(a + kAttachedTo)); }
+std::uintptr_t AttachedTo(std::uintptr_t a) { return DecodeHandle(*reinterpret_cast<const std::uint32_t*>(a + game::kActorParent)); }
 constexpr std::uintptr_t kRidden = 0x9D8;  // the handle of the object this actor rides, set by the game each frame (F547)
 std::uintptr_t Ridden(std::uintptr_t a) { return DecodeHandle(*reinterpret_cast<const std::uint32_t*>(a + kRidden)); }
 
@@ -353,7 +352,7 @@ void NoteRideFollows(std::uintptr_t actor) {
 
 // Where an actor is: its place, or for one attached to another (+0x6A0) where it is drawn (world matrix row 3).
 const float* Where(std::uintptr_t a) {
-    if (*reinterpret_cast<const std::uint32_t*>(a + kAttachedTo)) return reinterpret_cast<const float*>(a + 0x40 + 48);
+    if (*reinterpret_cast<const std::uint32_t*>(a + game::kActorParent)) return reinterpret_cast<const float*>(a + 0x40 + 48);
     return reinterpret_cast<const float*>(a + kActorPos);
 }
 float DrawnDist(std::uintptr_t a, std::uintptr_t b) {
