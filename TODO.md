@@ -585,7 +585,7 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [~] **7.3 P1. Separate play and dev settings.** **Built** (e5220e9; your pick 2026-11-14): `DEV_LOGS` in `kh2coop_player.ini` (default 1) stands for the nine test logs. Every two-PC run since 2026-11-15 used it with the default. **Next:** one run with `DEV_LOGS=0`.
 - [ ] ~~**7.4 P2. A small launcher** (Host / Join buttons) instead of the .bat and ini.~~ Replaced by 7.6 (your pick 2026-12-07: the role is picked in game).
 - [ ] **7.5 P2. A short player README:** install, start, known limits.
-- [ ] **7.6 P1. One package for both players, the role picked in game** (the Alpha's packaging; your pick 2026-12-07, rules in DECISIONS): Join Game makes the Client, locked on the title. Today the role is fixed at start (`ROLE=host`); 4 parts hook for one role only, and the host's settings come from `start_host.bat`. **Next** (after the role-swap session): one shared role set on the title, those 4 hooks for both roles, one ini for both; benches, then two PCs.
+- [ ] **7.6 P1. One package for both players, the role picked in game** (the Alpha's packaging; your pick 2026-12-07, rules in DECISIONS): Join Game makes the Client, locked on the title. Today the role is fixed at start (`ROLE=host`); at least 4 parts hook for one role only (a quick count), and the host's settings come from `start_host.bat`. **Next** (after the role-swap session): one shared role set on the title, those hooks for both roles, one ini for both; benches, then two PCs.
 
 ---
 
