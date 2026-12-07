@@ -32,8 +32,8 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 0 | 0 |
-| P1 (needed to play well) | 182 | 55 | 75 |
-| P2 (polish) | 38 | 12 | 64 |
+| P1 (needed to play well) | 182 | 55 | 79 |
+| P2 (polish) | 38 | 12 | 67 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -82,13 +82,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | — | Data Xaldin | ✅ played | ⬜ not tried |
 | — | Data Vexen | ⬜ not tried | ⬜ not tried |
 | — | Data Lexaeus | 🟡 played; open: he fell off the arena once and the fight couldn't end (1.134) | ⬜ not tried |
-| — | Data Zexion | ⬜ not tried | ⬜ not tried |
+| — | Data Zexion | ⬜ not tried; on one PC the second player's book menu doesn't work (1.382) | ⬜ not tried |
 | — | Data Saïx | ✅ played | ⬜ not tried |
 | — | Data Axel | ⬜ not tried | ⬜ not tried |
 | — | Data Demyx | 🟡 played; Some rounds may skip previous ones | ⬜ not tried |
 | — | Data Luxord | 🟡 played; open: he died early once, with no desperation move (1.92) | ⬜ not tried |
 | — | Data Marluxia | ⬜ not tried; in his Absent Silhouette fight the opening counter goes to one Sora only (1.287) | ⬜ not tried |
-| — | Data Larxene | ✅ played | ⬜ not tried |
+| — | Data Larxene | ✅ played; open: her RC throws an invisible clone for the second player (1.383) | ⬜ not tried |
 | — | Data Roxas | 🟡 played; open: his stolen Keyblades act for both Soras (1.374), the friend's RC prompt in the take-back (1.376), a wrong label on the friend's Attack slot (1.377); his light pillars (1.341) and the friend's grab camera (1.375) work on two PCs | ⬜ not tried |
 
 ## Saves
