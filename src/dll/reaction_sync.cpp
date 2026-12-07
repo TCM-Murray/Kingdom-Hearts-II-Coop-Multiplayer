@@ -118,10 +118,6 @@ constexpr std::uint64_t kUseFramesOnce = 600;  // the same for a one-time offer 
 // that its RC moment is over by then (a press from the friend's own list has no other time check on the host).
 // Real state: the offer's number, valid while the offer is up (plan step 6). TODO 8.11; 6.3 tests it.
 constexpr std::uint32_t kUseGiveUpMs = 1000;
-// Friend: our menu keeps an own-list command until the host's run of it gets back to us, and each repeat pressed by
-// then restarted the host's script (F444: 8 runs of the Volcano Lord's 505 at 2000 ms). A repeat of that command on
-// that enemy is dropped for one measured round trip + this (1 s while none is measured); your pick 2026-11-05.
-constexpr std::uint64_t kRepeatExtraMs = 500;
 // shortcut: after a boss's script makes an RC call (1/237, 1/165) it keeps its target player 1 s, a guess that the
 // RC's setup is over by then (host only, no lag in it). Real state: the boss's script holding a player (the hook
 // thread, actor +0xD48) or its offer still up. TODO 8.11.
@@ -234,21 +230,13 @@ constexpr std::uintptr_t kActorHook = 0xD48;  // the script thread holding this 
 Used g_hostUsed{}, g_friendUsed{};
 void KeepUseWhileHeld(Used& u, std::uintptr_t player, const char* who);
 std::uint32_t g_ownListRun = 0, g_firstPressDrops = 0;
-struct OwnSent {  // friend: our last own-list press sent to the host (kRepeatExtraMs)
-    std::uintptr_t target;
-    std::uint32_t cmd;
-    std::uint64_t ms;
-};
-OwnSent g_ownSent{};
-std::uint32_t g_repeatDrops = 0, g_mashRepeats = 0, g_staleRepeats = 0;
-struct LastOwn {  // host: the friend's last own-list command run, and the copy's motion just before it (RunUse)
+std::uint32_t g_heldRepeats = 0, g_heldWaits = 0;  // host: the friend's repeats refused while held, waited a frame
+struct LastOwn {  // host: the friend's last own-list command run (RunUse; the chain rule's 'after the last run')
     std::uint16_t netId, instance;
     std::uint32_t cmd;
     std::uint64_t frame;
-    std::int32_t motion;
 };
 LastOwn g_lastOwn{};
-constexpr std::uint64_t kRepeatStaleFrames = 90;  // 1.5 s at least (RunUse: the friend's repeat hold, in frames)
 alignas(16) std::uint32_t g_info[8];  // host: the target info a use passes (its handle is read by the script later)
 struct AttackOffer {  // host: the attack command the copy can take now (OfferAttackCommands)
     std::uint16_t netId, instance, cmd;
@@ -310,15 +298,6 @@ bool Offers(const Offer& o, std::uint16_t cmd) {
     for (std::uint16_t c : o.cmds)
         if (c && c == cmd) return true;
     return false;
-}
-
-// Friend: a chain RC (flag 0x40) of the host's enemy whose grab holds our Sora now is a mash (Bolt Reversal's 663:
-// about 10 runs in 3 s, L338), each press a step of that grab's script and never its start (F444's restart needs a
-// press before the grab), so its repeats all go to the host (TODO 1.197, F583).
-bool MashWhileHeld(std::uint32_t command, std::uint16_t netId, std::uint16_t instance) {
-    if (!GrabSyncOurSoraHeldBy(netId, instance)) return false;
-    std::uintptr_t entry = reinterpret_cast<PFN_CmdEntry>(ExeBase() + kCmdEntry)(static_cast<int>(command));
-    return entry && (ReadAt<std::uint32_t>(entry + 0xC) & 0x40);
 }
 
 void Send(Kind kind, std::uint16_t netId, std::uint16_t instance, std::uint16_t call, const std::uint16_t* cmds,
@@ -605,23 +584,8 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             return;
         }
         if (netId) {
-            if (!hostOffered) {  // a host's offer is taken once there (RunUse); our own list's needs this
-                LinkDiag d{};
-                AvatarLinkDiag(d);
-                std::uint64_t now = GetTickCount64(), hold = (d.rttMs < 0 ? 1000 : d.rttMs) + kRepeatExtraMs;
-                bool repeat = g_ownSent.target == target && g_ownSent.cmd == command && now - g_ownSent.ms < hold;
-                if (repeat && MashWhileHeld(command, netId, instance)) {
-                    if (g_mashRepeats++ < 40)
-                        Log("reaction sync: our repeat of command %u on %s sent: a chain RC of the enemy holding our "
-                            "Sora (a mash, %u so far)", command, model, g_mashRepeats);
-                } else if (repeat) {
-                    if (g_repeatDrops++ < 40)
-                        Log("reaction sync: our repeat of command %u on %s dropped: sent to the host %llu ms ago (held "
-                            "%llu ms, one round trip + %llu)", command, model, now - g_ownSent.ms, hold, kRepeatExtraMs);
-                    return;
-                }
-                g_ownSent = {target, command, now};
-            }
+            // Every press goes to the host, repeats too: the host refuses a repeat only while a script holds our copy
+            // after its last run (RunUse; your pick 2026-12-07 'Unless held', TODO 1.380).
             // The target info (exe+0x3BEE60: {handle, part, handle, -1}) names the boss's part that offered it. A
             // command the per-enemy list took from an object the boss carries (part command 0x83 -> boss+0x9F0, e.g.
             // Data Xigbar's 492 against his bouncing shot) needs that part in the host's run too (TODO 1.83: with
@@ -667,13 +631,8 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
         // host's side looks it up when it runs the press, and answers nothing if it is gone (RunUse).
         std::uint16_t serial = WorldSyncSpawnSerial(target);
         if (serial) {
-            // A repeat while the first is on its way is dropped, here and in the bound branch below (ours is bound
-            // half a round trip after the host lists it, and its press there must count as this same one).
-            LinkDiag d{};
-            AvatarLinkDiag(d);
-            std::uint64_t now = GetTickCount64(), hold = (d.rttMs < 0 ? 1000 : d.rttMs) + kRepeatExtraMs;
-            if (g_ownSent.target == target && g_ownSent.cmd == command && now - g_ownSent.ms < hold) return;
-            g_ownSent = {target, command, now};
+            // A repeat goes too, here and in the bound branch above (ours is bound half a round trip after the host
+            // lists it): the host knows both as the same actor and refuses a repeat while its script holds our copy.
             std::uint32_t part = 0;
             if (info) ReadAny(reinterpret_cast<std::uintptr_t>(info) + 4, &part);
             std::uint16_t cmds[4] = {static_cast<std::uint16_t>(command), 1,
@@ -971,33 +930,23 @@ void RunUse() {
             : "a script holds our player after its command on it");
         return;
     }
-    // A repeat of the same own-list command on the same boss runs only while the copy's grab hasn't moved on: a
-    // mash (Bolt Reversal's 663) leaves the copy in its grab motion, a step (Cerberus's 38) captures it into the next
-    // one at once, and a second press inside a round trip pushed his grab a stage ahead (TODO 1.197; the friend sends
-    // a held mash's repeats, MashWhileHeld). The motion is the copy's before the run, as its script found it.
-    // Within the friend's own repeat hold (one round trip + kRepeatExtraMs, 1.5 s at least): with more lag a step RC's
-    // late repeat still finds its old offer in the friend's game.
-    std::int32_t motion = 0;
+    std::int32_t motion = 0;  // read only to see the copy can be read: the run writes its target slot
     if (!ReadAny(copy + 0x180, &motion)) {
         ++g_usesRefused;
         Log("reaction sync: the friend's command %u not run: our Sora copy can't be read", g_use.cmd);
         return;
     }
-    LinkDiag d{};
-    AvatarLinkDiag(d);
-    std::uint64_t staleFrames = ((d.rttMs < 0 ? 1000 : d.rttMs) + kRepeatExtraMs) * 60 / 1000;
-    if (staleFrames < kRepeatStaleFrames) staleFrames = kRepeatStaleFrames;
     // A chain RC (entry flag 0x40) of the enemy holding the copy: the game offers it only while its user's window is
     // open with the command it needs (L29), and a run closes that window (each Eclipse restarts motion 253, F783), so
-    // the stale-repeat rule below refused the claymore's second Eclipse and its mashes would count twice. Such a press
+    // a stale-repeat rule refused the claymore's second Eclipse and its mashes would count twice. Such a press
     // runs while the copy's window is open (the game's rule: Bolt Reversal's mash keeps it open), or if it was open
     // within one round trip and kChainLateFrames in an opening after the last run on that enemy; else it was made in
     // a window a run already closed (your pick 2026-11-22, TODO 1.265).
     std::uintptr_t entry = reinterpret_cast<PFN_CmdEntry>(ExeBase() + kCmdEntry)(static_cast<int>(g_use.cmd));
     std::uint32_t entryFlags = 0;
     std::uint16_t need = 0;
-    bool chainHeld = g_use.ownList && entry && ReadAny(entry + 0xC, &entryFlags) && (entryFlags & 0x40) &&
-                     ReadAny(entry + 0x22, &need) && GrabSyncHolding(boss) == 2;
+    const bool chain = entry && ReadAny(entry + 0xC, &entryFlags) && (entryFlags & 0x40);
+    bool chainHeld = g_use.ownList && chain && ReadAny(entry + 0x22, &need) && GrabSyncHolding(boss) == 2;
     if (chainHeld) {
         bool sameBoss = g_lastOwn.netId == g_use.netId && g_lastOwn.instance == g_use.instance;
         bool openNow = g_copyWin.last == g_frame;  // NoteCopyWindow ran this frame
@@ -1027,19 +976,39 @@ void RunUse() {
                 "ago, begun %lld ago), not a window", g_use.cmd, Model(boss),
                 static_cast<long long>(g_frame - g_copyOffer.frame), static_cast<long long>(g_frame - g_copyOffer.opened));
     }
-    // No hook test: the friend's rule is by capture (GrabSyncOurSoraHeldBy), and only its held mash sends repeats
-    // inside this hold; any other repeat arrives after it.
-    if (!chainHeld && g_use.ownList && g_lastOwn.netId == g_use.netId &&
-        g_lastOwn.instance == g_use.instance && g_lastOwn.cmd == g_use.cmd &&
-        g_frame - g_lastOwn.frame <= staleFrames && motion != g_lastOwn.motion) {
+    // A repeat of the friend's last run (the same own-list command on the same boss; by actor, so a press by serial
+    // and its repeat once bound are one) is refused while a script holds the copy after that run (+0xD48, seen by
+    // KeepUseWhileHeld before us each frame): a held Sora is likely offered no such RC (the friend's menu kept 505
+    // only until the host's grab reached it), and each run restarted the Volcano Lord's grab (F444). A command that holds no one (Data Xaldin's Learn 649) runs on every press. The hold
+    // shows the frame after the run, so a repeat that comes then with none seen yet waits one frame. A chain RC is
+    // the game's to offer a held Sora (its window, L29): on the enemy holding the copy it keeps the window rule
+    // above; elsewhere (Data Saix's Eclipse 658: a hook grab sync doesn't count as holding) it runs on each press.
+    // Your pick 2026-12-07 'Unless held' (TODO 1.380), in place of the friend's timed repeat drop and the 'grab
+    // moved on' refusal.
+    const bool repeat = !chain && g_use.ownList && g_friendUsed.boss == boss && g_friendUsed.cmd == g_use.cmd;
+    // Held: by the hook after the run, or by the boss's capture of the copy, which goes on after a run that ends the
+    // hook (the Volcano Lord's throw 661 stops its hook and starts capture 253: a second 661 a round trip later
+    // restarted the throw, bench rc_lords 2026-12-07; grab sync counts a playing capture as holding, F749), or that
+    // never had one (Data Luxord's card: a second Flip 624 6 frames on restarted its capture of a card already
+    // leaving, bench luxord_cards 2026-12-07; our game's list no longer offered it).
+    const bool held = (g_friendUsed.held && g_friendUsed.frame == g_frame) || GrabSyncHolding(boss) == 2 ||
+                      GrabSyncCapturesCopy(boss);
+    if (repeat && held) {
         ++g_usesRefused;
-        if (g_staleRepeats++ < 40)
-            Log("reaction sync: the friend's repeat of command %u on %s not run: its grab moved on since the last run "
-                "(the copy's motion %d then, %d now; %u so far)", g_use.cmd, Model(boss), g_lastOwn.motion, motion,
-                g_staleRepeats);
+        if (g_heldRepeats++ < 40)
+            Log("reaction sync: the friend's repeat of command %u on %s not run: a script still holds the copy after "
+                "its last run (%llu frames ago; %u so far)", g_use.cmd, Model(boss),
+                static_cast<unsigned long long>(g_frame - g_friendUsed.pressed), g_heldRepeats);
         return;
     }
-    g_lastOwn = {g_use.netId, g_use.instance, g_use.cmd, g_frame, motion};
+    if (repeat && !held && g_frame - g_friendUsed.pressed < 2) {
+        g_use.pending = true;  // again next frame
+        if (g_heldWaits++ < 40)
+            Log("reaction sync: the friend's repeat of command %u on %s waits a frame: its last run was the frame "
+                "before, no hold seen yet (%u so far)", g_use.cmd, Model(boss), g_heldWaits);
+        return;
+    }
+    g_lastOwn = {g_use.netId, g_use.instance, g_use.cmd, g_frame};
     // Must exist for an attack's command: an attack of this boss that carries it, now (AttackFor: the one we offered
     // if it still does, else the nearest). Its script reads that attack in the event (trap_attack_rc_receiver, 2/52)
     // and faults at exe+0x432810 when the run names none (F1175), so with none the press runs nothing (your pick
@@ -1356,8 +1325,15 @@ void ReactionSyncOnPacket(const char* buf, int n) {
             g_peerLock = {p.netId, p.instance, p.cmds[0], p.seq, g_frame};
     } else if (p.kind == kUse && g_host) {
         if (g_use.pending && g_use.netId == p.netId && g_use.cmd == p.cmds[0] &&
-            (p.netId || g_use.instance == p.instance))
-            return;  // the same use, again
+            (p.netId || g_use.instance == p.instance)) {  // the same use, again
+            // shortcut: a real repeat that comes while the last press still waits (the lead, the motion offer, the
+            // hold's frame) is taken as that press, not queued. Upgrade: a queue of uses, if these lines show up.
+            static std::uint32_t merged = 0;
+            if (merged++ < 40)
+                Log("reaction sync: the friend's command %u came again while its last press waits: taken as that press "
+                    "(%u so far)", p.cmds[0], merged);
+            return;
+        }
         g_use = {p.netId, p.instance, p.cmds[0], true, p.cmds[1] == 1 || p.cmds[1] == 2, p.cmds[2], p.cmds[3] == 1,
                  g_frame, p.offer, WorldSyncEpoch(), p.cmds[1] == 2};
     }
