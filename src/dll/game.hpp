@@ -87,6 +87,8 @@ constexpr std::uintptr_t kActorGroupsOn = 0x5A8, kActorGroupsOff = 0x5AC;
 // (x, 0, z) through our camera, +0x1C the speed; the stick at rest: the facing +0x7A8 as the direction, speed 0. A
 // script's ride steers by it (the claymore's 1/111, F782).
 constexpr std::uintptr_t kActorMove = 0x10, kActorFacing = 0x7A8;
+// The speeds the stick write picks from (f32): walk below the stick's threshold, run above (L2006).
+constexpr std::uintptr_t kActorWalkSpeed = 0x128, kActorRunSpeed = 0x12C;
 // 1/111 trap_obj_set_movement's body (exe+0x42FDA0 -> here; F786): (actor, float vec[4], float speed) copies vec to
 // +0x10, normalizes x/y/z and sets +0x1C = speed; the next frame's stick write replaces both (L2201).
 constexpr std::uintptr_t kSetMovement = 0x3B9DA0;

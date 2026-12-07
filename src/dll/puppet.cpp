@@ -759,6 +759,21 @@ void HeldSteer(std::uintptr_t copy) {
     g_steerTheirs = theirs;
 }
 
+// TODO 1.246 (F1191, F1192): the copy's update sets its movement from our stick too, and the ground step plays the stop
+// scuff (step 8) on each frame a walk or run (motion 1, 2) has speed 0: with our stick at rest the copy's run scuffed
+// every frame. Its movement follows the motion it plays instead (your pick 2026-12-07): its own walk or run speed, else
+// at rest; its facing as the direction, as the game's stick at rest. Written after the update's stick write, as
+// HeldSteer's. The one scuff the runner's own game plays at its stop doesn't play on the copy.
+void CopyOwnMovement(std::uintptr_t copy) {
+    std::int32_t motion = -1;
+    float facing = 0.0f, speed = 0.0f;
+    if (!ReadAny(copy + game::kActorMotion, &motion) || !ReadAny(copy + game::kActorFacing, &facing)) return;
+    if (motion == 1) ReadAny(copy + game::kActorWalkSpeed, &speed);
+    if (motion == 2) ReadAny(copy + game::kActorRunSpeed, &speed);
+    const float v[4] = {std::sin(facing), 0.0f, std::cos(facing), speed};
+    std::memcpy(reinterpret_cast<void*>(copy + game::kActorMove), v, sizeof(v));
+}
+
 // A ride that reads its rider's stick itself (the Living Bone's Rodeo: 1/113 on the copy, F792) got our stick through
 // our camera. Its answer, just made in exe+0x756B48, becomes the friend's own (made in the friend's game), or the
 // stick at rest while none is fresh: never ours (TODO 1.266).
@@ -2489,6 +2504,8 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
             if (ReadAny(actor + game::kActorMotionFlags, &flags) && (flags & game::kKeepsMovement) &&
                 ReadAny(actor + game::kActorFlags, &ko) && !(ko & game::kFlagKo))
                 HeldSteer(actor);
+        } else if (copy) {
+            CopyOwnMovement(actor);  // TODO 1.246
         }
         std::uintptr_t thread =
             copy || ours ? *reinterpret_cast<const volatile std::uintptr_t*>(actor + kActorHook) : 0;
