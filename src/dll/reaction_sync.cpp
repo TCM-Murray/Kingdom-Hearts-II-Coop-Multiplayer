@@ -21,8 +21,10 @@
 //           buildings (F_EH060) keep that rule: the one that carried the host's Sora offered the shield break 646
 //           ~5 s later while its "player" was the copy (two-PC run 2026-10-14; whether it still held that Sora then
 //           isn't known).
-//   Friend: the latest offer goes into our menu every frame (the same call, with our copy of the boss) while the
-//           host keeps sending it (1/237 is called every frame, the menu doesn't keep it), and for a moment after.
+//   Friend: every live offer (one per boss, call and 1/165 slot) goes into our menu every frame (the same call, with
+//           our copy of the boss) while the host keeps sending it (1/237 is called every frame, the menu doesn't keep
+//           it), and for a moment after. A press names the offer that listed it, which the host counts even after the
+//           boss's offer changed, within a round trip + 0.25 s (TODO 1.376).
 //   Friend: pressing it carries the command out as usual (exe+0x405440 -> exe+0x3A8B10). Its last step,
 //           exe+0x3B5FA0(boss, user, command, target) = script event 0xB to the boss's script, is held back for our
 //           brain-off boss and sent to the host instead ("KH2C" use).
@@ -85,7 +87,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.cpp's heal packet)
-constexpr std::uint16_t kVersion = 6;  // v6: an own-list use whose target info names an attack (cmds[1] = 2); v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
+constexpr std::uint16_t kVersion = 7;  // v7: offers numbered per source, an attack's too (165 cmds[3] = 1), an end names its offer; v6: an own-list use whose target info names an attack (cmds[1] = 2); v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
 constexpr std::uintptr_t kUserTarget = 0xBF8;      // an actor's target slot, laid out as a target info (F416)
 constexpr std::uintptr_t kReactionEvent = 0x3B5FA0;  // (target, user, command, target info): script event 0xB
 // The attack list and the checks exe+0x407B40 makes for each attack with a command (see the top of this file).
@@ -107,12 +109,13 @@ constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
 // reliably, and the friend keeps the offer until then (it flickered off when the friend judged it by its packets).
 constexpr std::uint64_t kOfferFrames = 15;
 constexpr std::uint64_t kOfferCapFrames = 60;  // friend: an offer with no packet and no end this long is over (logged)
-// A friend's press of a boss's 1/237 offer counts while that offer is up here, or, if the press names that offer's
-// number, up to one measured round trip after its end (the friend's menu showed it until our end reached it; at most
-// 1 s): a fair press is no longer refused under lag (your pick 2026-11-05; the window counted to the press's arrival
-// before, 60 frames). kUseFrames is now only the first-press rule's window.
+// A friend's press of a boss's offer counts while that offer is up here, or, if the press names that offer's number,
+// up to one measured round trip (at most 1 s) + kPressLateFrames after it was last shown here, even after the boss's
+// offer changed (the friend's menu showed it until our change or end reached it): your pick 2026-11-05 for 1/237,
+// extended 2026-12-07 to older offers and to 1/165 (TODO 1.376). kUseFrames is now only the first-press rule's window.
 constexpr std::uint64_t kUseFrames = 60;
 constexpr int kLateMaxMs = 1000;
+constexpr std::uint64_t kPressLateFrames = 15;  // 0.25 s
 constexpr std::uint64_t kUseFramesOnce = 600;  // the same for a one-time offer (1/165)
 // shortcut: the friend's press goes reliably but is dropped if still unconfirmed 1 s after it first went, a guess
 // that its RC moment is over by then (a press from the friend's own list has no other time check on the host).
@@ -155,9 +158,9 @@ struct Packet {
     std::uint32_t seq;
     std::uint16_t netId;     // the host's number for the boss (world_sync.cpp)
     std::uint16_t instance;  // the host's room instance
-    std::uint16_t call;      // offer: 237 (cmds = the four top commands) or 165 (cmds = slot, command, flag)
+    std::uint16_t call;      // offer and end: 237 (cmds = the four top commands) or 165 (cmds = slot, command, flag, 1 = an attack's)
     std::uint16_t cmds[4];   // offer: as above; use: [0] = the command used, [1] = 1 from the friend's own list (2: and its target info names an attack of its game), [3] = 1 its Sora's motion offered it
-    std::uint32_t offer;     // offer: its number (new when it starts or changes); use: the number the friend's menu showed (0 = none)
+    std::uint32_t offer;     // offer and end: its number (new when its source starts or changes it); use: the number of the offer that listed the command (0 = none)
 };
 #pragma pack(pop)
 
@@ -187,24 +190,32 @@ bool g_on = false, g_host = false;
 std::uint64_t g_frame = 0;
 std::uint32_t g_seq = 0;
 
+// An offer of one source: a boss's call (1/237, or 1/165 and its slot); an attack's offer (OfferAttackCommands) is a
+// 1/165 slot 1 one of its boss. Each source has one current offer; Zexion's Turn (1/165 slot 1) and his page (1/237)
+// come in the same frame and are two (TODO 1.376: one offer for all renumbered them at each call).
 struct Offer {
     std::uint16_t netId, instance, call;
-    std::uint16_t cmds[4];
-    std::uint64_t frame;  // host: when the boss last offered it; friend: when it last came
-    std::uint32_t no;     // its number (host: new when it starts or changes)
+    std::uint16_t cmds[4];   // as in the packet (1/165: slot, command, flag, 1 = an attack's)
+    std::uint64_t frame;     // host: when its source last offered it (0: taken by a run); friend: when it last came
+    std::uint32_t no;        // its number (host: new when its source starts, changes or takes it again); 0: unused
+    std::uint32_t attack;    // host: the attack carrying it (an attack's offer), else 0
+    std::uint64_t sent;      // host: its last packet
+    std::uint64_t replaced;  // host: the frame its source's next offer replaced it; 0 while current
+    bool out;                // host: the friend has it, its end not sent
+    bool ended;              // friend: the host sent its end
+    // Friend: we pressed this one-time (1/165) offer. The host takes it at the run, so it is neither put into our menu
+    // nor counted as the host's again; a later press is our own list's (the Berserker's claymore: Eclipse 528's first
+    // press is a 1/165 offer, the next ones its list's, F783). A new 1/165 call by the host has a new number.
+    // shortcut: used from our press, not from the host's run: a press the link gives up on (kUseGiveUpMs) loses the
+    // offer unless our own list offers it again. Real state: the host's run confirmed back to us. TODO 8.11.
+    bool used;
 };
-Offer g_offer{};               // host: the latest offer held back for the friend; friend: the latest one received
-std::uint64_t g_offerSent = 0;  // host: frame of the last offer packet
-std::uint32_t g_offerNo = 0;    // host: the last offer number given
-std::uint16_t g_offerOut = 0, g_atkOut = 0;  // host: the boss whose trap / attack offer the friend has, its end not sent
-bool g_offerEnded = false;      // friend: the host sent our latest offer's end
-// Friend: the number of the one-time (1/165) offer we pressed. The host takes it at the run, so it is neither put into
-// our menu nor counted as the host's again; a later press is our own list's (the Berserker's claymore: Eclipse 528's
-// first press is a 1/165 offer, the next ones its list's, F783). A new 1/165 call by the host has a new number.
-// shortcut: used from our press, not from the host's run: a press the link gives up on (kUseGiveUpMs) loses the offer
-// unless our own list offers it again. Real state: the host's run confirmed back to us. TODO 8.11.
-std::uint32_t g_offerUsed = 0;
-std::uint32_t g_offerSeq = 0, g_offerEndSeq = 0;  // friend: the host's numbers of our latest offer and latest end
+// Host: the offers of the last seconds, each source's current one among them, so a friend's press that names a
+// replaced one still counts (FindOffer); friend: the current offer of each source the host sent.
+constexpr int kOffers = 64;
+Offer g_offers[kOffers]{};
+std::uint32_t g_offerNo = 0;  // host: the last offer number given
+std::uint32_t g_lateRuns = 0, g_lateRefused = 0;  // host: presses run on an offer over here, refused as too old
 std::uintptr_t g_busy[4] = {};
 std::uint64_t g_busyFrame[4] = {};
 struct Use {
@@ -238,16 +249,14 @@ struct LastOwn {  // host: the friend's last own-list command run (RunUse; the c
 };
 LastOwn g_lastOwn{};
 alignas(16) std::uint32_t g_info[8];  // host: the target info a use passes (its handle is read by the script later)
-struct AttackOffer {  // host: the attack command the copy can take now (OfferAttackCommands)
+struct AttackOffer {  // host: the latest attack command offered to the copy (OfferAttackCommands; also in g_offers)
     std::uint16_t netId, instance, cmd;
     std::uint32_t attack;  // its handle
-    std::uint64_t frame;   // when it last passed
 };
 AttackOffer g_atk{};
 // An attack's command runs for the friend as long as an attack of that boss still carries it and the game would
 // still offer it to the copy (your pick 2026-11-17, TODO 1.230, replacing 'taken once' of TODO 1.191): a mash RC
 // (Vexen's Struggle 718) counts every press, and a press whose attack is gone runs nothing (the second Urninator).
-std::uint64_t g_atkSent = 0;
 std::uint32_t g_atkOffers = 0, g_atkLogs = 0, g_atkSecond = 0, g_atkFaults = 0;
 std::uint32_t g_held = 0, g_offersSent = 0, g_offersApplied = 0, g_usesSent = 0, g_usesRun = 0, g_usesRefused = 0;
 std::uint32_t g_logs = 0, g_hookedLogs = 0;
@@ -319,6 +328,71 @@ std::uint64_t LateFrames() {
     AvatarLinkDiag(d);
     int ms = d.rttMs < 0 || d.rttMs > kLateMaxMs ? kLateMaxMs : d.rttMs;
     return static_cast<std::uint64_t>(ms) * 60 / 1000;
+}
+
+// Host: the last frame our game showed this offer (0 once a run took it): a 1/237 one while its boss calls it, a 1/165
+// slot until its source's next offer, else kUseFramesOnce (the menu keeps it a while).
+std::uint64_t ShownUntil(const Offer& o) {
+    if (!o.frame) return 0;
+    if (o.call != 165) return o.frame;
+    return o.replaced ? o.replaced : o.frame + kUseFramesOnce;
+}
+
+// The current offer of a source (a boss's call, and its slot for 1/165), or null.
+Offer* CurrentOffer(std::uint16_t netId, std::uint16_t instance, std::uint16_t call, std::uint16_t slot) {
+    for (Offer& o : g_offers)
+        if (o.no && !o.replaced && o.netId == netId && o.instance == instance && o.call == call &&
+            (call != 165 || o.cmds[0] == slot))
+            return &o;
+    return nullptr;
+}
+
+Offer* FindOffer(std::uint32_t no) {
+    for (Offer& o : g_offers)
+        if (no && o.no == no) return &o;
+    return nullptr;
+}
+
+// An entry for a new offer, cleared: an unused one, or one no press can name now (host: shown here longer ago than a
+// round trip + 0.25 s, its end sent; friend: no packet for kUseFramesOnce), else the oldest.
+// shortcut: with all 64 in use the oldest is overwritten, and a late press of it is refused as no longer kept (logged).
+// Upgrade: a bigger ring, if that line shows up.
+Offer* FreeOffer() {
+    const std::uint64_t late = LateFrames() + kPressLateFrames;
+    Offer* pick = nullptr;
+    for (Offer& o : g_offers) {
+        if (!o.no || (g_host ? !o.out && g_frame > ShownUntil(o) + late : g_frame - o.frame > kUseFramesOnce)) {
+            pick = &o;
+            break;
+        }
+        if (!pick || (pick->out && !o.out) || (pick->out == o.out && o.no < pick->no)) pick = &o;
+    }
+    *pick = Offer{};
+    return pick;
+}
+
+// Host: a source offers `cmds` this frame (carried by `attack`, or 0: a script's). A change, a pause over kOfferFrames
+// or a run that took it gives a new number; the replaced offer stays in g_offers (TODO 1.376). Sent to the friend when
+// new and every 6 frames (`sends` counts them); true when new.
+bool NoteOffer(std::uint16_t netId, std::uint16_t instance, std::uint16_t call, const std::uint16_t* cmds,
+               std::uint32_t attack, std::uint32_t& sends) {
+    Offer* o = CurrentOffer(netId, instance, call, cmds[0]);
+    const bool changed = !o || std::memcmp(o->cmds, cmds, sizeof(o->cmds)) != 0 || o->attack != attack ||
+                         g_frame - o->frame > kOfferFrames;
+    if (changed) {
+        if (o) o->replaced = g_frame, o->out = false;  // the friend's record of this source takes the new one
+        o = FreeOffer();
+        o->netId = netId, o->instance = instance, o->call = call, o->no = ++g_offerNo, o->attack = attack;
+        std::memcpy(o->cmds, cmds, sizeof(o->cmds));
+    }
+    o->frame = g_frame;
+    if (changed || g_frame - o->sent >= 6) {
+        Send(kOffer, netId, instance, call, cmds, o->no);
+        o->out = true;
+        o->sent = g_frame;
+        ++sends;
+    }
+    return changed;
 }
 
 void NoteBusy(std::uintptr_t boss) {
@@ -567,9 +641,14 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
         std::uint16_t instance = 0;
         std::uint16_t netId = WorldSyncBoundTo(target, &instance);
         const char* model = Model(target);
-        bool onceUsed = g_offer.call == 165 && g_offer.no && g_offer.no == g_offerUsed;
-        bool hostOffered = g_offer.netId == netId && !onceUsed && g_frame - g_offer.frame <= kUseFramesOnce &&
-                           Offers(g_offer, static_cast<std::uint16_t>(command));
+        // The host's offer of this boss that lists the command, the newest if two do (Zexion's Turn and page): its
+        // number goes with the press, which the host counts by that offer (TODO 1.376).
+        Offer* from = nullptr;
+        for (Offer& o : g_offers)
+            if (o.no && o.netId == netId && !o.used && g_frame - o.frame <= kUseFramesOnce &&
+                Offers(o, static_cast<std::uint16_t>(command)) && (!from || o.no > from->no))
+                from = &o;
+        const bool hostOffered = from != nullptr;
         if (netId && !hostOffered && g_fieldLocal && model[0] == 'F' && model[1] == '_') {
             g_own = target;
             g_ownSince = g_ownLast = g_frame;
@@ -613,9 +692,9 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             char text[200];
             InfoText(info, text, sizeof(text));
             Log("reaction sync: our target info for command %u: %s", command, text);
-            Send(kUse, netId, instance, 0, cmds, hostOffered ? g_offer.no : 0);
+            Send(kUse, netId, instance, 0, cmds, hostOffered ? from->no : 0);
             g_ourUseMs = GetTickCount64();
-            if (hostOffered && g_offer.call == 165) g_offerUsed = g_offer.no;
+            if (hostOffered && from->call == 165 && !from->cmds[3]) from->used = true;  // a script's, not an attack's
             ++g_usesSent;
             Log("reaction sync: we used command %u of our %s (bound to host#%u)%s: sent to the host, whose boss "
                 "goes on with it", command, Model(target), netId,
@@ -740,20 +819,15 @@ void OfferAttackCommands() {
                 g_atkWatchCheck = check;
             }
             if (check != kAtkOffered) continue;
-            bool changed = g_atk.netId != netId || g_atk.cmd != cmd || g_atk.attack != handle ||
-                           g_frame - g_atk.frame > kOfferFrames;
-            g_atk = {netId, instance, static_cast<std::uint16_t>(cmd), handle, g_frame};
-            if (changed || g_frame - g_atkSent >= 6) {
-                std::uint16_t cmds[4] = {1, static_cast<std::uint16_t>(cmd), 1, 0};  // slot 1, command, flag 1
-                Send(kOffer, netId, instance, 165, cmds);
-                g_atkOut = netId;
-                g_atkSent = g_frame;
-                ++g_atkOffers;
-            }
+            // Slot 1, command, flag 1, and 1: an attack's (the friend keeps it only while we send it, not through our
+            // grab of its Sora as a script's 1/165, TODO 1.337).
+            std::uint16_t cmds[4] = {1, static_cast<std::uint16_t>(cmd), 1, 1};
+            bool changed = NoteOffer(netId, instance, 165, cmds, handle, g_atkOffers);
+            g_atk = {netId, instance, static_cast<std::uint16_t>(cmd), handle};
             if (changed && g_atkLogs < 80) {
                 ++g_atkLogs;
                 Log("reaction sync: %s's attack %08X offers command %u to the friend's copy: sent to the friend (as a "
-                    "slot 1 offer)", Model(owner), handle, cmd);
+                    "slot 1 offer, #%u)", Model(owner), handle, cmd, g_offerNo);
             }
             return;  // one at a time: slot 1 takes one command
         }
@@ -764,17 +838,17 @@ void OfferAttackCommands() {
 }
 
 // Host: our attack for the friend's press of `cmd` on `boss`, from the game's attack list (a decoded handle only says
-// its area is mapped; a listed attack is live): the one we offered if it still carries the command, else the nearest
-// of the boss's attacks carrying it to the copy; its handle, or 0.
-std::uint32_t AttackFor(std::uintptr_t boss, std::uint32_t cmd, std::uintptr_t copy) {
+// its area is mapped; a listed attack is live): `want` (the press's offer's attack) if it still carries the command,
+// else the nearest of the boss's attacks carrying it to the copy; its handle, or 0.
+std::uint32_t AttackFor(std::uintptr_t boss, std::uint32_t cmd, std::uintptr_t copy, std::uint32_t want) {
     __try {
-        std::uintptr_t offered = g_atk.cmd == cmd ? DecodeHandle(g_atk.attack) : 0;
+        std::uintptr_t offered = want ? DecodeHandle(want) : 0;
         const float* me = reinterpret_cast<const float*>(copy + 0x40) + 12;  // where the copy is drawn
         std::uintptr_t best = 0;
         float bestGap = 0.0f;
         for (std::uintptr_t a = NextAttack(0); a; a = NextAttack(a)) {
             if (ReadAt<std::uint32_t>(a + 0x11C) != cmd || DecodeHandle(ReadAt<std::uint32_t>(a + 0x118)) != boss) continue;
-            if (a == offered) return g_atk.attack;
+            if (a == offered) return want;
             float gap = 0.0f;
             for (int i = 0; i < 3; ++i) {
                 float d = ReadAt<float>(a + 0xE4 + 4 * i) - me[i];
@@ -890,19 +964,53 @@ void RunUse() {
         }
     }
     std::uintptr_t copy = PuppetCloneActor();
-    // 1/237 comes every frame while it lasts; 1/165 once, and its slot stays a while in the friend's menu.
-    // A command from the friend's own list was offered by its game, not ours (see the top of this file).
-    // An attack's command we offered (OfferAttackCommands) counts like the boss's own 1/165 offers (the friend's game
-    // marks a press as ours that long after our offer).
-    bool atk = g_atk.netId == g_use.netId && g_atk.cmd == g_use.cmd && g_frame - g_atk.frame <= kUseFramesOnce;
-    std::uint64_t age = g_frame - g_offer.frame;
-    bool late = g_use.offer && g_use.offer == g_offer.no && age <= kOfferFrames + LateFrames();
-    bool offered = g_use.ownList || atk || (g_offer.netId == g_use.netId &&
-                                            (g_offer.call == 165 ? age <= kUseFramesOnce : age <= kOfferFrames || late));
-    if (offered && !g_use.ownList && !atk && g_offer.call != 165 && age > kOfferFrames && g_logs++ < 40)
-        Log("reaction sync: the friend's press of offer #%u came %llu frames after it ended: run (within a round trip)",
-            g_use.offer, static_cast<unsigned long long>(age - kOfferFrames));
-    bool listed = g_use.ownList || atk || Offers(g_offer, g_use.cmd);
+    // The offer a press counts under (your picks 2026-12-07, TODO 1.376): the one its number names, if it listed the
+    // command and our game showed it until a round trip + 0.25 s before the press came, even after the boss's offer
+    // changed or ended (the friend's menu still showed it); else this boss's current offer that lists it and is up now
+    // (1/237 comes every frame while it lasts; 1/165 once, and its slot stays a while in the friend's menu): a repeat
+    // after a run took the named one. A command from the friend's own list was offered by its game, not ours (see the
+    // top of this file): it counts with no offer, and takes our current attack offer of it if there is one. An attack's
+    // offer (OfferAttackCommands) counts like a 1/165 one (the friend's game marks a press as ours that long after it).
+    const std::uint64_t late = LateFrames() + kPressLateFrames;
+    Offer* named = g_use.ownList ? nullptr : FindOffer(g_use.offer);
+    Offer* from = named && named->netId == g_use.netId && named->frame && Offers(*named, g_use.cmd) &&
+                          g_use.since <= ShownUntil(*named) + late
+                      ? named
+                      : nullptr;
+    for (Offer& o : g_offers)
+        if (!from && o.no && !o.replaced && o.frame && o.netId == g_use.netId && Offers(o, g_use.cmd) &&
+            g_frame - o.frame <= (o.call == 165 ? kUseFramesOnce : kOfferFrames) && (!g_use.ownList || o.attack))
+            from = &o;
+    const bool atk = from && from->attack;
+    const bool offered = g_use.ownList || from;
+    bool lateOffer = false;  // the press came after its offer was over here (replaced, or past its time up)
+    if (from && from == named) {
+        std::uint64_t over = named->replaced ? named->replaced
+                                             : named->frame + (named->call == 165 ? kUseFramesOnce : kOfferFrames);
+        lateOffer = g_use.since > over;
+        static std::uint32_t logs = 0;
+        if (lateOffer && logs++ < 40)
+            Log("reaction sync: the friend's command %u came %llu frames after our offer #%u %s: it counts (that offer "
+                "listed it, within a round trip + 0.25 s: %llu frames)", g_use.cmd,
+                static_cast<unsigned long long>(g_use.since - over), named->no,
+                named->replaced ? "was replaced" : "ended", static_cast<unsigned long long>(late));
+    }
+    char why[200] = "";
+    if (!offered && !named)
+        std::snprintf(why, sizeof(why), "its offer #%u is no longer kept here, and no offer of this boss lists it now",
+                      g_use.offer);
+    else if (!offered && (named->netId != g_use.netId || !Offers(*named, g_use.cmd)))
+        std::snprintf(why, sizeof(why), "not one of the commands offered (its offer #%u by 1/%u: %u/%u/%u/%u)",
+                      named->no, named->call, named->cmds[0], named->cmds[1], named->cmds[2], named->cmds[3]);
+    else if (!offered && !named->frame)
+        std::snprintf(why, sizeof(why), "its offer #%u was taken by a run or went to our Sora, and no offer of this "
+                      "boss lists it now", named->no);
+    const bool tooOld = !offered && named && named->netId == g_use.netId && Offers(*named, g_use.cmd) && named->frame;
+    if (tooOld)
+        std::snprintf(why, sizeof(why), "its offer #%u was last shown here %llu frames before the press came (more "
+                      "than a round trip + 0.25 s: %llu)", named->no,
+                      static_cast<unsigned long long>(g_use.since - ShownUntil(*named)),
+                      static_cast<unsigned long long>(late));
     // While the copy follows our Sora through this boss's grab, the host's game plays that grab for both: only an
     // attack's RC we offer with a kBothRcs row (Groundshaker's Leap 495) is the friend's own; a late one goes on to the
     // checks below and their refusals (your pick 2026-11-30). Its Fend (660, 503) would restart or count our Sora's
@@ -919,14 +1027,14 @@ void RunUse() {
     KeepUseWhileHeld(g_hostUsed, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");  // same frame (above)
     bool ourFirst = boss && g_hostUsed.boss == boss && g_hostUsed.held && g_frame - g_hostUsed.frame <= kUseFrames &&
                     !ForBothPlayers(boss, g_use.cmd);
-    if (!boss || !copy || !offered || !listed || ourFirst) {
+    if (!boss || !copy || !offered || ourFirst) {
         if (ourFirst) ++g_firstPressDrops;
+        if (boss && copy && tooOld) ++g_lateRefused;
         ++g_usesRefused;
         Log("reaction sync: the friend's command %u on %s%u not run: %s", g_use.cmd, g_use.netId ? "host#" : "serial ",
             g_use.netId ? g_use.netId : g_use.instance,
             !boss ? "no such boss now" : !copy ? "no Sora copy"
-            : !offered ? "not offered to the friend lately"
-            : !listed ? "not one of the commands offered"
+            : !offered ? why
             : "a script holds our player after its command on it");
         return;
     }
@@ -1009,15 +1117,17 @@ void RunUse() {
         return;
     }
     g_lastOwn = {g_use.netId, g_use.instance, g_use.cmd, g_frame};
-    // Must exist for an attack's command: an attack of this boss that carries it, now (AttackFor: the one we offered
-    // if it still does, else the nearest). Its script reads that attack in the event (trap_attack_rc_receiver, 2/52)
-    // and faults at exe+0x432810 when the run names none (F1175), so with none the press runs nothing (your pick
-    // 2026-11-17 for our offers; 2026-12-07 'Live attack or refuse' for the friend's own list's, TODO 1.381).
-    std::uint32_t attack = AttackFor(boss, g_use.cmd, copy);
+    // Must exist for an attack's command: an attack of this boss that carries it, now (AttackFor: the press's offer's
+    // attack if it still does, else the nearest). Its script reads that attack in the event (trap_attack_rc_receiver,
+    // 2/52) and faults at exe+0x432810 when the run names none (F1175), so with none the press runs nothing (your pick
+    // 2026-11-17 for our offers; 2026-12-07 'Live attack or refuse' for the friend's own list's, TODO 1.381, and for
+    // a late press of an older offer, TODO 1.376).
+    std::uint32_t attack = AttackFor(boss, g_use.cmd, copy,
+                                     atk ? from->attack : g_atk.cmd == g_use.cmd ? g_atk.attack : 0);
     if ((atk || g_use.namesAttack) && !attack) {
         ++g_usesRefused;
         Log("reaction sync: the friend's command %u on %s not run: %s", g_use.cmd, Model(boss),
-            atk ? "its attack is gone"
+            atk ? "its offer's attack is gone, and no other attack of this boss carries it"
                 : "its press named an attack of its own game, and no live attack of ours carries it (TODO 1.381)");
         return;
     }
@@ -1026,6 +1136,7 @@ void RunUse() {
     // Dark Thorn's trap_camera_watch at Step Vault, F389).
     Used before = g_friendUsed;
     g_friendUsed = {boss, g_use.cmd, g_frame, g_frame};
+    const std::uint32_t taken = from ? from->no : 0;  // by number: the event's own offers may reuse entries
     GrabSyncLeadAgain(boss, g_use.cmd);  // a kBothGrabs RC that starts its grab again: our Sora leads (TODO 1.338)
     __try {
         reinterpret_cast<PFN_TargetInit>(ExeBase() + game::kTargetInit)(g_info);
@@ -1059,14 +1170,16 @@ void RunUse() {
     }
     ++g_usesRun;
     if (g_use.ownList) ++g_ownListRun;
-    if (!g_use.ownList) g_offer.frame = 0;  // taken: the friend's prompt ends with the next offers the boss makes
-    if (atk) g_atk.frame = 0;  // used: it counts again only if the game still offers it next frame (a mash RC)
+    if (lateOffer) ++g_lateRuns;
+    // Taken: the friend's prompt ends with the boss's next offers, and a repeat counts only by a newer offer of its
+    // source (an attack's: if the game still offers it next frame, a mash RC).
+    if (Offer* t = FindOffer(taken)) t->frame = 0;
     char with[48] = "";
     if (attack) std::snprintf(with, sizeof(with), " and our attack %08X", attack);
     Log("reaction sync: the friend used command %u of our %s%s, part %d%s: its script goes on with the Sora copy as the "
-        "user", g_use.cmd, Model(boss), g_use.namesAttack ? " (from its game's own list, naming its attack)"
+        "user (offer #%u)", g_use.cmd, Model(boss), g_use.namesAttack ? " (from its game's own list, naming its attack)"
         : g_use.ownList ? " (from its game's own list)" : atk ? " (an attack's, we offered)" : "",
-        attack ? 0 : g_use.part ? g_use.part - 1 : 0, with);
+        attack ? 0 : g_use.part ? g_use.part - 1 : 0, with, taken);
 }
 
 // Host: which player an offer from `source` goes to (see the top of this file): 1 our Sora, 2 the friend's copy, 0 the
@@ -1196,8 +1309,10 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
     std::uint16_t instance = 0;
     std::uint16_t netId = WorldSyncNetIdOf(boss, &instance);
     if (to == 1) {  // ours, in our menu with our Sora as the player
-        // The friend's earlier offer from this source no longer counts (its menu may keep a 1/165 slot a while).
-        if (netId && g_offer.netId == netId) g_offer.frame = 0;
+        // The friend's earlier offers from this boss no longer count (its menu may keep a 1/165 slot a while); its
+        // attacks' offers go on by their own check (OfferAttackCommands).
+        for (Offer& o : g_offers)
+            if (netId && o.no && o.netId == netId && !o.attack) o.frame = 0;
         if (*player != copy) return false;
         auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, index));
         if (!fn) return false;
@@ -1223,29 +1338,18 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
         cmds[0] = static_cast<std::uint16_t>(args[0]), cmds[1] = static_cast<std::uint16_t>(args[1]),
         cmds[2] = static_cast<std::uint16_t>(args[3]);
     std::uint16_t call = static_cast<std::uint16_t>(index);
-    bool changed =
-        g_offer.netId != netId || g_offer.call != call || std::memcmp(g_offer.cmds, cmds, sizeof(cmds)) != 0;
-    if (changed || g_frame - g_offer.frame > kOfferFrames) g_offer.no = ++g_offerNo;  // a new offer
-    g_offer.netId = netId;
-    g_offer.instance = instance;
-    g_offer.call = call;
-    std::memcpy(g_offer.cmds, cmds, sizeof(cmds));
-    g_offer.frame = g_frame;
+    bool changed = NoteOffer(netId, instance, call, cmds, 0, g_offersSent);
     ++g_held;
-    if (changed || g_frame - g_offerSent >= 6) {
-        Send(kOffer, netId, instance, call, cmds, g_offer.no);
-        g_offerOut = netId;
-        g_offerSent = g_frame;
-        ++g_offersSent;
-    }
     if (changed && g_logs < 40) {
         ++g_logs;
         if (call == 237)
             Log("reaction sync: %s (host#%u) offers commands %u/%u/%u/%u to the friend's copy%s%s: sent to the friend, "
-                "not in our menu", Model(boss), netId, cmds[0], cmds[1], cmds[2], cmds[3], *why ? ", " : "", why);
+                "not in our menu (offer #%u)", Model(boss), netId, cmds[0], cmds[1], cmds[2], cmds[3], *why ? ", " : "",
+                why, g_offerNo);
         else
             Log("reaction sync: %s (host#%u) offers command %u in slot %u to the friend's copy%s%s: sent to the "
-                "friend, not in our menu", Model(boss), netId, cmds[1], cmds[0], *why ? ", " : "", why);
+                "friend, not in our menu (offer #%u)", Model(boss), netId, cmds[1], cmds[0], *why ? ", " : "", why,
+                g_offerNo);
     }
     return true;
 }
@@ -1292,33 +1396,42 @@ void ReactionSyncOnPacket(const char* buf, int n) {
     std::memcpy(&p, buf, sizeof(p));
     if (p.version != kVersion || p.build != AvatarLinkBuild()) return;
     if (p.kind == kOfferEnd && !g_host) {
-        g_offerEndSeq = p.seq;
-        if (g_offer.netId == p.netId && p.seq > g_offerSeq && !g_offerEnded) {
-            g_offerEnded = true;
-            if (g_logs++ < 40) Log("reaction sync: the host's boss host#%u offers us nothing now", p.netId);
-        }
+        // An end names its offer (numbers only grow): it ends our record of its source if that is the one we have,
+        // or a newer one whose offer packets haven't come (a late copy of it is dropped below).
+        if (p.call != 237 && p.call != 165) return;
+        Offer* o = CurrentOffer(p.netId, p.instance, p.call, p.cmds[0]);
+        if (o && g_frame - o->frame > kUseFramesOnce) *o = Offer{};  // quiet that long: anew (the host may restart)
+        if (o && p.offer < o->no) return;  // a replaced offer's end: we have the newer one
+        if (!o) o = FreeOffer();
+        if (!o->no) o->netId = p.netId, o->instance = p.instance, o->call = p.call, o->frame = g_frame;
+        if (p.offer > o->no) o->no = p.offer, o->used = false, std::memcpy(o->cmds, p.cmds, sizeof(p.cmds));
+        if (!o->ended && g_logs++ < 40)
+            Log("reaction sync: the host's boss host#%u offers us nothing now by 1/%u (offer #%u)", p.netId, p.call,
+                p.offer);
+        o->ended = true;
     } else if (p.kind == kOffer && !g_host) {
         if (p.call != 237 && p.call != 165) return;
-        if (p.seq <= g_offerEndSeq && p.seq + 1000 > g_offerEndSeq) return;  // sent before an end, came after it
-        g_offerSeq = p.seq;
-        g_offerEnded = false;
-        bool changed = g_offer.netId != p.netId || g_offer.call != p.call ||
-                       std::memcmp(g_offer.cmds, p.cmds, sizeof(p.cmds)) != 0;
-        if (p.offer != g_offer.no) g_offerUsed = 0;  // another offer: live (a copy of the one we pressed stays used)
-        g_offer.netId = p.netId;
-        g_offer.instance = p.instance;
-        g_offer.call = p.call;
-        std::memcpy(g_offer.cmds, p.cmds, sizeof(p.cmds));
-        g_offer.frame = g_frame;
-        g_offer.no = p.offer;
+        Offer* o = CurrentOffer(p.netId, p.instance, p.call, p.cmds[0]);
+        if (o && g_frame - o->frame > kUseFramesOnce) *o = Offer{};  // quiet that long: anew (the host may restart)
+        if (o && (p.offer < o->no || (p.offer == o->no && o->ended))) return;  // older, or sent before its end
+        if (!o) o = FreeOffer();
+        bool changed = !o->no || std::memcmp(o->cmds, p.cmds, sizeof(p.cmds)) != 0;
+        if (p.offer != o->no) o->used = false;  // another offer: live (a copy of the one we pressed stays used)
+        o->ended = false;
+        o->netId = p.netId;
+        o->instance = p.instance;
+        o->call = p.call;
+        std::memcpy(o->cmds, p.cmds, sizeof(p.cmds));
+        o->frame = g_frame;
+        o->no = p.offer;
         if (changed && g_logs < 40) {
             ++g_logs;
             if (p.call == 237)
-                Log("reaction sync: the host's boss host#%u offers us commands %u/%u/%u/%u", p.netId, p.cmds[0],
-                    p.cmds[1], p.cmds[2], p.cmds[3]);
+                Log("reaction sync: the host's boss host#%u offers us commands %u/%u/%u/%u (offer #%u)", p.netId,
+                    p.cmds[0], p.cmds[1], p.cmds[2], p.cmds[3], p.offer);
             else
-                Log("reaction sync: the host's boss host#%u offers us command %u in slot %u", p.netId, p.cmds[1],
-                    p.cmds[0]);
+                Log("reaction sync: the host's boss host#%u offers us command %u in slot %u (offer #%u)", p.netId,
+                    p.cmds[1], p.cmds[0], p.offer);
         }
     } else if (p.kind == kLock && g_host) {
         if (p.seq > g_peerLock.seq || g_peerLock.seq - p.seq > 1000000)
@@ -1519,61 +1632,62 @@ void ReactionSyncFrame() {
             g_own = 0;
         }
     }
-    // A one-time offer during the host's grab of us stays until the let go: it comes once per jump, ~0.5 s before our
-    // Sora's own window opens (TODO 1.144, F398). A script's only (it has a number): an attack's offer comes again
-    // while it lives and ends with the host's end; kept, it showed Groundshaker's Leap after the host's last (1.337).
-    bool onceHeld = !g_host && g_offer.call == 165 && g_offer.no && GrabSyncOurSoraHeld();  // its end doesn't count
-    bool onceUsed = !g_host && g_offer.call == 165 && g_offer.no && g_offer.no == g_offerUsed;  // but our press does
-    std::uint64_t keep = onceHeld ? kUseFramesOnce : kOfferCapFrames;
-    if (!g_host && g_offer.netId && !g_offerEnded && !onceHeld && g_frame - g_offer.frame == keep + 1)
-        Log("reaction sync: no word on the host's offer (host#%u) for %llu frames: taken as over", g_offer.netId,
-            static_cast<unsigned long long>(keep));
     if (g_host) {
         NoteCopyWindow();  // before RunUse below
         OfferAttackCommands();
-        std::uint16_t none[4] = {};
-        if (g_offerOut && g_frame - g_offer.frame > kOfferFrames) {
-            Send(kOfferEnd, g_offerOut, g_offer.instance, 0, none);
-            g_offerOut = 0;
-        }
-        if (g_atkOut && g_frame - g_atk.frame > kOfferFrames) {
-            Send(kOfferEnd, g_atkOut, g_atk.instance, 0, none);
-            g_atkOut = 0;
-        }
+        for (Offer& o : g_offers)  // each source's current offer the boss stopped making (a replaced one has none)
+            if (o.out && g_frame - o.frame > kOfferFrames) {
+                Send(kOfferEnd, o.netId, o.instance, o.call, o.cmds, o.no);
+                o.out = false;
+            }
         if (g_use.pending && !WaitForCopyOffer()) RunUse();
-    } else if (g_offer.netId && !onceUsed && (onceHeld || !g_offerEnded) && g_frame - g_offer.frame <= keep) {
-        std::uintptr_t boss = WorldSyncBoundActor(g_offer.netId, g_offer.instance);
-        auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, g_offer.call));
+    } else {
         std::uintptr_t player = 0;  // the game's 1/165 and 1/237 read its menu with no check (exe+0x430067)
-        if (boss && fn && WorldSyncSkipsBrain(boss) && ReadAny(ExeBase() + game::kPlayerPtr, &player) && PlayerMenu(player)) {
+        const bool menu = ReadAny(ExeBase() + game::kPlayerPtr, &player) && PlayerMenu(player);
+        for (Offer& o : g_offers) {  // every live offer: Zexion's Turn (1/165 slot 1) and his page (1/237) both
+            if (!o.no) continue;
+            // A script's one-time offer during the host's grab of us stays until the let go: it comes once per jump,
+            // ~0.5 s before our Sora's own window opens (TODO 1.144, F398). Not an attack's (cmds[3]): that comes
+            // again while it lives and ends with the host's end; kept, it showed Groundshaker's Leap after the host's
+            // last (1.337).
+            const bool onceHeld = o.call == 165 && !o.cmds[3] && GrabSyncOurSoraHeld();  // its end doesn't count
+            const std::uint64_t keep = onceHeld ? kUseFramesOnce : kOfferCapFrames;
+            if (!o.ended && !onceHeld && g_frame - o.frame == keep + 1)
+                Log("reaction sync: no word on the host's offer #%u (host#%u) for %llu frames: taken as over", o.no,
+                    o.netId, static_cast<unsigned long long>(keep));
+            if (o.used || (o.ended && !onceHeld) || g_frame - o.frame > keep || !menu) continue;  // our press does
+            std::uintptr_t boss = WorldSyncBoundActor(o.netId, o.instance);
+            auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, o.call));
+            if (!boss || !fn || !WorldSyncSkipsBrain(boss)) continue;
             std::uint64_t args[16] = {};
             std::uint64_t handle = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(boss);
-            if (g_offer.call == 237) {
-                for (int i = 0; i < 4; ++i) args[i] = kTagInt | g_offer.cmds[i];
+            if (o.call == 237) {
+                for (int i = 0; i < 4; ++i) args[i] = kTagInt | o.cmds[i];
                 args[4] = handle;
             } else {  // (slot, command, source, flag)
-                args[0] = kTagInt | g_offer.cmds[0];
-                args[1] = kTagInt | g_offer.cmds[1];
+                args[0] = kTagInt | o.cmds[0];
+                args[1] = kTagInt | o.cmds[1];
                 args[2] = handle;
-                args[3] = kTagInt | g_offer.cmds[2];
+                args[3] = kTagInt | o.cmds[2];
             }
             __try {
                 fn(args);
                 ++g_offersApplied;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
-                g_offer.netId = 0;
-                Log("reaction sync: putting the host's offer into our menu failed (exception); dropped");
+                Log("reaction sync: putting the host's offer #%u into our menu failed (exception); dropped", o.no);
+                o = Offer{};
             }
         }
     }
     if (g_frame - g_statsFrame >= 600 &&
         (g_held || g_offersApplied || g_usesSent || g_usesRun || g_usesRefused || g_atkOffers)) {
         g_statsFrame = g_frame;
-        Log("reaction sync: so far %u offers held back for the friend (%u packets), %u frames of offers put into our "
-            "menu, uses sent %u, run %u (from the friend's own list %u, with our attack %u), refused %u, dropped for "
-            "the other's first press %u; attack command offers sent %u; the copy's lock-on asked %u (a target given "
-            "%u), our lock-on sent %u", g_held, g_offersSent, g_offersApplied, g_usesSent, g_usesRun, g_ownListRun,
-            g_atkSecond, g_usesRefused, g_firstPressDrops, g_atkOffers, g_lockAsks, g_lockGiven, g_lockSends);
+        Log("reaction sync: so far %u offers held back for the friend (%u packets), %u offers put into our menu (one a "
+            "frame each), uses sent %u, run %u (from the friend's own list %u, with our attack %u, on an offer over "
+            "here %u), refused %u (an offer over too long %u), dropped for the other's first press %u; attack command "
+            "offers sent %u; the copy's lock-on asked %u (a target given %u), our lock-on sent %u", g_held,
+            g_offersSent, g_offersApplied, g_usesSent, g_usesRun, g_ownListRun, g_atkSecond, g_lateRuns, g_usesRefused,
+            g_lateRefused, g_firstPressDrops, g_atkOffers, g_lockAsks, g_lockGiven, g_lockSends);
     }
 }
 
