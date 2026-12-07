@@ -77,7 +77,7 @@ every use, or the pointer is only compared.
 | :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2519 | only its flag is cleared | Y |
 | :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :4027 | :741, :4055 | N |
 | :317 g_flashes[].by, :690 g_early[].by, :2099 g_arenaBy, :2107 g_arenaParked, :2412 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :658, SendEarlyMotions :714, ArenaCall :2118, SendParkedArena :2152, PartyWarpPlace :2424 | next frame | N |
-| :405 g_victims[].grabber, :409 g_capturedBy[] | actor | ptr | R8+R6 (load epoch and map id) | ClearVictimsOnRoomChange :763 | on a map change or a reload of the same room (step 5d; one log line when it drops any) | N |
+| :405 g_victims[].grabber, :409 g_capturedBy[] | actor | ptr | R8+R6 (load epoch and map id); GrabSyncCapturesCopy only compares `g_capturedBy[1]` with a caller's fresh boss | ClearVictimsOnRoomChange :763 | on a map change or a reload of the same room (step 5d; one log line when it drops any) | N |
 | :414 g_controlOffBy | actor | ptr + tick | R8+R7 | ControlStillOff :419 (compared, never read) | :3163; ClearVictimsOnRoomChange at the next grab or aggro call after a room change or reload (lazy: compared before that) | N |
 | :596 g_ourWhiteBy | actor | ptr | R8+R7 | OurWhitein :607 (compared, never read) | its whitein :603; ClearVictimsOnRoomChange, lazy as above (OurWhitein doesn't call it first) | N |
 | :841 g_offCarpetCopy | actor (copy) | ptr + since | R8+R4 | KeepCopyOnCarpet :845 | same function | N |
@@ -194,11 +194,11 @@ every use, or the pointer is only compared.
 |---|---|---|---|---|---|---|
 | :215 g_busy[] | actor (boss) | ptr + frame | R8+R5 | ReactionSyncBusy :1291 | never | N |
 | :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R10+R5 | KeepUseWhileHeld :1400 (Model `__try` :290) | never (set :694, :1039) | Y |
-| :244 g_ownSent.target | actor | ptr + ms | R8+R5 | :617 | never | N |
 | :270 g_own | actor (NPC or enemy on its own brain) | ptr | R10 (log :1448) + R5+R6 | ReactionSyncOwnBrain :1275 | :1450 | Y |
 | :513 g_kept[].actor | actor (boss) | ptr + epoch | R8+R6 | :540 | never | N |
 | :905 static listed | actor | ptr + frame | R8+R5 | :919 | never | N |
-| :260 g_atk.attack | attack object | handle + cmd + netId | R3+R6 | AttackFor :799 | :1074 | N |
+| :257 g_atk.attack | attack object | handle + cmd + netId | R2+R6 (only an attack still in the game's attack list counts) | AttackFor :844 | never (the next offer) | N |
+| :217 g_offers[].attack | attack object | handle + cmd + owner boss netId | R2+R6 (only an attack still in the game's attack list counts) | AttackFor :844 | the offer's entry taken again (FreeOffer) | N |
 | :741 g_atkWatch | attack object | handle | R8 | compared at the watch check | :791 | N |
 | :254 g_info, :380 g_copyLock, :1172 g_copySelf | target info: handles in our buffers that scripts read later | handle | R11 (scripts read them later with no check of ours; rebuilt at each use) | - | never | none |
 
@@ -243,8 +243,8 @@ every use, or the pointer is only compared.
 - Set and cleared within one call: puppet.cpp:2178 `g_updatingActor` and :1460 `g_replayShape`, motion_mirror
   `g_replayTarget`, spawn_sync.cpp:203 `g_spawnGroup`, watch.cpp:25 `g_swapFrom` (set and cleared around one game call,
   puppet.cpp:2729 and aggro, with no try/finally).
-- Only ids, netIds or serials: copy_blade `g_wait[]`, form_look `g_ask` / `g_wearing`, grab_sync `g_attached`,
-  reaction_sync `g_offer` / `g_use` / `g_peerLock`, world_sync `g_remote` / `g_claims`, spawn_sync `g_spawned`,
+- Only ids, netIds or serials: copy_blade `g_wait[]`, form_look `g_ask` / `g_wearing`, grab_sync `g_attached` /
+  `g_inbox`, reaction_sync `g_offers` / `g_use` / `g_peerLock` / `g_book` / `g_copyBook` (netId + room epoch), world_sync `g_remote` / `g_claims`, spawn_sync `g_spawned`,
   cutscene_twin `g_peerBlade` / `g_peerBody`, solo_copy `g_rides`, scene_sync's wait and place, follow `g_trail`.
 - Our own memory: fx_pool `g_buffer`, event_block `g_block` / `g_pool`, form_look `g_negBuf`, gummi_flight
   `g_standLockon`, party_hud `g_drive*`, coop_save `g_coop`.
