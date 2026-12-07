@@ -65,7 +65,7 @@ constexpr std::uintptr_t kHolderAt = 0x80;
 // An actor's stop set (u16 mask of stop reasons): a stop-all puts its reason there and its end clears it; while set the
 // actor's motion holds (F823; a player's Sora too, F981).
 constexpr std::uintptr_t kActorStopSet = 0x64C;
-// The handle of the actor this one is attached to, 0 when free (F243; private copies: aggro.cpp, grab_sync.cpp kAttachedTo).
+// The handle of the actor this one is attached to, 0 when free (F243).
 constexpr std::uintptr_t kActorParent = 0x6A0;
 // An actor's weapon actors, u64[2] (Final Xemnas hooks Riku's W_EH000 too, F1030).
 constexpr std::uintptr_t kActorWeapons = 0xD60;
@@ -111,7 +111,7 @@ constexpr std::uint8_t kFlyBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x70, 0x0F,
 constexpr std::uintptr_t kActorMotionFlags = 0x18C;
 constexpr std::uint32_t kKeepsMovement = 0x1Cu | 0x80000000u, kFlagKo = 0x4;
 // A player's velocity latch (L2202): f32 +0xBA8 counts down by the frame time; below 0 the move mode turns the movement
-// into the velocity +0xB98 (3 f32; private copies: kActorVelocity, kVelocity).
+// into the velocity +0xB98 (3 f32).
 constexpr std::uintptr_t kActorVelocity = 0xB98, kActorLatch = 0xBA8;
 // 1/113 trap_player_get_movement(rider) (exe+0x42FE30, Ghidra): exe+0x3AA4C0(actor, out) turns the stick of the
 // actor's command menu (+0xDD0, its +0xB50) through our camera (x, 0, z, the stick's size; all 0 at rest), copied
@@ -128,9 +128,9 @@ constexpr std::uintptr_t kRcListSkips = 0x3BA4C0, kRcCommandOn = 0x3BA600;
 // exe+0x3CCB90 makes it again after the actors' updates (F951). In facing mode row 2 is (-sin, 0, -cos) of the facing,
 // the back (F152).
 constexpr std::uintptr_t kActorDrawn = 0x808;
-// u32 an actor's flag word (bit 2 KO, bit 4 removal; private copies elsewhere: kActorFlags, kRemoveFlags, kFlags9B8).
+// u32 an actor's flag word (bit 2 KO, bit 4 removal).
 // Bit 3 (kFlagTurnEuler): its turn at kActorRotVec is three angles x, y, z, tilt included (the carpet rails); clear, a
-// facing direction (sin, 0, cos) crossed with up (F952; private copies of 0x680: kActorRotVec, kActorSin).
+// facing direction (sin, 0, cos) crossed with up (F952).
 constexpr std::uintptr_t kActorFlags = 0x9B8, kActorRotVec = 0x680;
 constexpr std::uint32_t kFlagTurnEuler = 0x8;
 
@@ -193,7 +193,7 @@ constexpr std::uintptr_t kFrozenGroups = 0x2A171E8;
 // u64: the actor list's head: the player body (our Sora, a Drive Form's actor, Mickey in his rescue, the World Map's
 // ship); next = the handle at +0xA90 (F17, F78, F99).
 constexpr std::uintptr_t kListHead = 0x2A171C8;
-constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's handle (private copies elsewhere)
+constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's handle
 // u64: "the player", GetPartyMember(0): our Sora, or the copy while aggro.cpp runs an enemy's script near it; Mickey while
 // he is out (F17).
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
