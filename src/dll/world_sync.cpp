@@ -2306,6 +2306,16 @@ void WorldSyncOnParts(const char* buf, int n) {
 // for the enemy's next update (ApplyClaims): while the enemy's script holds a player (TODO 1.257, 'damage, no
 // reaction'; a kill is held back there), with no copy to stand in as its attacker, or when the game's handler left
 // before the damage (L2046): the friend's damage still counts (TODO 1.40).
+// The game's hit builder (exe+0x3CE740, L2278) gives a hit no damage and no reaction when the victim's sheet rate for
+// the attack's element times its rate 6 is 0 (Data Roxas's special, F1182). False when the sheet can't be read.
+bool ZeroRateFor(std::uintptr_t actor, const std::uint8_t* attack) {
+    std::uintptr_t sheet = 0;
+    std::uint8_t rate = 0, rate6 = 0;
+    return ReadAny(actor + kActorStats, &sheet) && sheet &&
+           ReadAny(sheet + game::kSheetElementRates + attack[game::kAttackElement], &rate) &&
+           ReadAny(sheet + game::kSheetRate6, &rate6) && rate * rate6 == 0;
+}
+
 bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
     // `le` points into g_enemies: if the hit handler frees the enemy, the free's swap-remove moves another entry (or
     // leaves the dead one) there, so after the handler only these locals are read and the entry is looked up again.
@@ -2323,6 +2333,15 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
         return true;
     }
     if (GrabSyncHoldsPlayer(actor)) return false;
+    // Your pick 2026-12-07 (TODO 1.385): where the host's game would give the hit no damage and no flinch (a zero rate,
+    // set by the enemy's script for a move), the friend's hit takes HP only: the move plays out as in the host's game.
+    if (ZeroRateFor(actor, c.attack)) {
+        if (g_hitsHpOnly < 60)
+            Log("world: friend hit our#%u %s for %d: takes HP only, %d (its sheet gives element %u a zero rate here: the "
+                "game's hit builder would give it no damage and no flinch)", netId, model, c.damage, c.taken,
+                static_cast<unsigned>(c.attack[game::kAttackElement]));
+        return false;
+    }
     int damage = c.damage;
     // The game's rule: Mickey's hits leave a boss at 1 HP at least (TODO 1.109, as ApplyClaims).
     if (!stat && damage >= before && model && model[0] == 'B' && model[1] == '_' && MickeyTheirsOut()) {

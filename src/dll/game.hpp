@@ -194,6 +194,10 @@ constexpr std::uintptr_t kFrozenGroups = 0x2A171E8;
 // ship); next = the handle at +0xA90 (F17, F78, F99).
 constexpr std::uintptr_t kListHead = 0x2A171C8;
 constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's handle
+// A damage sheet (actor+0x5C0): u8 element rates from +0x1A8, one per element (an attack record's u8 at +9), and
+// rate 6 at +0x1AE. The hit builder exe+0x3CE740 gives a hit no damage and no reaction when its element's rate
+// times rate 6 is 0 (L2278; Data Roxas's special sets rate 6 to 0, F1182).
+constexpr std::uintptr_t kSheetElementRates = 0x1A8, kSheetRate6 = 0x1AE, kAttackElement = 9;
 // u64: "the player", GetPartyMember(0): our Sora, or the copy while aggro.cpp runs an enemy's script near it; Mickey while
 // he is out (F17).
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;

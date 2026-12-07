@@ -268,6 +268,9 @@ Scenarios:
            (0x12F, its belly guards hits from the front; --spawn for another; its HP refilled every 0.1 s). The
            friend's Sora attacks it, then the host's own (the game's own guard, the reference). Per phase: the host enemy's trap calls (with
            KH2COOP_TRAP_LOG=1), its HP, the friend's 'sent whole' lines, and how often the attacker stood in front.
+  zero_rate  TODO 1.385 (your pick 2026-12-07): a friend's hit on a host enemy whose rate 6 is 0 takes HP only. The
+           Underdrome, one Soldier (0x12D, --spawn for another), its host HP refilled; the friend attacks it 8 s with
+           rates as they are, then 8 s with the host's rate 6 held at 0. PASS = whole hits first, HP-only hits then.
   exp_boost  Experience Boost in co-op (your theory 2026-11-25 for the EXP gap): save 20 (Sora level 22, Experience
            Boost equipped), the Underdrome; one Dusk at a time, one-hit kills (KH2COOP_TEST_ONE_HIT=1), the attacker
            put in front of it, locked on (R1) and attacking: (1) both Soras at full HP, the host kills; (2) both held at
@@ -11501,6 +11504,82 @@ def prize_free(c):
         return None
 
 
+def zero_rate(copies, a, out):
+    """TODO 1.385 (your pick 2026-12-07: HP only): a friend's hit on a host enemy whose sheet gives it a zero rate (rate 6
+    at 0, as Data Roxas's special sets, F1182; the game's hit builder then gives no damage and no flinch, L2278). The
+    Underdrome, one Soldier (0x12D; --spawn for another), its HP and max held at 600 in both games. The friend's Sora, put 130 in
+    front of it, attacks for 8 s twice: (1) rates as they are, (2) the host's sheet +0x1AE written 0 every 0.1 s.
+    PASS = phase 1 has a hit played whole, phase 2 has a hit taken as HP only for the zero rate and none played whole."""
+    import threading
+    host, friend = copies
+    obj = a.spawn or 0x12D
+    load_both(copies, a.slot, a.room)
+    bench.debug("A", 12, 0x06, 0x0D, 0, 0, 0, 0, 0, 0, fmt="<IiBBBBHHHH")  # the Underdrome, programs 0/0/0
+    bench.wait("both in the Underdrome 06/0D", lambda: all(c.room() == (0x06, 0x0D) and c.game.sora() for c in copies),
+               90, copies)
+    time.sleep(8)
+    bench.debug("A", 19, obj | 1 << 16)  # 300 in front of the host's Sora
+    model, t0 = None, time.time()
+    while time.time() - t0 < 20 and not model:
+        model = next((n for _, n in bench.actors(host) if n.startswith("M_") and (a.spawn or n.startswith("M_EX010"))), None)
+        time.sleep(0.5)
+    if not model:
+        out.append("SETUP FAILURE: no spawned enemy in the host's game")
+        return False
+    bench.wait(f"{model} in both games", lambda: all(bench.actor_by_model(c, model) for c in copies), 20, copies)
+    sheets = {c.name: read_u(c, bench.actor_by_model(c, model) + 0x5C0, 8) for c in copies}
+    sheet, top = sheets["A"], 600  # HP and max 600 in both games: a combo killed the 82-HP Soldier in phase 1 (run 1)
+    rate6 = peek.read(host.game.h, sheet + 0x1AE, 1)[0]
+    zero, stop = threading.Event(), threading.Event()
+
+    def keep():  # HP and max at 600 in both games, and the host's rate 6 held at 0 in phase 2, every 50 ms
+        while not stop.is_set():
+            try:
+                for c in copies:
+                    if bench.actor_by_model(c, model):
+                        write_mem(c, sheets[c.name], struct.pack("<ii", top, top))
+                if zero.is_set() and bench.actor_by_model(host, model):
+                    write_mem(host, sheet + 0x1AE, bytes(1))
+            except OSError:
+                pass
+            time.sleep(0.05)
+    threading.Thread(target=keep, daemon=True).start()
+    out.append(f"spawned {model}; HP and max held at {top} in both games; the host's rate 6 is {rate6}")
+    friend.game.pad.run(["stick", "0", "-1", "500"])
+    whole = re.compile(r"world: friend hit our#\d+ " + model + r" for \d+: HP .*played whole")
+    zeroed = re.compile(r"world: friend hit our#\d+ " + model + r" for \d+: takes HP only, -?\d+ \(its sheet gives element \d+ a zero rate")
+    counts = {}
+    for name, on in (("rates as they are", False), ("rate 6 held at 0", True)):
+        if on:
+            zero.set()
+            time.sleep(0.5)
+        mark = host.mark()
+        t0 = time.time()
+        while time.time() - t0 < 8:
+            e = bench.actor_by_model(friend, model)
+            if e:  # 130 in front of it, just above the ground (debug teleport, our Sora)
+                ex, ey, ez = actor_pos(friend, e)
+                s, co = struct.unpack("<f4xf", peek.read(friend.game.h, e + 0x640 + 0x40, 12))
+                bench.debug("B", 15, ex + 130 * s, ey - 30, ez + 130 * co, fmt="<Iifff")
+                time.sleep(0.2)
+            friend.game.pad.run(["tap", "cross", "wait", "150"] * 4)
+        time.sleep(1.5)
+        hl = host.since(mark)
+        counts[on] = (sum(bool(whole.search(l)) for l in hl), sum(bool(zeroed.search(l)) for l in hl))
+        out.append(f"phase '{name}': friend hits played whole {counts[on][0]}, taken as HP only for a zero rate {counts[on][1]}")
+        for l in [l for l in hl if "world: friend hit our#" in l][:6]:
+            out.append("  " + l[:220])
+        for c in copies:
+            if c.crash or not c.alive():
+                stop.set()
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+    stop.set()
+    write_mem(host, sheet + 0x1AE, bytes([rate6]))
+    ok = counts[False][0] > 0 and counts[True][1] > 0 and counts[True][0] == 0
+    out.append(("PASS" if ok else "FAIL") + ": phase 1 played whole > 0, phase 2 zero-rate HP only > 0 and played whole 0")
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
 def guard(copies, a, out):
     """TODO 1.282, see the usage text at the top."""
     import netbench
@@ -16153,7 +16232,7 @@ def live_at_end(copies, out):
             out.append(f"{c.name} live at the end: {r[-1][:150]}")
 
 
-SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
