@@ -1196,6 +1196,12 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1172 | Data Axel's second RC is Clear Light 443, after Overtaker 490. In the host's game Axel's motion 242 and Sora's 255 start in the same frame (Overtaker: 241 and 254). | host log, one-PC pair run, 4 rounds | 2026-12-07 |
 | F1173 | Data Vexen's Smash (719, after Struggle 718) can be offered for less than one round trip: in one run the host's game offered it to the friend's copy and closed its window 67 ms later. | host log, one-PC pair run | 2026-12-07 |
 | F1175 | `trap_attack_rc_receiver` (2/52) faults at `exe+0x432810` when the RC's run names no live attack: in one run Data Xigbar's 492 ran 1.4 s after the host's shot was freed (caught; the fight went on). | host log, one-PC pair run | 2026-12-07 |
+| F1176 | Data Zexion's book menu starts in his attack-hit script (attack param 2004): 1/359 `trap_obj_hook_command_image` (pc 2311), then threads 2328 and 2511 that call 1/165 and 1/237 each frame (F1170). His 762 and 763 end it: `func_screen_whitein(20)`, `trap_mission_information(21566)`, then 1/360. | host trap log, one-PC pair run | 2026-12-07 |
+| F1177 | Data Zexion's book page: a used book command is replaced in place in his next 1/237 call (in one run 773 by 789, then 774 by 790), the other three stay. | host trap log, one-PC pair run | 2026-12-07 |
+| F1178 | Data Xaldin's Learn 649 holds no one: in one run none of its 35 runs on the friend's copy left the copy held by his script, while the RCs that hold (647, 458, 493, 598) logged the hold after their run. | host log, one-PC pair run | 2026-12-07 |
+| F1179 | In one run the host's game's own list (the menu check, F219) didn't offer Data Xaldin's Learn 649 for 11 of the 35 friend presses it ran; his script ran those 11 as it ran the others. | host log ('own-list check'), one-PC pair run | 2026-12-07 |
+| F1180 | Data Xigbar's RC 492 shots: in one run the friend's game made its own (three `trap_attack_set_rc` calls where the host's game made one), so a friend press can name a shot the host never had. | host and client trap logs, one-PC pair run | 2026-12-07 |
+| F1181 | In one run, Data Axel's (Overtaker) and Data Larxene's flag-1 attach to the friend's Sora, replayed before the capture, was gone at the next check (0.02-0.12 s later); Axel's, replayed after the capture (Clear Light), held. This fits F735. | client attach trace, one-PC pair run | 2026-12-07 |
 
 ### Party, companions and Limits
 
@@ -1657,6 +1663,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1140 | Data Demyx (`B_EX120_HB_LV99`) sets each form round's count from a table of six (99, 13, 50, 25, 75, 13) with a 30 s timer. Three `trap_random_get(3)` at the fight's start shuffle entries 2-4, so his opening is 13, then 25, 50 and 75 in a random order. | Bdxio, matched in five two-PC attempts | 2026-12-05 |
 | F1141 | In co-op every form that died in the host's game took one off Data Demyx's counter (mission counter 0), the friend's kills included, and the friend's game showed the host's count. | Two-PC run logs (counter, deaths, friend hits) | 2026-12-05 |
 | F1174 | Data Roxas's special (`B_EX390`): `trap_obj_set_flag(2)` sets his +0x120 bit 2 and he plays motion 206 (collision 0x80 to 0xA0). In one run a flinching hit in that frame ran his `reset_flag(2)` (pc 17419) and ended 206, while the special's attack thread still made its 12 attacks 1918. | host log, one-PC pair run | 2026-12-07 |
+| F1182 | Data Roxas's special (`B_EX390`): his script sets his element rate 6 to 0 (1/311 `trap_sheet_set_element_rate`, pc 17466) just before `trap_obj_set_flag(2)` (F1174), and back to 100 at pc 17451. | host trap log, one-PC pair run | 2026-12-07 |
 
 ### Rooms, loading and missions
 
@@ -2216,6 +2223,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The host's hit replayed on a Light Cycle rider:** (L2134): with `KH2COOP_DIRECT_COPY=1`, our hit reaction playing the host's hit on our own Light Cycle rider (object 0x5F5) faults at `exe+0x403770`, reading byte +0x2B of a null pointer (12 of 18 hits in one bench run, all caught). Likely the rider lacks a part a Sora's hit reaction reads. Source: crash, bench 2026-11-27. To verify: Ghidra on `exe+0x403770` and the rider's fields.
 - **The friend's single Light Cycle hits:** (L2218): Confirmed: see F1079.
 - **Attacks are kAlloc blocks:** (L2261): `exe+0x3D0780` takes a 200-byte block from `exe+0x152430` and builds a `YS::ATTACK` in it (L101); the attack list's head is `*(exe+0x2A24B40)`; logs put attacks inside the exe image (F1147). Source: Ghidra, 2026-12-05. To verify: log an attack's address as it is made.
+- **A zero element rate cancels a hit's damage and flinch:** (L2278): the hit builder `exe+0x3CE740` sets reaction `hit+0x26` = 0 and `hit+0x18` bit 2 when the victim sheet's rate for the attack's element (`sheet+0x1A8+element`) times rate 6 (`sheet+0x1AE`) is 0; the damage `exe+0x3C12F0` multiplies by both (L1980). Source: Ghidra 2026-12-07. To verify: a host hit on Data Roxas during his special (F1182), with the trap log on.
+- **The hit test's gates:** (L2279): kCanHit `exe+0x3D2060` goes on to `exe+0x3BA900`, the shape test `exe+0x40B050` and `exe+0x3D1730`; along the way it reads `actor+0x9B8` bit 2, `+0x120` bit 3 (fading out, F81), the HIT list `+0x640` and the team `+0x4DC`; nothing there reads `+0x120` bit 2. Source: Ghidra 2026-12-07 (a research pass). To verify: a hit on an actor with each bit set, with the trap log on.
 
 ### RCs and grabs
 
