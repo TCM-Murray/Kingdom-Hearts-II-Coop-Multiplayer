@@ -10,6 +10,8 @@ void ReactionSyncFrame();                         // from OnFrame while co-op is
 void ReactionSyncOnPacket(const char* buf, int n);  // a "KH2C" packet from the other PC
 // Script call thunk (world_census.cpp), before the game's function: true = held back (offered to the friend).
 bool ReactionSyncHolds(int table, int index, const std::uint64_t* args);
+// Host: a hit applied to a player (HookApplyHit): Data Zexion's book's owner is the player his hit lands on (1.382).
+void ReactionSyncNoteHit(std::uintptr_t victim, std::uintptr_t hit);
 // Host: answers a script's lock-on target call for the friend's copy with the friend's own lock-on (TODO 1.199);
 // true = answered in args[0], the game's call isn't made.
 bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args);

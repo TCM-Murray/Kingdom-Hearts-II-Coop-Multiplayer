@@ -1779,6 +1779,7 @@ void QuietHeldCopyHit(std::uintptr_t v, std::uintptr_t h) {
 void __fastcall HookApplyHit(void* victim, void* hit) {
     auto v = reinterpret_cast<std::uintptr_t>(victim), h = reinterpret_cast<std::uintptr_t>(hit);
     LogHitCompare(v, h);
+    ReactionSyncNoteHit(v, h);  // Data Zexion's book: its menu goes to the player it hit (TODO 1.382)
     LogNoHpHit(v, h);
     ClaimNoHpHit(v, h);
     bool own = v && v == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);

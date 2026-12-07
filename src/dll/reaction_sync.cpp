@@ -76,6 +76,7 @@
 #include "game.hpp"
 #include "common.hpp"
 #include "grab_sync.hpp"
+#include "liveness.hpp"
 #include "motion_mirror.hpp"
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
@@ -1182,6 +1183,58 @@ void RunUse() {
         attack ? 0 : g_use.part ? g_use.part - 1 : 0, with, taken);
 }
 
+// Data Zexion's book (his 1/359 to his 1/360, F1176): its menu stays with the player his book hit, an exception to the
+// follow rule in OfferTo (your pick 2026-12-07 'The hit player', TODO 1.382). Kept by the boss's netId and the room
+// epoch, never its address. Host: the owner is the player his own hit lands on in the 1/359's frame (that hit's apply
+// comes after the 1/359, the book's menu calls from the next frame); with none seen, no owner and the usual rule.
+// Friend: our bound copy runs no book of its own: its 1/359 put the book's look on our menu and its threads its own
+// page, with no 1/360 ever (one-PC run 2026-12-07), so its 1/359 and 1/360 are dropped, and its 1/165 and 1/237 from
+// its 1/359 until its 1/360 or the room's end. The host's offers reach our menu through the real calls, not this hook.
+struct Book {
+    std::uint16_t netId, instance;
+    std::uint32_t epoch;
+    std::uint64_t started;  // host: the 1/359's frame
+    int owner;              // host: 0 none (yet), 1 our Sora, 2 the friend's copy
+};
+Book g_book{};      // host: the book open now
+Book g_copyBook{};  // friend: our bound copy whose own book's calls are dropped
+std::uint32_t g_bookLogs = 0, g_copyBookDrops = 0;
+
+bool BookIs(const Book& b, std::uintptr_t boss) {
+    std::uint16_t instance = 0;
+    const std::uint16_t netId = !boss ? 0 : g_host ? WorldSyncNetIdOf(boss, &instance) : WorldSyncBoundTo(boss, &instance);
+    return b.netId && netId == b.netId && instance == b.instance && b.epoch == live::RoomEpoch();
+}
+
+// 1/359 or 1/360 by `boss` (both games): true when dropped (the friend's bound copy's own).
+bool BookCall(int index, std::uintptr_t boss) {
+    if (!boss) return false;
+    std::uint16_t instance = 0;
+    if (g_host) {
+        if (index == 360) {
+            if (BookIs(g_book, boss) && g_bookLogs++ < 40)
+                Log("reaction sync: %s's book ends (1/360): its menu follows the usual rule again", Model(boss));
+            if (BookIs(g_book, boss)) g_book = {};
+            return false;
+        }
+        const std::uint16_t netId = WorldSyncNetIdOf(boss, &instance);
+        if (!netId) return false;  // not one of ours to share: as the game does it
+        g_book = {netId, instance, live::RoomEpoch(), g_frame, 0};
+        if (g_bookLogs++ < 40)
+            Log("reaction sync: %s (host#%u) opens its book (1/359): its menu goes to the player its hit lands on now",
+                Model(boss), netId);
+        return false;
+    }
+    const std::uint16_t netId = WorldSyncBoundTo(boss, &instance);
+    if (!netId || !WorldSyncSkipsBrain(boss)) return false;  // not a bound copy: its own game's
+    if (index == 359) g_copyBook = {netId, instance, live::RoomEpoch(), g_frame, 0};
+    else if (BookIs(g_copyBook, boss)) g_copyBook = {};
+    if (g_bookLogs++ < 40)
+        Log("reaction sync: our copy of %s (host#%u) called %s itself: dropped, the host's book counts (TODO 1.382)",
+            Model(boss), netId, index == 359 ? "1/359 (its book's start)" : "1/360 (its book's end)");
+    return true;
+}
+
 // Host: which player an offer from `source` goes to (see the top of this file): 1 our Sora, 2 the friend's copy, 0 the
 // one its script sees as the player. `why` names the rule for the log.
 int OfferTo(std::uintptr_t source, const char** why) {
@@ -1189,6 +1242,10 @@ int OfferTo(std::uintptr_t source, const char** why) {
     if (held) {
         *why = held == 1 ? "it holds our Sora" : "it holds the friend's copy";
         return held;
+    }
+    if (BookIs(g_book, source) && g_book.owner) {
+        *why = g_book.owner == 1 ? "its book hit our Sora" : "its book hit the friend's copy";
+        return g_book.owner;
     }
     // A boss's bind its script keeps on one Sora (Xemnas's mark): its offers go there, as its drain and its zone
     // check do (aggro.cpp, TODO 1.370), not to whoever used a command on it last
@@ -1296,9 +1353,17 @@ bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args) {
 
 bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
     if (g_on && CoopActive() && KeptActCleared(table, index, args)) return true;  // a boss's kept act (kKeptActs)
+    if (g_on && table == 1 && (index == 359 || index == 360) && CoopActive()) return BookCall(index, ActorArg(args[0]));
     if (!g_on || table != 1 || (index != 237 && index != 165) || !CoopActive()) return false;
     std::uintptr_t boss = ActorArg(args[index == 237 ? 4 : 2]);
-    if (!g_host || !boss) return false;
+    if (!boss) return false;
+    if (!g_host) {  // our bound copy's own book's menu (BookCall): dropped
+        if (!BookIs(g_copyBook, boss)) return false;
+        if (g_copyBookDrops++ < 4)
+            Log("reaction sync: our copy of %s's own 1/%d in its own book: dropped (%u so far)", Model(boss), index,
+                g_copyBookDrops);
+        return true;
+    }
     NoteBusy(boss);
     std::uintptr_t copy = PuppetCloneActor();
     if (!copy) return false;
@@ -1377,6 +1442,26 @@ bool ReactionSyncOurUseWaits() {
 void ReactionSyncOnScene(const char* name) {
     if (!g_on || g_host || !g_own || !name) return;
     if (std::strncmp(name, g_ownScene, std::strlen(g_ownScene)) == 0) g_ownLast = g_frame;
+}
+
+// Host: a hit applied to a player (puppet.cpp's HookApplyHit): the first of Data Zexion's own hits on a player in his
+// 1/359's frame names his book's owner (TODO 1.382).
+void ReactionSyncNoteHit(std::uintptr_t victim, std::uintptr_t hit) {
+    if (!g_on || !g_host || !g_book.netId || g_frame - g_book.started > 1 || !victim || !hit) return;
+    std::uint32_t by = 0;
+    std::uintptr_t sora = 0;
+    if (!ReadAny(hit + 0x10, &by) || !ReadAny(ExeBase() + game::kListHead, &sora)) return;  // +0x10: its attacker
+    const int who = victim == sora ? 1 : victim == PuppetCloneActor() ? 2 : 0;
+    if (!who || !BookIs(g_book, DecodeHandle(by))) return;
+    if (g_book.owner) {
+        if (g_book.owner != who && g_bookLogs++ < 40)
+            Log("reaction sync: the book's hit landed on both players in its frame: its menu stays with the first's");
+        return;
+    }
+    g_book.owner = who;
+    if (g_bookLogs++ < 40)
+        Log("reaction sync: the book's hit landed on %s: its menu stays there until the 1/360 (your pick 'The hit "
+            "player')", who == 1 ? "our Sora" : "the friend's copy");
 }
 
 int ReactionSyncPlayerOf(std::uintptr_t source) {
@@ -1633,6 +1718,9 @@ void ReactionSyncFrame() {
         }
     }
     if (g_host) {
+        if (g_book.netId && !g_book.owner && g_frame == g_book.started + 2 && g_bookLogs++ < 40)
+            Log("reaction sync: no hit of the book's boss landed on a player in its 1/359's frame: its menu follows the "
+                "usual rule");
         NoteCopyWindow();  // before RunUse below
         OfferAttackCommands();
         for (Offer& o : g_offers)  // each source's current offer the boss stopped making (a replaced one has none)
