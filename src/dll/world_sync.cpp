@@ -86,7 +86,7 @@ constexpr std::uintptr_t kActorSpawnRecord = 0x9F0;  // -> 0x40-byte spawn recor
 // Fade-out removal (bench 2026-10-08, Ghidra exe+0x3BFD30): fade {f32 value, f32 speed per step} at +0xA08,
 // stepped by exe+0x3B77C0; once the value is 0 with +0x9B8 bit 4 set, the actor update calls class slot +0x38
 // (Shadow: exe+0x3B4700 ends the AI script, sets +0x120 bit 28), then the removal check and disposal.
-constexpr std::uintptr_t kActorFade = 0xA08, kActorFadeFlags = 0x9B8;
+constexpr std::uintptr_t kActorFade = 0xA08;
 constexpr std::uint32_t kFadeRemoveBit = 0x10;
 
 constexpr std::uint32_t kMagic = 0x5732484B;  // "KH2W"
@@ -970,7 +970,7 @@ void ApplyPendingKill(LocalEnemy& le) {
         auto* fade = reinterpret_cast<float*>(le.actor + kActorFade);
         fade[0] = 0.0f;  // faded out
         fade[1] = 0.0f;  // no fade running
-        *reinterpret_cast<std::uint32_t*>(le.actor + kActorFadeFlags) |= kFadeRemoveBit;
+        *reinterpret_cast<std::uint32_t*>(le.actor + game::kActorFlags) |= kFadeRemoveBit;
         le.vanished = true;
         le.vanishedFrame = g_frame;
         ++g_vanished;
@@ -1798,7 +1798,7 @@ void ParityAdd(const LocalEnemy& le) {
                               g_host ? le.netId : le.bound, model, le.serial, Hp(a), pos[0], pos[1], pos[2],
                               ReadAt<std::int32_t>(a + kActorMotion), ReadAt<std::uintptr_t>(a + kActorMotionBank) ? 1 : 0,
                               ReadAt<std::uint8_t>(a + 0x18C), static_cast<unsigned long long>(ReadAt<std::uint64_t>(a + 0x5A8)),
-                              ReadAt<std::uint32_t>(a + 0x120), ReadAt<std::uint32_t>(a + kActorFadeFlags),
+                              ReadAt<std::uint32_t>(a + 0x120), ReadAt<std::uint32_t>(a + game::kActorFlags),
                               ReadAt<float>(a + kActorFade), ReadAt<std::uint32_t>(a + 0xD10), ReadAt<std::uint32_t>(a + 0x5B8),
                               ReadAt<std::uint32_t>(a + 0x8C8), ReadAt<float>(a + kActorScaleY));
         if (w > 0 && w < space) {  // where it is drawn (world matrix row 3) and what it is attached to (+0x6A0)
@@ -2562,7 +2562,7 @@ void WorldSyncFadeOut(std::uintptr_t actor) {
     auto* fade = reinterpret_cast<float*>(actor + kActorFade);
     fade[0] = 0.0f;  // faded out
     fade[1] = 0.0f;  // no fade running
-    *reinterpret_cast<std::uint32_t*>(actor + kActorFadeFlags) |= kFadeRemoveBit;
+    *reinterpret_cast<std::uint32_t*>(actor + game::kActorFlags) |= kFadeRemoveBit;
 }
 
 int WorldSyncHostEnemies(HostEnemy* out, int max) {

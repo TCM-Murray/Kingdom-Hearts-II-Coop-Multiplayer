@@ -134,7 +134,6 @@ std::uint32_t g_moveSaves = 0;  // lethal hits left at 1 HP while a boss move he
 // The game's HP change does nothing (gains or hits) on an actor with +0x9B8 bit 2 ("dead", set at its death;
 // exe+0x3D2F25), which also shows the KO face in the HUD. Healing Light clears it in the Mickey winner's game only;
 // the loser's Sora keeps it (bench 2026-10-18: +1 and +59 left HP as it was, the user saw the red portrait).
-constexpr std::uintptr_t kActorFlags = 0x9B8;
 constexpr std::uint32_t kFlagDead = 0x4;
 // Sora's death also switches its movement object (actor+0xDC0) off (exe+0x3FD5A0): no jump, and a knock-up leaves it in
 // the air (your screenshot, jump bench 2026-10-18). The game's own revive (Healing Light's, through the script call at
@@ -150,7 +149,7 @@ bool StopHolds(std::uintptr_t actor) {
 }
 
 void ClearDead(std::uintptr_t actor) {
-    auto* flags = reinterpret_cast<volatile std::uint32_t*>(actor + kActorFlags);
+    auto* flags = reinterpret_cast<volatile std::uint32_t*>(actor + game::kActorFlags);
     if (!(*flags & kFlagDead)) return;
     *flags &= ~kFlagDead;
     Log("downed: our Sora's dead flag (+0x9B8 bit 2) cleared: the game's HP changes reach it again");

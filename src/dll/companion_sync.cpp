@@ -70,7 +70,7 @@ constexpr std::uintptr_t kList = 0x2AE9788;           // u32[] party places to b
 constexpr std::uintptr_t kListCount = 0x2AE9790;      // i32
 constexpr int kListMax = 2;                           // the game's own list (two places; the next field follows)
 constexpr std::uintptr_t kDriveFade = 0x623BC0;       // f32: the fade exe+0x400B20 passes
-constexpr std::uintptr_t kObjRow = 0x918, kRemoveFlags = 0x9B8;  // +0x9B8 bit 4: being removed
+constexpr std::uintptr_t kObjRow = 0x918;  // +0x9B8 bit 4: being removed
 constexpr std::uintptr_t kCharType = 0x3B5B20;        // (actor) -> character type (2 Donald's kind, 3 Goofy's)
 constexpr std::uintptr_t kPlaceOf = 0x3E31C0;         // (type) -> party place (0 Sora, 1, 2, 3 other)
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
@@ -569,7 +569,7 @@ std::uint32_t ObjIdOf(std::uintptr_t a) {
 
 bool Down(std::uintptr_t a) {
     std::uint32_t flags = 0;
-    return ReadAny(a + kRemoveFlags, &flags) && (flags & kDownBit) != 0;
+    return ReadAny(a + game::kActorFlags, &flags) && (flags & kDownBit) != 0;
 }
 
 // A member in the actor list (also KO'd): its stat block, else 0.
@@ -601,7 +601,7 @@ void SendStatus() {
             std::uintptr_t a = Slot(i), st = StatsOf(a);
             if (!st) continue;
             std::uint32_t probe = 0;
-            if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + kRemoveFlags, &probe)) return;
+            if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + game::kActorFlags, &probe)) return;
             Member& m = p.m[p.count++];
             m.objId = ObjIdOf(a);
             m.hp = ReadAt<std::int32_t>(st);
@@ -635,7 +635,7 @@ void ApplyStatus(std::uintptr_t a, const Member& m) {
     if (!st) return;
     std::uint32_t probe = 0;
     if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + kReviveFlags, &probe) ||
-        !ReadAny(a + kRemoveFlags, &probe)) {
+        !ReadAny(a + game::kActorFlags, &probe)) {
         static int logged = 0;  // as the caller's handler: 10 lines at most
         if (logged++ < 10) Log("companion sync: applying the host's status to our companion failed (its stats can't be read)");
         return;

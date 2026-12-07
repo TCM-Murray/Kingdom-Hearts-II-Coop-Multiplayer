@@ -83,7 +83,6 @@ constexpr std::uint8_t kPlayerGaugeUpdateBytes[] = {0x40, 0x53, 0x41, 0x56, 0x48
 constexpr std::uintptr_t kActorStats = 0x5C0;   // -> stat block: u32 HP, u32 max HP, ...
 constexpr std::uint32_t kStatBlock = 0x278;     // party stat slot stride
 constexpr std::uint32_t kStatMp = 0x180, kStatMaxMp = 0x184;
-constexpr std::uintptr_t kActorFlags = 0x9B8;   // u32; bit 2 = dead/KO (the widget's KO state)
 constexpr std::uint32_t kFlagDead = 0x4;
 // Face picture lookup (actor, &image, &layout): the actor's file (+0x928) entries named "face", type 0x18
 // image and 0x19 2D layout (SEQD, used in place: offsets from its start). Called by the friend widget
@@ -321,7 +320,7 @@ void GaugeUpdateFor(void* gauge, PFN_GaugeUpdate real) {
         std::memcpy(g_stand + kStatMp, g_stand + kStatMaxMp, 4);  // no MP sent: shown full
     }
     if (g_hpFrames++ == 0) Log("hud: the copy's widget shows the peer's HP (%d/%d)", hp, peer.maxHp);
-    auto* flags = reinterpret_cast<volatile std::uint32_t*>(actor + kActorFlags);
+    auto* flags = reinterpret_cast<volatile std::uint32_t*>(actor + game::kActorFlags);
     bool wasDead = (*flags & kFlagDead) != 0;
     *slot = reinterpret_cast<std::uintptr_t>(g_stand);
     if (peer.downed) *flags |= kFlagDead;
@@ -351,7 +350,7 @@ void __fastcall HookPlayerGaugeUpdate(void* gauge) {
         g_realPlayerGaugeUpdate(gauge);
         return;
     }
-    auto* flags = reinterpret_cast<volatile std::uint32_t*>(actor + kActorFlags);
+    auto* flags = reinterpret_cast<volatile std::uint32_t*>(actor + game::kActorFlags);
     bool wasDead = (*flags & kFlagDead) != 0;
     *flags |= kFlagDead;
     __try {

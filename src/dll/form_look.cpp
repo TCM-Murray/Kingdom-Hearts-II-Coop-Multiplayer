@@ -89,7 +89,7 @@ constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon act
 constexpr std::uintptr_t kNextActor = 0xA90;
 using game::kWeaponObject;                          // (entry, slot) -> the object's weapon slot's object, 0 none
 constexpr std::uintptr_t kReleaseFile = 0x39DA10;   // (place): the file's users - 1
-constexpr std::uintptr_t kInstance = 0x7B0, kModel = 0xA88, kTexture = 0x7E0, kMotionCtx = 0x158, kFlags9B8 = 0x9B8;
+constexpr std::uintptr_t kInstance = 0x7B0, kModel = 0xA88, kTexture = 0x7E0, kMotionCtx = 0x158;
 
 int g_on = -1;
 std::uint32_t g_ask = 0;         // object the copy should look like, 0 none asked
@@ -1137,7 +1137,7 @@ bool Apply(std::uint32_t obj, bool again = false) {
     if (texture) {
         Fn<void(__fastcall*)(std::uintptr_t, std::uintptr_t)>(kBindTexture)(instance, texture);
         *reinterpret_cast<std::uintptr_t*>(copy + kTexture) = texture;
-        *reinterpret_cast<std::uint32_t*>(copy + kFlags9B8) |= 2;
+        *reinterpret_cast<std::uint32_t*>(copy + game::kActorFlags) |= 2;
     }
     Fn<void(__fastcall*)(std::uintptr_t)>(kInstanceDone)(instance);
     Fn<void(__fastcall*)(std::uintptr_t)>(kShadowStep)(copy);

@@ -61,7 +61,7 @@ constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
 constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918, kSpawnRecord = 0x9F0, kTeam = 0x4DC,
                          kMotion = 0x180, kMotionBank = 0x2B8, kStats = 0x5C0, kThreads = 0x5B8,
-                         kPos = 0x640 + 0x30, kFlags120 = 0x120, kFlags9B8 = 0x9B8, kFade = 0xA08;
+                         kPos = 0x640 + 0x30, kFlags120 = 0x120, kFade = 0xA08;
 constexpr std::size_t kActorBytes = 0xD50;  // a field actor's allocation (event actors: 0xBB0)
 constexpr std::uint32_t kTagInt = 0x544E4940, kTagFloat = 0x544C4640, kTagAddr = 0x52444140;  // "@INT" "@FLT" "@ADR"
 constexpr std::uint32_t kReturns = 0x40000000;
@@ -892,7 +892,7 @@ void Describe(std::uintptr_t a, char* out, int size) {
                            pos[0], pos[1], pos[2],
                            ReadAt<std::int32_t>(a + kMotion), ReadAt<std::uintptr_t>(a + kMotionBank) ? " (bank)" : "",
                            ReadAt<std::uint32_t>(a + kThreads), ReadAt<std::uint32_t>(a + kFlags120),
-                           ReadAt<std::uint32_t>(a + kFlags9B8), ReadAt<float>(a + kFade), InExe(cls) ? "exe+" : "",
+                           ReadAt<std::uint32_t>(a + game::kActorFlags), ReadAt<float>(a + kFade), InExe(cls) ? "exe+" : "",
                            static_cast<unsigned long long>(InExe(cls) ? cls - ExeBase() : cls),
                            DecodeHandle(ReadAt<std::uint32_t>(a + 4)) == a);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
