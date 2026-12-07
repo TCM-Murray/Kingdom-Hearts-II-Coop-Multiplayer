@@ -98,6 +98,8 @@
 // (kShotNear): world sync puts it there a frame or two after the shot's event plays, and a shot looks framed from
 // where its actors stand at its start (F486; your runs 2026-11-10/11). At most kShotWaitFrames; the events after it
 // wait too. A grabber that takes itself off the copy (Cerberus at '20', F489) comes off our Sora then too.
+// A shot whose owner attaches itself to the held Sora in the same script step (Data Roxas, Axel, Larxene, Luxord) has
+// its step's calls run first instead, then waits for that ride (RideAhead, ShotReady; your pick 2026-12-07).
 // An attach with flag bit 0 keeps its rider only while the parent carries (+0x18C bit 15; the game's exe+0x3B4980 drops
 // it at once otherwise, F735). The Living Bone sets that bit with its ride motion, which reaches our bound copy a few
 // frames after the host's Rodeo attach, so ours was dropped in its first frame and our Sora missed the bounce (TODO
@@ -338,7 +340,7 @@ struct Inbound {
     Event e;
     std::uint64_t frame;  // ours, when it came
     std::uint64_t due;    // ours, when a scene camera (ShotReady) or a call for its grabber first waited, 0 before
-    std::uint64_t rode;   // a scene camera: ours, when its owner's attach on our Sora ran ahead of it (RideAhead), 0 none
+    std::uint64_t rode;   // a scene camera: ours, when its step ran ahead of it up to its last attach (RideAhead), 0 none
 };
 Inbound g_inbox[64];
 int g_inboxCount = 0;
@@ -2080,16 +2082,15 @@ bool ShotReady(Inbound& in) {
     std::uintptr_t by = in.e.netId ? WorldSyncBoundActor(in.e.netId, in.e.instance) : 0;
     if (!by) return true;  // Apply leaves it and says why
     if (in.rode) {
-        // Our owner went on our Sora ahead of the shot (RideAhead): from the next frame, once our Sora is drawn where
-        // and as the host's copy is (the rider turns with it: ours turned 71 deg in a take-back's first 6 frames),
-        // the shot takes its base from our riding owner, as the host's did from its own (TODO 1.375).
+        // Our owner's step ran ahead of the shot (RideAhead): from the next frame, once our owner rides our Sora and
+        // our Sora is drawn where and as the host's copy is (the rider turns with it: ours turned 71 deg in a
+        // take-back's first 6 frames), the shot takes its base from our riding owner, as the host's did from its own
+        // (TODO 1.375). The ride is our owner's parent handle alone: a rider is drawn on our Sora's bone, not at its
+        // root (F243); Data Luxord's was 1100 from our Sora's root in both games (one-PC run 2026-12-07, TODO 1.384).
         std::uintptr_t sora = 0;
-        std::uint32_t parent = 0;
-        // ... and drawn on it (the host's shot took its base at its Sora's place), so the shot's start is the ride's
+        std::uint32_t parent = 0, flags = 0;
         const bool rides = ReadAny(ExeBase() + game::kListHead, &sora) && sora &&
-                           ReadAny(by + game::kActorParent, &parent) && DecodeHandle(parent) == sora &&
-                           Gap(reinterpret_cast<const float*>(by + 0x70), reinterpret_cast<const float*>(sora + 0x70)) <=
-                               kShotNear;
+                           ReadAny(by + game::kActorParent, &parent) && DecodeHandle(parent) == sora;
         const bool drawn = g_stream.drawnFrame + 1 >= g_frame && g_stream.drawnGap <= kShotNear &&
                            std::fabs(g_stream.drawnTurn) <= kShotTurn;
         auto waited = static_cast<unsigned long long>(g_frame - in.rode);
@@ -2100,10 +2101,12 @@ bool ShotReady(Inbound& in) {
             return true;
         }
         if (waited < kShotWaitFrames) return false;
-        Log("grab sync: the host's scene camera '%.4s' starts after %llu frames anyway: our %s on our Sora %d; our "
-            "Sora drawn %.0f from the host's copy, turned %.0f deg (the held stream's frame %llu)", in.e.name, waited,
-            Model(by), rides ? 1 : 0, g_stream.drawnGap, g_stream.drawnTurn,
-            static_cast<unsigned long long>(g_stream.drawnFrame));
+        const bool carries = sora && ReadAny(sora + kFlags18C, &flags) && (flags & kCarrying);
+        Log("grab sync: the host's scene camera '%.4s' starts after %llu frames anyway: our %s on our Sora %d (our Sora "
+            "carries %d, F735); our Sora drawn %.0f from the host's copy, turned %.0f deg (the held stream's frame %llu, "
+            "now %llu; %u writes, %u frames held at a script's place)", in.e.name, waited, Model(by), rides ? 1 : 0,
+            carries ? 1 : 0, g_stream.drawnGap, g_stream.drawnTurn, static_cast<unsigned long long>(g_stream.drawnFrame),
+            static_cast<unsigned long long>(g_frame), g_stream.writes, g_stream.placed);
         return true;
     }
     float owner = Gap(reinterpret_cast<const float*>(by + 0x70), in.e.v);
@@ -2127,26 +2130,77 @@ bool ShotReady(Inbound& in) {
     return true;
 }
 
-// Friend: a scene camera whose owner attaches itself to our Sora in the same script step (Data Roxas's take-back:
-// camera, then attach): that attach runs first, so our owner rides our Sora when the shot takes its base. In the
-// host's order it waited behind the camera, and the shot's base went to our owner's place before its jump
-// (TODO 1.375). Index i is the camera's; the attach leaves the inbox.
-void RideAhead(int i) {
+// Friend: a call whose grabber the host's script made in the same step (Groundshaker's path helper, F1034) waits for
+// our copy of it, at most kGrabberWaitFrames from its arrival (TODO 1.339): true while it waits. Asking marks that
+// grabber wanted, so world sync makes it with no 0.5 s wait. Only the event is kept; the grabber is found by number.
+bool GrabberPending(Inbound& in) {
+    if (!NeedsGrabber(in.e.op) || !in.e.netId || WorldSyncBoundActor(in.e.netId, in.e.instance) ||
+        g_frame - in.frame >= kGrabberWaitFrames || !WorldSyncHostPending(in.e.netId, in.e.instance))
+        return false;
+    if (!in.due) in.due = g_frame;
+    return true;
+}
+
+// ... and its end, as the call runs (a camera's due is its shot's wait, not this).
+void GrabberWaitLog(const Inbound& in) {
+    if (!in.due || in.e.op == kOpCamera || !NeedsGrabber(in.e.op)) return;
+    const bool here = WorldSyncBoundActor(in.e.netId, in.e.instance) != 0;
+    if (here && !Logs()) return;
+    Log("grab sync: the host's %s waited %llu frames for its grabber (host#%u): %s", kOpNames[in.e.op],
+        static_cast<unsigned long long>(g_frame - in.due), in.e.netId, here ? "ours is here" : "none came");
+}
+
+// Friend (TODO 1.375, 1.384, 1.383; your pick 2026-12-07 'Whole step first'): a scene camera whose owner attaches
+// itself to our Sora in the same script step (Data Roxas's take-back; Data Axel's, Larxene's and Luxord's RCs). The
+// step's calls after the camera, up to its last attach, run first, in the host's order and in one frame, so our owner
+// rides our Sora when the shot takes its base. Behind the camera they waited: Roxas's shot took its base at our owner's
+// place before his jump (1.375); with only the owner's attach run ahead, Axel and Larxene went on our Sora before the
+// capture made it carry and the game dropped them (F735), and the held stream never started (run 2026-12-07). Each
+// grabber those calls need is waited for here, before the scene: the game makes nothing in an event (TODO 1.345), and
+// Larxene's new one (F1171) came only after it. Index i is the camera's; the calls run leave the inbox. True once the
+// step ran (cam.rode) or when it holds no such attach; false while a grabber is awaited.
+bool RideAhead(int i) {
     Inbound& cam = g_inbox[i];
+    int last = -1;  // the step's last attach
+    bool owner = false;
     for (int j = i + 1; j < g_inboxCount; ++j) {
         const Event& e = g_inbox[j].e;
-        if (static_cast<std::int32_t>(e.ms - cam.e.ms) > static_cast<std::int32_t>(kStepMs)) return;
-        if (e.op != kOpAttach || e.raw == 1 || e.netId != cam.e.netId || e.instance != cam.e.instance) continue;
-        const Event attach = e;
-        std::memmove(&g_inbox[j], &g_inbox[j + 1], (g_inboxCount - j - 1) * sizeof(Inbound));
-        --g_inboxCount;
-        Apply(attach);
-        cam.rode = g_frame;
-        if (Logs())
-            Log("grab sync: the host's attach (%d, %d) of the scene camera '%.4s''s owner on our Sora ran ahead of it",
-                attach.a, attach.b, cam.e.name);
-        return;
+        // the step ends at the host's next one; a let go or another camera never goes ahead of this camera
+        if (static_cast<std::int32_t>(e.ms - cam.e.ms) > static_cast<std::int32_t>(kStepMs) || e.op == kOpCamera ||
+            e.op == kOpCameraReset || e.op == kOpCameraCancel || e.op == kOpRelease)
+            break;
+        if (e.op != kOpAttach) continue;
+        last = j;
+        owner |= e.raw != 1 && e.netId == cam.e.netId && e.instance == cam.e.instance;
     }
+    if (!owner) return true;  // not a rider's step: ShotReady waits for our owner's place
+    bool pending = false;
+    for (int j = i + 1; j <= last; ++j) pending |= GrabberPending(g_inbox[j]);  // each asked: all wanted at once
+    if (pending) return false;
+    const int count = last - i;
+    for (int k = 0; k < count; ++k) {
+        const Inbound next = g_inbox[i + 1];
+        std::memmove(&g_inbox[i + 1], &g_inbox[i + 2], (g_inboxCount - i - 2) * sizeof(Inbound));
+        --g_inboxCount;
+        GrabberWaitLog(next);
+        Apply(next.e);
+        std::uintptr_t sora = 0;
+        if (!ReadAny(ExeBase() + game::kListHead, &sora) || !sora) continue;
+        ClearMissingCaptureMotions(sora);
+        // A flag-1 rider on our Sora is dropped by the game while our Sora doesn't carry (F735): said, the shot's cap
+        // ends its wait (ShotReady)
+        std::uintptr_t by = next.e.op == kOpAttach && next.e.raw != 1 && (next.e.b & 1)
+                                ? WorldSyncBoundActor(next.e.netId, next.e.instance) : 0;
+        std::uint32_t flags = 0;
+        if (by && ReadAny(sora + kFlags18C, &flags) && !(flags & kCarrying))
+            Log("grab sync: our %s goes on our Sora before it carries (+0x18C bit 15 clear): the game may drop it (F735)",
+                Model(by));
+    }
+    cam.rode = g_frame;
+    if (Logs())
+        Log("grab sync: the host's step of the scene camera '%.4s' ran ahead of it: %d calls, up to its last attach",
+            cam.e.name, count);
+    return true;
 }
 
 }  // namespace
@@ -4181,17 +4235,12 @@ void GrabSyncFrame() {
                                     g_frame - in.frame >= kMaxWaitFrames);
             // A grabber the host's script made in the same step as this call (Groundshaker's path helper, F1034): its
             // copy here comes a few frames later, and the call waits for it in the host's order (TODO 1.339).
-            if (now && NeedsGrabber(in.e.op) && in.e.netId && !WorldSyncBoundActor(in.e.netId, in.e.instance) &&
-                g_frame - in.frame < kGrabberWaitFrames && WorldSyncHostPending(in.e.netId, in.e.instance)) {
-                now = false, waiting = true;
-                if (!in.due) in.due = g_frame;
-            } else if (now && in.due && in.e.op != kOpCamera && NeedsGrabber(in.e.op) && Logs()) {
-                Log("grab sync: the host's %s waited %llu frames for its grabber (host#%u): %s", kOpNames[in.e.op],
-                    static_cast<unsigned long long>(g_frame - in.due), in.e.netId,
-                    WorldSyncBoundActor(in.e.netId, in.e.instance) ? "ours is here" : "none came");
-            }
-            if (now && in.e.op == kOpCamera && !in.rode) RideAhead(i);
-            if (now && in.e.op == kOpCamera && !ShotReady(in)) {
+            if (now && GrabberPending(in)) now = false, waiting = true;
+            else if (now) GrabberWaitLog(in);
+            // A rider's step runs ahead of its camera once every grabber it needs is here (RideAhead); until then
+            // the camera and the events after it wait
+            const bool camera = now && in.e.op == kOpCamera;
+            if ((camera && !in.rode && !RideAhead(i)) || (camera && !ShotReady(in))) {
                 now = false, waiting = true;
                 if (g_placeSync) g_callsWaitMs = in.e.ms ? in.e.ms : 1;  // the held stream's start waits too
             }
