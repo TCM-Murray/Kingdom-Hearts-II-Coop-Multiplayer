@@ -88,11 +88,11 @@ crashes":
 The review's fix for pattern 1, **one liveness registry (5.3.4)**, isn't built. Section 7 ('Changed so far')
 lists no work on 5.3.2 or 5.3.4.
 
-| | At the crash review (b7dd11d, 2026-10-26) | Now (ce73974, 2026-11-05) |
-|---|---|---|
-| Lines in `src/dll` | 27,802 | 31,937 |
-| `__try` blocks | 292 | 332 |
-| Hook calls | 107 | 121 |
+| | At the crash review (b7dd11d, 2026-10-26) | Now (ce73974, 2026-11-05) | 2026-12-07 (51e1127) |
+|---|---|---|---|
+| Lines in `src/dll` | 27,802 | 31,937 | 51,881 |
+| `__try` blocks | 292 | 332 | 391 |
+| Hook calls | 107 | 121 | 171 |
 
 The two open P0 crashes belong to these patterns. The crash review files **1.113** under pattern 4 ("a crash
 inside a pass-through script call, not yet understood"), and for **1.119** it names a dangling file pointer as
@@ -261,7 +261,7 @@ signature) is missed, so the counts are lower bounds.
 - No game run and no DLL build (MSVC on Windows only).
 - **Threading:** `OnFrame` runs on the game's thread (Panacea). Two `shortcut:` comments in `crowd_sync.cpp` note
   data filled on one thread and read on another. Not reviewed here.
-- **The tools:** `tools/` has 34 files, among them `test_extra_copy.py` at 4,185 lines. Not reviewed.
+- **The tools:** `tools/` has 34 files, among them `test_extra_copy.py` at 4,185 lines (16,434 on 2026-12-07). Not reviewed.
 
 ---
 
@@ -307,6 +307,22 @@ signature) is missed, so the counts are lower bounds.
   them a full address with a raw read, for `ReadAt<T>`. Before it: the 30 helpers (2026-12-04): 11 took an
   exe offset (coop_save, downed, follow, fx_pool, game_over, link_menu, link_watch, mickey_sync, pause_sync, skip_sync,
   title_menu), 17 a full address with a raw read, 2 use `ReadAny` (copy_blade, form_look).
-- **Step 3:** TODO 8.15. Its inventory is [`LIVENESS_INVENTORY.md`](LIVENESS_INVENTORY.md) (session 95, at ae3c716):
-  about 165 game objects held across frames in 143 rows, 21 rows guarded only by `__try` and 8 by nothing at their
-  weakest use, 8 rules for actors. The registry starts with its five weakest (your pick), not the Keyblade code. No code yet.
+- **Step 3:** TODO 8.15, built (session 97, steps 2-5, the last `46b657d`; the stand-in's Keyblade `1b13c7f`): the
+  registry `live::` (`liveness.hpp`, [`LIVENESS_REGISTRY.md`](LIVENESS_REGISTRY.md)) stamps held objects against the
+  game's frees and makes; its inventory [`LIVENESS_INVENTORY.md`](LIVENESS_INVENTORY.md) stays as the map of every
+  holder and its check (your pick). Benched (F1151-F1157, F1165-F1167); the two-PC run is open (registry section 9).
+  By the inventory's Try column as it stands, 21 rows are still guarded only by `__try` at their weakest use and 3 by
+  nothing (8 at the inventory's start).
+- **Step 2.1, the field offsets (session 97, 2026-12-07, 50cd2d8 to 51e1127):** the five actor field offsets
+  whose `game.hpp` comments listed private copies lost all 21, in 15 files: `kActorParent` 0x6A0, `kActorVelocity` 0xB98,
+  `kActorFlags` 0x9B8, `kActorRotVec` 0x680, `kNextActor` 0xA90. `mission_sync.cpp`'s `kMissionGaugeHold` = 0x6A0
+  stays: a mission object's field. Proof: the first step byte-identical; from the second, `puppet.cpp`'s
+  `kSaveCandidates` sits 0x240 bytes later in `.rdata`, the code otherwise the same: `build/local_tools/layout_proof.py`
+  checked every RIP-relative operand and relocated pointer (four forced broken copies each fail it; a local script,
+  not in the repo), then a hud2 smoke bench (your pick). Left: about 25 private copies of other offsets `game.hpp` names, read by name and not checked one
+  by one (`kActorMotion` 0x180 nine, `kActorMotionBank` 0x2B8 five, 0x18C, `kActorPlace` 0x670 and `kActorWeapons`
+  0xD60 three each, the collision groups 0x5A8/0x5AC two), and offsets it doesn't name (0x690, 0xA48, 0x918).
+- **Counts again (2026-12-07, 51e1127, section 5's commands):** lines 51,881; `__try` 391; hook calls 171;
+  `shortcut:` 74 (24 on `network` at ce73974); private `Read` 0; exe addresses declared in 2+ files 0, by literal 8
+  (17 extra copies: masks, sizes, the BAR magic). The rises since 2026-11-05 aren't traced here: each session's
+  MODLOG entry gives its own line.
