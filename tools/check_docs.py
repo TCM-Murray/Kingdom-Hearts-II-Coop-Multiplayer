@@ -153,7 +153,9 @@ def check_offsets():
     text = head + "\n" + "\n".join(l for l in tail.split("\n") if l.startswith("| ") and not l.rstrip().endswith("| none |"))
     for f in sorted(glob.glob(str(ROOT / "src" / "dll" / "*.cpp")) + glob.glob(str(ROOT / "src" / "dll" / "*.hpp"))):
         src = Path(f).read_text(encoding="utf-8", errors="replace")
-        for m in re.finditer(r"constexpr\s+[\w:<>\s\*]+?\b(k\w+)\s*=\s*0x([0-9A-Fa-f]{5,7})\s*;", src):
+        # every name a declaration gives, 'constexpr T kA = 0x41F768, kB = 0x42EE60;' included (it missed those lines)
+        decls = re.finditer(r"constexpr\s+[\w:<>\s\*]+?\b(k\w+\s*=[^;{]*);", src)
+        for m in (n for d in decls for n in re.finditer(r"\b(k\w+)\s*=\s*0x([0-9A-Fa-f]{5,7})\s*(?=,|$)", d.group(1))):
             addr = int(m.group(2), 16)
             if addr < 0x100000 or m.group(1) in NOT_ADDRESSES: continue
             if not re.search(r"exe\s*\+\s*0x0*%X\b" % addr, text, re.I):

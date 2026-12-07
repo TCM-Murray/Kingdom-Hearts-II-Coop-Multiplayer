@@ -177,8 +177,10 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x411300` | `kRecordAttacker` | RecordAttacker(enemy, attacker): enemy+0xD38 = attacker handle; enemy+0xD40 = attacker if valid and team 1 | fn | Decompiled + write watch on +0xD38/+0xD40 + MinHook log (attackers seen: Sora, Goofy, F_HB020 turrets team 3) | 2026-10-05 |
 | `exe+0x419930(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_MU120`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
 | `exe+0x419D70(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_CA000`, `M_EX660_RAW` and `F_BB050`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
+| `exe+0x41F768` | `kRecycleReturn` | Return address in the crowd's recycle `exe+0x41F730` (F402) after its call to the out-of-view check `exe+0x3BA4A0`; aggro.cpp's hook tells this caller apart by it (F1168) | ret | Bench apart: the hook's recycle branch ran | 2026-12-07 |
 | `exe+0x421CE0(actor, vec, factor)` | `kFly` | 1/58 `trap_obj_fly`'s body (via `exe+0x42EEC0`): `+0x20` from vec, `+0x108` the factor, then action 5 (`exe+0x3B4DA0`): no gravity or floor until 1/74's idle (F1083) | fn | two-copy bench, cylinder jumps: run on both Soras | 2026-12-03 |
 | `exe+0x42D540` | `kAiFxStart` | AI script command "start effect": calls `exe+0x3B6670` (return `exe+0x42D589`; a second call path `exe+0x42D506` → `exe+0x3B6702`). Run by the AI command runner `exe+0x41B400` (return `exe+0x41C4FC`). Final Xemnas starts his move effects (ids 28-35) this way, and both games start the same ones | fn | Live: stack capture on the effect pool allocator (`KH2COOP_FX_TRACE=1`, downed.cpp) during Final Xemnas, two-copy bench: effect instance allocations… | 2026-10-12 |
+| `exe+0x42EE60` | `kCullingCallReturn` | Return address in 1/56 `method_obj_is_culling` (`exe+0x42EE40`, Ghidra) after its call to the out-of-view check `exe+0x3BA4A0`; aggro.cpp's hook tells this caller apart by it (F1168) | ret | Bench apart: the hook's script branch ran | 2026-12-07 |
 | `exe+0x42FA20` |  | A GetFriend(1) caller hit during a Cure: a script asking for party member 2 (Ghidra: inside `trap_sysobj_party` 1/93, L273), not the magic's own targeting; with the copy handed out for an empty slot, a Cure near it heals the copy | fn | Live log "GetFriend(1) from exe+0x42FA20", copy +44 HP (user test 22:02) | 2026-11-11 |
 | `exe+0x4AF380(pool, buffer, size)` | `kPoolInit` | Makes the effect pool (struct `exe+0xB60808`: +8 start, +0x10 end = start + size - 0x10, +0x18 u32 bytes in use) as one free block in `buffer`; first bytes `48 89 5C 24 08 57 48 83 EC 20 48 89 51 08`. | function | Bench, session 34: our hook (`src/dll/fx_pool.cpp`) passed a 4096 KB VirtualAlloc buffer at each load, the pool's start/end gave 4096 KB; Data Roxas… | 2026-10-13 |
 
@@ -438,6 +440,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 |---|---|---|---|---|---|
 | `exe+0x5B22E8` | `kModelDepth` | f32: the depth the top screen gives each menu model | f32 | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x5C4248` | `kCountVtable` | `YS::MISSION_COUNT`'s vtable: [2] shows its widget, [3] hides it (L2105) | ptr[] | bench medals: the Reaper's three counters carry it; our copy of one was shown | 2026-11-25 |
+| `exe+0x623BAC` | `kBlend` | f32 8.0 in the exe's data; our chest opening (story_sync.cpp) passes it to SetMotion as the blend. Many game functions read it (L2277) | f32 | Read from the exe file; our chest opening plays, bench_chest (session 43) | 2026-12-07 |
 | `exe+0x713000`..`exe+0x2B83000` (`.data`); image size 0x2C2B000 |  | The exe image: `.text` 0x1000, `.rdata` 0x57B000, `.data` 0x713000 (0x246FEB8 bytes, read-write), `.pdata` 0x2B83000, `.reloc` 0x2C17000; all mapped for the whole run, no gaps. The 30 MB file heap (`exe+0xBF33C0`..`exe+0x29F33C0`) lies inside `.data`, so `KnownArea` (safe_read.cpp) is the image | PE | PE headers of this PC's exe read from disk; live: the image range logged as 0x2C2B000 long at `safe read: routine at` (bench `saferead`, two copies) | 2026-10-26 |
 | `exe+0x716884` | `kFieldScene` | The field's scene state: 1 while the world runs, 2 from the frame after a menu opens until its close ends (F939) | u32 | Bench menu_lab (copy A, trace) | 2026-11-26 |
 | `exe+0x716A54` | `kMenuScene` | The menu's scene state: 1 while a menu is up, 3 in its last frame before it closes, 0 after (F940) | u32 | Bench menu_lab (copy A, trace) | 2026-11-26 |
@@ -495,6 +498,9 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0xAF9FB0` | `kScreen` | char[]: the Gummi menu screen's name; seen top, mission, factory, fbody, edit, ftiny, body, lastcheck, and null at the menu's end | char[] | Test build run kh2coop_23488 (2026-11-07) | 2026-11-07 |
 | `exe+0xAFC0C4` |  | u32 the launch's flags: bit 2 the ship is up (still set from the last visit), bit 1 Start / Abort showing, bit 0 Start pressed, bit 3 go; seen 0x4, 0x6, 0x7, 0xF | u32 | Bench `test_gummi_menu.py` `main`: both launches | 2026-11-08 |
 | `exe+0xB0D54D` | `kTheaterFlag` | Theater unlocked flag (u8): 0 = title shows NEW GAME / LOAD / BACK, 1 = adds THEATER as the 3rd row. Row count is set from it when the title starts (`count = 3 + flag`, exe+0x2B4C60) | u8 | Read 0 on this PC. Bench 2026-10-10 (session 25): writing 1 here and 4 into the row count while the title was up gave the 4-row menu NEW GAME / LOAD / THEATER… | 2026-10-10 |
+| `exe+0xB1D5E0` | `kAction` | s32: the title menu's chosen action, -1 none; from Ghidra: 0 New Game, 1 Load, 2 Theater, 3 idle timeout (intro movie), 4 Back, 5 waiting (F112) | s32 | F112: single-copy bench; the values from Ghidra | 2026-10-10 |
+| `exe+0xB1D5E4` | `kCursor` | s32: the title menu's cursor row, 0 = top; +4 the previous row (F112) | s32 | Single-copy bench: read while pressing (F112) | 2026-10-10 |
+| `exe+0xB1D5F0` | `kRowCount` | s32: the title menu's row count, 3 (NEW GAME / LOAD / BACK) or 4 with THEATER (F112) | s32 | Single-copy bench: read while pressing (F112) | 2026-10-10 |
 | `*(exe+0xBEE478)` | `kList` | The list of the menu that's up (flight pause, Game Over, results) | ptr | Bench `test_gummi_flight.py` main (kh2coop_13712, kh2coop_28712), down (kh2coop_17024, kh2coop_15476): the hook's gate matched all three | 2026-11-08 |
 | `exe+0xB64F90` | `kShotBase` | Pointer to the running in-fight shot's base matrix (the event's +0x60, StartCutscene's second argument; F491) | ptr | Bench `rc_lords`: equal to the start's argument for 60 frames | 2026-11-11 |
 | `exe+0xBEE658` | `kMenuDone` | The menu input's done flag: 0 from a menu's first frame, 1 from the press that closes it (F940) | u8 | Bench menu_lab (copy A, trace) | 2026-11-26 |
@@ -831,6 +837,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F892 | A Rapid Thruster (`M_EX660_RAW`) the host's camera culls leaves through its own script (act `exe+0xFAA094`: motion 45, `trap_sysobj_fadeout(10)`, `trap_obj_leave`) with HP left: no death and no EXP in either game. In one two-PC run 381 of the friend's 608 left that way. | two-PC run, host trap log | 2026-11-24 |
 | F904 | `trap_obj_dead` (1/209, `exe+0x42DCF0`) runs the kill grant `exe+0x410AF0` in the same frame (L2073). | two-copy bench rc_vendor, trap log and grant hook | 2026-11-25 |
 | F1113 | With the host's 1/264 run in the friend's game too (fixed in our DLL, TODO 1.368), the friend's secure-mode bit cleared with the host's, and it made and bound all four of `B_EX240`'s buildings. In one bench run both games then offered Escablade (626) at the host's spot. | two-copy bench `elevator --buildings` | 2026-12-04 |
+| F1168 | Two callers of the out-of-view check `exe+0x3BA4A0` return to `exe+0x41F768` (the crowd's recycle, F402) and `exe+0x42EE60` (an enemy script's 1/56 `method_obj_is_culling`); a hook on it tells them apart by these. | Bench apart (1000 Heartless), both branches ran | 2026-12-07 |
 
 ### Scripts and their traps
 
@@ -2707,6 +2714,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Jigsaw board and reward:** (L2097): the board is `save+0x4E20` + picture x 0xC0 + slot x 4 (piece id, rotation); a solved picture sets its bit in the u16 `save+0x4E1C`, and the menu (state 0x20, `exe+0x33E080`) gives the reward with `exe+0x3C3F00`. Per player, outside every area we copy. Source: Ghidra, co-op saves, 2026-11-25. To verify: solve one picture on a bench.
 - **The save CRC table:** (L2098): `exe+0x325E20` builds F119's table with 255 shifts per entry (poly 0x04C11DB7), as OpenKH's SaveDataFactory.cs does; with it all 98 records of both co-op files check offline, so a record copied between files can be re-signed. Source: Ghidra, OpenKH, offline check, 2026-11-25. To verify: load a re-signed file on a bench.
 - **The container's per-account block:** (L2099): file bytes 0x60-0x15F of a co-op save file differ in every byte between the two players' files and stay the same across one account's saves; our co-op loader refuses a file whose header isn't this account's (coop_save.cpp). Source: byte diff of the two co-op files, 2026-11-25. To verify: load the other account's file on a bench.
+- **The chest open reads a shared 8.0:** (L2277): the chest open `exe+0x4025C0` reads the f32 at `exe+0x623BAC` (8.0) twice, and 106 other references read it too: likely a shared constant, not a chest setting. Whether the game's open passes it as the blend is not checked. Source: Ghidra, 2026-12-07. To verify: SetMotion's blend argument traced during a chest open.
 
 ### Gummi Ship and World Map
 
@@ -3086,6 +3094,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x419930` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
 | `exe+0x419D70` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
 | `exe+0x41B400` | `kAiRun` |  | F82, F107, F139, F140, L81, row `exe+0x42D540` |
+| `exe+0x41F768` | `kRecycleReturn` | section 1 | F1168 |
 | `exe+0x421CE0` | `kFly` | section 1 | F1083 |
 | `exe+0x421D60` | `kFormRoll` |  | F173 |
 | `exe+0x422950` | `kHover` |  | L2204 |
@@ -3093,6 +3102,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x42AD40` | `kPrizeAppearXaldin` |  | L118 |
 | `exe+0x42D540` | `kAiFxStart` | section 1 | F51, F394, L116 |
 | `exe+0x42E1E0` | `kTrapReraise` |  | F33, L83 |
+| `exe+0x42EE60` | `kCullingCallReturn` | section 1 | F1168 |
 | `exe+0x42FA20` |  | section 1 |  |
 | `exe+0x439064` | `kNew` |  | F116 |
 | `exe+0x4AD240` | `kEncodeHandle` |  | F3, F225, F289, F416, L28, L97, L116, L125, row `exe+0x2A105D0` player pointer / `exe+0x3B3E80` GetPlayer()… |
@@ -3102,7 +3112,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x579000` | `kTextEnd` |  | F1145 |
 | `exe+0x5B5CE0` | `kHomingVtable` |  | L253 |
 | `exe+0x5C4248` | `kCountVtable` | section 2 | F925, L2104 |
-| `exe+0x623BAC` | `kBlend` |  | none |
+| `exe+0x623BAC` | `kBlend` | section 2 | L2277 |
 | `exe+0x623BC0` | `kDriveFade` |  | F42 |
 | `exe+0x716884` | `kFieldScene` | section 2 | F937, F938, F939, L2117 |
 | `exe+0x716A54` | `kMenuScene` | section 2 | F940, L2119 |
@@ -3178,9 +3188,9 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0xAFC0C4` |  | section 2 | L202, L218 |
 | `exe+0xB0D54D` | `kTheaterFlag` | section 2 |  |
 | `exe+0xB1D5D8` | `kRowsLayout` |  | F205 |
-| `exe+0xB1D5E0` | `kAction` |  | none |
-| `exe+0xB1D5E4` | `kCursor` |  | none |
-| `exe+0xB1D5F0` | `kRowCount` |  | none |
+| `exe+0xB1D5E0` | `kAction` | section 2 | F112 |
+| `exe+0xB1D5E4` | `kCursor` | section 2 | F112 |
+| `exe+0xB1D5F0` | `kRowCount` | section 2 | F112 |
 | `exe+0xB60808` | `kEffectPool` |  | L55, row `exe+0x4AF380(pool, buffer, size)` |
 | `exe+0xB63608` | `kEffects` |  | F313, L97, L120 |
 | `exe+0xB63628` | `kEffectMode` |  | F292, L37, L256 |
@@ -3260,7 +3270,6 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 - Section 1 rows for the code's functions: 'First bytes the DLL checks' (2026-11-10) lists every hooked or checked address, and every row whose address the code names carries that name, but some 200 function constants of the code have no section 1 row yet, only mentions in findings and leads; add them as those are rewritten.
 - The short rewrite (2026-11-10) left out the Ghidra sub-calls, vtables and return addresses the code doesn't use (about 330, most from the Gummi leads; 1393 addresses in the file before, 1208 after). Each is in the history under its entry's number.
 - 35 addresses the code names were dropped from one entry each in the short rewrite but stay in another entry or in sections 1 to 4 (L48 and L58 lost the most); each is in the history under its entry's number.
-- Six code constants have no entry yet: `exe+0x623BAC` (`kBlend`, story_sync.cpp); the title menu's `exe+0xB1D5E0`, `exe+0xB1D5E4`, `exe+0xB1D5F0` (`kAction`, `kCursor`, `kRowCount`, title_menu.cpp); the return addresses `exe+0x41F768`, `exe+0x42EE60` (`kRecycleReturn`, `kCullingCallReturn`, aggro.cpp, on one line, which check_docs misses). Stale section 7 links hid the first four until the index was rebuilt from sections 5 and 6 on 2026-11-10.
 - Nothing in the repo rebuilds section 7's 'Mentioned in', and check_docs counts a row that points at entries as an entry, so a stale link hides a code constant no entry names. Rebuild the column in check_docs (or stop trusting it) so it can't drift again.
 - Four code comments still cite findings by title (companion_heal.cpp, grab_sync.cpp, shared_move.cpp, skip_sync.cpp): give them F numbers in a code session.
-- `tools/check_docs.py` (built 2026-10-22) warns about code constants with no entry here, long cells in sections 1 to 4, broken tables and the size budget (600 KB since 2026-11-10: a growth alarm; the per-entry limits are the real rule). It misses constants that share a line (`kA = 0x..., kB = 0x...;`) and new hooks missing from the first-bytes table. Since 2026-11-10 it checks sections 5 and 6 too (a lead's form and 'Source:' / 'To verify:', cut marks, run details, the 600 / 700 layout limits), but not the 300 / 450 limit for an entry that isn't a layout. Later, `offsets.hpp` generated from a table so the two cannot drift.
+- `tools/check_docs.py` (built 2026-10-22) warns about code constants with no entry here, long cells in sections 1 to 4, broken tables and the size budget (600 KB since 2026-11-10: a growth alarm; the per-entry limits are the real rule). It misses new hooks missing from the first-bytes table (constants that share a line are read since 2026-12-07). Since 2026-11-10 it checks sections 5 and 6 too (a lead's form and 'Source:' / 'To verify:', cut marks, run details, the 600 / 700 layout limits), but not the 300 / 450 limit for an entry that isn't a layout. Later, `offsets.hpp` generated from a table so the two cannot drift.
