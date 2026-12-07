@@ -85,7 +85,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.cpp's heal packet)
-constexpr std::uint16_t kVersion = 5;  // v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
+constexpr std::uint16_t kVersion = 6;  // v6: an own-list use whose target info names an attack (cmds[1] = 2); v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
 constexpr std::uintptr_t kUserTarget = 0xBF8;      // an actor's target slot, laid out as a target info (F416)
 constexpr std::uintptr_t kReactionEvent = 0x3B5FA0;  // (target, user, command, target info): script event 0xB
 // The attack list and the checks exe+0x407B40 makes for each attack with a command (see the top of this file).
@@ -160,7 +160,7 @@ struct Packet {
     std::uint16_t netId;     // the host's number for the boss (world_sync.cpp)
     std::uint16_t instance;  // the host's room instance
     std::uint16_t call;      // offer: 237 (cmds = the four top commands) or 165 (cmds = slot, command, flag)
-    std::uint16_t cmds[4];   // offer: as above; use: [0] = the command used, [1] = 1 from the friend's own list, [3] = 1 its Sora's motion offered it
+    std::uint16_t cmds[4];   // offer: as above; use: [0] = the command used, [1] = 1 from the friend's own list (2: and its target info names an attack of its game), [3] = 1 its Sora's motion offered it
     std::uint32_t offer;     // offer: its number (new when it starts or changes); use: the number the friend's menu showed (0 = none)
 };
 #pragma pack(pop)
@@ -220,6 +220,7 @@ struct Use {
     std::uint64_t since; // the frame it came
     std::uint32_t offer; // the offer's number the friend's menu showed (0 = none)
     std::uint32_t epoch; // WorldSyncEpoch() as it came: a press by spawn serial is for that room only
+    bool namesAttack;    // own list, and the friend's target info named an attack of its game (TODO 1.381)
 };
 Use g_use{};                 // host: the friend's latest use, run in our next frame
 struct Used {  // host: the last use of a command on a boss by each player, for 'the first press wins'
@@ -568,6 +569,8 @@ bool KeptActCleared(int table, int index, const std::uint64_t* args) {
 std::uint64_t g_ourUseMs = 0;
 constexpr std::uint64_t kOurUseWaitMs = 400;  // the press, the way to the host, its hit's way back, the playback delay
 
+std::uintptr_t NextAttack(std::uintptr_t a);  // below
+
 // Friend: our brain-off boss would tell its (stopped) script that we used its reaction command: the host's does it.
 void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, std::uint32_t command, void* info) {
     GrabSyncOnRcUsed(target, user, command);  // the camera at every RC use (a log only)
@@ -623,12 +626,24 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             // command the per-enemy list took from an object the boss carries (part command 0x83 -> boss+0x9F0, e.g.
             // Data Xigbar's 492 against his bouncing shot) needs that part in the host's run too (TODO 1.83: with
             // part 0 his script's handle named nothing and the host's game faulted at exe+0x432810).
-            std::uint32_t part = 0;
-            __try {
-                if (info) part = reinterpret_cast<const std::uint32_t*>(info)[1];
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            std::uint32_t part = 0, second = 0;
+            if (info) {
+                ReadAny(reinterpret_cast<std::uintptr_t>(info) + 4, &part);
+                ReadAny(reinterpret_cast<std::uintptr_t>(info) + 8, &second);
             }
-            std::uint16_t cmds[4] = {static_cast<std::uint16_t>(command), static_cast<std::uint16_t>(hostOffered ? 0 : 1),
+            // Our own list's offer of an attack's command (exe+0x407B40) names that attack as the second handle; the
+            // host's run needs a live attack of its own that carries it (TODO 1.381: Data Xigbar's 492 on a shot only
+            // our game had made faulted there at exe+0x432810, F1175). Only an attack in our game's list counts.
+            bool namesAttack = false;
+            std::uintptr_t named = hostOffered ? 0 : DecodeHandle(second);
+            for (std::uintptr_t a = named ? NextAttack(0) : 0; a && !namesAttack; a = NextAttack(a))
+                namesAttack = a == named;
+            static int misses = 0;
+            if (named && !namesAttack && misses++ < 20)  // sent as before: the host's run may lack its attack
+                Log("reaction sync: our command %u's target info names %08X, not an attack in our list: sent as our "
+                    "own list's (TODO 1.381)", command, second);
+            std::uint16_t cmds[4] = {static_cast<std::uint16_t>(command),
+                                     static_cast<std::uint16_t>(hostOffered ? 0 : namesAttack ? 2 : 1),
                                      static_cast<std::uint16_t>(part < 0xFFFF ? part + 1 : 0),
                                      static_cast<std::uint16_t>((ReadAt<std::uint32_t>(user + 0x18C) >> 17) & 1)};
             char text[200];
@@ -639,7 +654,10 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             if (hostOffered && g_offer.call == 165) g_offerUsed = g_offer.no;
             ++g_usesSent;
             Log("reaction sync: we used command %u of our %s (bound to host#%u)%s: sent to the host, whose boss "
-                "goes on with it", command, Model(target), netId, hostOffered ? "" : ", from our game's own list");
+                "goes on with it", command, Model(target), netId,
+                hostOffered   ? ""
+                : namesAttack ? ", from our game's own list (its target info names our attack)"
+                              : ", from our game's own list");
             return;
         }
     }
@@ -786,19 +804,18 @@ void OfferAttackCommands() {
     }
 }
 
-// Host: our attack for the friend's press of `cmd` on `boss`: the one we offered, else the nearest of the boss's
-// attacks carrying that command to the copy; its handle, or 0.
+// Host: our attack for the friend's press of `cmd` on `boss`, from the game's attack list (a decoded handle only says
+// its area is mapped; a listed attack is live): the one we offered if it still carries the command, else the nearest
+// of the boss's attacks carrying it to the copy; its handle, or 0.
 std::uint32_t AttackFor(std::uintptr_t boss, std::uint32_t cmd, std::uintptr_t copy) {
     __try {
-        std::uintptr_t a = DecodeHandle(g_atk.attack);
-        if (a && g_atk.cmd == cmd && ReadAt<std::uint32_t>(a + 0x11C) == cmd &&
-            DecodeHandle(ReadAt<std::uint32_t>(a + 0x118)) == boss)
-            return g_atk.attack;
+        std::uintptr_t offered = g_atk.cmd == cmd ? DecodeHandle(g_atk.attack) : 0;
         const float* me = reinterpret_cast<const float*>(copy + 0x40) + 12;  // where the copy is drawn
         std::uintptr_t best = 0;
         float bestGap = 0.0f;
-        for (a = NextAttack(0); a; a = NextAttack(a)) {
+        for (std::uintptr_t a = NextAttack(0); a; a = NextAttack(a)) {
             if (ReadAt<std::uint32_t>(a + 0x11C) != cmd || DecodeHandle(ReadAt<std::uint32_t>(a + 0x118)) != boss) continue;
+            if (a == offered) return g_atk.attack;
             float gap = 0.0f;
             for (int i = 0; i < 3; ++i) {
                 float d = ReadAt<float>(a + 0xE4 + 4 * i) - me[i];
@@ -1023,10 +1040,16 @@ void RunUse() {
         return;
     }
     g_lastOwn = {g_use.netId, g_use.instance, g_use.cmd, g_frame, motion};
+    // Must exist for an attack's command: an attack of this boss that carries it, now (AttackFor: the one we offered
+    // if it still does, else the nearest). Its script reads that attack in the event (trap_attack_rc_receiver, 2/52)
+    // and faults at exe+0x432810 when the run names none (F1175), so with none the press runs nothing (your pick
+    // 2026-11-17 for our offers; 2026-12-07 'Live attack or refuse' for the friend's own list's, TODO 1.381).
     std::uint32_t attack = AttackFor(boss, g_use.cmd, copy);
-    if (atk && !attack) {  // offered a moment ago, but no attack of the boss's carries it any more
+    if ((atk || g_use.namesAttack) && !attack) {
         ++g_usesRefused;
-        Log("reaction sync: the friend's command %u on %s not run: its attack is gone", g_use.cmd, Model(boss));
+        Log("reaction sync: the friend's command %u on %s not run: %s", g_use.cmd, Model(boss),
+            atk ? "its attack is gone"
+                : "its press named an attack of its own game, and no live attack of ours carries it (TODO 1.381)");
         return;
     }
     if (g_use.ownList) LogOwnListCheck(boss, g_use.cmd, g_use.part ? g_use.part - 1 : 0);  // TODO 1.255, before the run
@@ -1072,8 +1095,9 @@ void RunUse() {
     char with[48] = "";
     if (attack) std::snprintf(with, sizeof(with), " and our attack %08X", attack);
     Log("reaction sync: the friend used command %u of our %s%s, part %d%s: its script goes on with the Sora copy as the "
-        "user", g_use.cmd, Model(boss), g_use.ownList ? " (from its game's own list)" : atk ? " (an attack's, we offered)"
-        : "", attack ? 0 : g_use.part ? g_use.part - 1 : 0, with);
+        "user", g_use.cmd, Model(boss), g_use.namesAttack ? " (from its game's own list, naming its attack)"
+        : g_use.ownList ? " (from its game's own list)" : atk ? " (an attack's, we offered)" : "",
+        attack ? 0 : g_use.part ? g_use.part - 1 : 0, with);
 }
 
 // Host: which player an offer from `source` goes to (see the top of this file): 1 our Sora, 2 the friend's copy, 0 the
@@ -1334,8 +1358,8 @@ void ReactionSyncOnPacket(const char* buf, int n) {
         if (g_use.pending && g_use.netId == p.netId && g_use.cmd == p.cmds[0] &&
             (p.netId || g_use.instance == p.instance))
             return;  // the same use, again
-        g_use = {p.netId, p.instance, p.cmds[0], true, p.cmds[1] == 1, p.cmds[2], p.cmds[3] == 1, g_frame, p.offer,
-                 WorldSyncEpoch()};
+        g_use = {p.netId, p.instance, p.cmds[0], true, p.cmds[1] == 1 || p.cmds[1] == 2, p.cmds[2], p.cmds[3] == 1,
+                 g_frame, p.offer, WorldSyncEpoch(), p.cmds[1] == 2};
     }
 }
 
