@@ -583,8 +583,9 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [x] **7.1 P1. In-game text:** the INFO bar (`exe+0x17B710`) has our wait and different-save lines; the pause says who paused. **Done** d71ebf3: 'The other player joined.' at the first connection, 'The other player is back.' after a loss ('left' stays the Connection lost screen); bench: joined in both, back in the host's game after the friend's 5 s freeze; your OK 2026-11-27.
 - [ ] **7.2 P1. Easier friend updates** in one step. The version part is done by 8.6 (two PCs 2026-11-11/12): the link ID is the DLL's own hash, a different build is refused, the F3 panel shows both builds. **Next:** a one-step update for the friend (today: a new friend zip each time).
 - [~] **7.3 P1. Separate play and dev settings.** **Built** (e5220e9; your pick 2026-11-14): `DEV_LOGS` in `kh2coop_player.ini` (default 1) stands for the nine test logs. Every two-PC run since 2026-11-15 used it with the default. **Next:** one run with `DEV_LOGS=0`.
-- [ ] **7.4 P2. A small launcher** (Host / Join buttons) instead of the .bat and ini.
+- [ ] ~~**7.4 P2. A small launcher** (Host / Join buttons) instead of the .bat and ini.~~ Replaced by 7.6 (your pick 2026-12-07: the role is picked in game).
 - [ ] **7.5 P2. A short player README:** install, start, known limits.
+- [ ] **7.6 P1. One package for both players, the role picked in game** (the Alpha's packaging; your pick 2026-12-07, rules in DECISIONS): Join Game makes the Client, locked on the title. Today the role is fixed at start (`ROLE=host`); 4 parts hook for one role only, and the host's settings come from `start_host.bat`. **Next** (after the role-swap session): one shared role set on the title, those 4 hooks for both roles, one ini for both; benches, then two PCs.
 
 ---
 
