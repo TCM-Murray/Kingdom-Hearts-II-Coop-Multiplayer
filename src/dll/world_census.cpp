@@ -59,7 +59,7 @@ namespace {
 constexpr std::uintptr_t kTrapTables = 0x753490;     // u64[12] -> tables of {fn, u32 flags} (16 bytes each)
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
-constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918, kSpawnRecord = 0x9F0, kTeam = 0x4DC,
+constexpr std::uintptr_t kObjRow = 0x918, kSpawnRecord = 0x9F0, kTeam = 0x4DC,
                          kMotion = 0x180, kMotionBank = 0x2B8, kStats = 0x5C0, kThreads = 0x5B8,
                          kPos = 0x640 + 0x30, kFlags120 = 0x120, kFade = 0xA08;
 constexpr std::size_t kActorBytes = 0xD50;  // a field actor's allocation (event actors: 0xBB0)
@@ -937,7 +937,7 @@ void CensusFrame() {
     int count = 0;
     __try {
         std::uintptr_t a = ReadAt<std::uintptr_t>(exe + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor))) {
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + game::kNextActor))) {
             ++count;
             ActorInfo i;
             Info(a, i);
@@ -993,7 +993,7 @@ const char* FxOwner(std::uintptr_t inst, std::uintptr_t& actor) {
         std::uintptr_t limit = ReadAt<std::uintptr_t>(ExeBase() + game::kRunningLimit);
         if ((limit && inst == limit + 0x18) || (inst && inst == MotionMirrorLimitFx())) return "limit";
         std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor))) {
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + game::kNextActor))) {
             if (inst == a + 0x80) {
                 actor = a;
                 return "own";
@@ -1593,7 +1593,7 @@ int WorldCensusInspect(std::uintptr_t only, void (*line)(const char* text, void*
     int count = 0;
     __try {
         std::uintptr_t a = head;
-        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + kNextActor))) {
+        for (int n = 0; a && n < 512; ++n, a = DecodeHandle(ReadAt<std::uint32_t>(a + game::kNextActor))) {
             if (only && a != only) continue;
             Describe(a, text, 440);
             // The pairing key on both sides is the host's number for the enemy (host: ours; friend: the bound one).

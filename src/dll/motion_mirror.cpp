@@ -98,7 +98,7 @@ constexpr std::uintptr_t kSpellSlots = 0x2A23A80;  // 6 x 0x50: +8 script, +0x18
 constexpr std::uintptr_t kMagicList = 0x2A23A70;   // first entry of the spells' threads {thread, actor, f32, next}
 constexpr std::uintptr_t kCastEntry = 0xDA0, kActorFlags124 = 0x124;
 constexpr std::uintptr_t kActorFlags6C8 = 0x6C8, kActorForm = 0xDE0;  // u32: bit 7 and the form give a spell's variant (L301)
-constexpr std::uintptr_t kNextActor = 0xA90, kObjRow = 0x918;
+constexpr std::uintptr_t kObjRow = 0x918;
 constexpr std::uintptr_t kActorMotionSet = 0x158;  // the actor's motion state: +0 its own file (a BAR), +0x10 the actor
 constexpr std::uintptr_t kActorMotion = 0x180, kActorMotionBank = 0x2B8;
 // shortcut: a played motion is kept 500 ms ('young') before the sender's pose shows it; a pose later than that under
@@ -1846,7 +1846,7 @@ std::uintptr_t CaptureSource(const Event& e, bool& paired) {
         const float* me = reinterpret_cast<const float*>(copy + 0x40) + 12;  // where the copy is drawn
         float bestGap = kNearSource * kNearSource;
         std::uintptr_t c = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; c && n < 512; ++n, c = DecodeHandle(ReadAt<std::uint32_t>(c + kNextActor))) {
+        for (int n = 0; c && n < 512; ++n, c = DecodeHandle(ReadAt<std::uint32_t>(c + game::kNextActor))) {
             if (c == copy || ObjId(c) != e.sourceObj || ReadPtr(c + kActorMotionSet + 0x10) != c) continue;
             const float* at = reinterpret_cast<const float*>(c + 0x40) + 12;
             float dx = at[0] - me[0], dy = at[1] - me[1], dz = at[2] - me[2], gap = dx * dx + dy * dy + dz * dz;
@@ -2803,7 +2803,7 @@ void MotionMirrorDebugDeadOwner() {
     for (std::uint32_t i = 0; i < 64 && !dead; ++i)
         if (!HandleBase(0x80000000u | i << 25)) dead = 0x80000000u | i << 25 | 0x10;
     std::uintptr_t first = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-    std::uint32_t live = first ? ReadAt<std::uint32_t>(first + kNextActor) : 0;  // the second actor in the list
+    std::uint32_t live = first ? ReadAt<std::uint32_t>(first + game::kNextActor) : 0;  // the second actor in the list
     bool zeroOk = OwnerGone(0), liveOk = live && DecodeHandle(live) && !OwnerGone(live), deadOk = dead && OwnerGone(dead);
     std::uint32_t before = g_deadOwnerSkips, set[1] = {dead};
     if (deadOk) HookMotionAttack(set, 0, 0, 0, 0);

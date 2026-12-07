@@ -105,7 +105,6 @@ constexpr std::uint8_t kItemRecordBytes[] = {0x48, 0x8B, 0x15, 0xC9, 0x19, 0x64,
 using PFN_ItemRecord = std::uintptr_t(__fastcall*)(std::uint32_t);
 constexpr std::uint8_t kMessageBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
 using PFN_Message = std::uintptr_t(__fastcall*)(std::uint32_t);
-constexpr std::uintptr_t kNextActor = 0xA90;     // u32 handle of the next
 constexpr std::uintptr_t kChestRow = 0xC00, kChestFlags = 0x120, kChestStateList = 0x540;
 constexpr std::uint32_t kChestOpened = 0x20;
 constexpr int kMotionOpening = 0x99;
@@ -377,7 +376,7 @@ std::uintptr_t ChestActor(std::uintptr_t row) {
         ReadAt<std::uint8_t>(row + 6) != ReadAt<std::uint8_t>(now + 1))
         return 0;
     std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-    for (int n = 0; a && n < 512; ++n, a = Decode(ReadAt<std::uint32_t>(a + kNextActor)))
+    for (int n = 0; a && n < 512; ++n, a = Decode(ReadAt<std::uint32_t>(a + game::kNextActor)))
         if (ReadAt<std::uintptr_t>(a + kChestRow) == row) return a;
     return 0;
 }

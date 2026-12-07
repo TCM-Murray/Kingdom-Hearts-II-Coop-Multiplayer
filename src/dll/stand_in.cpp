@@ -62,7 +62,6 @@ constexpr std::uintptr_t kEntityPos = 0x30;           // f32 x, y, z, w
 constexpr std::uintptr_t kEntitySin = 0x40;
 constexpr std::uintptr_t kEntityCos = 0x48;
 constexpr std::uintptr_t kEntityAngle = 0x4C;
-constexpr std::uintptr_t kNextActor = 0xA90;          // u32 handle of the next actor in the list
 constexpr std::uint64_t kCaptureWait = 120;           // frames for the body to change after the call (else refused)
 constexpr std::uintptr_t kMotionCtl = 0x158;          // the actor's motion controller; +0 its motion file
 constexpr std::uintptr_t kFxManager = 0x10;           // holder -> the manager its effects are made from (world_census.cpp)
@@ -172,7 +171,7 @@ bool InList(std::uintptr_t x, std::uint32_t object = 0, std::uintptr_t* found = 
     __try {
         auto decode = reinterpret_cast<PFN_Decode>(ExeBase() + game::kDecodeHandle);
         std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + kNextActor)))
+        for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + game::kNextActor)))
             if (a == x || (object && a != except && ObjId(a) == object)) {
                 if (found) *found = a;
                 return true;
@@ -252,7 +251,7 @@ std::uintptr_t NearestRide(std::uintptr_t sora) {
         const auto* s = reinterpret_cast<const float*>(sora + kActorEntity + kEntityPos);
         auto decode = reinterpret_cast<PFN_Decode>(ExeBase() + game::kDecodeHandle);
         std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + kNextActor))) {
+        for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + game::kNextActor))) {
             if (a == g_copyRide || !SoloCopyRideObject(ObjId(a))) continue;
             const auto* p = reinterpret_cast<const float*>(a + kActorEntity + kEntityPos);
             const float dx = p[0] - s[0], dy = p[1] - s[1], dz = p[2] - s[2], d = dx * dx + dy * dy + dz * dz;

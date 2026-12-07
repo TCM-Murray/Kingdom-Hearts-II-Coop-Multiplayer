@@ -86,7 +86,6 @@ constexpr std::uintptr_t kFadeEffect = 0x2BE8E0;    // (effect instance): its pa
 constexpr std::uintptr_t kTimedEffect = 0xD38;      // an actor's timed effect instance: exe+0x3D68B0 fades it
                                                     // (exe+0x2BE8F0) once +0xD40 runs out, then clears it (F382)
 constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon actors
-constexpr std::uintptr_t kNextActor = 0xA90;
 using game::kWeaponObject;                          // (entry, slot) -> the object's weapon slot's object, 0 none
 constexpr std::uintptr_t kReleaseFile = 0x39DA10;   // (place): the file's users - 1
 constexpr std::uintptr_t kInstance = 0x7B0, kModel = 0xA88, kTexture = 0x7E0, kMotionCtx = 0x158;
@@ -1643,7 +1642,7 @@ bool UsedByOthers(std::uintptr_t r, std::uintptr_t* who) {
     };
     std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     for (int n = 0; a && n < 512; ++n, a = Fn<std::uintptr_t(__fastcall*)(std::uint32_t)>(game::kDecodeHandle)(
-                                           ReadAt<std::uint32_t>(a + kNextActor))) {
+                                           ReadAt<std::uint32_t>(a + game::kNextActor))) {
         if (a != g_copyWas && reads(a)) {
             *who = a;
             return true;

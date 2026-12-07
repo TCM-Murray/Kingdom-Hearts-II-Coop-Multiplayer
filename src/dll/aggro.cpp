@@ -55,7 +55,6 @@ constexpr std::uint8_t kSetTargetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 
 using game::kIsActorValid;                           // (actor) -> bool: in the entity list, not dying
 constexpr std::uintptr_t kActorPos = 0x640 + 0x30;  // entity position x, y, z
 constexpr std::uintptr_t kTargetSlot = 0xBF8;        // {cptr target, u32 point, cptr, u32 mode}
-constexpr std::uintptr_t kNextActor = 0xA90;         // cptr to the next actor in the entity list
 
 // Enemies near the other player vanish on the host (TODO 1.4): an enemy's AI script checks how far
 // "the player" (exe+0x2A105D0, = GetPartyMember(0)) is and, when too far, sinks back and is removed
@@ -316,7 +315,7 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
 void RetargetAll() {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t a = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
-    for (int n = 0; a && n < 512; ++n, a = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(a + kNextActor))) {
+    for (int n = 0; a && n < 512; ++n, a = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(a + game::kNextActor))) {
         if (*reinterpret_cast<const std::uint32_t*>(a + 0x4DC) != 2 && !WorldSyncIsNpc(a)) continue;  // enemies, NPCs
         auto slot = reinterpret_cast<std::uint32_t*>(a + kTargetSlot);
         MaybeRetarget(slot, static_cast<int>(slot[3]), a);
