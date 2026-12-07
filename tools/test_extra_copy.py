@@ -166,6 +166,9 @@ Scenarios:
            one must stay drawn and hittable (no dead enemy's late call on it). Needs the two made in crossed order.
   rc_state   TODO 1.255 research (save 23, 0A/05): the Living Bone's Rodeo on / off against its motion, read from outside.
   rapid_blow TODO 1.256 (save 23, 0A/05): the friend's Rapid Blow on a spawned Aerial Knocker; its drop as it dies.
+  steps      TODO 1.246 research (save 59, 04/06): one Sora runs alone, then the other, then both; step sound calls.
+  hit_fx     TODO 1.304 research (save 59, 04/06): spawned enemies (--pick obj, 0 = Sniper) hit both still Soras;
+           the hit effects each game makes near each Sora and the hit records that name them.
   twin_lk    TODO 5.26 (save 23, then 0A/00 programs 1/0/1): the cutscene twin in lk_event_106. PASS = twinned in both.
   belt_capture  TODO 1.250 (save 22 + the warp to 0E/09): the friend jumps belts (--air: put at the belt's height)
            while its Sora and the host's copy are sampled from outside. FAIL = a capture source on with a land motion
@@ -16232,7 +16235,105 @@ def live_at_end(copies, out):
             out.append(f"{c.name} live at the end: {r[-1][:150]}")
 
 
-SCENARIOS = {"facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+def _clock():
+    t = time.time()
+    return time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t * 1000) % 1000:03d}"
+
+
+def _ms(line):
+    return (int(line[0:2]) * 3600 + int(line[3:5]) * 60 + float(line[6:12])) * 1000
+
+
+def steps(copies, a, out):
+    """TODO 1.246 research (save 59, 04/06, no enemies; KH2COOP_STEP_TRACE=1): the host's Sora runs 3 s alone, then
+    the friend's, then both at once, 1.5 s still after each. Per phase and game: the step sound calls (exe+0x3B4FC0)
+    per Sora with their gaps, and the sounds played at each Sora by id. PASS = step calls traced in both games (the
+    counts are the result)."""
+    import collections
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    phases = []
+    for name, who in (("host alone", [host]), ("friend alone", [friend]), ("both", copies)):
+        start = _clock()
+        bench.both(lambda c: c.game.pad.run(["stick", "0", f"{a.tilt:.2f}", "3000", "wait", "1500"]), who)
+        phases.append((name, start, _clock()))
+    traced = {}
+    for c in copies:
+        ls = c.since(marks[c.name])
+        traced[c.name] = sum("step trace: " in l for l in ls)
+        for name, t0, t1 in phases:
+            inside = [l for l in ls if t0 <= l[:12] <= t1]
+            calls = collections.defaultdict(list)
+            for l in inside:
+                m = re.search(r"step trace: ([^,]+), step (\d+), motion (-?\d+)", l)
+                if m:
+                    calls[m.group(1)].append((_ms(l), m.group(2), m.group(3)))
+            sounds = collections.Counter(m.groups() for l in inside
+                                         if (m := re.search(r"sound trace: (-?\d+) at (.+?) \+0x\w+, from (exe\+0x\w+)", l)))
+            for who, cs in calls.items():
+                gaps = [round(cs[i][0] - cs[i - 1][0]) for i in range(1, len(cs))]
+                out.append(f"{c.name} {name}: {who}: {len(cs)} step calls, steps {sorted({s for _, s, _ in cs})}, motions "
+                           f"{sorted({m for _, _, m in cs})}, gaps ms {gaps[:24]}")
+            if not calls:
+                out.append(f"{c.name} {name}: no step call")
+            out.append(f"{c.name} {name}: sounds at a Sora (id, who, caller): {sounds.most_common(12)}")
+    return all(traced.values())
+
+
+def hit_fx(copies, a, out):
+    """TODO 1.304 research (save 59, 04/06; KH2COOP_HIT_FX_TRACE=1; both Soras take no HP and stand still): 3 enemies
+    of object --pick (0 = Sniper, 311: shots; 20 = Aerial Knocker: strikes) spawned by the host's Sora attack for 30 s;
+    with --warp W,R,P (hex) a fight instead, 40 s (save 20 and 7,3,3B: the Twin Lords' fireballs and ice).
+    Per game: the hit records on each Sora, how many name an effect (+0x30) made in the trace, and the hit effects made
+    within 200 of each Sora by holder and caller. PASS = traced lines in both games (the counts are the result)."""
+    import collections
+    host, friend = copies
+    obj = a.pick or 311
+    load_both(copies, a.slot, a.room)
+    if a.warp:
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.warp(w[0], w[1], w[2] if len(w) > 2 else 0xFFFF)
+        bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) for c in copies), 90, copies)
+        time.sleep(4)
+    marks = {c.name: c.mark() for c in copies}
+    if not a.warp:
+        bench.debug("A", 19, obj | 3 << 16)
+    time.sleep(40 if a.warp else 30)
+    traced = {}
+    for c in copies:
+        ls = c.since(marks[c.name])
+        traced[c.name] = sum("hit fx trace: " in l for l in ls)
+        made = {}
+        near = collections.Counter()
+        for l in ls:
+            m = re.search(r"hit fx trace: from (exe\+0x\w+), the holder of (.+?), mask (\w+), .*-> fx (\w+); (-?\d+) from "
+                          r"our Sora, (-?\d+) from the copy", l)
+            if m:
+                made[m.group(4)] = m.groups()
+                for who, gap in (("our Sora", m.group(5)), ("the copy", m.group(6))):
+                    if 0 <= int(gap) <= 200:
+                        near[(who, m.group(2), m.group(1), m.group(3))] += 1
+        recs = collections.Counter()
+        for l in ls:
+            m = re.search(r"hit record on (our Sora|the copy) by (.+?), its \+0x30 (\w+) \(after", l)
+            if m:
+                recs[(m.group(1), m.group(2), "names a traced effect" if m.group(3) in made else
+                      "+0x30 0" if m.group(3) == "0" else "names an untraced value")] += 1
+        played = sum("the peer's hit" in l and "on our Sora" in l for l in ls)
+        out.append(f"{c.name}: hit records (victim, attacker, +0x30): {recs.most_common(10)}")
+        out.append(f"{c.name}: effects within 200 (near, holder, caller, mask): {near.most_common(14)}")
+        out.append(f"{c.name}: the peer's forwarded hits on our Sora: {played}")
+        # the fix (TODO 1.304), each event logged while the trace is on: the host's sent, the friend's made and dropped
+        sent = sum("a hit on the copy: its effect from" in l for l in ls)
+        made = sum("the host's hit on our copy: its effect" in l for l in ls)
+        dropped = sum("our own hit effect on our Sora" in l and "dropped" in l for l in ls)
+        out.append(f"{c.name}: TODO 1.304: sent {sent}, made here {made}, our own dropped {dropped}")
+        out += [f"{c.name}: {l.split('motion mirror: ')[-1]}" for l in ls if "no object" in l and "with effects here" in l][:5]
+    return all(traced.values())
+
+
+SCENARIOS = {"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -16306,6 +16407,7 @@ def main():
     ap.add_argument("--stand", action="store_true")  # apart, capacity: no attacks
     ap.add_argument("--host-at", default="")  # capacity: X,Y,Z the host's Sora is put at
     ap.add_argument("--friend-at", action="append", default=[])  # capacity: X,Y,Z for the friend's; repeatable = in turn
+    ap.add_argument("--tilt", type=float, default=1.0)  # steps: the stick's tilt (1 runs; 0.6 walks, as variants' 0.7)
     ap.add_argument("--seconds", type=int, default=420)  # xend: give up after this long
     ap.add_argument("--jump", choices=("A", "B"), default=None)  # ride_pose: that game's Sora jumps every 1.5 s (TODO 1.312)
     ap.add_argument("--button", default="circle")  # ride_pose --jump: the button pressed (cross: attacks)
@@ -16383,6 +16485,8 @@ def main():
         a.slot = 59  # all Drive Forms but Anti
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
+    if a.scenario in ("steps", "hit_fx") and a.slot == 52:
+        a.slot = 20 if a.warp else 59  # 04/06, no enemies; with --warp, save 20 (the Twin Lords' 7,3,3B)
     if a.scenario == "shared_pause" and a.slot == 52:
         a.slot = 59  # 04/06, no enemies: Start opens the Start menu
     if a.scenario in ("copy_sheet", "blade_restart", "move_turn") and a.slot == 52:
@@ -16454,7 +16558,9 @@ def main():
         ["KH2COOP_SUMMON_SYNC=1"] if a.scenario == "summon_sync" else []) + (
         ["KH2COOP_COPY_HUD_DRIVE=1"] if a.scenario == "hud_drive" else []) + (  # off by default (kh2coop_player.ini)
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario in ("rodeo", "rodeo_self", "rodeo_steer", "rc_state", "samurai_duel") else []) + (
-        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("rapid_blow", "luxord_cards", "luxord_mirror", "claymore", "tornado_jump") else []) + a.env
+        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("rapid_blow", "luxord_cards", "luxord_mirror", "claymore", "tornado_jump") else []) + (
+        ["KH2COOP_STEP_TRACE=1"] if a.scenario == "steps" else []) + (
+        ["KH2COOP_HIT_FX_TRACE=1"] if a.scenario == "hit_fx" else []) + a.env
     started = time.time()
     out = [f"{a.scenario} {time.strftime('%Y-%m-%d %H:%M:%S')} slot {a.slot} by {a.by} pick {a.pick} env {' '.join(env)}"]
     if a.human:

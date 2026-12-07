@@ -18,6 +18,9 @@ void MotionMirrorSendPartFx(int id);
 void MotionMirrorInit(bool host);                // from AvatarLinkInit, once the role is known
 void MotionMirrorOnPacket(const char* buf, int n);  // a "KH2M" packet from the peer
 void MotionMirrorFrame();                        // from OnFrame (game thread)
+// Research (KH2COOP_HIT_FX_TRACE=1, TODO 1.304): logs a hit record on our Sora or the copy, before or after the
+// game's apply; from puppet.cpp's hit apply hook.
+void MotionMirrorTraceHit(std::uintptr_t victim, std::uintptr_t hit, bool applied);
 // From spawn_sync.cpp's SpawnTask hook: the other player's Limit file asked into a group of ours when our game holds
 // none (a watcher in a Drive Form, TODO 1.60), and the wait for it.
 void MotionMirrorSpawnStep();

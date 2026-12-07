@@ -1869,7 +1869,9 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     bool whole = ClaimEnemyHit(v, h);
     g_inCopyHit = send;
     g_ownMoveHit = moveHit;
+    MotionMirrorTraceHit(v, h, false);
     g_realApplyHit(victim, hit);
+    MotionMirrorTraceHit(v, h, true);
     g_inCopyHit = false;
     g_ownMoveHit = false;
     if (whole) WorldSyncClaimHitDone();

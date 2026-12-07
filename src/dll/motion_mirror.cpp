@@ -46,6 +46,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1302,11 +1303,111 @@ std::uint32_t BodyPart(std::uintptr_t body, std::uintptr_t inst) {
     return 0;
 }
 
+// Research, log only, off by default. KH2COOP_HIT_FX_TRACE=1 (TODO 1.304): every hit effect made (exe+0x3F6410) and
+// each hit record on our Sora or the copy, whose +0x30 names the effect exe+0x3D1B40 made for it (L2150).
+// KH2COOP_STEP_TRACE=1 (TODO 1.246): each step sound call (exe+0x3B4FC0, L1570) and every sound played at a Sora.
+constexpr std::uintptr_t kStepSound = 0x3B4FC0;  // (actor, step id): a frame trigger 2's footstep
+constexpr std::uint8_t kStepSoundBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56};
+constexpr std::uintptr_t kPlaySound = 0x1DE150;  // (row * 1000 + entry, place): a sound at a place
+constexpr std::uint8_t kPlaySoundBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
+using PFN_StepSound = void(__fastcall*)(std::uintptr_t actor, std::uint32_t step);
+using PFN_PlaySound = std::uint32_t(__fastcall*)(std::int32_t id, const float* place);
+PFN_StepSound g_realStepSound = nullptr;
+PFN_PlaySound g_realPlaySound = nullptr;
+bool g_hitFxTrace = false, g_stepTrace = false, g_inHitFxTrace = false;
+std::uint32_t g_hitFxLogs = 0, g_stepLogs = 0, g_soundLogs = 0;
+
+const char* TraceWho(std::uintptr_t a) {
+    std::uintptr_t sora = OurBody(), copy = PuppetCloneActor();
+    return !a ? "no actor" : a == sora ? "our Sora" : a == copy ? "the copy" : Model(a);
+}
+
+// The actor whose own effect holder (+0x80) is `inst`, else 0.
+std::uintptr_t HolderActor(std::uintptr_t inst) {
+    std::uintptr_t c = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    for (int n = 0; c && n < 512; ++n, c = DecodeHandle(ReadAt<std::uint32_t>(c + game::kNextActor)))
+        if (c + 0x80 == inst) return c;
+    return 0;
+}
+
+float TraceGap(std::uintptr_t a, const float* place) {
+    if (!a || !place) return -1.0f;
+    const float* at = reinterpret_cast<const float*>(a + 0x40) + 12;  // where it's drawn
+    float dx = at[0] - place[0], dy = at[1] - place[1], dz = at[2] - place[2];
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+void TraceHitEffect(std::uintptr_t inst, std::uint64_t mask, const float* place, std::uint32_t a, std::uint32_t b,
+                    std::uint32_t c, std::uintptr_t fx, std::uintptr_t from) {
+    if (g_hitFxLogs >= 4000) return;
+    __try {
+        float ours = TraceGap(OurBody(), place), copy = TraceGap(PuppetCloneActor(), place);
+        if (!((ours >= 0.0f && ours <= 300.0f) || (copy >= 0.0f && copy <= 300.0f))) return;  // only at a Sora
+        ++g_hitFxLogs;
+        std::uintptr_t holder = HolderActor(inst);
+        Log("hit fx trace: from exe+0x%X, the holder of %s, mask %llX, %u %u %u -> fx %llX; %.0f from our Sora, %.0f "
+            "from the copy", ExeOffset(from), TraceWho(holder), static_cast<unsigned long long>(mask), a, b, c,
+            static_cast<unsigned long long>(fx), ours, copy);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("hit fx trace: exception");
+    }
+}
+
+void __fastcall HookStepSound(std::uintptr_t actor, std::uint32_t step) {
+    if (g_stepLogs < 4000) {
+        ++g_stepLogs;
+        __try {
+            Log("step trace: %s, step %u, motion %d, turn %u, speed %.1f, from exe+0x%X", TraceWho(actor), step,
+                ReadAt<std::int32_t>(actor + 0x180), ReadAt<std::uint8_t>(actor + 0x9BC) & 3,
+                ReadAt<float>(actor + game::kActorMove + 12),
+                ExeOffset(reinterpret_cast<std::uintptr_t>(_ReturnAddress())));
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    g_realStepSound(actor, step);
+}
+
+std::uint32_t __fastcall HookPlaySound(std::int32_t id, const float* place) {
+    std::uintptr_t p = reinterpret_cast<std::uintptr_t>(place), sora = OurBody(), copy = PuppetCloneActor();
+    std::uintptr_t who = sora && p - sora < 0x1000 ? sora : copy && p - copy < 0x1000 ? copy : 0;
+    if (who && g_soundLogs < 4000) {
+        ++g_soundLogs;
+        Log("sound trace: %d at %s +0x%X, from exe+0x%X", id, TraceWho(who), static_cast<unsigned>(p - who),
+            ExeOffset(reinterpret_cast<std::uintptr_t>(_ReturnAddress())));
+    }
+    return g_realPlaySound(id, place);
+}
+
+void TraceHitRecord(std::uintptr_t victim, std::uintptr_t hit, bool applied) {
+    if (!g_hitFxTrace || g_hitFxLogs >= 4000 || !victim || !hit) return;
+    std::uintptr_t sora = OurBody(), copy = PuppetCloneActor();
+    if (victim != sora && victim != copy) return;
+    ++g_hitFxLogs;
+    __try {
+        std::uintptr_t data = DecodeHandle(ReadAt<std::uint32_t>(hit + 0x20));  // the attack's data (exe+0x3D1B40)
+        unsigned e0B = data ? ReadAt<std::uint8_t>(data + 0xB) : 0, e2D = data ? ReadAt<std::uint8_t>(data + 0x2D) : 0,
+                 e24 = data ? ReadAt<std::uint8_t>(data + 0x24) : 0;
+        Log("hit fx trace: hit record on %s by %s, its +0x30 %llX (%s the game's apply), attack data entries +0xB %u, "
+            "+0x2D %u, +0x24 %u, flags %X", TraceWho(victim), TraceWho(DecodeHandle(ReadAt<std::uint32_t>(hit + 0x10))),
+            static_cast<unsigned long long>(ReadAt<std::uintptr_t>(hit + 0x30)), applied ? "after" : "before", e0B, e2D,
+            e24, ReadAt<std::uint32_t>(hit + 0x18));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("hit fx trace: exception reading a hit record");
+    }
+}
+
 // The companions' hits land only in the host's game (the friend's don't think), so their hit effects are the host's
 // (DECISIONS E2b, TODO 1.128): the host sends each; the friend draws none of its mirrored companions' own (some of
 // Goofy's motion hits land there too: they would double) and plays the host's (PlayHit).
 std::uintptr_t __fastcall HookHitEffect(std::uintptr_t inst, std::uint64_t mask, const float* place, std::uint32_t a,
                                         std::uint32_t b, std::uint32_t c) {
+    if (g_hitFxTrace && !g_inHitFxTrace) {
+        g_inHitFxTrace = true;
+        std::uintptr_t fx = HookHitEffect(inst, mask, place, a, b, c);
+        g_inHitFxTrace = false;
+        TraceHitEffect(inst, mask, place, a, b, c, fx, reinterpret_cast<std::uintptr_t>(_ReturnAddress()));
+        return fx;
+    }
     if (!g_on || g_replaying) return g_realHitEffect(inst, mask, place, a, b, c);
     std::uint32_t part = 0;
     std::uintptr_t companion = 0;
@@ -2390,6 +2491,8 @@ void Play(const Event& e) {
 
 }  // namespace
 
+void MotionMirrorTraceHit(std::uintptr_t victim, std::uintptr_t hit, bool applied) { TraceHitRecord(victim, hit, applied); }
+
 void MotionMirrorInit(bool host) {
     g_host = host;
     if (EnvInt("KH2COOP_MIRROR_MOTIONS", 1) != 1) {
@@ -2439,6 +2542,15 @@ void MotionMirrorInit(bool host) {
         fileHooks ? "" : " (COPY_BLADE=0: no file hooks to end them before a move)");
     g_formShots = g_hitsOn && EnvInt("KH2COOP_FORM_FX_SHOTS", 0) == 1;
     g_soraHitFx = g_hitsOn && EnvInt("KH2COOP_SORA_HIT_FX", 1) == 1;
+    g_hitFxTrace = g_hitsOn && EnvInt("KH2COOP_HIT_FX_TRACE", 0) == 1;
+    g_stepTrace = EnvInt("KH2COOP_STEP_TRACE", 0) == 1 &&
+                  HookFunction(kStepSound, kStepSoundBytes, sizeof(kStepSoundBytes), reinterpret_cast<void*>(HookStepSound),
+                               reinterpret_cast<void**>(&g_realStepSound), "step sound (research)") &&
+                  HookFunction(kPlaySound, kPlaySoundBytes, sizeof(kPlaySoundBytes), reinterpret_cast<void*>(HookPlaySound),
+                               reinterpret_cast<void**>(&g_realPlaySound), "sound at a place (research)");
+    if (g_hitFxTrace || g_stepTrace)
+        Log("motion mirror: research traces: hit effects %s, step sounds %s", g_hitFxTrace ? "on" : "off",
+            g_stepTrace ? "on" : "off");
     Log("motion mirror: a form body's script effects (Wisdom's shots) and its hits on the other player's copy: %s",
         g_formShots ? "on (KH2COOP_FORM_FX_SHOTS; made only while the copy's effects come from its form file)" : "off");
 }
