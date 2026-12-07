@@ -290,7 +290,7 @@ int PrizeFree() {
         return -1;
     }
 }
-constexpr std::uintptr_t kActorSetXyzRot = 0x3B65F0, kActorRotVec = 0x680;
+constexpr std::uintptr_t kActorSetXyzRot = 0x3B65F0;
 constexpr std::uintptr_t kEffectStartAt = 0x3B66C0;
 using PFN_FxField = float*(__fastcall*)(std::uintptr_t effect);
 
@@ -1589,7 +1589,7 @@ void OnStateCall(int table, int index, const std::uint64_t* args, int argc) {
             std::uint16_t instance = 0;
             s.netId = WorldSyncNetIdOf(actor, &instance);
             s.instance = instance;
-            std::memcpy(s.v, reinterpret_cast<const void*>(actor + kActorRotVec), sizeof(s.v));
+            std::memcpy(s.v, reinterpret_cast<const void*>(actor + game::kActorRotVec), sizeof(s.v));
         } else {
             std::uint32_t h = static_cast<std::uint32_t>(args[0]);
             int i = 0;

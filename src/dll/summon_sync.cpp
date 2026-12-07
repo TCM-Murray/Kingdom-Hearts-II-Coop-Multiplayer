@@ -51,7 +51,7 @@ constexpr std::uint8_t kPartyBrainBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x60,
                                              0x18, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20};
 constexpr std::uintptr_t kObjRow = 0x918;       // actor -> its object table row (u32 object id, u8 type at +4)
 constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C, kActorMotion = 0x180;
-constexpr std::uintptr_t kActorSin = 0x680, kActorCos = 0x688;  // of the facing, beside it in the entity (+0x640)
+constexpr std::uintptr_t kActorCos = 0x688;  // of the facing, beside it in the entity (+0x640)
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kPartySlot = 0xDD0;    // i32: the party slot its constructor took (L1507)
 constexpr std::uintptr_t kBrainFlags = 0xE18;   // u32: bit 29 = the brain's first-call set-up is done (L1515)
@@ -401,7 +401,7 @@ void SummonSyncAfterUpdate(std::uintptr_t actor) {
     pos[1] += dy * t;
     pos[2] += dz * t;
     *reinterpret_cast<float*>(actor + kActorAngle) = p.angle;
-    *reinterpret_cast<float*>(actor + kActorSin) = std::sin(p.angle);
+    *reinterpret_cast<float*>(actor + game::kActorRotVec) = std::sin(p.angle);
     *reinterpret_cast<float*>(actor + kActorCos) = std::cos(p.angle);
     std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
