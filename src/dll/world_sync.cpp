@@ -2507,6 +2507,9 @@ void WorldSyncClaimHitDone() {
 }
 
 bool WorldSyncPlaysFriendHits() { return g_on && g_hitClaims && g_playHits && g_ownHitsOnly; }
+// Where no game has a copy of us (the Light Cycle: the host shows a stand-in, F1077) nothing is forwarded: the hits
+// that land here count, enemies' and crashes' (your pick 2026-12-03, TODO 1.340).
+bool WorldSyncHostOwnsOurHits() { return g_on && !g_host && HostFresh() && (PuppetCloneActor() || !StandInOurRideBody()); }
 float WorldSyncRevengeMult() { return g_revengeMult; }
 
 int WorldSyncHitsByClaim(std::uintptr_t actor) {
@@ -3094,9 +3097,7 @@ bool WorldSyncBlocksDamage(std::uintptr_t actor, int damage, int react, int stat
     // (their hits on our copy arrive through the forwarded-hit path, which
     // calls the game's HP change directly and doesn't come through here).
     if (actor == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) && HostFresh()) {
-        // Where no game has a copy of us (the Light Cycle: the host shows a stand-in, F1077) nothing is forwarded:
-        // the hits that land here count, enemies' and crashes' (your pick 2026-12-03, TODO 1.340).
-        if (!PuppetCloneActor() && StandInOurRideBody()) {
+        if (!WorldSyncHostOwnsOurHits()) {  // the Light Cycle's stand-in
             ++g_ownDamageKept;
             return false;
         }

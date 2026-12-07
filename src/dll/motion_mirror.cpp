@@ -57,8 +57,10 @@
 #include "game.hpp"
 #include "grab_sync.hpp"
 #include "limit_sync.hpp"
+#include "mickey_sync.hpp"
 #include "liveness.hpp"
 #include "puppet.hpp"
+#include "shared_move.hpp"
 #include "stand_in.hpp"
 #include "reliable.hpp"
 #include "world_census.hpp"
@@ -121,6 +123,13 @@ PFN_Cast g_realCast = nullptr;
 using PFN_HitEffect = std::uintptr_t(__fastcall*)(std::uintptr_t inst, std::uint64_t mask, const float* place,
                                                   std::uint32_t a, std::uint32_t b, std::uint32_t c);
 PFN_HitEffect g_realHitEffect = nullptr;
+// A landed hit's effects (F1194): (the attack's holder record, victim, hit record, shape, the mask's low bits). Makes the
+// attacker's effect (kHitEffect, from its holder) and, when the attack data's +0x24 is set, the victim's own.
+constexpr std::uintptr_t kHitEffects = 0x3D1B40;
+constexpr std::uint8_t kHitEffectsBytes[] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x70, 0x10};
+using PFN_HitEffects = void(__fastcall*)(std::uintptr_t holder, std::uintptr_t victim, std::uintptr_t hit,
+                                         std::uintptr_t shape, std::uint64_t low);
+PFN_HitEffects g_realHitEffects = nullptr;
 bool g_hitsOn = false;
 std::uint32_t g_hitsSent = 0, g_hitsPlayed = 0, g_hitsDropped = 0;
 using PFN_AttackNew = std::uintptr_t(__fastcall*)(std::uintptr_t self, std::uintptr_t owner, std::uintptr_t a3,
@@ -357,6 +366,17 @@ constexpr std::uint32_t kHitWeapon = 5;            // a kKindHit's source: our t
 // swing would still make there is dropped. KH2COOP_SORA_HIT_FX=0: off (both PCs).
 constexpr std::uint32_t kHitSora = 6;
 bool g_soraHitFx = false;
+// A kKindHit's sources 9 and 10 (TODO 1.304, your pick 2026-12-07 'Host's only'): the enemies' hits on the friend's
+// Sora land in the host's game, on the copy; the friend's game lands few of them (the Twin Lords' fireballs there hit
+// nothing). So their effects are the host's, as the companions' (E2b): the host sends each effect made for a hit on the
+// copy, from the attacker's holder (9, named by its object) or the victim's own (10), its place as an offset from the
+// copy, and the friend makes it at its own Sora; the friend's game drops its own for a hit the host owns
+// (WorldSyncHostOwnsOurHits), not one by a boss running its own brain here (Final Xemnas's move, TODO 1.318). Heals
+// (attack kinds 5-6) stay as they were. KH2COOP_HITS_ON_US_FX=0: off (both PCs).
+constexpr std::uint32_t kHitOnUs = 9, kHitOnUsOwn = 10;
+bool g_onUsFx = false;
+std::uintptr_t g_hitVictim = 0;  // inside exe+0x3D1B40: the copy or Mickey (host) or our Sora (friend), as above
+std::uint32_t g_onUsSent = 0, g_onUsPlayed = 0, g_onUsDropped = 0, g_onUsNoHolder = 0, g_onUsLogged = 0;
 std::uint32_t g_soraHitsSent = 0, g_soraHitsPlayed = 0, g_copyHitFxDropped = 0, g_soraHitsLogged = 0;
 constexpr std::uint32_t kHitForm = 4;              // a kKindHit's source: our Wisdom body's own holder
 constexpr std::uint32_t kWisdomBody = 0x56;        // P_EX100_MAGF (F311)
@@ -1396,6 +1416,27 @@ void TraceHitRecord(std::uintptr_t victim, std::uintptr_t hit, bool applied) {
     }
 }
 
+// TODO 1.304: which hit the effects made in this call are for (g_hitVictim, see kHitOnUs).
+void __fastcall HookHitEffects(std::uintptr_t holder, std::uintptr_t victim, std::uintptr_t hit, std::uintptr_t shape,
+                               std::uint64_t low) {
+    std::uintptr_t was = g_hitVictim;
+    g_hitVictim = 0;
+    if (g_on && victim && hit) {
+        std::uintptr_t attack = DecodeHandle(ReadAt<std::uint32_t>(hit + 0x20));
+        bool heal = !attack || static_cast<std::uint8_t>(ReadAt<std::uint8_t>(attack + 4) - 5) < 2;
+        std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        if (heal) {
+        } else if (g_host) {  // the copy, or the friend's Mickey: the hits forwarded to the friend (puppet.cpp, 1.116)
+            if (victim == PuppetCloneActor() || victim == MickeyOurStandIn()) g_hitVictim = victim;
+        } else if (victim == sora && WorldSyncHostOwnsOurHits()) {
+            std::uintptr_t attacker = DecodeHandle(ReadAt<std::uint32_t>(hit + 0x10));
+            if (attacker != sora && !SharedMoveOwnBrain(attacker)) g_hitVictim = victim;
+        }
+    }
+    g_realHitEffects(holder, victim, hit, shape, low);
+    g_hitVictim = was;
+}
+
 // The companions' hits land only in the host's game (the friend's don't think), so their hit effects are the host's
 // (DECISIONS E2b, TODO 1.128): the host sends each; the friend draws none of its mirrored companions' own (some of
 // Goofy's motion hits land there too: they would double) and plays the host's (PlayHit).
@@ -1419,12 +1460,39 @@ std::uintptr_t __fastcall HookHitEffect(std::uintptr_t inst, std::uint64_t mask,
         ++g_hitsDropped;
         return 0;
     }
+    if (!g_host && g_hitVictim) {  // a hit on our Sora the host owns: its game sends the effects (kHitOnUs)
+        if (g_hitFxTrace) Log("motion mirror: our own hit effect on our Sora (mask 0x%llX) dropped", mask);
+        ++g_onUsDropped;
+        return 0;
+    }
     bool soraFx = g_soraHitFx && !companion && WorldSyncPlaysFriendHits();
-    if (soraFx && g_host && BodyPart(PuppetCloneActor(), inst)) {  // the friend's game sends its Sora's (kHitSora)
+    // The friend's game sends its Sora's (kHitSora); not the copy's own effect for a hit on it (kHitOnUsOwn).
+    if (soraFx && g_host && !g_hitVictim && BodyPart(PuppetCloneActor(), inst)) {
         ++g_copyHitFxDropped;
         return 0;
     }
     std::uintptr_t fx = g_realHitEffect(inst, mask, place, a, b, c);
+    if (g_host && g_hitVictim && !companion && fx && place) {  // a hit on the copy: the friend makes it at its Sora
+        std::uintptr_t from = inst == g_hitVictim + 0x80 ? g_hitVictim : HolderActor(inst);
+        if (!from) {
+            ++g_onUsNoHolder;
+            return fx;
+        }
+        Event e{};
+        e.kind = kKindHit;
+        e.source = from == g_hitVictim ? kHitOnUsOwn : kHitOnUs;
+        e.sourceObj = ObjId(from);
+        e.hitMask = mask;
+        const float* at = reinterpret_cast<const float*>(g_hitVictim + 0x40) + 12;  // where the victim is drawn
+        for (int i = 0; i < 3; ++i) e.place[i] = place[i] - at[i];
+        e.place[3] = place[3];
+        e.hitA = a, e.hitB = b, e.hitC = c;
+        Queue(e, 0, kRoleNone);
+        if (g_onUsSent++ < 5 || g_hitFxTrace)
+            Log("motion mirror: a hit on the copy: its effect from %s (mask 0x%llX) sent to the friend's Sora",
+                Model(from), static_cast<unsigned long long>(mask));
+        return fx;
+    }
     // Our Limit's landed hits are made from its own holder, which only our game has (F470): sent the same way, made
     // from the other game's holder of that Limit (LimitFxFor).
     bool limit = g_limitFxHits && !companion && inst && inst == LimitSyncOurLimitEffects();
@@ -2288,8 +2356,39 @@ void ShotStatesAndTimeouts() {
     }
 }
 
+// Friend: the host's hit on our copy (kHitOnUs, TODO 1.304), made at our Sora from a holder of the same object here.
+void PlayHitOnUs(const Event& e) {
+    std::uintptr_t sora = g_host || !g_onUsFx ? 0 : ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), from = sora;
+    if (!sora) return Skip(e, "not the friend's game, or KH2COOP_HITS_ON_US_FX is off here");
+    if (e.source == kHitOnUs) {
+        from = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+        for (int n = 0; from && n < 512 && ObjId(from) != e.sourceObj; ++n)
+            from = DecodeHandle(ReadAt<std::uint32_t>(from + game::kNextActor));
+        if (from && ObjId(from) != e.sourceObj) from = 0;
+    }
+    std::uintptr_t pax = 0;  // the game makes none from a holder with no effects (exe+0x3D1B40)
+    if (!from || !ReadAny(from + 0x80, &pax) || !pax) {
+        ++g_onUsNoHolder;
+        if (g_onUsNoHolder <= 10) Log("motion mirror: the host's hit on our copy: no object %u with effects here", e.sourceObj);
+        return Skip(e, "no holder of its object here");
+    }
+    if (!EffectsInField()) return Skip(e, "the effects aren't in their field mode");
+    const float* at = reinterpret_cast<const float*>(sora + 0x40) + 12;  // where our Sora is drawn
+    const float place[4] = {at[0] + e.place[0], at[1] + e.place[1], at[2] + e.place[2], e.place[3]};
+    // shortcut: made unturned and outside the game's ring of 8 hit effects (L2281), as the companions' replays; send the
+    // hit's direction if a spark looks turned wrong.
+    g_replaying = true;
+    std::uintptr_t fx = g_realHitEffect(from + 0x80, e.hitMask, place, e.hitA, e.hitB, e.hitC);
+    g_replaying = false;
+    if (!fx) return Skip(e, "the game made no effect");
+    if (g_onUsPlayed++ < 5 || g_hitFxTrace)
+        Log("motion mirror: the host's hit on our copy: its effect (mask 0x%llX) made at our Sora from our %s",
+            static_cast<unsigned long long>(e.hitMask), Model(from));
+}
+
 // Friend: the host's companion's hit effect, from our mirrored companion (or its weapon) at the host's place.
 void PlayHit(const Event& e) {
+    if (e.source == kHitOnUs || e.source == kHitOnUsOwn) return PlayHitOnUs(e);
     if (e.source == kHitLimit) return PlayLimitHit(e);
     if (e.source == kHitForm) return g_formShots ? PlayFormHit(e) : Skip(e, "KH2COOP_FORM_FX_SHOTS is off here");
     if (e.source == kHitWeapon) {  // the other player's thrown Keyblade's hit, from our copy's Keyblade's own effects
@@ -2542,6 +2641,10 @@ void MotionMirrorInit(bool host) {
         fileHooks ? "" : " (COPY_BLADE=0: no file hooks to end them before a move)");
     g_formShots = g_hitsOn && EnvInt("KH2COOP_FORM_FX_SHOTS", 0) == 1;
     g_soraHitFx = g_hitsOn && EnvInt("KH2COOP_SORA_HIT_FX", 1) == 1;
+    g_onUsFx = g_hitsOn && EnvInt("KH2COOP_HITS_ON_US_FX", 1) == 1 &&
+               HookFunction(kHitEffects, kHitEffectsBytes, sizeof(kHitEffectsBytes),
+                            reinterpret_cast<void*>(HookHitEffects), reinterpret_cast<void**>(&g_realHitEffects),
+                            "a landed hit's effects (TODO 1.304: the enemies' hits on the friend's Sora)");
     g_hitFxTrace = g_hitsOn && EnvInt("KH2COOP_HIT_FX_TRACE", 0) == 1;
     g_stepTrace = EnvInt("KH2COOP_STEP_TRACE", 0) == 1 &&
                   HookFunction(kStepSound, kStepSoundBytes, sizeof(kStepSoundBytes), reinterpret_cast<void*>(HookStepSound),
@@ -2667,6 +2770,11 @@ void MotionMirrorFrame() {
         g_soraHitsLogged = sora;
         Log("motion mirror: the friend's own Sora's hit effects: sent %u, made from the copy here %u, the copy's own "
             "dropped here %u", g_soraHitsSent, g_soraHitsPlayed, g_copyHitFxDropped);
+    }
+    if (std::uint32_t n = g_onUsSent + g_onUsPlayed + g_onUsDropped + g_onUsNoHolder; n != g_onUsLogged) {
+        g_onUsLogged = n;
+        Log("motion mirror: hit effects on the friend's Sora (TODO 1.304): sent %u, made here %u, our own dropped %u, "
+            "no holder %u", g_onUsSent, g_onUsPlayed, g_onUsDropped, g_onUsNoHolder);
     }
     if (seen == g_statsSeen) return;
     g_statsSeen = seen;

@@ -75,6 +75,8 @@ void WorldSyncClaimHitDone();
 void WorldSyncHostKill(std::uintptr_t actor, bool boostKill);  // host: our kill grant ran on it (TODO 1.285, 3.21)
 int WorldSyncHostKillVerdict(std::uintptr_t actor);  // friend: the host's Experience Boost verdict, 0 none, 1 no, 2 yes
 bool WorldSyncPlaysFriendHits();  // step 2 is on in this game
+// Friend: the hits on our own Sora are the host's game's now (it forwards its hits on our copy): ours are dropped.
+bool WorldSyncHostOwnsOurHits();
 float WorldSyncRevengeMult();     // our own REVENGE_MULT (1 = the game's own)
 // Host: an object the friend's game has too and hits by claim: the copy's replayed swing lands nothing on it
 // (motion_mirror.cpp's hit check), the friend's hit claims do (as its HP hits count only from its claims, 1.40).
