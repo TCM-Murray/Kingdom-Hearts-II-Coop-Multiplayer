@@ -51,7 +51,6 @@ constexpr std::uintptr_t kActorCollision = 0x18C;     // u8, bit 6 = skip actor/
 constexpr std::uint8_t kNoCollide = 0x40;
 constexpr std::uintptr_t kActorCarried = 0x690;       // 3 f32 displacement added each frame
 constexpr std::uintptr_t kActorAccel = 0xA48;         // 0x18 bytes of acceleration terms
-constexpr std::uintptr_t kActorVelocity = 0xB98;      // 3 f32
 
 // Functions (start bytes checked against the exe before hooking).
 constexpr std::uintptr_t kPerEntityUpdate = 0x3BFD30;  // (actor)
@@ -563,7 +562,7 @@ void ApplyTransform(std::uintptr_t actor, const PeerPose& pose) {
         *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(pose.angle);
     }
     // Leftover movement terms would drag him back toward Sora before our next write.
-    std::memset(reinterpret_cast<void*>(actor + kActorVelocity), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
     if (g_keepCollision) return;
@@ -3278,7 +3277,7 @@ void PuppetDebugTeleport(float x, float y, float z) {
         pos[0] = x;
         pos[1] = y;
         pos[2] = z;
-        std::memset(reinterpret_cast<void*>(sora + kActorVelocity), 0, 3 * sizeof(float));
+        std::memset(reinterpret_cast<void*>(sora + game::kActorVelocity), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(sora + kActorCarried), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(sora + kActorAccel), 0, 0x18);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -3579,7 +3578,7 @@ bool PuppetRemoveCopy() {
 void PuppetClearMovement(std::uintptr_t actor) {
     if (!actor) return;
     __try {
-        std::memset(reinterpret_cast<void*>(actor + kActorVelocity), 0, 3 * sizeof(float));
+        std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
     } __except (EXCEPTION_EXECUTE_HANDLER) {

@@ -68,7 +68,7 @@ constexpr std::uintptr_t kMotionCtl = 0x158;          // the actor's motion cont
 constexpr std::uintptr_t kFxManager = 0x10;           // holder -> the manager its effects are made from (world_census.cpp)
 constexpr std::uintptr_t kFxHolder = 0x80;            // the actor's own effect holder; +0 its PAX (game.hpp)
 // Leftover movement terms (puppet.cpp ApplyTransform clears the same on the copy).
-constexpr std::uintptr_t kVelocity = 0xB98, kCarried = 0x690, kAccel = 0xA48;
+constexpr std::uintptr_t kCarried = 0x690, kAccel = 0xA48;
 
 using PFN_Factory = std::uintptr_t(__fastcall*)(std::uint32_t, const float*, float);
 using PFN_Encode = std::uint32_t(__fastcall*)(std::uintptr_t);
@@ -398,7 +398,7 @@ void PlaceCopyRide() {
         entity[kEntitySin / 4 + 1] = 0.0f;  // a direction's y
         entity[kEntityCos / 4] = std::cos(angle);
     }
-    std::memset(reinterpret_cast<void*>(g_copyRide + kVelocity), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(g_copyRide + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(g_copyRide + kCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(g_copyRide + kAccel), 0, 0x18);
     *reinterpret_cast<std::uint8_t*>(g_copyRide + kNoCollideAt) |= kNoCollide;  // as our attached ride: not solid
@@ -729,7 +729,7 @@ void StandInAfterUpdate(std::uintptr_t actor) {
         entity[kEntitySin / 4] = g_shipAt[3];
         entity[kEntityCos / 4] = g_shipAt[4];
         entity[kEntityAngle / 4] = g_shipAt[5];
-        std::memset(reinterpret_cast<void*>(actor + kVelocity), 0, 3 * sizeof(float));
+        std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(actor + kCarried), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(actor + kAccel), 0, 0x18);
         // Not solid, as an attached bike isn't: a free one on the rider's spot pushed our own cycle back when the two
@@ -753,7 +753,7 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     entity[kEntitySin / 4] = g_shipAt[3];
     entity[kEntityCos / 4] = g_shipAt[4];
     entity[kEntityAngle / 4] = g_shipAt[5];
-    std::memset(reinterpret_cast<void*>(actor + kVelocity), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kAccel), 0, 0x18);
     // The other player's motion, from our own ship's motion file (the same ship), for its hover lift and flight (F762).

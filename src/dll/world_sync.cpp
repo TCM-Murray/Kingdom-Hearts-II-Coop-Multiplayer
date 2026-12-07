@@ -76,7 +76,7 @@ constexpr std::uintptr_t kActorMotionBank = 0x2B8;  // != 0: the motion id is fr
 constexpr std::uintptr_t kActorStats = 0x5C0;       // -> stat channels; HP = first int
 constexpr std::uintptr_t kActorTeam = 0x4DC;        // 1 party, 2 enemies
 constexpr std::uintptr_t kActorObjRow = 0x918;      // -> object table row (u32 id, ..., model @+8)
-constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48, kActorVelocity = 0xB98;
+constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 // Scale vector {x, y, z, 1} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
 constexpr std::uintptr_t kActorScaleY = 0x34;
 // The motion clock (frames into the motion, +1 a frame; what trap_obj_motion_get_time reads, VERIFIED_OFFSETS).
@@ -647,7 +647,7 @@ void ApplyPose(std::uintptr_t a, const Entry& e, int& lastMotion, bool writeHp) 
     *reinterpret_cast<float*>(entity + kEntityAngle) = e.angle;
     *reinterpret_cast<float*>(entity + kEntitySin) = std::sin(e.angle);
     *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(e.angle);
-    std::memset(reinterpret_cast<void*>(a + kActorVelocity), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(a + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(a + kActorCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(a + kActorAccel), 0, 0x18);
     std::uint32_t motion = otherBank ? 0 : e.motion;  // the Limit's ids aren't in his own set: idle

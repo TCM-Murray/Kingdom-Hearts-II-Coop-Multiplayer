@@ -119,7 +119,7 @@ constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kEntityPos = 0x30, kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;
 constexpr std::uintptr_t kActorMotion = 0x180;     // u32 motion id
 constexpr std::uintptr_t kActorMotionBank = 0x2B8; // != 0: the motion is from another file's set
-constexpr std::uintptr_t kActorVelocity = 0xB98, kActorCarried = 0x690, kActorAccel = 0xA48;
+constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kActorStats = 0x5C0;      // -> i32 HP, i32 max HP
 constexpr std::uint16_t kStartButton = 0x0008;
 constexpr std::uint32_t kPoseFreshMs = 500;        // older poses don't move our Mickey
@@ -772,7 +772,7 @@ void MickeyAfterUpdate(std::uintptr_t actor) {
     *reinterpret_cast<float*>(entity + kEntityAngle) = p.angle;
     *reinterpret_cast<float*>(entity + kEntitySin) = std::sin(p.angle);
     *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(p.angle);
-    std::memset(reinterpret_cast<void*>(actor + kActorVelocity), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
     if (p.motion == g_lastSetMotion) return;
