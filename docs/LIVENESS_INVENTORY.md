@@ -193,7 +193,7 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :215 g_busy[] | actor (boss) | ptr + frame | R8+R5 | ReactionSyncBusy :1291 | never | N |
-| :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R10+R5 | KeepUseWhileHeld :1400 (Model `__try` :290) | never (set :694, :1039) | Y |
+| :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R10+R5 | KeepUseWhileHeld :1400 (Model `__try` :290); ReactionSyncHitMark only compares it (R8, `GrabSyncCapturesCopy`, TODO 1.395) | never (set :694, :1039) | Y |
 | :270 g_own | actor (NPC or enemy on its own brain) | ptr | R10 (log :1448) + R5+R6 | ReactionSyncOwnBrain :1275 | :1450 | Y |
 | :513 g_kept[].actor | actor (boss) | ptr + epoch | R8+R6 | :540 | never | N |
 | :905 static listed | actor | ptr + frame | R8+R5 | :919 | never | N |
