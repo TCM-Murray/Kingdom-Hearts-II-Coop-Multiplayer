@@ -777,16 +777,21 @@ void DownedFrame() {
         }
         // A stop set on our Sora (an RC's stop-all, the Samurai's Duel, F823, F981) holds its down and get-up motions:
         // their timers wait with them, so no revive or get-up passes unseen in the freeze (your rule 2026-12-01, TODO
-        // 1.355).
+        // 1.355). An open menu (the combat pause, the Start menu) waits the same: a pause never runs a down out (your
+        // rule 2026-12-07, TODO 1.391).
         static std::uint64_t stopFrames = 0;
-        if (StopHolds(g_actor)) {
+        const bool menu = ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF;
+        if (menu || StopHolds(g_actor)) {
             ++g_since;
             if (g_calmSince) ++g_calmSince;
-            if (stopFrames++ == 0) Log("downed: a stop holds our downed Sora: its down and get-up wait");
+            if (stopFrames++ == 0)
+                Log(menu ? "downed: a menu is open (0x%02X): our down and get-up wait"
+                         : "downed: a stop holds our downed Sora: its down and get-up wait",
+                    ReadExe<std::uint8_t>(game::kOpenMenu));
             return;
         }
         if (stopFrames) {
-            Log("downed: the stop ended after %llu frames: the down goes on", static_cast<unsigned long long>(stopFrames));
+            Log("downed: the wait ended after %llu frames: the down goes on", static_cast<unsigned long long>(stopFrames));
             stopFrames = 0;
         }
         if (g_state == State::GettingUp) {
