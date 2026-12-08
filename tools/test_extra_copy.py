@@ -4068,7 +4068,9 @@ def mickey_hit(copies, a, out):
 def getup(copies, a, out):
     """Your pick 2026-10-18 (god mode off, save 52, no fight): the friend goes down off the save point; while down its
     gauge shows the KO face and the low-HP beep is off; it gets up on its own (6 s after a calm room) with 26% of max
-    HP rounded up (above the game's low-HP line, max/4), beep still off. Screenshots getup_B_<step>."""
+    HP rounded up (above the game's low-HP line, max/4), beep still off. Screenshots getup_B_<step>. --pause (TODO
+    1.391): once down, the friend opens its Start menu for 10 s (the host's follows; both close it); PASS also needs no get-up inside it and the get-up
+    ~6 s after the close (the down's timer waits in a menu)."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
     bench.both(lambda c: c.game.pad.run(["stick", "0", "1", "2500", "wait", "1500"]), copies)  # off the save point
@@ -4085,6 +4087,26 @@ def getup(copies, a, out):
     time.sleep(1.5)
     out.append(f"friend down: {bool(down)}, HP {actor_hp(friend, sora)}, beep byte {beep()} (0 = off)")
     bench.screenshot(friend.hwnd, os.path.join(OUT, "getup_B_1_down.png"))
+    paused_ok = True
+    if a.pause:  # TODO 1.391: the downed friend opens its Start menu for 10 s; its 6 s get-up must wait for the close
+        friend.game.pad.run(["tap", "start", "wait", "1000"])
+        menu = read_u(friend, friend.game.base + 0x7435D0, 1)
+        time.sleep(9)
+        early = find(friend.since(mark), "downed: getting up with HP")
+        # the shared Start menu: the host's game opened its own; both leave, or the friend's waits on a PAUSE screen
+        friend.game.pad.run(["tap", "start", "wait", "300"])
+        host.game.pad.run(["tap", "start", "wait", "300"])
+        closed = time.time()
+        bench.wait("the friend's get-up", lambda: find(friend.since(mark), "downed: getting up with HP"), 45, [friend, host])
+        after = time.time() - closed
+        fl = friend.since(mark)
+        ts = lambda l: sum(float(x) * m for x, m in zip(l[:12].split(":"), (3600, 60, 1)))
+        waited = sum(int(re.search(r"after (\d+) frames", l).group(1)) for l in find(fl, "downed: the wait ended")) / 60
+        outside = ts(find(fl, "downed: getting up with HP")[0]) - ts(find(fl, "down instead of dead")[0]) - waited
+        out.append(f"--pause: menu 0x{menu:02X} for 10 s; get-up inside it: {bool(early)}; get-up {after:.1f} s after "
+                   f"the close; the down's time outside menus {outside:.1f} s (6 s wanted, the calm room's), in them "
+                   f"{waited:.1f} s; wait lines: {[l[13:90] for l in find(fl, 'downed: a menu')]}")
+        paused_ok = menu != 0xFF and not early and 5.0 <= outside <= 7.5
     bench.wait("the friend's get-up", lambda: find(friend.since(mark), "downed: getting up with HP"), 45, [friend, host])
     time.sleep(6)
     up = find(friend.since(mark), "downed: getting up with HP")
@@ -4093,7 +4115,8 @@ def getup(copies, a, out):
     out.append(f"friend up: '{up[0][13:]}', HP now {hp}/{maxhp} (26% rounded up = {want}, low-HP line {maxhp // 4}), "
                f"beep byte {beep()}")
     bench.screenshot(friend.hwnd, os.path.join(OUT, "getup_B_2_up.png"))
-    return bool(down) and (hp or 0) == want and hp > maxhp // 4 and all(c.alive() and not c.crash for c in copies)
+    return (bool(down) and paused_ok and (hp or 0) == want and hp > maxhp // 4 and
+            all(c.alive() and not c.crash for c in copies))
 
 
 ADMIT_LIMIT, ADMIT_USED = 0x2A0F7DC, 0x2A0F830  # the actor factory's admission budget (float32 each)
@@ -7395,7 +7418,7 @@ def room_smoke(copies, a, out):
     bench.debug("A", 12, w[0], w[1], w[5] if len(w) > 5 else 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
     bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies),
                90, copies)
-    time.sleep(10)  # the room's start scene
+    time.sleep(a.settle)  # the room's start scene (--settle 1: Sephiroth's opening RC comes ~4 s after the load)
     marks = {c.name: c.mark() for c in copies}
     if a.spawn:  # --spawn OBJ (hex): one of that object 300 in front of the host's Sora (the friend's game copies it)
         bench.debug("A", 19, a.spawn | 1 << 16)
@@ -11215,7 +11238,8 @@ def capacity(copies, a, out):
 
 def rc_dusk(copies, a, out):
     """Network plan step 2 (your design 2026-11-04): a Dusk's Reversal, an RC with no camera or boss script, offered
-    and pressed over the link. See the usage text at the top."""
+    and pressed over the link. See the usage text at the top. --by B: only the friend mashes, so the Dusks go for the
+    copy and its repeats come inside their captures (TODO 1.380): the host's held-repeat lines are counted by command."""
     import re
     host, friend = copies
     load_both(copies, a.slot, a.room)
@@ -11232,7 +11256,10 @@ def rc_dusk(copies, a, out):
     mash = bench.MASH_TRIANGLE * 4
     t0 = time.time()
     while time.time() - t0 < seconds:
-        bench.both(lambda c: c.game.pad.run(mash), copies)
+        if a.by == "B":
+            friend.game.pad.run(mash)
+        else:
+            bench.both(lambda c: c.game.pad.run(mash), copies)
         for c in copies:
             c.lines()
             if c.crash or not c.alive():
@@ -11258,6 +11285,13 @@ def rc_dusk(copies, a, out):
     out.append(f"friend: presses sent to the host {sent}; local ones (not offered by the host) {local}")
     out.append(f"host counts: {stats(hl)}")
     out.append(f"friend counts: {stats(fl)}")
+    for what, pat in (("held repeats run (our list offers)", r"repeat of command (\d+) on \S+ runs inside a hold"),
+                      ("held repeats refused", r"repeat of command (\d+) on \S+ not run: a script still holds")):
+        by = {}
+        for l in hl:
+            if m := re.search(pat, l):
+                by[m.group(1)] = by.get(m.group(1), 0) + 1
+        out.append(f"host {what} by command: {by or 'none'}")
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(OUT, f"rc_dusk_{c.name}.png"))
     return all(c.alive() and not c.crash for c in copies) and ran > 0
@@ -11539,7 +11573,9 @@ def zero_rate(copies, a, out):
     at 0, as Data Roxas's special sets, F1182; the game's hit builder then gives no damage and no flinch, L2278). The
     Underdrome, one Soldier (0x12D; --spawn for another), its HP and max held at 600 in both games. The friend's Sora, put 130 in
     front of it, attacks for 8 s twice: (1) rates as they are, (2) the host's sheet +0x1AE written 0 every 0.1 s.
-    PASS = phase 1 has a hit played whole, phase 2 has a hit taken as HP only for the zero rate and none played whole."""
+    PASS = phase 1 has a hit played whole, phase 2 has a hit taken as HP only for the zero rate and none played whole.
+    --fade (TODO 1.389): phase 2 holds the host's enemy +0x120 bit 3 (a fade-out's, F81) instead: the game can't hit it
+    (L2283), so the friend's hits take HP only."""
     import threading
     host, friend = copies
     obj = a.spawn or 0x12D
@@ -11568,8 +11604,11 @@ def zero_rate(copies, a, out):
                 for c in copies:
                     if bench.actor_by_model(c, model):
                         write_mem(c, sheets[c.name], struct.pack("<ii", top, top))
-                if zero.is_set() and bench.actor_by_model(host, model):
-                    write_mem(host, sheet + 0x1AE, bytes(1))
+                if zero.is_set() and (e := bench.actor_by_model(host, model)):
+                    if a.fade:
+                        write_mem(host, e + 0x120, struct.pack("<I", read_u(host, e + 0x120) | 8))
+                    else:
+                        write_mem(host, sheet + 0x1AE, bytes(1))
             except OSError:
                 pass
             time.sleep(0.05)
@@ -11577,9 +11616,10 @@ def zero_rate(copies, a, out):
     out.append(f"spawned {model}; HP and max held at {top} in both games; the host's rate 6 is {rate6}")
     friend.game.pad.run(["stick", "0", "-1", "500"])
     whole = re.compile(r"world: friend hit our#\d+ " + model + r" for \d+: HP .*played whole")
-    zeroed = re.compile(r"world: friend hit our#\d+ " + model + r" for \d+: takes HP only, -?\d+ \(its sheet gives element \d+ a zero rate")
+    zeroed = re.compile(r"world: friend hit our#\d+ " + model + r" for \d+: takes HP only, -?\d+ \(" +
+                        (r"the game can't hit it now" if a.fade else r"its sheet gives element \d+ a zero rate"))
     counts = {}
-    for name, on in (("rates as they are", False), ("rate 6 held at 0", True)):
+    for name, on in (("rates as they are", False), ("+0x120 bit 3 held" if a.fade else "rate 6 held at 0", True)):
         if on:
             zero.set()
             time.sleep(0.5)
@@ -11605,6 +11645,8 @@ def zero_rate(copies, a, out):
                 raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
     stop.set()
     write_mem(host, sheet + 0x1AE, bytes([rate6]))
+    if a.fade and (e := bench.actor_by_model(host, model)):
+        write_mem(host, e + 0x120, struct.pack("<I", read_u(host, e + 0x120) & ~8))
     ok = counts[False][0] > 0 and counts[True][1] > 0 and counts[True][0] == 0
     out.append(("PASS" if ok else "FAIL") + ": phase 1 played whole > 0, phase 2 zero-rate HP only > 0 and played whole 0")
     return ok and all(c.alive() and not c.crash for c in copies)
@@ -16446,6 +16488,8 @@ def main():
     ap.add_argument("--tri", choices=("both", "host", "friend"), default="both")  # room_smoke: who presses triangle
     ap.add_argument("--at", default="")  # talk_events: the Examine spots, 'X,Y,Z;X,Y,Z'
     ap.add_argument("--rc-shots", default="")  # room_smoke: commands (612,619) to screenshot both games through, once
+    ap.add_argument("--fade", action="store_true")  # zero_rate: phase 2 holds the enemy's +0x120 bit 3 (TODO 1.389)
+    ap.add_argument("--settle", type=float, default=10)  # room_smoke: seconds after the warp before anyone presses
     ap.add_argument("--tri-only", action="store_true")  # room_smoke: the --tri players press triangle only, nobody attacks
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
@@ -16610,7 +16654,8 @@ def main():
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
             [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [
-            e for e in a.env if "MISS" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else [])
+            e for e in a.env if "MISS" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (
+            ["--fade (the enemy held unhittable in phase 2)"] if getattr(a, "fade", False) else [])
         title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
                  + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]")
                  + (f"  [TEST SETTING: {', '.join(tests)}]" if tests else ""))
