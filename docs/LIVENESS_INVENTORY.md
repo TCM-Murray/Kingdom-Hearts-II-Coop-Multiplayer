@@ -201,6 +201,7 @@ every use, or the pointer is only compared.
 | :217 g_offers[].attack | attack object | handle + cmd + owner boss netId | R2+R6 (only an attack still in the game's attack list counts) | AttackFor :844 | the offer's entry taken again (FreeOffer) | N |
 | :741 g_atkWatch | attack object | handle | R8 | compared at the watch check | :791 | N |
 | :254 g_info, :380 g_copyLock, :1172 g_copySelf | target info: handles in our buffers that scripts read later | handle | R11 (scripts read them later with no check of ours; rebuilt at each use) | - | never | none |
+| :549 g_stock (TODO 1.393) | boss (kSoraStocks) and its team block | netId + instance + room epoch; the block is never held (TeamBlock :562 walks the team table at each use) | R6+R2 | StockOf :551, SoraStockFrame :599 (WorldSyncHostActor each frame) | SoraStockFrame: a new room epoch, or no kSoraStocks boss by that netId | N |
 
 **party_hud, menu_sora, target_row, watch, companion_sync, aggro**
 | name | kind | holds | rule | check | cleared | Try |

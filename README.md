@@ -27,13 +27,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 72%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-05).
+**Progress: about 70%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-07).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 0 | 0 |
-| P1 (needed to play well) | 182 | 60 | 75 |
-| P2 (polish) | 38 | 15 | 63 |
+| P1 (needed to play well) | 183 | 63 | 80 |
+| P2 (polish) | 38 | 15 | 64 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -170,6 +170,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it (Riku still can).
 - Luxord, story and Data: his desperation move's arena change, with its cards and attacks, will play its camera in both games, as Pete's does (to be made).
 - Xigbar, story and Data: his sniper phase (cameras, scope view and overlay) plays in both games, so both players see where he aims.
+- Xaldin, story and Data: each player earns and spends their own Jumps with their own Learns (the game keeps one count, for one player); one Jump at a time.
 
 ## Videos
 **Steam connection and gameplay** (October 11, 2026). Two PCs, host on the left, client on the right; the client joins through the Steam overlay. Combat and the downed/revive animation ([higher quality](https://www.youtube.com/watch?v=IJ1MecbHULk)).
