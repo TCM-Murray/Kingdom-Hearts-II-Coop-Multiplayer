@@ -154,6 +154,7 @@ constexpr int kMaxPendingHits = 16;
 int g_pendingDamage[kMaxPendingHits], g_pendingReact[kMaxPendingHits], g_pendingInfo[kMaxPendingHits];
 HitShape g_pendingShape[kMaxPendingHits];
 std::uint64_t g_pendingArrived[kMaxPendingHits];  // GetTickCount64 when it came
+std::uint32_t g_pendingMark[kMaxPendingHits];     // the host's mark: our last press its game ran before it (TODO 1.395)
 int g_pendingCount = 0;
 using PFN_ApplyHit = void(__fastcall*)(void* victim, void* hit);
 PFN_ApplyHit g_realApplyHit = nullptr;
@@ -1502,6 +1503,7 @@ struct PendingReaction {
     int damage;
     std::uint32_t info;
     HitShape shape;
+    std::uint32_t mark;  // the hit's mark from the host (ReactionSyncOurUseWaits, TODO 1.395)
 };
 constexpr int kMaxReactions = 8;
 PendingReaction g_reactions[kMaxReactions];
@@ -1533,9 +1535,9 @@ void ReadHitShape(std::uintptr_t h, HitShape& out) {
     push(reinterpret_cast<void*>(h), &out.push[0], &out.push[1]);
 }
 
-void QueueReaction(int damage, std::uint32_t info, const HitShape& shape) {
+void QueueReaction(int damage, std::uint32_t info, const HitShape& shape, std::uint32_t mark) {
     if (!(info & kHitInfoValid) || g_reactionCount >= kMaxReactions) return;
-    g_reactions[g_reactionCount++] = PendingReaction {GetTickCount64(), damage, info, shape};
+    g_reactions[g_reactionCount++] = PendingReaction {GetTickCount64(), damage, info, shape, mark};
 }
 
 // A hit record (0x40 bytes) for a hit that landed in the other game, from what that game sent, with the victim's
@@ -1590,7 +1592,7 @@ void ReactionFrame() {
     const bool always = ReplayAlways();
     for (int i = 0; i < g_reactionCount; ++i) {
         PendingReaction& r = g_reactions[i];
-        if (!always && ReactionSyncOurUseWaits()) {
+        if (!always && ReactionSyncOurUseWaits(r.mark)) {
             ++g_reactionsSkipped;
             Log("hit reaction: the host's hit (-%d) not played: our RC press came before it reached us", r.damage);
             continue;
@@ -1812,7 +1814,11 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
-    if (own && !held) g_lastOwnHitMs = GetTickCount64();
+    // Our RC press came first (F871): this hit's reaction isn't played below, so it isn't one our game played, and the
+    // host's hit after our press still plays its reaction (TODO 1.395).
+    const bool pressed = own && !AvatarLinkIsHost() && ReactionSyncOurUseWaits();
+    const std::uint64_t hitMs = GetTickCount64();
+    if (own && !held && !pressed) g_lastOwnHitMs = hitMs;
     if (own && !held && !AvatarLinkIsHost()) {
         __try {
             if (g_ownHitNoteCount == 8) {  // full: the oldest goes
@@ -1820,7 +1826,7 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
                 --g_ownHitNoteCount;
             }
             g_ownHitNotes[g_ownHitNoteCount++] = {
-                g_lastOwnHitMs, reinterpret_cast<bool(__fastcall*)(std::uintptr_t)>(ExeBase() + kInReaction)(v)};
+                hitMs, reinterpret_cast<bool(__fastcall*)(std::uintptr_t)>(ExeBase() + kInReaction)(v)};
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
@@ -1907,7 +1913,6 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     // Our own game's hit on our Sora right after we played the host's one: the same attack seen late, no second
     // reaction (see "Reaction replay").
     std::uint64_t since = GetTickCount64() - g_lastReplayMs;
-    bool pressed = own && !AvatarLinkIsHost() && ReactionSyncOurUseWaits();  // our RC press came first (F871)
     if (own && !AvatarLinkIsHost() && (held || pressed || (g_lastReplayMs && since < kOwnHitAfterMs))) {
         __try {
             if (!(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 1)) {
@@ -2905,14 +2910,18 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                         g_pendingInfo[kept] = g_pendingInfo[i];
                         g_pendingShape[kept] = g_pendingShape[i];
                         g_pendingArrived[kept] = g_pendingArrived[i];
+                        g_pendingMark[kept] = g_pendingMark[i];
                         ++kept;
                         continue;
                     }
                     // Our RC press came first (F871): the host's game hit our copy before it knew of the press.
-                    if (ReactionSyncOurUseWaits()) {
+                    if (ReactionSyncOurUseWaits(g_pendingMark[i])) {
                         Log("peer's hit ignored (-%d): our RC press came before it reached us", g_pendingDamage[i]);
                         continue;
                     }
+                    if (ReactionSyncOurUseWaits())
+                        Log("peer's hit (-%d) kept after our RC press: the host's game ran our press #%u before it "
+                            "(TODO 1.395)", g_pendingDamage[i], g_pendingMark[i]);
                     // A hit on the host's stand-in Mickey is for our Mickey, the list head while he is out (TODO 1.116);
                     // one on the copy is for our Sora. Each only reaches its own.
                     bool onMickey = (static_cast<std::uint32_t>(g_pendingInfo[i]) & kHitInfoOnMickey) != 0;
@@ -2956,7 +2965,8 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                     g_pendingDamage[i] = damage;
                     // Mickey flinches like Sora: the replay's reaction (exe+0x3D2FE0) is the game's general one, and a
                     // real hit on a real Mickey plays it too (his motion 12, bench `mickey_real`).
-                    QueueReaction(damage, static_cast<std::uint32_t>(g_pendingInfo[i]), g_pendingShape[i]);
+                    QueueReaction(damage, static_cast<std::uint32_t>(g_pendingInfo[i]), g_pendingShape[i],
+                                  g_pendingMark[i]);
                     int hp = 0;
                     if (GodHit(actor, g_pendingReact[i], &hp, g_pendingDamage[i])) {
                         Log("the peer's hit (-%d) on our Sora: god mode, HP %d", g_pendingDamage[i], hp);
@@ -3233,7 +3243,7 @@ void PuppetInit() {
     if (g_cloneTarget) Log("puppet: clone target experiment on (%d extra callers skipped)", g_skipCount);
 }
 
-void PuppetOnPeerHit(int damage, int react, int info, const HitShape& shape) {
+void PuppetOnPeerHit(int damage, int react, int info, const HitShape& shape, std::uint32_t mark) {
     if (!g_forwardHits || damage <= 0) return;
     if (g_pendingCount < kMaxPendingHits) {
         g_pendingDamage[g_pendingCount] = damage;
@@ -3241,6 +3251,7 @@ void PuppetOnPeerHit(int damage, int react, int info, const HitShape& shape) {
         g_pendingInfo[g_pendingCount] = info;
         g_pendingShape[g_pendingCount] = shape;
         g_pendingArrived[g_pendingCount] = GetTickCount64();
+        g_pendingMark[g_pendingCount] = mark;
         ++g_pendingCount;
     }
 }

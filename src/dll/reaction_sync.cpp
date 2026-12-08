@@ -229,8 +229,10 @@ struct Use {
     std::uint32_t offer; // the offer's number the friend's menu showed (0 = none)
     std::uint32_t epoch; // WorldSyncEpoch() as it came: a press by spawn serial is for that room only
     bool namesAttack;    // own list, and the friend's target info named an attack of its game (TODO 1.381)
+    std::uint32_t seq;   // its packet's number, the friend's count of what it sends (TODO 1.395: the hit mark)
 };
 Use g_use{};                 // host: the friend's latest use, run in our next frame
+std::uint32_t g_friendRanSeq = 0;  // host: the number of the friend's last use our game ran (ReactionSyncHitMark)
 struct Used {  // host: the last use of a command on a boss by each player, for 'the first press wins'
     std::uintptr_t boss;
     std::uint32_t cmd;
@@ -738,6 +740,20 @@ bool KeptActCleared(int table, int index, const std::uint64_t* args) {
 // after the Slide press: its knock-back's landing then took over the Vertigo Toss, F871).
 std::uint64_t g_ourUseMs = 0;
 constexpr std::uint64_t kOurUseWaitMs = 400;  // the press, the way to the host, its hit's way back, the playback delay
+// Our mash (TODO 1.395, your pick 2026-12-08): presses of one command, each within kOurUseWaitMs of the last, count as
+// one press for the host's hit mark; its first press's packet number.
+std::uint32_t g_mashSeq = 0;
+std::uint16_t g_mashCmd = 0;
+
+// Friend: a use of ours just went to the host (Send set g_seq to its number).
+void NoteOurUse(std::uint32_t command) {
+    const std::uint64_t now = GetTickCount64();
+    if (command != g_mashCmd || now - g_ourUseMs >= kOurUseWaitMs) {
+        g_mashSeq = g_seq;
+        g_mashCmd = static_cast<std::uint16_t>(command);
+    }
+    g_ourUseMs = now;
+}
 
 std::uintptr_t NextAttack(std::uintptr_t a);  // below
 
@@ -810,7 +826,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             InfoText(info, text, sizeof(text));
             Log("reaction sync: our target info for command %u: %s", command, text);
             Send(kUse, netId, instance, 0, cmds, hostOffered ? from->no : 0);
-            g_ourUseMs = GetTickCount64();
+            NoteOurUse(command);
             if (hostOffered && from->call == 165 && !from->cmds[3]) from->used = true;  // a script's, not an attack's
             ++g_usesSent;
             Log("reaction sync: we used command %u of our %s (bound to host#%u)%s: sent to the host, whose boss "
@@ -835,7 +851,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
                                      static_cast<std::uint16_t>(part < 0xFFFF ? part + 1 : 0),
                                      static_cast<std::uint16_t>((ReadAt<std::uint32_t>(user + 0x18C) >> 17) & 1)};
             Send(kUse, 0, serial, 0, cmds, 0);  // netId 0: `instance` is the spawn serial
-            g_ourUseMs = GetTickCount64();
+            NoteOurUse(command);
             ++g_usesSent;
             Log("reaction sync: we used command %u of our %s (serial %u, not one the host's game lists): sent to the "
                 "host by its serial; its game runs it (kHostRcs), ours doesn't", command, Model(target), serial);
@@ -1298,6 +1314,7 @@ void RunUse() {
         return;
     }
     StockUse(boss, g_use.cmd, 1, true);  // posted: counted (kSoraStocks)
+    g_friendRanSeq = g_use.seq;          // our hits on the copy from now on came after this press (TODO 1.395)
     ++g_usesRun;
     if (g_use.ownList) ++g_ownListRun;
     if (lateOffer) ++g_lateRuns;
@@ -1613,8 +1630,21 @@ void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t command) {
 
 bool ReactionSyncOwnBrain(std::uintptr_t actor) { return g_on && !g_host && actor && actor == g_own; }
 
-bool ReactionSyncOurUseWaits() {
-    return g_on && !g_host && g_ourUseMs && GetTickCount64() - g_ourUseMs < kOurUseWaitMs;
+bool ReactionSyncOurUseWaits(std::uint32_t mark) {
+    if (!g_on || g_host || !g_ourUseMs || GetTickCount64() - g_ourUseMs >= kOurUseWaitMs) return false;
+    // The host had run a press of our mash before its hit: its game hit our copy after our press (TODO 1.395).
+    return !mark || static_cast<std::int32_t>(mark - g_mashSeq) < 0;
+}
+
+std::uint32_t ReactionSyncHitMark() {
+    if (!g_on || !g_host || !g_friendRanSeq) return 0;
+    // Grabs and captures keep the friend's void (your pick, TODO 1.395): no mark while one holds the copy.
+    const std::uintptr_t copy = PuppetCloneActor();
+    std::uintptr_t hook = 0;
+    if (!copy || !ReadAny(copy + kActorHook, &hook) || hook || g_friendUsed.held || GrabSyncCopyHeld() ||
+        GrabSyncCapturesCopy(g_friendUsed.boss))
+        return 0;
+    return g_friendRanSeq;
 }
 
 void ReactionSyncOnScene(const char* name) {
@@ -1711,7 +1741,8 @@ void ReactionSyncOnPacket(const char* buf, int n) {
             return;
         }
         g_use = {p.netId, p.instance, p.cmds[0], true, p.cmds[1] == 1 || p.cmds[1] == 2, p.cmds[2], p.cmds[3] == 1,
-                 g_frame, p.offer, WorldSyncEpoch(), p.cmds[1] == 2};
+                 g_frame, p.offer, WorldSyncEpoch(), p.cmds[1] == 2, p.seq};
+        if (p.seq < g_friendRanSeq) g_friendRanSeq = 0;  // the friend's game started again: its numbers start over
     }
 }
 

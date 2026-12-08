@@ -122,7 +122,7 @@ struct PingPacket {
 };
 std::uint32_t g_featureBits = 0;
 std::uint32_t g_peerFeatureBits = 0xFFFFFFFF;  // unknown until the first announcement
-constexpr std::uint16_t kVersion = 17;  // v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
+constexpr std::uint16_t kVersion = 18;  // v18: a hit names the friend's last RC press run before it; v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
 
 // Both PCs must run the same DLL; packets from another build are ignored.
 // Fallback only: the compile time changes only when this file is recompiled (TODO 8.6).
@@ -220,6 +220,7 @@ struct HitPacket {
     std::int32_t react;
     std::int32_t info;  // a hit's details for the receiver's own rules (puppet.cpp OurHitRules); a heal's item (puppet.cpp)
     HitShape shape;     // for the receiver's reaction (puppet.cpp); zero for heals
+    std::uint32_t mark; // a hit: the friend's last RC press the host's game ran before it (ReactionSyncHitMark)
 };
 #pragma pack(pop)
 
@@ -1145,9 +1146,9 @@ void DrainReceive() {
             HitPacket h;
             std::memcpy(&h, buf, sizeof(h));
             if (!SameBuild(h.version, h.build)) continue;
-            Log("peer says our player was hit: %d damage (hit #%u, details %08X)", h.damage, h.hitId,
-                static_cast<unsigned>(h.info));
-            PuppetOnPeerHit(h.damage, h.react, h.info, h.shape);
+            Log("peer says our player was hit: %d damage (hit #%u, details %08X, after our press #%u)", h.damage,
+                h.hitId, static_cast<unsigned>(h.info), h.mark);
+            PuppetOnPeerHit(h.damage, h.react, h.info, h.shape, h.mark);
         } else if (magic == kHealMagic && n == sizeof(HitPacket)) {
             HitPacket h;  // damage = heal in % of max HP, react = source (1 Cure, 2 item), info = the item (puppet.cpp)
             std::memcpy(&h, buf, sizeof(h));
@@ -1296,9 +1297,11 @@ void AvatarLinkSendHeal(int percent, int source, int info) {
 
 void AvatarLinkSendHit(int damage, int react, int info, const HitShape* shape) {
     if (!LinkUp()) return;
-    HitPacket h {kHitMagic, kVersion, g_build, ++g_hitSendId, damage, react, info, shape ? *shape : HitShape {}};
+    HitPacket h {kHitMagic, kVersion, g_build, ++g_hitSendId, damage, react, info, shape ? *shape : HitShape {},
+                 ReactionSyncHitMark()};
     AvatarLinkSendReliable(&h, sizeof(h));
-    Log("hit on the peer's copy: %d damage sent (hit #%u, details %08X)", damage, h.hitId, static_cast<unsigned>(info));
+    Log("hit on the peer's copy: %d damage sent (hit #%u, details %08X, after the friend's press #%u)", damage, h.hitId,
+        static_cast<unsigned>(info), h.mark);
 }
 
 bool AvatarLinkIsHost() { return g_isHost; }

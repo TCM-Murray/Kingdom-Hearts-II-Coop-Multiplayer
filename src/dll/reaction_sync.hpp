@@ -30,8 +30,12 @@ bool ReactionSyncBothPressNow(std::uintptr_t boss, int player);
 // Friend: this field object, bound to the host's, runs its own brain now (our press of its reaction command).
 bool ReactionSyncOwnBrain(std::uintptr_t actor);
 // Friend: we sent an RC use of ours to the host in the last 0.4 s: a hit on our Sora now came after the press, which
-// in one-player play has its user already (puppet.cpp: no reaction, no HP; TODO 1.279).
-bool ReactionSyncOurUseWaits();
+// in one-player play has its user already (puppet.cpp: no reaction, no HP; TODO 1.279). Not for a host hit whose
+// mark (ReactionSyncHitMark) says the host had run a press of our mash before it (TODO 1.395).
+bool ReactionSyncOurUseWaits(std::uint32_t mark = 0);
+// Host: for a hit on the friend's copy now, the number of the friend's last use our game ran before it; 0 when none,
+// or while a grab or capture holds the copy (TODO 1.395).
+std::uint32_t ReactionSyncHitMark();
 void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t command);  // friend: our Sora talks or examines (1.163)
 void ReactionSyncOnScene(const char* name);       // a cutscene starts (cutscene_twin.cpp), name as in the scene log
 
