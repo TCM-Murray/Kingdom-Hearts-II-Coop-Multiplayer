@@ -500,11 +500,127 @@ constexpr BothRc kBothRcs[] = {
     {"B_LK120", 520},
     // Groundshaker's Leap in its grab's chase: each held Sora leaps the stomp for itself (TODO 1.338 step 3, F1022).
     {"B_LK120", 495},
+    // Xaldin's Learn: each Sora earns its own Jumps (kSoraStocks), also while the other's Jump holds it (TODO 1.393).
+    // Not his Jump 647: one Jump at a time (your pick, TODO 1.107); a second one cut the first's flight short (grab
+    // sync's one capture at a time, 1.332; bench 2026-12-08), and the dropped press keeps its Jump.
+    {"B_EX130", 649},
+    {"B_EX130_LV99", 649},
 };
 bool ForBothPlayers(std::uintptr_t on, std::uint32_t cmd) {
     for (const BothRc& row : kBothRcs)
         if (cmd == row.cmd && !std::strcmp(Model(on), row.model)) return true;
     return false;
+}
+
+// EXCEPTION TABLE of 'one player per offer' (TODO 1.107; the gates: memory 'exceptions-to-general-rules';
+// docs/DECISIONS.md). A boss whose script keeps one count in a team block (trap_teamwork_alloc) that one RC fills and
+// another spends, and offers the spending RC to 'the player' with that count (1/165's 4th argument): with two Soras
+// one player's fills went to the other (F1215). A row: each Sora keeps its own count, the block holds their sum (its
+// thread offers while that is above 0; its own +1 / -1 per run keep it), and each Sora is offered the spending RC with
+// its own count; a spend with none is refused. Nothing else may name a boss for this: add a row, with why and its TODO
+// number. At 5 rows, stop and rethink.
+struct SoraStockRow {
+    const char* model;
+    std::uint16_t earn, spend;  // the RC that adds 1, the one that takes 1
+    std::int32_t cap;           // each Sora's most
+    std::int32_t team;          // its team block's id; the count is the block's int at +4
+};
+constexpr SoraStockRow kSoraStocks[] = {
+    // Xaldin's Learn 649 and Jump 647, both fights (one script: L2285, L2286, F1212; your pick 2026-12-08, TODO 1.393)
+    {"B_EX130", 649, 647, 9, 1},
+    {"B_EX130_LV99", 649, 647, 9, 1},
+};
+const SoraStockRow* SoraStockRowOf(std::uintptr_t boss) {
+    if (!boss) return nullptr;
+    for (const SoraStockRow& row : kSoraStocks)
+        if (!std::strcmp(Model(boss), row.model)) return &row;
+    return nullptr;
+}
+
+// Host: the counts of the one such boss fighting now, kept by its netId and the room epoch, never its address; its
+// team block is looked up each time, never kept (the room's teardown frees it, L1577).
+struct SoraStock {
+    std::uint16_t netId, instance;
+    std::uint32_t epoch;
+    std::int32_t mine[2];   // [0] our Sora's, [1] the friend's copy's
+    std::uint64_t lastRun;  // the frame of the last earn or spend posted to its script
+    std::uint32_t fixes, logs;
+};
+SoraStock g_stock{};
+
+SoraStock* StockOf(std::uintptr_t boss, bool make) {
+    std::uint16_t instance = 0;
+    const std::uint16_t netId = boss ? WorldSyncNetIdOf(boss, &instance) : 0;
+    if (!netId) return nullptr;
+    if (g_stock.netId == netId && g_stock.instance == instance && g_stock.epoch == live::RoomEpoch()) return &g_stock;
+    if (!make) return nullptr;
+    g_stock = {netId, instance, live::RoomEpoch(), {0, 0}, 0, 0, 0};
+    return &g_stock;
+}
+
+// The team block of id `team` now (F721), or 0.
+std::uintptr_t TeamBlock(std::int32_t team) {
+    const std::uintptr_t exe = ExeBase();
+    std::int32_t count = 0;
+    if (!ReadAny(exe + game::kTeamCount, &count) || count < 0 || count > 8) return 0;
+    for (std::int32_t k = 0; k < count; ++k) {
+        std::int32_t id = 0;
+        std::uintptr_t block = 0;
+        if (!ReadAny(exe + game::kTeamRows + 16 * k, &id)) return 0;
+        if (id == team) return ReadAny(exe + game::kTeamRows + 16 * k + 8, &block) ? block : 0;
+    }
+    return 0;
+}
+
+// Host: an earn or spend of a kSoraStocks boss about to be posted to its script by `who` (0 our Sora, 1 the copy).
+// False: a spend with none of its own (refused). `post` false: only asks.
+bool StockUse(std::uintptr_t boss, std::uint32_t cmd, int who, bool post) {
+    const SoraStockRow* row = SoraStockRowOf(boss);
+    if (!row || (cmd != row->earn && cmd != row->spend)) return true;
+    SoraStock* s = StockOf(boss, true);
+    if (!s) return true;  // not tracked by world sync: the game's own single count
+    std::int32_t& m = s->mine[who];
+    if (cmd == row->spend && m <= 0) return false;
+    if (!post) return true;
+    m = cmd == row->earn ? (m < row->cap ? m + 1 : m) : m - 1;
+    s->lastRun = g_frame;
+    if (s->logs++ < 80)
+        Log("reaction sync: %s's %s by %s: counts ours %d, the friend's %d (kSoraStocks)", Model(boss),
+            cmd == row->earn ? "earn" : "spend", who ? "the friend" : "our Sora", s->mine[0], s->mine[1]);
+    return true;
+}
+
+// Host, each frame: the block of the boss being counted holds the two counts' sum. Its own +1 / -1 per run keep it,
+// so it's written only where it differs two frames after the last run: a Sora already at its cap, or the pair over
+// the script's own cap. Never while 0: a run at 0 starts its offering thread. 0 with counts left, two frames after the
+// last run: its thread emptied it (its player not Sora, or in Anti Form, L2286).
+// shortcut: that empties both Soras' counts, not only the one its player check was about; upgrade if Anti Form or a
+// non-Sora player in this fight ever matters.
+void SoraStockFrame() {
+    if (!g_stock.netId) return;
+    const std::uintptr_t boss = WorldSyncHostActor(g_stock.netId, g_stock.instance);
+    const SoraStockRow* row = SoraStockRowOf(boss);
+    if (!row || g_stock.epoch != live::RoomEpoch()) {
+        g_stock = {};
+        return;
+    }
+    if (g_frame - g_stock.lastRun < 2) return;
+    const std::uintptr_t block = TeamBlock(row->team);
+    std::int32_t real = 0;
+    if (!block || !ReadAny(block + 4, &real)) return;
+    const std::int32_t sum = g_stock.mine[0] + g_stock.mine[1];
+    if (real == sum) return;
+    if (real == 0) {
+        Log("reaction sync: %s's count went to 0 with ours %d and the friend's %d left: its thread emptied it; both "
+            "go to 0", Model(boss), g_stock.mine[0], g_stock.mine[1]);
+        g_stock.mine[0] = g_stock.mine[1] = 0;
+        return;
+    }
+    if (!KnownArea(block + 4, 4)) return;  // the table's own block, read just now, and mapped: then written
+    *reinterpret_cast<volatile std::int32_t*>(block + 4) = sum;
+    if (g_stock.fixes++ < 40)
+        Log("reaction sync: %s's count was %d, set to %d (ours %d + the friend's %d; %u so far)", Model(boss), real, sum,
+            g_stock.mine[0], g_stock.mine[1], g_stock.fixes);
 }
 
 // EXCEPTION TABLE of 'a command on an object the host's game doesn't list runs in the presser's game' (the gates:
@@ -738,6 +854,12 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             ++g_firstPressDrops;
             Log("reaction sync: our command %u on %s dropped: a script holds the friend after its command %u on it",
                 command, Model(target), g_friendUsed.cmd);
+            return;
+        }
+        // A kSoraStocks spend with none of our own: not posted (its script would take one of the friend's, TODO 1.393).
+        if (!StockUse(target, static_cast<std::uint32_t>(command), 0, true)) {
+            ++g_firstPressDrops;
+            Log("reaction sync: our command %u on %s dropped: our own count is 0 (kSoraStocks)", command, Model(target));
             return;
         }
         g_hostUsed = {target, command, g_frame, g_frame};
@@ -1132,6 +1254,12 @@ void RunUse() {
                 : "its press named an attack of its own game, and no live attack of ours carries it (TODO 1.381)");
         return;
     }
+    if (!StockUse(boss, g_use.cmd, 1, false)) {  // a kSoraStocks spend with none of the friend's own (TODO 1.393)
+        ++g_usesRefused;
+        Log("reaction sync: the friend's command %u on %s not run: its own count is 0 (kSoraStocks)", g_use.cmd,
+            Model(boss));
+        return;
+    }
     if (g_use.ownList) LogOwnListCheck(boss, g_use.cmd, g_use.part ? g_use.part - 1 : 0);  // TODO 1.255, before the run
     // Noted before the script event: its script makes camera calls inside it (grab_sync.cpp asks whose they are;
     // Dark Thorn's trap_camera_watch at Step Vault, F389).
@@ -1169,6 +1297,7 @@ void RunUse() {
         Log("reaction sync: running the friend's command %u on %s failed (exception)", g_use.cmd, Model(boss));
         return;
     }
+    StockUse(boss, g_use.cmd, 1, true);  // posted: counted (kSoraStocks)
     ++g_usesRun;
     if (g_use.ownList) ++g_ownListRun;
     if (lateOffer) ++g_lateRuns;
@@ -1351,6 +1480,46 @@ bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args) {
     return true;
 }
 
+// Host: the game's own 1/`index` call (165 or 237) with our Sora as the player, so it fills our menu. False: no real
+// call or no Sora of ours (nothing done).
+bool CallForOurSora(int index, std::uint64_t* args) {
+    auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, index));
+    const std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    if (!fn || !sora) return false;
+    auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
+    const std::uintptr_t saved = *player;
+    *player = sora;
+    __try {
+        fn(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    *player = saved;
+    return true;
+}
+
+// Host: a kSoraStocks boss's 1/165 of its spending RC (its thread's, each frame while its count is above 0): each Sora
+// is offered it with its own count, a Sora with none isn't (TODO 1.393). Always handled here: never the game's own call,
+// which would give its player the sum.
+void SoraStockOffer(std::uintptr_t boss, const std::uint64_t* args) {
+    SoraStock* s = StockOf(boss, false);
+    const std::int32_t ours = s ? s->mine[0] : 0, theirs = s ? s->mine[1] : 0;
+    if (ours > 0) {
+        std::uint64_t a[4];
+        std::memcpy(a, args, sizeof(a));  // 1/165 takes 4: slot, command, its source, the count
+        a[3] = (a[3] & 0xFFFFFFFF00000000ull) | static_cast<std::uint32_t>(ours);  // its type tag kept
+        CallForOurSora(165, a);
+    }
+    std::uint16_t instance = 0;
+    const std::uint16_t netId = WorldSyncNetIdOf(boss, &instance);
+    if (theirs <= 0 || !netId) return;
+    const std::uint16_t cmds[4] = {static_cast<std::uint16_t>(args[0]), static_cast<std::uint16_t>(args[1]),
+                                   static_cast<std::uint16_t>(theirs), 0};
+    ++g_held;
+    if (NoteOffer(netId, instance, 165, cmds, 0, g_offersSent) && s->logs++ < 80)
+        Log("reaction sync: %s (host#%u) offers command %u: ours with %d, the friend's with %d (kSoraStocks, offer #%u)",
+            Model(boss), netId, cmds[1], ours, theirs, g_offerNo);
+}
+
 bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
     if (g_on && CoopActive() && KeptActCleared(table, index, args)) return true;  // a boss's kept act (kKeptActs)
     if (g_on && table == 1 && (index == 359 || index == 360) && CoopActive()) return BookCall(index, ActorArg(args[0]));
@@ -1365,6 +1534,13 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
         return true;
     }
     NoteBusy(boss);
+    if (index == 165) {  // a kSoraStocks boss's spending RC, while we count it: each Sora's own (TODO 1.393)
+        const SoraStockRow* row = SoraStockRowOf(boss);
+        if (row && static_cast<std::uint16_t>(args[1]) == row->spend && StockOf(boss, false)) {
+            SoraStockOffer(boss, args);
+            return true;
+        }
+    }
     std::uintptr_t copy = PuppetCloneActor();
     if (!copy) return false;
     auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
@@ -1379,17 +1555,7 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
         for (Offer& o : g_offers)
             if (netId && o.no && o.netId == netId && !o.attack) o.frame = 0;
         if (*player != copy) return false;
-        auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, index));
-        if (!fn) return false;
-        std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        if (!sora) return false;  // the game's own call, with the copy as its player
-        std::uintptr_t saved = *player;
-        *player = sora;
-        __try {
-            fn(const_cast<std::uint64_t*>(args));
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
-        *player = saved;
+        if (!CallForOurSora(index, const_cast<std::uint64_t*>(args))) return false;  // the game's own call, with the copy
         if (g_hookedLogs++ < 40)
             Log("reaction sync: %s offers command %u while its script sees the friend's copy, but %s: put into our "
                 "menu", Model(boss), static_cast<unsigned>(index == 237 ? args[0] : args[1]), why);
@@ -1703,6 +1869,7 @@ void ReactionSyncFrame() {
     if (g_host) {
         KeepUseWhileHeld(g_hostUsed, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");
         KeepUseWhileHeld(g_friendUsed, PuppetCloneActor(), "the friend's");
+        SoraStockFrame();
     } else if (CoopActive()) {
         SendOurLock();
     }

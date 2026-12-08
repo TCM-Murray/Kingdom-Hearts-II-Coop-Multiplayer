@@ -125,6 +125,9 @@ constexpr std::uintptr_t kPad0 = 0xBF31A0;
 // The per-enemy RC list's checks (exe+0x407DE0, L1605), both read only: (actor) true = left out of the list;
 // (actor, command, group) true = that command of that collision group is on (Rodeo only while the Living Bone idles, F748).
 constexpr std::uintptr_t kRcListSkips = 0x3BA4C0, kRcCommandOn = 0x3BA600;
+// Script team blocks (trap_teamwork_alloc, 2/21): rows of 16 bytes {s32 id, +8 the block}, at most 8, and their count;
+// the room's teardown exe+0x39C830 frees them all (F721, L1577).
+constexpr std::uintptr_t kTeamRows = 0x2AE75D0, kTeamCount = 0x2AE7650;
 
 // An actor's drawn matrix, f32[16], place in row 3: the body is drawn from it (F561). The player matrix build
 // exe+0x3CCB90 makes it again after the actors' updates (F951). In facing mode row 2 is (-sin, 0, -cos) of the facing,
