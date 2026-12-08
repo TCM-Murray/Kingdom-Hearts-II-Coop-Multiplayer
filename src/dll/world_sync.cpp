@@ -2316,6 +2316,17 @@ bool ZeroRateFor(std::uintptr_t actor, const std::uint8_t* attack) {
            ReadAny(sheet + game::kSheetRate6, &rate6) && rate * rate6 == 0;
 }
 
+// The game's own 'can this actor be hit' (exe+0x3BA900, L2283; kCanHit refuses a hit when it says no): not dead
+// (+0x9B8 bit 2), not fading out (+0x120 bit 3, F81), its entity set with a first int above 0. False when unreadable.
+bool NotHittable(std::uintptr_t actor) {
+    std::uint32_t dead = 0, f120 = 0;
+    std::uintptr_t entity = 0;
+    std::int32_t first = 0;
+    if (!ReadAny(actor + game::kActorFlags, &dead) || !ReadAny(actor + 0x120, &f120) || !ReadAny(actor + kActorEntity, &entity))
+        return false;
+    return (dead & 4) || (f120 & 8) || !entity || (ReadAny(entity, &first) && first <= 0);
+}
+
 bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
     // `le` points into g_enemies: if the hit handler frees the enemy, the free's swap-remove moves another entry (or
     // leaves the dead one) there, so after the handler only these locals are read and the entry is looked up again.
@@ -2340,6 +2351,14 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
             Log("world: friend hit our#%u %s for %d: takes HP only, %d (its sheet gives element %u a zero rate here: the "
                 "game's hit builder would give it no damage and no flinch)", netId, model, c.damage, c.taken,
                 static_cast<unsigned>(c.attack[game::kAttackElement]));
+        return false;
+    }
+    // Where the host's game can't hit it at all, HP only too (TODO 1.389, F1205: 2 frames into Sephiroth's teleport
+    // fade-out a friend hit played whole started his flinch, and he never faded back in until his next teleport).
+    if (NotHittable(actor)) {
+        if (g_hitsHpOnly < 60)
+            Log("world: friend hit our#%u %s for %d: takes HP only, %d (the game can't hit it now: dead, fading out or "
+                "no entity)", netId, model, c.damage, c.taken);
         return false;
     }
     int damage = c.damage;
