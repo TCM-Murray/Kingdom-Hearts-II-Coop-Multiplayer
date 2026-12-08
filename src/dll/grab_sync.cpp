@@ -3733,12 +3733,14 @@ bool GrabSyncHoldsPlayer(std::uintptr_t enemy) { return GrabSyncHolding(enemy) !
 // Host: a capture `enemy` started on the friend's copy still plays (F749), hooked or not: Data Luxord's card B_EX210
 // captures the copy at its Flip 624 with no hook, so it is no victim here (TODO 1.380). The capturer is a value
 // compared, never read: `enemy` comes found again by the caller, the copy from PuppetCloneActor.
-bool GrabSyncCapturesCopy(std::uintptr_t enemy) {
+bool GrabSyncCapturesCopy(std::uintptr_t enemy) { return GrabSyncCapturing(enemy, true); }
+
+bool GrabSyncCapturing(std::uintptr_t enemy, bool copy) {
     if (!g_on || !g_host || !enemy) return false;
     ClearVictimsOnRoomChange();
-    const std::uintptr_t copy = PuppetCloneActor();
+    const std::uintptr_t player = copy ? PuppetCloneActor() : ReadExe<std::uintptr_t>(game::kListHead);
     std::uint32_t flags = 0;
-    return copy && g_capturedBy[1] == enemy && ReadAny(copy + kFlags18C, &flags) && (flags & kCaptured);
+    return player && g_capturedBy[copy] == enemy && ReadAny(player + kFlags18C, &flags) && (flags & kCaptured);
 }
 
 namespace {

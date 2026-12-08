@@ -57,6 +57,8 @@ bool GrabSyncHoldsPlayer(std::uintptr_t enemy);
 int GrabSyncHolding(std::uintptr_t enemy);
 // Host: a capture this enemy started on the friend's copy still plays, hooked or not (a card's Flip has no hook).
 bool GrabSyncCapturesCopy(std::uintptr_t enemy);
+// Host: the same for either player: copy false = our Sora (Sephiroth's 664 clash has no hook, F1203; TODO 1.392).
+bool GrabSyncCapturing(std::uintptr_t enemy, bool copy);
 // Host: a kBothGrabs boss whose player and target stay our Sora now: from its room's start until it lets go of our
 // Sora after its first grab (TODO 1.338 step 2; aggro.cpp asks it for both).
 bool GrabSyncHostLeads(std::uintptr_t boss);

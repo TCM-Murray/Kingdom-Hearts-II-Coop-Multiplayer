@@ -1367,6 +1367,18 @@ bool BookCall(int index, std::uintptr_t boss) {
 // Host: which player an offer from `source` goes to (see the top of this file): 1 our Sora, 2 the friend's copy, 0 the
 // one its script sees as the player. `why` names the rule for the log.
 int OfferTo(std::uintptr_t source, const char** why) {
+    // The player whose command on it runs and whose capture by it still plays (hook or not), before a grab of the other
+    // one: the act's calls on 'the player' belong to the user (TODO 1.392, F1203: Sephiroth's 664 clash grabbed the
+    // copy in the frame it caught our Sora, its push for our Sora went to the copy, and our Sora never left 253).
+    for (int i = 0; i < 2; ++i) {
+        const bool copy = i == 1;
+        const Used& u = copy ? g_friendUsed : g_hostUsed;
+        if (u.boss == source && g_frame - u.frame <= kFollowFrames && GrabSyncCapturing(source, copy)) {
+            *why = copy ? "the friend's command on it runs and it still captures the copy"
+                        : "our command on it runs and it still captures our Sora";
+            return copy ? 2 : 1;
+        }
+    }
     int held = GrabSyncHolding(source);
     if (held) {
         *why = held == 1 ? "it holds our Sora" : "it holds the friend's copy";
