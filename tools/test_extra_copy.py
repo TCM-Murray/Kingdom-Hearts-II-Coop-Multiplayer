@@ -7421,6 +7421,29 @@ def room_smoke(copies, a, out):
     seconds = 100 if a.seconds == 420 else a.seconds
     t0, shots, put, watched, placed, turn, gimmick = time.time(), 0, 0.0, 0.0, False, 0, {}
     party_done = False
+    if a.motion_trace:  # --motion-trace MODEL: each game's MODEL motion changes and restarts, ~100 reads a second
+        import threading
+
+        def trace_motions():  # motion +0x180, its clock +0x19C (grab_sync.cpp's trace); a clock that drops: a restart
+            last, found, at = {}, {}, 0.0
+            while time.time() - t0 < seconds:
+                if time.time() - at >= 2:
+                    at = time.time()
+                    found = {c.name: [x for x, m in bench.actors(c) if m.startswith(a.motion_trace)] for c in copies}
+                for c in copies:
+                    for x in found.get(c.name, []):
+                        try:
+                            mot, clock = struct.unpack("<if", peek.read(c.game.h, x + 0x180, 4) +
+                                                       peek.read(c.game.h, x + 0x19C, 4))
+                        except OSError:
+                            continue
+                        pm, pc = last.get((c.name, x), (None, 0.0))
+                        if mot != pm or clock < pc - 1.0:
+                            out.append(f"{time.time() - t0:.2f} s {c.name}: {a.motion_trace} motion {mot}"
+                                       f"{' restarted' if mot == pm else ''} (clock {pc:.0f} -> {clock:.0f})")
+                        last[(c.name, x)] = (mot, clock)
+                time.sleep(0.01)
+        threading.Thread(target=trace_motions, daemon=True).start()
     # --rc-shots 612,619: both games' screenshots through each of those RCs' first use (the cylinder jumps, TODO 1.171:
     # take-off 252 at 0 s, 253 at ~1.6 s, 254 at ~5.3 s, landing 255 at ~7.2-8.8 s); the run ends after the last one
     rc_left = [int(x) for x in a.rc_shots.split(",")] if a.rc_shots else []
@@ -7451,6 +7474,8 @@ def room_smoke(copies, a, out):
                 else:
                     q, model = min(near, key=lambda n: sum((n[0][i] - me[i]) ** 2 for i in range(3)))
                 bench.debug(mover.name, 15, q[0] + 60.0, q[1], q[2], fmt="<Iifff")
+                if a.near_both:  # --near-both: the other player too, on its other side (both take its RCs, 1.393)
+                    bench.debug(watcher.name, 15, q[0] - 60.0, q[1], q[2], fmt="<Iifff")
                 if a.near_cast:  # then the spell its name asks for (magic slots Fire 0, Blizzard 1), else --cast-slot
                     bench.debug(mover.name, 14, next((i for i, k in enumerate(("FIRE", "BLIZZARD")) if k in model),
                                                      a.cast_slot))
@@ -7475,7 +7500,9 @@ def room_smoke(copies, a, out):
             party_done = True
             steps[host.name] = ["wait", "2000"] + ["tap", "circle", "wait", "800"] * 3
             out.append(f"{time.time() - t0:.1f} s: the intro scene's move: Circle x3 on the host (the party switch)")
-        bench.both(lambda c: time.sleep(2) if c.name == a.human else c.game.pad.run(steps[c.name]), copies)
+        # The person's copy waits only a moment: both() waits for both, so a long wait here slowed the scripted
+        # copy's presses to one every 2 s (its Triangle mash ran at 0.7 a second, interactive Data Xaldin 2026-12-08).
+        bench.both(lambda c: time.sleep(0.05) if c.name == a.human else c.game.pad.run(steps[c.name]), copies)
         for c in copies:
             new = c.lines()
             if c.crash or not c.alive():
@@ -16432,6 +16459,8 @@ def main():
     ap.add_argument("--then-warp", default="")  # room_smoke: W,R,P1,P2,P3 (hex) at the end; holds each stand-in Keyblade
     ap.add_argument("--near-cast", action="store_true")  # room_smoke: --near's player casts --cast-slot after each move
     ap.add_argument("--near-host", action="store_true")  # room_smoke: --near moves the host, not the friend
+    ap.add_argument("--near-both", action="store_true")  # room_smoke: --near moves both players there
+    ap.add_argument("--motion-trace", default="")  # room_smoke: log this model's motion changes in both games
     ap.add_argument("--air", action="store_true")  # belt_capture: put the friend at the belt's height
     ap.add_argument("--breaks", type=int, default=1)  # oogie_break: how many breaks (each after the last one's rise)
     ap.add_argument("--near", default="")  # room_smoke: the friend attacks its nearest actor of this model
