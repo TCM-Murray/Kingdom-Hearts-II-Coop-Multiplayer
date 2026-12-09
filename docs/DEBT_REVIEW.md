@@ -326,3 +326,7 @@ signature) is missed, so the counts are lower bounds.
   `shortcut:` 74 (24 on `network` at ce73974); private `Read` 0; exe addresses declared in 2+ files 0, by literal 8
   (17 extra copies: masks, sizes, the BAR magic). The rises since 2026-11-05 aren't traced here: each session's
   MODLOG entry gives its own line.
+- **Counts again (2026-12-09, 26eac88, section 5's commands):** lines 52,680; `__try` 393; hook calls 174;
+  `shortcut:` 78; private `Read` 0; exe addresses declared in 2+ files 0, by literal 8 (17 extra copies). The rises
+  since 51e1127 have their lines in MODLOG sessions 97 and 98 (session 98's 'hooks 176' was the raw count; this
+  method gives 174). A debt audit of the same day (MODLOG session 99) kept its full lists out of git.
