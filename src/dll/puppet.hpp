@@ -67,6 +67,7 @@ void PuppetMotionAgain();  // the copy's motion is set from the peer's pose agai
 // TODO 1.205): the copy starts it twice too, when it goes into it or, if it is in it already, now.
 void PuppetMotionTwice(int motion);
 bool PuppetHasMotion(std::uintptr_t actor, int motion);  // the actor's motion set has it (never set one it lacks: T-pose)
+bool PuppetCanCapture(std::uintptr_t source, int motion);  // the capture exe+0x3C6CC0 finds an entry for it (L2289, F690)
 // Motion-set sync step 0 (TODO 1.63, 1.343; reads only, through ReadAny). Which entry of the actor's own set is hooked
 // at +0x160 (1/75, F1028): -1 none, -2 something that isn't an entry of its own set, or unreadable; hint (last time's
 // answer) is tried first; *type = that entry's type word (20 for a nested set, L2178).

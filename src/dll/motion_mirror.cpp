@@ -1709,6 +1709,16 @@ void Skip(const Event& e, const char* why) {
             e.kind >= kKindHit ? static_cast<int>(e.source) : e.motion, why);
 }
 
+// KH2COOP_TEST_MOTION_MISS=N (bench only): every Nth capture replay asks for motion 0x3FFF, which no set has, so the
+// missing-motion branch runs (PuppetCanCapture refuses it; nothing is played instead).
+int TestMotion(int motion) {
+    static const int every = EnvInt("KH2COOP_TEST_MOTION_MISS", 0);
+    static int n = 0;
+    if (every <= 0) return motion;
+    if (n == 0) Log("motion mirror: TEST (KH2COOP_TEST_MOTION_MISS=%d): every %d-th capture replay asks for motion 0x3FFF", every, every);
+    return ++n % every == 0 ? 0x3FFF : motion;
+}
+
 // What a full waiting list drops first: a hit or an effect's start (one effect missing), then an effect's end call
 // (its effect would stay), a motion or a spell last.
 int DropOrder(const Event& e) {
@@ -2567,6 +2577,15 @@ void Play(const Event& e) {
         source = CaptureSource(e, paired);
         if (!source) return Skip(e, "we don't have its source actor");
         if (BarCount(ReadPtr(source + kActorMotionSet)) != e.fileCount) return Skip(e, "our source actor's motion file differs");
+        const int motion = TestMotion(e.motion);
+        if (!PuppetCanCapture(source, motion)) {  // the capture would play a null entry and fault (F690, L2289)
+            static std::uint32_t refused = 0;
+            if (refused++ < 20)
+                Log("motion mirror: the %s's captured motion %d not played: our %s has no entry for it (%u so far)",
+                    g_host ? "friend" : "host", motion, Model(source), refused);
+            ++g_skipped;
+            return;
+        }
     }
     if (!Call(e, target, bar, source, slot)) return Skip(e, "exception in the game's call");
     std::uintptr_t bank = ReadPtr(target + kActorMotionBank);
@@ -2925,13 +2944,19 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
             // The same trick again: the rider's time in it fell back (as puppet.cpp's restart check).
             bool again = ride && peerMotion == k.motion && peerTime >= 0.0f && peerTime + 4.0f < k.rideTime;
             if (ride && peerTime >= 0.0f) k.rideTime = peerTime;
-            // -1: their Sora is between two motions (after an air trick); the capture plays a motion its set lacks
-            // from a null entry and faults (TODO 1.239), so the copy keeps its pose.
-            // shortcut: only -1 is refused; any other motion the board's set lacks faults the same way. Upgrade:
-            // ask kFindMotion (exe+0x3C7C50, puppet.cpp) first, if such a motion is ever seen during a ride.
-            if (ride && peerOtherBank && peerMotion >= 0 && (peerMotion != k.motion || again) &&
-                ReadAt<std::uintptr_t>(actor + kActorMotionBank) == k.bank &&
-                (ReadAt<std::int32_t>(actor + kActorMotion) == k.motion || young)) {
+            // -1 (their Sora between two motions, after an air trick) or any motion the board's set lacks: the capture
+            // plays it from a null entry and faults (TODO 1.239, F690), so the copy keeps its pose. Asked as the
+            // capture asks (PuppetCanCapture, L2289).
+            const bool wants = ride && peerOtherBank && peerMotion >= 0 && (peerMotion != k.motion || again) &&
+                               ReadAt<std::uintptr_t>(actor + kActorMotionBank) == k.bank &&
+                               (ReadAt<std::int32_t>(actor + kActorMotion) == k.motion || young);
+            const int asked = wants ? TestMotion(peerMotion) : peerMotion;
+            static std::uint32_t missing = 0;
+            if (wants && !PuppetCanCapture(k.ride, asked)) {
+                if (missing++ < 20)
+                    Log("motion mirror: the rider's motion %d not played: our %s has no entry for it; the copy keeps its "
+                        "pose (%u so far)", asked, Model(k.ride), missing);
+            } else if (wants) {
                 g_replaying = true;
                 g_replayTarget = actor;
                 g_realCapture(reinterpret_cast<std::uintptr_t*>(k.ride + kActorMotionSet), actor, peerMotion, 0.0f);

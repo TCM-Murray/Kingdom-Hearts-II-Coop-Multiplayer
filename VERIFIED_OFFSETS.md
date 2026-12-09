@@ -2112,7 +2112,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The actor check on a freed address:** (L2266): Confirmed: see F1153.
 - **Frees inside the update pass:** (L2267): Confirmed: see F1152.
 - **The factory hands a crowd's controller back:** (L2276): for a type-22 object the factory `exe+0x3DF930` goes by sub-kind (`+5`): 2 calls `exe+0x425990` (adds 49 members), 3 the area setup `exe+0x427570` (one area); each returns the controller `exe+0x41F7C0` finds, built only when none exists. Sub-kinds per 00objentry: 0x556 is 3, 0x557 is 2. Source: Ghidra, 2026-12-07. To verify: the controller's address live against F1166's.
-- **The capture's motion lookup:** (L2289): the capture `exe+0x3C6CC0(source + 0x158, target, motion, blend)` finds its entry with `exe+0x3C7C50` on the source's controller (the `kFindMotion` lookup); a result below 0 passes a null entry on to `exe+0x3C64A0`, the fault in F690. So `kFindMotion` on the source predicts a missing motion. Source: Ghidra 2026-12-09. To verify: a capture with a motion `kFindMotion` refuses, skipped, and no fault.
+- **The capture's motion lookup:** (L2289): the capture `exe+0x3C6CC0(source + 0x158, ...)` plays the entry `exe+0x3C7C50` picks (the id unchecked when the set's +0xC bit 0 is clear, `exe+0x40D7D0`), looked up in +0x160 then +0x158 (`exe+0x40D7A0`, 0 past the count); a null entry faults (F690). Source: Ghidra 2026-12-09. To verify: a missing motion captured with no check, faulting.
 
 ### Spawning, targeting and enemy removal
 

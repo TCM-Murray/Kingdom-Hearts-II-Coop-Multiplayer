@@ -3482,6 +3482,20 @@ int PuppetApplyHit(std::uintptr_t actor, int damage, int react) {
 
 bool PuppetHasMotion(std::uintptr_t actor, int motion) { return HasMotion(actor, motion); }
 
+// The capture exe+0x3C6CC0's own lookup (L2289): kFindMotion on the source's controller, then that entry in its second
+// set (+0x160) or its own (+0x158). A set without +0xC bit 0 makes kFindMotion return the id unchecked, so the entry is
+// asked too. The capture plays a missing one from a null entry and faults (F690).
+bool PuppetCanCapture(std::uintptr_t source, int motion) {
+    const int entry = MotionEntry(source, motion);
+    std::uintptr_t set = 0, data = 0;
+    std::uint16_t type = 0;
+    std::uint32_t size = 0;
+    const std::uintptr_t sets[] = {kActorMotCtrl + 8, kActorMotCtrl};
+    for (std::uintptr_t at : sets)
+        if (ReadAny(source + at, &set) && SetEntry(set, entry, &data, &type, &size) && data) return true;
+    return false;
+}
+
 int PuppetHookedEntry(std::uintptr_t actor, int hint, std::uint16_t* type) {
     std::uintptr_t own = 0, hooked = 0;
     std::int32_t count = 0;
