@@ -35,6 +35,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x192E00(group)` | `kLayoutStep` | A layout group's step (int): the status boxes' root +0x20 gives −96 (F800) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x1B0020` | `kFriendAi` | FriendAI thunk (friend vtable +0x10: typeHandler, actor) → `mov rcx,rdx; jmp exe+0x3C3660` | fn | MinHook; skipping it for the puppet and mirrored companions stops their own AI (bench) | 2026-10-04 |
 | `exe+0x1B5E30` |  | Companion AI: copies {player, GetFriend(0), GetFriend(1)} into its table exe+0xAD6A18..0xAD6A30 and uses each friend's helper (actor+0xDF8) | fn | Crash exe+0x1CD1D0 when the copy was put into a slot; keeping the copy from callers in exe+0x1B0000..0x1CE000 fixed it | 2026-10-05 |
+| `exe+0x1DE150(id, place)` | `kPlaySound` | Plays sound `id` (a table row x 1000 + its entry) at `place`; a footstep's id adds its step, turn and floor type (F1193) | fn | Hook on this build (motion_mirror.cpp, STEP_TRACE=1), two-copy bench steps | 2026-12-07 |
 | `exe+0x1E6BA0(obj, &place)` | `kObjPlace` | A `gb::OBJ`'s place in the world (a 16-byte vector). Good enough to match one enemy between two games within 80 units | func | Runs kh2coop_16544, kh2coop_18904: all 12 kills the other game reported found theirs by kind and place | 2026-11-09 |
 | `exe+0x1E7880(obj)` | `kObjectStep` | One `gb::OBJ`'s step. Swapping `gb::PLAYER +0x08` around it for an enemy (types 2, 3) turns that enemy's aim to the swapped place. Every kill seen happened inside it (return `exe+0x1E790B`) | func | Runs kh2coop_12632, kh2coop_5224: stored aim mirrored between the games (12 at me, 32 at the other / 32, 12), no crash | 2026-11-08 |
 | `exe+0x1F0C50(gun, start, direction)` | `kGunFire` | Makes one shot of the gun's kind (+0x92); kind 0x25 makes a `gb::ENEMY_HOMING` (L253) | function | bench runs kh2coop_22032 / 19020, 9840 / 28116: each of the 11 calls for kind 0x25 left a new object with vtable `exe+0x5B5CE0` as `*(exe+0xAF8410)`, its target our ship | 2026-11-10 |
@@ -75,6 +76,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x278CB0(selector, a2)` | `kBodyInput` | Ship selection's input: 0 confirm, 1 cancel (Circle), -1 otherwise. Its loop then steps back with `exe+0x2434D0`, so the stack's +0x50 = 1 written first lands on the top menu | fn | Bench `test_gummi_menu.py`: both to the top menu, from either player | 2026-11-08 |
 | `exe+0x2C4050(h)` / `exe+0x2C40C0(h)` / `exe+0x2C6320(h, pax, 0)` / `exe+0x2C6490(h)` | `kHolderZero`, `kHolderEnd`, `kHolderFill`, `kHolderKill` | Effect holder (0x30 bytes, L97): zero it; if the list `exe+0xB63608` has it: kill its effects, unlink, +0 = 0; fill it from a PAX and link it at the list's tail (no check that it's linked already, L259); kill its effects and free their records | fn | Bench `fx_sync1 --limits` runs 7-8: our holder for the other player's Limit (F478) | 2026-11-10 |
 | `exe+0x2C6E00(manager, id, description, attached, 0, 0)` | `kPlayEffect` | Plays a flight effect from the manager at `exe+0xAEA388`; id 1 with a description of position (0,0,0,1), rotation 0, scale (1,1,1,0), +0x30 a matrix pointer, +0x40 u16 1 plays the ship's hit sparks on that matrix | func | Runs kh2coop_33800, kh2coop_25200: non-zero result at each hit of the other ship, sparks in the screenshots | 2026-11-09 |
+| `exe+0x2D9760(command, task)` | `kEffectCmd` | SeqEffect, a scene's effect command (layout L305): an effect copied under a new id (kind 4, then the tie) plays on the twin's Keyblade (F525) | fn | Hook on this build (cutscene_twin.cpp), two-copy bench `twin_blade` | 2026-11-12 |
 | `exe+0x2E4950(kind, arg)` | `kMenuOpenKind` | Opens the menu of a kind (rows of `exe+0x5BA170`, 0x20 each: +0 kind, +2 task, +0x18 an int for the arg), or queues its task while a menu is busy; (0, -1), the Start watcher's call, opens the Start menu (F936) | fn | Bench menu_lab (copy A, trace) | 2026-11-26 |
 | `exe+0x2F9440(list)` | `kListInput` | The menu list's input. Pause items: 0 Continue, 1 Retry, 7 Gummi Menu, 8 World Map; Game Over and results: 0 Retry, 1 Gummi Menu, 2 World Map; -1 no press. Answering -1 holds; -2 closes the pause as Continue (Start closes it, Circle isn't bound); the end lists index a table with anything but -1 | func | Bench `test_gummi_flight.py` main (kh2coop_13712, kh2coop_28712), down (kh2coop_17024, kh2coop_15476) | 2026-11-08 |
 | `exe+0x2FC5B0(list, i)` / `exe+0x2FC920(list, i)` | `kListObject`, `kListReady` | Pause menu party list entry i: its menu object (Sora 0x20000236) / true (AL) when its sheet and model files are there (F802) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
@@ -106,6 +108,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x3A3DD0(kind)` | `kMissionMenuChoice` | A mission's Retry (kind 3) / Quit (kind 4), from its pause or its Game Over menu: ends the mission and asks for the room of its settings' jump 0x8B / 0x8D (F643) | function | Hook on this build; bench `cup_retry` | 2026-11-15 |
 | `exe+0x3AA4C0(actor, out)` | `kGetMovement` | 1/113's work: the stick of the actor's command menu (`*(actor+0xDD0)+0xB50`) through the camera `exe+0x19CE40(1)` (`exe+0x3A7FB0`) into out as (x, 0, z, size); all 0 at rest | fn | Ghidra; two-copy bench rodeo_steer (F794) | 2026-11-22 |
 | `exe+0x3AABE0(settings, arg)` | — | Runs a room settings entry (table `exe+0x2AE6ED0`, picked by `exe+0x3F60D0` as in scene_sync.cpp `SettingsEvent`): its cutscene starts the same frame. Besides walk-in areas (F77), two player sources: an RC of type 0x7F (`exe+0x405440` → `exe+0x3A8B10`, chain `0x3D710B`: Cogsworth's Ask for Help 0xBF → 'bb_event_111', 0x105 → 'bb_event_106') and a dialogue choice (call at `exe+0x3BCFB6`, chain `0x3BCFBB`: Donald's 'Get on.' → 'tt_event_710'; also 'tt_event_806' / '808', 'eh_event_134'); each runs only in the game that pressed. `trap_signal_call` (trap 1/41, `exe+0x42EC90`) jumps here with its two arguments (F959) | fn | Friend's 0xBF bench (two copies, save 92, 2026-11-02 20:13:45: 'command 0xBF (type 0x7F)', scene in the friend's game only); scene-log chains in kept logs; the trap's jump: Ghidra | 2026-11-27 |
+| `exe+0x3B4FC0(actor, step)` | `kStepSound` | The actor's footstep `step`: a motion's frame trigger 2, and step 8, the stop scuff, from the ground-movement step `exe+0x422520` (F1191, that caller Ghidra only); its sound goes through `exe+0x1DE150` (F1193) | fn | Hook on this build (motion_mirror.cpp, STEP_TRACE=1), two-copy bench steps | 2026-12-07 |
 | `exe+0x3B9DA0(actor, vec, speed)` | `kSetMovement` | 1/111's body: copies vec into `+0x10`, normalizes it, `+0x1C` = speed (F786); called before the held step it moves a player at that speed by the game's own movement (F1063) | fn | two-copy benches `claymore --saix`, `claymore_self` | 2026-12-02 |
 | `exe+0x3BCFBB` | — | Return address of the dialogue choice window's call to `exe+0x3AABE0` (at `exe+0x3BCFB6`, args `(u32 window+0x410, 0)`); an RC of type 0x7F reaches `exe+0x3AABE0` by tail jumps with `(*(u16*)(*(actor+0xDD0)+0xA), 0)`, so its call is caught in the player command hook instead (scene_sync.cpp `kChoiceReturn`, puppet.cpp) | addr / rule | scene sync's hold of both on two copies (Cogsworth 0xBF, Donald's 'Get on.') and two PCs, 2026-11-02 | 2026-11-02 |
 | `exe+0x3A1B60(treasure row)` | `kChestTake` | The chest take: the row's item to the player (Ghidra: into a free item slot of the player's character when there is one, else the bag) and the row's chest bit (+0xA) set; first bytes `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20` | fn | MinHook (story sync, friend); the `chest` test command through it: chest 302's bit set and item 2 given, the same bytes as the host's item add (bench) | 2026-10-25 |
@@ -164,6 +167,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x3EF910(kind, slot, 0)` | `kWeaponMotions` | → that kind's weapon motion file name (kind 1 slot 0: `obj/W_EX010.mset`) | fn | copy_blade.cpp asks for it with the model (bench `blade` (two copies, session 44)) | 2026-10-25 |
 | `exe+0x3EFA60` |  | Keyblade weapon update: a weapon that is away (+0x124 bit 0x400) and has a motion for its owner's current one is shown again with its appear flash `exe+0x3B6670(weapon, 0, 1, 0, 0)` (call at exe+0x3EFB64, return exe+0x3EFB69: `kReshowFlashReturn`); with no such motion it is put away | fn | Ghidra + bench: hiding it each frame during 253 or idle = ~60 flashes/s (pool 378 KB); during 252 (no W_EX010 motion) the game keeps it away itself | 2026-10-07 |
 | `exe+0x3EFF20(weapon)` | `kDestroyWeapon` | The game's immediate Keyblade end (L140): hides it, unlinks it from the owner (`+0xD60 + 8 x slot` cleared), ends it, frees its motion state and model instance now; the weapon itself is freed through `exe+0x3B4E80` (a jump: the free hook sees the caller of this function) | fn | copy_blade.cpp ends the copy's Keyblade with it from the two file hooks, then builds a new one: 14 ends in one run, no crash (bench `blade` (two copies, session 44)); bench-only DLL, the free's caller (F1152); Ghidra: it ends with that jump | 2026-12-06 |
+| `exe+0x3F22E0(menu)` | `kConfirm` | Confirms the chosen row of command page 4, non-zero once its command is queued; it takes the row's actor from `menu+0xB80[row]` with no bound (F551, L320) | fn | Hook on this build (target_row.cpp), two-copy bench copy_row | 2026-11-13 |
 | `exe+0x3F6790` / `actor+0xDA8` | `kItemTrigger` | Item trigger (actor): reads the actor's pending item (+0xDA8 u16 item id, +0xDAA, +0xDAC target) and builds the item-use record; only caller exe+0x40DFEA | fn / u16 | MinHook: skipped on the copy and mirrored companions; the friend's crash at exe+0x3F6C94 (null item row) came from a mirrored Auron's stale pending item | 2026-10-06 |
 | `exe+0x3F6D00` item use | `kItemApply` | Called when an item's effect lands (record): +4 item id (0 = done), +8 user actor, +0x14 target character (0 = whole party) | fn | MinHook: logged every item use; setting +4 = 0 cancels it (items on the copy now heal the other player instead) | 2026-10-06 |
 | `exe+0x3F8CE0(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_BB120`, `B_EX140_LV99` and `B_EX150_LV99`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
@@ -187,7 +191,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 
 ### First bytes the DLL checks
 
-Each address the DLL compares with a `k<Name>Bytes` array of its own: before hooking it (`HookFunction`), or before calling or patching it (`CodeMatches`, `SameBytes`, `BytesMatch`, `Code`, `same`, `bytesMatch`, a `memcmp`), with those bytes; a different game build fails these checks and the DLL leaves that part off. Made from `src/dll` on 2026-11-10; every row matched the exe on disk (Steam build above) the same day.
+Each address the DLL compares with a `k<Name>Bytes` array of its own: before hooking it (`HookFunction`), or before calling or patching it (`CodeMatches`, `SameBytes`, `BytesMatch`, `Code`, `same`, `bytesMatch`, a `memcmp`), with those bytes; a different game build fails these checks and the DLL leaves that part off. Made from `src/dll` on 2026-11-10; every row matched the exe on disk (Steam build above) the same day. The 13 rows added on 2026-12-09 matched it that day too.
 
 | Address | Name in code | First bytes checked | Use | File |
 |---|---|---|---|---|
@@ -195,6 +199,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x100810` | `kSaveWrite` | `48 8B C4 56 57 41 56 48 81 EC B0 05 00 00` | hook | coop_save.cpp |
 | `exe+0x103E40` | `kSavePath` | `48 89 5C 24 20 55 56 57 48 81 EC 60 01 00 00` | hook | coop_save.cpp |
 | `exe+0x105810` | `kInputCollector` | `4C 8B DC 56 48 81 EC F0 00 00 00` | hook | kh2coop.cpp |
+| `exe+0x151770` | `kMenuSetTask` | `80 3D 39 EF 7A 00 00 74 0F` | checked | link_menu.cpp |
 | `exe+0x151AE0` | `kGetMission` | `8B 05 1E 51 5C 00 B9 01` | checked | gummi_menu.cpp |
 | `exe+0x151B20` | `kGetRoute` | `8B 05 62 6C 85 00 C3` | checked | gummi_menu.cpp |
 | `exe+0x151B30` | `kGetEx` | `80 3D 55 6C 85 00 00 0F` | checked | gummi_menu.cpp |
@@ -205,7 +210,9 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x153C20` | `kHudSeqFile` | `48 63 C1 48 8D 0D DE 6E 86 00 48 03` | checked | party_hud.cpp |
 | `exe+0x154DB0` | `kSoftReset` | `C6 05 A3 5E 96 00 01 C3` | checked | link_watch.cpp |
 | `exe+0x156770` | `kRoomReady` | `0F B6 05 41 10 5C 00 C3` | hook | load_barrier.cpp |
-| `exe+0x156C90` | `kFadeIn` | `44 88 81 00 01 00 00 C7 81 08 01` | checked | game.hpp (mickey_sync.cpp, scene_sync.cpp) |
+| `exe+0x156C90` | `kFadeIn` | `44 88 81 00 01 00 00 C7 81 08 01` | checked | mickey_sync.cpp |
+| `exe+0x156C90` | `kFadeIn` | `44 88 81 00 01 00 00 C7 81 08 01 00 00 01` | checked | scene_sync.cpp |
+| `exe+0x156CE0` | `kFadeOut` | `44 88 81 00 01 00 00 C7 81 08 01 00 00 03` | checked | scene_sync.cpp |
 | `exe+0x159550` | `kItemWindow` | `4C 8B 05 69 2E 96 00 4C 8B D1` | checked | story_sync.cpp |
 | `exe+0x159650` | `kSetParent` | `40 53 48 83 EC 20 48 8B D9 48 89 91` | checked | party_hud.cpp |
 | `exe+0x164C60` | `kCameraSet` | `48 83 EC 28 83 3D` | checked | mickey_sync.cpp |
@@ -237,6 +244,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x1B3A30` | `kPick` | `4C 8B DC 56 48 81 EC A0 00 00 00` | hook | companion_heal.cpp |
 | `exe+0x1B53B0` | `kThink` | `40 53 48 83 EC 30 8B 81 B8 09 00 00` | hook | companion_sync.cpp, world_census.cpp |
 | `exe+0x1B7D90` | `kUseItem` | `4D 85 C0 0F 84 89 00 00 00` | hook | world_census.cpp |
+| `exe+0x1DE150` | `kPlaySound` | `48 89 5C 24 10 48 89 74 24 18 57` | hook | motion_mirror.cpp |
 | `exe+0x1E6BA0` | `kObjPlace` | `48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9` | checked | gummi_flight.cpp |
 | `exe+0x1E7880` | `kObjectStep` | `40 57 48 83 EC 60 0F B6 81 FC 01 00 00 48 8B F9` | hook | gummi_flight.cpp |
 | `exe+0x1F0C50` | `kGunFire` | `40 55 56 57 48 83 EC 70` | hook | gummi_flight.cpp |
@@ -286,6 +294,8 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x2D0BD0` | `kActorPositionCmd` | `48 89 5C 24 10 55 48 8B EC 48 83 EC 50` | hook | cutscene_twin.cpp |
 | `exe+0x2D1310` | `kSeqPart` | `40 57 48 83 EC 20 48 8B F9 0F BF 49 04` | hook | crown.cpp |
 | `exe+0x2D2160` | `kPlayAnimation` | `40 56 48 83 EC 30 48 8B F1 0F B7 49 04` | hook | cutscene_twin.cpp |
+| `exe+0x2D9760` | `kEffectCmd` | `40 56 48 83 EC 20 48 8B F1 0F BF 49 04` | hook | cutscene_twin.cpp |
+| `exe+0x2E4950` | `kMenuOpenKind` | `40 56 41 56 41 57 48 83 EC 20` | checked | link_menu.cpp |
 | `exe+0x2E4C20` | `kOpenPause` | `48 89 5C 24 08 57 48 83 EC 20` | hook | link_menu.cpp |
 | `exe+0x2EB790` | `kCloseMenu` | `48 83 EC 28 E8` | checked | link_menu.cpp |
 | `exe+0x2F9440` | `kListInput` | `40 55 53 48 8D 6C 24 B1 48 81 EC 98 00 00 00 48 8B 05 A2 FD 45 00 48 33` | hook | gummi_flight.cpp |
@@ -330,6 +340,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x3AABE0` | `kRunSettings` | `40 55 41 56 48 83 EC 28` | hook | scene_sync.cpp |
 | `exe+0x3AB690` | `kForceBattle` | `48 83 EC 28 B9 06 00 00 00 E8` | checked | spawn_sync.cpp |
 | `exe+0x3AB6B0` | `kSetBattle` | `40 53 48 83 EC 20 8B D9 85 C9` | checked | spawn_sync.cpp |
+| `exe+0x3ABBB0` | `kForcePauseList` | `48 89 5C 24 08 48 89 6C 24 10` | checked | link_menu.cpp |
 | `exe+0x3ABC80` | `kSpawnBlocked` | `48 83 EC 28 8B 05 76 57 66 02` | checked | spawn_sync.cpp |
 | `exe+0x3AD9A0` | `kMessage` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | checked / hook | link_menu.cpp, story_sync.cpp |
 | `exe+0x3B0CC0` | `kIconLoad` | `83 F9 FF 74 4D 53 48 83 EC 40` | checked | story_sync.cpp |
@@ -339,6 +350,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x3B4460` | `kBrain` | `40 53 48 83 EC 20 48 8B D9` | hook | aggro.cpp |
 | `exe+0x3B4700` | `kShutdownStart` | `40 53 48 83 EC 20 8B 81 20 01 00 00` | checked | world_sync.cpp |
 | `exe+0x3B4E80` | `kActorFree` | `40 53 48 83 EC 20 8B 81 B8 09 00 00` | hook | form_look.cpp |
+| `exe+0x3B4FC0` | `kStepSound` | `48 89 5C 24 10 48 89 6C 24 18 56` | hook | motion_mirror.cpp |
 | `exe+0x3B57B0` | `kFaceLookup` | `48 89 5C 24 08 48 89 6C 24 10` | hook | party_hud.cpp |
 | `exe+0x3B5FA0` | `kReactionEvent` | `40 53 56 57 48 83 EC 60` | hook | reaction_sync.cpp |
 | `exe+0x3B6510` | `kSetPosTrans` | `48 89 5C 24 08 57 48 83 EC 20 48 8B DA 48 8B F9` | checked | grab_sync.cpp |
@@ -359,6 +371,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x3C86A0` | `kSetMotion` | `48 89 5C 24 08 48 89 74 24 10` | checked | puppet.cpp |
 | `exe+0x3C86A0` | `kSetMotion` | `48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40` | checked | story_sync.cpp |
 | `exe+0x3C88C0` | `kMotionChainSet` | `48 89 5C 24 08 48 89 6C 24 10` | hook | puppet.cpp |
+| `exe+0x3CA470` | `kActScriptHit` | `48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 8B DA` | hook | puppet.cpp |
 | `exe+0x3CEA00` | `kHitPush` | `48 89 5C 24 08 48 89 74 24 10` | hook | puppet.cpp |
 | `exe+0x3CEAB0` | `kHitSpeed` | `48 8B C4 48 81 EC 98 00 00 00` | hook | puppet.cpp |
 | `exe+0x3CF830` | `kAttackNew` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | hook | motion_mirror.cpp |
@@ -379,14 +392,18 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x3DCC10` | `kBarHit` | `48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 05` | checked | world_sync.cpp |
 | `exe+0x3DE080` | `kSummonEnd` | `40 57 48 83 EC 20 48 8B F9` | hook | companion_sync.cpp |
 | `exe+0x3DF930` | `kFactory` | `48 89 5C 24 10 57 48 83 EC 40` | checked / hook | spawn_sync.cpp, world_census.cpp |
+| `exe+0x3DFEB0` | `kObjectEntry` | `40 53 48 83 EC 20 8B C1 8B D1` | checked | spawn_sync.cpp |
 | `exe+0x3E0460` | `kObjectPreload` | `48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20` | checked | spawn_sync.cpp |
 | `exe+0x3E0CC0` | `kWeaponObject` | `48 89 5C 24 08 57 48 83 EC 20` | hook | companion_sync.cpp |
+| `exe+0x3E1840` | `kScriptEvent` | `40 53 55 56 57 41 56 41 57 48 81 EC A8 00 00 00` | hook | puppet.cpp |
 | `exe+0x3E1970` | `kMakeThread` | `48 89 5C 24 08 48 89 6C 24 10` | hook | world_census.cpp |
 | `exe+0x3E39A0` | `kItemRecord` | `48 8B 15 C9 19 64 02 45 33 C0` | checked | story_sync.cpp |
 | `exe+0x3E6100` | `kObjectLoaded` | `48 83 EC 28 E8 57 A0 FF FF A9 F3 FF FF FF` | checked | spawn_sync.cpp |
 | `exe+0x3E7650` | `kLimitPreload` | `40 55 56 41 56 48 83 EC 30` | hook | motion_mirror.cpp |
 | `exe+0x3E81A0` | `kLimitUsable` | `48 89 5C 24 08 48 89 74 24 10 57` | hook | motion_mirror.cpp |
 | `exe+0x3E8F80` | `kFieldSwap` | `40 53 48 83 EC 40 33 D2 C7 44 24 30` | checked | companion_sync.cpp |
+| `exe+0x3ECF30` | `kLevelUp` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18` | hook | copy_sheet.cpp |
+| `exe+0x3F22E0` | `kConfirm` | `48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 40` | hook | target_row.cpp |
 | `exe+0x3F29E0` | `kMenuBuild` | `40 57 48 83 EC 40 48 8B 91 D8 0B 00 00` | hook | mickey_sync.cpp |
 | `exe+0x3F4860` | `kMissionTask` | `48 83 EC 28 E8` | hook | scene_sync.cpp |
 | `exe+0x3F6410` | `kHitEffect` | `48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30` | hook | motion_mirror.cpp |
@@ -2917,6 +2934,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x1B5E30` |  | section 1 | row `exe+0x404A40` |
 | `exe+0x1B7D90` | `kUseItem` |  | F74, F75, L52 |
 | `exe+0x1DC340` | `kLoaderBusy2` |  | F130, L17 |
+| `exe+0x1DE150` | `kPlaySound` | section 1 | F1193 |
 | `exe+0x1E1BA0` |  | section 6 | L224 |
 | `exe+0x1E6BA0` | `kObjPlace` | section 1 | L253 |
 | `exe+0x1E7880` | `kObjectStep` | section 1 |  |
@@ -2973,6 +2991,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2D0BD0` | `kActorPositionCmd` |  | L90 |
 | `exe+0x2D1310` | `kSeqPart` |  | L72 |
 | `exe+0x2D2160` | `kPlayAnimation` |  | F95, L90 |
+| `exe+0x2D9760` | `kEffectCmd` | section 1 | F525, L305 |
 | `exe+0x2E4950` | `kMenuOpenKind` | section 1 | F936, L2114, L2116 |
 | `exe+0x2E4C20` | `kOpenPause` |  | F14, F22, F25, F134, F674, L67 |
 | `exe+0x2EB790` | `kCloseMenu` |  | F134, L67 |
@@ -3021,6 +3040,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3B4700` | `kShutdownStart` |  | F81, F403, L14, L103, L119, L172 |
 | `exe+0x3B4E80` | `kActorFree` | section 1 | L137, L140 |
 | `exe+0x3B4DA0` | `kSetAction` |  | F247, L27, L83 |
+| `exe+0x3B4FC0` | `kStepSound` | section 1 | F1191 |
 | `exe+0x3B50F0` | `kFxPlace` | section 1 | F507, L298 |
 | `exe+0x3B5650` | `kCollision` |  | L30 |
 | `exe+0x3B57B0` | `kFaceLookup` |  | row Face layout (SEQD, entry "face" type 0x19 in… |
@@ -3123,6 +3143,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3EFA60` |  | section 1 |  |
 | `exe+0x3EFB69` | `kReshowFlashReturn` |  | row `exe+0x3EFA60` |
 | `exe+0x3EFF20` | `kDestroyWeapon` | section 1 | F343, L5, L140 |
+| `exe+0x3F22E0` | `kConfirm` | section 1 | F551, L320 |
 | `exe+0x3F29E0` | `kMenuBuild` |  | F45, L32 |
 | `exe+0x3F4860` | `kMissionTask` |  | F107, L81 |
 | `exe+0x3F6790` | `kItemTrigger` | section 1 | F70, F71 |
