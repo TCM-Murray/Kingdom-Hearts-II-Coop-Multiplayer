@@ -2112,6 +2112,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The actor check on a freed address:** (L2266): Confirmed: see F1153.
 - **Frees inside the update pass:** (L2267): Confirmed: see F1152.
 - **The factory hands a crowd's controller back:** (L2276): for a type-22 object the factory `exe+0x3DF930` goes by sub-kind (`+5`): 2 calls `exe+0x425990` (adds 49 members), 3 the area setup `exe+0x427570` (one area); each returns the controller `exe+0x41F7C0` finds, built only when none exists. Sub-kinds per 00objentry: 0x556 is 3, 0x557 is 2. Source: Ghidra, 2026-12-07. To verify: the controller's address live against F1166's.
+- **The capture's motion lookup:** (L2289): the capture `exe+0x3C6CC0(source + 0x158, target, motion, blend)` finds its entry with `exe+0x3C7C50` on the source's controller (the `kFindMotion` lookup); a result below 0 passes a null entry on to `exe+0x3C64A0`, the fault in F690. So `kFindMotion` on the source predicts a missing motion. Source: Ghidra 2026-12-09. To verify: a capture with a motion `kFindMotion` refuses, skipped, and no fault.
 
 ### Spawning, targeting and enemy removal
 
@@ -3075,8 +3076,8 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3C5170` | `kCast` |  | F159, F160, F395, L100 |
 | `exe+0x3C6150` | `kSpellTrigger` |  | F70, F160, row `actor+0xDA0` / `exe+0x3C6150` |
 | `exe+0x3C63E0` | `kFileMotion` |  | F154, F155, F482, L41, L98, L128, L266 |
-| `exe+0x3C6CC0` | `kCapture` |  | F154, F257, L41, L48, L98 |
-| `exe+0x3C7C50` | `kFindMotion` | section 1 | F242, F963, L51, L87, L2137 |
+| `exe+0x3C6CC0` | `kCapture` |  | F154, F257, L41, L48, L98, L2289 |
+| `exe+0x3C7C50` | `kFindMotion` | section 1 | F242, F963, L51, L87, L2137, L2289 |
 | `exe+0x3C8440` | `kMotionSync` |  | F315, L5, L14 |
 | `exe+0x3C86A0` | `kSetMotion` | section 1 | F242, F315, F412, F413, L5, L14, L41, L51, L100 |
 | `exe+0x3C88C0` | `kMotionChainSet` |  | F161, row `exe+0x3C86A0` / `exe+0x3C88C0` |
