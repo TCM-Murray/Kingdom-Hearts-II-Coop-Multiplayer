@@ -170,7 +170,7 @@ every use, or the pointer is only compared.
 **world_census.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :828 g_owners[] .actor / .owner | made object / its maker | ptr + objId | actor R8+R6; owner R10 (aggro.cpp:666 Team, `__try` at aggro.cpp:187) | WorldCensusMadeBy :1425 returns the owner without a check | never (ring) | Y |
+| :820 g_owners[] .actor / .owner / .maker | made object / its maker | ptr + objId + stamp | actor R8+R6; owner R12 (`TakeSeen` at the make :837, its script running) | WorldCensusMadeBy :1431 returns the owner only while `live::Same`, else 0 (logged): the object has our Sora as its player (2026-12-09) | never (ring) | N |
 | :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R10 | MadeFor :870 | never | Y |
 | :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
 | :435 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :438 | ages out | N |
@@ -325,7 +325,7 @@ hand on 2026-12-04; none has been seen to crash.
 Runners-up: crowd_sync.cpp:230-244 writes into crowd members guarded by `g_gone`, the layout and a `__try`; stand_in
 PlaceCopyRide (:358) reads and writes raw, checked once a frame; world_mirror.cpp:673-679 passes a combo-group value
 kept for the whole session back to the game; shared_move.cpp:296 reads `g_own` under `__try` only;
-world_census.cpp:1425 hands a maker pointer that is never cleared to aggro.cpp:666 (`__try` only).
+world_census.cpp:1425 handed a maker pointer that is never cleared to aggro.cpp:666 (`__try` only; checked by `live::Same` since 2026-12-09).
 
 ## 5. What could become the registry's core
 

@@ -1178,7 +1178,10 @@ def jafar_thunder(copies, a, out):
     """TODO 1.322 (F990, L2151): Genie Jafar 07/05 (--slot 62). The dev command 'act' starts an attack on the host's
     Jafar (--what atk_..., default atk_magic_storm, whose motion's callback starts the rain), twice, 40 s apart. Per 5 s for 40 s after each: the thunder bolts
     each game's own script starts (effect 7, 1/21 at pc 2542, and its magic threads, 2/20) and the host calls the friend's
-    game ran (world mirror's count). Both Soras stand still. PASS = no crash (the counts are the finding)."""
+    game ran (world mirror's count). Both Soras stand still. PASS = no crash (the counts are the finding).
+    --what fake (the census maker's liveness, world_census WorldCensusMadeBy): before round 1, 'live fake' on the host's
+    Jafar for 600 frames, so his units F_AL170 (made at the fight's start) find no maker: PASS also needs the host's
+    'maker isn't the one' line. Without it, a normal run: PASS also needs none."""
     import kh2cmd
     host, friend = copies
     load_both(copies, a.slot, a.room)
@@ -1190,6 +1193,11 @@ def jafar_thunder(copies, a, out):
     bolts = lambda c, m: sum(1 for l in c.since(m) if "trap 1/21 " in l and "by B_AL020" in l and "pc 2542" in l)
     threads = lambda c, m: sum(1 for l in c.since(m) if "trap_magic_start_thread(" in l and "by B_AL020" in l)
     mirrored = lambda: max([int(x) for x in re.findall(r"world mirror: host calls run (\d+)", "\n".join(friend.since(marks["B"])))] or [0])
+    refused = lambda: [l for l in host.since(marks["A"]) if "maker isn't the one that made it" in l]
+    if a.what == "fake":
+        jaf = bench.actor_by_model(host, "B_AL020")
+        r = kh2cmd.query(bench.COPIES["A"]["debug"], f"live fake {jaf:X} 600") or ["no answer"]
+        out.append(f"live fake on the host's Jafar {jaf:X}: {r[0][:150]}")
     for round_ in (1, 2):
         jaf = bench.actor_by_model(host, "B_AL020")
         name = a.what if a.what and a.what.startswith("atk_") else "atk_magic_storm"  # its mode-2 callback starts 1934
@@ -1210,7 +1218,9 @@ def jafar_thunder(copies, a, out):
                     bench.screenshot(c.hwnd, os.path.join(OUT, f"jafar_thunder_{round_}_{c.name}.png"))
         out.append(f"round {round_} (bolts / magic threads, since the act): {'; '.join(row)}")
     out.append(f"host calls the friend's game ran (world mirror, last count): {mirrored()}")
-    return all(c.alive() and not c.crash for c in copies)
+    made = [l[:160] for l in host.since(marks["A"]) if "(made by B_AL020)" in l]
+    out.append(f"host: maker refusals {len(refused())} {[l[:170] for l in refused()[:3]]}; follows since the mark {len(made)} {made[:4]}")
+    return all(c.alive() and not c.crash for c in copies) and bool(refused()) == (a.what == "fake")
 
 
 def enter_boss(copies, world, room, prog, model, out):

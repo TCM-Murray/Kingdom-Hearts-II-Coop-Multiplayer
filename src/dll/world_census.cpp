@@ -812,6 +812,10 @@ struct Owner {
     std::uint32_t objId;
     std::uintptr_t owner;
     bool callback;  // host: made in an enemy's callback or a thread one started (rule B's tag)
+    // The maker, taken at the make: its script thread is running then, so it's live (liveness registry). Once it's
+    // freed or the room changes, WorldCensusMadeBy names no maker and the object has our Sora as its player; also
+    // after the registry's map fills, which refuses every take (seen only in 04/11's crowd, after 3 min).
+    live::Held maker;
 };
 Owner g_owners[128];
 int g_ownerNext = 0;
@@ -829,7 +833,8 @@ std::uintptr_t __fastcall HookFactory(std::uint32_t objId, const float* pos, flo
             if (o.actor == a) slot = &o;  // the same memory made again: replace
         if (!slot) slot = &g_owners[g_ownerNext++ % 128];
         const bool callback = AvatarLinkIsHost() && InCallbackLineage();
-        *slot = {a, objId, ScriptActor(), callback};
+        const std::uintptr_t owner = ScriptActor();
+        *slot = {a, objId, owner, callback, live::TakeSeen(owner)};
         if (callback && g_cbTagged++ < 10) {
             char maker[48] = "?";
             Name(slot->owner, maker, sizeof(maker));
@@ -1422,7 +1427,14 @@ std::uintptr_t WorldCensusMadeBy(std::uintptr_t a) {
         if (!InExe(row)) return 0;
         std::uint32_t objId = ReadAt<std::uint32_t>(row);
         for (const Owner& o : g_owners)
-            if (o.actor == a && (o.objId & 0xFFFF) == (objId & 0xFFFF)) return o.owner;
+            if (o.actor == a && (o.objId & 0xFFFF) == (objId & 0xFFFF)) {
+                if (live::Same(o.maker)) return o.owner;
+                static std::uint32_t refused = 0;
+                if (refused++ < 10)
+                    Log("world census: object %#x's maker isn't the one that made it (freed, remade or another room): "
+                        "no maker's player (%u so far)", objId, refused);
+                return 0;
+            }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     return 0;
