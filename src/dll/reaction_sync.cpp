@@ -120,7 +120,8 @@ constexpr std::uint64_t kPressLateFrames = 15;  // 0.25 s
 constexpr std::uint64_t kUseFramesOnce = 600;  // the same for a one-time offer (1/165)
 // shortcut: the friend's press goes reliably but is dropped if still unconfirmed 1 s after it first went, a guess
 // that its RC moment is over by then (a press from the friend's own list has no other time check on the host).
-// Real state: the offer's number, valid while the offer is up (plan step 6). TODO 8.11; 6.3 tests it.
+// Real state: for a boss's offer, its number, which a press names since TODO 1.376 (d2030f3, the check above); a
+// press from the friend's own list still has none. TODO 8.11; 6.3 tests it.
 constexpr std::uint32_t kUseGiveUpMs = 1000;
 // shortcut: after a boss's script makes an RC call (1/237, 1/165) it keeps its target player 1 s, a guess that the
 // RC's setup is over by then (host only, no lag in it). Real state: the boss's script holding a player (the hook

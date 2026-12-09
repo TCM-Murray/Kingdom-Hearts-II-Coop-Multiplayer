@@ -2394,8 +2394,9 @@ void WorldMirrorFrame() {
     std::uint64_t now = GetTickCount64();
     // shortcut: 6.3, the host repeats its RC stop-all once a second while it holds (RepeatedCall); with none for 2 s
     // (the link lost mid-Duel, its end never coming) ours ends here as the host's end would (your pick A, TODO 1.47).
-    // A longer link stall ends ours early and the late repeats stop us again. Upgrade: the stop's state in the host's
-    // world packets, if a two-PC run shows that.
+    // A longer link stall ends ours early and the late repeats stop us again. Not every stop repeats: in one logged run
+    // M_EX950's stop 16 came once, its end 2.6 s later, so ours ended 0.6 s early with the link up. Upgrade: the stop's
+    // state in the host's world packets.
     if (!g_host && g_rcStopReason && now - g_rcStopAt > 2000) {
         std::uint64_t args[16] = {g_rcStopReason};
         auto end = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(6, 47));

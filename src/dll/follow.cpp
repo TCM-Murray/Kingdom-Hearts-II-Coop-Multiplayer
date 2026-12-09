@@ -140,8 +140,9 @@ struct AskedMove {
     bool valid;
 } g_asked {};
 // shortcut: a room request with no load started in 2 s is guessed dropped by the game; a slower start lets a second
-// request stack on it (the teardown crash above). Real state: the game's own pending room request (not found yet).
-// TODO 8.11.
+// request stack on it (the teardown crash above). Real state: likely the game's load task `kLoadTask` (non-zero from a
+// request until its load starts; read below only for a log), though a request made while `exe+0x9BA8D1` is set makes
+// none (L64, Ghidra only); not used here yet (F539). TODO 8.11.
 constexpr std::uint64_t kAskedKeepFrames = 120;  // a request that never starts a load is forgotten after 2 s
 std::uint32_t g_dropped = 0;
 std::uint64_t g_lastDroppedLog = 0;

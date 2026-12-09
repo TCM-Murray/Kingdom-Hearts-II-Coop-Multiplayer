@@ -357,7 +357,7 @@ void CrowdSyncOnPacket(const char* buf, int n) {
 
 bool CrowdSyncFriendMember(std::uintptr_t member, char& result) {
     if (!g_sync || AvatarLinkIsHost() || !g_memberCount) return false;
-    // shortcut: run on the game's thread while packets land on ours; a torn member shows for one frame at most.
+    // One thread: packets land in OnFrame, which ran on the game's update thread in every bench checked (F1157).
     int i = IndexOf(member);
     result = 1;
     if (i < 0) {
@@ -411,7 +411,7 @@ void CrowdSyncFrame() {
     if (!g_sync) return;
     static std::uint64_t frame = 0;
     if (!AvatarLinkIsHost() && g_knockOutCount) {
-        // shortcut: filled on the game's thread, sent on ours; same frame order in practice (like the members' data).
+        // Filled and sent on one thread: the game's updates and OnFrame ran on the same one (F1157).
         for (int k = 0; k < g_knockOutCount; ++k) AvatarLinkSendReliable(&g_knockOut[k], sizeof(Knock), kKnockGiveUpMs);
         g_knockOutCount = 0;
     }

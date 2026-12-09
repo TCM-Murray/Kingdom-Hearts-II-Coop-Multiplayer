@@ -242,7 +242,7 @@ void Step() {
 // Our Sora's level-up rebuilds the player pointer's sheet (L1979), which is the copy while aggro.cpp runs an enemy's
 // script near it.
 // shortcut: our Sora goes back as the list head, not a Drive Form's body, so in a form the level-up's effect plays on
-// the hidden base actor; take aggro.cpp's swapped-out actor if a form level-up there is ever seen.
+// the hidden base actor; take the swapped-out actor (g_swapFrom, below) if a form level-up there is ever seen.
 int __fastcall HookLevelUp(int exp) {
     auto* player = reinterpret_cast<std::uintptr_t*>(Exe(game::kPlayerPtr));
     std::uintptr_t was = *player, sora = 0, sheet = 0;
