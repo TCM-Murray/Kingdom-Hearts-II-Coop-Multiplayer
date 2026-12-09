@@ -2918,6 +2918,14 @@ def xend(copies, a, out):
         out.append(f"TODO 1.369: control back after the move's end: host {h}, friend {f} s; the friend's hand-back "
                    f"{handback[-1] if handback else 'none'}; "
                    f"{'inconclusive (the host never got its own back)' if h is None else control_ok}")
+        # [FORCED FAILURE CASE] KH2COOP_TEST_SHARED_MOVE_MISS=1 (8.16 guard C): the friend refuses the start (logged) and
+        # plays no move of its own (so no laser part and no hand-back), and both games still leave the room
+        if any("KH2COOP_TEST_SHARED_MOVE_MISS=1" in e for e in a.env):
+            fl = copies[1].since(marks["B"])
+            refused = sum("not played on our Xemnas: TEST" in l for l in fl)
+            started = sum("runs its own brain and starts act" in l for l in fl)
+            out.append(f"forced case: the friend's start refused {refused}, own-brain starts {started}")
+            return all(c.alive() and not c.crash for c in copies) and left is not None and refused > 0 and not started
         return all(c.alive() and not c.crash for c in copies) and left is not None and control_ok
     finally:
         stop.append(1)

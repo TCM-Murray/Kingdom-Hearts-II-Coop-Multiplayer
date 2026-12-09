@@ -68,6 +68,7 @@ struct Packet {
 #pragma pack(pop)
 
 bool g_on = false, g_host = false;
+bool g_testMiss = false;  // KH2COOP_TEST_SHARED_MOVE_MISS=1: the friend refuses every start (Start's checks' bench)
 std::uint64_t g_frame = 0;
 
 // Host: the last acts started on each boss of a shared move.
@@ -201,6 +202,17 @@ void Start() {
             g_inbox.netId, g_inbox.act);
         return;
     }
+    // The act start's crash checks, as SharedMoveStartAct's (F403, F407; L331): refused, our Xemnas stays on the host's
+    // brain, as with no bound enemy. KH2COOP_TEST_SHARED_MOVE_MISS=1 (bench only) refuses every start.
+    const char* why = g_testMiss ? "TEST (KH2COOP_TEST_SHARED_MOVE_MISS)" : WorldSyncScriptGone(actor);
+    if (!why && !ReadAt<std::uintptr_t>(actor + kRootThread)) why = "no main AI thread (+0x5B0)";
+    if (why) {
+        Log("shared move: the host's move (host#%u, act '%s') not played on our Xemnas: %s", g_inbox.netId, g_inbox.act, why);
+        return;
+    }
+    std::uint8_t lock = 0;  // logged only: refusing the start here would change the move (yours to pick)
+    if (ReadAny(actor + kActLock, &lock) && (lock & 1))
+        Log("shared move: our Xemnas's act controller ignores starts (+0x4BC bit 0) as act '%s' starts", g_inbox.act);
     std::snprintf(g_ownAct, sizeof(g_ownAct), "%s", g_inbox.act);
     DownedReviveNow("Final Xemnas's desperation move takes our Sora: up at once");  // TODO 1.320, before its capture
     g_own = actor;  // from now on its brain runs (WorldSyncSkipsBrain) and world sync leaves it alone
@@ -237,6 +249,7 @@ void End(const char* why) {
 void SharedMoveInit(bool host) {
     g_host = host;
     g_on = EnvInt("KH2COOP_SHARED_MOVE", 1) == 1;
+    g_testMiss = EnvInt("KH2COOP_TEST_SHARED_MOVE_MISS", 0) != 0;
     if (g_on)
         Log("shared move: on (%s)", host ? "Final Xemnas's desperation move is sent to the friend's game"
                                          : "the host's Final Xemnas desperation move plays in our game too");
