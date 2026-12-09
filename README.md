@@ -165,6 +165,8 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape, or return, which only a second player's jump can reach.
 - The Land of Dragons, Storm Rider: Hang On will work for both players at once (to be made).
 - Pride Lands, Groundshaker: both players will go through its opening grab together and can climb onto its back at once (to be made).
+- The World That Never Was, Armored Xemnas II's buildings: the shield-breaking RC goes to the player the building carried, not the nearer one.
+- Final Xemnas and Data Xemnas: he always goes for the host's Sora, not the nearer player: his grab hands the player's part to Riku, so the host plays Riku while the other player fights on.
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
 - Final Xemnas's cylinders: both players make each cylinder's jump together, not only the one who pressed.
 - Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it (Riku still can).
