@@ -940,9 +940,13 @@ def jafar_rc(copies, a, out):
     and 30: the host's own were ~6295 and ~4963 from its Sora) with its base line and held trace 0; judged: at most
     25 deg off the view's centre, within 1500 of the host's distances, the base kept (no 'set to'). --human B: copy B is
     yours (break his stomach, Roll Up, then Spin Burst); its pad and place aren't scripted; between rounds his arena
-    change (atk_black_storm by the dev command act, every 10 s until it places the copy, at most 2 minutes)."""
+    change (atk_black_storm by the dev command act, every 10 s until it places the copy, at most 2 minutes).
+    --what fake (grab_sync's held grabber, sole-guard fix B): right after Jafar's first grab of the copy in the host's
+    game, 'live fake' on the host's Jafar for 30 frames, so the let go finds the grabber not the one taken: PASS = no
+    crash and the host's 'grabber isn't the one taken' line (the RC's own checks are only listed)."""
     import netbench
     host, friend = copies
+    faked, first = [], host.mark()
     load_both(copies, a.slot, a.room)
     bench.warp(0x07, 0x05, 62)
     bench.wait("both in 07/05", lambda: all(c.room() == (0x07, 0x05) for c in copies), 90, copies)
@@ -1060,6 +1064,12 @@ def jafar_rc(copies, a, out):
                                          for l in friend.since(rc_mark[0]))
         end, put, side = time.time() + (900 if a.human == "B" else 240), 0.0, 0  # yours: 15 minutes
         while time.time() < end and not freed():
+            if a.what == "fake" and not faked:
+                host.lines()
+                if any("B_AL020 grabs the friend's Sora copy" in l for l in host.since(marks["A"])):
+                    import kh2cmd
+                    faked.append(kh2cmd.query(bench.COPIES["A"]["debug"], f"live fake {jaf['A']:X} 30") or ["no answer"])
+                    out.append(f"round {round_}: live fake on the host's Jafar right after his grab: {faked[0][0][:150]}")
             if a.human == "B":  # yours: only the logs are read
                 time.sleep(0.3)
                 for c in copies:
@@ -1129,7 +1139,13 @@ def jafar_rc(copies, a, out):
         c.lines()
         if c.crash or not c.alive():
             raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
-    return ok
+    gone = [l[:200] for l in host.since(first) if "the grabber isn't the one taken" in l]
+    picks = sum("boss B_AL020 let go of the friend's copy" in l for l in host.since(first))
+    out.append(f"host: grabber refusals {len(gone)} {gone[:3]}; let-go boss picks {picks}; the RC's own verdict "
+               f"{'PASS' if ok else 'FAIL'}")
+    if a.what == "fake":
+        return bool(faked) and bool(gone)
+    return ok and not gone
 
 
 def jafar_play(copies, a, out):

@@ -71,7 +71,7 @@ every use, or the pointer is only compared.
 **grab_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :258 g_grabber | actor (the grabbing enemy) | ptr | R10+R8 | - (Trace and Model are `__try`; :4061 passes it to AggroBossActedOn after the grab) | never (overwritten :736) | Y |
+| :260 g_grabber, g_grabberHeld | actor (the grabbing enemy) | ptr + stamp | R12 (`TakeActor` at the grab's start, StartGrab) + R8 (compares) | `live::Same` before Trace reads it and before the let go passes it to AggroBossActedOn; else no boss pick (logged) (2026-12-09); Model reads through ReadAt | never (overwritten at the next grab) | N |
 | :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R10 (log Model) + R8 + R7a | - | :3296; free hook GrabSyncOnActorFree :3776 (:3781) | Y |
 | :320 g_launchBy | actor | ptr + frame | R8+R5 (60 frames) | GrabSyncCopyLaunchedBy :3552 | never | N |
 | :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2519 | only its flag is cleared | Y |

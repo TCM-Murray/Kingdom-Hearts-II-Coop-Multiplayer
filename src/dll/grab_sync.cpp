@@ -258,6 +258,7 @@ Event g_queue[32];  // this frame's calls, sent at its end (SendQueued)
 int g_queueCount = 0;
 bool g_grab = false;           // the copy is grabbed (since its first grab call)
 std::uintptr_t g_grabber = 0;
+live::Held g_grabberHeld;  // g_grabber, taken at the grab's start: read (Trace) or passed on (the let go) only while live::Same
 std::uint64_t g_grabFrame = 0, g_lastOpFrame = 0, g_freeSince = 0;
 std::uint32_t g_sent = 0, g_heldBack = 0, g_grabs = 0;
 // A capture that leaves its player moving is placed by that player's own game (your rule 2026-12-01, DECISIONS; TODO
@@ -523,7 +524,7 @@ void Trace(std::uintptr_t copy) {
     if (!g_trace || (g_frame - g_grabFrame) % 6 || g_traceLines >= 600) return;
     char by[160] = "-", us[160] = "-";
     __try {
-        if (g_grabber) TraceOne(by, sizeof(by), g_grabber);
+        if (g_grabber && live::Same(g_grabberHeld)) TraceOne(by, sizeof(by), g_grabber);
         if (copy) TraceOne(us, sizeof(us), copy);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
@@ -739,6 +740,7 @@ void StartGrab(std::uintptr_t by) {
     if (g_grab) return;
     g_grab = true;
     g_grabber = by;
+    g_grabberHeld = live::TakeActor(by);
     g_grabFrame = g_frame;
     g_freeSince = 0;
     ++g_grabs;  // b41467a dropped it (the log's #n stayed 0)
@@ -4216,7 +4218,11 @@ void GrabSyncFrame() {
                 e.op = kOpRelease;
                 Queue(e);
                 if (!g_followGrab) {
-                    AggroBossActedOn(g_grabber, true, "let go of");
+                    static std::uint32_t gone = 0;
+                    if (live::Same(g_grabberHeld)) AggroBossActedOn(g_grabber, true, "let go of");
+                    else if (gone++ < 20)
+                        Log("grab sync: the grabber isn't the one taken at the grab (freed, remade or another room): "
+                            "no boss pick at its let go (%u so far)", gone);
                 } else {  // a follow's: the boss's script goes on with our Sora, which led it (TODO 1.338 step 3)
                     g_followGrab = false;
                     if (g_followerLetGo++ < 20)
