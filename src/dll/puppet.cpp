@@ -1789,10 +1789,11 @@ void QuietHeldCopyHit(std::uintptr_t v, std::uintptr_t h) {
     }
 }
 
-// TODO 1.75-1.77: the game's hit apply on the copy in our game (host). The copy shares our Sora's stat record, so
-// the game's survive rules would trim the damage with OUR HP and abilities (and a hit trimmed to 0 never reached
-// HookApplyStatDelta). The raw damage and the hit's details go to the friend instead, whose game runs the same
-// rules on its own Sora (OurHitRules). The game's own apply still runs: its HP change on the copy is blocked.
+// TODO 1.75-1.77: the game's hit apply on the copy in our game (host). The copy has its own stat sheet from the
+// friend's record (copy_sheet.cpp, TODO 3.16), but the game's survive rules also read states that live only in the
+// friend's game (its Limit, invincibility after a hit, its reaction). The raw damage and the hit's details go to the
+// friend instead, whose game runs the same rules on its own Sora (OurHitRules). The game's own apply still runs: its
+// HP change on the copy is blocked.
 void __fastcall HookApplyHit(void* victim, void* hit) {
     auto v = reinterpret_cast<std::uintptr_t>(victim), h = reinterpret_cast<std::uintptr_t>(hit);
     LogHitCompare(v, h);

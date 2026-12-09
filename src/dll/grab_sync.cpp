@@ -114,7 +114,8 @@
 // runs the same call on its Sora, holds it there until a held place sampled after it is due and follows only those,
 // and a capture after it is put back there. One script step's calls run in the same frame, and a held stream doesn't
 // start before the grab's calls that wait behind a scene camera. KH2COOP_GRAB_PLACE=0 turns these off (control runs).
-// Not covered: trap_obj_set_pos_trans (1/217: Data Xaldin, the lamp, Final Xemnas's scenes, F503).
+// trap_obj_set_pos_trans (1/217: Data Xaldin, the lamp, Final Xemnas's scenes, F503) goes too since TODO 1.171
+// (kOpPlaceTrans, in a grab or just before one); benched only in the cylinders' jumps.
 // GRAB_SYNC=0 in kh2coop.ini turns it off (both PCs).
 
 #include <windows.h>
