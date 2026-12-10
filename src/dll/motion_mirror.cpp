@@ -1758,8 +1758,16 @@ std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor)
         // (Port Royal's barrel is thrown by the hit of the motion it captured the copy into, TODO 1.225); the
         // friend's game sends no claim for it then (puppet.cpp ClaimNoHpHit). An enemy with HP: not while any script
         // holds the copy, as the friend's game claims nothing then (TODO 1.84).
-        bool here = byClaim == 2 ? GrabSyncCopyHeld() : GrabSyncCopyHookedBy(actor);
-        if (copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10)) == copy && !here) return 0;
+        // TODO 1.244: a capture with no hook counts too (the carousel's Spin, F714): the friend's game claims nothing
+        // while it holds its Sora (GrabSyncOurSoraHeldBy), and with the hook alone neither game landed its 964.
+        bool hooked = byClaim == 1 && GrabSyncCopyHookedBy(actor);
+        bool here = byClaim == 2 ? GrabSyncCopyHeld() : hooked || GrabSyncCopyHeldBy(actor);
+        bool swing = copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10)) == copy;
+        if (swing && !here) return 0;
+        static std::uint32_t heldLogs = 0;
+        if (swing && byClaim == 1 && !hooked && heldLogs < 20 && ++heldLogs)  // a check only: does the game take it
+            Log("motion mirror: the copy's swing on our %s, which holds the copy with no hook: %s (TODO 1.244)",
+                Model(actor), g_realCanHit(attack, actor) ? "it lands here" : "the game's own check refuses it");
     }
     if (g_on && attack)
         for (std::uintptr_t q : g_quietAttacks)

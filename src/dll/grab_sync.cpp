@@ -4075,6 +4075,12 @@ bool GrabSyncCopyHookedBy(std::uintptr_t actor) {
     return copy && ReadAny(copy + kHook, &thread) && thread && ReadAny(thread + 0x60, &owner) && owner == actor;  // +0x60: a thread's owner (F670)
 }
 
+bool GrabSyncCopyHeldBy(std::uintptr_t actor) {
+    if (!g_on || !g_host || !actor || !g_grab || g_grabber != actor) return false;
+    std::uintptr_t copy = PuppetCloneActor();
+    return copy && StillGrabbed(copy);
+}
+
 bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float out[8], std::int32_t* motion) {
     __try {
         if (!weapon || !holder || DecodeHandle(ReadAt<std::uint32_t>(weapon + game::kActorParent)) == holder) return false;

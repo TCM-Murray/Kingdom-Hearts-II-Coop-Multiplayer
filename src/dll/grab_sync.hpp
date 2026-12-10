@@ -74,6 +74,9 @@ void GrabSyncLeadAgain(std::uintptr_t target, std::uint32_t command);
 // Host: this actor's grab of the friend's copy is on (the grab the friend's game is told of, so its Sora is captured
 // by it there), and a script thread of it holds the copy by a hook now. Whatever its team.
 bool GrabSyncCopyHookedBy(std::uintptr_t actor);
+// Host: this actor's grab of the copy is on and the copy is still held (a hook, a capture with no hook, a parent): the
+// same reach as the friend's GrabSyncOurSoraHeldBy, under which its game claims no hit on that actor (TODO 1.244).
+bool GrabSyncCopyHeldBy(std::uintptr_t actor);
 // Both games: the other player rides a board each game runs for its own player (world_sync.cpp's carriers, TODO
 // 1.200): our own board goes on the copy and plays the board's part of the rider's motion; motion < 0 = the ride
 // ended, the board is let go. The caller has checked that both are live actors.
