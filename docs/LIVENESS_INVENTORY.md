@@ -40,7 +40,7 @@ every use, or the pointer is only compared.
 **puppet.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R11 at :914; R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | none |
+| :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R11 at :914; R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; PuppetCopyDrawn (2026-12-10, TODO 1.388 / 1.402: motion_mirror's CopyHere, for an effect drawn at the copy during a clash's update pause) has the same checks without the frame stamp; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | none |
 | :238 g_cloneSeen | actor | ptr | R8 | - | :3693; load :3671 | N |
 | :237 g_removed | actor | ptr | R8+R7 | - | room or load :3685 | N |
 | :256 g_actor | actor (the copy we drive) | ptr | R10+R7 | Release :330 | Release | Y |
@@ -95,6 +95,9 @@ every use, or the pointer is only compared.
 | :3609 g_lead.holder | actor (boss) | ptr + epoch | R8+R6 | GrabSyncHostLeads :3612 | new epoch | N |
 | :3672 g_thrown.weapon | weapon actor (the copy's thrown Keyblade) | ptr + bone | R8+R4 (no stamp: the weapon comes from the copy's slot at each call; your pick 2026-12-06) | GrabSyncThrownWeapon :3674 | :3684 only (0.2 s idle) | N |
 | :3713 g_zoneBoard, :3714 g_zoneRow | actor (Hop On board) | ptr + row | R6+R8 | ZoneBack :3731 | GrabSyncForgetRide :3741 | N |
+| g_block.by, g_block.copy (TODO 1.387, 2026-12-10) | actor (the kBothBlocks boss), actor (copy) | ptr + world sync epoch + frame | R8+R6+R5 (4 s) + R4 | InBlockWindow (the boss compared with the caller's live actor before its motion is read), BlockSoras (the copy compared with a fresh PuppetCloneActor, our Sora a fresh list-head read) | BlockFollowFrame after 4 s | N |
+| g_block.capture[], g_block.push[] | the act's call arguments (the boss tagged) | values | R8 (made again only inside that boss's own run, InBlockWindow) | RepeatOnOther: the other Sora's handle decoded again | with g_block | N |
+| g_strikeHit[].attack, g_strikeBy | attack, actor | ptr + frame | R8+R5 (2 frames) | only compared | overwritten | N |
 
 **shared_move.cpp**
 | name | kind | holds | rule | check | cleared | Try |
