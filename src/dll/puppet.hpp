@@ -115,6 +115,7 @@ void PuppetAfterPadRead(std::uintptr_t thread, bool pressed, int bit, std::uint6
 // The copy while it is still in this room but not updated for a few frames (a menu or a pause), else 0: not gone,
 // only not to be touched now (PuppetCloneActor is 0 meanwhile).
 std::uintptr_t PuppetCopyPaused();
+std::uintptr_t PuppetCopyDrawn();  // the copy as CloneAlive checks it, its frame stamp left out (a clash pause)
 // Why the copy isn't in a quiet moment for a Keyblade rebuild (the crash review's 5.2.3), or null: held by a script,
 // grabbed, down, captured, airborne, in another bank's motion (a Limit, a reaction command) or attacking (150-199).
 const char* PuppetCopyBusy();

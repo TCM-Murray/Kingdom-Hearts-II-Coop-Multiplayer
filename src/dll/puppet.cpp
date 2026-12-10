@@ -3640,6 +3640,16 @@ live::Held PuppetCloneHeld() {
     return copy && g_cloneHeld.at == copy ? g_cloneHeld : live::Held{};
 }
 
+// CloneAlive's checks without its frame stamp: the copy for an effect drawn at it while the game holds its update for a
+// few frames (a clash, TODO 1.388 / 1.402); the handle and the class prove the slot still holds a player.
+std::uintptr_t PuppetCopyDrawn() {
+    if (!g_enabled || !g_clone || g_clone == g_removed) return 0;
+    if (*reinterpret_cast<const volatile std::uint16_t*>(ExeBase() + game::kNow) != g_cloneRoom) return 0;
+    if (*reinterpret_cast<const volatile std::uint8_t*>(ExeBase() + game::kInField) == 0) return 0;
+    return DecodeHandle(*reinterpret_cast<const volatile std::uint32_t*>(g_clone + 8)) != 0 && IsPlayerClass(g_clone)
+               ? g_clone : 0;
+}
+
 std::uintptr_t PuppetCopyPaused() {
     std::uint16_t room = 0;
     bool paused = g_enabled && g_clone && g_clone != g_removed && g_frame - g_cloneFrame > 2;
