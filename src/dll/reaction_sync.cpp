@@ -1385,17 +1385,32 @@ bool BookCall(int index, std::uintptr_t boss) {
 // Host: which player an offer from `source` goes to (see the top of this file): 1 our Sora, 2 the friend's copy, 0 the
 // one its script sees as the player. `why` names the rule for the log.
 int OfferTo(std::uintptr_t source, const char** why) {
+    // A kBothBlocks boss's attack landing: the Sora in its RC it touched is the player its act takes (TODO 1.387)
+    if (const int touched = GrabSyncStrikePlayer(source)) {
+        *why = touched == 1 ? "its attack touched our Sora in its RC" : "its attack touched the copy in its RC";
+        return touched;
+    }
     // The player whose command on it runs and whose capture by it still plays (hook or not), before a grab of the other
     // one: the act's calls on 'the player' belong to the user (TODO 1.392, F1203: Sephiroth's 664 clash grabbed the
     // copy in the frame it caught our Sora, its push for our Sora went to the copy, and our Sora never left 253).
+    // Both: our Sora, except for a kBothBlocks boss: there the first to press stays the player (ties: our Sora), so a
+    // script thread that keeps 'the player's capture id from its own run sees the same one (TODO 1.387, F1222: with
+    // ours first, the friend's earlier thread saw our Sora's id and ended Sephiroth's block for both, L2291).
+    // shortcut: once the first presser's capture ends the player turns to the other while it's still held (an earlier
+    // thread would see a new id); per-thread players if a boss's later act needs the second one.
+    bool runs[2];
     for (int i = 0; i < 2; ++i) {
-        const bool copy = i == 1;
-        const Used& u = copy ? g_friendUsed : g_hostUsed;
-        if (u.boss == source && g_frame - u.frame <= kFollowFrames && GrabSyncCapturing(source, copy)) {
-            *why = copy ? "the friend's command on it runs and it still captures the copy"
-                        : "our command on it runs and it still captures our Sora";
-            return copy ? 2 : 1;
-        }
+        const Used& u = i ? g_friendUsed : g_hostUsed;
+        runs[i] = u.boss == source && g_frame - u.frame <= kFollowFrames && GrabSyncCapturing(source, i == 1);
+    }
+    if (runs[0] || runs[1]) {
+        const bool copy = runs[1] && (!runs[0] || (GrabSyncBothBlocks(source) && g_friendUsed.pressed < g_hostUsed.pressed));
+        *why = copy ? (runs[0] ? "both commands on it run and it captures both: the friend pressed first"
+                               : "the friend's command on it runs and it still captures the copy")
+                    : (runs[1] ? (GrabSyncBothBlocks(source) ? "both commands on it run and it captures both: our player pressed first"
+                                                             : "both commands on it run and it captures both: ours")
+                               : "our command on it runs and it still captures our Sora");
+        return copy ? 2 : 1;
     }
     int held = GrabSyncHolding(source);
     if (held) {

@@ -24,6 +24,8 @@ std::uintptr_t WorldMirrorActorArg(std::uint64_t arg);
 // Friend: grab sync just began the host's scope view here: run its scope states that came before (TODO 1.82 Part 2).
 void WorldMirrorScopeStarted();
 // Host: a script call in the set above just ran (arguments as the script passed them, result if it returns one).
+// Host, TODO 1.387: a live script-made attack's owner, id and the script's pc at trap_attack_new, or false.
+bool WorldMirrorScriptAttack(std::uintptr_t attack, std::uintptr_t* owner, std::int32_t* id, std::int32_t* pc);
 void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result);
 void WorldMirrorOnPacket(const char* buf, int n);         // a "KH2V" packet from the host (friend side)
 void WorldMirrorOnStatePacket(const char* buf, int n);    // a "KH2Y" packet: the host's effect and rotation states

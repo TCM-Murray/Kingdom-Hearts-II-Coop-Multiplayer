@@ -453,6 +453,7 @@ struct HostAttack {
     std::uint64_t attack;  // the script's value for it (what trap_attack_strike / free get)
     std::uintptr_t owner;
     std::uint64_t id, group, flags;  // trap_attack_new's arguments as the script passed them
+    std::int32_t pc;                 // the script's pc at that call (F140), as the trap log shows it
 };
 HostAttack g_attacks[32];
 int g_attackNext = 0;
@@ -2060,7 +2061,9 @@ void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
         std::uintptr_t owner = argc >= 4 ? ActorArg(args[0]) : 0;
         if (!owner || !result) return;
         if (!WorldSyncShared(owner)) return;  // enemies, field objects and NPCs only
-        g_attacks[g_attackNext++ % 32] = {result, owner, args[1], args[2], args[3]};
+        std::int32_t pc = -1;
+        if (const std::uintptr_t thread = WorldCensusScriptThread()) ReadAny(thread + 8, &pc);
+        g_attacks[g_attackNext++ % 32] = {result, owner, args[1], args[2], args[3], pc};
         return;
     }
     int i = 0;
@@ -2101,6 +2104,20 @@ void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
     }
 }
 }  // namespace
+
+// Host, TODO 1.387: the owner, id and pc a live script-made attack was made with (trap_attack_new, kept until its
+// trap_attack_free; the script's value is a handle), or false. `attack` is the game's attack object (the hit pass's).
+bool WorldMirrorScriptAttack(std::uintptr_t attack, std::uintptr_t* owner, std::int32_t* id, std::int32_t* pc) {
+    if (!g_on || !g_host || !attack) return false;
+    for (const HostAttack& h : g_attacks)
+        if (h.attack && DecodeHandle(static_cast<std::uint32_t>(h.attack)) == attack) {
+            *owner = h.owner;  // only compared by the caller
+            *id = static_cast<std::int32_t>(h.id);
+            *pc = h.pc;
+            return true;
+        }
+    return false;
+}
 
 void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result) {
     // No argument: only a mission's call or a room's (Pete's curtain, secure mode) is one of ours.

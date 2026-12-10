@@ -446,6 +446,7 @@ bool g_holdCamera = true;
 // Friend: an enemy the host runs grabs no Sora with its own script here (RefuseOwnGrab); KH2COOP_SCRIPT_GRAB_GUARD=0: off.
 bool g_scriptGrabGuard = true;
 bool g_scriptGrabEnd = true;  // KH2COOP_SCRIPT_GRAB_END: a refused grab's one-shot script run ends there (TODO 1.197)
+bool g_blockMiss = false;  // KH2COOP_TEST_BLOCK_FOLLOW_MISS=1: no touch counts (the script's own choice: the forced run)
 std::uint32_t g_scriptGrabsRefused = 0, g_scriptRunsEnded = 0, g_scriptRunsKept = 0;
 std::uint32_t g_traceLines = 0;
 
@@ -2217,6 +2218,7 @@ void GrabSyncInit(bool host) {
     g_releaseNoBlend = EnvInt("KH2COOP_RELEASE_NOBLEND", 1) == 1;
     g_scriptGrabGuard = EnvInt("KH2COOP_SCRIPT_GRAB_GUARD", 1) == 1;
     g_scriptGrabEnd = EnvInt("KH2COOP_SCRIPT_GRAB_END", 1) == 1;
+    g_blockMiss = EnvInt("KH2COOP_TEST_BLOCK_FOLLOW_MISS", 0) == 1;  // TODO 1.387's forced run
     g_placeSync = EnvInt("KH2COOP_GRAB_PLACE", 1) == 1;
     if (g_on && !g_placeSync) Log("grab sync: a script's place for the held copy not sent / not followed (GRAB_PLACE=0)");
     if (g_on)
@@ -2443,15 +2445,23 @@ void FreeJumpFollower() {
 // swapped), through our hooks. After a facing: the follower moves kJumpSide along it, so the two paths run side by side
 // (a cylinder's jump runs across its jumper's facing: to its right, the follower trailed behind on the same line, your
 // look 2026-12-03).
-void JumpFollowRepeat(int index, const std::uint64_t* args, int actorArg, std::uintptr_t follower) {
-    const std::uint32_t h = HandleOf(follower);
-    if (!h || DecodeHandle(h) != follower) return;
+// A script's call (table 1) made again on `other` (args copied, its actor argument swapped), through our hooks: grab
+// sync sends the copy's to the friend's game, the world mirror our Sora's. -1: `other` has no live handle.
+int RepeatOnOther(int index, const std::uint64_t* args, int actorArg, std::uintptr_t other) {
+    const std::uint32_t h = HandleOf(other);
+    if (!h || DecodeHandle(h) != other) return -1;
     std::uint64_t in[16] = {};
     std::memcpy(in, args, sizeof(std::uint64_t) * 4);
     in[actorArg] = kTagAddr | h;
     g_inJumpCall = true;
     const bool ran = WorldCensusCallHooked(1, index, in);  // its own __try puts the thunk's depth back after a fault
     g_inJumpCall = false;
+    return ran ? 1 : 0;
+}
+
+void JumpFollowRepeat(int index, const std::uint64_t* args, int actorArg, std::uintptr_t follower) {
+    const int ran = RepeatOnOther(index, args, actorArg, follower);
+    if (ran < 0) return;
     if (!ran) {
         ++g_jump.failed;
         Log("grab sync: jump follow: %s on %s not made (exception, or the call isn't hooked)",
@@ -2540,6 +2550,270 @@ void JumpFollowFrame() {
     if (!JumpSoras(leader, follower)) return JumpFollowEnd("the room changed, or the copy is gone or was made again");
     if (!ReadAny(leader + kHook, &hook) || !hook) return JumpFollowEnd("the script let go of the Sora it took");
     if (g_frame - g_jump.frame > kJumpMaxFrames) return JumpFollowEnd("30 s: its end never came");
+}
+
+// EXCEPTION TABLE of 'a boss's RC success goes to the player alone' (the gates: memory 'exceptions-to-general-rules';
+// docs/DECISIONS.md 'Exceptions to the general rules'). A boss whose RC holds each user in one capture, with one
+// 'pressed' flag for both, and whose attack touching a Sora starts one success act on 'the player' (F1222, F1223,
+// F1224-F1226). With two Soras the act went to whoever the script called the player, touched or not. A row, by the touches
+// of its attack (the boss's attack handler on a Sora: 1/309 names it, 2/25 reads the attack), your picks 2026-12-10:
+// - the player is the Sora in its RC the attack touched (one only), until the act's release push;
+// - both touched in their RC: the act's block capture and release push (1/13) are made on the other too, its other
+//   calls (attack, whiteout, camera) once. The attack's motion goes on through the act (one-player trace: 204 until
+//   the act's update ~2.3 s later): a touch on the other one while the boss is still in the motion it had at the
+//   block starts its block then (the script, its flag cleared by then, would give it nothing or its combo);
+// - the attack touching a Sora out of its RC while the other's runs or blocks: a plain hit, the attack's own damage
+//   only (its id held from the script, so neither the presser's block nor his combo starts on it): your pick A
+//   2026-12-10 (his combo there cut the presser's block, MODLOG session 100).
+// Nothing else may name a boss for this: add a row, with why and its TODO number. At 5 rows, stop and rethink.
+struct BothBlockRow {
+    const char* model;
+    std::int32_t held;    // the RC's capture of its user
+    std::int32_t block;   // the success act's capture of the player
+    std::int32_t strike;  // the attack (2/25's id) whose touch starts the act
+    std::int32_t clash;   // the attack the act makes against the block (its sparks; in one-player it meets only that)
+    std::int32_t clashPc; // ... the pc of its trap_attack_new (the same id also makes the combo for not pressing)
+};
+constexpr BothBlockRow kBothBlocks[] = {
+    // Sephiroth's opening RC 664: both Soras block at once (your pick 2026-12-07, how: 2026-12-10; TODO 1.387).
+    {"N_HB630", 252, 253, 1353, 1354, 10613},  // 1354: block pc 10613, combo pc 442 (F1228, F1234)
+};
+
+// The act's block, from its capture to its release push (TODO 1.387). Kept across frames: the boss, only compared
+// with the running script's actor; the copy, only compared with PuppetCloneActor(); the epoch. Our Sora is read again
+// each time.
+struct BlockFollow {
+    bool live;
+    bool copyLeads;  // the act took the copy
+    bool follows;    // the other Sora blocks too
+    std::uint32_t epoch;
+    std::uintptr_t by, copy;
+    std::uint64_t frame;
+    std::uint64_t checkAt;  // after its release push: the frame the follower is checked for a block still playing
+    std::int32_t block;
+    std::int32_t bossMotion;   // the boss's motion at the block: its attack can touch while it plays (read in its run)
+    bool pushed;               // the act's release push on the player came
+    std::uint64_t capture[4];  // the act's block capture's and push's arguments, made again for a later touch (the
+    std::uint64_t push[4];     // boss's script runs then)
+};
+BlockFollow g_block{};
+std::uint32_t g_blockLogs = 0;
+constexpr std::uint64_t kBlockMaxFrames = 240;   // 4 s: the boss's motion never changed (one-player: ~2.3 s)
+constexpr std::uint64_t kBlockFreeFrames = 150;  // 2.5 s after the push (253 ends ~1.3 s after it, F1204)
+
+// The row boss's attack handler on each Sora: the attack value, only compared, and the frame.
+struct StrikeHit {
+    std::uint64_t attack;
+    std::uint64_t frame;
+};
+StrikeHit g_strikeHit[2]{};  // [0] our Sora, [1] the copy
+
+int g_strikeAsked = -1;      // the Sora of the boss's last 1/309, until its 2/25
+std::uintptr_t g_strikeBy = 0;  // only compared
+constexpr std::uint64_t kStrikeFrames = 2;  // touch, the act's capture a frame later, its push the frame after
+
+const BothBlockRow* BothBlockRowOf(std::uintptr_t by) {
+    const char* model = by ? Model(by) : "";
+    for (const BothBlockRow& row : kBothBlocks)
+        if (!std::strcmp(model, row.model)) return &row;
+    return nullptr;
+}
+
+// A Sora in the row's RC capture by `by` now: its press runs.
+bool InRowRc(std::uintptr_t by, const BothBlockRow* row, std::uintptr_t sora, bool copy) {
+    std::int32_t motion = -1;
+    return sora && GrabSyncCapturing(by, copy) && ReadAny(sora + game::kActorMotion, &motion) && motion == row->held;
+}
+
+// The block's window for `by`, the running script's actor (so its motion is read live): from the block capture while
+// the boss is still in the motion it had then.
+bool InBlockWindow(std::uintptr_t by) {
+    std::int32_t motion = -1;
+    return g_block.live && by && by == g_block.by && g_block.epoch == WorldSyncEpoch() &&
+           g_frame - g_block.frame <= kBlockMaxFrames && ReadAny(by + game::kActorMotion, &motion) &&
+           motion == g_block.bossMotion;
+}
+
+bool Touched(int i) {
+    return !g_blockMiss && g_strikeHit[i].frame && g_frame - g_strikeHit[i].frame <= kStrikeFrames;
+}
+
+// GrabSyncHolds, host: 1/309 or 2/25 by a kBothBlocks boss. True: hold the 2/25 (its script reads id 0).
+bool NoteStrikeHit(int table, const std::uint64_t* args) {
+    static bool inside = false;  // our own 2/25 below comes through here again
+    const std::uintptr_t by = WorldCensusScriptActor();
+    const BothBlockRow* row = BothBlockRowOf(by);
+    if (inside || !row) return false;
+    std::uintptr_t ours = 0;
+    const std::uintptr_t copy = PuppetCloneActor();
+    ReadAny(ExeBase() + game::kListHead, &ours);
+    if (table == 1) {  // its target may come tagged 0x3F3F3F40 (F1008): matched by its handle
+        const std::uintptr_t who = DecodeHandle(static_cast<std::uint32_t>(args[0]));
+        g_strikeAsked = !who ? -1 : who == ours ? 0 : who == copy ? 1 : -1;
+        g_strikeBy = by;
+        return false;
+    }
+    const int i = g_strikeAsked;
+    g_strikeAsked = -1;
+    if (i < 0 || by != g_strikeBy) return false;
+    g_strikeHit[i] = {args[0], g_frame};
+    const std::uintptr_t me = i ? copy : ours, other = i ? ours : copy;
+    if (g_blockMiss || !me || !other) return false;
+    // In the block's window, on the other one: this touch is ours to decide (the follower already blocking is left to
+    // the script). Before it: only a Sora out of its RC while the other's runs.
+    const bool late = InBlockWindow(by) && copy == g_block.copy && g_block.copyLeads != (i == 1);
+    const bool inRc = InRowRc(by, row, me, i == 1);
+    if (late ? g_block.follows : (inRc || !InRowRc(by, row, other, i == 0))) return false;
+    std::uint64_t in[16] = {};
+    in[0] = args[0];
+    inside = true;
+    const bool ran = WorldCensusCallHooked(2, 25, in);
+    inside = false;
+    if (!ran || static_cast<std::int32_t>(in[0]) != row->strike) return false;
+    const char* who = i ? "the copy" : "our Sora";
+    if (late && inRc) {
+        g_block.follows = true;
+        const int made = RepeatOnOther(29, g_block.capture, 1, me);
+        const int pushed = made > 0 && g_block.pushed ? RepeatOnOther(13, g_block.push, 0, me) : 0;
+        if (g_block.pushed) g_block.checkAt = g_frame + kBlockFreeFrames;
+        Log("grab sync: block follow: %s's attack %d touched %s in its RC %.2f s after the act took %s: its block %s%s",
+            Model(by), row->strike, who, (g_frame - g_block.frame) / 60.0, i ? "our Sora" : "the copy",
+            made > 0 ? "made now" : "not made (no handle, or an exception)",
+            !g_block.pushed ? "" : pushed > 0 ? ", its release push too" : ", its release push not made");
+        return true;
+    }
+    // Out of its RC: a plain hit (your pick A 2026-12-10): its damage is already applied, the script reads id 0.
+    static std::uint32_t told = 0;
+    if (told++ < 20)
+        Log("grab sync: block follow: %s's attack %d touched %s out of its RC while %s's RC %s: a plain hit, no block "
+            "or combo for it (your pick A 2026-12-10; %u so far)", Model(by), row->strike, who,
+            i ? "our Sora" : "the copy", late ? "blocks" : "runs", told);
+    return true;
+}
+
+// The follow's two Soras now (false when one is gone or isn't the follow's).
+bool BlockSoras(std::uintptr_t& leader, std::uintptr_t& follower) {
+    std::uintptr_t ours = 0;
+    const std::uintptr_t copy = PuppetCloneActor();
+    leader = follower = 0;
+    if (g_block.epoch != WorldSyncEpoch() || !copy || copy != g_block.copy || !ReadAny(ExeBase() + game::kListHead, &ours) ||
+        !ours)
+        return false;
+    leader = g_block.copyLeads ? copy : ours;
+    follower = g_block.copyLeads ? ours : copy;
+    return true;
+}
+
+// GrabSyncHolds, table 1, host: a kBothBlocks boss's block capture (1/29) or release push (1/13) on a Sora.
+void BlockFollowCall(int index, const std::uint64_t* args) {
+    if (g_inJumpCall || (index != 29 && index != 13)) return;
+    const int actorArg = index == 29 ? 1 : 0;
+    const std::uintptr_t by = WorldCensusScriptActor(), actor = ActorArg(args[actorArg]);
+    const BothBlockRow* row = BothBlockRowOf(by);
+    if (!row || !actor) return;
+    std::uintptr_t leader = 0, follower = 0;
+    if (index == 29 && static_cast<std::int32_t>(args[2]) == row->block && !g_block.live) {
+        std::uintptr_t ours = 0;
+        const std::uintptr_t copy = PuppetCloneActor();
+        if (!copy || !ReadAny(ExeBase() + game::kListHead, &ours) || !ours || (actor != ours && actor != copy)) return;
+        const std::uintptr_t other = actor == ours ? copy : ours;
+        const bool inRc = InRowRc(by, row, other, other == copy);
+        // The other one counts when the attack that touched the player touched it too (with the player untouched the
+        // act came from the other's touch: GrabSyncStrikePlayer makes that one the player, so it isn't the other)
+        const int li = actor == copy, oi = other == copy;
+        const bool otherTouched = Touched(oi) && (!Touched(li) || g_strikeHit[oi].attack == g_strikeHit[li].attack);
+        std::int32_t bossMotion = -1;
+        ReadAny(by + game::kActorMotion, &bossMotion);  // the running script's actor
+        g_block = {true, actor == copy, inRc && otherTouched, WorldSyncEpoch(), by, copy, g_frame, 0, row->block,
+                   bossMotion, false, {}, {}};
+        std::memcpy(g_block.capture, args, sizeof(g_block.capture));
+        if (g_blockLogs++ < 40)
+            Log("grab sync: block follow: %s's block takes %s (touched by its attack: %s); %s: in its RC %s, touched "
+                "%s%s: %s", Model(by), li ? "the copy" : "our Sora", Touched(li) ? "yes" : "no",
+                oi ? "the copy" : "our Sora", inRc ? "yes" : "no", otherTouched ? "yes" : "no",
+                g_blockMiss ? " (KH2COOP_TEST_BLOCK_FOLLOW_MISS)" : "", g_block.follows ? "it blocks too" : "alone");
+    }
+    if (!g_block.live || by != g_block.by || !BlockSoras(leader, follower) || actor != leader) return;
+    if (g_block.follows) {
+        const int ran = RepeatOnOther(index, args, actorArg, follower);
+        Log("grab sync: block follow: %s's %s on %s %s on %s", Model(by), WorldCensusTrapName(1, index),
+            g_block.copyLeads ? "the copy" : "our Sora", ran > 0 ? "made" : "not made (no handle, or an exception)",
+            g_block.copyLeads ? "our Sora" : "the copy");
+    }
+    if (index == 13 && !g_block.pushed) {  // the window goes on: the boss's attack may still touch the other one
+        g_block.pushed = true;
+        std::memcpy(g_block.push, args, sizeof(g_block.push));
+        g_block.checkAt = g_block.follows ? g_frame + kBlockFreeFrames : 0;
+    }
+}
+
+// Each frame (host): kBlockFreeFrames after the release push, a follower still in the block capture with no hook is
+// freed as FreeJumpFollower does (a stuck 253 kept the host's Sora 6 minutes, TODO 1.392).
+void BlockFollowFrame() {
+    if (g_block.live && g_frame - g_block.frame > kBlockMaxFrames) {
+        if (!g_block.pushed) Log("grab sync: block follow: the release push never came in 4 s");  // the boss: not read
+        g_block.live = false;
+        if (!g_block.pushed && g_block.follows) g_block.checkAt = g_frame;
+    }
+    if (!g_block.checkAt || g_frame < g_block.checkAt) return;
+    g_block.checkAt = 0;
+    std::uintptr_t leader = 0, follower = 0, hook = 0;
+    std::uint32_t flags = 0;
+    std::int32_t motion = -1;
+    if (!BlockSoras(leader, follower) || !ReadAny(follower + kHook, &hook) || hook ||
+        !ReadAny(follower + kFlags18C, &flags) || !(flags & kCaptured) ||
+        !ReadAny(follower + game::kActorMotion, &motion) || motion != g_block.block)
+        return;
+    const char* who = g_block.copyLeads ? "our Sora" : "the copy";
+    __try {
+        IdleUnlessCarpet(follower, "the block's follower, still in its block");
+        PuppetSetMotion(follower, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("grab sync: block follow: freeing %s from its block failed (exception)", who);
+        return;
+    }
+    Log("grab sync: block follow: %s still in its block 2.5 s after the release push: freed", who);
+}
+
+bool GrabSyncBothBlocks(std::uintptr_t boss) { return g_on && g_host && BothBlockRowOf(boss); }
+
+// TODO 1.387 (F1233, your report 2026-12-10 'double the hits'): the block's clash attack (made at the row's clashPc)
+// hits no Sora outside the row's block motion. In one-player only the blocking Sora meets it (its sparks); in co-op it
+// also hit the other Sora by the boss on top of his combo for not pressing, whose own attack of the same id (another
+// pc) keeps hitting its victim as alone (F1234). The blocking Sora still meets the block's attack as alone.
+// shortcut: the combo's attack may still reach a blocking Sora within its radius of the victim; a rule for it if seen.
+bool GrabSyncSparesSora(std::uintptr_t attack, std::uintptr_t actor) {
+    if (!g_on || !g_host || !attack || !actor) return false;
+    std::uintptr_t ours = 0;
+    ReadAny(ExeBase() + game::kListHead, &ours);
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (actor != ours && actor != copy) return false;
+    std::uint32_t handle = 0;
+    if (!ReadAny(attack + 0x10, &handle) || !handle) return false;  // its owner (L101)
+    const std::uintptr_t boss = DecodeHandle(handle);
+    const BothBlockRow* row = boss ? BothBlockRowOf(boss) : nullptr;
+    std::uintptr_t madeBy = 0;
+    std::int32_t id = 0, pc = -1, motion = -1;
+    if (!row || !WorldMirrorScriptAttack(attack, &madeBy, &id, &pc) || madeBy != boss || id != row->clash ||
+        pc != row->clashPc)
+        return false;
+    if (ReadAny(actor + game::kActorMotion, &motion) && motion == row->block) return false;
+    static std::uint32_t spared = 0;
+    if (spared++ < 20)
+        Log("grab sync: block follow: %s's attack %d would hit %s out of its block (motion %d): no hit (%u so far)",
+            row->model, id, actor == ours ? "our Sora" : "the copy", motion, spared);
+    return true;
+}
+
+int GrabSyncStrikePlayer(std::uintptr_t boss) {
+    const BothBlockRow* row = g_on && g_host ? BothBlockRowOf(boss) : nullptr;
+    if (!row) return 0;
+    if (InBlockWindow(boss)) return g_block.copyLeads ? 2 : 1;  // `boss`: the caller's live actor
+    std::uintptr_t ours = 0;
+    const std::uintptr_t copy = PuppetCloneActor();
+    ReadAny(ExeBase() + game::kListHead, &ours);
+    const bool t0 = Touched(0) && InRowRc(boss, row, ours, false), t1 = Touched(1) && InRowRc(boss, row, copy, true);
+    return t0 == t1 ? 0 : t0 ? 1 : 2;
 }
 
 // The party warp: kept from a row's 6/13 to its first 1/148, the same script actor in the same or the next frame.
@@ -3285,6 +3559,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         RefuseOwnGrab(index, args))
         return true;
     if (!g_on || !g_host || !CoopActive()) return false;
+    if (((table == 1 && index == 309) || (table == 2 && index == 25)) && NoteStrikeHit(table, args)) return true;  // 1.387
     if (table == 1 && (index == 42 || index == 43)) {  // func_obj_control_off / _on by a script (the control-off window)
         std::uintptr_t by = WorldCensusScriptActor();
         ClearVictimsOnRoomChange();
@@ -3344,6 +3619,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     // too (the idle alone leaves a capture's motion playing: the follower stood in 255 for ~10 s, bench 2026-12-03)
     if (index == 58 || index == 217 || index == 79 || index == 29 || index == 13 || index == 74)
         JumpFollowCall(index, args);
+    if (index == 29 || index == 13) BlockFollowCall(index, args);  // TODO 1.387
     // 1/73 trap_obj_hover(actor, vec, factor) by an enemy's script on the copy: kept for a ride (g_hoverFrame); runs here.
     if (index == 73) {
         std::uintptr_t copy = PuppetCloneActor();
@@ -4150,6 +4426,7 @@ void GrabSyncFrame() {
         CheckSecondCapture();
         FollowerFrame();  // TODO 1.338 step 3: its end frees the copy before the held place and the let go below
         JumpFollowFrame();  // TODO 1.171
+        BlockFollowFrame();  // TODO 1.387
         ReleaseFlashes();
         std::uintptr_t copy = PuppetCloneActor();
         KeepCopyOnCarpet(copy);

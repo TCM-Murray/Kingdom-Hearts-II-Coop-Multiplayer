@@ -1567,6 +1567,7 @@ bool LimitlessLimitAttack(std::uintptr_t attack) {
 }
 
 std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor) {
+    if (g_on && GrabSyncSparesSora(attack, actor)) return 0;  // TODO 1.387: Sephiroth's 1354 only meets the block
     if (g_on && attack && LimitlessLimitAttack(attack)) {
         if (g_limitlessHits++ < 10)
             Log("motion mirror: %s's Limit attack would hit %s with no Limit running here: no hit",

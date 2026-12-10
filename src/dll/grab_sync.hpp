@@ -59,6 +59,12 @@ int GrabSyncHolding(std::uintptr_t enemy);
 bool GrabSyncCapturesCopy(std::uintptr_t enemy);
 // Host: the same for either player: copy false = our Sora (Sephiroth's 664 clash has no hook, F1203; TODO 1.392).
 bool GrabSyncCapturing(std::uintptr_t enemy, bool copy);
+// Host, TODO 1.387: a kBothBlocks boss's act player while its attack lands: 1 our Sora, 2 the copy, 0 not decided here.
+int GrabSyncStrikePlayer(std::uintptr_t boss);
+// Host, TODO 1.387: a kBothBlocks boss (its act's player is the first presser while both its RCs run).
+bool GrabSyncBothBlocks(std::uintptr_t boss);
+// Host, TODO 1.387: true when a kBothBlocks boss's clash attack must not hit this Sora (it isn't in the block).
+bool GrabSyncSparesSora(std::uintptr_t attack, std::uintptr_t actor);
 // Host: a kBothGrabs boss whose player and target stay our Sora now: from its room's start until it lets go of our
 // Sora after its first grab (TODO 1.338 step 2; aggro.cpp asks it for both).
 bool GrabSyncHostLeads(std::uintptr_t boss);
