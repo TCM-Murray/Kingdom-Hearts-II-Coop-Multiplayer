@@ -475,6 +475,47 @@ def ours(lines):
     return bool(after) and all(l.count("our Sora") == 4 for l in after)  # 'after our Sora' + 3x
 
 
+def vanilla_rc(copies, a, out):
+    """The one-player game's reference trace (your suggestion 2026-12-10, TODO 1.387): one copy, no friend ever joins
+    and KH2COOP_PUPPET=0, so no extra Sora is made (one Sora, as the one-player game); the link stays up for the debug
+    commands (with no peer setting the warp never came); --env KH2COOP_TRAP_LOG=1 for the trace. The save's room, --warp, --settle, then --keys
+    (vpad steps, default: Triangle every 70 ms) for --seconds; the result is the copy's own log."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    w = list(one.room())  # no --warp: the save's own room
+    if a.warp:
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.debug("A", 12, w[0], w[1], w[5] if len(w) > 5 else 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
+        bench.wait(f"in {w[0]:02X}/{w[1]:02X}", lambda: one.room() == (w[0], w[1]) and one.game.sora(), 90, copies)
+    time.sleep(a.settle)
+    if a.spawn:  # --spawn OBJ (hex), as room_smoke: one 300 in front of Sora
+        bench.debug("A", 19, a.spawn | 1 << 16)
+        time.sleep(4)
+    steps = a.keys.split(",") if a.keys else ["hold", "triangle", "35", "wait", "35"]
+    keeper = HpKeeper(copies) if a.hp else None  # --hp: god mode is off with PUPPET=0, so HP is written back instead
+    t0 = put = time.time()
+    placed = False
+    while time.time() - t0 < a.seconds:
+        # --near MODEL, as room_smoke: Sora put 60 beside the nearest one (--near-once: until it worked once, a ride)
+        if a.near and time.time() - put >= 5 and not (a.near_once and placed):
+            put = time.time()
+            me = one.game.sora()
+            near = [q for act, model in sorted(bench.actors(one)) if model.startswith(a.near)
+                    for q in [actor_pos(one, act)] if q]
+            if me and near:
+                q = min(near, key=lambda n: sum((n[i] - me[i]) ** 2 for i in range(3)))
+                bench.debug("A", 15, q[0] + 60.0, q[1], q[2], fmt="<Iifff")
+                placed = True
+        one.game.pad.run(steps)
+        one.lines()
+        if one.crash or not one.alive():
+            raise bench.Failed(f"the copy {'crashed' if one.crash else 'closed'}: {one.crash or ''}")
+    if keeper:
+        keeper.stop()
+    out.append(f"{a.seconds} s in {w[0]:02X}/{w[1]:02X}, one copy, co-op off: the trace is in its log")
+    return True
+
+
 def load_both(copies, slot, room):
     bench.load_slot_both(copies, slot, room)
     bench.wait("both in the save's room", lambda: all(c.room() == room for c in copies), 60, copies)
@@ -7448,10 +7489,12 @@ def room_smoke(copies, a, out):
     import re
     host, friend = copies
     load_both(copies, a.slot, a.room)
-    w = [int(x, 16) for x in a.warp.split(",")]
-    bench.debug("A", 12, w[0], w[1], w[5] if len(w) > 5 else 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
-    bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies),
-               90, copies)
+    w = list(host.room())  # no --warp: the save's own room (e.g. --slot 57 --spawn 12F, an empty room with one enemy)
+    if a.warp:
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.debug("A", 12, w[0], w[1], w[5] if len(w) > 5 else 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
+        bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies),
+                   90, copies)
     time.sleep(a.settle)  # the room's start scene (--settle 1: Sephiroth's opening RC comes ~4 s after the load)
     marks = {c.name: c.mark() for c in copies}
     if a.spawn:  # --spawn OBJ (hex): one of that object 300 in front of the host's Sora (the friend's game copies it)
@@ -7475,6 +7518,18 @@ def room_smoke(copies, a, out):
     watcher = friend if a.near_host else host
     if a.watch:  # --watch: the other player presses nothing and is put beside the mover every 2 s (to have it on screen)
         fights[watcher.name] = ["wait", "500"]
+    # --host-after-friend MS: the host presses Triangle MS after the friend's RC runs in its game, so the friend's press
+    # comes first (TODO 1.387: in the bench the host's own press otherwise always lands first)
+    rc_seen = [host.mark()]
+
+    def host_after(c):
+        new = c.since(rc_seen[0])
+        rc_seen[0] += len(new)
+        if any("the friend used command" in l for l in new):
+            time.sleep(a.host_after_friend / 1000)
+            c.game.pad.run(["hold", "triangle", "35", "wait", "35"])
+        else:
+            time.sleep(0.02)
     seconds = 100 if a.seconds == 420 else a.seconds
     t0, shots, put, watched, placed, turn, gimmick = time.time(), 0, 0.0, 0.0, False, 0, {}
     party_done = False
@@ -7559,7 +7614,7 @@ def room_smoke(copies, a, out):
             out.append(f"{time.time() - t0:.1f} s: the intro scene's move: Circle x3 on the host (the party switch)")
         # The person's copy waits only a moment: both() waits for both, so a long wait here slowed the scripted
         # copy's presses to one every 2 s (its Triangle mash ran at 0.7 a second, interactive Data Xaldin 2026-12-08).
-        bench.both(lambda c: time.sleep(0.05) if c.name == a.human else c.game.pad.run(steps[c.name]), copies)
+        bench.both(lambda c: host_after(c) if a.host_after_friend is not None and c is host else time.sleep(0.05) if c.name == a.human else c.game.pad.run(steps[c.name]), copies)
         for c in copies:
             new = c.lines()
             if c.crash or not c.alive():
@@ -7631,7 +7686,8 @@ def room_smoke(copies, a, out):
                 c[fmt(m)] += 1
         return ", ".join(f"{k} x{v}" for k, v in c.most_common(12)) or "-"
     cmd = lambda m: f"{m.group(1)} {names.get(m.group(1), '?')} ({m.group(2)})"
-    out.append(f"room {w[0]:02X}/{w[1]:02X} programs {w[2]}/{w[3]}/{w[4]}, {seconds} s; host's room now {host.room()}, "
+    progs = "/".join(map(str, w[2:5])) or "the save's"  # no --warp: the save's room, no programs given
+    out.append(f"room {w[0]:02X}/{w[1]:02X} programs {progs}, {seconds} s; host's room now {host.room()}, "
                f"friend's {friend.room()}")
     out.append("host's own RCs: " + tally(hl, r"our own command (\d+) on (\S+?):", cmd))
     out.append("friend's RCs sent: " + tally(fl, r"we used command (\d+) of our (\S+)", cmd))
@@ -7665,6 +7721,13 @@ def room_smoke(copies, a, out):
         out.append(f"{c} mission / scene lines ({len(ms)}): " + (" || ".join(ms[-3:]) if ms else "-"))
         bad = [l[13:200] for l in lines if re.search(r"exception|EXCEPTION|fault|CRASH|BUG", l) and "exceptions 0" not in l]
         out.append(f"{c} exception lines ({len(bad)}): " + (" || ".join(bad[:3]) if bad else "-"))
+    modes = []  # L2294: is the friend's game alone out of the field's effect mode in this room?
+    for c in copies:
+        try:
+            modes.append(f"{c.name} {struct.unpack('<I', peek.read(c.game.h, c.game.base + 0xB63628, 4))[0]}")
+        except Exception as e:  # a closed game
+            modes.append(f"{c.name} ? ({e})")
+    out.append("effect mode exe+0xB63628 at the end (1 = the field's, L37): " + ", ".join(modes))
     return all(c.alive() and not c.crash for c in copies) and not standin_fail
 
 
@@ -16436,7 +16499,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-SCENARIOS = {"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+ONE_COPY = {"vanilla_rc"}  # scenarios with one copy only: no friend ever joins (co-op off)
+SCENARIOS = {
+    "vanilla_rc": vanilla_rc,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -16526,6 +16591,7 @@ def main():
     ap.add_argument("--settle", type=float, default=10)  # room_smoke: seconds after the warp before anyone presses
     ap.add_argument("--tri-only", action="store_true")  # room_smoke: the --tri players press triangle only, nobody attacks
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
+    ap.add_argument("--host-after-friend", type=int, default=None)  # room_smoke: the host presses Triangle MS after the friend's RC runs
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
     ap.add_argument("--riku-attacks", type=int, default=0)  # xemnas: Cross taps at the Riku part's start (TODO 1.343)
     ap.add_argument("--watch", action="store_true")  # room_smoke: the other player stands by the --near one
@@ -16667,13 +16733,14 @@ def main():
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario in ("rodeo", "rodeo_self", "rodeo_steer", "rc_state", "samurai_duel") else []) + (
         ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("rapid_blow", "luxord_cards", "luxord_mirror", "claymore", "tornado_jump") else []) + (
         ["KH2COOP_STEP_TRACE=1"] if a.scenario == "steps" else []) + (
-        ["KH2COOP_HIT_FX_TRACE=1"] if a.scenario == "hit_fx" else []) + a.env
+        ["KH2COOP_HIT_FX_TRACE=1"] if a.scenario == "hit_fx" else []) + (
+        ["KH2COOP_PUPPET=0"] if a.scenario in ONE_COPY else []) + a.env
     started = time.time()
     out = [f"{a.scenario} {time.strftime('%Y-%m-%d %H:%M:%S')} slot {a.slot} by {a.by} pick {a.pick} env {' '.join(env)}"]
     if a.human:
         bench.HUMAN[a.human] = a.human_pad
-    copies = bench.launch(env)
-    out.append(f"pids: A {copies[0].proc.pid}, B {copies[1].proc.pid}")
+    copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
+    out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
     # Test switches that change what you see, in plain words, the scenario's own included (your request 2026-12-06,
     # after room_smoke's enemy god mode looked like hits not registering); any other KH2COOP_TEST_* by its name.
     plain = {"KH2COOP_ENEMY_GOD": "enemies take no HP", "KH2COOP_GOD": "the party takes no HP",
