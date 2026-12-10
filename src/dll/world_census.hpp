@@ -14,6 +14,7 @@ void WorldCensusScriptEventBegin(int event);
 void WorldCensusScriptEventEnd();
 // The game's own function for script call table/index (ours sits in the table while the log is on).
 void* WorldCensusTrapReal(int table, int index);
+void* WorldCensusTrapEntry(int table, int index);  // the table's current entry (our thunk once installed)
 // Runs script call table/index through our thunk in the game's table, as the running script's own call would (our
 // hooks and the world mirror see it); false when the thunk isn't there (co-op off, or the table not hooked), or the
 // game's call faulted.

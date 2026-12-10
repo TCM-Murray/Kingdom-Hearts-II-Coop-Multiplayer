@@ -71,7 +71,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
-constexpr std::uint16_t kVersion = 5;  // v5: an effect end names its effect's owner, entry and age (TODO 1.295)
+constexpr std::uint16_t kVersion = 6;  // v6: 1/353, the host's MP drain on its copy of the friend's Sora (TODO 1.390)
 constexpr std::uintptr_t kObjRow = 0x918;
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
 constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
@@ -1060,7 +1060,42 @@ void EndOwnTwin(const Event& e) {
             g_mirrorFrame - was.frame, run, static_cast<unsigned long long>(was.fx), flags, maker);
 }
 
+// TODO 1.390 (your pick 2026-12-10, L2325): the host's 1/353 (start_mpdrive) on its copy of our Sora, run on our Sora.
+// The call reads our sheet (+0x5C0) and the MP Charge time through +0x148 with no checks: each is checked first.
+std::uint32_t g_mpDrivesSent = 0, g_mpDrivesRun = 0, g_mpDrivesDropped = 0;
+bool g_testMpDriveMiss = false;  // KH2COOP_TEST_MPDRIVE_MISS=1 (bench only): each one dropped, the not-there branch
+void ApplyMpDrive(const Event& e) {
+    const std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    const auto valid = reinterpret_cast<std::uint8_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kIsActorValid);
+    const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 353));
+    std::uint32_t flags = 0;
+    std::uintptr_t sheet = 0, params = 0;
+    const char* why = g_testMpDriveMiss ? "TEST (KH2COOP_TEST_MPDRIVE_MISS)"
+                      : !ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? "we're not in the field"
+                      : !sora || !valid(sora) ? "no Sora of ours"
+                      : !ReadAny(sora + 0x6C8, &flags) || !(flags & 0x80) ? "our player body isn't a Sora"
+                      : !ReadAny(sora + 0x5C0, &sheet) || !sheet ? "our Sora has no sheet"
+                      : !ReadAny(sora + 0x148, &params) || !params ? "our Sora has no parameters"
+                      : !fn ? "no such call"
+                            : nullptr;
+    if (why) {
+        ++g_mpDrivesDropped;
+        Log("world mirror: the host's MP drain on our Sora not run: %s (%u dropped)", why, g_mpDrivesDropped);
+        return;
+    }
+    std::uint64_t args[16] = {};
+    args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(sora);
+    args[1] = e.args[0];  // its factor, tagged as the host's script passed it
+    fn(args);
+    ++g_mpDrivesRun;
+    Log("world mirror: the host's MP drain run on our Sora (%u so far)", g_mpDrivesRun);
+}
+
 void Run(const Event& e) {
+    if (e.table == 1 && e.index == 353) {
+        ApplyMpDrive(e);
+        return;
+    }
     if (e.table == 2 && e.index == 17) {
         ApplyStrike(e);
         return;
@@ -1745,6 +1780,8 @@ void WorldMirrorInit(bool host) {
     g_host = host;
     g_twinEnd = EnvInt("KH2COOP_TWIN_END", 1) != 0;
     g_testFxMiss = EnvInt("KH2COOP_TEST_FX_MISS", 0);
+    g_testMpDriveMiss = EnvInt("KH2COOP_TEST_MPDRIVE_MISS", 0) == 1;
+    if (g_testMpDriveMiss) Log("world mirror: TEST (KH2COOP_TEST_MPDRIVE_MISS): the host's MP drains on our Sora are dropped");
     if (g_testFxMiss > 0)
         Log("world mirror: TEST (KH2COOP_TEST_FX_MISS=%d): a fake event at every %d-th effect of ours we hold, so the "
             "host's next call on it counts a remake (the call still runs)", g_testFxMiss, g_testFxMiss);
@@ -1771,6 +1808,28 @@ bool WorldMirrorWants(int table, int index) {
 }
 
 std::uintptr_t WorldMirrorActorArg(std::uint64_t arg) { return ActorArg(arg); }
+
+// Bench only (debug command 31 'mpdrive', TODO 1.390): 1/353 with factor 1 on our Sora (1) or the friend's Sora copy
+// (2), through the call table's entry as a script's call comes (our thunk, its holds, then the game's function).
+void WorldMirrorDebugMpDrive(int who) {
+    const std::uintptr_t a = who == 2 ? PuppetCloneActor() : ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapEntry(1, 353));
+    const auto real = reinterpret_cast<std::uintptr_t>(WorldCensusTrapReal(1, 353));
+    if (!a || !fn) {
+        Log("world mirror: debug mpdrive %d: no %s", who, !a ? "such Sora" : "such call");
+        return;
+    }
+    Log("world mirror: debug mpdrive %d: the table's entry is %s, the game's call exe+0x%llX", who,
+        reinterpret_cast<std::uintptr_t>(fn) == real ? "the game's own (no thunk)" : "our thunk",
+        static_cast<unsigned long long>(real - ExeBase()));
+    std::uint64_t args[16] = {};
+    args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(a);
+    const float factor = 1.0f;
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &factor, sizeof(bits));
+    args[1] = kTagFloat | bits;
+    fn(args);
+}
 
 void WorldMirrorScopeStarted() {
     const std::uint64_t now = GetTickCount64();
@@ -1972,6 +2031,27 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
             if (logs++ < 40)
                 Log("world mirror: %s's information %u is for the friend's RC: shown in its game, not ours", Model(by),
                     static_cast<std::uint32_t>(args[0]));
+            return true;
+        }
+    }
+    // Host (TODO 1.390, your pick 2026-12-10, L2325, L2326): Sephiroth's MP drain (1/353) on the friend's Sora copy is
+    // run in the friend's game on its own Sora, not here: the copy's sheet may be our Sora's (KH2COOP_COPY_SHEET=0).
+    // His HP part reaches the friend already (puppet.cpp HookApplyStatDelta).
+    if (g_on && g_host && table == 1 && index == 353) {
+        const std::uintptr_t who = ActorArg(args[0]);
+        if (who && who == PuppetCloneActor()) {
+            Event e{};
+            e.table = 1;
+            e.index = 353;
+            e.argc = 1;
+            e.args[0] = args[1];
+            e.id = g_nextId++;
+            Queue(e);
+            ++g_sentEvents;
+            ++g_mpDrivesSent;
+            const std::uintptr_t by = WorldCensusScriptActor();  // none for the test command
+            Log("world mirror: %s's MP drain on the friend's Sora copy: sent to its game, not run here (%u so far)",
+                by ? Model(by) : "a test command", g_mpDrivesSent);
             return true;
         }
     }

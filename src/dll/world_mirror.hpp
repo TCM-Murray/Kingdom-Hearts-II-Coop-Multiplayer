@@ -21,6 +21,7 @@ bool WorldMirrorWantsMaker();  // friend with the twin end on: WorldMirrorEffect
 // The actor a script call's argument names (its own handle, or a record whose +4 is the actor's handle), if it is in
 // this game's actor list, else 0. Game thread.
 std::uintptr_t WorldMirrorActorArg(std::uint64_t arg);
+void WorldMirrorDebugMpDrive(int who);  // test command 31: 1/353 on our Sora (1) or the copy (2), TODO 1.390
 // Friend: grab sync just began the host's scope view here: run its scope states that came before (TODO 1.82 Part 2).
 void WorldMirrorScopeStarted();
 // Host: a script call in the set above just ran (arguments as the script passed them, result if it returns one).

@@ -1119,6 +1119,11 @@ void DrainReceive() {
                 PartyHudDebugDriveShadow(amount);
                 continue;
             }
+            if (who == 31) {  // mpdrive <1 our Sora | 2 the copy>: Sephiroth's MP drain call (world_mirror.cpp, TODO 1.390)
+                Log("debug command: mpdrive %d", amount);
+                WorldMirrorDebugMpDrive(amount);
+                continue;
+            }
             if (who == 16) {  // lowhp <hp>: god mode leaves our Sora at that HP (puppet.cpp, TODO 1.58 heal bench)
                 PuppetDebugLowHp(amount);
                 continue;

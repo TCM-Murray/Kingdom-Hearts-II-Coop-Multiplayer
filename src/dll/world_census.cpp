@@ -1450,6 +1450,12 @@ void* WorldCensusTrapReal(int table, int index) {
     return nullptr;
 }
 
+// The call table's entry as the script interpreter reads it (our thunk once installed): a test command's way in.
+void* WorldCensusTrapEntry(int table, int index) {
+    std::uintptr_t t = ReadAt<std::uintptr_t>(ExeBase() + kTrapTables + 8 * table);
+    return InExe(t) ? reinterpret_cast<void*>(ReadAt<std::uintptr_t>(t + 16 * index)) : nullptr;
+}
+
 bool WorldCensusCallHooked(int table, int index, std::uint64_t* args) {
     for (int k = 0; k < kTrapCount; ++k) {
         if (kNames[k].table != table || kNames[k].index != index) continue;
