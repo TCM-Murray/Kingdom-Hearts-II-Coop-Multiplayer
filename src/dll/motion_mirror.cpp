@@ -506,6 +506,8 @@ std::uintptr_t g_castActor = 0, g_castEntry = 0;
 bool g_castTriggered = false;
 bool g_casting = false;  // inside our cast call: its cast motion may go through the puppet's motion block
 std::uintptr_t g_quietAttacks[32] = {};
+std::uint32_t g_copyPulls = 0;  // TODO 1.363: the friend's pulls let through on our enemies
+bool g_testPullRemovesCopy = false, g_pullRemovedCopy = false;  // KH2COOP_TEST_PULL_REMOVES_COPY=1 (bench only)
 int g_quietNext = 0;
 std::uint32_t g_spellsSent = 0, g_spellsCast = 0, g_quietMade = 0, g_quietHits = 0, g_castTriggers = 0;
 std::uint32_t g_limitlessHits = 0;  // hits stopped: a Limit's attack with no Limit running here (TODO 1.118)
@@ -1717,6 +1719,22 @@ bool LimitlessLimitAttack(std::uintptr_t attack) {
     }
 }
 
+// A pull (its record's reaction 5, L2322) the copy makes: its own attack (Magnet Burst) or its spell's (g_quietAttacks:
+// Magnet's). Its record's id in *id.
+bool CopyPull(std::uintptr_t attack, std::uint16_t* id) {
+    std::uintptr_t data = 0;
+    std::uint32_t owner = 0;
+    std::uint8_t reaction = 0;
+    if (!ReadAny(attack + game::kAttackData, &data) || !data || !ReadAny(data + game::kAttackReaction, &reaction) ||
+        reaction != game::kReactionPull || !ReadAny(data + 2, id))
+        return false;
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (copy && ReadAny(attack + 0x10, &owner) && owner && DecodeHandle(owner) == copy) return true;
+    for (std::uintptr_t q : g_quietAttacks)
+        if (q == attack) return true;
+    return false;
+}
+
 std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor) {
     if (g_on && GrabSyncSparesSora(attack, actor)) return 0;  // TODO 1.387: Sephiroth's 1354 only meets the block
     if (g_on && attack && LimitlessLimitAttack(attack)) {
@@ -1747,6 +1765,24 @@ std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor)
                     "friend's claim takes its HP)", Model(actor));
             return 0;
         }
+    }
+    // TODO 1.363 (your pick 2026-12-10, F1254): the friend's pull (Magnet Burst, Magnet's spells) lands on a host enemy
+    // with HP as it would on ours: the pull is that enemy's own reaction, and only the game that runs the enemy can play
+    // it (the friend's is blocked by world sync). Its damage still comes by the friend's claims alone: world_sync.cpp
+    // drops what the copy's hits take here.
+    std::uint16_t pullId = 0;
+    if (g_on && g_host && attack && actor && WorldSyncHitsByClaim(actor) == 2 && CopyPull(attack, &pullId)) {
+        const std::uint64_t lands = g_realCanHit(attack, actor);
+        static std::uint16_t lastId = 0;  // each attack id logged at least once (Magnet Burst's 1900, Magnega's)
+        if (lands && (g_copyPulls++ < 10 || (pullId != lastId && g_copyPulls < 100)) && (lastId = pullId))
+            Log("motion mirror: the friend's pull (attack %u) lands on our %s (TODO 1.363; %u so far)", pullId,
+                Model(actor), g_copyPulls);
+        if (lands && g_testPullRemovesCopy && !g_pullRemovedCopy) {  // forced-failure bench: the copy gone mid-pull
+            g_pullRemovedCopy = true;
+            Log("motion mirror: TEST (KH2COOP_TEST_PULL_REMOVES_COPY): the copy removed as its pull lands");
+            PuppetRemoveCopy();
+        }
+        return lands;
     }
     // TODO 1.201: the copy's replayed swing against a host object with no stat block: the friend's game sends the
     // hits its Sora landed (world_sync.cpp's hit claims), so here it lands none; both would count a hit twice.
@@ -2895,6 +2931,8 @@ void MotionMirrorInit(bool host) {
         !HookFunction(kClashSpark, kClashSparkBytes, sizeof(kClashSparkBytes), reinterpret_cast<void*>(HookClashSpark),
                       reinterpret_cast<void**>(&g_realClashSpark), "clash spark (TODO 1.388: the host's are sent)"))
         g_clashFx = g_clashLog = false;
+    g_testPullRemovesCopy = EnvInt("KH2COOP_TEST_PULL_REMOVES_COPY", 0) == 1;
+    if (g_testPullRemovesCopy) Log("motion mirror: TEST (KH2COOP_TEST_PULL_REMOVES_COPY): the copy is removed as its first pull lands");
     Log("motion mirror: clash sparks (TODO 1.388): %s%s%s", g_clashFx ? "the host's sent, the friend's own with a host enemy not drawn" : "each game's own",
         g_clashLog ? "; logged (KH2COOP_CLASH_LOG)" : "", g_testClashMiss ? "; TEST: the friend finds no effect set" : "");
     g_stepTrace = EnvInt("KH2COOP_STEP_TRACE", 0) == 1 &&

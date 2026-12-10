@@ -203,6 +203,10 @@ constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's
 // rate 6 at +0x1AE. The hit builder exe+0x3CE740 gives a hit no damage and no reaction when its element's rate
 // times rate 6 is 0 (L2278; Data Roxas's special sets rate 6 to 0, F1182).
 constexpr std::uintptr_t kSheetElementRates = 0x1A8, kSheetRate6 = 0x1AE, kAttackElement = 9;
+// An attack (exe+0x3CFF40's hit pass, L2327): +0x30 its record (OpenKH Atkp); the record's u8 +0xA its reaction on an
+// enemy, 5 the pull (L2322: exe+0x40FBF0 keeps the attack at enemy+0xCF8 and moves the enemy toward it each frame).
+constexpr std::uintptr_t kAttackData = 0x30, kAttackReaction = 0xA;
+constexpr std::uint8_t kReactionPull = 5;
 // u64: "the player", GetPartyMember(0): our Sora, or the copy while aggro.cpp runs an enemy's script near it; Mickey while
 // he is out (F17).
 constexpr std::uintptr_t kPlayerPtr = 0x2A105D0;
