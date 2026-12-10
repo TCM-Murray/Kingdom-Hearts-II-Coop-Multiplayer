@@ -235,6 +235,7 @@ std::uint32_t g_numberedLate = 0, g_neverNumbered = 0;
 struct Pending {
     Event e;
     std::uint64_t arrived;
+    bool modeHeld = false;  // counted once as held for the field's effect mode (TODO 1.403)
 };
 constexpr int kWaitMax = 128;  // a Limit's burst waits for its time here (16 dropped Duck Flare's, TODO 1.188)
 Pending g_pending[kWaitMax];
@@ -388,6 +389,10 @@ constexpr std::uint32_t kHitClash = 11;
 constexpr std::uint32_t kHitOnHost = 12, kHitOnHostOwn = 13;
 bool g_hostHitFx = false, g_hostHitLog = false;
 int g_testHostHitMiss = 0;  // KH2COOP_TEST_HOST_HIT_MISS=1 (bench, friend): as if no copy of the host's Sora were here
+// TODO 1.403: a motion started while another scene owns the effects (mode 3: the save menu, world_mirror.cpp's note) fires
+// its triggers' effects as that scene's and faults (L2294). Its replay waits for mode 1 up to kLateMs, then is skipped.
+int g_testMotionModeMiss = 0;  // KH2COOP_TEST_MOTION_MODE_MISS=1 (bench): as if the effects were never in mode 1
+std::uint32_t g_motionModeHeld = 0, g_motionModeSkipped = 0;
 std::uint32_t g_hostHitSent = 0, g_hostHitPlayed = 0, g_hostHitDropped = 0, g_hostHitLogged = 0;
 // Your word 2026-12-10, 'the host sends everything': what the host saw and didn't send, what the friend couldn't make.
 std::uint32_t g_hostHitSeen = 0, g_hostHitNoFx = 0, g_hostHitCompanion = 0, g_hostHitNoHolder = 0;  // host
@@ -2305,6 +2310,7 @@ bool EffectsInField() {
     std::uint32_t mode = 0;
     return ReadAny(ExeBase() + game::kEffectMode, &mode) && mode == 1;
 }
+bool MotionsInField() { return !g_testMotionModeMiss && EffectsInField(); }
 
 // The other player's form shot we made, while it is still that shot (the kept rules above), else 0. `killedOk`: also
 // one that ran out by itself before the doer's end (the end finishes it, world_mirror.cpp EndedNotFinished).
@@ -2779,6 +2785,15 @@ void Play(const Event& e) {
             return;
         }
     }
+    if (!MotionsInField()) {  // TODO 1.403: held up to kLateMs (MotionMirrorFrame), the field's effects never came back
+        if (g_motionModeSkipped++ < 20)
+            Log("motion mirror: the %s's %s %d not played: our effects aren't the field's (another scene's, e.g. the save "
+                "menu), so its triggers would fault (TODO 1.403; %u so far)%s", g_host ? "friend" : "host",
+                e.kind == kKindFile ? "Limit motion" : "captured motion", e.motion, g_motionModeSkipped,
+                g_testMotionModeMiss ? " [TEST: KH2COOP_TEST_MOTION_MODE_MISS]" : "");
+        ++g_skipped;
+        return;
+    }
     if (!Call(e, target, bar, source, slot)) return Skip(e, "exception in the game's call");
     std::uintptr_t bank = ReadPtr(target + kActorMotionBank);
     std::int32_t now = 0;
@@ -2860,6 +2875,8 @@ void MotionMirrorInit(bool host) {
     g_hostHitFx = g_onUsFx && EnvInt("KH2COOP_HOST_HITS_FX", 1) == 1;
     g_hostHitLog = EnvInt("KH2COOP_HOST_HIT_LOG", 0) == 1;
     g_testHostHitMiss = EnvInt("KH2COOP_TEST_HOST_HIT_MISS", 0);
+    g_testMotionModeMiss = EnvInt("KH2COOP_TEST_MOTION_MODE_MISS", 0);
+    if (g_testMotionModeMiss) Log("motion mirror: TEST (KH2COOP_TEST_MOTION_MODE_MISS): every replayed motion finds the effects out of the field's mode");
     Log("motion mirror: hit effects on the host's Sora (TODO 1.402): %s%s", g_hostHitFx
         ? "the host's game sends each, the friend's makes it at its copy and drops its own" : "each game's own (off)",
         g_testHostHitMiss ? "; TEST (KH2COOP_TEST_HOST_HIT_MISS): the friend finds no copy" : "");
@@ -2973,6 +2990,11 @@ void MotionMirrorFrame() {
             due = false;
         }
         if (due && HoldForFile(p.e)) due = false;  // the other player's Limit file is on its way (TODO 1.60)
+        if (due && !late && (p.e.kind == kKindCapture || p.e.kind == kKindFile) && !MotionsInField()) {
+            if (!p.modeHeld) ++g_motionModeHeld;
+            p.modeHeld = true;
+            due = false;  // TODO 1.403: until our effects are the field's again
+        }
         if (due)
             Play(p.e);
         else
@@ -3016,6 +3038,12 @@ void MotionMirrorFrame() {
             "host: hits seen %u, not sent: no effect %u, a companion's holder %u, no holder %u; friend: not made %u, our own "
             "kept: we run the attacker %u, no field mode %u", g_hostHitSent, g_hostHitPlayed, g_hostHitDropped, g_hostHitSeen,
             g_hostHitNoFx, g_hostHitCompanion, g_hostHitNoHolder, g_hostHitSkips, g_hostHitKept, g_hostHitKeptMode);
+    }
+    static std::uint32_t modeLogged = 0;
+    if (std::uint32_t n = g_motionModeHeld + g_motionModeSkipped; n != modeLogged) {
+        modeLogged = n;
+        Log("motion mirror: replayed motions held for the field's effect mode (TODO 1.403): %u, skipped after %u ms %u",
+            g_motionModeHeld, kLateMs, g_motionModeSkipped);
     }
     if (std::uint32_t n = g_clashSent + g_clashPlayed + g_clashDropped; n != g_clashFxLogged) {
         g_clashFxLogged = n;
