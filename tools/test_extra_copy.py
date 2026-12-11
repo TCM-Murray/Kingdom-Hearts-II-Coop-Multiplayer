@@ -7957,7 +7957,7 @@ def gauge_share(copies, a, out):
     sent, added = find(fl, sent_line), find(hl, add_line)
     dropped = find(hl, "mission sync: the friend's pickup (")
     num = lambda l, pat: float(re.search(pat, l).group(1))
-    sent_sum = sum(num(l, r"by ([+-][\d.]+) \(") for l in sent)
+    sent_sum = sum(num(l, r"by ([+-][\d.]+)[: ]") for l in sent)
     added_sum = sum(num(l, r"adds ([+-][\d.]+) to") for l in added)
     rises = [num(l, r"\(([+-][\d.]+)\)$") for l in hl if re.search(r"mission sync: gauge 0 [\d.]+ -> [\d.]+ \(", l)]
     rose = sum(r for r in rises if r > 0)

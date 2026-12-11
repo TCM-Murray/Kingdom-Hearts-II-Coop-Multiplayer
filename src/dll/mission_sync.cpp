@@ -18,10 +18,11 @@
 //           - our own scripts' value calls (set, add, increment, decrement count; set, add gauge, ratio; a counter's
 //             digit) are held: the host's values count. Logged, and so is a value our game changed by itself (a prize,
 //             a beaten enemy), so a playthrough shows which of the friend's own contributions are lost;
-//           - a gauge our game changed by itself goes to the host, which adds it (TODO 1.272, your pick 2026-11-23): it is
-//             our own Sora's pickup, a prize the host's game never had (Hostile Program's clusters). The engine's only
-//             writer of a mission gauge is the prize pickup exe+0x3DC650, for the game's own player alone (L2032), and
-//             our scripts' calls are held. A counter isn't sent: a beaten enemy is counted in both games;
+//           - our own Sora's prize pickup (exe+0x3DC650, the game's own player alone; with trap 4/9, held here, the only
+//             caller of the gauge add exe+0x3FB3A0, L2032) goes to the host, which adds it (TODO 1.272, your pick
+//             2026-11-23; Hostile Program's clusters, F826). Only the pickup's own change, read around it by our hook:
+//             our game changes a gauge in other ways too (Bailey's GATES 100 -> 0 at 4 s, TODO 1.405), and those stay
+//             ours, replaced by the host's value. A counter isn't sent: a beaten enemy is counted in both games;
 //           - the timer: paused and unpaused with the host's (pause bit 2), and set to the host's value when it is
 //             more than 15 frames off (its start, from the clock, so the game's own countdown goes on from there);
 //             never while ours is paused: it stays frozen, then jumps (TODO 1.196).
@@ -473,20 +474,33 @@ bool HostOwnsHere() {
     return m && NameHash(m) == h.name;
 }
 
+// The prize pickup into a mission gauge, exe+0x3DC650(prize, amount, gauge) (the friend's pickups, TODO 1.405). Our
+// hook adds the change the game's own call made to g_pickup; ApplySlot sends it once a frame (one packet per gauge).
+constexpr std::uintptr_t kPrizeGauge = 0x3DC650;
+constexpr std::uint8_t kPrizeGaugeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30};
+using PFN_PrizeGauge = void(__fastcall*)(std::uintptr_t prize, float amount, std::int32_t gauge);
+PFN_PrizeGauge g_realPrizeGauge = nullptr;
+float g_pickup[3] = {};  // our Sora's pickups per gauge since the last send
+
+void __fastcall HookPrizeGauge(std::uintptr_t prize, float amount, std::int32_t gauge) {
+    const std::uintptr_t m = g_on && !g_host && gauge >= 0 && gauge < 3 && HostOwnsHere() ? Mission() : 0;
+    float before = 0.0f, after = 0.0f;
+    const bool read = m && ReadAny(GaugeSlot(m, gauge) + kSlotValue, &before);
+    g_realPrizeGauge(prize, amount, gauge);
+    // the same mission still there, and a number both times (no pickup is sent from a mission that went in between)
+    if (read && Mission() == m && ReadAny(GaugeSlot(m, gauge) + kSlotValue, &after) && before == before && after == after)
+        g_pickup[gauge] += after - before;
+}
+
 // Friend: see the header. The change as our game made it (its own add already scaled it where the game does).
-void SendOwnGauge(int i, std::uint32_t before, std::uint32_t after) {
-    float a, b;
-    std::memcpy(&a, &before, sizeof(a));
-    std::memcpy(&b, &after, sizeof(b));
-    const float delta = b - a;
+void SendOwnGauge(int i, float delta) {
     if (!(delta == delta) || delta == 0.0f) return;  // not a number, or nothing
     Place here = Here();
     OwnGauge p {kMagic, kVersion, AvatarLinkBuild(), g_ownedName, here.world, here.room, static_cast<std::uint8_t>(i), delta};
     AvatarLinkSendReliable(&p, sizeof(p));
     ++g_ownSent;
     if (g_ownLogs++ < 40)
-        Log("mission sync: our Sora's pickup changed gauge %d by %+.3f (%.3f -> %.3f): sent to the host's game to add", i,
-            delta, a, b);
+        Log("mission sync: our Sora's pickup changed gauge %d by %+.3f: sent to the host's game to add", i, delta);
 }
 
 // Host: the friend's pickups, through the game's own setter under the conditions of its own set (exe+0x3FBCB0: setters
@@ -538,12 +552,15 @@ void ApplySlot(std::uintptr_t slot, const Slot& h, bool gauge, int i) {
                 h.flags, ours.flags);
         }
         g_last[gauge][i].valid = false;
+        if (gauge) g_pickup[i] = 0.0f;
         return;
     }
     if (!hostOn) return;
     Last& last = g_last[gauge][i];
     const bool own = last.valid && ours.value != last.value;  // our game changed it since our last set
-    if (own && gauge) SendOwnGauge(i, last.value, ours.value);  // before the test below: the host's may equal it by chance
+    const bool picked = gauge && g_pickup[i] != 0.0f;
+    if (picked) SendOwnGauge(i, g_pickup[i]);  // before the test below: the host's may equal it by chance
+    if (gauge) g_pickup[i] = 0.0f;
     if (ours.value == h.value) {
         last = {ours.value, true};
         return;
@@ -551,10 +568,12 @@ void ApplySlot(std::uintptr_t slot, const Slot& h, bool gauge, int i) {
     char a[24], b[24], c[24];
     if (own) {
         ++g_localChanges;
-        if (!gauge && g_changeLogs++ < 40)  // a gauge's has SendOwnGauge's line
-            Log("mission sync: our game changed %s %d from %s to %s by itself; the host's %s replaces it",
+        if (g_changeLogs++ < 40)
+            Log("mission sync: our game changed %s %d from %s to %s %s; the host's %s replaces it",
                 gauge ? "gauge" : "counter", i, ValueText(gauge, last.value, a, sizeof(a)),
-                ValueText(gauge, ours.value, b, sizeof(b)), ValueText(gauge, h.value, c, sizeof(c)));
+                ValueText(gauge, ours.value, b, sizeof(b)),
+                picked ? "with our Sora's pickup (sent to the host)" : gauge ? "by itself, not a pickup (not sent)" : "by itself",
+                ValueText(gauge, h.value, c, sizeof(c)));
     }
     if (ours.max != h.max && !(g_mismatchLogged & (bit << 8))) {
         g_mismatchLogged |= bit << 8;
@@ -621,6 +640,7 @@ void FriendFrame() {
     if (!HostOwnsHere()) {
         if (g_owning) Log("mission sync: the host's game no longer owns the mission here (ended, left, or no word)");
         g_owning = false;
+        std::memset(g_pickup, 0, sizeof(g_pickup));
         return;
     }
     std::uintptr_t m = Mission();
@@ -629,6 +649,7 @@ void FriendFrame() {
         g_ownedMission = m;
         g_ownedName = g_hostPacket.name;
         std::memset(g_last, 0, sizeof(g_last));
+        std::memset(g_pickup, 0, sizeof(g_pickup));
         g_mismatchLogged = 0;
         g_timerMismatchLogged = false;
         g_timerMismatchFrames = 0;
@@ -691,6 +712,11 @@ void MissionSyncInit(bool host) {
     Log("mission sync: %s", !g_on ? "off (MISSION_SYNC=0)"
                             : host ? "on (host): our missions' timer, counters and gauges are sent to the friend's game"
                                    : "on (friend): the host's mission timer, counters and gauges count in our game");
+    // On both roles (a pass-through on the host); without it the friend's pickups aren't sent, nothing else changes.
+    if (g_on && !HookFunction(kPrizeGauge, kPrizeGaugeBytes, sizeof(kPrizeGaugeBytes),
+                              reinterpret_cast<void*>(HookPrizeGauge), reinterpret_cast<void**>(&g_realPrizeGauge),
+                              "prize pickup into a mission gauge (the friend's pickups, TODO 1.405)"))
+        Log("mission sync: the friend's gauge pickups won't reach the host (no hook)");
 }
 
 void MissionSyncFrame() {
