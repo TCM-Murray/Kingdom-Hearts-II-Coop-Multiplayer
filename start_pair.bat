@@ -9,6 +9,8 @@ rem Double-click this file, or run it from a terminal. Close both games normally
 cd /d "%~dp0"
 rem The playback delay, as start_host.bat and the friend's kh2coop.ini set it (your pick 2026-11-19: 50 ms)
 set KH2COOP_INTERP_MS=50
+set KH2COOP_GOD=1
+set KH2COOP_NET_SIM=20,10,0.2,256
 set KH2COOP_PAUSE_SYNC=1
 set KH2COOP_WORLD_SYNC=1
 set KH2COOP_COPY_AGGRO=1

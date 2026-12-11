@@ -302,6 +302,11 @@ Scenarios:
            gets another staff in memory (Hammer Staff 148, or Mage's Staff 75 if he has it), both warp to 04/09 (a
            room load). Reads each game's Donald and Goofy weapon models (actor +0xD60) and the friend's own records
            before and after. PASS = the friend's weapons are the host's and the friend's records are unchanged.
+  gear_probe TODO 3.26 step 0, one copy, --human A --slot 57 --seconds 480: Donald's first armor set to a Shadow Anklet
+           in memory; you swap it in the menu, stay 8 s (his first accessory set to a Silver Ring), close, reopen and
+           swap that accessory; then save at the save point, load it, open Customize (test bytes in +0x100, L2321).
+           Every gear, bag and spare-byte change is logged with the menu task, camp screen and member.
+           --grey: no gear changes; Donald's member-list row dimmed and skipped from memory each time the list comes up.
   gain     network plan step 4: the friend's item on the host's companion (companion_sync.cpp's gain, reliable).
            Save 52 at 04/09: the host's two companions lose 30 HP (the friend's copies follow), then the friend uses
            its first item on its second target; --pick rounds (default 3). PASS = no crash and every gain the friend
@@ -475,6 +480,32 @@ def ours(lines):
     return bool(after) and all(l.count("our Sora") == 4 for l in after)  # 'after our Sora' + 3x
 
 
+def put_apart(copies, spec, out):
+    """--apart WHO:MODEL[:side[:DIST[:SIGN]]] (room_smoke, vanilla_rc): WHO's Sora mirrored through that actor, to its far
+    side (in 04/01 that's off the floor); :side instead moves it DIST (default 500) sideways from where it stands, square
+    to the line from that actor (your idea 2026-12-10); SIGN -1 the other side (04/01: -1 is the floor's side)."""
+    who, model, *how = spec.split(":")
+    c = next(x for x in copies if x.name == who)
+    me = c.game.sora()
+    boss = next((actor_pos(c, act) for act, m in bench.actors(c) if m.startswith(model)), None)
+    if not me or not boss:
+        out.append(f"SETUP FAILURE: --apart: no {'Sora' if not me else model} in {who}'s game")
+        return False
+    dx, dz = me[0] - boss[0], me[2] - boss[2]
+    if how and how[0] == "side":
+        dist, sign = (float(how[1]) if len(how) > 1 else 500.0), (float(how[2]) if len(how) > 2 else 1.0)
+        k = sign * dist / max(1.0, math.hypot(dx, dz))
+        to = (me[0] - dz * k, me[2] + dx * k)
+    else:
+        to = (boss[0] - dx, boss[2] - dz)
+    bench.debug(who, 15, to[0], me[1], to[1], fmt="<Iifff")
+    time.sleep(0.3)
+    now = c.game.sora() or me
+    out.append(f"--apart: {who}'s Sora {[round(v) for v in me[:3]]} -> {[round(v) for v in now[:3]]}, "
+               f"{model} at {[round(v) for v in boss]}")
+    return True
+
+
 def vanilla_rc(copies, a, out):
     """The one-player game's reference trace (your suggestion 2026-12-10, TODO 1.387): one copy, no friend ever joins
     and KH2COOP_PUPPET=0, so no extra Sora is made (one Sora, as the one-player game); the link stays up for the debug
@@ -488,6 +519,8 @@ def vanilla_rc(copies, a, out):
         bench.debug("A", 12, w[0], w[1], w[5] if len(w) > 5 else 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
         bench.wait(f"in {w[0]:02X}/{w[1]:02X}", lambda: one.room() == (w[0], w[1]) and one.game.sora(), 90, copies)
     time.sleep(a.settle)
+    if a.apart and not put_apart(copies, a.apart, out):  # e.g. A:N_HB630:side:800:-1 (TODO 1.387, F1252: an RC range?)
+        return False
     if a.spawn:  # --spawn OBJ (hex), as room_smoke: one 300 in front of Sora
         bench.debug("A", 19, a.spawn | 1 << 16)
         time.sleep(4)
@@ -508,6 +541,13 @@ def vanilla_rc(copies, a, out):
                 placed = True
         one.game.pad.run(steps)
         one.lines()
+        if a.apart and time.time() - t0 < 8:  # --apart: Sora's and that actor's places, ~every 70 ms (does he come to her?)
+            model = a.apart.split(":")[1]
+            me = one.game.sora()
+            boss = next((actor_pos(one, act) for act, m in bench.actors(one) if m.startswith(model)), None)
+            if me and boss:
+                out.append(f"{time.time() - t0:4.2f} s: Sora {[round(v) for v in me[:3]]}, {model} "
+                           f"{[round(v) for v in boss]}, apart {math.hypot(me[0] - boss[0], me[2] - boss[2]):.0f}")
         if one.crash or not one.alive():
             raise bench.Failed(f"the copy {'crashed' if one.crash else 'closed'}: {one.crash or ''}")
     if keeper:
@@ -2993,6 +3033,20 @@ def xlimit(copies, a, out):
         out.append(f"{c.name}: limit lines {[l[13:100] for l in c.since(marks[c.name]) if 'Limit' in l][:4]}, "
                    f"alive {c.alive()}, crash {c.crash or '-'}")
     return all(c.alive() and not c.crash for c in copies)
+
+
+def sora_mp(c):
+    """(MP, recharge total, left, rate +0x20C, battle state) of this game's player body (the list head exe+0x2A171C8 -> sheet +0x5C0: +0x180 MP, +0x1C0 the
+    recharge f32, > 0 while recharging), or None."""
+    try:
+        a = read_u(c, c.game.base + 0x2A171C8, 8)
+        st = read_u(c, a + 0x5C0, 8) if a else 0
+        if not st:
+            return None
+        f = lambda off: round(struct.unpack("<f", read_u(c, st + off).to_bytes(4, "little"))[0], 1)
+        return read_u(c, st + 0x180), f(0x1C0), f(0x1BC), f(0x20C), read_u(c, c.game.base + 0x2A11404), round(struct.unpack('<f', read_u(c, c.game.base + 0x717480).to_bytes(4, 'little'))[0], 3)  # L2019: left, rate; battle; kFrameStep
+    except OSError:
+        return None
 
 
 def read_u(c, addr, size=4):
@@ -7496,9 +7550,11 @@ def room_smoke(copies, a, out):
         bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies),
                    90, copies)
     time.sleep(a.settle)  # the room's start scene (--settle 1: Sephiroth's opening RC comes ~4 s after the load)
+    if a.apart and not put_apart(copies, a.apart, out):
+        return False
     marks = {c.name: c.mark() for c in copies}
-    if a.spawn:  # --spawn OBJ (hex): one of that object 300 in front of the host's Sora (the friend's game copies it)
-        bench.debug("A", 19, a.spawn | 1 << 16)
+    if a.spawn:  # --spawn OBJ (hex): --spawn-count of that object 300 in front of the host's Sora (the friend's game copies them)
+        bench.debug("A", 19, a.spawn | a.spawn_count << 16)
         time.sleep(4)
     slot = lambda b: ["hold", b, "35", "wait", "35"]
     keys = ("cross", "cross", "cross", "circle", "cross", "cross") if a.near else (
@@ -7560,7 +7616,29 @@ def room_smoke(copies, a, out):
     # take-off 252 at 0 s, 253 at ~1.6 s, 254 at ~5.3 s, landing 255 at ~7.2-8.8 s); the run ends after the last one
     rc_left = [int(x) for x in a.rc_shots.split(",")] if a.rc_shots else []
     rc_offsets = (0.3, 0.8, 1.3, 2.5, 4.0, 6.0, 7.3, 7.6, 7.9, 8.2, 8.5, 8.8, 9.3, 10.0)
+    # --debug-at WHO:CMD:A[,B,C]@T, once each; floats if any has a dot (15 = put that Sora at x,y,z)
+    later_cmds = [(w, int(c_), [float(v) if "." in n else int(v) for v in n.split(",")], float(t))
+                  for spec in a.debug_at for (w, c_, n), t in [(spec.split("@")[0].split(":"), spec.split("@")[1])]]
+    last_mp = None
     while time.time() - t0 < seconds:
+        for d in [d for d in later_cmds if time.time() - t0 >= d[3]]:
+            later_cmds.remove(d)
+            bench.debug(d[0], d[1], *d[2], fmt="<Ii" + "".join("f" if isinstance(v, float) else "i" for v in d[2]))
+            out.append(f"{time.time() - t0:.1f} s: debug command {d[1]} {d[2]} to {d[0]}")
+        if a.mp and last_mp is None:  # once: the actors whose sheet (+0x5C0) is the player's (each ticks its recharge)
+            for c in copies:
+                try:
+                    head = read_u(c, c.game.base + 0x2A171C8, 8)
+                    sheet = read_u(c, head + 0x5C0, 8)
+                    users = [f"{m}@{act - c.game.base:#x}" for act, m in bench.actors(c) if read_u(c, act + 0x5C0, 8) == sheet]
+                    out.append(f"{c.name}: actors on the player's sheet {sheet:#x}: {len(users)}: {', '.join(users)}")
+                except OSError as e:
+                    out.append(f"{c.name}: sheet users unreadable ({e})")
+        if a.mp:  # --mp: each game's own Sora's MP and recharge, when they change (TODO 1.390)
+            mp = (sora_mp(host), sora_mp(friend))
+            if mp != last_mp:
+                last_mp = mp
+                out.append(f"{time.time() - t0:.1f} s MP (MP, recharge): host's Sora {mp[0]}, friend's Sora {mp[1]}")
         if host.room() != (w[0], w[1]):  # the fight ended and the game left: no mashing at a save point
             out.append(f"the host left the room after {time.time() - t0:.0f} s")
             break
@@ -12463,6 +12541,157 @@ def companion_weapons(copies, a, out):
     return all(c.alive() and not c.crash for c in copies) and same and after == before["B"]
 
 
+GEAR_PROBE_ARMOR, GEAR_PROBE_ACC = 0x128, 0x11  # Shadow Anklet, Silver Ring: save 57 holds none and nobody wears them
+CAMP_WIDGET, ROW_COLOUR, DIM = 0xBEECD8, 0x208, 0x80606060  # L2309 the list widget; L2310 a row's text colour
+CAMP_PHASE = 0xBEE650  # s32: the camp screen's phase, 0 entering, 1 running, 2 leaving (L2300, L2314)
+TAG_TEST = {2: bytes([0x55, 0xAA, 0x01, 0x34, 0x12]), 3: bytes([0xAA, 0x55, 0x00, 0x78, 0x56])}  # record +0x100 (L2321)
+MENU_TASK = 0x900724  # VERIFIED_OFFSETS kMenuTask (8 = the Start menu)
+CAMP_LIST, CAMP_SCREEN, CAMP_MEMBER = 0xBEEC28, 0xBEE64C, 0xBEEC32  # kPartyList; L2300 the camp screen; L2301 the picked member
+
+
+def gear_probe(copies, a, out):
+    """TODO 3.26 step 0, one copy, --human A (you at the pad): does the game's own equipment menu work on a companion
+    record changed in memory, and what does a change made while that screen is open do? Records 1-3 (Sora, Donald,
+    Goofy: weapon +0, armors +0x14, accessories +0x24, counts +0x10 / +0x11) and the bag (save+0x3580, one byte per
+    item at its row's +0x12) are compared every 0.1 s and each change logged, with the menu task, the camp screen (L2300,
+    -1 with no party list) and the picked member's record id (L2301).
+    Change 1 after the load: Donald's first armor becomes a Shadow Anklet (memory only). Change 2, 8 s after Donald's
+    first armor changes again (your swap): his first accessory becomes a Silver Ring, a screenshot before and 1 s
+    after. Also test bytes in Donald's and Goofy's +0x100..+0x104 (L2321), every change logged: you save at the save
+    point and load that save, then open Customize. --grey instead (no changes): each time the member list (screen 1) is up and running, Donald's row text is dimmed
+    (+0x208) and his skip-mask bit set (L2309, L2310), a screenshot, and every later change to both is logged; you
+    move the cursor (stick and mouse) and try to pick him. Ends after --seconds or when the copy closes. The change
+    list is the result; PASS = no crash."""
+    import json
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    time.sleep(4)
+    items = json.load(open(os.path.join(bench.ROOT, "build", "catalog", "items.json"), encoding="utf-8"))
+    name = {i["id"]: i["name"] for i in items}
+    by_bag = {}
+    for i in items:
+        if i["type"] not in ("Ability", "Map", "Report", "Recipe"):
+            by_bag.setdefault(i["bag"], i["name"])
+    base, h = one.game.base, one.game.h
+    rec = lambda cid: base + RECORDS + 0x114 * (cid - 1)
+    BAG = 0x9ACE30  # VERIFIED_OFFSETS save+0x3580
+
+    def gear(cid):
+        r = peek.read(h, rec(cid), 0x34)
+        arm, acc = r[0x10], r[0x11]
+        return (struct.unpack_from("<H", r, 0)[0], tuple(struct.unpack_from("<8H", r, 0x14)[:arm]),
+                tuple(struct.unpack_from("<8H", r, 0x24)[:acc]))
+
+    def camp():  # (screen, picked member's record id); (-1, -1) while the camp menu has no party list (L2300, L2301)
+        lst = struct.unpack("<Q", peek.read(h, base + CAMP_LIST, 8))[0]
+        if not lst:
+            return -1, -1
+        idx = struct.unpack("<h", peek.read(h, base + CAMP_MEMBER, 2))[0]
+        rid = struct.unpack("<h", peek.read(h, lst + 0xA + 0x20 * idx, 2))[0] if 0 <= idx < 8 else -1
+        return struct.unpack("<i", peek.read(h, base + CAMP_SCREEN, 4))[0], rid
+
+    def state():
+        return ({cid: gear(cid) for cid in (1, 2, 3)}, peek.read(h, base + BAG, 0x140),
+                struct.unpack("<i", peek.read(h, base + MENU_TASK, 4))[0], camp())
+
+    def show(g):
+        w, arm, acc = g
+        return f"weapon {name.get(w, hex(w))}; armor {[name.get(x, hex(x)) for x in arm]}; accessories {[name.get(x, hex(x)) for x in acc]}"
+
+    t0 = time.time()
+    stamp = lambda: f"{time.time() - t0:6.1f} s"
+    was = state()
+    for cid, who in ((1, "Sora"), (2, "Donald"), (3, "Goofy")):
+        out.append(f"start {who}: {show(was[0][cid])}")
+    if not was[0][2][1] or not was[0][2][2]:
+        raise bench.Failed(f"Donald has no armor or no accessory slot here: {was[0][2]}")
+    bag_of = {i["id"]: i["bag"] for i in items}
+    out.append(f"bag before: Shadow Anklet {was[1][bag_of[GEAR_PROBE_ARMOR]]}, Silver Ring {was[1][bag_of[GEAR_PROBE_ACC]]}")
+    if not a.grey:
+        write_mem(one, rec(2) + 0x14, struct.pack("<H", GEAR_PROBE_ARMOR))
+        out.append(f"{stamp()} CHANGE 1: Donald's first armor {name.get(was[0][2][1][0])} -> Shadow Anklet (memory only)")
+        for cid, tag in TAG_TEST.items():  # TODO 3.26 bench 4: do they survive a save, a load and play? (L2321)
+            write_mem(one, rec(cid) + 0x100, tag)
+        out.append(f"{stamp()} TAGS: Donald +0x100 {TAG_TEST[2].hex()}, Goofy +0x100 {TAG_TEST[3].hex()} (memory only)")
+    spare = lambda: {cid: peek.read(h, rec(cid) + 0x100, 0x14).hex() for cid in (2, 3)}
+    spare_was = spare()
+    swapped_at, change2 = None, a.grey
+    q = lambda at: struct.unpack("<Q", peek.read(h, at, 8))[0]
+    grey = {"row": None, "seen": None, "done": False}
+
+    def grey_row():  # (Donald's row item, the widget) on the member list, else None
+        lst, widget = q(base + CAMP_LIST), q(base + CAMP_WIDGET)
+        if not lst or not widget:
+            return None
+        for k in range(min(struct.unpack("<i", peek.read(h, lst, 4))[0], 4)):  # F799: +0 the member count
+            if struct.unpack("<h", peek.read(h, lst + 0xA + 0x20 * k, 2))[0] == 2:
+                arr = q(widget + 0x28)
+                return (q(arr + 8 * k) if arr else 0), widget, k
+        return None
+    end = t0 + a.seconds
+    while time.time() < end:
+        one.lines()
+        if one.crash or not one.alive():
+            out.append(f"{stamp()} the copy {'crashed' if one.crash else 'closed'}")
+            break
+        now = state()
+        for cid, who in ((1, "Sora"), (2, "Donald"), (3, "Goofy")):
+            if now[0][cid] != was[0][cid]:
+                out.append(f"{stamp()} {who}: {show(now[0][cid])} (menu task {now[2]}, camp screen / member {now[3]})")
+        bag = [f"{by_bag.get(k, k)} {was[1][k]}->{now[1][k]}" for k in range(0x140) if now[1][k] != was[1][k]]
+        if bag:
+            out.append(f"{stamp()} bag: {', '.join(bag)} (menu task {now[2]}, camp screen / member {now[3]})")
+        if now[2:] != was[2:]:
+            out.append(f"{stamp()} menu task {was[2]} -> {now[2]}, camp screen / member {was[3]} -> {now[3]}")
+        if a.grey and now[3][0] != 1:
+            grey["done"] = False
+        running = struct.unpack("<i", peek.read(h, base + CAMP_PHASE, 4))[0] == 1
+        if a.grey and now[3][0] == 1 and running and not grey["done"]:  # the member list is built and running: dim and skip Donald
+            grey["done"] = True
+            g = grey_row()
+            if g and g[0]:
+                item, widget, k = g
+                write_mem(one, item + ROW_COLOUR, struct.pack("<I", DIM))
+                mask = struct.unpack("<I", peek.read(h, widget + 0x20, 4))[0]
+                write_mem(one, widget + 0x20, struct.pack("<I", mask | 1 << k))
+                grey["row"] = g
+                out.append(f"{stamp()} GREY: Donald's row {k} dimmed, mask {mask:#x} -> {mask | 1 << k:#x}")
+                time.sleep(0.5)
+                bench.screenshot(one.hwnd, os.path.join(OUT, f"gear_probe_grey_{int(time.time() - t0)}.png"))
+            else:
+                out.append(f"{stamp()} GREY: no row for Donald on the member list ({g})")
+        if a.grey and grey["row"] and now[3][0] == 1:
+            item, widget, k = grey["row"]
+            seen = (struct.unpack("<I", peek.read(h, item + ROW_COLOUR, 4))[0],
+                    struct.unpack("<I", peek.read(h, widget + 0x20, 4))[0],
+                    struct.unpack("<h", peek.read(h, widget, 2))[0] + struct.unpack("<h", peek.read(h, widget + 0x12, 2))[0])
+            if seen != grey["seen"]:
+                out.append(f"{stamp()} GREY: colour {seen[0]:#x}, mask {seen[1]:#x}, cursor row {seen[2]}")
+                grey["seen"] = seen
+        if swapped_at is None and now[0][2][1][:1] != (GEAR_PROBE_ARMOR,):
+            swapped_at = time.time()
+        if swapped_at and not change2 and time.time() - swapped_at > 8:
+            change2 = True
+            bench.screenshot(one.hwnd, os.path.join(OUT, "gear_probe_before2.png"))
+            write_mem(one, rec(2) + 0x24, struct.pack("<H", GEAR_PROBE_ACC))
+            out.append(f"{stamp()} CHANGE 2: Donald's first accessory -> Silver Ring (menu task {now[2]}, camp screen / member {now[3]})")
+            time.sleep(1)
+            bench.screenshot(one.hwnd, os.path.join(OUT, "gear_probe_after2.png"))
+            now = state()
+        if not a.grey:
+            sp = spare()
+            if sp != spare_was:
+                out.append(f"{stamp()} TAGS changed: Donald {sp[2]}, Goofy {sp[3]} (menu task {now[2]}, camp screen / member {now[3]})")
+                spare_was = sp
+        was = now
+        time.sleep(0.1)
+    for cid, who in ((1, "Sora"), (2, "Donald"), (3, "Goofy")):
+        out.append(f"end {who}: {show(was[0][cid])}")
+    out.append(f"tags at the end: Donald {spare_was[2]}, Goofy {spare_was[3]}")
+    out.append(f"bag after: Shadow Anklet {was[1][bag_of[GEAR_PROBE_ARMOR]]}, Silver Ring {was[1][bag_of[GEAR_PROBE_ACC]]}")
+    return not one.crash
+
+
 def gain(copies, a, out):
     """The friend's item on the host's companion, applied there. See the usage text at the top."""
     host, friend = copies
@@ -16499,9 +16728,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "gear_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -16520,6 +16749,7 @@ def main():
     ap.add_argument("--kind", action="store_true")  # chest_pose --together: after the control, two openings in the host's game
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--grey", action="store_true")  # gear_probe: Donald's member row dimmed and skipped (L2309, L2310)
     ap.add_argument("--drive", action="store_true")  # blade_swap: the friend's Valor + Revert first
     ap.add_argument("--forms-only", action="store_true")  # blade: only step 4 (the form Keyblades)
     ap.add_argument("--limits", action="store_true")  # fx_sync1: only the two Limits (no forms), next to the Dusks
@@ -16584,12 +16814,15 @@ def main():
     ap.add_argument("--vendor-hp", type=float, default=0)  # rc_vendor: the vendor's HP fraction before its RC act
     ap.add_argument("--done", action="store_true")  # apart: fight until the 1000 Heartless are done
     ap.add_argument("--spawn", type=lambda x: int(x, 16), default=0)  # room_smoke: an object to make (hex id)
+    ap.add_argument("--spawn-count", type=int, default=1)  # room_smoke: how many --spawn (Magnet Burst needs 2+ near, TODO 1.363)
     ap.add_argument("--tri", choices=("both", "host", "friend"), default="both")  # room_smoke: who presses triangle
     ap.add_argument("--at", default="")  # talk_events: the Examine spots, 'X,Y,Z;X,Y,Z'
     ap.add_argument("--rc-shots", default="")  # room_smoke: commands (612,619) to screenshot both games through, once
     ap.add_argument("--fade", action="store_true")  # zero_rate: phase 2 holds the enemy's +0x120 bit 3 (TODO 1.389)
     ap.add_argument("--settle", type=float, default=10)  # room_smoke: seconds after the warp before anyone presses
     ap.add_argument("--tri-only", action="store_true")  # room_smoke: the --tri players press triangle only, nobody attacks
+    ap.add_argument("--debug-at", action="append", default=[])  # room_smoke: WHO:CMD:AMOUNT@T, a debug command at T s
+    ap.add_argument("--mp", action="store_true")  # room_smoke: each Sora's MP and recharge when they change (TODO 1.390)
     ap.add_argument("--later", default="")  # room_smoke: KEY,SECONDS: the --near player only taps KEY from then on
     ap.add_argument("--host-after-friend", type=int, default=None)  # room_smoke: the host presses Triangle MS after the friend's RC runs
     ap.add_argument("--host-keys", default="")  # room_smoke: vpad steps for the host only (the friend keeps --keys)
@@ -16603,6 +16836,7 @@ def main():
     ap.add_argument("--then-warp", default="")  # room_smoke: W,R,P1,P2,P3 (hex) at the end; holds each stand-in Keyblade
     ap.add_argument("--near-cast", action="store_true")  # room_smoke: --near's player casts --cast-slot after each move
     ap.add_argument("--near-host", action="store_true")  # room_smoke: --near moves the host, not the friend
+    ap.add_argument("--apart", default="")  # room_smoke, vanilla_rc: WHO:MODEL[:side[:DIST[:SIGN]]], e.g. B:N_HB630: that Sora put on the far side of that actor (:side: DIST sideways)
     ap.add_argument("--near-both", action="store_true")  # room_smoke: --near moves both players there
     ap.add_argument("--motion-trace", default="")  # room_smoke: log this model's motion changes in both games
     ap.add_argument("--air", action="store_true")  # belt_capture: put the friend at the belt's height
@@ -16748,14 +16982,14 @@ def main():
              "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
              "KH2COOP_NET_SIM": "simulated lag and loss"}
     tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if v not in ("", "0") and
-             (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k))]  # each setting's last value wins
+             (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
             [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [
-            e for e in a.env if "MISS" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (
+            e for e in a.env if "MISS" in e or "REMOVES_COPY" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (
             ["--fade (the enemy held unhittable in phase 2)"] if getattr(a, "fade", False) else [])
         title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
                  + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]")

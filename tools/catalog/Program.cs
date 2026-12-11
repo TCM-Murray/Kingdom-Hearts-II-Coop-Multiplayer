@@ -103,7 +103,7 @@ foreach (var mset in motions.Keys)
 // Items (03system.bin 'item'), abilities included (type Ability).
 var item = Item.Read(ReadBar(Path.Combine(data, "03system.bin")).First(e => e.Name == "item").Stream);
 var items = item.Items.Select(i => new { id = i.Id, hex = $"{i.Id:X}", type = i.Type.ToString(), name = Text(i.Name),
-    stat = i.StatEntry, command = i.Command });
+    stat = i.StatEntry, command = i.Command, bag = i.Slot });  // bag: the item row +0x12, its byte in the bag save+0x3580
 
 // Commands (03system.bin 'cmd'): every command with its name and fields, RCs among them.
 var cmds = Cmd.Read(ReadBar(Path.Combine(data, "03system.bin")).First(e => e.Name == "cmd").Stream)
@@ -126,7 +126,13 @@ var battle = new {
     lvpm = OpenKh.Kh2.Battle.Lvpm.Read(battleBar.First(e => e.Name == "lvpm").Stream)
         .Select((l, i) => new { level = i + 1, hp = l.HpMultiplier, strength = l.Strength, defense = l.Defense, exp = l.Experience }),
     enmp = OpenKh.Kh2.Battle.Enmp.Read(battleBar.First(e => e.Name == "enmp").Stream)
-        .Select(e => new { id = e.Id, level = e.Level, hp = e.Health, exp = e.Experience, prize = e.Prize, bonus = e.BonusLevel }) };
+        .Select(e => new { id = e.Id, level = e.Level, hp = e.Health, exp = e.Experience, prize = e.Prize, bonus = e.BonusLevel }),
+    // Attacks ('atkp', the record an attack object points at, attack+0x30): what a hit does to its target.
+    atkp = OpenKh.Kh2.Battle.Atkp.Read(battleBar.First(e => e.Name == "atkp").Stream)
+        .Select(a => new { sub = a.SubId, id = a.Id, type = a.Type.ToString(), power = a.Power, reaction = a.EnemyReaction,
+                           effect = a.EffectOnHit, kb1 = a.KnockbackStrength1, kb2 = a.KnockbackStrength2,
+                           flags = a.Flags.ToString(), kind = a.Kind.ToString(), tr = a.AttackTrReaction.ToString(),
+                           combo = a.ComboGroup, interval = a.Interval }) };
 
 var opts = new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 void Save(string name, object value) => File.WriteAllText(Path.Combine(outDir, name + ".json"), JsonSerializer.Serialize(value, opts));
