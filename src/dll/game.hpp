@@ -264,6 +264,7 @@ constexpr std::uintptr_t kMenuQueued = 0x716B48;    // s32: the task the menu en
 constexpr std::uintptr_t kFieldScene = 0x716884;    // u32: the field's scene state, 1 running, 2 suspended (L2117)
 constexpr std::uintptr_t kMenuScene = 0x716A54;     // u32: the menu's scene state, 3 while it closes (L2119)
 constexpr std::uintptr_t kMenuDone = 0xBEE658;      // u8: the menu input's done flag (L2119)
+constexpr std::uintptr_t kPartyList = 0xBEEC28;     // ptr: the Start menu's party list (F799)
 constexpr std::uintptr_t kMenuBusy = 0x9006B0;      // u8 (exe+0x1515C0): the menu input does nothing while set
 constexpr std::uintptr_t kSavePicked = 0xBEDF60;    // u8: the save list picked a save (exe+0x2E78D0)
 // What else the Start watcher reads before the Start menu (L2114, L2126; TODO 1.286's follow): with a pause list up

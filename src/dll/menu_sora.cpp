@@ -35,6 +35,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "copy_sheet.hpp"
+#include "game.hpp"
 #include "puppet.hpp"
 #include "target_row.hpp"
 
@@ -66,7 +67,6 @@ constexpr std::uintptr_t kBoxState = 0x746818;   // u8[3]: the last build's mode
 constexpr std::uintptr_t kSetPos = 0x16B2A0;     // (sprite, x, y): its place in its parent (+0x1C8)
 constexpr std::uintptr_t kLayoutStep = 0x192E00; // (root + 0x20) -> the step between two boxes
 constexpr std::uintptr_t kRootLayout = 0x20;
-constexpr std::uintptr_t kPartyList = 0xBEEC28;  // ptr: the menu's party list (F799)
 constexpr std::size_t kListSize = 0x90, kEntrySize = 0x20;
 constexpr std::uintptr_t kListRow = 0x88, kEntry = 8, kEntryName = 8, kEntrySheet = 0x18;
 constexpr std::uintptr_t kSheetMp = 0x180, kSheetMaxMp = 0x184;  // F38
@@ -141,12 +141,12 @@ void Skip(const char* why) {  // why no box this time, logged when it changes
 void SwapIn(std::uintptr_t list) {
     g_gameRoot = At<std::uintptr_t>(kBoxRoot);
     g_gameBoxes = At<std::uintptr_t>(kBoxes);
-    g_gameList = At<std::uintptr_t>(kPartyList);
+    g_gameList = At<std::uintptr_t>(game::kPartyList);
     std::memcpy(g_gameState, &At<std::uint8_t>(kBoxState), sizeof(g_gameState));
     g_swapped = true;
     At<std::uintptr_t>(kBoxRoot) = g_root;
     At<std::uintptr_t>(kBoxes) = g_boxes;
-    if (list) At<std::uintptr_t>(kPartyList) = list;
+    if (list) At<std::uintptr_t>(game::kPartyList) = list;
 }
 void SwapOut() {
     if (!g_swapped) return;
@@ -154,7 +154,7 @@ void SwapOut() {
     g_boxes = At<std::uintptr_t>(kBoxes);
     At<std::uintptr_t>(kBoxRoot) = g_gameRoot;
     At<std::uintptr_t>(kBoxes) = g_gameBoxes;
-    At<std::uintptr_t>(kPartyList) = g_gameList;
+    At<std::uintptr_t>(game::kPartyList) = g_gameList;
     std::memcpy(&At<std::uint8_t>(kBoxState), g_gameState, sizeof(g_gameState));
     g_swapped = false;
 }
@@ -189,7 +189,7 @@ int Clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 void BuildOurs() {
     PeerPose peer;
     const std::uint8_t* name = TargetRowOtherSoraName();
-    const std::uintptr_t list = At<std::uintptr_t>(kPartyList), gameRoot = At<std::uintptr_t>(kBoxRoot),
+    const std::uintptr_t list = At<std::uintptr_t>(game::kPartyList), gameRoot = At<std::uintptr_t>(kBoxRoot),
                          gameBoxes = At<std::uintptr_t>(kBoxes);
     std::int32_t count = 0;
     const char* why = !AvatarLinkPeerLast(peer)                              ? "the other player hasn't joined"
@@ -332,7 +332,7 @@ bool SlotLive(std::uintptr_t obj, int slot) {
 
 // After the pass: our model in the next slot, made the way the pass makes one.
 void MakeOurModel() {
-    const std::uintptr_t obj = At<std::uintptr_t>(kMenuObj), list = At<std::uintptr_t>(kPartyList);
+    const std::uintptr_t obj = At<std::uintptr_t>(kMenuObj), list = At<std::uintptr_t>(game::kPartyList);
     if (!obj || obj != g_roomFor || !list || At<std::uint8_t>(kModelsPending)) return;
     const int n = ModelCount(list);
     std::int32_t made = 0;
@@ -363,7 +363,7 @@ void MakeOurModel() {
 // Before the game makes its slots: room for ours only when ours can be made (no gap in second place).
 bool OurModelPossible(std::uintptr_t obj) {
     PeerPose peer;
-    const std::uintptr_t list = At<std::uintptr_t>(kPartyList);
+    const std::uintptr_t list = At<std::uintptr_t>(game::kPartyList);
     const int n = ModelCount(list);
     std::uintptr_t loader = 0;
     return g_modelOn && obj && n >= 1 && AvatarLinkPeerLast(peer) &&
@@ -395,7 +395,7 @@ void __fastcall HookCreate(std::uintptr_t obj, int slot, std::uint64_t object, s
                            int y) {
     if (g_inPass && slot >= 0 && slot < 3) {
         if (slot == 0) g_roomFor = g_room ? obj : 0;
-        if (g_roomFor == obj) x = RowX(slot == 0 ? 0 : slot + 1, ModelCount(At<std::uintptr_t>(kPartyList)));
+        if (g_roomFor == obj) x = RowX(slot == 0 ? 0 : slot + 1, ModelCount(At<std::uintptr_t>(game::kPartyList)));
     }
     g_realCreate(obj, slot, object, motion, a5, x, y);
 }
