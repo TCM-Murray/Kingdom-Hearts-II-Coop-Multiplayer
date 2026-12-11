@@ -570,7 +570,9 @@ void Called(int k, std::uint64_t* args) {
     if (padRead) ReadAny(ExeBase() + game::kScriptThread, &padThread);
     bool unsent = g_unsentLog && !mirror && !t.unsentSkip && g_unsentLines < kUnsentLines && AvatarLinkIsHost();
     // An attach, a capture or a strike: its arguments, for after the game's call (GrabSyncAfterCall, TODO 1.338 step 3)
-    bool after = (name.table == 1 && (name.index == 18 || name.index == 29)) || (name.table == 2 && name.index == 17);
+    // ... and a magic thread's start, for his combo's thread (2/20, TODO 1.394)
+    bool after = (name.table == 1 && (name.index == 18 || name.index == 29)) ||
+                 (name.table == 2 && (name.index == 17 || name.index == 20));
     // Host: 1/149 trap_obj_effect_start_bind_other(owner, effect, onto, keep, ...): a boss's bind its script keeps, for
     // after the game's call, args[0] its handle by then (aggro.cpp, TODO 1.370)
     const bool bindOther = name.table == 1 && name.index == 149 && AvatarLinkIsHost();
@@ -596,7 +598,7 @@ void Called(int k, std::uint64_t* args) {
         if (stickOf) PuppetAfterGetMovement(stickOf);
         if (secondStart) MotionMirrorSendSecondStart(secondMotion);
         if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
-        if (whoAsks) StandInSharePlayer(whoAsks, args);
+        if (whoAsks) StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args);
         if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
         if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
         if (cbThread) NoteCallbackThread(args[0]);
@@ -624,7 +626,7 @@ void Called(int k, std::uint64_t* args) {
     if (stickOf) PuppetAfterGetMovement(stickOf);
     if (secondStart) MotionMirrorSendSecondStart(secondMotion);
     if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
-    if (whoAsks) StandInSharePlayer(whoAsks, args);
+    if (whoAsks) StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args);
     if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
     if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
     if (cbThread) NoteCallbackThread(args[0]);

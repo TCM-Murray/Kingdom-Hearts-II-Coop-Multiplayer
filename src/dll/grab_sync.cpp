@@ -447,6 +447,7 @@ bool g_holdCamera = true;
 bool g_scriptGrabGuard = true;
 bool g_scriptGrabEnd = true;  // KH2COOP_SCRIPT_GRAB_END: a refused grab's one-shot script run ends there (TODO 1.197)
 bool g_blockMiss = false;  // KH2COOP_TEST_BLOCK_FOLLOW_MISS=1: no touch counts (the script's own choice: the forced run)
+bool g_flagMiss = false;   // KH2COOP_TEST_STRIKE_FLAG_MISS=1: the row's flag reads as unreadable (the plain hit's forced run)
 std::uint32_t g_scriptGrabsRefused = 0, g_scriptRunsEnded = 0, g_scriptRunsKept = 0;
 std::uint32_t g_traceLines = 0;
 
@@ -2219,6 +2220,7 @@ void GrabSyncInit(bool host) {
     g_scriptGrabGuard = EnvInt("KH2COOP_SCRIPT_GRAB_GUARD", 1) == 1;
     g_scriptGrabEnd = EnvInt("KH2COOP_SCRIPT_GRAB_END", 1) == 1;
     g_blockMiss = EnvInt("KH2COOP_TEST_BLOCK_FOLLOW_MISS", 0) == 1;  // TODO 1.387's forced run
+    g_flagMiss = EnvInt("KH2COOP_TEST_STRIKE_FLAG_MISS", 0) == 1;     // TODO 1.394's forced run
     g_placeSync = EnvInt("KH2COOP_GRAB_PLACE", 1) == 1;
     if (g_on && !g_placeSync) Log("grab sync: a script's place for the held copy not sent / not followed (GRAB_PLACE=0)");
     if (g_on)
@@ -2562,9 +2564,12 @@ void JumpFollowFrame() {
 //   calls (attack, whiteout, camera) once. The attack's motion goes on through the act (one-player trace: 204 until
 //   the act's update ~2.3 s later): a touch on the other one while the boss is still in the motion it had at the
 //   block starts its block then (the script, its flag cleared by then, would give it nothing or its combo);
-// - the attack touching a Sora out of its RC while the other's runs or blocks: a plain hit, the attack's own damage
-//   only (its id held from the script, so neither the presser's block nor his combo starts on it): your pick A
-//   2026-12-10 (his combo there cut the presser's block, MODLOG session 100).
+// - the attack touching a Sora out of its RC while the other's runs or blocks: his combo for not pressing, the
+//   script's own (your pick 2026-12-11, over pick A's plain hit; TODO 1.394): the row's flag reads 0 for that one
+//   handler run (F1230); the boss's block capture is never freed as a second capture (F1266); the combo's thread is
+//   told its victim as the player (L2333); the combo's attack spares a blocking Sora as the block's spares the rest;
+// - the flag not readable: a plain hit (its id held from the script), with the row's flinch as its kind and reaction
+//   (its record's 0 gave none, F1263; at 3 its knockback 0x7FFF reads as none, at 4 as 32767, L2332).
 // Nothing else may name a boss for this: add a row, with why and its TODO number. At 5 rows, stop and rethink.
 struct BothBlockRow {
     const char* model;
@@ -2573,10 +2578,15 @@ struct BothBlockRow {
     std::int32_t strike;  // the attack (2/25's id) whose touch starts the act
     std::int32_t clash;   // the attack the act makes against the block (its sparks; in one-player it meets only that)
     std::int32_t clashPc; // ... the pc of its trap_attack_new (the same id also makes the combo for not pressing)
+    std::uint8_t flinch;  // the plain hit's kind and reaction (0: the record's own)
+    std::int32_t flag;    // the work offset (wp + n) the attack's handler reads: 1 while a press runs (W72, F1230)
+    std::int32_t comboHeld, comboThread, comboPc;  // the combo: its capture, its thread's entry (2/20), its attack's pc
 };
 constexpr BothBlockRow kBothBlocks[] = {
     // Sephiroth's opening RC 664: both Soras block at once (your pick 2026-12-07, how: 2026-12-10; TODO 1.387).
-    {"N_HB630", 252, 253, 1353, 1354, 10613},  // 1354: block pc 10613, combo pc 442 (F1228, F1234)
+    // 1354: block pc 10613, combo pc 442 (F1228, F1234); flinch 3: his sword hits' reaction (TODO 1.394); the combo:
+    // 254, thread 378 (2/20 at pc 714), its 1354 at pc 442 (F1234, L2333)
+    {"N_HB630", 252, 253, 1353, 1354, 10613, 3, 72, 254, 378, 442},
 };
 
 // The act's block, from its capture to its release push (TODO 1.387). Kept across frames: the boss, only compared
@@ -2611,6 +2621,97 @@ StrikeHit g_strikeHit[2]{};  // [0] our Sora, [1] the copy
 int g_strikeAsked = -1;      // the Sora of the boss's last 1/309, until its 2/25
 std::uintptr_t g_strikeBy = 0;  // only compared
 constexpr std::uint64_t kStrikeFrames = 2;  // touch, the act's capture a frame later, its push the frame after
+std::uint64_t g_plainHit[2]{};  // the frame NoteStrikeHit held a plain hit on Sora i: its flinch at the apply after
+
+// The row's flag turned to 0 for one handler run, put back at the boss's next trap call (the flag's address and the
+// boss: only compared with the running script's actor before the write; the frame bounds it).
+struct FlagHold {
+    std::uintptr_t by, addr;
+    std::int32_t old;
+    std::uint64_t frame;
+};
+FlagHold g_flagHold{};
+constexpr std::uintptr_t kThreadWork = 0x20;  // a script thread's work pointer, wp (F1230)
+
+// GrabSyncHolds, first: the boss's next trap call after the flag's turn puts it back (same frame only).
+void PutFlagBack() {
+    if (!g_flagHold.addr) return;
+    if (g_frame != g_flagHold.frame) {
+        Log("grab sync: block follow: the flag's put-back never came in its frame: left at 0");
+        g_flagHold = {};
+        return;
+    }
+    if (WorldCensusScriptActor() != g_flagHold.by) return;
+    std::int32_t now = -1;
+    if (ReadAny(g_flagHold.addr, &now) && now == 0)
+        *reinterpret_cast<volatile std::int32_t*>(g_flagHold.addr) = g_flagHold.old;
+    g_flagHold = {};
+}
+
+// His combo for a Sora that didn't press (TODO 1.394): its victim from his combo capture (after the flag's turn or
+// with no press at all), its thread from the row's 2/20 in that frame or the next. Kept across frames: the boss, only compared with the asking actor; the thread, only compared
+// with the running one, its +0x60 read again and compared; the victim, compared with our Sora or the copy now; the
+// epoch; kComboFrames: the flurry follows its one Sora to its end, ~1.3 s after the capture (F1234). Ended at the
+// capture or the hook (benches 2026-12-11), the rest of it went to the presser: 1 hit of 9, and it downed a presser out
+// of its block. One per Sora: a strike touching both with no press catches both at once (bench 2026-12-11), each with
+// its own thread; a new combo capture of that Sora overwrites its record.
+// shortcut: another thread of his reusing the combo thread's slot within kComboFrames would be told the victim too;
+// a check of the thread's entry if seen.
+struct ComboAsk {
+    std::uintptr_t by, victim, thread, owner;
+    const BothBlockRow* row;
+    bool copy;
+    std::uint32_t epoch;
+    std::uint64_t frame;
+    std::uint32_t told;
+};
+ComboAsk g_combo[2]{};  // [0] on our Sora, [1] on the copy
+int g_comboLast = -1;    // the record of the latest combo capture, until its thread's start
+constexpr std::uint64_t kComboFrames = 120;  // 2 s: its flurry ends ~1.3 s after the capture (F1234)
+
+// c's victim while it is still that Sora, within kComboFrames, else 0 and the record dropped.
+std::uintptr_t ComboVictim(ComboAsk& c) {
+    if (!c.victim) return 0;
+    std::uintptr_t now = 0;
+    if (c.copy) now = PuppetCloneActor();
+    else ReadAny(ExeBase() + game::kListHead, &now);
+    if (now && now == c.victim && c.epoch == WorldSyncEpoch() && g_frame - c.frame <= kComboFrames) return now;
+    c = {};
+    return 0;
+}
+
+const BothBlockRow* BothBlockRowOf(std::uintptr_t by);  // below
+
+// GrabSyncAfterCall, host: a row boss's combo capture (1/29, args: grabber, victim, motion) of our Sora or the copy.
+void NoteComboCapture(const std::uint64_t* args) {
+    const std::uintptr_t by = ActorArg(args[0]), victim = ActorArg(args[1]), copy = PuppetCloneActor();
+    const BothBlockRow* row = by ? BothBlockRowOf(by) : nullptr;
+    std::uintptr_t ours = 0;
+    ReadAny(ExeBase() + game::kListHead, &ours);
+    if (!row || static_cast<std::int32_t>(args[2]) != row->comboHeld || !victim || (victim != ours && victim != copy))
+        return;
+    g_comboLast = victim == copy ? 1 : 0;
+    g_combo[g_comboLast] = {by, victim, 0, 0, row, victim == copy, WorldSyncEpoch(), g_frame, 0};
+}
+
+// GrabSyncAfterCall, host: a magic thread's start (2/20, args[0] its entry). The row's combo thread started by the
+// touch's boss: kept, decoded as NoteCallbackThread does (the result is its wrapper's handle).
+void NoteComboThread(const std::uint64_t* args, std::uint64_t result) {
+    if (g_comboLast < 0) return;
+    ComboAsk& c = g_combo[g_comboLast];
+    if (!c.victim || c.thread || WorldCensusScriptActor() != c.by || g_frame - c.frame > 1 ||
+        static_cast<std::int32_t>(args[0]) != c.row->comboThread)
+        return;
+    g_comboLast = -1;
+    std::uintptr_t wrapper = DecodeHandle(static_cast<std::uint32_t>(result)), thread = 0, owner = 0;
+    std::uint32_t h = 0;
+    if (!wrapper || !ReadAny(wrapper, &h) || !h || !(thread = DecodeHandle(h)) || !ReadAny(thread + 0x60, &owner)) {
+        Log("grab sync: %s's combo thread %d not kept: its handle didn't decode (the flurry follows the presser)",
+            c.row->model, c.row->comboThread);
+        return;
+    }
+    c.thread = thread, c.owner = owner;
+}
 
 const BothBlockRow* BothBlockRowOf(std::uintptr_t by) {
     const char* model = by ? Model(by) : "";
@@ -2638,6 +2739,20 @@ bool Touched(int i) {
     return !g_blockMiss && g_strikeHit[i].frame && g_frame - g_strikeHit[i].frame <= kStrikeFrames;
 }
 
+// Who decides the row attack's touch on Sora i (`me`; `other` the other Sora): the boss's script, our block follow (in
+// its RC, in the block's window, on the one the act didn't take), or pick A's plain hit (out of its RC while the
+// other's runs or blocks). The hit's apply (GrabSyncStrikeFlinch) and the boss's handler on it (NoteStrikeHit) ask.
+enum class StrikeCase { Script, Follow, Plain };
+StrikeCase StrikeCaseOf(std::uintptr_t by, const BothBlockRow* row, int i, std::uintptr_t me, std::uintptr_t other,
+                        std::uintptr_t copy, bool* lateOut = nullptr) {
+    if (g_blockMiss || !me || !other) return StrikeCase::Script;
+    const bool late = InBlockWindow(by) && copy == g_block.copy && g_block.copyLeads != (i == 1);
+    const bool inRc = InRowRc(by, row, me, i == 1);
+    if (lateOut) *lateOut = late;
+    if (late ? g_block.follows : (inRc || !InRowRc(by, row, other, i == 0))) return StrikeCase::Script;
+    return late && inRc ? StrikeCase::Follow : StrikeCase::Plain;
+}
+
 // GrabSyncHolds, host: 1/309 or 2/25 by a kBothBlocks boss. True: hold the 2/25 (its script reads id 0).
 bool NoteStrikeHit(int table, const std::uint64_t* args) {
     static bool inside = false;  // our own 2/25 below comes through here again
@@ -2658,12 +2773,9 @@ bool NoteStrikeHit(int table, const std::uint64_t* args) {
     if (i < 0 || by != g_strikeBy) return false;
     g_strikeHit[i] = {args[0], g_frame};
     const std::uintptr_t me = i ? copy : ours, other = i ? ours : copy;
-    if (g_blockMiss || !me || !other) return false;
-    // In the block's window, on the other one: this touch is ours to decide (the follower already blocking is left to
-    // the script). Before it: only a Sora out of its RC while the other's runs.
-    const bool late = InBlockWindow(by) && copy == g_block.copy && g_block.copyLeads != (i == 1);
-    const bool inRc = InRowRc(by, row, me, i == 1);
-    if (late ? g_block.follows : (inRc || !InRowRc(by, row, other, i == 0))) return false;
+    bool late = false;
+    const StrikeCase how = StrikeCaseOf(by, row, i, me, other, copy, &late);
+    if (how == StrikeCase::Script) return false;
     std::uint64_t in[16] = {};
     in[0] = args[0];
     inside = true;
@@ -2671,7 +2783,7 @@ bool NoteStrikeHit(int table, const std::uint64_t* args) {
     inside = false;
     if (!ran || static_cast<std::int32_t>(in[0]) != row->strike) return false;
     const char* who = i ? "the copy" : "our Sora";
-    if (late && inRc) {
+    if (how == StrikeCase::Follow) {
         g_block.follows = true;
         const int made = RepeatOnOther(29, g_block.capture, 1, me);
         const int pushed = made > 0 && g_block.pushed ? RepeatOnOther(13, g_block.push, 0, me) : 0;
@@ -2682,13 +2794,80 @@ bool NoteStrikeHit(int table, const std::uint64_t* args) {
             !g_block.pushed ? "" : pushed > 0 ? ", its release push too" : ", its release push not made");
         return true;
     }
-    // Out of its RC: a plain hit (your pick A 2026-12-10): its damage is already applied, the script reads id 0.
+    // Out of its RC: his combo for not pressing, the script's own (your pick 2026-12-11, TODO 1.394). Its flag (wp +
+    // row->flag, of the thread running this handler) reads 0 until the handler's next trap call, after the flag's check.
+    std::uintptr_t wp = 0;
+    std::int32_t flag = -1;
+    const std::uintptr_t thread = WorldCensusScriptThread();
+    const bool read =
+        !g_flagMiss && thread && ReadAny(thread + kThreadWork, &wp) && wp && ReadAny(wp + row->flag, &flag);
+    if (read && flag != 0) {
+        __try {
+            *reinterpret_cast<volatile std::int32_t*>(wp + row->flag) = 0;
+            g_flagHold = {by, wp + row->flag, flag, g_frame};
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            g_flagHold = {};
+        }
+    }
+    if (!read) g_plainHit[i] = g_frame;  // its damage is already applied, the script reads id 0
     static std::uint32_t told = 0;
     if (told++ < 20)
-        Log("grab sync: block follow: %s's attack %d touched %s out of its RC while %s's RC %s: a plain hit, no block "
-            "or combo for it (your pick A 2026-12-10; %u so far)", Model(by), row->strike, who,
-            i ? "our Sora" : "the copy", late ? "blocks" : "runs", told);
-    return true;
+        Log("grab sync: block follow: %s's attack %d touched %s out of its RC while %s's RC %s: its flag W%d read %d%s "
+            "(TODO 1.394; %u so far)", Model(by), row->strike, who, i ? "our Sora" : "the copy",
+            late ? "blocks" : "runs", row->flag, flag,
+            !read ? ": not readable, a plain hit instead" : flag ? ", 0 for this run: his combo" : ": his combo", told);
+    return !read;
+}
+
+// The world census after a trap_sysobj_player (1/3) asked by `asker`, host: his combo's thread is told its victim
+// (L2333), not the presser the boss's other asks get.
+void GrabSyncComboPlayer(std::uintptr_t asker, std::uint64_t* answer) {
+    if (!g_on || !g_host) return;
+    const std::uintptr_t thread = WorldCensusScriptThread();
+    for (ComboAsk& c : g_combo) {
+        if (!c.thread || asker != c.by || thread != c.thread) continue;
+        std::uintptr_t owner = 0;
+        const std::uintptr_t victim = ReadAny(c.thread + 0x60, &owner) && owner == c.owner ? ComboVictim(c) : 0;
+        const std::uint32_t h = victim ? HandleOf(victim) : 0;
+        if (!h) {
+            c = {};
+            return;
+        }
+        *answer = kTagAddr | h;
+        if (c.told++ == 0)
+            Log("grab sync: %s's combo thread %d asked for the player: told %s, its victim (TODO 1.394)", c.row->model,
+                c.row->comboThread, c.copy ? "the copy" : "our Sora");
+        return;
+    }
+}
+
+// Host, from the game's hit apply (puppet.cpp HookApplyHit, before anything reads the hit's reaction): pick A's plain
+// hit of a row's strike gets the row's flinch (TODO 1.394). Returns that kind and reaction, 0 to leave the hit alone.
+// Read now from the hit: its attacker, its attack's record, the two Soras; nothing kept.
+std::uint8_t GrabSyncStrikeFlinch(std::uintptr_t victim, std::uintptr_t hit) {
+    if (!g_on || !g_host || !CoopActive() || !victim || !hit) return 0;
+    std::uint32_t attacker = 0, record = 0, flags = 0;
+    std::uint8_t kind = 0xFF;
+    std::uint16_t id = 0;
+    if (!ReadAny(hit + 0x18, &flags) || (flags & 2) || !ReadAny(hit + 0x27, &kind) || kind != 0 ||
+        !ReadAny(hit + 0x10, &attacker) || !ReadAny(hit + 0x20, &record))
+        return 0;  // applied already, or a reaction of its own
+    const std::uintptr_t by = DecodeHandle(attacker), data = DecodeHandle(record);
+    const BothBlockRow* row = by ? BothBlockRowOf(by) : nullptr;
+    if (!row || !row->flinch || !data || !ReadAny(data + 2, &id) || id != row->strike) return 0;
+    // only the plain hit NoteStrikeHit held (the flag not readable): his combo's touch keeps its own
+    std::uintptr_t ours = 0;
+    const std::uintptr_t copy = PuppetCloneActor();
+    ReadAny(ExeBase() + game::kListHead, &ours);
+    const int i = victim == ours ? 0 : copy && victim == copy ? 1 : -1;
+    if (i < 0 || g_frame - g_plainHit[i] > 1 ||
+        StrikeCaseOf(by, row, i, i ? copy : ours, i ? ours : copy, copy) != StrikeCase::Plain)
+        return 0;
+    static std::uint32_t given = 0;
+    if (given++ < 20)
+        Log("grab sync: %s's attack %d on %s, a plain hit: flinch %u given (TODO 1.394, your pick 2026-12-10; %u so far)",
+            row->model, row->strike, i ? "the copy" : "our Sora", row->flinch, given);
+    return row->flinch;
 }
 
 // The follow's two Soras now (false when one is gone or isn't the follow's).
@@ -2780,8 +2959,8 @@ bool GrabSyncBothBlocks(std::uintptr_t boss) { return g_on && g_host && BothBloc
 // TODO 1.387 (F1233, your report 2026-12-10 'double the hits'): the block's clash attack (made at the row's clashPc)
 // hits no Sora outside the row's block motion. In one-player only the blocking Sora meets it (its sparks); in co-op it
 // also hit the other Sora by the boss on top of his combo for not pressing, whose own attack of the same id (another
-// pc) keeps hitting its victim as alone (F1234). The blocking Sora still meets the block's attack as alone.
-// shortcut: the combo's attack may still reach a blocking Sora within its radius of the victim; a rule for it if seen.
+// pc) keeps hitting its victim as alone (F1234). The blocking Sora still meets the block's attack as alone; the
+// combo's attack (made at the row's comboPc) spares a Sora in the block motion (TODO 1.394).
 bool GrabSyncSparesSora(std::uintptr_t attack, std::uintptr_t actor) {
     if (!g_on || !g_host || !attack || !actor) return false;
     std::uintptr_t ours = 0;
@@ -2795,13 +2974,14 @@ bool GrabSyncSparesSora(std::uintptr_t attack, std::uintptr_t actor) {
     std::uintptr_t madeBy = 0;
     std::int32_t id = 0, pc = -1, motion = -1;
     if (!row || !WorldMirrorScriptAttack(attack, &madeBy, &id, &pc) || madeBy != boss || id != row->clash ||
-        pc != row->clashPc)
+        (pc != row->clashPc && pc != row->comboPc))
         return false;
-    if (ReadAny(actor + game::kActorMotion, &motion) && motion == row->block) return false;
+    const bool combo = pc == row->comboPc, inBlock = ReadAny(actor + game::kActorMotion, &motion) && motion == row->block;
+    if (combo != inBlock) return false;
     static std::uint32_t spared = 0;
     if (spared++ < 20)
-        Log("grab sync: block follow: %s's attack %d would hit %s out of its block (motion %d): no hit (%u so far)",
-            row->model, id, actor == ours ? "our Sora" : "the copy", motion, spared);
+        Log("grab sync: block follow: %s's attack %d (pc %d) would hit %s %s its block (motion %d): no hit (%u so far)",
+            row->model, id, pc, actor == ours ? "our Sora" : "the copy", combo ? "in" : "out of", motion, spared);
     return true;
 }
 
@@ -3438,6 +3618,10 @@ void NoteSecondCapture(const std::uint64_t* args) {
     const int holds = GrabSyncHolding(grabber);  // 1 our Sora, 2 the copy
     const std::uintptr_t held = holds == 2 ? copy : holds == 1 ? sora : 0;
     if (!held || held == actor || !ReadAny(held + kHook, &hook) || !hook) return;
+    // A kBothBlocks boss's block capture while its combo holds the other Sora: the script's own, let go by its push
+    // (F1266, TODO 1.394).
+    const BothBlockRow* blockRow = BothBlockRowOf(grabber);
+    if (blockRow && static_cast<std::int32_t>(args[2]) == blockRow->block) return;
     // The follower's own captures by its boss (its Leap 253, a stomp's 254) are the script's own, as in the one-player
     // game (F1022, F1011): kept, and the hold loop takes it back to the hold motion (TODO 1.338 step 3).
     if (actor == copy && copy == g_follower.copy && GrabSyncFollows(grabber)) {
@@ -3485,6 +3669,11 @@ void CheckSecondCapture() {
 
 void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uint64_t result) {
     if (!g_on || !g_host) return;
+    if (table == 2 && index == 20) {  // a magic thread's start: his combo's (TODO 1.394)
+        NoteComboThread(args, result);
+        return;
+    }
+    if (table == 1 && index == 29) NoteComboCapture(args);  // his combo's capture (TODO 1.394)
     if (table == 1 && index == 18) {  // a script's attach of the copy itself
         const std::uintptr_t copy = PuppetCloneActor();
         if (copy && ActorArg(args[0]) == copy) {
@@ -3542,6 +3731,7 @@ bool GrabSyncFollows(std::uintptr_t boss) {
 }
 
 bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
+    PutFlagBack();  // TODO 1.394: a kBothBlocks flag turned off for one handler run
     if (table == 1 && (index == 70 || index == 71) && static_cast<std::int32_t>(args[1]) == 8 && CoopActive())
         NoteProtect(index == 70, ActorArg(args[0]));
     // Either game: a capture (1/29) whose grabber names no live actor would read 0 + 0x158 at exe+0x3C7C6F (the

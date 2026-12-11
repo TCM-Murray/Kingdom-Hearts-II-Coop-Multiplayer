@@ -1540,6 +1540,15 @@ void QueueReaction(int damage, std::uint32_t info, const HitShape& shape, std::u
     g_reactions[g_reactionCount++] = PendingReaction {GetTickCount64(), damage, info, shape, mark};
 }
 
+// The victim's states applied to a hit's reaction (hit+0x26, looked up by its kind hit+0x27), as the game's OnHit
+// does (exe+0x3D60C0's first step).
+void RemapHitStatus(std::uint8_t* hit, std::uintptr_t victim) {
+    std::uint32_t status = (*reinterpret_cast<const std::uint32_t*>(victim + 0xD10) |
+                            *reinterpret_cast<const std::uint32_t*>(victim + 0xD14)) &
+                           ~*reinterpret_cast<const std::uint32_t*>(victim + 0xD18);
+    reinterpret_cast<void(__fastcall*)(std::uint32_t, void*, std::uintptr_t)>(ExeBase() + kStatusRemap)(status, hit, victim);
+}
+
 // A hit record (0x40 bytes) for a hit that landed in the other game, from what that game sent, with the victim's
 // states applied to its reaction as the game's OnHit does (exe+0x3D60C0's first step).
 void BuildHit(std::uint8_t* hit, std::uintptr_t victim, int damage, std::uint32_t info, const HitShape& shape, bool remap = true) {
@@ -1553,10 +1562,7 @@ void BuildHit(std::uint8_t* hit, std::uintptr_t victim, int damage, std::uint32_
     hit[0x27] = static_cast<std::uint8_t>((info >> 16) & 0xFF);
     *reinterpret_cast<std::int32_t*>(hit + 0x28) = damage;
     if (!remap) return;  // an enemy's handler applies its states itself, after the damage (L347)
-    std::uint32_t status = (*reinterpret_cast<const std::uint32_t*>(victim + 0xD10) |
-                            *reinterpret_cast<const std::uint32_t*>(victim + 0xD14)) &
-                           ~*reinterpret_cast<const std::uint32_t*>(victim + 0xD18);
-    reinterpret_cast<void(__fastcall*)(std::uint32_t, void*, std::uintptr_t)>(ExeBase() + kStatusRemap)(status, hit, victim);
+    RemapHitStatus(hit, victim);
 }
 
 // Plays a forwarded hit's reaction on our Sora: the steps the game's OnHit (exe+0x3D60C0) runs after the damage.
@@ -1796,6 +1802,11 @@ void QuietHeldCopyHit(std::uintptr_t v, std::uintptr_t h) {
 // HP change on the copy is blocked.
 void __fastcall HookApplyHit(void* victim, void* hit) {
     auto v = reinterpret_cast<std::uintptr_t>(victim), h = reinterpret_cast<std::uintptr_t>(hit);
+    // TODO 1.394: a both-RC boss's plain strike hit flinches; first, so its log, its forward and the game read it.
+    if (const std::uint8_t flinch = GrabSyncStrikeFlinch(v, h)) {
+        static_cast<std::uint8_t*>(hit)[0x26] = static_cast<std::uint8_t*>(hit)[0x27] = flinch;
+        RemapHitStatus(static_cast<std::uint8_t*>(hit), v);
+    }
     LogHitCompare(v, h);
     ReactionSyncNoteHit(v, h);  // Data Zexion's book: its menu goes to the player it hit (TODO 1.382)
     LogNoHpHit(v, h);

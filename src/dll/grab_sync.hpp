@@ -67,6 +67,9 @@ bool GrabSyncBothBlocks(std::uintptr_t boss);
 bool GrabSyncSparesSora(std::uintptr_t attack, std::uintptr_t actor);
 // Host: a kBothGrabs boss whose player and target stay our Sora now: from its room's start until it lets go of our
 // Sora after its first grab (TODO 1.338 step 2; aggro.cpp asks it for both).
+// Host, from the hit apply: TODO 1.394's flinch (kind and reaction) for a both-RC boss's plain strike hit, else 0.
+std::uint8_t GrabSyncStrikeFlinch(std::uintptr_t victim, std::uintptr_t hit);
+void GrabSyncComboPlayer(std::uintptr_t asker, std::uint64_t* answer);  // after a 1/3: his combo's thread (TODO 1.394)
 bool GrabSyncHostLeads(std::uintptr_t boss);
 // Host: either player's press of a command on `target` that starts a kBothGrabs grab again (Groundshaker's 644):
 // our Sora leads again until that grab is let go (reaction_sync.cpp, both press paths).

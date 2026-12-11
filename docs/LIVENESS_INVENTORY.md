@@ -98,6 +98,8 @@ every use, or the pointer is only compared.
 | g_block.by, g_block.copy (TODO 1.387, 2026-12-10) | actor (the kBothBlocks boss), actor (copy) | ptr + world sync epoch + frame | R8+R6+R5 (4 s) + R4 | InBlockWindow (the boss compared with the caller's live actor before its motion is read), BlockSoras (the copy compared with a fresh PuppetCloneActor, our Sora a fresh list-head read) | BlockFollowFrame after 4 s | N |
 | g_block.capture[], g_block.push[] | the act's call arguments (the boss tagged) | values | R8 (made again only inside that boss's own run, InBlockWindow) | RepeatOnOther: the other Sora's handle decoded again | with g_block | N |
 | g_strikeHit[].attack, g_strikeBy | attack, actor | ptr + frame | R8+R5 (2 frames) | only compared | overwritten | N |
+| g_flagHold (TODO 1.394) | the boss and its script's flag address | ptr + address + frame | R8+R5 (same frame) + R9 | PutFlagBack: the running script's actor compared, ReadAny before the write | the boss's next trap call, or the next frame | Y |
+| g_combo[2] (TODO 1.394) | boss, its combo thread, our Sora or the copy | ptr + thread's +0x60 + epoch + frame | R8+R5 (kComboFrames, 2 s) + epoch | GrabSyncComboPlayer: running thread and asker compared, +0x60 read again; ComboVictim: the Sora compared with ours / PuppetCloneActor() now | its Sora's next combo capture, or dropped at a failed check | N |
 
 **shared_move.cpp**
 | name | kind | holds | rule | check | cleared | Try |
