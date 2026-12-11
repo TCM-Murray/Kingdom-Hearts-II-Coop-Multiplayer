@@ -32,7 +32,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 0 | 0 |
-| P1 (needed to play well) | 185 | 63 | 80 |
+| P1 (needed to play well) | 188 | 63 | 79 |
 | P2 (polish) | 40 | 15 | 67 |
 
 ## Route checklist
