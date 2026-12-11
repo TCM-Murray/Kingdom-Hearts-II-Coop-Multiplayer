@@ -2233,10 +2233,20 @@ std::uintptr_t CaptureSource(const Event& e, bool& paired) {
     }
 }
 
+// Our first actor of that object, else 0 (the holder of its effects for the host's hits, PlayHitOnUs).
+std::uintptr_t ActorOfObj(std::uint32_t obj) {
+    std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    for (int n = 0; a && n < 512 && ObjId(a) != obj; ++n) a = DecodeHandle(ReadAt<std::uint32_t>(a + game::kNextActor));
+    return a && ObjId(a) == obj ? a : 0;
+}
+
 // A capture by an actor world sync pairs, which our game hasn't paired yet (a script made it a frame before the
 // capture, and our copy of it is bound when the host's next packets come): it waits, up to kLateMs after it came.
+// The same for the host's hit from an object our game makes a frame later (Data Luxord's cards, TODO 1.402).
 bool SourceNotPairedYet(const Event& e) {
     bool paired;
+    if (e.kind == kKindHit && (e.source == kHitOnUs || e.source == kHitOnHost))
+        return !g_host && e.room == Room() && !ActorOfObj(e.sourceObj);
     return e.kind == kKindCapture && e.sourceNet && e.room == Room() && !CaptureSource(e, paired);
 }
 
@@ -2578,12 +2588,7 @@ void PlayHitOnUs(const Event& e) {
     if (!sora) return skip(!onHost ? "our Sora isn't there" : g_testHostHitMiss ? "TEST (KH2COOP_TEST_HOST_HIT_MISS): no copy"
                                                                             : "no copy of the host's Sora here");
     std::uintptr_t from = sora;
-    if (e.source == kHitOnUs || e.source == kHitOnHost) {
-        from = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
-        for (int n = 0; from && n < 512 && ObjId(from) != e.sourceObj; ++n)
-            from = DecodeHandle(ReadAt<std::uint32_t>(from + game::kNextActor));
-        if (from && ObjId(from) != e.sourceObj) from = 0;
-    }
+    if (e.source == kHitOnUs || e.source == kHitOnHost) from = ActorOfObj(e.sourceObj);
     std::uintptr_t pax = 0;  // the game makes none from a holder with no effects (exe+0x3D1B40)
     if (!from || !ReadAny(from + 0x80, &pax) || !pax) {
         ++g_onUsNoHolder;
@@ -2926,13 +2931,13 @@ void MotionMirrorInit(bool host) {
         g_testHostHitMiss ? "; TEST (KH2COOP_TEST_HOST_HIT_MISS): the friend finds no copy" : "");
     g_clashFx = g_hitsOn && EnvInt("KH2COOP_CLASH_FX", 1) == 1;
     g_clashLog = EnvInt("KH2COOP_CLASH_LOG", 0) == 1;
+    g_testPullRemovesCopy = EnvInt("KH2COOP_TEST_PULL_REMOVES_COPY", 0) == 1;
+    if (g_testPullRemovesCopy) Log("motion mirror: TEST (KH2COOP_TEST_PULL_REMOVES_COPY): the copy is removed as its first pull lands");
     g_testClashMiss = EnvInt("KH2COOP_TEST_CLASH_MISS", 0);
     if ((g_clashFx || g_clashLog) &&
         !HookFunction(kClashSpark, kClashSparkBytes, sizeof(kClashSparkBytes), reinterpret_cast<void*>(HookClashSpark),
                       reinterpret_cast<void**>(&g_realClashSpark), "clash spark (TODO 1.388: the host's are sent)"))
         g_clashFx = g_clashLog = false;
-    g_testPullRemovesCopy = EnvInt("KH2COOP_TEST_PULL_REMOVES_COPY", 0) == 1;
-    if (g_testPullRemovesCopy) Log("motion mirror: TEST (KH2COOP_TEST_PULL_REMOVES_COPY): the copy is removed as its first pull lands");
     Log("motion mirror: clash sparks (TODO 1.388): %s%s%s", g_clashFx ? "the host's sent, the friend's own with a host enemy not drawn" : "each game's own",
         g_clashLog ? "; logged (KH2COOP_CLASH_LOG)" : "", g_testClashMiss ? "; TEST: the friend finds no effect set" : "");
     g_stepTrace = EnvInt("KH2COOP_STEP_TRACE", 0) == 1 &&
