@@ -2321,7 +2321,29 @@ using PFN_PlayerTick = void(__fastcall*)(void* self, void* actor);
 PFN_PlayerTick g_realPlayerTick = nullptr;
 std::uint32_t g_copySummonChecksSkipped = 0;
 
+// Research (TODO 1.288): host, which of the copy's per-frame steps run while a script's hook (+0xD48) is on it.
+// Steps: 0 its update (HookPerEntityUpdate), 1 the player tick (exe+0x404A40), 2 the held step (exe+0x3D7280).
+std::uint32_t g_copySteps[2][3] = {};  // [hooked][step]
+std::uint64_t g_copyStepsFrom = 0;
+std::uint32_t g_copyStepLogs = 0;
+
+void CountCopyStep(std::uintptr_t actor, int step) {
+    if (!actor || actor != g_clone || !AvatarLinkIsHost()) return;
+    std::uintptr_t hook = 0;
+    ReadAny(actor + kActorHook, &hook);
+    ++g_copySteps[hook != 0][step];
+    if (step || g_copyStepLogs >= 200 || g_frame - g_copyStepsFrom < (hook ? 60u : 600u)) return;
+    ++g_copyStepLogs;
+    Log("puppet: the copy's steps in %llu frames (TODO 1.288): free: update %u, player tick %u, held step %u; "
+        "hooked: update %u, player tick %u, held step %u",
+        static_cast<unsigned long long>(g_frame - g_copyStepsFrom), g_copySteps[0][0], g_copySteps[0][1],
+        g_copySteps[0][2], g_copySteps[1][0], g_copySteps[1][1], g_copySteps[1][2]);
+    std::memset(g_copySteps, 0, sizeof(g_copySteps));
+    g_copyStepsFrom = g_frame;
+}
+
 void __fastcall HookPlayerTick(void* self, void* actor) {
+    CountCopyStep(reinterpret_cast<std::uintptr_t>(actor), 1);
     if (IsTheCopy(reinterpret_cast<std::uintptr_t>(actor)) &&
         *reinterpret_cast<const volatile std::uint32_t*>(ExeBase() + game::kSummonState) == 2) {
         if (g_copySummonChecksSkipped++ == 0)
@@ -2509,8 +2531,29 @@ std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args,
     return HitTellCut(owner, kind, hitHandler) ? 0 : g_realScriptEvent(script, event, args, count, fifth);
 }
 
+// Research (TODO 1.288, L2067, F895): host, a hook's thread on the copy: is the held step called, is +0x18C bit 18
+// set (the game's step then skips the thread), and when does the hook clear? Marluxia's 670 thread never made a call.
+std::uintptr_t g_probeThread = 0;
+std::uint32_t g_probeCalls = 0, g_probeSkips = 0, g_probeLogs = 0;
+
+void HeldStepProbe(std::uintptr_t actor, std::uintptr_t thread, std::uint32_t flags, std::uint8_t result) {
+    if (thread != g_probeThread) g_probeThread = thread, g_probeCalls = g_probeSkips = 0;
+    ++g_probeCalls;
+    if (flags >> 18 & 1) ++g_probeSkips;
+    std::uintptr_t after = 0, owner = 0;
+    ReadAny(actor + kActorHook, &after);
+    ReadAny(thread + kThreadOwner, &owner);
+    if (g_probeLogs >= 60 || (g_probeCalls != 1 && g_probeCalls % 60 && after == thread)) return;
+    ++g_probeLogs;
+    Log("puppet: held step on the copy (TODO 1.288): thread %llX of %.32s, call %u, +0x18C %08X (bit 18 set on %u "
+        "calls), result %u, hook after: %s", static_cast<unsigned long long>(thread), owner ? ModelOf(owner) : "?",
+        g_probeCalls, flags, g_probeSkips, result, after == thread ? "same" : after ? "another" : "cleared");
+}
+
 std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
     bool trace = false;
+    std::uintptr_t probe = 0;  // host: the hook's thread on the copy (HeldStepProbe)
+    std::uint32_t probeFlags = 0;
     float hostStick = 0.0f;  // the held copy's speed as our update left it (our stick, through the gate)
     __try {
         bool copy = actor && actor == g_clone;
@@ -2529,6 +2572,10 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
         }
         std::uintptr_t thread =
             copy || ours ? *reinterpret_cast<const volatile std::uintptr_t*>(actor + kActorHook) : 0;
+        if (thread && copy && AvatarLinkIsHost()) {
+            probe = thread;
+            probeFlags = *reinterpret_cast<const std::uint32_t*>(actor + game::kActorMotionFlags);
+        }
         if (thread && !AvatarLinkIsHost()) {
             std::uintptr_t owner = *reinterpret_cast<const std::uintptr_t*>(thread + kThreadOwner);
             bool hostRuns = owner && WorldSyncSkipsBrain(owner);
@@ -2552,7 +2599,9 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+    CountCopyStep(actor, 2);
     std::uint8_t result = g_realHeldStep(actor);
+    if (probe) HeldStepProbe(actor, probe, probeFlags, result);
     if (trace) GrabSyncRideTrace(actor, hostStick);
     return result;
 }
@@ -2779,6 +2828,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
     if (swapTo && *player == swapTo) *player = swapped;
     g_updatingActor = outer;
     auto a = reinterpret_cast<std::uintptr_t>(actor);
+    CountCopyStep(a, 0);
     ++g_updatesThisFrame;
     if (g_enabled) {
         __try {
