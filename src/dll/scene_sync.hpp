@@ -17,6 +17,7 @@ std::uintptr_t SceneSyncInfoBarObject();       // the INFO bar object, 0 = none 
 // Whether the room's settings have an entry for this id with no group: what exe+0x3F5EF0 picks without checking
 // that it found one (a mission's Retry is 0x8B, its Quit 0x8D).
 bool SceneSyncHasJump(std::int32_t id);
+bool SceneSyncMissionRunning();  // a mission (a forced or boss fight) runs: game::kMission, its flags +4 & 0x14 clear
 void SceneSyncSayClientInGummi();              // INFO bar: why the Host can't land (gummi_menu.cpp)
 void SceneSyncSaySettingsDiffer();             // INFO bar, once in a room: the PCs' co-op settings differ (TODO 6.2)
 void SceneSyncSayJoined(bool back);            // INFO bar, once in a room: the other player joined / is back (7.1)

@@ -1041,6 +1041,8 @@ void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
 
 }  // namespace
 
+bool SceneSyncMissionRunning() { return MissionRunning(); }
+
 bool SceneSyncHasJump(std::int32_t id) {
     for (int i = 0; i < kSettingsCount; ++i) {
         std::int32_t entry = 0, group = 0;

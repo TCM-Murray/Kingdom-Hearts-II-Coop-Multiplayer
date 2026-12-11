@@ -41,6 +41,7 @@
 #include "grab_sync.hpp"
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
+#include "scene_sync.hpp"
 #include "shared_move.hpp"
 #include "watch.hpp"
 #include "world_census.hpp"
@@ -228,6 +229,26 @@ bool PeerNotBackYet() {
     return AvatarLinkPeerNow(p) && (p.downed || p.gettingUp);
 }
 
+// TODO 5.5a (DECISIONS row 155, your pick 2026-12-11, option a): in a running mission (a forced or boss fight) with one
+// Sora down or getting up and the other up, enemies neither wait by the downed one nor stay on it: every enemy's player
+// is the up one (two PCs 2026-12-10: Sephiroth's fire pillars stayed up while he waited). Free roam keeps the wait.
+// Host only (the friend's enemies don't think). 0: not that case; 1: our Sora up; 2: the copy up.
+int MissionUpSora() {
+    if (!AvatarLinkIsHost() || !PuppetCloneActor() || !SceneSyncMissionRunning()) return 0;
+    const bool soraDown = DownedIsDown(), copyDown = PeerNotBackYet();
+    static bool told = false;
+    if (soraDown == copyDown) {
+        told = false;
+        return 0;
+    }
+    if (!told) {
+        told = true;
+        Log("aggro: %s down in a mission: enemies keep thinking and go for %s (TODO 5.5a)",
+            soraDown ? "our Sora" : "the copy", soraDown ? "the copy" : "our Sora");
+    }
+    return soraDown ? 2 : 1;
+}
+
 // TODO 1.42 (user, 2026-10-08): a companion (Goofy, Donald) who is up counts like the player still up, so it
 // wakes waiting enemies near it and they turn on it; a knocked-out one (HP 0, collapse 54, get-up 55) doesn't.
 // Mirrored companions on the friend's PC copy the host's position, HP and motion, so both games agree.
@@ -284,7 +305,8 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     bool soraUp = !(g_downedAggro && DownedIsDown());
     bool copyUp = copy && !(g_downedAggro && PeerDowned());
     std::uintptr_t want = target;
-    if (g_downedStay && copy && soraUp != copyUp && Dist2(enemy, soraUp ? sora : copy) >= kSwapMinDist * kSwapMinDist) {
+    if (g_downedStay && copy && soraUp != copyUp && !MissionUpSora() &&
+        Dist2(enemy, soraUp ? sora : copy) >= kSwapMinDist * kSwapMinDist) {
         std::uintptr_t companion = NearUpCompanion(enemy);
         want = companion ? companion : soraUp ? copy : sora;
     } else if (soraUp && GrabSyncHostLeads(enemy)) {
@@ -632,6 +654,15 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
         // A rider's own ride (TODO 1.302's rule) keeps its rider as 'the player': its action follows 'the player' each
         // update (L2145), and with the copy nearer the friend's own carpet flew off to the copy (TODO 1.313).
         if (WorldSyncOwnRide(actor)) return 0;
+        // In a running mission with one Sora down: the up one, for every enemy (TODO 5.5a; a boss of any model, not only
+        // the B_ ones below: Sephiroth is N_HB630).
+        if (Team(actor) == 2) {
+            if (const int up = MissionUpSora()) {
+                if (up == 1) return 0;
+                ++g_aiSwaps;
+                return PuppetCloneActor();
+            }
+        }
         // An object (no enemy, no NPC: those have their rules below) whose own script holds the copy by a hook has the
         // copy as its player, on every thread of it: Port Royal's barrel F_CA050 takes its RC's user, and its main
         // loop puts it back on team 1 while 'the player' is in no captured motion, so the copy's swing (it hits teams
@@ -938,7 +969,7 @@ bool g_downedWait = false;
 std::uint32_t g_brainSkips = 0, g_idleSets = 0, g_oneBrainSkips = 0;
 
 bool WaitsForDowned(std::uintptr_t actor) {
-    if (Team(actor) != 2) return false;
+    if (Team(actor) != 2 || MissionUpSora()) return false;
     auto stats = *reinterpret_cast<const std::uintptr_t*>(actor + kActorStats);
     if (!stats || *reinterpret_cast<const std::int32_t*>(stats) <= 0) return false;
     if (!reinterpret_cast<PFN_IsActorValid>(ExeBase() + kIsActorValid)(actor)) return false;
