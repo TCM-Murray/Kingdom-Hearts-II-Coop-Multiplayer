@@ -1819,7 +1819,10 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     // host's hit after our press still plays its reaction (TODO 1.395).
     const bool pressed = own && !AvatarLinkIsHost() && ReactionSyncOurUseWaits();
     const std::uint64_t hitMs = GetTickCount64();
-    if (own && !held && !pressed) g_lastOwnHitMs = hitMs;
+    // An own hit with no reaction (+0x26 is 0 after our states: Sephiroth's strike out of its RC, F1263) played none,
+    // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11).
+    const bool reacts = own && h && *reinterpret_cast<const std::uint8_t*>(h + 0x26) != 0;
+    if (own && !held && !pressed && reacts) g_lastOwnHitMs = hitMs;
     if (own && !held && !AvatarLinkIsHost()) {
         __try {
             if (g_ownHitNoteCount == 8) {  // full: the oldest goes
