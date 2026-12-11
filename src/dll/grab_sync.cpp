@@ -2956,6 +2956,52 @@ void BlockFollowFrame() {
 
 bool GrabSyncBothBlocks(std::uintptr_t boss) { return g_on && g_host && BothBlockRowOf(boss); }
 
+namespace {
+// The games a kBothBlocks boss's camera watch or flash is for, as in one player (your words 2026-12-11): each Sora he
+// holds now (his capture, not the motion alone: a downed Sora lies in 252 too). His camera watch (block pc 10652,
+// combo pc 335, neither reset by him) goes to the presser and the caught one alike; his block's whiteout and whitein
+// (pc 10630, 10692) to the presser only (combo false: no flash in his combo). Bit 1 our Sora, bit 2 the copy; 0: none
+// (the usual routing).
+int RowSorasTo(std::uintptr_t by, bool combo, const char* what) {
+    const BothBlockRow* row = BothBlockRowOf(by);
+    if (!row) return 0;
+    int to = 0;
+    for (int i = 0; i < 2; ++i) {
+        const std::uintptr_t sora = i ? PuppetCloneActor() : ReadExe<std::uintptr_t>(game::kListHead);
+        std::int32_t motion = -1;
+        if (sora && GrabSyncCapturing(by, i == 1) && ReadAny(sora + game::kActorMotion, &motion) &&
+            (motion == row->held || motion == row->block || (combo && motion == row->comboHeld)))
+            to |= 1 << i;
+    }
+    static std::uint32_t told = 0;
+    if (told++ < 40)
+        Log("grab sync: %s's %s: our Sora %s, the copy %s (TODO 1.394; %u so far)", row->model, what,
+            to & 1 ? "his" : "not his", to & 2 ? "his" : "not his", told);
+    return to;
+}
+
+// A kBothBlocks boss's flash (0/31, 0/32): made by the hook his combo put on a Sora (770: its whiteout and whitein at
+// the catch, pc 811 / 821, his decode), that Sora's game; else his block's (pc 10630 / 10692), the presser's. The hook
+// is the Sora's +0xD48, compared with the running thread (only compared).
+int RowFlashTo(std::uintptr_t by, std::int32_t index) {
+    if (!BothBlockRowOf(by)) return 0;
+    const std::uintptr_t thread = WorldCensusScriptThread();
+    std::uintptr_t hooks[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        const std::uintptr_t sora = i ? PuppetCloneActor() : ReadExe<std::uintptr_t>(game::kListHead);
+        if (sora) ReadAny(sora + kHook, &hooks[i]);
+        if (thread && hooks[i] == thread) {
+            static std::uint32_t told = 0;
+            if (told++ < 20)
+                Log("grab sync: %s's %s by its hook on %s: that Sora's game (TODO 1.394; %u so far)", Model(by),
+                    index == 31 ? "whiteout" : "whitein", i ? "the copy" : "our Sora", told);
+            return 1 << i;
+        }
+    }
+    return RowSorasTo(by, false, index == 31 ? "whiteout" : "whitein");
+}
+}  // namespace
+
 // TODO 1.387 (F1233, your report 2026-12-10 'double the hits'): the block's clash attack (made at the row's clashPc)
 // hits no Sora outside the row's block motion. In one-player only the blocking Sora meets it (its sparks); in co-op it
 // also hit the other Sora by the boss on top of his combo for not pressing, whose own attack of the same id (another
@@ -3775,6 +3821,16 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     }
     if (table == 0 && (index == 31 || index == 32)) {  // func_screen_whiteout / whitein
         std::uintptr_t by = WorldCensusScriptActor(), copy = PuppetCloneActor();
+        // A kBothBlocks boss's flash: his combo hook's, its Sora's game; his block's, each presser's (RowFlashTo)
+        if (const int rowTo = by ? RowFlashTo(by, index) : 0) {
+            if (rowTo & 2) QueueFlash(index, args[0]);
+            if ((rowTo & 1) || OurWhitein(by, index)) {
+                NoteOurFlash(by, index);
+                return false;
+            }
+            ++g_heldBack;
+            return true;
+        }
         if (!g_grab && !FriendsScript(by)) {
             // An enemy's flash while its script has the copy as the player: kept for its camera (ParkedFlash).
             if (!g_holdCamera || !copy || ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy || !EnemysScript(by) ||
@@ -3900,7 +3956,9 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     }
     if (index == 207) {  // trap_camera_watch(actor) by the grabber holding the copy, or by a friend's script
         std::uintptr_t by = WorldCensusScriptActor(), watched = ActorArg(args[0]), copy = PuppetCloneActor();
-        if (!by || !watched || !copy || !((g_grab && by == g_grabber) || FriendsScript(by))) return false;
+        const int rowTo = by ? RowSorasTo(by, true, "camera watch") : 0;  // a kBothBlocks boss's: the Soras he holds
+        if (rowTo == 1) return false;                // our Sora's only: run here, not sent
+        if (!by || !watched || !copy || !(rowTo || (g_grab && by == g_grabber) || FriendsScript(by))) return false;
         Event e{};
         e.op = kOpWatch;
         e.a = watched == copy ? 1 : watched == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) ? 2 : 0;
@@ -3912,10 +3970,11 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         }
         Queue(e);
         g_cameraBy = by;
+        if (rowTo == 3) g_bothBy = by;
         if (Logs())
             Log("grab sync: %s's camera watch on %s sent to the friend%s", Model(by), e.a == 1 ? "the copy" : Model(watched),
-                g_holdCamera ? " (not run in our game)" : "");
-        if (!g_holdCamera) return false;
+                rowTo == 3 ? " (run in our game too)" : g_holdCamera ? " (not run in our game)" : "");
+        if (!g_holdCamera || rowTo == 3) return false;
         ++g_heldBack;
         return true;
     }
