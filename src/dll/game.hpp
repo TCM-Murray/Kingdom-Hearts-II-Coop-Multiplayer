@@ -277,6 +277,9 @@ constexpr std::uintptr_t kReaderBusy = 0x2A0D628;    // u64: the file reader's w
 constexpr std::uintptr_t kLoadTask = 0x9BA928;       // the load task a room request makes (follow.cpp)
 constexpr std::uintptr_t kSoundPause = 0xAD803C;     // u32: the sound's pause depth (push exe+0x2EB810, pop exe+0x2EB790; L2117)
 
+// Stat sheets, one per character in a pool (L1977).
+constexpr std::uintptr_t kSheetRelease = 0x3C07E0;    // (sheet): commit, users--, below 1 back to the pool (L1977)
+
 // The HUD.
 constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8 first 2D element (elements: +8 next handle)
 constexpr std::uintptr_t kHudParty = 0xABCFE8;   // u64[3] actors: the player, friend gauge 0, friend gauge 1

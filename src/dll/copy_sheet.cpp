@@ -48,7 +48,6 @@ constexpr std::uintptr_t kSheetMp = 0x180, kSheetMaxMp = 0x184;  // F38
 constexpr std::int32_t kPinnedUsers = 0x40000000;
 constexpr std::uintptr_t kSheetInit = 0x3C0010;     // (sheet): zeroes, defaults, one user, the ability block (L1977)
 constexpr std::uintptr_t kSheetBuild = 0x3C1D90;    // (sheet, record or 0 = +0x250's) (L1978)
-constexpr std::uintptr_t kSheetRelease = 0x3C07E0;  // (sheet): commit, users--, below 1 back to the pool (L1977)
 constexpr std::uintptr_t kLevelUp = 0x3ECF30;       // (exp): EXP, level-ups, rebuilds the player pointer's sheet (L1979)
 constexpr std::uint8_t kLevelUpBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                           0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18};
@@ -208,7 +207,7 @@ bool Swap(std::uintptr_t copy) {
     *reinterpret_cast<std::uint32_t*>(g_sheet + kSheetOwner) = encode(copy);
     LiveHpMp();
     *reinterpret_cast<std::uintptr_t*>(copy + kActorSheet) = Sheet();
-    reinterpret_cast<PFN_Sheet>(Exe(kSheetRelease))(shared);  // the copy's user of ours; its commit is the game's own
+    reinterpret_cast<PFN_Sheet>(Exe(game::kSheetRelease))(shared);  // the copy's user of ours; its commit is the game's own
     *reinterpret_cast<std::uint32_t*>(shared + kSheetOwner) = encode(sora);  // the newest actor built named itself
     g_copy = copy;
     g_built = true;
