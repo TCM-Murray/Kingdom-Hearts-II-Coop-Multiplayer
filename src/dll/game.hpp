@@ -279,6 +279,8 @@ constexpr std::uintptr_t kSoundPause = 0xAD803C;     // u32: the sound's pause d
 
 // Stat sheets, one per character in a pool (L1977).
 constexpr std::uintptr_t kSheetRelease = 0x3C07E0;    // (sheet): commit, users--, below 1 back to the pool (L1977)
+constexpr std::uintptr_t kSheetsFree = 0x2A23950;  // i32: free stat sheets of the pool's 80; exe+0x3C0280 takes one
+                                                   // with no check for none left (F652)
 
 // The HUD.
 constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8 first 2D element (elements: +8 next handle)

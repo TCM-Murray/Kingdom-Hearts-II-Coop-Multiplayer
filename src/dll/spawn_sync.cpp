@@ -57,8 +57,6 @@ constexpr std::uintptr_t kSpawnActor = 0x2A10420; // actor whose position SpawnT
 constexpr std::uintptr_t kBudgetLimit = 0x2A0F7DC; // float: the actor factory's budget (F234)
 constexpr std::uintptr_t kAdmit = 0x3A1F00;        // (float weight) -> bool: the factory's check, weight <= limit - used
 constexpr std::uint8_t kAdmitBytes[] = {0xF3, 0x0F, 0x10, 0x0D, 0xD4, 0xD8, 0x66, 0x02};
-constexpr std::uintptr_t kSheetsFree = 0x2A23950;  // i32: free stat sheets of the pool's 80; exe+0x3C0280 takes one
-                                                   // with no check for none left (F652)
 constexpr std::uint8_t kObjectEntryBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xC1, 0x8B, 0xD1};
 // A spawn group's descriptor (OpenKH's SpawnPoint): u16 +4 its record count, 0x40-byte records from +0x2C, each
 // +0 u32 object, +0x1E u16 serial; an object's row: +0x54 u8 its weight.
@@ -206,7 +204,7 @@ unsigned g_sheetWaits = 0;
 // Whether a new enemy may take a stat sheet now; *freeOut = the free sheets.
 bool SheetRoom(int* freeOut = nullptr) {
     std::int32_t free = 0;  // a failed read leaves 0: no room
-    ReadAny(ExeBase() + kSheetsFree, &free);
+    ReadAny(ExeBase() + game::kSheetsFree, &free);
     ULONGLONG now = GetTickCount64();
     if (now - g_burstAt > 500) g_burstAt = now, g_burst = 0;
     if (freeOut) *freeOut = free;
