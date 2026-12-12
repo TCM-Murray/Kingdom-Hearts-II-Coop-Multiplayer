@@ -54,6 +54,7 @@ constexpr std::uintptr_t kRunningLimit = 0x2A24CC0;  // the running Limit's obje
 // An actor's motion: +0x180 the motion it plays, +0x2B8 the other file's motion set it plays from (a capture source,
 // 0 = its own). A motion set: +4 s32 its entry count, entry n at +0x10 + 16 n with its handle at +8 (F726, L1593).
 constexpr std::uintptr_t kActorMotion = 0x180, kActorMotionBank = 0x2B8;
+constexpr std::uintptr_t kActorMotionClock = 0x19C;  // f32: frames since the motion started (its start frame, F1303)
 // The motion controller at actor+0x158 (L2174): +0x160 the hooked set (1/75 trap_obj_motion_hook, F1028), +0x170 the
 // motion playing (0 = none: the rest pose, F873), +0x184 its entry (id x 4 + variant), +0x198 a lead: its length.
 constexpr std::uintptr_t kActorHookedSet = 0x160, kActorClip = 0x170, kActorMotionEntry = 0x184;

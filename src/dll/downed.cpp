@@ -87,6 +87,14 @@ constexpr int kMotionKnockedOut = 54, kMotionIdle = 0;
 constexpr int kMotionLying = 252, kMotionRescueGetUp = 253;  // the Mickey rescue's (see above)
 constexpr int kRescueGetUpMaxFrames = 330;         // 253 ran ~4.8 s in the rescue; stop by 5.5 s at the latest
 constexpr float kWeaponBackFrame = 238.0f;         // 253's frame trigger 29 (game frames, = the motion clock)
+// TODO 1.407 (your picks 2026-12-12): 253 lies still to about frame 120 (F1302), so a get-up starts there, blended from
+// lying; from 119 the clock passes 120, where its voice and sound triggers are (heard after a start mid-way: not
+// checked yet). After the other player's Healing Light the
+// whole 253, as the game's own rescue plays it on the winner's Sora at the same moment.
+constexpr float kGetUpFrom = 119.0f, kGetUpBlend = 8.0f;
+// 253 has 288 frames (F1302) and stops on its last one: done there, not at the 5.5 s cap (which ended every get-up
+// before, 0.7 s after he stood still).
+constexpr float kGetUpLast = 287.0f;
 constexpr std::uintptr_t kWeapons = 0xD60;         // u64[2] weapon actors
 constexpr std::uintptr_t kWeaponFlags = 0x124;     // 0x400 set = put away
 constexpr std::uint8_t kDecodeHandleBytes[] = {0x85, 0xC9, 0x75, 0x03, 0x33, 0xC0, 0xC3};
@@ -122,6 +130,13 @@ bool g_formEnding = false;         // reverted; waiting for the game's new norma
 bool g_captureEnd = false;         // the form to end is a boss's capture (die / card), not a Drive Form
 std::uint64_t g_formSince = 0;
 bool g_mickeyHold = false;         // down while the other player's Mickey is out: no timer, no other way up
+bool g_fullGetUp = false;          // the next get-up plays the whole 253 (the other player's Healing Light)
+int g_getUpCap = kRescueGetUpMaxFrames;  // this get-up's frames at most (the cap less the frames skipped)
+// TODO 1.407 (your pick 2026-12-12): the other player's Sora copy lies and gets up with its Keyblade away until 253's
+// trigger, as their own game shows it. The copy is taken once a frame through its stamp (PuppetCloneHeld) and checked
+// with live::Same again before each write; its two Keyblades' addresses are only compared.
+live::Held g_copyHeld{};
+std::uintptr_t g_copyBlades[2] = {};
 constexpr int kFormEndFrames = 120;
 float g_lastClock = 0.0f;
 std::uint32_t g_flashesSkipped = 0;
@@ -395,6 +410,11 @@ void __fastcall HookAiFxStop(std::uint32_t* record) {
 
 std::uint64_t __fastcall HookEffectStart(std::uintptr_t actor, std::uint64_t id, std::uint64_t a3, std::uint32_t a4,
                                         std::uintptr_t a5) {
+    if (g_copyHeld.at && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == ExeBase() + kReshowFlashReturn &&
+        (actor == g_copyBlades[0] || actor == g_copyBlades[1])) {
+        ++g_flashesSkipped;  // the copy's held Keyblade (TODO 1.407): the caller ignores the result
+        return 0;
+    }
     if (g_fxTrace)
         FxTrace(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - ExeBase()), actor,
                 static_cast<std::uint32_t>(id));
@@ -413,6 +433,7 @@ std::uint64_t __fastcall HookEffectStart(std::uintptr_t actor, std::uint64_t id,
 void GoUp(const char* why) {
     g_state = State::Up;
     g_mickeyHold = false;
+    g_fullGetUp = false;
     g_weaponHold = false;
     g_actor = 0;
     g_actorHeld = {};
@@ -576,7 +597,12 @@ bool DownedBlocksMotion(std::uintptr_t actor) {
 }
 
 void DownedAfterUpdate(std::uintptr_t actor) {
-    if (!g_on || g_state == State::Up || !g_actor) return;
+    if (!g_on) return;
+    if (g_copyHeld.at && (actor == g_copyBlades[0] || actor == g_copyBlades[1]) && live::Same(g_copyHeld)) {
+        WeaponsOut(g_copyHeld.at, true);  // after the Keyblade's own re-show, as for ours below (TODO 1.407)
+        return;
+    }
+    if (g_state == State::Up || !g_actor) return;
     if (actor != g_actor) {
         // A weapon's own update shows it again while it has the owner's motion (253 in W_EX010.mset):
         // putting it away after that update is what the frame shows (bench 2026-10-06 19:28). Its Keyblades are read
@@ -632,12 +658,16 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         g_weaponBack = false;
         ++g_revives;
         if (g_rescueMotions) {
-            PuppetSetMotion(actor, kMotionRescueGetUp);
+            if (g_fullGetUp) PuppetSetMotion(actor, kMotionRescueGetUp);
+            else PuppetSetMotion(actor, kMotionRescueGetUp, kGetUpBlend, kGetUpFrom);
+            g_getUpCap = kRescueGetUpMaxFrames - (g_fullGetUp ? 0 : static_cast<int>(kGetUpFrom));
         } else {
             PuppetSetMotion(actor, kMotionIdle);
             g_standDone = true;
         }
-        Log("downed: getting up with HP %d/%d", target > hp ? target : hp, maxHp);
+        Log("downed: getting up with HP %d/%d (%s)", target > hp ? target : hp, maxHp,
+            !g_rescueMotions ? "a plain stand-up" : g_fullGetUp ? "the whole get-up, after a Healing Light"
+                                                                : "the get-up from frame 119");
         return;
     }
     int motion = *reinterpret_cast<const volatile std::int32_t*>(actor + kActorMotion);
@@ -657,8 +687,9 @@ void DownedAfterUpdate(std::uintptr_t actor) {
                 Log("downed: Keyblade brought back at frame %.0f of the get-up", clock);
             }
         }
-        // 253 finished: it moved on, wrapped back to its start, or ran too long.
-        if (motion != kMotionRescueGetUp || clock + 1.0f < g_lastClock || g_frame - g_since > kRescueGetUpMaxFrames) {
+        // 253 finished: it moved on, wrapped back to its start, reached its last frame, or ran too long.
+        if (motion != kMotionRescueGetUp || clock + 1.0f < g_lastClock || clock >= kGetUpLast ||
+            g_frame - g_since > static_cast<std::uint64_t>(g_getUpCap)) {
             PuppetSetMotion(actor, kMotionIdle);  // the game sets nothing itself after these motions
             g_standDone = true;
         }
@@ -715,6 +746,7 @@ void DownedMickeyRevive() {
     g_mickeyHold = false;
     g_reviveHp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot + 4));
     g_reviveWanted = true;
+    g_fullGetUp = true;
     Log("downed: the other player's Healing Light: getting up with full HP");
 }
 
@@ -735,9 +767,38 @@ void DownedMickeyEnd() {
     g_dieWanted = true;
 }
 
+// Whether the copy is down or in its get-up before 253's trigger: the copy (and its two Keyblades), else none.
+live::Held CopyToHold(int down) {
+    if (down < 0 || !g_weaponCalls) return {};
+    const live::Held h = PuppetCloneHeld();
+    float clock = 0.0f;
+    int motion = -1;
+    std::uintptr_t bank = 1;
+    if (!h.at || !live::Same(h) || !ReadAny(h.at + kActorMotionClock, &clock)) return {};
+    // The copy itself still plays that motion from its own set: a flag left behind never holds a fighting copy's Keyblade.
+    if (!ReadAny(h.at + game::kActorMotion, &motion) || motion != down ||
+        !ReadAny(h.at + game::kActorMotionBank, &bank) || bank)
+        return {};
+    if (down == kMotionRescueGetUp && clock >= kWeaponBackFrame) return {};
+    for (int i = 0; i < 2; ++i)
+        if (!ReadAny(h.at + kWeapons + 8 * i, &g_copyBlades[i])) return {};
+    return h;
+}
+
+// Once a frame (TODO 1.407).
+void CopyHoldFrame() {
+    const bool was = g_copyHeld.at != 0;
+    const int down = PuppetCopyDown();
+    g_copyHeld = CopyToHold(down);
+    if (was != (g_copyHeld.at != 0))
+        Log(was ? "downed: the copy's Keyblade back to its own rule" : "downed: the copy %s: its Keyblade held away",
+            down == kMotionLying ? "lies" : "gets up");
+}
+
 void DownedFrame() {
     if (!g_on) return;
     ++g_frame;
+    CopyHoldFrame();
     if (g_frame % 600 == 0 && g_downs)
         Log("downed: downs %u, revives %u (by a heal %u), both down %u, hits dropped while down %u, heals dropped %u, "
             "Keyblade flashes skipped %u", g_downs, g_revives, g_healRevives, g_bothDown, g_hitsDropped, g_healsDropped,

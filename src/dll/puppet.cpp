@@ -185,6 +185,13 @@ PFN_FindMotion g_realFindMotion = nullptr;
 // (compared, never read through) and the motion we set; HookFindMotion gives it whenever the game looks that up.
 std::uintptr_t g_forceCtrl = 0;
 int g_forceMotion = -1, g_forceVariant = 0xFF;
+// TODO 1.407: the peer's down on the copy. Their game starts its get-up past its lying part (downed.cpp, frame 119;
+// its 8-frame blend first reads 0 to 8 there), so ours starts where their pose is, or catches up once when it is
+// more than this far behind. The Healing Light's whole get-up sends ~0 and stays whole here.
+constexpr int kMotionDownLying = 252, kMotionDownGetUp = 253;
+constexpr float kGetUpBehind = 30.0f, kGetUpCatchBlend = 8.0f;
+int g_copyDown = -1;        // PuppetCopyDown
+bool g_getUpCaught = false;  // this get-up already started where their pose was
 int g_lastVariant = 0xFF;  // the variant asked with the copy's last motion set (0xFF none)
 PFN_SetMotion g_setMotion = nullptr;
 
@@ -339,6 +346,7 @@ void Release() {
     }
     g_actor = 0;
     g_lastMotion = -1;
+    g_copyDown = -1;
     g_forceCtrl = 0;
     g_collisionSaved = false;
 }
@@ -432,7 +440,8 @@ void SecondStart(std::uintptr_t actor, int motion) {
     if (motion != g_twiceMotion) return;
     g_twiceMotion = -1;
     g_settingMotion = true;
-    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), motion, 0.0f, 0.0f);
+    const float start = motion == g_copyDown && motion == kMotionDownGetUp ? g_pose.motionTime : 0.0f;
+    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), motion, 0.0f, start);
     g_settingMotion = false;
     static int logs = 0;
     if (logs++ < 200) Log("puppet: motion %d started a second time (the peer's game started it twice in one frame)", motion);
@@ -447,6 +456,7 @@ void DriveMotion(std::uintptr_t actor) {
     // shows one, and a spell's cast motion while their Sora is in it; after it, the pose's motion is set again.
     if (MotionMirrorKeeps(actor, g_pose.otherBank, static_cast<int>(g_pose.motion), g_pose.motionTime)) {
         g_lastMotion = -1;
+        g_copyDown = -1;
         return;
     }
     // A motion the other player's Sora went through between two of our samples (TODO 1.205): started here for this
@@ -508,6 +518,15 @@ void DriveMotion(std::uintptr_t actor) {
     // TODO 1.309: the peer's game swapped the variant at the same id (its stance ended mid-run, F963): set again.
     const int variant = motion == g_pose.motion ? g_pose.motionVariant : 0xFF;
     if (static_cast<int>(motion) == g_lastMotion && !(again && restart) && (variant == 0xFF || variant == g_lastVariant)) {
+        float clock = 0.0f;
+        if (g_copyDown == kMotionDownGetUp && !g_getUpCaught && ReadAny(actor + game::kActorMotionClock, &clock) &&
+            g_pose.motionTime - clock > kGetUpBehind) {
+            g_getUpCaught = true;
+            g_settingMotion = true;
+            g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), kMotionDownGetUp, kGetUpCatchBlend, g_pose.motionTime);
+            g_settingMotion = false;
+            Log("puppet: the copy's get-up caught up from frame %.0f to their %.0f", clock, g_pose.motionTime);
+        }
         SecondStart(actor, static_cast<int>(motion));  // the ask came after the copy went into it
         return;
     }
@@ -522,9 +541,17 @@ void DriveMotion(std::uintptr_t actor) {
                       : 0.0f;
     g_forceCtrl = actor + kActorMotCtrl, g_forceMotion = static_cast<int>(motion), g_forceVariant = variant;
     g_lastVariant = variant;
+    const bool down = !g_pose.otherBank && motion == g_pose.motion &&
+                      (static_cast<int>(motion) == kMotionDownLying || static_cast<int>(motion) == kMotionDownGetUp);
+    const float start = down && static_cast<int>(motion) == kMotionDownGetUp && g_pose.motionTime > kGetUpBehind
+                            ? g_pose.motionTime
+                            : 0.0f;
     g_settingMotion = true;
-    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), static_cast<int>(motion), blend, 0.0f);
+    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), static_cast<int>(motion), blend, start);
     g_settingMotion = false;
+    g_copyDown = down ? static_cast<int>(motion) : -1;
+    g_getUpCaught = start > 0.0f;
+    if (start > 0.0f) Log("puppet: the copy's get-up starts at their frame %.0f", start);
     if (VariantLogOn() && !ReadAny(actor + kActorMotCtrl + 0x2C, &g_copySetEntry)) g_copySetEntry = -1;
     Log("puppet: motion %d -> %u (peer %u, blend %.0f, variant %d)", g_lastMotion, motion, g_pose.motion, blend,
         variant == 0xFF ? -1 : variant);
@@ -3614,12 +3641,14 @@ bool PuppetOurLimitRunning() {
     }
 }
 
-void PuppetSetMotion(std::uintptr_t actor, int motion) {
+void PuppetSetMotion(std::uintptr_t actor, int motion, float blend, float start) {
     if (!g_setMotion) return;
     g_settingMotion = true;
-    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), motion, 0.0f, 0.0f);
+    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), motion, blend, start);
     g_settingMotion = false;
 }
+
+int PuppetCopyDown() { return g_copyDown; }
 
 void PuppetMotionAgain() {
     g_lastMotion = -1;

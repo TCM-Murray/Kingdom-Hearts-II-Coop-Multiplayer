@@ -61,8 +61,12 @@ void PuppetFrame();                      // from OnFrame: staleness and logging
 void PuppetOnPeerHit(int damage, int react, int info, const HitShape& shape, std::uint32_t mark);
 // The peer healed our player (Cure in range / item on our copy); info = the item (puppet.cpp ItemInfo), 0 for a Cure.
 void PuppetOnPeerHeal(int percent, int source, int info);
-void PuppetSetMotion(std::uintptr_t actor, int motion);
-void PuppetMotionAgain();  // the copy's motion is set from the peer's pose again next frame (after a look change)
+// The game's SetMotion on `actor`: over `blend` frames, from frame `start` of the motion (default: at once, from 0).
+void PuppetSetMotion(std::uintptr_t actor, int motion, float blend = 0.0f, float start = 0.0f);
+void PuppetMotionAgain();
+// 252 / 253 while the copy lies or gets up in the other player's down (we set it from their pose, Sora's own set), else
+// -1: never a capture's 252 / 253 from another set (TODO 1.407).
+int PuppetCopyDown();  // the copy's motion is set from the peer's pose again next frame (after a look change)
 // The other player's body started this motion twice in one frame (its form's script on top of the game's own start,
 // TODO 1.205): the copy starts it twice too, when it goes into it or, if it is in it already, now.
 void PuppetMotionTwice(int motion);

@@ -4246,7 +4246,8 @@ def getup(copies, a, out):
     gauge shows the KO face and the low-HP beep is off; it gets up on its own (6 s after a calm room) with 26% of max
     HP rounded up (above the game's low-HP line, max/4), beep still off. Screenshots getup_B_<step>. --pause (TODO
     1.391): once down, the friend opens its Start menu for 10 s (the host's follows; both close it); PASS also needs no get-up inside it and the get-up
-    ~6 s after the close (the down's timer waits in a menu)."""
+    ~6 s after the close (the down's timer waits in a menu). --sheet N (TODO 1.407): both windows every N frames of the
+    friend's get-up motion 253 (its motion clock), and a contact sheet per window, getup_sheet_<copy>.png."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
     bench.both(lambda c: c.game.pad.run(["stick", "0", "1", "2500", "wait", "1500"]), copies)  # off the save point
@@ -4283,6 +4284,82 @@ def getup(copies, a, out):
                    f"the close; the down's time outside menus {outside:.1f} s (6 s wanted, the calm room's), in them "
                    f"{waited:.1f} s; wait lines: {[l[13:90] for l in find(fl, 'downed: a menu')]}")
         paused_ok = menu != 0xFF and not early and 5.0 <= outside <= 7.5
+    if a.sheet:  # TODO 1.407: both windows every --sheet frames of the friend's get-up (motion 253), by its motion clock
+        u32 = lambda at: struct.unpack("<I", peek.read(friend.game.h, at, 4))[0]
+        f32 = lambda at: struct.unpack("<f", peek.read(friend.game.h, at, 4))[0]
+        shots, nxt, seen, t0, clocks, blade = [], 0.0, None, time.time(), [], []
+        hq = lambda at: struct.unpack("<Q", peek.read(host.game.h, at, 8))[0]
+        hsora = hq(host.game.base + 0x2A171C8)
+        hcopy = next((x for x, n in bench.actors(host) if n.startswith("P_EX100") and x != hsora), 0)
+        copyseen = []  # (the friend's clock, the copy's motion, its clock, its Keyblade put away) in the host's game
+        while time.time() - t0 < 45:
+            m = u32(sora + 0x180)
+            if m == 253:
+                seen = seen or time.time()
+                clock = f32(sora + 0x19C)
+                clocks.append(clock)
+                w = struct.unpack("<Q", peek.read(friend.game.h, sora + 0xD60, 8))[0]  # its Keyblade's actor
+                if w:
+                    try:
+                        blade.append((clock, u32(w + 0x180), f32(w + 0x19C)))
+                    except OSError:
+                        pass
+                if hcopy:
+                    try:
+                        cm = struct.unpack("<I", peek.read(host.game.h, hcopy + 0x180, 4))[0]
+                        cc = struct.unpack("<f", peek.read(host.game.h, hcopy + 0x19C, 4))[0]
+                        cw = hq(hcopy + 0xD60)
+                        away = bool(struct.unpack("<I", peek.read(host.game.h, cw + 0x124, 4))[0] & 0x400) if cw else None
+                        copyseen.append((clock, cm, cc, away))
+                    except OSError:
+                        pass
+                if clock >= nxt:
+                    names = [os.path.join(OUT, f"getup_sheet_{c.name}_{len(shots):02d}.png") for c in (friend, host)]
+                    bench.screenshot(friend.hwnd, names[0])
+                    bench.screenshot(host.hwnd, names[1])
+                    shots.append((clock, f32(sora + 0x19C), names))
+                    nxt = (int(clock // a.sheet) + 1) * a.sheet
+            elif seen and time.time() - seen > 0.5:
+                break  # 253 over (idle set at its end)
+            if seen and time.time() - seen > 8:
+                break
+            time.sleep(0.002)
+        out.append(f"--sheet: {len(shots)} shots of 253, frames {[f'{x:.0f}-{y:.0f}' for x, y, _ in shots]} (clock before "
+                   f"and after the two shots); 253 lasted {(time.time() - seen) if seen else 0:.1f} s")
+        resets = [(x, y) for x, y in zip(clocks, clocks[1:]) if y + 1.0 < x]
+        late = [(round(c), m, round(t)) for c, m, t in blade if c >= 230][:3]
+        out.append(f"--sheet: 253's first clock read {clocks[0] if clocks else -1:.1f}, last {clocks[-1] if clocks else -1:.1f}, "
+                   f"resets {resets[:3]}; its Keyblade (motion, clock) from Sora's frame 230: {late}; at the get-up's "
+                   f"start {[(round(c), m, round(t)) for c, m, t in blade[:2]]}")
+        sheet_first = clocks[0] if clocks else -1.0
+        sheet_after_blend = next((x for x in clocks if x >= 100), -1.0) if clocks and clocks[0] < 20 else sheet_first  # the blend reads from 0 (bench 2026-12-12)
+        sheet_resets = resets
+        sheet_blade = late
+        mid = [(round(f), m, round(c)) for f, m, c, _ in copyseen if 150 <= f <= 230]
+        held = [(round(c), w) for _, m, c, w in copyseen if m == 253 and c < 236]
+        after = [(round(c), w) for _, m, c, w in copyseen if m == 253 and c >= 250]
+        copy_ok = (bool(mid) and all(m == 253 and abs(c - f) <= 20 for f, m, c in mid) and bool(held) and
+                   all(w for _, w in held) and any(w is False for _, w in after))
+        out.append(f"{'ok  ' if copy_ok else 'FAIL'} the host's copy (actor {hcopy:#x}): its get-up within 20 frames of the "
+                   f"friend's from 150 to 230 {mid[:4]}...; its Keyblade away below 236 ({sum(1 for _, w in held if w)}/"
+                   f"{len(held)}), out again from 250 {after[:3]}")
+        sheet_copy_ok = copy_ok
+        try:
+            from PIL import Image, ImageDraw
+            for k, c in enumerate((friend, host)):
+                imgs = [(Image.open(n[k]).convert("RGB"), x) for x, _, n in shots]
+                w, h = 400, int(400 * imgs[0][0].height / imgs[0][0].width) if imgs else 225
+                cols = 4
+                sheet = Image.new("RGB", (cols * w, ((len(imgs) + cols - 1) // cols) * (h + 22)), "black")
+                for i, (im, x) in enumerate(imgs):
+                    sheet.paste(im.resize((w, h)), ((i % cols) * w, (i // cols) * (h + 22) + 22))
+                    ImageDraw.Draw(sheet).text(((i % cols) * w + 6, (i // cols) * (h + 22) + 4),
+                                               f"frame {x:.0f}", fill="yellow")
+                path = os.path.join(OUT, f"getup_sheet_{c.name}.png")
+                sheet.save(path)
+                out.append(f"--sheet: {path} ({'the downed friend' if c is friend else 'the host, its copy of the friend'})")
+        except Exception as e:  # the shots stay; only the sheet failed
+            out.append(f"--sheet: no contact sheet ({e})")
     bench.wait("the friend's get-up", lambda: find(friend.since(mark), "downed: getting up with HP"), 45, [friend, host])
     time.sleep(6)
     up = find(friend.since(mark), "downed: getting up with HP")
@@ -4291,7 +4368,21 @@ def getup(copies, a, out):
     out.append(f"friend up: '{up[0][13:]}', HP now {hp}/{maxhp} (26% rounded up = {want}, low-HP line {maxhp // 4}), "
                f"beep byte {beep()}")
     bench.screenshot(friend.hwnd, os.path.join(OUT, "getup_B_2_up.png"))
-    return (bool(down) and paused_ok and (hp or 0) == want and hp > maxhp // 4 and
+    fl = friend.since(mark)
+    ts = lambda l: sum(float(x) * m for x, m in zip(l[:12].split(":"), (3600, 60, 1)))
+    back = find(fl, "downed: control is back")
+    took = ts(back[0]) - ts(up[0]) if up and back else -1.0
+    out.append(f"get-up: 'getting up' to 'control is back' {took:.2f} s ({up[0][13:] if up else 'no get-up'})")
+    short_ok = True
+    if a.sheet and not sheet_copy_ok:
+        short_ok = False
+    if a.sheet:  # TODO 1.407: the get-up from frame 119, run to its end, its Keyblade in step
+        short_ok = short_ok and (115 <= sheet_after_blend <= 140 and not sheet_resets and 2.3 <= took <= 3.4 and
+                    all(abs(t - c) <= 3 for c, m, t in sheet_blade) and bool(sheet_blade))
+        out.append(f"{'ok  ' if short_ok else 'FAIL'} the get-up from frame ~119 (first read {sheet_first:.0f}, after the "
+                   f"blend {sheet_after_blend:.0f}), no reset, "
+                   f"~2.8 s ({took:.2f}), its Keyblade's 253 in step from frame 230 {sheet_blade}")
+    return (bool(down) and paused_ok and short_ok and (hp or 0) == want and hp > maxhp // 4 and
             all(c.alive() and not c.crash for c in copies))
 
 
