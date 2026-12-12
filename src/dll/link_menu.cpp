@@ -44,6 +44,7 @@
 #include "common.hpp"
 #include "game.hpp"
 #include "game_over.hpp"
+#include "gear_share.hpp"
 #include "gummi_menu.hpp"
 #include "pause_sync.hpp"
 #include "skip_sync.hpp"
@@ -80,7 +81,7 @@ constexpr std::uint16_t kCombatPauseList = 6;
 constexpr std::uint16_t kKindFirst = 0x40, kKindSecond = 0x41;    // unknown to the game: go to our callback
 constexpr std::uint16_t kMsgFirst = 0x7F40, kMsgSecond = 0x7F41;  // not in sys.bar (its ids end at 0x562D)
 constexpr std::uint16_t kMsgGummi = 0x7F42;  // the Gummi menu help bar's (gummi_menu.cpp); 0x7F43-0x7F44 target_row.cpp's
-constexpr std::uint16_t kKindBack = 0x42, kMsgBack = 0x7F45;  // 'Back to Menu' (TODO 1.286, screen 4)
+constexpr std::uint16_t kKindBack = 0x42, kMsgBack = 0x7F45;  // 'Back to Menu' (TODO 1.286, screen 4); 0x7F46 gear_share.cpp's
 // The calls the shared Start menu makes (TODO 1.286, F936-F938, L2114, L2126), each checked before its first use.
 constexpr std::uint8_t kMenuOpenKindBytes[] = {0x40, 0x56, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uint8_t kMenuSetTaskBytes[] = {0x80, 0x3D, 0x39, 0xEF, 0x7A, 0x00, 0x00, 0x74, 0x0F};
@@ -252,6 +253,7 @@ const std::uint8_t* __fastcall HookMessage(int id) {
     if ((id & 0x7FFF) == kMsgGummi)
         if (const std::uint8_t* t = GummiMenuText()) return t;
     if (const std::uint8_t* t = TargetRowText(id & 0x7FFF)) return t;  // the other Sora's target row (TODO 3.17)
+    if (const std::uint8_t* t = GearShareText(id & 0x7FFF)) return t;  // who is changing a companion's gear (TODO 3.26)
     return g_realMessage(id);
 }
 

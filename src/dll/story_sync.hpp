@@ -1,9 +1,13 @@
 #pragma once
+#include <cstdint>
+
 // The host's story progress counts in the friend's game (TODO 5.1; see story_sync.cpp). STORY_SYNC=0 turns it off.
 
 namespace kh2coop {
 
 void StorySyncInit(bool host);                   // from AvatarLinkInit, once the role is known
+// One `item` into our bag through the game's own item add (exe+0x3C3F00, L2315); false when it can't (99 already).
+bool StorySyncAddToBag(std::uint32_t item);
 void StorySyncFrame();                           // from OnFrame (game thread)
 void StorySyncOnPacket(const char* buf, int n);  // a "KH2U" packet: the host's block, or a chest the friend opened
 void StorySyncDebugChest(int bit);  // test command 'chest' (friend): open that chest through the game's chest take

@@ -175,6 +175,8 @@ constexpr std::uintptr_t kSoraRevive = 0x3AA8D0;
 constexpr std::uintptr_t kSheetDrive = 0x1AF;
 constexpr int kSheetDriveBytes = 13;
 constexpr std::uintptr_t kItemRecord = 0x3E39A0;  // (item) -> its row in 03system's item table, 0 = no such item (F71)
+constexpr std::uintptr_t kBag = 0x9ACE30;  // u8 per item: its count in the bag, at the u16 of its row's +0x12
+constexpr std::uintptr_t kItemTake = 0x3C4A40;  // (item, n): its bag count down by n, never below 0 (L2304); no row check
 constexpr std::uintptr_t kWeaponObject = 0x3E0CC0;  // (body entry, slot) -> the weapon object our save gives it, 0 none (L2065)
 constexpr std::uintptr_t kAddMp = 0x3C0CD0;  // (stat block, mp, flag): an item's MP, with the MP Charge rule (L326)
 
@@ -265,6 +267,18 @@ constexpr std::uintptr_t kFieldScene = 0x716884;    // u32: the field's scene st
 constexpr std::uintptr_t kMenuScene = 0x716A54;     // u32: the menu's scene state, 3 while it closes (L2119)
 constexpr std::uintptr_t kMenuDone = 0xBEE658;      // u8: the menu input's done flag (L2119)
 constexpr std::uintptr_t kPartyList = 0xBEEC28;     // ptr: the Start menu's party list (F799)
+// The Start menu's camp screens (F1276, F1281, F1287, F1289; L2300-L2314), read only while kPartyList is set.
+constexpr std::uintptr_t kCampScreen = 0xBEE64C;  // s32: 0 top, 1 member list, 2 a member's slots, 4 a pick list's dialog, 5-9 its pick lists, 15 / 16 Abilities
+constexpr std::uintptr_t kCampPhase = 0xBEE650;   // s32: the screen's phase, 1 running (L2314)
+constexpr std::uintptr_t kCampMember = 0xBEEC32;  // s16: the member being equipped, a kPartyList index
+constexpr std::uintptr_t kCampList = 0xBEECD8;    // ptr: the camp list widget, +0x28 its row items (F1281, F1292)
+constexpr std::uintptr_t kHelpBar = 0xBEE860;     // ptr: the camp help bar's sprite, +0x1F8 its text (L2312)
+constexpr std::uintptr_t kHelpText = 0x2FA1D0;    // (message id, 1): the help bar's text (L2312)
+constexpr std::uintptr_t kMemberHelp = 0x3508C0;  // (): screen 1's own help text for the cursor's row (L2312)
+// The weapon-model swaps a camp menu makes at its close (L2010): both tables live only while the menu is open.
+constexpr std::uintptr_t kWeaponSwaps = 0xBF0E10;     // ptr: 8 pending rows {id, kind, item}
+constexpr std::uintptr_t kWeaponSnapshot = 0xBF0E18;  // ptr: the records' weapons at the menu's open
+constexpr std::uintptr_t kWeaponSwapAdd = 0x36AFA0;   // (id, kind 0 weapon, item, 0): a pending row, unchecked
 constexpr std::uintptr_t kMenuBusy = 0x9006B0;      // u8 (exe+0x1515C0): the menu input does nothing while set
 constexpr std::uintptr_t kSavePicked = 0xBEDF60;    // u8: the save list picked a save (exe+0x2E78D0)
 // What else the Start watcher reads before the Start menu (L2114, L2126; TODO 1.286's follow): with a pause list up
@@ -277,10 +291,12 @@ constexpr std::uintptr_t kReaderBusy = 0x2A0D628;    // u64: the file reader's w
 constexpr std::uintptr_t kLoadTask = 0x9BA928;       // the load task a room request makes (follow.cpp)
 constexpr std::uintptr_t kSoundPause = 0xAD803C;     // u32: the sound's pause depth (push exe+0x2EB810, pop exe+0x2EB790; L2117)
 
-// Stat sheets, one per character in a pool (L1977).
+// Stat sheets, one per character in a pool (L1977). The acquire finds or makes a member's and rebuilds it from his
+// record, current HP and MP kept; the release writes it back and drops the user (L2337).
+constexpr std::uintptr_t kSheetAcquire = 0x3C04C0;    // (record id) -> sheet
 constexpr std::uintptr_t kSheetRelease = 0x3C07E0;    // (sheet): commit, users--, below 1 back to the pool (L1977)
 constexpr std::uintptr_t kSheetsFree = 0x2A23950;  // i32: free stat sheets of the pool's 80; exe+0x3C0280 takes one
-                                                   // with no check for none left (F652)
+                                                   // with no check for none left (F652), the acquire too when none is his
 
 // The HUD.
 constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8 first 2D element (elements: +8 next handle)

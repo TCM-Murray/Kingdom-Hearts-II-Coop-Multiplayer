@@ -28,6 +28,7 @@
 #include "event_block.hpp"
 #include "fx_pool.hpp"
 #include "game_over.hpp"
+#include "gear_share.hpp"
 #include "load_barrier.hpp"
 #include "motion_mirror.hpp"
 #include "scene_sync.hpp"
@@ -988,6 +989,8 @@ void DrainReceive() {
             CopyBladeOnPacket(buf, n);
         } else if (magic == 0x7032484B) {  // "KH2p": the other player's Sora record (peer_sora.cpp)
             PeerSoraOnPacket(buf, n);
+        } else if (magic == 0x6532484B) {  // "KH2e": Donald's and Goofy's shared gear (gear_share.cpp)
+            GearShareOnPacket(buf, n);
         } else if (magic == kPingMagic && n == sizeof(PingPacket)) {
             PingPacket q;
             std::memcpy(&q, buf, sizeof(q));
@@ -1122,6 +1125,14 @@ void DrainReceive() {
             if (who == 31) {  // mpdrive <1 our Sora | 2 the copy>: Sephiroth's MP drain call (world_mirror.cpp, TODO 1.390)
                 Log("debug command: mpdrive %d", amount);
                 WorldMirrorDebugMpDrive(amount);
+                continue;
+            }
+            if (who == 32) {  // gearlock <record id | 0x100 no back step>: gear sharing's guards (gear_share.cpp, TODO 3.26)
+                GearShareDebugLock(amount);
+                continue;
+            }
+            if (who == 33) {  // gearstrip <record id>: the story's strip's effect (gear_share.cpp, TODO 3.26 step C2)
+                GearShareDebugStrip(amount);
                 continue;
             }
             if (who == 16) {  // lowhp <hp>: god mode leaves our Sora at that HP (puppet.cpp, TODO 1.58 heal bench)

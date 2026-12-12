@@ -52,6 +52,7 @@
 #include "copy_blade.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "gear_share.hpp"
 #include "limit_sync.hpp"
 #include "liveness.hpp"
 #include "party_hud.hpp"
@@ -915,6 +916,8 @@ std::uint64_t __fastcall HookWeaponObject(std::uintptr_t entry, int slot) {
 }
 
 void __fastcall HookMenuSwap(std::uintptr_t task, int who, int slot, int item) {
+    // With gear sharing our menu's staff or shield is the shared set's next piece: never the host's older one.
+    if (slot == 0 && GearShareOn()) return g_realMenuSwap(task, who, slot, item);
     if (std::uint16_t host = HostWeapon(who, slot, static_cast<std::uint16_t>(item))) {
         LogWeapon("our menu's swap", who, slot, static_cast<std::uint16_t>(item), host);
         item = host;

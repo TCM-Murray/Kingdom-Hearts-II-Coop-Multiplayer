@@ -1,0 +1,1016 @@
+// Donald's and Goofy's gear, one set shared by both players (TODO 3.26; docs/GEAR_SHARE_PLAN.md; DECISIONS row
+// 'Donald's and Goofy's weapons, armor and accessories are one set').
+//
+// The block: a companion's weapon (record +0), armor and accessory counts (+0x10, +0x11) and slots (+0x14, +0x24,
+// 8 u16 each). Item slots and abilities stay each save's own. Only the player whose own menu makes a change pays: the
+// game's menu moves the old piece into that player's bag and the new one out at the confirm (F1277); the other game
+// only writes the slots.
+//
+// One editor at a time, decided by the host (rules 1-3 of the plan):
+//   - "KH2e", both ways, raw, on any change and every second: which companions this player is editing (its slot
+//     screen or a pick list of it, F1276, held 0.5 s after it closes so the compaction lands inside, L2314), each
+//     companion's block, the client's edit counters, the host's owner, echo and epoch per companion, the client's
+//     synced epochs, a packet counter. Nothing is sent or applied unless our save is in play (kInField 1 for half a
+//     second: at the title the records hold the new-game defaults while kNow keeps the last room, F1286).
+//   - Host: its own player editing takes the companion at once; a client editing it takes it when nobody has it and
+//     the client has synced to our epoch. While the client has it, its block's slots (never the counts) go into our
+//     record at each new edit, which we echo; it lets go once it stops editing and its last edit is echoed. A change
+//     to our block while nobody has it (a Game Over reload, a Continue, the story's strip) starts a new epoch.
+//   - Client: the host's block is the shared set; we write it (slots and counts) whenever we don't hold that
+//     companion. A resync, the only time our bag gets anything from us: the first host block, a new host epoch, our
+//     block changed with nobody of ours editing (our own reload), or edits of ours the host never echoed (a link lost
+//     mid-edit). Then each piece of ours the host's block lacks goes into our bag (one that doesn't fit is lost, your
+//     pick), then the host's block is written. Without the per-player tags (step C) every piece of ours counts as
+//     ours, so a resync can leave a piece twice; never none.
+//   - What comes from the other PC is checked first: each item exists and fits its slot (a staff for Donald's weapon,
+//     a shield for Goofy's, armor, accessory), the counts at most 8, and the client's counts equal ours.
+// The guards (step A1, F1283-F1285): in this game's Start menu a companion the other player has can't be picked
+// (exe+0x34EE00) or switched onto (exe+0x356760, RT / LT), its pick lists' confirms are refused unless we hold it,
+// and its slot screen or pick list steps back (-2 from the list input, gummi_flight.cpp's hook): a slot screen shows
+// the record as it was on entry and a swap pays the record's live piece (F1278).
+// Step B, the look (your picks 2026-12-11): on our member list a companion the other player has draws dimmed and,
+// with the cursor on him, the help bar says who is changing his gear. Step D, the other player's change shows here:
+// stats at our menu's close (the game's own rebuild, F1291) or at once with none open, the weapon model at our menu's
+// close, and a companion left over his AP loses his last abilities (your pick).
+// Step C1, per-player tags (rule 10, your pick 2026-12-10): each companion's record +0x100..+0x102 holds one bit per
+// piece (the weapon, 8 armors, 8 accessories), set = the other player's from this save's point of view, and +0x103 a
+// check of the gear they describe (F1280: saved and loaded with the slot); a check that doesn't match (an older build,
+// GEAR_SHARE=0, a save from before co-op) makes every piece the save's own. Our menu's pieces are ours, the other
+// game's come with their tags flipped, and a change by anything else keeps each piece's tag by slot, then by item
+// id, the rest ours (any doubt: ours, so a resync can only refund a piece twice, never lose one). A resync refunds
+// only our own pieces the host's set lacks: the host's went back with the host's own revert.
+// Step C2, the story's strip (rule 9, your picks 2026-12-12): each game strips its own Goofy at the jump after Demyx
+// (F1299, F1300) and banks every piece, the other player's too; found by its effect, each game takes the other
+// player's pieces back out of its bag (their owner's game banks them), and the client waits for the host's strip.
+// Nothing here is kept across frames but our own values: the party list, the screen and the records are read anew.
+// GEAR_SHARE=0 in kh2coop.ini turns it off (both PCs).
+
+#include "gear_share.hpp"
+
+#include <windows.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "avatar_link.hpp"
+#include "common.hpp"
+#include "game.hpp"
+#include "link_menu.hpp"
+#include "story_sync.hpp"
+
+namespace kh2coop {
+namespace {
+
+constexpr std::uintptr_t kMemberPick = 0x34EE00;  // (row) -> bool: the member list's pick allowed (F1283)
+constexpr std::uint8_t kMemberPickBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xD9};
+constexpr std::uintptr_t kSlotCheck = 0x356760;  // (code) -> bool: screen 2's RT / LT (-10, -11), a pick list's confirm (F1284)
+constexpr std::uint8_t kSlotCheckBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74};
+constexpr int kBack = -2;                            // the list input's back (F1285)
+constexpr int kNextMember = -10, kPrevMember = -11;  // RT / LT on screen 2: the next / previous row, wrapping (F1284)
+constexpr int kMaxMembers = 8;
+constexpr int kItemList = 9;  // a member's item-slot pick list (F1276)
+
+constexpr std::uint32_t kMagic = 0x6532484B;  // "KH2e"
+constexpr std::uint16_t kVersion = 2;  // 2: the tags (step C1)
+constexpr std::uint64_t kResendMs = 1000, kFreshMs = 3000;
+constexpr int kHoldFrames = 30;   // 'editing' holds this long after the member's screens close (the compaction, L2314)
+constexpr int kSettleFrames = 30;  // in field this long before our records count (InPlay)
+constexpr int kKickFrames = 60;   // the back step after our write into the member whose screens are up (F1278)
+constexpr std::uintptr_t kRecordSize = 0x114;
+constexpr std::uintptr_t kArmorCount = 0x10, kAccCount = 0x11, kArmors = 0x14, kAccs = 0x24;
+constexpr int kSlots = 8;
+constexpr std::uint8_t kStaff = 3, kShield = 4, kArmor = 14, kAccessory = 15;  // an item row's +2 type (OpenKH Item.Type)
+enum Owner : std::uint8_t { kNobody = 0, kHostHas = 1, kClientHas = 2 };
+
+#pragma pack(push, 1)
+struct Block {
+    std::uint16_t weapon;
+    std::uint8_t armorCount, accCount;
+    std::uint16_t armor[kSlots], acc[kSlots];
+};
+struct Packet {
+    std::uint32_t magic;
+    std::uint16_t version;
+    std::uint32_t build;
+    std::uint32_t seq;
+    std::uint8_t fromHost, valid, editing;  // editing: bit 0 Donald, bit 1 Goofy
+    Block block[2];
+    std::uint16_t edits[2];   // client: its edit counters
+    std::uint16_t echo[2];    // host: the client's edit counter applied
+    std::uint16_t epoch[2];   // host
+    std::uint16_t synced[2];  // client: the host epoch it resynced to
+    std::uint8_t owner[2];    // host: Owner
+    std::uint32_t tags[2];    // the tags of block[i] from the sender's point of view (bit set = the receiver's piece)
+};
+#pragma pack(pop)
+
+using PFN_Check = bool(__fastcall*)(int);
+PFN_Check g_realMemberPick = nullptr;
+PFN_Check g_realSlotCheck = nullptr;
+bool g_on = false, g_host = false;
+int g_testStrip = 0;  // debug command 33: the record whose strip's effect our next frame makes
+int g_testHoldMs = 0;
+std::uint64_t g_holdingSince = 0;  // KH2COOP_TEST_GEAR_EPOCH_HOLD_MS (client): a new host epoch taken late
+int g_testLock = 0;  // debug command 32: the record id the bench treats as the other player's
+bool g_testNoBack = false;
+int g_logs = 0;
+int g_backScreen = -1;  // the screen we last stepped back from (one log line each)
+
+// Ours.
+int g_hold[2] = {};          // frames 'editing' still holds for each companion
+int g_kick[2] = {};          // frames the back step still runs after our write
+Block g_last[2] = {};        // each block as we last saw or wrote it
+bool g_lastKnown[2] = {};
+std::uint32_t g_seq = 0;
+Packet g_sent{};
+std::uint64_t g_sentAt = 0;
+// Host.
+std::uint8_t g_owner[2] = {};
+std::uint16_t g_echo[2] = {}, g_epoch[2] = {};  // the epochs start from the clock (GearShareInit): a restarted host's differ
+// Client.
+std::uint16_t g_edits[2] = {}, g_synced[2] = {};
+bool g_syncedKnown[2] = {}, g_resync[2] = {};
+Block g_refused[2] = {};  // the host's block last refused (one log line each)
+// The other game's newest packet.
+Packet g_peer{};
+bool g_peerKnown = false;
+std::uint64_t g_peerAt = 0;
+
+std::uintptr_t Exe(std::uintptr_t rva) { return ExeBase() + rva; }
+
+template <class... A>
+void Note(const char* fmt, A... a) {
+    if (g_logs++ < 300) Log(fmt, a...);
+}
+
+const char* Name(int c) { return c == 2 ? "Donald" : "Goofy"; }
+
+// The open camp screen, -1 with no party list (the screen's value is stale then, L2300).
+int Screen() {
+    std::uintptr_t list = 0;
+    std::int32_t s = -1;
+    return ReadAny(Exe(game::kPartyList), &list) && list && ReadAny(Exe(game::kCampScreen), &s) ? s : -1;
+}
+
+int MemberCount() {
+    std::uintptr_t list = 0;
+    std::int32_t n = 0;
+    return ReadAny(Exe(game::kPartyList), &list) && list && ReadAny(list, &n) && n > 0 && n <= kMaxMembers ? n : 0;
+}
+
+// The record id of party list row `row` (F799, L2316: entry k at +8 + 0x20 k, its record id at +2), 0 if none.
+int RecordOfRow(int row) {
+    std::uintptr_t list = 0;
+    std::int16_t id = 0;
+    if (row < 0 || row >= MemberCount() || !ReadAny(Exe(game::kPartyList), &list)) return 0;
+    return ReadAny(list + 0xA + 0x20 * row, &id) ? id : 0;
+}
+
+int MemberRow() {
+    std::int16_t row = -1;
+    return ReadAny(Exe(game::kCampMember), &row) ? row : -1;
+}
+
+bool OnMemberScreens(int s) { return s == 2 || (s >= 5 && s <= 9); }
+
+// The companion (2, 3) whose slot screen or pick list is open in our menu now, else 0 (F1276). Screens 2-9: a pick
+// list's INFORMATION dialog is 4 (F1287), 3 and 6 aren't known, so they hold the claim too (the back step and the
+// confirm refusal stay on the benched screens).
+int EditingNow() {
+    const int s = Screen();
+    if (s < 2 || s > 9) return 0;
+    const int id = RecordOfRow(MemberRow());
+    return id == 2 || id == 3 ? id : 0;
+}
+
+// Our save is in play: kInField 1 (F1286) for kSettleFrames in a row, so a load's first frames never count (one
+// sample can't tell whether the records or the in-field byte come first).
+int g_inPlayFrames = 0;
+bool InPlay() {
+    std::uint8_t field = 0;
+    g_inPlayFrames = ReadAny(Exe(game::kInField), &field) && field == 1 ? g_inPlayFrames + 1 : 0;
+    return g_inPlayFrames >= kSettleFrames;
+}
+
+bool PeerFresh() { return g_peerKnown && GetTickCount64() - g_peerAt < kFreshMs && g_peer.valid; }
+
+// The other player has companion `c` (2, 3): this game's player may not open it.
+bool OtherHas(int c) {
+    if (c != 2 && c != 3) return false;
+    if (c == g_testLock) return true;
+    const int i = c - 2;
+    if (g_host) return g_owner[i] == kClientHas;
+    return PeerFresh() && g_peer.fromHost && g_peer.owner[i] == kHostHas;
+}
+
+// This game's player may change companion `c`'s gear now. The client only once the host names it as the editor and
+// it has synced to the host's set.
+bool MayEdit(int c) {
+    if (c != 2 && c != 3) return true;
+    if (c == g_testLock) return false;
+    const int i = c - 2;
+    if (g_host) return g_owner[i] != kClientHas;
+    return PeerFresh() && g_peer.fromHost && g_peer.owner[i] == kClientHas && g_syncedKnown[i] &&
+           g_synced[i] == g_peer.epoch[i];
+}
+
+std::uint8_t* Rec(int c) { return reinterpret_cast<std::uint8_t*>(Exe(game::kSoraRecord + kRecordSize * (c - 1))); }
+
+// The records are in the exe image's data, always mapped (peer_sora.cpp).
+Block ReadBlock(int c) {
+    const std::uint8_t* r = Rec(c);
+    Block b{};
+    std::memcpy(&b.weapon, r, 2);
+    b.armorCount = r[kArmorCount];
+    b.accCount = r[kAccCount];
+    std::memcpy(b.armor, r + kArmors, sizeof(b.armor));
+    std::memcpy(b.acc, r + kAccs, sizeof(b.acc));
+    return b;
+}
+
+// ---- Step C1: the tags ----
+constexpr std::uintptr_t kTags = 0x100, kTagCheck = 0x103;  // u24 tag bits, u16 check (F1280, L2321)
+constexpr int kPieces = 1 + 2 * kSlots;                     // bit 0 the weapon, 1-8 the armors, 9-16 the accessories
+constexpr std::uint32_t kTagMask = (1u << kPieces) - 1;
+std::uint32_t g_tags[2] = {};
+Block g_tagBlock[2] = {};  // the block g_tags describe
+bool g_tagKnown[2] = {};   // false after a load: tags come only from the record then
+
+// Piece k of a block within its counts, 0 for none.
+std::uint16_t Piece(const Block& b, int k) {
+    if (k == 0) return b.weapon;
+    if (k <= kSlots) return k - 1 < b.armorCount ? b.armor[k - 1] : 0;
+    return k - 1 - kSlots < b.accCount ? b.acc[k - 1 - kSlots] : 0;
+}
+
+std::uint32_t Occupied(const Block& b) {
+    std::uint32_t m = 0;
+    for (int k = 0; k < kPieces; ++k)
+        if (Piece(b, k)) m |= 1u << k;
+    return m;
+}
+
+// The check stored with the tags: the block's bytes hashed (FNV-1a) to 16 bits, never 0 (a record from before co-op
+// holds 0 there).
+std::uint16_t Check(const Block& b) {
+    std::uint32_t h = 2166136261u;
+    const auto* p = reinterpret_cast<const std::uint8_t*>(&b);
+    for (std::size_t k = 0; k < sizeof(Block); ++k) h = (h ^ p[k]) * 16777619u;
+    const auto c = static_cast<std::uint16_t>(h ^ (h >> 16));
+    return c ? c : 1;
+}
+
+// The record's tags of block `b`, 0 when its check doesn't match (all ours).
+std::uint32_t StoredTags(int c, const Block& b) {
+    const std::uint8_t* r = Rec(c);
+    std::uint16_t k = 0;
+    std::memcpy(&k, r + kTagCheck, 2);
+    if (k != Check(b)) return 0;
+    return (r[kTags] | r[kTags + 1] << 8 | r[kTags + 2] << 16) & Occupied(b);
+}
+
+// The tags of `now` from `was` and its `tags`: the same item in the same slot keeps its tag, then an item matched by
+// id to a piece of `was` not yet matched takes that one's (an own one first), the rest are ours (clear). `matched`
+// gets the pieces of `now` matched to one of `was`.
+std::uint32_t Retag(const Block& was, std::uint32_t tags, const Block& now, std::uint32_t* matched = nullptr) {
+    bool used[kPieces] = {}, done[kPieces] = {};
+    std::uint32_t out = 0;
+    for (int k = 0; k < kPieces; ++k)
+        if (Piece(now, k) && Piece(now, k) == Piece(was, k)) {
+            out |= tags & (1u << k);
+            used[k] = done[k] = true;
+            if (matched) *matched |= 1u << k;
+        }
+    for (int own = 1; own >= 0; --own)  // own matches first: a doubt stays ours
+        for (int k = 0; k < kPieces; ++k) {
+            if (done[k] || !Piece(now, k)) continue;
+            for (int j = 0; j < kPieces; ++j)
+                if (!used[j] && Piece(was, j) == Piece(now, k) && ((tags >> j & 1) == 0) == (own == 1)) {
+                    out |= (tags >> j & 1) << k;
+                    used[j] = done[k] = true;
+                    if (matched) *matched |= 1u << k;
+                    break;
+                }
+        }
+    return out;
+}
+
+// The other game's tags as ours: its pieces are ours and ours its (the same slots: the blocks are the same).
+std::uint32_t Flip(std::uint32_t theirs, const Block& b) { return ~theirs & Occupied(b) & kTagMask; }
+
+// The tags of the other game's block `now` written here over ours (`was`, `tags`): its tags flipped, except that a
+// piece we held as ours and still there (matched as Retag does) stays ours. A game whose tags fell back to all its own
+// (a check that didn't match) must not make our pieces its own: at its revert we would refund nothing.
+std::uint32_t Merge(const Block& was, std::uint32_t tags, const Block& now, std::uint32_t theirTags) {
+    std::uint32_t matched = 0;
+    const std::uint32_t carried = Retag(was, tags, now, &matched);
+    return Flip(theirTags, now) & ~(matched & ~carried);
+}
+
+bool RetagSelfCheck() {
+    Block a{}, b{};
+    a.weapon = b.weapon = 0x4B;
+    a.armorCount = b.armorCount = 2;
+    a.accCount = b.accCount = 3;
+    a.armor[0] = 0x10, a.armor[1] = 0x11;  // armor 0x10 ours, 0x11 theirs (bit 2)
+    a.acc[1] = 0x30, a.acc[2] = 0x31;      // accessory 0x30 theirs (bit 10), 0x31 ours
+    const std::uint32_t t = 1u << 2 | 1u << 10;
+    b.armor[0] = 0x11, b.armor[1] = 0x10;  // swapped
+    b.acc[0] = 0x30, b.acc[1] = 0x31;      // compacted
+    const bool one = Retag(a, t, b) == (1u << 1 | 1u << 9);
+    b.acc[2] = 0x32;  // a new piece: ours
+    const bool two = Retag(a, t, b) == (1u << 1 | 1u << 9);
+    Block c = a, d = a;
+    c.acc[1] = 0x31;  // 0x31 twice: slot 1 theirs, slot 2 ours
+    d.acc[1] = 0, d.acc[2] = 0x31;  // one taken off: the one left in slot 2 keeps its own tag
+    const bool three = Retag(c, 1u << 10, d) == 0;
+    Block e = a;
+    e.acc[0] = 0x32;  // the other game's new piece in an empty slot
+    const bool four = Merge(a, t, a, 0) == t &&                  // it says all its own: ours stay ours
+                      Merge(a, t, e, 0) == (t | 1u << 9) &&      // its new piece is its
+                      Merge(a, t, a, 1u << 2) == (1u << 10);     // a piece we held as its, it says ours: ours
+    return one && two && three && four;
+}
+
+void WriteTags(int c, const Block& b, std::uint32_t t) {
+    std::uint8_t* r = Rec(c) + kTags;
+    t &= Occupied(b);
+    r[0] = static_cast<std::uint8_t>(t), r[1] = static_cast<std::uint8_t>(t >> 8), r[2] = static_cast<std::uint8_t>(t >> 16);
+    const std::uint16_t k = Check(b);
+    std::memcpy(Rec(c) + kTagCheck, &k, 2);
+    g_tags[c - 2] = t;
+    g_tagBlock[c - 2] = b;
+    g_tagKnown[c - 2] = true;
+}
+
+// Each frame in play: the tags kept up with the record. Stored tags whose check matches stand (a load brings its
+// own); else the block changed since: retag from what we last knew (nothing after a load: all ours).
+void TagsFrame() {
+    for (int i = 0; i < 2; ++i) {
+        const int c = 2 + i;
+        const Block b = ReadBlock(c);
+        std::uint16_t k = 0;
+        std::memcpy(&k, Rec(c) + kTagCheck, 2);
+        if (k == Check(b)) {
+            g_tags[i] = StoredTags(c, b);
+            g_tagBlock[i] = b;
+            g_tagKnown[i] = true;
+            continue;
+        }
+        const std::uint32_t t = g_tagKnown[i] ? Retag(g_tagBlock[i], g_tags[i], b) : 0;
+        if (t) Note("gear share: %s's gear changed here: tags carried by slot and item (%05X)", Name(c), t);
+        WriteTags(c, b, t);
+    }
+}
+
+struct HexText {
+    char s[2 * sizeof(Block) + 1];
+};
+HexText Hex(const Block& b) {
+    HexText t{};
+    const auto* p = reinterpret_cast<const std::uint8_t*>(&b);
+    for (std::size_t k = 0; k < sizeof(Block); ++k) std::snprintf(t.s + 2 * k, 3, "%02x", p[k]);
+    return t;
+}
+
+bool Same(const Block& a, const Block& b) { return std::memcmp(&a, &b, sizeof(Block)) == 0; }
+
+bool SameSlots(const Block& a, const Block& b) {
+    return a.weapon == b.weapon && std::memcmp(a.armor, b.armor, sizeof(a.armor)) == 0 &&
+           std::memcmp(a.acc, b.acc, sizeof(a.acc)) == 0;
+}
+
+std::uintptr_t ItemRow(std::uint16_t item) {
+    return item ? reinterpret_cast<std::uintptr_t(__fastcall*)(int)>(Exe(game::kItemRecord))(item) : 0;
+}
+
+std::uint8_t ItemType(std::uint16_t item) {
+    const std::uintptr_t row = ItemRow(item);
+    std::uint8_t type = 0xFF;
+    return row && ReadAny(row + 2, &type) ? type : 0xFF;
+}
+
+// A block from the other PC fits companion `c`: real items of the right type, within the counts.
+bool Fits(const Block& b, int c, const char** why) {
+    *why = nullptr;
+    if (b.armorCount > kSlots || b.accCount > kSlots) *why = "a count over 8";
+    else if (ItemType(b.weapon) != (c == 2 ? kStaff : kShield)) *why = "the weapon isn't its kind";
+    for (int k = 0; k < kSlots && !*why; ++k) {
+        if (b.armor[k] && (k >= b.armorCount || ItemType(b.armor[k]) != kArmor)) *why = "an armor slot";
+        else if (b.acc[k] && (k >= b.accCount || ItemType(b.acc[k]) != kAccessory)) *why = "an accessory slot";
+    }
+    return !*why;
+}
+
+// ---- Step D: the other player's change shows here (rule 7) ----
+// The stats: the camp menu's close rebuilds a field companion's sheet from his record (F1291); after it, or at once
+// with no menu open, we rebuild it once more the way an item use does (L2337) and read his max AP there. The weapon
+// model: a pending swap row in our open menu (L2010), made at its close; with none open it changes at the next room
+// load (3.22's pick builds the record's). The AP trim (your pick 2026-12-11): a companion we wrote with more
+// abilities on than his max AP (sheet +0x18E, L2336) loses his last ones until he fits, once the other player is done
+// with him and our menu is closed (so a swap made in two steps costs nothing).
+constexpr std::uintptr_t kSheetMaxAp = 0x18E;
+constexpr std::uintptr_t kAbilities = 0x54;  // 80 u16, top bit = equipped
+constexpr int kAbilityCount = 80;
+constexpr std::uint16_t kEquipped = 0x8000;
+constexpr std::uintptr_t kAbilityCost = 7;  // an ability's item row: its AP cost (L2336)
+bool g_rebuild[2] = {};                    // we wrote that companion: rebuild his sheet, trim his abilities
+
+bool MenuOpen() { return ReadAt<std::uint8_t>(Exe(game::kOpenMenu)) != 0xFF; }
+
+void AddWeaponRow(int c, std::uint16_t item) {
+    std::uintptr_t swaps = 0, snap = 0;  // both live only while a camp menu is open; the add reads them unchecked
+    if (!MenuOpen() || !ReadAny(Exe(game::kWeaponSwaps), &swaps) || !swaps || !ReadAny(Exe(game::kWeaponSnapshot), &snap) ||
+        !snap) {
+        Note("gear share: %s's new weapon 0x%X: no menu open, his model changes at the next room", Name(c), item);
+        return;
+    }
+    reinterpret_cast<void(__fastcall*)(int, int, std::int16_t, void*)>(Exe(game::kWeaponSwapAdd))(
+        c, 0, static_cast<std::int16_t>(item), nullptr);
+    Note("gear share: %s's new weapon 0x%X: his model swaps at our menu's close", Name(c), item);
+}
+
+// Rebuilds companion `c`'s sheet from his record (L2337): his max AP, or -1 with no sheet to be had.
+int RebuildSheet(int c) {
+    std::int32_t free = 0;
+    // The acquire takes a free sheet when he has none: never with the pool empty (it would index below it).
+    if (!ReadAny(Exe(game::kSheetsFree), &free) || free < 1) return -1;
+    const std::uintptr_t sheet = reinterpret_cast<std::uintptr_t(__fastcall*)(int)>(Exe(game::kSheetAcquire))(c);
+    std::uint16_t ap = 0;
+    const bool read = sheet && ReadAny(sheet + kSheetMaxAp, &ap);
+    if (sheet) reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(Exe(game::kSheetRelease))(sheet);
+    return read ? ap : -1;
+}
+
+int AbilityCost(std::uint16_t a) {
+    const std::uintptr_t row = ItemRow(static_cast<std::uint16_t>(a & ~kEquipped));
+    std::uint8_t cost = 0;
+    return row && ReadAny(row + kAbilityCost, &cost) ? cost : 0;
+}
+
+bool On(std::uint16_t a) { return (a & kEquipped) && (a & ~kEquipped); }
+
+void AfterWrites() {
+    if (MenuOpen()) return;  // its close rebuilds first (F1291)
+    for (int i = 0; i < 2; ++i) {
+        const int c = 2 + i;
+        if (!g_rebuild[i] || OtherHas(c) || g_hold[i]) continue;
+        g_rebuild[i] = false;
+        const int maxAp = RebuildSheet(c);
+        if (maxAp <= 0) {
+            Note("gear share: %s's sheet not rebuilt (none to be had): his stats wait for the next room", Name(c));
+            continue;
+        }
+        auto* ab = reinterpret_cast<std::uint16_t*>(Rec(c) + kAbilities);
+        int used = 0;
+        for (int k = 0; k < kAbilityCount; ++k)
+            if (On(ab[k])) used += AbilityCost(ab[k]);
+        const int was = used;
+        for (int k = kAbilityCount - 1; k >= 0 && used > maxAp; --k) {
+            if (!On(ab[k])) continue;
+            used -= AbilityCost(ab[k]);
+            Note("gear share: %s is over his AP (%d of %d): his ability 0x%X turned off", Name(c), was, maxAp,
+                 ab[k] & ~kEquipped);
+            ab[k] = static_cast<std::uint16_t>(ab[k] & ~kEquipped);
+        }
+        if (used != was) RebuildSheet(c);  // the sheet's abilities follow the record (L2337)
+        Note("gear share: %s's sheet rebuilt from the shared set: max AP %d, his abilities' AP %d", Name(c), maxAp, used);
+    }
+}
+
+// Writes `b` into companion `c`'s record: the slots, and the counts when `counts`, its tags from the other game's
+// `theirTags` flipped, our own pieces still there kept ours (step C1). Only the other game's set comes here: the stats and the model follow (step D).
+void WriteBlock(int c, const Block& b, bool counts, std::uint32_t theirTags) {
+    std::uint8_t* r = Rec(c);
+    std::uint16_t weapon = 0;
+    std::memcpy(&weapon, r, 2);
+    if (weapon != b.weapon && b.weapon) AddWeaponRow(c, b.weapon);
+    g_rebuild[c - 2] = true;
+    std::memcpy(r, &b.weapon, 2);
+    std::memcpy(r + kArmors, b.armor, sizeof(b.armor));
+    std::memcpy(r + kAccs, b.acc, sizeof(b.acc));
+    if (counts) {
+        r[kArmorCount] = b.armorCount;
+        r[kAccCount] = b.accCount;
+    }
+    g_last[c - 2] = ReadBlock(c);
+    WriteTags(c, g_last[c - 2], g_tagKnown[c - 2] ? Merge(g_tagBlock[c - 2], g_tags[c - 2], g_last[c - 2], theirTags)
+                                                  : Flip(theirTags, g_last[c - 2]));
+    if (EditingNow() == c) g_kick[c - 2] = kKickFrames;  // its screen shows the old record: out of it (F1278)
+}
+
+// Our own pieces in `ours` (within its counts, tags `tags`) that `theirs` lacks, as a multiset: into our bag. The
+// shared set's pieces are matched against our pieces of the other player first, so a doubt refunds ours.
+void Refund(int c, const Block& ours, std::uint32_t tags, const Block& theirs) {
+    std::uint16_t keep[kPieces];
+    bool matched[kPieces] = {};
+    for (int k = 0; k < kPieces; ++k) keep[k] = Piece(theirs, k);
+    for (int other = 1; other >= 0; --other)
+        for (int k = 0; k < kPieces; ++k) {
+            if (!Piece(ours, k) || ((tags >> k & 1) != 0) != (other == 1)) continue;
+            for (int j = 0; j < kPieces; ++j)
+                if (keep[j] == Piece(ours, k)) {
+                    keep[j] = 0;  // the shared set has it too
+                    matched[k] = true;
+                    break;
+                }
+        }
+    for (int k = 0; k < kPieces; ++k) {
+        if (!Piece(ours, k) || matched[k]) continue;
+        if (tags >> k & 1) {
+            Note("gear share: %s's 0x%X isn't in the host's set: the host's piece, gone with its revert", Name(c),
+                 Piece(ours, k));
+            continue;
+        }
+        const bool added = StorySyncAddToBag(Piece(ours, k));
+        Note("gear share: %s's 0x%X isn't in the host's set: %s", Name(c), Piece(ours, k),
+             added ? "into our bag" : "LOST (our bag can't take it: 99 already, or no item add)");
+    }
+}
+
+// ---- Step C2: the story's strip (rule 9) ----
+// Only on a frame that changed a companion's gear with nobody of ours editing and no write of ours, right after an
+// in-play frame (never across a load, whose bag may rise too): every armor and accessory slot emptied, the weapon and
+// the counts kept, and each gone item's bag count up by its pieces (or stopped at 99). Then the other player's pieces
+// come back out of our bag, our own first counted against what the bag got (a doubt stays ours).
+constexpr std::uint8_t kItemTakeBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xDA, 0xE8};
+constexpr std::uint64_t kStripWaitMs = 15000;
+bool g_takeOk = false;     // the take's bytes as expected (init)
+bool g_snapOk = false;     // the snapshot below is of the last frame, which was in play
+Block g_snapBlock[2] = {};
+std::uint32_t g_snapTags[2] = {};
+int g_snapBag[2][kPieces] = {};  // the bag count of each piece of g_snapBlock
+bool g_stripWait[2] = {};        // client: our strip seen, the host's set not taken until its epoch moves on
+std::uint64_t g_stripAt[2] = {};
+
+int BagCount(std::uint16_t item) {
+    const std::uintptr_t row = ItemRow(item);
+    std::uint16_t at = 0;
+    std::uint8_t n = 0;
+    return row && ReadAny(row + 0x12, &at) && ReadAny(Exe(game::kBag) + at, &n) ? n : -1;
+}
+
+// Pure: the pieces of `was` (bit k = piece k) to take back when the gear became `now`, with each piece's bag count
+// before (`bagWas`) and now (`bagNow`); `*strip` says whether it looked like the strip at all.
+std::uint32_t StripTakes(const Block& was, std::uint32_t tags, const int* bagWas, const int* bagNow, const Block& now,
+                         bool* strip) {
+    *strip = false;
+    if (was.weapon != now.weapon || was.armorCount != now.armorCount || was.accCount != now.accCount) return 0;
+    bool any = false;
+    for (int k = 1; k < kPieces; ++k) {
+        if (Piece(now, k)) return 0;  // a piece left on: not the strip
+        any = any || Piece(was, k);
+    }
+    if (!any) return 0;
+    std::uint32_t take = 0, seen = 0;
+    for (int k = 1; k < kPieces; ++k) {
+        const std::uint16_t item = Piece(was, k);
+        if (!item || (seen >> k & 1)) continue;
+        int own = 0, theirs = 0;
+        std::uint32_t mine = 0;  // the other player's pieces of this item
+        for (int j = k; j < kPieces; ++j)
+            if (Piece(was, j) == item) {
+                seen |= 1u << j;
+                if (tags >> j & 1) ++theirs, mine |= 1u << j;
+                else ++own;
+            }
+        if (bagWas[k] < 0 || bagNow[k] < 0) return 0;
+        const int rose = bagNow[k] - bagWas[k];
+        if (rose != own + theirs && !(bagNow[k] == 99 && rose >= 0 && rose < own + theirs)) return 0;
+        for (int left = rose - own, j = k; left > 0 && j < kPieces; ++j)  // what the bag got beyond our own pieces
+            if (mine >> j & 1) take |= 1u << j, --left;
+    }
+    *strip = true;
+    return take;
+}
+
+bool StripSelfCheck() {
+    Block w{}, e{};
+    w.weapon = e.weapon = 0x8C;
+    w.armorCount = e.armorCount = 3;
+    w.accCount = e.accCount = 1;
+    w.armor[0] = 0x45, w.armor[1] = 0x11C, w.armor[2] = 0x11C;  // 0x11C twice: slot 2 ours, slot 3 theirs
+    w.acc[0] = 0x26;                                           // theirs (bit 9)
+    const std::uint32_t t = 1u << 3 | 1u << 9;
+    int was[kPieces] = {}, now[kPieces] = {};
+    auto counts = [&](int a45, int a11c, int a26) {
+        now[1] = was[1] + a45, now[2] = now[3] = was[2] + a11c, now[9] = was[9] + a26;
+    };
+    bool s = false;
+    counts(1, 2, 1);
+    const bool one = StripTakes(w, t, was, now, e, &s) == (1u << 3 | 1u << 9) && s;  // all banked: theirs back
+    was[2] = was[3] = 98;
+    counts(1, 1, 1);  // 98 -> 99: one 0x11C banked, the other lost at the cap: the doubt stays ours
+    const bool two = StripTakes(w, t, was, now, e, &s) == 1u << 9 && s;
+    was[2] = was[3] = 0;
+    Block p = e;
+    p.armor[0] = 0x45;  // one piece left on: not the strip
+    counts(0, 2, 1);
+    const bool three = StripTakes(w, t, was, now, p, &s) == 0 && !s;
+    Block q = e;
+    q.weapon = 0x8D;  // the weapon changed: not the strip
+    counts(1, 2, 1);
+    const bool four = StripTakes(w, t, was, now, q, &s) == 0 && !s;
+    counts(1, 2, 0);  // a gone piece whose count didn't rise (a reload's bag): not the strip
+    const bool five = StripTakes(w, t, was, now, e, &s) == 0 && !s;
+    return one && two && three && four && five;
+}
+
+// At a change nobody of ours made: the strip's effect? Then the other player's pieces come back out of our bag.
+bool StripSeen(int c, const Block& now) {
+    const int i = c - 2;
+    if (!g_snapOk) return false;
+    int bagNow[kPieces];
+    for (int k = 0; k < kPieces; ++k) bagNow[k] = Piece(g_snapBlock[i], k) ? BagCount(Piece(g_snapBlock[i], k)) : -1;
+    bool strip = false;
+    const std::uint32_t take = StripTakes(g_snapBlock[i], g_snapTags[i], g_snapBag[i], bagNow, now, &strip);
+    if (!strip) return false;
+    int n = 0;
+    for (std::uint32_t t = take; t; t &= t - 1) ++n;
+    Note("gear share: %s's armors and accessories went to our bag with nobody on him (the story's strip, F1299); the "
+         "other player's pieces to take back: %d", Name(c), n);
+    for (int k = 0; k < kPieces; ++k) {
+        if (!(take >> k & 1)) continue;
+        const std::uint16_t item = Piece(g_snapBlock[i], k);
+        if (g_takeOk && ItemRow(item)) {
+            reinterpret_cast<void(__fastcall*)(std::uint32_t, int)>(Exe(game::kItemTake))(item, 1);
+            Note("gear share: %s's 0x%X is the other player's: out of our bag again (its game banks it): %d left",
+                 Name(c), item, BagCount(item));
+        } else {
+            Note("gear share: %s's 0x%X is the other player's: left in our bag (the item take's bytes differ)", Name(c), item);
+        }
+    }
+    return true;
+}
+
+// End of an in-play frame: what the next one's strip check compares with.
+void Snapshot() {
+    for (int i = 0; i < 2; ++i) {
+        const int c = 2 + i;
+        g_snapBlock[i] = ReadBlock(c);
+        g_snapTags[i] = StoredTags(c, g_snapBlock[i]);
+        for (int k = 0; k < kPieces; ++k)
+            g_snapBag[i][k] = Piece(g_snapBlock[i], k) ? BagCount(Piece(g_snapBlock[i], k)) : -1;
+    }
+    g_snapOk = true;
+}
+
+// Debug command 33: the strip's effect on record `c` (its armors and accessories banked, their slots emptied).
+void TestStrip(int c) {
+    std::uint8_t* r = Rec(c);
+    const Block b = ReadBlock(c);
+    for (int k = 1; k < kPieces; ++k) {
+        const std::uint16_t item = Piece(b, k);
+        if (!item) continue;
+        const bool added = StorySyncAddToBag(item);
+        const std::uintptr_t at = k <= kSlots ? kArmors + 2 * (k - 1) : kAccs + 2 * (k - 1 - kSlots);
+        std::memset(r + at, 0, 2);
+        Note("gear share: TEST strip: %s's 0x%X %s", Name(c), item, added ? "into our bag" : "lost (no add)");
+    }
+}
+
+void HostFrame() {
+    const bool fresh = PeerFresh() && !g_peer.fromHost;
+    for (int i = 0; i < 2; ++i) {
+        const int c = 2 + i;
+        const std::uint8_t was = g_owner[i];
+        Block b = ReadBlock(c);
+        const bool changed = g_lastKnown[i] && !Same(b, g_last[i]);
+        g_last[i] = b;
+        g_lastKnown[i] = true;
+        std::uint8_t& o = g_owner[i];
+        if (changed && was != kHostHas) {  // not our menu nor our write: a reload, a Continue, the story
+            StripSeen(c, b);
+            ++g_epoch[i];
+            Note("gear share: %s's gear changed here with neither menu on it: epoch %u%s", Name(c), g_epoch[i],
+                 was == kClientHas ? ", the client lets go and resyncs" : "");
+            o = kNobody;
+        }
+        if (o == kClientHas) {
+            if (!fresh) {
+                o = kNobody;
+                Note("gear share: the client went quiet: %s is free", Name(c));
+            } else if (g_peer.edits[i] != g_echo[i]) {
+                const Block& in = g_peer.block[i];
+                const char* why = nullptr;
+                if (in.armorCount != b.armorCount || in.accCount != b.accCount) why = "its counts differ from ours";
+                if (!why && Fits(in, c, &why) && !SameSlots(in, b)) {
+                    WriteBlock(c, in, false, g_peer.tags[i]);
+                    Note("gear share: the client's change to %s applied (edit %u)", Name(c), g_peer.edits[i]);
+                } else if (why) {
+                    ++g_epoch[i];  // the client resyncs: what it gave comes back to its bag
+                    Note("gear share: the client's %s refused (%s): epoch %u", Name(c), why, g_epoch[i]);
+                }
+                g_echo[i] = g_peer.edits[i];
+            }
+            if (o == kClientHas && !(g_peer.editing & (1 << i)) && g_echo[i] == g_peer.edits[i]) {
+                o = kNobody;
+                Note("gear share: the client is done with %s", Name(c));
+            }
+        } else if (o == kHostHas && !g_hold[i]) {
+            o = kNobody;
+            Note("gear share: we're done with %s", Name(c));
+        }
+        if (o == kNobody && g_hold[i]) {
+            o = kHostHas;
+            Note("gear share: we edit %s", Name(c));
+        } else if (o == kNobody && fresh && (g_peer.editing & (1 << i)) && g_peer.synced[i] == g_epoch[i]) {
+            o = kClientHas;
+            g_echo[i] = g_peer.edits[i];
+            Note("gear share: the client edits %s (its edit %u)", Name(c), g_echo[i]);
+        }
+    }
+}
+
+void ClientFrame() {
+    const bool fresh = PeerFresh() && g_peer.fromHost;
+    for (int i = 0; i < 2; ++i) {
+        const int c = 2 + i;
+        const Block b = ReadBlock(c);
+        const bool mine = fresh && g_peer.owner[i] == kClientHas;
+        if (g_lastKnown[i] && !Same(b, g_last[i])) {
+            if (mine || g_hold[i]) {
+                ++g_edits[i];
+                Note("gear share: our menu changed %s's gear (edit %u)", Name(c), g_edits[i]);
+            } else {
+                g_resync[i] = true;
+                Note("gear share: %s's gear changed here with nobody of ours editing: resync", Name(c));
+                if (StripSeen(c, b) && g_syncedKnown[i] && g_peer.epoch[i] == g_synced[i]) {
+                    g_stripWait[i] = true;  // the host's old set still holds the pieces we just banked
+                    g_stripAt[i] = GetTickCount64();
+                    Note("gear share: %s: we take the host's set only after its own strip (its next epoch), 15 s at most",
+                         Name(c));
+                }
+            }
+        }
+        g_last[i] = b;
+        g_lastKnown[i] = true;
+        if (!fresh || mine) continue;
+        if (g_stripWait[i]) {
+            const bool moved = g_peer.epoch[i] != g_synced[i];
+            if (!moved && GetTickCount64() - g_stripAt[i] < kStripWaitMs) continue;
+            g_stripWait[i] = false;
+            Note(moved ? "gear share: the host's %s changed too: we take its set"
+                       : "gear share: the host's %s didn't change within 15 s of our strip: we take its set (our own "
+                         "pieces may now be twice: in our bag and on him)", Name(c));
+        }
+        const Block& h = g_peer.block[i];
+        const bool lost = g_edits[i] != g_peer.echo[i];  // ours the host never took (a link lost mid-edit)
+        const bool resync = !g_syncedKnown[i] || g_synced[i] != g_peer.epoch[i] || g_resync[i] || lost;
+        if (!resync && Same(b, h)) continue;
+        const char* why = nullptr;
+        if (!Fits(h, c, &why)) {
+            if (!Same(h, g_refused[i])) Note("gear share: the host's %s refused (%s)", Name(c), why);
+            g_refused[i] = h;
+            continue;
+        }
+        if (resync) {
+            const std::uint32_t tags = StoredTags(c, b);
+            Note("gear share: %s resyncs to the host's set (epoch %u%s%s%s): ours %s, the host's %s; tags ours %05X, "
+                 "the host's %05X", Name(c), g_peer.epoch[i], g_syncedKnown[i] ? "" : ", the first",
+                 g_resync[i] ? ", changed here" : "", lost ? ", our edits not taken" : "", Hex(b).s, Hex(h).s, tags,
+                 g_peer.tags[i]);
+            Refund(c, b, tags, h);
+            g_synced[i] = g_peer.epoch[i];
+            g_syncedKnown[i] = true;
+            g_resync[i] = false;
+            g_edits[i] = g_peer.echo[i];
+        } else {
+            Note("gear share: %s takes the host's set", Name(c));
+        }
+        WriteBlock(c, h, true, g_peer.tags[i]);
+    }
+}
+
+void Send(bool valid) {
+    Packet p{};
+    p.magic = kMagic;
+    p.version = kVersion;
+    p.build = AvatarLinkBuild();
+    p.fromHost = g_host ? 1 : 0;
+    p.valid = valid ? 1 : 0;
+    for (int i = 0; i < 2; ++i) {
+        // The client asks only in step with the host: its resync settles any edit of ours the host didn't take first.
+        const bool inStep = g_host || (g_peerKnown && g_peer.owner[i] == kClientHas) ||
+                            (g_syncedKnown[i] && !g_resync[i] && g_edits[i] == g_peer.echo[i]);
+        if (g_hold[i] && inStep) p.editing |= static_cast<std::uint8_t>(1 << i);
+        if (valid) {
+            p.block[i] = ReadBlock(2 + i);
+            p.tags[i] = StoredTags(2 + i, p.block[i]);
+        }
+        p.edits[i] = g_edits[i];
+        p.echo[i] = g_echo[i];
+        p.epoch[i] = g_epoch[i];
+        p.synced[i] = g_synced[i];
+        p.owner[i] = g_owner[i];
+    }
+    const std::uint64_t now = GetTickCount64();
+    p.seq = g_sent.seq;
+    if (std::memcmp(&p, &g_sent, sizeof(p)) == 0 && now - g_sentAt < kResendMs) return;
+    p.seq = ++g_seq;
+    g_sent = p;
+    g_sentAt = now;
+    AvatarLinkSendRaw(&p, static_cast<int>(sizeof(p)));
+}
+
+// ---- Step B: the look of a companion the other player has (your picks 2026-12-11) ----
+// On our member list (screen 1, running) his name is dimmed (his row's colour multipliers, F1292, set again after
+// each rebuild of the rows, which makes new ones), and with the cursor on him the help bar says who is changing his
+// gear (our message id through link_menu.cpp's lookup); the game's own line comes back once he is free. A pick of him
+// buzzes (step A1). The rows are read anew each frame, never kept.
+constexpr int kMsgGear = 0x7F46;
+constexpr std::uintptr_t kRowItems = 0x28, kRowMult = 0x17C, kBarText = 0x1F8;
+constexpr float kDim = 0.5f;
+std::uint8_t g_helpText[96];
+int g_helpFor = 0;  // the companion our help text names, 0 none
+
+void SetRowMult(std::uintptr_t item, float want) {
+    float now = 0;
+    // 1.0 only over our own 0.5: never undo another writer's value.
+    if (!ReadAny(item + kRowMult, &now) || now == want || (want == 1.0f && now != kDim)) return;
+    auto* f = reinterpret_cast<float*>(item + kRowMult);
+    f[0] = f[1] = f[2] = want;
+}
+
+void LookFrame() {
+    std::int32_t phase = 0;
+    std::uintptr_t widget = 0, rows = 0;
+    if (Screen() != 1 || !ReadAny(Exe(game::kCampPhase), &phase) || phase != 1 ||
+        !ReadAny(Exe(game::kCampList), &widget) || !widget || !ReadAny(widget + kRowItems, &rows) || !rows)
+        return;
+    const int n = MemberCount();
+    for (int k = 0; k < n; ++k) {
+        const int id = RecordOfRow(k);
+        std::uintptr_t item = 0;
+        if ((id == 2 || id == 3) && ReadAny(rows + 8 * k, &item) && item) SetRowMult(item, OtherHas(id) ? kDim : 1.0f);
+    }
+    std::int16_t cur = 0, scroll = 0;
+    std::uintptr_t bar = 0, text = 0;
+    if (!ReadAny(widget, &cur) || !ReadAny(widget + 0x12, &scroll) || !ReadAny(Exe(game::kHelpBar), &bar) || !bar ||
+        !ReadAny(bar + kBarText, &text))
+        return;
+    const int id = RecordOfRow(cur + scroll);
+    const int want = OtherHas(id) ? id : 0;
+    const bool ours = text == reinterpret_cast<std::uintptr_t>(g_helpText);
+    if (want && (!ours || want != g_helpFor)) {
+        char line[80];
+        std::snprintf(line, sizeof(line), "The %s is changing %s's gear.", g_host ? "Client" : "Host", Name(want));
+        LinkMenuEncode(line, g_helpText, sizeof(g_helpText));
+        g_helpFor = want;
+        reinterpret_cast<void(__fastcall*)(int, char)>(Exe(game::kHelpText))(kMsgGear, 1);
+        Note("gear share: the help bar names %s's editor", Name(want));
+    } else if (!want && ours) {
+        g_helpFor = 0;
+        reinterpret_cast<void(__fastcall*)()>(Exe(game::kMemberHelp))();  // the game's own line for the row
+    }
+}
+
+bool __fastcall HookMemberPick(int code) {
+    const int s = Screen();
+    if (s == 1) {
+        const int id = RecordOfRow(code);
+        if (OtherHas(id)) {
+            Note("gear share: the member list's pick of row %d (record %d) refused: the other player is changing its "
+                 "gear (screen %d)", code, id, s);
+            return false;
+        }
+        Note("gear share: the member list's pick of row %d (record %d) on screen %d: the game's check", code, id, s);
+    }
+    return g_realMemberPick(code);
+}
+
+// A confirm on companion item slots: their pick list, or their rows on the slot screen, which follow the weapon, the
+// armors and the accessories (the check's code is the row there). Item slots aren't shared (your pick 2026-12-11).
+bool ItemSlot(int s, int code) {
+    if (s == kItemList) return true;
+    const int c = RecordOfRow(MemberRow());
+    if (s != 2 || (c != 2 && c != 3)) return false;
+    const std::uint8_t* r = Rec(c);
+    return code >= 1 + r[kArmorCount] + r[kAccCount];
+}
+
+bool __fastcall HookSlotCheck(int code) {
+    const int s = Screen();
+    if (s == 2 && (code == kNextMember || code == kPrevMember)) {
+        const int n = MemberCount(), row = MemberRow();
+        const int to = n > 0 && row >= 0 ? (row + (code == kNextMember ? 1 : n - 1)) % n : -1;
+        const int id = to >= 0 ? RecordOfRow(to) : 0;
+        if (OtherHas(id)) {
+            Note("gear share: RT / LT (code %d) from row %d onto row %d (record %d) refused", code, row, to, id);
+            return false;
+        }
+    } else if (OnMemberScreens(s) && code >= 0 && !ItemSlot(s, code) && !MayEdit(RecordOfRow(MemberRow()))) {
+        Note("gear share: a confirm on screen %d (code %d) for record %d refused: not ours to edit now", s, code,
+             RecordOfRow(MemberRow()));
+        return false;
+    }
+    return g_realSlotCheck(code);
+}
+
+}  // namespace
+
+void GearShareInit(bool host) {
+    g_host = host;
+    g_epoch[0] = g_epoch[1] = static_cast<std::uint16_t>((GetTickCount64() >> 4) | 1);
+    if (EnvInt("KH2COOP_GEAR_SHARE", 1) != 1) {
+        Log("gear share: off (GEAR_SHARE=0)");
+        return;
+    }
+    g_on = HookFunction(kMemberPick, kMemberPickBytes, sizeof(kMemberPickBytes), reinterpret_cast<void*>(HookMemberPick),
+                        reinterpret_cast<void**>(&g_realMemberPick), "gear share: member pick check") &&
+           HookFunction(kSlotCheck, kSlotCheckBytes, sizeof(kSlotCheckBytes), reinterpret_cast<void*>(HookSlotCheck),
+                        reinterpret_cast<void**>(&g_realSlotCheck), "gear share: slot screen check");
+    g_takeOk = std::memcmp(reinterpret_cast<const void*>(Exe(game::kItemTake)), kItemTakeBytes, sizeof(kItemTakeBytes)) == 0;
+    g_testHoldMs = EnvInt("KH2COOP_TEST_GEAR_EPOCH_HOLD_MS", 0);
+    Log("gear share: %s (%s)%s%s%s", g_on ? "on" : "OFF, a hook failed", host ? "host: our set is the shared one" : "client",
+        RetagSelfCheck() ? "" : "; the tags' self-check FAILED", StripSelfCheck() ? "" : "; the strip's self-check FAILED",
+        g_takeOk ? "" : "; the item take's bytes differ: the strip's pieces stay in our bag");
+    if (g_testHoldMs) Log("gear share: TEST setting: a new host epoch is taken %d ms late (GEAR_EPOCH_HOLD_MS)", g_testHoldMs);
+}
+
+void GearShareDebugStrip(int record) {
+    g_testStrip = record;
+    Log("gear share: debug strip: record %d at our next frame", record);
+}
+
+bool GearShareOn() { return g_on; }
+
+void GearShareFrame() {
+    if (!g_on) return;
+    const int editing = EditingNow();
+    for (int i = 0; i < 2; ++i) {
+        if (editing == 2 + i) g_hold[i] = kHoldFrames;
+        else if (g_hold[i]) --g_hold[i];
+        if (g_kick[i]) --g_kick[i];
+    }
+    const bool valid = InPlay();
+    static bool wasValid = false;
+    if (valid && !wasValid) g_tagKnown[0] = g_tagKnown[1] = false;  // a load: its records' own tags only
+    wasValid = valid;
+    if (valid) {
+        if (g_testStrip == 2 || g_testStrip == 3) TestStrip(g_testStrip);
+        g_testStrip = 0;
+        TagsFrame();
+        if (g_host) HostFrame();
+        else ClientFrame();
+        AfterWrites();
+        Snapshot();
+    } else {
+        g_snapOk = false;  // a gap: the next change may be a load's, never the strip's
+    }
+    LookFrame();
+    Send(valid);
+}
+
+void GearShareOnPacket(const char* buf, int n) {
+    if (!g_on || n != static_cast<int>(sizeof(Packet))) return;
+    Packet p;
+    std::memcpy(&p, buf, sizeof(p));
+    if (p.version != kVersion || p.build != AvatarLinkBuild() || (p.fromHost != 0) == g_host) return;
+    // Older than the newest (raw packets can come late), unless far older: the other game restarted.
+    if (g_peerKnown && p.seq <= g_peer.seq && g_peer.seq - p.seq < 64) return;
+    if (!g_peerKnown || p.seq < g_peer.seq) {
+        Log("gear share: the other game's %s packet (%s)", g_peerKnown ? "first since a restart" : "first",
+            p.fromHost ? "the host" : "the client");
+        g_syncedKnown[0] = g_syncedKnown[1] = false;  // a restarted host: resync to its set (never take it unpaid)
+    }
+    if (g_testHoldMs > 0 && g_peerKnown && !g_host && (p.epoch[0] != g_peer.epoch[0] || p.epoch[1] != g_peer.epoch[1])) {
+        const std::uint64_t now = GetTickCount64();
+        if (!g_holdingSince) {
+            g_holdingSince = now;
+            Log("gear share: TEST: the host's new epoch held %d ms (GEAR_EPOCH_HOLD_MS)", g_testHoldMs);
+        }
+        if (now - g_holdingSince < static_cast<std::uint64_t>(g_testHoldMs)) return;
+    }
+    g_holdingSince = 0;
+    g_peer = p;
+    g_peerKnown = true;
+    g_peerAt = GetTickCount64();
+}
+
+int GearShareListInput(std::uintptr_t /*list*/, int r) {
+    const int s = Screen();
+    if (!g_on || g_testNoBack || !OnMemberScreens(s)) {
+        g_backScreen = -1;
+        return r;
+    }
+    std::int32_t phase = 0;
+    const int id = RecordOfRow(MemberRow());
+    const bool kicked = (id == 2 || id == 3) && g_kick[id - 2];
+    if ((!OtherHas(id) && !kicked) || !ReadAny(Exe(game::kCampPhase), &phase) || phase != 1) return r;
+    if (g_backScreen != s)
+        Note("gear share: back from screen %d (%s, %s)", s, Name(id), kicked ? "its record just changed" : "the other player's");
+    g_backScreen = s;
+    return kBack;
+}
+
+const std::uint8_t* GearShareText(int id) { return id == kMsgGear && g_helpFor ? g_helpText : nullptr; }
+
+void GearShareDebugLock(int packed) {
+    g_testLock = packed & 0xFF;
+    g_testNoBack = (packed & 0x100) != 0;
+    g_backScreen = -1;
+    Log("gear share: debug lock: record %d is the other player's%s", g_testLock, g_testNoBack ? ", no back step" : "");
+}
+
+}  // namespace kh2coop

@@ -302,11 +302,51 @@ Scenarios:
            gets another staff in memory (Hammer Staff 148, or Mage's Staff 75 if he has it), both warp to 04/09 (a
            room load). Reads each game's Donald and Goofy weapon models (actor +0xD60) and the friend's own records
            before and after. PASS = the friend's weapons are the host's and the friend's records are unchanged.
+           Run it with --env KH2COOP_GEAR_SHARE=0: with gear sharing on, the host's write is the shared set and
+           the friend's record takes it (TODO 3.26), so 'records unchanged' fails by design.
   gear_probe TODO 3.26 step 0, one copy, --human A --slot 57 --seconds 480: Donald's first armor set to a Shadow Anklet
-           in memory; you swap it in the menu, stay 8 s (his first accessory set to a Silver Ring), close, reopen and
+           in memory; you swap any of his gear in Items, stay 8 s (his first accessory set to a Silver Ring), close, reopen and
            swap that accessory; then save at the save point, load it, open Customize (test bytes in +0x100, L2321).
            Every gear, bag and spare-byte change is logged with the menu task, camp screen and member.
            --grey: no gear changes; Donald's member-list row dimmed and skipped from memory each time the list comes up.
+           --grey without --human: the presses are scripted (Items, the stick and d-pad down / up, out and in), a screenshot after each.
+  gear_hooks TODO 3.26 step A1, one copy, scripted, --slot 57: gear sharing's guards alone through debug command 32
+           (Donald locked): his pick refused, RT / LT never onto him, his slots and pick list step back, his
+           accessory list's confirms refused, his item list's let through; his gear and the bag unchanged. Then the world and in-field bytes and his weapon
+           from 'to the title' to the load. PASS = every guard held, no crash.
+  gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
+           colour multipliers (+0x17C..+0x184, L2310) written 0.5; his name's brightness measured in screenshots,
+           with the cursor on him and off, and after the list is rebuilt. PASS = no crash.
+  gear_strip TODO 3.26 step C2's research, one copy, --slot 26, no DLL change: warp to 04/04 program 55, Goofy's
+           gear and his pieces' bag counts watched: does the story's strip (F1250) run? PASS = no crash.
+  gear_share TODO 3.26 step A2, two copies, scripted, save 57: the client changes Donald's first accessory (the host's
+           Donald wears it, the host's bag unchanged); while it stays on Donald, the host's pick of him is refused and
+           the client's RT onto Goofy too once the host is on Goofy; the host changes Goofy's (the client's Goofy wears
+           it, its bag unchanged); both leave, the host may pick Donald. --title: FORCED FAILURE CASE, then the host to
+           the title and back: the client keeps the set while the host is at the title, then resyncs to the host's
+           save and gets the accessory back in its bag. Step D: the host's Donald's sheet rebuilt at the close, within
+           his AP; part 4: the client changes Donald's staff, the host's Donald holds it at both menus' close; Sora's
+           Abilities list read for the AP cost byte. --over-ap: FORCED FAILURE CASE, the host's Donald first wears
+           abilities up to his max AP: the client's swap lowering it makes the host turn his last ones off.
+           Step C1: each piece's tag in both games after part 4, and the same through both copies' room change
+           (04/09 and back). --zero-tags (implies --title): FORCED FAILURE CASE, the host's Donald tags zeroed (the
+           check kept: they read all the host's), then the host changes his accessory: the client's staff must stay
+           the client's in its game and come back to its bag at the host's revert; no gear item's total falls.
+           PASS = every check ok, no crash. --demyx --human A --slot 26 --env KH2COOP_TEST_ONE_HIT=1 (step C2's
+           research, then its check): after first contact a gift of each player on Goofy (below), then a warp to
+           04/04 program 55 (story Demyx) and you play the host; both games' Goofy gear, tags, bag counts,
+           abilities and item slots logged at each change until 40 s after the strip. Step C2 (2026-12-12): first
+           a gift of each player on Goofy (the friend an accessory, the host an armor, each the only one of its kind
+           in its giver's bag; stops unless both read the other player's in the receiving game); PASS = each gift
+           back in its owner's bag only, the host takes the friend's back, no gear total falls. --strip host|friend
+           (no --demyx, scripted): the strip's effect by debug command 33 in that order (friend: with --env
+           KH2COOP_TEST_GEAR_EPOCH_HOLD_MS=2000; the friend takes the host's gift back and waits); --strip 99 /
+           reload: FORCED FAILURE CASES (the host's bag at 99 of the friend's gift; the host's save reloaded with
+           the gift's count raised): nothing taken back, no gear total falls. --strip load (FORCED: the host's
+           strip lands during a room load: nothing taken, the friend's gift in both bags); --strip alone (FORCED:
+           the friend strips alone: it takes the host's armor back, takes the host's set after 15 s). Every other
+           gear_share run: no strip seen. With --demyx, the hold setting expects the friend's take and wait, else
+           none on its side.
   gain     network plan step 4: the friend's item on the host's companion (companion_sync.cpp's gain, reliable).
            Save 52 at 04/09: the host's two companions lose 30 HP (the friend's copies follow), then the friend uses
            its first item on its second target; --pick rounds (default 3). PASS = no crash and every gain the friend
@@ -458,6 +498,7 @@ import statistics
 import struct
 import sys
 import time
+from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench  # noqa: E402
@@ -1836,6 +1877,7 @@ def limit(copies, a, out):
 
 BATTLE = 0x2A11404  # u32 battle state: 0 calm, 1 a fight, 2 forced (VERIFIED_OFFSETS L132)
 RECORDS = 0x9ABDA0  # character records, 0x114 bytes each from Sora (id 1); +0x54 80 abilities, top bit = equipped
+SHEET_POOL, SHEET_END, SHEET_SIZE = 0x2A17290, 0x2A23810, 0x278  # stat sheets, one per character (puppet.cpp)
 LIMIT_ABILITIES = range(0xC6, 0xD4)  # Trinity Limit 0xC6, Donald's 0xC7/0xC8, Goofy's 0xC9/0xCA, the allies' up to 0xD3
 
 
@@ -2539,6 +2581,11 @@ def party_menu(copies, a, out):
     for n, k in enumerate(["start"] + [k for k in a.keys.split(",") if k]):
         who.game.pad.run(["tap", k, "wait", "1200"])
         bench.screenshot(who.hwnd, os.path.join(OUT, f"party_menu_{n}.png"))
+    other = copies[0] if who is copies[1] else copies[1]
+    for _ in range(3):  # the other game's Start menu opened with ours (the shared pause, session 90): out of it too
+        if peek.read(other.game.h, other.game.base + 0x7435D0, 1)[0] == 0xFF:
+            break
+        other.game.pad.run(["tap", "circle", "wait", "1500"])
     end = time.time() + 20
     while time.time() < end:
         now = [party_state(c) for c in copies]
@@ -12541,6 +12588,13 @@ def companion_weapons(copies, a, out):
     return all(c.alive() and not c.crash for c in copies) and same and after == before["B"]
 
 
+def gear_pieces(block_hex):
+    """The items a gear block (gear_share.cpp's Block, hex) holds within its counts, as a Counter."""
+    b = bytes.fromhex(block_hex)
+    weapon, armors, accs = struct.unpack_from("<H", b)[0], struct.unpack_from("<8H", b, 4), struct.unpack_from("<8H", b, 20)
+    return Counter([weapon] * bool(weapon) + [x for x in armors[:b[2]] if x] + [x for x in accs[:b[3]] if x])
+
+
 GEAR_PROBE_ARMOR, GEAR_PROBE_ACC = 0x128, 0x11  # Shadow Anklet, Silver Ring: save 57 holds none and nobody wears them
 CAMP_WIDGET, ROW_COLOUR, DIM = 0xBEECD8, 0x208, 0x80606060  # L2309 the list widget; L2310 a row's text colour
 CAMP_PHASE = 0xBEE650  # s32: the camp screen's phase, 0 entering, 1 running, 2 leaving (L2300, L2314)
@@ -12555,8 +12609,8 @@ def gear_probe(copies, a, out):
     Goofy: weapon +0, armors +0x14, accessories +0x24, counts +0x10 / +0x11) and the bag (save+0x3580, one byte per
     item at its row's +0x12) are compared every 0.1 s and each change logged, with the menu task, the camp screen (L2300,
     -1 with no party list) and the picked member's record id (L2301).
-    Change 1 after the load: Donald's first armor becomes a Shadow Anklet (memory only). Change 2, 8 s after Donald's
-    first armor changes again (your swap): his first accessory becomes a Silver Ring, a screenshot before and 1 s
+    Change 1 after the load: Donald's first armor becomes a Shadow Anklet (memory only). Change 2, 8 s after any swap of
+    Donald's gear (yours): his first accessory becomes a Silver Ring, a screenshot before and 1 s
     after. Also test bytes in Donald's and Goofy's +0x100..+0x104 (L2321), every change logged: you save at the save
     point and load that save, then open Customize. --grey instead (no changes): each time the member list (screen 1) is up and running, Donald's row text is dimmed
     (+0x208) and his skip-mask bit set (L2309, L2310), a screenshot, and every later change to both is logged; you
@@ -12616,6 +12670,8 @@ def gear_probe(copies, a, out):
     spare = lambda: {cid: peek.read(h, rec(cid) + 0x100, 0x14).hex() for cid in (2, 3)}
     spare_was = spare()
     swapped_at, change2 = None, a.grey
+    rest_was = {cid: peek.read(h, rec(cid) + 0x34, 0xCC) for cid in (2, 3)}  # 3.26's abilities / Customize ask (2026-12-11)
+    donald1 = gear(2)  # after change 1: any swap of Donald's from here starts change 2's 8 s (2026-12-11: a weapon swap missed it)
     q = lambda at: struct.unpack("<Q", peek.read(h, at, 8))[0]
     grey = {"row": None, "seen": None, "done": False}
 
@@ -12628,8 +12684,26 @@ def gear_probe(copies, a, out):
                 arr = q(widget + 0x28)
                 return (q(arr + 8 * k) if arr else 0), widget, k
         return None
+    scripted, script = a.grey and a.human != "A", {"done": False}  # --grey with nobody at the pad: scripted presses (2026-12-11)
+    if scripted:
+        import threading
+
+        def presses():
+            shot = lambda tag: bench.screenshot(one.hwnd, os.path.join(OUT, f"gear_probe_grey_{tag}.png"))
+            one.game.pad.run(["wait", "2000", "tap", "start", "wait", "1500", "tap", "cross", "wait", "2500"])  # Items' member list
+            shot("list")
+            for tag, steps in (("stick1", ["stick", "0", "-1", "200"]), ("stick2", ["stick", "0", "-1", "200"]),
+                               ("stick3", ["stick", "0", "1", "200"]), ("stick4", ["stick", "0", "1", "200"]),
+                               ("dpad_down", ["tap", "down"]), ("dpad_up", ["tap", "up"])):
+                one.game.pad.run(steps + ["wait", "1000"])
+                shot(tag)
+            one.game.pad.run(["tap", "circle", "wait", "1500", "tap", "cross", "wait", "2500"])  # out and in: dimmed again?
+            shot("again")
+            one.game.pad.run(["tap", "circle", "wait", "1000", "tap", "circle", "wait", "1500"])
+            script["done"] = True
+        threading.Thread(target=presses, daemon=True).start()
     end = t0 + a.seconds
-    while time.time() < end:
+    while time.time() < end and not (scripted and script["done"]):
         one.lines()
         if one.crash or not one.alive():
             out.append(f"{stamp()} the copy {'crashed' if one.crash else 'closed'}")
@@ -12668,7 +12742,7 @@ def gear_probe(copies, a, out):
             if seen != grey["seen"]:
                 out.append(f"{stamp()} GREY: colour {seen[0]:#x}, mask {seen[1]:#x}, cursor row {seen[2]}")
                 grey["seen"] = seen
-        if swapped_at is None and now[0][2][1][:1] != (GEAR_PROBE_ARMOR,):
+        if swapped_at is None and now[0][2] != donald1:
             swapped_at = time.time()
         if swapped_at and not change2 and time.time() - swapped_at > 8:
             change2 = True
@@ -12683,6 +12757,12 @@ def gear_probe(copies, a, out):
             if sp != spare_was:
                 out.append(f"{stamp()} TAGS changed: Donald {sp[2]}, Goofy {sp[3]} (menu task {now[2]}, camp screen / member {now[3]})")
                 spare_was = sp
+            rest = {cid: peek.read(h, rec(cid) + 0x34, 0xCC) for cid in (2, 3)}  # +0x34..+0xFF: items, abilities, Customize
+            for cid in (2, 3):
+                diff = [f"+{0x34 + k:#x} {rest_was[cid][k]:02x}->{rest[cid][k]:02x}" for k in range(0xCC) if rest[cid][k] != rest_was[cid][k]]
+                if diff:
+                    out.append(f"{stamp()} {('Donald', 'Goofy')[cid - 2]} record: {', '.join(diff)} (menu task {now[2]}, camp screen / member {now[3]})")
+            rest_was = rest
         was = now
         time.sleep(0.1)
     for cid, who in ((1, "Sora"), (2, "Donald"), (3, "Goofy")):
@@ -12690,6 +12770,1011 @@ def gear_probe(copies, a, out):
     out.append(f"tags at the end: Donald {spare_was[2]}, Goofy {spare_was[3]}")
     out.append(f"bag after: Shadow Anklet {was[1][bag_of[GEAR_PROBE_ARMOR]]}, Silver Ring {was[1][bag_of[GEAR_PROBE_ACC]]}")
     return not one.crash
+
+
+def gear_hooks(copies, a, out):
+    """TODO 3.26 step A1, one copy, scripted: gear sharing's three guards alone, through debug command 32 'gearlock'
+    (Donald treated as the other player's): the member list's pick refused, RT / LT never onto him, his slot screen and
+    pick list stepping back, his accessory list's confirm refused (no back step) and his item list's let through
+    (item slots aren't shared); his gear and the bag otherwise unchanged. Then the title window (advisor, 2026-12-11): the world byte, the in-field byte and Donald's weapon
+    sampled from 'to the title' to the save's load. PASS = every guard held, no crash."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    time.sleep(3)
+    base, h = one.game.base, one.game.h
+    rd = lambda at, n, sign=False: int.from_bytes(peek.read(h, at, n), "little", signed=sign)
+    donald = lambda: peek.read(h, base + RECORDS + 0x114, 0x34)
+    bag = lambda: peek.read(h, base + 0x9ACE30, 0x140)  # VERIFIED_OFFSETS save+0x3580
+
+    def camp():  # (screen, the member's record id, phase, the cursor's row); screen -1 with no party list
+        lst = rd(base + CAMP_LIST, 8)
+        if not lst:
+            return -1, -1, -1, -1
+        idx = rd(base + CAMP_MEMBER, 2, True)
+        rid = rd(lst + 0xA + 0x20 * idx, 2, True) if 0 <= idx < 8 else -1
+        w = rd(base + CAMP_WIDGET, 8)
+        cur = rd(w, 2, True) + rd(w + 0x12, 2, True) if w else -1
+        return rd(base + CAMP_SCREEN, 4, True), rid, rd(base + CAMP_PHASE, 4, True), cur
+
+    def press(*steps, wait=1200):
+        one.game.pad.run(list(steps) + ["wait", str(wait)])
+        one.lines()
+        if one.crash or not one.alive():
+            raise bench.Failed(f"the copy {'crashed' if one.crash else 'closed'}")
+        return camp()
+
+    def to_row(k):  # the member list's cursor onto row k (0 Sora, 1 Donald, 2 Goofy, 3 Stock; F1281's run)
+        for _ in range(6):
+            cur = camp()[3]
+            if cur == k:
+                return
+            press("tap", "down" if cur < k else "up", wait=500)
+        raise bench.Failed(f"the cursor didn't reach row {k}: {camp()}")
+
+    def until(what, cond, t=4.0):
+        end = time.time() + t
+        while time.time() < end:
+            if cond(camp()):
+                return camp()
+            time.sleep(0.1)
+        return None
+
+    lock = lambda v: (bench.debug("A", 32, v), time.sleep(0.3))
+    mark = one.mark()
+    rec0, bag0 = donald(), bag()
+    ok = {}
+    # 1. The member list's pick of Donald, locked: refused, the list stays.
+    lock(2)
+    press("tap", "start", wait=1500)
+    s = press("tap", "cross", wait=2000)
+    to_row(1)
+    s = press("tap", "cross", wait=1500)
+    ok["1 member pick refused"] = s[0] == 1
+    out.append(f"1. Donald picked while locked: {s} (screen 1 expected); in field with the menu open: {rd(base + 0x9BA8D0, 1)}")
+    bench.screenshot(one.hwnd, os.path.join(OUT, "gear_hooks_1.png"))
+    # 1b. Step B, the look: his row dimmed (its colour multipliers 0.5, F1292) and, the cursor on him, our help line;
+    # unlocked, both back (the game's own line).
+    row_item = lambda k: rd(rd(rd(base + CAMP_WIDGET, 8) + 0x28, 8) + 8 * k, 8)
+    mult = lambda k: struct.unpack("<3f", peek.read(h, row_item(k) + 0x17C, 12))
+    bar_text = lambda: rd(rd(base + 0xBEE860, 8) + 0x1F8, 8)
+    time.sleep(0.5)
+    dim, text_locked, named = mult(1), bar_text(), [l for l in one.since(mark) if "help bar names Donald" in l]
+    lock(0)
+    time.sleep(0.8)
+    undim, text_free = mult(1), bar_text()
+    bench.screenshot(one.hwnd, os.path.join(OUT, "gear_hooks_1b_free.png"))
+    lock(2)
+    time.sleep(0.8)
+    ok["1b Donald dimmed while locked, our help line"] = dim == (0.5, 0.5, 0.5) and len(named) >= 1
+    ok["1b back once free: his colour, the game's line"] = undim == (1.0, 1.0, 1.0) and text_free != text_locked
+    ok["1b dimmed again when locked again"] = mult(1) == (0.5, 0.5, 0.5) and mult(2) == (1.0, 1.0, 1.0)
+    out.append(f"1b. Donald's row multipliers locked {dim}, free {undim}; help text {text_locked:#x} -> {text_free:#x}; "
+               f"'names' lines {len(named)}; Goofy's {mult(2)}")
+    # 2. Sora's slots, the member switch (LT / RT on PC: the pad's L2 / R2; the bumpers scroll): never onto Donald.
+    to_row(0)
+    s = press("tap", "cross", wait=2000)
+    seen = [s]
+    for key in ("r2", "l2", "l2", "r2"):
+        seen.append(press("tap", key, wait=1500))
+    switched = [l for l in one.since(mark) if "gear share: RT / LT" in l]
+    ok["2 the switch never onto Donald"] = (s[0] == 2 and all(x[0] == 2 and x[1] != 2 for x in seen) and
+                                           any(x[1] == 3 for x in seen) and any("refused" in l for l in switched))
+    out.append(f"2. the member switch from Sora's slots (r2, l2, l2, r2): {seen}")
+    press("tap", "circle", wait=1500)
+    # 3. Donald's slot screen, then locked: back to the list.
+    lock(0)
+    to_row(1)
+    s = press("tap", "cross", wait=2000)
+    lock(2)
+    back = until("the list", lambda c: c[0] == 1 and c[2] == 1)
+    ok["3 back from the slots"] = s[:2] == (2, 2) and back is not None
+    out.append(f"3. on Donald's slots {s}, locked: {back} (screen 1 expected)")
+    # 4. His accessory list, then locked: two back steps.
+    lock(0)
+    to_row(1)
+    s = press("tap", "cross", wait=2000)
+    for _ in range(3):
+        press("tap", "down", wait=500)
+    s = press("tap", "cross", wait=2000)
+    lock(2)
+    back = until("the list", lambda c: c[0] == 1 and c[2] == 1, 6)
+    ok["4 back from a pick list"] = s[0] in range(5, 10) and s[1] == 2 and back is not None
+    out.append(f"4. on Donald's pick list {s}, locked: {back} (screen 1 expected)")
+    bench.screenshot(one.hwnd, os.path.join(OUT, "gear_hooks_4.png"))
+    def to_list(want):  # on a member's slot screen: down row by row until a confirm opens pick list `want`
+        for _ in range(12):
+            s = press("tap", "cross", wait=2000)
+            if s[0] == want:
+                return s
+            if s[0] in range(5, 10):
+                press("tap", "circle", wait=1200)
+            press("tap", "down", wait=500)
+        raise bench.Failed(f"no pick list {want} from the slot screen: {camp()}")
+
+    # 5. His accessory list (8), locked without the back step: confirms refused (a gear list: the item list's pass).
+    lock(0)
+    to_row(1)
+    press("tap", "cross", wait=2000)
+    s = to_list(8)
+    mark5 = one.mark()
+    lock(0x102)
+    r1 = press("tap", "cross", wait=1500)
+    press("tap", "down", wait=500)
+    r2 = press("tap", "cross", wait=1500)
+    same = donald() == rec0 and bag() == bag0
+    refused = [l for l in one.since(mark5) if "a confirm on screen 8" in l and "refused" in l]
+    ok["5 accessory confirms refused"] = s[0] == 8 and r1[0] == 8 and r2[0] == 8 and same and len(refused) >= 2
+    out.append(f"5. on Donald's accessory list {s}, locked (no back), two confirms: {r1}, {r2}; record and bag "
+               f"unchanged {same}; refusal lines {len(refused)}")
+    bench.screenshot(one.hwnd, os.path.join(OUT, "gear_hooks_5.png"))
+    # 5b. His item list (9), still locked: a confirm goes through (item slots aren't shared, your pick 2026-12-11).
+    press("tap", "circle", wait=1500)
+    s = to_list(9)
+    mark5b, items0, bag5 = one.mark(), peek.read(h, base + RECORDS + 0x114 + 0x34, 0x10), bag()
+    r = press("tap", "cross", wait=1500)
+    items1 = peek.read(h, base + RECORDS + 0x114 + 0x34, 0x10)
+    refused = [l for l in one.since(mark5b) if "a confirm on screen 9" in l]
+    ok["5b item confirm through"] = s[0] == 9 and not refused and (r[0] != 9 or items1 != items0 or bag() != bag5)
+    out.append(f"5b. on Donald's item list {s}, locked, one confirm: {r}; items {items0.hex()} -> {items1.hex()}; "
+               f"refusal lines {len(refused)}")
+    lock(0)
+    rec0, bag0 = donald(), bag()  # the item swap moved the bag: the rest is checked from here
+    for _ in range(4):
+        press("tap", "circle", wait=1000)
+    ok["record and bag unchanged"] = donald() == rec0 and bag() == bag0
+    lines = [l for l in one.since(mark) if "gear share:" in l]
+    out.append(f"gear share log lines: {len(lines)}")
+    out.extend("   " + l[:200] for l in lines[:40])
+    # 6. The title window: what a 'save loaded' gate would see (advisor 2026-12-11).
+    sample = lambda: (rd(base + 0x717008, 1), rd(base + 0x717009, 1), rd(base + 0x9BA8D0, 1), rd(base + RECORDS + 0x114, 2))
+    t0, last = time.time(), None
+    bench.to_title("A")
+    while time.time() - t0 < 14:
+        v = sample()
+        if v != last:
+            out.append(f"6. {time.time() - t0:5.1f} s world {v[0]:#04x} room {v[1]:#04x} in field {v[2]} Donald's weapon {v[3]:#x}")
+            last = v
+        time.sleep(0.1)
+    scene.load_slot(one.game, a.slot)
+    t1 = time.time()
+    while time.time() - t1 < 8:
+        v = sample()
+        if v != last:
+            out.append(f"6. {time.time() - t0:5.1f} s world {v[0]:#04x} room {v[1]:#04x} in field {v[2]} Donald's weapon {v[3]:#x} (loaded)")
+            last = v
+        time.sleep(0.1)
+    for k, v in ok.items():
+        out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+    return not one.crash and one.alive() and all(ok.values())
+
+
+def gear_dim(copies, a, out):
+    """TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: can Donald's member-list row be
+    dimmed live? L2310 (Ghidra, 2026-12-11): a row's name takes its sequence colour times the floats at the row item's
+    +0x17C, +0x180, +0x184 (R, G, B; +0x188 A). On Items' member list (screen 1), the cursor on Sora, the three are
+    written 0.5 on Donald's row; screenshots before and after, the changed region's bright pixels measured (98th
+    percentile grey); then the cursor onto Donald and off, and the list left and entered again (new rows: the floats
+    read back). PASS = no crash; the numbers are the result."""
+    from PIL import Image, ImageChops
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    time.sleep(3)
+    base, h = one.game.base, one.game.h
+    q = lambda at: struct.unpack("<Q", peek.read(h, at, 8))[0]
+    screen = lambda: struct.unpack("<i", peek.read(h, base + CAMP_SCREEN, 4))[0] if q(base + CAMP_LIST) else -1
+    cursor = lambda: (lambda w: struct.unpack("<h", peek.read(h, w, 2))[0] + struct.unpack("<h", peek.read(h, w + 0x12, 2))[0])(q(base + CAMP_WIDGET))
+    floats = lambda item: struct.unpack("<4f", peek.read(h, item + 0x17C, 16))
+
+    def press(*steps, wait=1200):
+        one.game.pad.run(list(steps) + ["wait", str(wait)])
+        one.lines()
+        if one.crash or not one.alive():
+            raise bench.Failed(f"the copy {'crashed' if one.crash else 'closed'}")
+
+    def to_row(k):
+        for _ in range(6):
+            if cursor() == k:
+                return
+            press("tap", "down" if cursor() < k else "up", wait=500)
+        raise bench.Failed(f"the cursor didn't reach row {k}")
+
+    def rows():  # (party index, record id, row item) on the member list
+        lst, w = q(base + CAMP_LIST), q(base + CAMP_WIDGET)
+        arr = q(w + 0x28) if w else 0
+        n = min(struct.unpack("<i", peek.read(h, lst, 4))[0], 4) if lst else 0
+        return [(k, struct.unpack("<h", peek.read(h, lst + 0xA + 0x20 * k, 2))[0], q(arr + 8 * k) if arr else 0) for k in range(n)]
+
+    def look(item):  # the row's sequence (+0x1D4, +0x1D8), its sequence colour (+0x13C), flags (+0x10), multipliers
+        return (f"seq {struct.unpack('<2i', peek.read(h, item + 0x1D4, 8))} colour {peek.read(h, item + 0x13C, 4).hex()} "
+                f"flags {struct.unpack('<I', peek.read(h, item + 0x10, 4))[0]:#x} mult {tuple(round(f, 2) for f in floats(item))}")
+
+    def shot(tag):
+        path = os.path.join(OUT, f"gear_dim_{tag}.png")
+        bench.screenshot(one.hwnd, path)
+        return path
+
+    def p98(path, box):
+        v = sorted(Image.open(path).convert("L").crop(box).getdata())
+        return v[int(len(v) * 0.98)] if v else -1
+
+    press("tap", "start", wait=1500)
+    press("tap", "cross", wait=2500)
+    if screen() != 1:
+        raise bench.Failed(f"not on the member list: screen {screen()}")
+    to_row(0)
+    rs = rows()
+    for k, rid, item in rs:
+        out.append(f"row {k} record {rid}: {look(item) if item else 'no item'}")
+    don = [x for x in rs if x[1] == 2 and x[2]]
+    if not don:
+        raise bench.Failed(f"no Donald row: {rs}")
+    k, _, item = don[0]
+    before = shot("before")
+    write_mem(one, item + 0x17C, struct.pack("<3f", 0.5, 0.5, 0.5))
+    time.sleep(0.8)
+    after = shot("dim")
+    diff = ImageChops.difference(Image.open(before).convert("L"), Image.open(after).convert("L"))
+    box = diff.point(lambda v: 255 if v > 24 else 0).getbbox()
+    out.append(f"dimmed Donald's row {k}: changed region {box}; mult read back {floats(item)}")
+    if box:
+        out.append(f"   brightness (98th pct): before {p98(before, box)}, after {p98(after, box)}")
+    to_row(k)
+    time.sleep(0.6)
+    hov = shot("hover")
+    out.append(f"cursor on Donald: {look(item)}; brightness {p98(hov, box) if box else '-'}")
+    to_row(k + 1)
+    time.sleep(0.6)
+    off = shot("off")
+    out.append(f"cursor off Donald: {look(item)}; brightness {p98(off, box) if box else '-'}")
+    press("tap", "circle", wait=1500)
+    press("tap", "cross", wait=2500)
+    rs2 = rows()
+    don2 = [x for x in rs2 if x[1] == 2 and x[2]]
+    again = shot("again")
+    out.append(f"out and in: Donald's row item {don2[0][2]:#x} (was {item:#x}): {look(don2[0][2]) if don2 else '-'}; "
+               f"brightness {p98(again, box) if box else '-'}")
+    for _ in range(3):
+        press("tap", "circle", wait=1000)
+    return not one.crash and one.alive()
+
+
+def gear_strip(copies, a, out):
+    """TODO 3.26 step C2's research, one copy, scripted, --slot 26, no DLL change: does the story's strip of Goofy
+    (F1250, L2318) run from a warp? 04/04 program 55 is where he leaves (OpenKH's decode: SetMember 6, Sora and Donald
+    only, event 412, a SetJump Type 2, the 'departing member' party menu; 04/03 program 1, event 413, is his return).
+    Goofy's gear block and the bag counts of his pieces read every 0.2 s from the warp for up to --seconds (default
+    120); 04/04 program 55 is Demyx's fight (TODO 5.31's logs, MODLOG): every boss held at 1 HP (bosshp) and cross
+    tapped every second
+    (dialogs; cross and circle in turn while a menu is open; a Game Over stops it); a screenshot every 15 s. PASS = no crash;
+    the strip seen or not is the result."""
+    import json
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    time.sleep(4)
+    h, base = one.game.h, one.game.base
+    rec3 = base + RECORDS + 0x114 * 2
+    items = {i["id"]: i for i in json.load(open(os.path.join(bench.ROOT, "build", "catalog", "items.json"), encoding="utf-8"))}
+    block = lambda: peek.read(h, rec3, 0x34)
+    pieces = lambda b: [x for x in struct.unpack_from("<H", b)[0:1] + struct.unpack_from("<8H", b, 0x14)[:b[0x10]] +
+                        struct.unpack_from("<8H", b, 0x24)[:b[0x11]] if x]
+    bag = lambda: peek.read(h, base + 0x9ACE30, 0x140)
+    b0, g0 = block(), bag()
+    mine = pieces(b0)
+    show = lambda b, g: ", ".join(f"{items.get(x, {}).get('name', hex(x))} {g[items[x]['bag']] if x in items else '?'}" for x in mine)
+    out.append(f"save {a.slot} room {one.room()}: Goofy wears {show(b0, g0)} (the bag count after each); "
+               f"abilities on {sum(1 for x in struct.unpack_from('<80H', peek.read(h, rec3 + 0x54, 160)) if x & 0x8000)}")
+    bench.warp(0x04, 0x04, program=55)
+    t0, last, lastshot, lastcross, lasthp, presses = time.time(), (b0, g0, one.room()), 0, 0, 0, 0
+    while time.time() - t0 < (a.seconds or 120):
+        one.lines()
+        if one.crash or not one.alive():
+            out.append(f"{time.time() - t0:6.1f} s the copy {'crashed' if one.crash else 'closed'}")
+            break
+        now = (block(), bag(), one.room())
+        if now != last:
+            if now[2] != last[2]:
+                out.append(f"{time.time() - t0:6.1f} s room {now[2]}")
+            if now[0] != last[0] or any(now[1][items[x]['bag']] != last[1][items[x]['bag']] for x in mine if x in items):
+                out.append(f"{time.time() - t0:6.1f} s Goofy's block {now[0][:0x34].hex()}; his old pieces: {show(now[0], now[1])}")
+            last = now
+        if time.time() - lastshot > 15:
+            bench.screenshot(one.hwnd, os.path.join(OUT, f"gear_strip_{int(time.time() - t0)}.png"))
+            lastshot = time.time()
+        kind = peek.read(h, base + 0x7435D0, 1)[0]  # the open menu (0xFF none); 8 = the Game Over's in run 4
+        menu_open = kind != 0xFF
+        if kind == 8:
+            out.append(f"{time.time() - t0:6.1f} s a Game Over menu: stopped")
+            break
+        if time.time() - t0 > 8 and not menu_open and time.time() - lasthp > 2:
+            bench.debug(one.name, 13, 1)  # Demyx's fight (04/04 program 55): every boss at 1 HP (bosshp)
+            lasthp = time.time()
+        if time.time() - lastcross > 1 and time.time() - t0 > 8:
+            presses += 1
+            btn = "circle" if menu_open and presses % 2 else "cross"
+            one.game.pad.run(["tap", btn])
+            if menu_open:
+                out.append(f"{time.time() - t0:6.1f} s a menu is open (kind {kind:#x}): {btn}")
+            lastcross = time.time()
+        time.sleep(0.2)
+    b1, g1 = block(), bag()
+    out.append(f"end room {one.room()}: Goofy wears {pieces(b1)}; his old pieces' bag: {show(b1, g1)}; abilities on "
+               f"{sum(1 for x in struct.unpack_from('<80H', peek.read(h, rec3 + 0x54, 160)) if x & 0x8000)}")
+    stripped = pieces(b1) == pieces(b0)[:1] and all(g1[items[x]['bag']] == g0[items[x]['bag']] + 1 for x in mine[1:] if x in items)
+    out.append(f"the strip {'SEEN' if stripped else 'not seen'}")
+    return not one.crash and one.alive()
+
+
+def gear_share(copies, a, out):
+    """TODO 3.26 step A2, two copies, scripted: Donald's and Goofy's gear, one set. The host opens the Start menu (the
+    client's follows, the shared pause). 1. The client changes Donald's first accessory: the host's Donald wears it,
+    the host's bag unchanged. 2. While the client stays on Donald's slots: the host's pick of Donald refused, the
+    client's RT onto Goofy refused once the host is on Goofy; the host changes Goofy's first accessory: the client's
+    Goofy wears it, the client's bag unchanged. 3. Both leave: the host may pick Donald again. Both menus closed, the
+    two sets equal. --title (FORCED FAILURE CASE: the host's save reloaded under the shared set): the host to the title
+    and back (link 4, its save): its Donald is the save's again, the client resyncs to it and the accessory the host's
+    set lacks goes into the client's bag. PASS = every check ok, no crash."""
+    host, friend = copies
+    slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
+    rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}  # another save: the follow may move it
+    marks = {c.name: c.mark() for c in copies}
+    false_strip = lambda: [l for c in copies for l in c.since(marks[c.name])
+                           if "went to our bag with nobody" in l or "out of our bag again" in l]
+    bench.both(lambda c: scene.load_slot(c.game, slots[c.name], rooms[c.name]), copies)
+    time.sleep(10)
+    rd = lambda c, at, n, sign=False: int.from_bytes(peek.read(c.game.h, at, n), "little", signed=sign)
+    rec = lambda c, who: c.game.base + RECORDS + 0x114 * (who - 1)
+    # The shared block only: the weapon, the two counts, the 8 armor and 8 accessory slots (not +0x12, +0x13).
+    gear = lambda c, who: (peek.read(c.game.h, rec(c, who), 2) + peek.read(c.game.h, rec(c, who) + 0x10, 2) +
+                           peek.read(c.game.h, rec(c, who) + 0x14, 0x20)).hex()
+    bag = lambda c: peek.read(c.game.h, c.game.base + 0x9ACE30, 0x140)
+    menu = lambda c: peek.read(c.game.h, c.game.base + 0x7435D0, 1)[0]
+
+    def bag_diff(c, was):  # (bag index, before, after) of each changed count
+        now = bag(c)
+        return [(i, was[i], now[i]) for i in range(len(now)) if now[i] != was[i]]
+
+    def camp(c):  # (screen, the member's record id, phase, the cursor's row); screen -1 with no party list
+        lst = rd(c, c.game.base + CAMP_LIST, 8)
+        if not lst:
+            return -1, -1, -1, -1
+        idx = rd(c, c.game.base + CAMP_MEMBER, 2, True)
+        rid = rd(c, lst + 0xA + 0x20 * idx, 2, True) if 0 <= idx < 8 else -1
+        w = rd(c, c.game.base + CAMP_WIDGET, 8)
+        cur = rd(c, w, 2, True) + rd(c, w + 0x12, 2, True) if w else -1
+        return rd(c, c.game.base + CAMP_SCREEN, 4, True), rid, rd(c, c.game.base + CAMP_PHASE, 4, True), cur
+
+    def press(c, *steps, wait=1200):
+        c.game.pad.run(list(steps) + ["wait", str(wait)])
+        for x in copies:
+            x.lines()
+            if x.crash or not x.alive():
+                raise bench.Failed(f"copy {x.name} {'crashed' if x.crash else 'closed'}: {x.crash or ''}")
+        return camp(c)
+
+    def to_row(c, k):  # the list's cursor (cursor + scroll) onto row k
+        for _ in range(12):
+            cur = camp(c)[3]
+            if cur == k:
+                return
+            press(c, "tap", "down" if cur < k else "up", wait=400)
+        raise bench.Failed(f"{c.name}: the cursor didn't reach row {k}: {camp(c)}")
+
+    def until(c, cond, t=5.0):
+        end = time.time() + t
+        while time.time() < end:
+            if cond(camp(c)):
+                return camp(c)
+            time.sleep(0.1)
+        return None
+
+    def watched(c, *steps, wait=1500):  # press, sampling the camp screen every 20 ms: each new screen once
+        import threading
+        seen, stop = [], []
+
+        def run():
+            while not stop:
+                v = camp(c)[0]
+                if not seen or seen[-1] != v:
+                    seen.append(v)
+                time.sleep(0.02)
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+        s = press(c, *steps, wait=wait)
+        stop.append(1)
+        th.join()
+        return s, seen
+
+    def slot_pieces(block):  # piece k of a gear block within its counts (gear_share.cpp's Piece): 0 weapon, 1-8, 9-16
+        block = bytes.fromhex(block) if isinstance(block, str) else block  # gear() gives hex
+        w, ac, cc = struct.unpack_from("<H", block)[0], block[2], block[3]
+        arm, acc = struct.unpack_from("<8H", block, 4), struct.unpack_from("<8H", block, 20)
+        return [w] + [arm[k] if k < ac else 0 for k in range(8)] + [acc[k] if k < cc else 0 for k in range(8)]
+
+    tags = lambda c, who: int.from_bytes(peek.read(c.game.h, rec(c, who) + 0x100, 3), "little")  # step C1's bits
+
+    def tag_of(c, who, item):  # the tag bits of every slot of `who` holding `item`
+        return [tags(c, who) >> k & 1 for k, x in enumerate(slot_pieces(gear(c, who))) if x == item]
+
+    def expected_refunds(block, t, theirs):  # gear_share.cpp's Refund: our own pieces the other set lacks
+        keep = [x for x in slot_pieces(theirs) if x]
+        mine = slot_pieces(block)
+        matched = set()
+        for other in (1, 0):
+            for k, x in enumerate(mine):
+                if x and (t >> k & 1) == other and x in keep:
+                    keep.remove(x)
+                    matched.add(k)
+        return sorted(x for k, x in enumerate(mine) if x and k not in matched and not t >> k & 1)
+
+    import json as _json
+    gear_items = {i["id"]: i["bag"] for i in _json.load(open(os.path.join(bench.ROOT, "build", "catalog", "items.json"),
+                                                            encoding="utf-8")) if i["type"] in ("Armor", "Accessory", "Staff", "Shield")}
+
+    def totals():  # each gear item over both bags and the host's set (the shared set, counted once): never falls
+        hb, fb = bag(host), bag(friend)
+        t = Counter({i: hb[b] + fb[b] for i, b in gear_items.items() if b < len(hb)})
+        for w in (2, 3):
+            t.update(x for x in slot_pieces(gear(host, w)) if x)
+        return t
+
+    def change_accessory(c, who, tag):  # on who's slots: its first accessory row (weapon, armors, then accessories)
+        return change_piece(c, who, tag, 1 + rd(c, rec(c, who) + 0x10, 1), 8)
+
+    def weapons(c):  # (member model, weapon model) of the two party slots (companion_weapons)
+        got = []
+        for i in range(2):
+            m = rd(c, c.game.base + FRIEND_SLOTS + 8 * i, 8)
+            w = rd(c, m + 0xD60, 8) if m else 0
+            got.append((bench.model_of(c, m) if m else "-", bench.model_of(c, w) if w else "-"))
+        return got
+
+    def item_rows(c):  # the live item table (puppet.cpp kItemTable): id -> its 0x18-byte row
+        t = rd(c, c.game.base + 0x2A25370, 8)
+        n = rd(c, t + 4, 4) if t else 0
+        raw = peek.read(c.game.h, t + 8, 0x18 * n) if 0 < n < 0x1000 else b""
+        return {int.from_bytes(raw[k:k + 2], "little"): raw[k:k + 0x18] for k in range(0, len(raw), 0x18)}
+
+    def donald_ap(c, rows):  # (his field sheet's max AP +0x18E, the AP of his equipped abilities by row +7, L2336)
+        sheet = 0
+        for i in range(2):
+            m = rd(c, c.game.base + FRIEND_SLOTS + 8 * i, 8)
+            s_ = rd(c, m + 0x5C0, 8) if m else 0
+            if s_ and rd(c, s_ + 0x260, 2) == 2:
+                sheet = s_
+        ab = struct.unpack("<80H", peek.read(c.game.h, rec(c, 2) + 0x54, 160))
+        used = sum(rows[x & 0x7FFF][7] for x in ab if x & 0x8000 and x & 0x7FFF and (x & 0x7FFF) in rows)
+        return (rd(c, sheet + 0x18E, 2) if sheet else -1), used, ab
+
+    def change_piece(c, who, tag, row, want):  # on who's slots: `row`, its pick list `want`, then pieces
+        was = gear(c, who)
+        to_row(c, row)
+        s = press(c, "tap", "cross", wait=1500)
+        if s[0] != want:
+            out.append(f"   {c.name}: not pick list {want}: {s}")
+            return False
+        for n in range(4):
+            s, seen = watched(c, "tap", "cross")
+            out.append(f"   {c.name}: confirm {n} on row {s[3]}: screens {seen}, gear changed {gear(c, who) != was}")
+            if s[0] not in (2, want):  # not a pick list nor the slots: a dialog (AP?)
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"gear_share_{tag}_dialog_{c.name}.png"))
+                s, seen = watched(c, "tap", "cross")
+                out.append(f"   {c.name}: cross on screen {seen[0]}: screens {seen}, gear changed {gear(c, who) != was}")
+            if gear(c, who) != was:
+                return until(c, lambda x: x[0] == 2) is not None
+            if camp(c)[0] == 2:
+                press(c, "tap", "cross", wait=1200)  # (back on the slots: the list again)
+            press(c, "tap", "down", wait=400)
+        return False
+
+    def shot(tag):
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"gear_share_{tag}_{c.name}.png"))
+
+    def sheets(c, who):  # step D's measurement: every stat sheet of record `who` (+0x260), {address: its bytes}
+        raw = peek.read(c.game.h, c.game.base + SHEET_POOL, SHEET_END - SHEET_POOL)
+        return {c.game.base + SHEET_POOL + k: raw[k:k + SHEET_SIZE] for k in range(0, len(raw) - SHEET_SIZE + 1, SHEET_SIZE)
+                if int.from_bytes(raw[k + 0x260:k + 0x262], "little") == who}
+
+    def sheet_diff(was, now):  # the u32 words that changed, per sheet
+        d = []
+        for at, b in now.items():
+            w = was.get(at)
+            d += [f"{at:#x} new"] if w is None else [
+                f"{at:#x}+{k:#x} {w[k:k + 4].hex()}->{b[k:k + 4].hex()}" for k in range(0, SHEET_SIZE, 4) if w[k:k + 4] != b[k:k + 4]]
+        return d[:24]
+
+    ok = {}
+    same = lambda who: gear(host, who) == gear(friend, who)
+    g0 = {(c.name, w): gear(c, w) for c in copies for w in (2, 3)}
+    out.append(f"at the start: Donald host {g0['A', 2]} friend {g0['B', 2]}; Goofy host {g0['A', 3]} friend {g0['B', 3]}")
+    try:
+        bench.wait("one set", lambda: same(2) and same(3), 10, copies)
+        ok["0 one set at the start"] = True
+    except bench.Failed:
+        ok["0 one set at the start"] = False
+    said = lambda c, mark, part: [l for l in c.since(mark) if "gear share:" in l and part in l]
+    # 0. First contact: one resync each; what the friend's own block had and the host's lacks went into its bag.
+    first = said(friend, marks["B"], "resyncs to the host's set")
+    refunds = [l for l in said(friend, marks["B"], "isn't in the host's set")]
+    want = []
+    for l in first:
+        m = re.search(r"ours ([0-9a-f]{72}), the host's ([0-9a-f]{72})", l)
+        if m:
+            want += sorted((gear_pieces(m.group(1)) - gear_pieces(m.group(2))).elements())
+    got = [int(re.search(r"'s 0x([0-9A-F]+) isn't", l).group(1), 16) for l in refunds]
+    ok["0 one first resync each"] = len(first) == 2 and all("the first" in l for l in first)
+    ok["0 the friend's refunds are its pieces the host's set lacks"] = sorted(got) == sorted(want) and \
+        not said(friend, marks["B"], "LOST")
+    out.append(f"0. first resyncs {len(first)}; refunds {[hex(x) for x in got]} (expected {[hex(x) for x in want]})")
+    out.extend("   " + l[:240] for l in first)
+    if a.demyx or a.strip:  # TODO 3.26 step C2 (your picks 2026-12-12): Goofy's strip with a gift of each player on him
+        itype = {i["id"]: i["type"] for i in _json.load(open(os.path.join(bench.ROOT, "build", "catalog", "items.json"),
+                                                               encoding="utf-8"))}
+        set_bag = lambda c, item, n: write_mem(c, c.game.base + 0x9ACE30 + gear_items[item], bytes([n]))
+        worn = {x for c in copies for w in (2, 3) for x in slot_pieces(gear(c, w)) if x}
+        pick = lambda kind: next(i for i in sorted(gear_items) if itype.get(i) == kind and i not in worn and
+                                 all(bag(c)[gear_items[i]] == 0 for c in copies))
+        x_gift, y_gift = pick("Accessory"), pick("Armor")  # the friend's and the host's: on nobody, in neither bag
+        if a.strip == "reload":  # the friend's gift one the host's save holds: its reload raises the count we zero
+            x_gift = next((i for i in sorted(gear_items) if itype.get(i) == "Accessory" and i not in worn and
+                           bag(host)[gear_items[i]] >= 1), x_gift)
+
+        def only(c, kind, keep):  # c's bag holds exactly one item of this kind: `keep` (a sure pick, counts from 0)
+            for i in gear_items:
+                if itype.get(i) == kind:
+                    set_bag(c, i, 1 if i == keep else 0)
+        only(friend, "Accessory", x_gift)
+        only(host, "Armor", y_gift)
+        for c in copies:  # Goofy's abilities off in both games: the game's own AP check refuses a smaller accessory
+            ab = struct.unpack("<80H", peek.read(c.game.h, rec(c, 3) + 0x54, 160))
+            write_mem(c, rec(c, 3) + 0x54, struct.pack("<80H", *(x & 0x7FFF for x in ab)))
+        out.append(f"1. gifts: the friend's accessory 0x{x_gift:X}, the host's armor 0x{y_gift:X} (each the only one of "
+                   f"its kind in its giver's bag)")
+        def give(c, row, want, item):  # on Goofy's slots: `row`'s pick list (row 0 is the piece he wears: confirming
+            # it takes that off), down to the bag's one item, confirm; True once `item` is on him
+            to_row(c, row)
+            sl = press(c, "tap", "cross", wait=1500)
+            if sl[0] != want:
+                out.append(f"   {c.name}: not pick list {want}: {sl}")
+                return False
+            press(c, "tap", "down", wait=500)
+            sc, seen = watched(c, "tap", "cross")
+            out.append(f"   {c.name}: confirm on row {sc[3]}: screens {seen}, 0x{item:X} on Goofy "
+                       f"{item in slot_pieces(gear(c, 3))}")
+            return item in slot_pieces(gear(c, 3)) and until(c, lambda x: x[0] == 2) is not None
+        # 1. Scripted: the friend puts its accessory on Goofy, then the host its armor (the host's Start opens both).
+        press(host, "tap", "start", wait=2500)
+        press(friend, "tap", "cross", wait=2000)
+        to_row(friend, 2)
+        s = press(friend, "tap", "cross", wait=2000)
+        put_f = s[:2] == (2, 3) and give(friend, 1 + rd(friend, rec(friend, 3) + 0x10, 1), 8, x_gift)
+        press(friend, "tap", "circle", wait=2500)  # off Goofy: the host may pick him
+        press(host, "tap", "cross", wait=2000)
+        to_row(host, 2)
+        s2 = press(host, "tap", "cross", wait=2000)
+        put_h = s2[:2] == (2, 3) and give(host, 1, 7, y_gift)
+        time.sleep(2)
+        for c in (friend, host):
+            for _ in range(4):
+                if camp(c)[0] < 0 or menu(c) == 0xFF:
+                    break
+                press(c, "tap", "circle", wait=1000)
+            if menu(c) != 0xFF:
+                press(c, "tap", "start", wait=1500)
+        bench.wait("both menus closed", lambda: menu(host) == 0xFF and menu(friend) == 0xFF, 15, copies)
+        time.sleep(2)
+        watch = sorted({x for c in copies for x in slot_pieces(gear(c, 3)) if x} | {x_gift, y_gift})
+        on = lambda c: sum(1 for x in struct.unpack("<80H", peek.read(c.game.h, rec(c, 3) + 0x54, 160)) if x & 0x8000)
+
+        def snap(c):  # Goofy's gear, its tags, the bag counts of his pieces, his abilities on, his item slots, room, menu
+            b = bag(c)
+            return (gear(c, 3), tags(c, 3), tuple(b[gear_items[x]] for x in watch if x in gear_items), on(c),
+                    peek.read(c.game.h, rec(c, 3) + 0x34, 0x20).hex(), c.room(), menu(c))
+        start, bags0, total_s = {c.name: snap(c) for c in copies}, {c.name: bag(c) for c in copies}, totals()
+        for c in copies:
+            g = start[c.name]
+            out.append(f"1. {c.name} after the gifts: Goofy {g[0]} tags {g[1]:05x} (1 = the other player's); bag of "
+                       f"{[hex(x) for x in watch]}: {g[2]}; abilities on {g[3]}; item slots {g[4]}")
+        # The hard stop: each gift on Goofy in both games, the other player's in the receiver's game.
+        ready = put_f and put_h and same(3) and tag_of(host, 3, x_gift) == [1] and tag_of(friend, 3, x_gift) == [0] and \
+            tag_of(friend, 3, y_gift) == [1] and tag_of(host, 3, y_gift) == [0]
+        ok["C2 setup: a gift of each player on Goofy, tagged right in both games"] = ready
+        if not ready:
+            out.append(f"   the friend's gift {put_f} (screens {s}), the host's {put_h} (screens {s2}): stopped before the strip")
+            for k, v in ok.items():
+                out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+            return False
+        mark2 = {c.name: c.mark() for c in copies}
+        t0, last, stripped = time.time(), dict(start), None
+        bare = lambda c: not any(slot_pieces(gear(c, 3))[1:])  # no armor nor accessory left on Goofy
+        if a.strip:  # scripted: the strip's effect through debug command 33 (gear_share.cpp TestStrip)
+            if a.strip == "99":  # FORCED FAILURE CASE: the host's bag already holds 99 of the friend's gift
+                set_bag(host, x_gift, 99)
+                time.sleep(1)  # the DLL's snapshot holds the 99 before the strip
+                bags0["A"] = bag(host)
+                total_s = totals()
+            if a.strip == "load":  # FORCED FAILURE CASE: the strip's effect lands during a room load (no snapshot)
+                landed = None
+                bench.warp(0x04, 0x09)
+                t1 = time.time()
+                while read_u(host, host.game.base + 0x9BA8D0, 1) != 0 and time.time() - t1 < 30:
+                    time.sleep(0.02)
+                bench.debug("A", 33, 3)
+                while landed is None and time.time() - t1 < 30:
+                    host.lines()
+                    if [l for l in host.since(mark2["A"]) if "debug strip" in l]:
+                        landed = read_u(host, host.game.base + 0x9BA8D0, 1)
+                    time.sleep(0.01)
+                out.append(f"   the strip command received with the in-field byte at {landed} (0 = out of play)")
+                ok["C2 forced: the command landed out of play"] = landed == 0
+                bench.wait("both in 04/09", lambda: all(c.room() == (0x04, 0x09) for c in copies), 60, copies)
+                time.sleep(6)
+            elif a.strip == "alone":  # FORCED FAILURE CASE: the friend strips, the host never does (the 15 s timeout)
+                bench.debug("B", 33, 3)
+                time.sleep(19)
+            elif a.strip == "reload":  # FORCED FAILURE CASE: the host's save reloads with the gift's count raised
+                set_bag(host, x_gift, 0)
+                bench.to_title("A")
+                time.sleep(8)
+                scene.load_slot(host.game, a.slot)
+                bench.wait("the host back", lambda: host.room() == a.room, 60, copies)
+                time.sleep(8)
+            else:
+                order = ("B", "A") if a.strip == "friend" else ("A", "B")
+                for k, name in enumerate(order):
+                    bench.debug(name, 33, 3)
+                    time.sleep(0.2 if k == 0 else 4)  # the real gap (F1300), then the wait or the hold to end
+                time.sleep(4 if a.strip == "friend" else 1)
+            stripped = time.time() if any(bare(c) for c in copies) else None
+            friend.lines()
+        else:  # 2. Yours from here: the warp to Demyx's fight (04/04 program 55); the script never presses on A again.
+            bench.warp(0x04, 0x04, program=55)
+            bmenu, lastb, lastshot = None, 0, 0
+            while time.time() - t0 < 1500:
+                for c in copies:
+                    c.lines()
+                if any(c.crash or not c.alive() for c in copies):
+                    out.append(f"{time.time() - t0:6.1f} s a copy {'crashed' if any(c.crash for c in copies) else 'closed'}")
+                    break
+                now = {c.name: snap(c) for c in copies}
+                for c in copies:
+                    g = now[c.name]
+                    if g != last[c.name]:
+                        out.append(f"{time.time() - t0:6.1f} s {c.name}: Goofy {g[0][:72]} tags {g[1]:05x} bag {g[2]} "
+                                   f"abilities {g[3]} items {g[4][:24]} room {g[5]} menu {g[6]:#x}")
+                last = now
+                if stripped is None and any(bare(c) for c in copies):
+                    stripped = time.time()
+                    out.append(f"{time.time() - t0:6.1f} s THE STRIP in {[c.name for c in copies if bare(c)]}")
+                    for c in copies:
+                        bench.screenshot(c.hwnd, os.path.join(OUT, f"gear_demyx_strip_{c.name}.png"))
+                if stripped and time.time() - stripped > 40:
+                    break
+                if menu(host) == 0xFF and menu(friend) != 0xFF:  # a menu on the friend's side only: not your pause
+                    bmenu = bmenu or time.time()
+                    if time.time() - bmenu > 5 and time.time() - lastb > 2:
+                        friend.game.pad.run(["tap", "circle"])  # Circle only (the advisor: Cross kept it open)
+                        out.append(f"{time.time() - t0:6.1f} s B: menu {menu(friend):#x} open alone: circle")
+                        lastb = time.time()
+                else:
+                    bmenu = None
+                if time.time() - lastshot > 20:
+                    for c in copies:
+                        bench.screenshot(c.hwnd, os.path.join(OUT, f"gear_demyx_{c.name}_{int(time.time() - t0)}.png"))
+                    lastshot = time.time()
+                time.sleep(0.2)
+            out.append(f"   B's menu at the end {menu(friend):#x}, its room {friend.room()} (the host's {host.room()})")
+        # 3. What each game said and where each piece went.
+        for c in copies:
+            c.lines()
+            out.extend(f"   {c.name} {l[:260]}" for l in c.since(mark2[c.name]) if "gear share:" in l)
+            out.append(f"3. {c.name} at the end: Goofy {gear(c, 3)} tags {tags(c, 3):05x}; its bag since the gifts "
+                       f"{bag_diff(c, bags0[c.name])}")
+        t1 = totals()
+        fell = {hex(i): (total_s[i], n) for i, n in t1.items() if n < total_s[i]}
+        out.append(f"3. gear totals (both bags and the host's set) that rose: "
+                   f"{ {hex(i): (total_s[i], n) for i, n in t1.items() if n > total_s[i]} or 'none'}; fell: {fell or 'none'}")
+        cnt = lambda c, item, bags=None: (bags or bag(c))[gear_items[item]]
+        takes = {c.name: [l for l in c.since(mark2[c.name]) if "out of our bag again" in l] for c in copies}
+        out.append(f"3. the gifts' bag counts, start -> end: host 0x{x_gift:X} {cnt(host, x_gift, bags0['A'])} -> "
+                   f"{cnt(host, x_gift)}, 0x{y_gift:X} {cnt(host, y_gift, bags0['A'])} -> {cnt(host, y_gift)}; friend "
+                   f"0x{x_gift:X} {cnt(friend, x_gift, bags0['B'])} -> {cnt(friend, x_gift)}, 0x{y_gift:X} "
+                   f"{cnt(friend, y_gift, bags0['B'])} -> {cnt(friend, y_gift)}; takes host {len(takes['A'])} friend {len(takes['B'])}")
+        if a.strip != "reload":  # (a reload drops the bench's own bag writes: its totals aren't the mod's)
+            ok["C2 no gear total fell"] = not fell
+        if a.strip == "99":  # the strip seen, the friend's gift not taken: the bag got none of it at the cap
+            ok["C2 forced: nothing taken back"] = not takes["A"] and not takes["B"]
+            ok["C2 forced: the host saw the strip at the cap"] = bool(
+                [l for l in host.since(mark2["A"]) if "went to our bag" in l and "pieces to take back: 0" in l])
+        elif a.strip == "reload":
+            ok["C2 forced: nothing taken back"] = not takes["A"] and not takes["B"]
+            ok["C2 forced: the host keeps the count its reload raised"] = cnt(host, x_gift) >= 1
+        elif a.strip == "load":  # no snapshot across the load: the friend's gift left twice, never lost
+            ok["C2 forced: nothing taken back"] = not takes["A"] and not takes["B"]
+            ok["C2 forced: the friend's gift in both bags"] = cnt(host, x_gift) == cnt(host, x_gift, bags0["A"]) + 1 \
+                and cnt(friend, x_gift) == cnt(friend, x_gift, bags0["B"]) + 1
+        elif a.strip == "alone":  # the host's old set taken after 15 s: our own pieces may be twice, never none
+            ok["C2 forced: the friend took the host's armor back"] = len(takes["B"]) == 1
+            ok["C2 forced: the 15 s timeout ran"] = bool(
+                [l for l in friend.since(mark2["B"]) if "didn't change within 15 s" in l])
+        else:
+            ok["C2 the strip happened"] = stripped is not None and all(bare(c) for c in copies)
+            ok["C2 the friend's gift: back in the friend's bag only"] = cnt(host, x_gift) == cnt(host, x_gift, bags0["A"]) \
+                and cnt(friend, x_gift) == cnt(friend, x_gift, bags0["B"]) + 1
+            ok["C2 the host's gift: back in the host's bag only"] = cnt(friend, y_gift) == cnt(friend, y_gift, bags0["B"]) \
+                and cnt(host, y_gift) == cnt(host, y_gift, bags0["A"]) + 1
+            ok["C2 the host took the friend's gift back"] = len(takes["A"]) == 1
+            held = a.strip == "friend" or any(e.startswith("KH2COOP_TEST_GEAR_EPOCH_HOLD_MS=") for e in a.env)
+            if held:  # the friend's own strip first: it takes the host's piece back and waits for the host's set
+                ok["C2 the friend took the host's gift back and waited"] = len(takes["B"]) == 1 and bool(
+                    [l for l in friend.since(mark2["B"]) if "only after its own strip" in l])
+            else:  # the host's strip first: the friend's resync, no take on its side
+                ok["C2 the friend took nothing back (the host's set came first)"] = not takes["B"]
+        for k, v in ok.items():
+            out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+        return all(c.alive() and not c.crash for c in copies) and all(ok.values())
+    if a.friend_slot:  # first contact only, then Goofy's Abilities in the friend's game (his AP may have shrunk)
+        friend.game.pad.send(ms=1500)  # the follow into the host's room may still be settling
+        end = time.time() + 12  # a save ahead of the host's: 'different save', Continue Playing (its first row)
+        while time.time() < end and not [l for l in friend.since(marks["B"]) if "opening the 'different save' screen" in l]:
+            time.sleep(0.2)
+        if [l for l in friend.since(marks["B"]) if "opening the 'different save' screen" in l]:
+            time.sleep(2)
+            press(friend, "tap", "cross", wait=4000)
+            out.append("0. the friend's 'different save' screen: Continue Playing picked")
+        time.sleep(6)
+        steps = [("start", 2500), ("down", 600), ("cross", 2000), ("down", 600), ("down", 600), ("cross", 2500)]
+        s = s2 = None
+        for n, (k, w) in enumerate(steps):
+            s2 = press(friend, "tap", k, wait=w)
+            s = s or (s2 if k == "cross" else None)
+            bench.screenshot(friend.hwnd, os.path.join(OUT, f"gear_share_abilities_{n}_B.png"))
+        out.append(f"0. the friend's Abilities: member list {s}, then {s2}; Goofy's record +0x10.. "
+                   f"{peek.read(friend.game.h, rec(friend, 3) + 0x10, 4).hex()}")
+        bench.screenshot(friend.hwnd, os.path.join(OUT, "gear_share_abilities_B.png"))
+        for c in (friend, host):
+            for _ in range(4):
+                if menu(c) == 0xFF or camp(c)[0] < 0:
+                    break
+                press(c, "tap", "circle", wait=1000)
+        time.sleep(3)
+        ok["0 no crash after Goofy's Abilities"] = all(c.alive() and not c.crash for c in copies)
+        ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
+        for k, v in ok.items():
+            out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+        return all(c.alive() and not c.crash for c in copies) and all(ok.values())
+    rows_h = item_rows(host)
+    total0 = totals()
+    a.title = a.title or a.zero_tags
+    if a.over_ap:  # FORCED FAILURE CASE: the host's Donald wears abilities up to his max AP before the client's swap
+        mx, used, ab = donald_ap(host, rows_h)
+        put = []
+        for k, x in enumerate(ab):
+            cost = rows_h.get(x & 0x7FFF, b"\0" * 8)[7]
+            if x and not x & 0x8000 and used + cost <= mx:
+                write_mem(host, rec(host, 2) + 0x54 + 2 * k, struct.pack("<H", x | 0x8000))
+                used += cost
+                put.append(f"{x:#x} ({cost})")
+        ap0 = (mx, used)
+        out.append(f"--over-ap: the host's Donald max AP {mx}; abilities turned on {put}: now {used} AP")
+    # 1. The client changes Donald's accessory.
+    sh0 = {c.name: sheets(c, 2) for c in copies}
+    press(host, "tap", "start", wait=2500)
+    ok["menus open on both"] = menu(host) != 0xFF and menu(friend) != 0xFF
+    press(friend, "tap", "cross", wait=2000)
+    to_row(friend, 1)
+    s = press(friend, "tap", "cross", wait=2000)
+    hbag, fbag = bag(host), bag(friend)
+    changed = s[:2] == (2, 2) and change_accessory(friend, 2, "1")
+    time.sleep(2)
+    ok["1 the client's Donald change"] = changed and gear(friend, 2) != g0["B", 2]
+    ok["1 the host's Donald wears it"] = same(2)
+    ok["1 the host's bag unchanged"] = bag(host) == hbag
+    fpaid = bag_diff(friend, fbag)
+    ok["1 the client's bag paid"] = len(fpaid) >= 1
+    set1, fbag1 = gear(friend, 2), bag(friend)
+    sh1 = {c.name: sheets(c, 2) for c in copies}
+    for c in copies:
+        out.append(f"D. {c.name}'s Donald sheets ({len(sh1[c.name])}), menus open, after the client's change: "
+                   f"{sheet_diff(sh0[c.name], sh1[c.name])}")
+    out.append(f"1. the client on Donald's slots {s}: Donald host {gear(host, 2)} friend {gear(friend, 2)}; "
+               f"the client's bag {fpaid}, the host's {bag_diff(host, hbag)}")
+    shot("1")
+    # 2. The client stays on Donald: the host is refused Donald, changes Goofy.
+    press(host, "tap", "cross", wait=2000)
+    to_row(host, 1)
+    s = press(host, "tap", "cross", wait=1500)
+    ok["2 the host's pick of Donald refused"] = s[0] == 1
+    to_row(host, 2)
+    s = press(host, "tap", "cross", wait=2000)
+    sf = press(friend, "tap", "r2", wait=1500)
+    ok["2 the client's RT onto Goofy refused"] = s[:2] == (2, 3) and sf[:2] == (2, 2)
+    out.append(f"2. the host's pick of Donald: screen {s}; the client's RT from Donald: {sf}")
+    hbag, fbag = bag(host), bag(friend)
+    changed = s[:2] == (2, 3) and change_accessory(host, 3, "2")
+    time.sleep(2)
+    ok["2 the host's Goofy change"] = changed and gear(host, 3) != g0["A", 3]
+    ok["2 the client's Goofy wears it"] = same(3)
+    ok["2 the client's bag unchanged"] = bag(friend) == fbag
+    ok["2 the host's bag paid"] = len(bag_diff(host, hbag)) >= 1
+    set2, hbag2 = gear(host, 3), bag(host)
+    out.append(f"2. Goofy host {gear(host, 3)} friend {gear(friend, 3)}; the host's bag {bag_diff(host, hbag)}, "
+               f"the client's {bag_diff(friend, fbag)}")
+    shot("2")
+    # 3. Both leave their member: the host may pick Donald.
+    press(friend, "tap", "circle", wait=1500)
+    press(host, "tap", "circle", wait=2500)
+    to_row(host, 1)
+    s = press(host, "tap", "cross", wait=2000)
+    ok["3 the host's pick of Donald once free"] = s[:2] == (2, 2)
+    out.append(f"3. the host's pick of Donald after the client left: {s}")
+    for c in (host, friend):
+        for _ in range(4):
+            if camp(c)[0] < 0 or menu(c) == 0xFF:
+                break
+            press(c, "tap", "circle", wait=1000)
+        if menu(c) != 0xFF:
+            press(c, "tap", "start", wait=1500)
+    bench.wait("both menus closed", lambda: menu(host) == 0xFF and menu(friend) == 0xFF, 15, copies)
+    time.sleep(2)
+    for c in copies:
+        out.append(f"D. {c.name}'s Donald sheets after both menus closed, against the start: "
+                   f"{sheet_diff(sh0[c.name], sheets(c, 2))}")
+    held = lambda h: (gear_pieces(h), h[4:8])  # the pieces and the counts: leaving the slots compacts them (L2314)
+    ok["3 one set after, as each swap left it"] = same(2) and same(3) and held(gear(host, 2)) == held(set1) and \
+        held(gear(host, 3)) == held(set2)
+    ok["3 the bags as each swap left them"] = bag(friend) == fbag1 and bag(host) == hbag2
+    late = [l for l in said(friend, marks["B"], "resyncs to the host's set") if l not in first]
+    bad = [l for c in copies for l in c.since(marks[c.name]) if "gear share:" in l and ("refused (" in l or "LOST" in l)]
+    ok["3 no resync after the first, no block refused, nothing lost"] = not late and not bad
+    out.extend("   " + l[:240] for l in late + bad)
+    time.sleep(2)
+    mx, used, _ = donald_ap(host, rows_h)
+    trims = said(host, marks["A"], "is over his AP")
+    out.append(f"D. the host's Donald after the close: max AP {mx}, his abilities' AP {used}; trims {len(trims)}")
+    out.extend("   " + l[:200] for l in trims + said(host, marks["A"], "sheet rebuilt"))
+    ok["D the host's Donald within his AP"] = 0 < used <= mx
+    ok["D no trim in the client (its menu made the change)"] = not said(friend, marks["B"], "is over his AP")
+    if a.over_ap:
+        ok["D --over-ap: trimmed only when the swap lowered his AP"] = bool(trims) == (mx < ap0[1])
+    # 4. Step D's model: the client changes Donald's staff; at both menus' close the host's Donald holds it.
+    w0 = {c.name: weapons(c) for c in copies}
+    m4 = host.mark()
+    press(host, "tap", "start", wait=2500)
+    press(friend, "tap", "cross", wait=2000)
+    to_row(friend, 1)
+    s = press(friend, "tap", "cross", wait=2000)
+    changed = s[:2] == (2, 2) and change_piece(friend, 2, "4", 0, 5)
+    time.sleep(1.5)
+    ok["4 the client's staff change reached the host's record"] = changed and same(2)
+    press(friend, "tap", "circle", wait=1500)
+    for c in (host, friend):
+        for _ in range(4):
+            if camp(c)[0] < 0 or menu(c) == 0xFF:
+                break
+            press(c, "tap", "circle", wait=1000)
+        if menu(c) != 0xFF:
+            press(c, "tap", "start", wait=1500)
+    bench.wait("both menus closed", lambda: menu(host) == 0xFF and menu(friend) == 0xFF, 15, copies)
+    time.sleep(3)
+    w1 = {c.name: weapons(c) for c in copies}
+    out.append(f"4. weapons (member, weapon) before {w0}, after {w1}")
+    out.extend("   " + l[:200] for l in said(host, m4, "new weapon"))
+    ok["4 the host's Donald holds the client's staff at the close"] = w1["A"] == w1["B"] and w1["A"] != w0["A"] and \
+        bool(said(host, m4, "his model swaps at our menu's close"))
+    shot("4")
+    # Step C1: each piece's tag as each player put it in: the client's gifts (part 1's accessory, part 4's staff) the
+    # client's in both games, the host's (part 2's accessory) the host's.
+    gift1 = list((gear_pieces(set1) - gear_pieces(g0["B", 2])).elements())
+    gift2 = list((gear_pieces(set2) - gear_pieces(g0["A", 3])).elements())
+    staff = slot_pieces(gear(host, 2))[0]
+    seen = {(c.name, who, hex(x)): tag_of(c, who, x) for c in copies for who, xs in ((2, gift1 + [staff]), (3, gift2)) for x in xs}
+    out.append(f"C1. tags (1 = the other player's): {seen}; raw host D {tags(host, 2):05x} G {tags(host, 3):05x}, "
+               f"client D {tags(friend, 2):05x} G {tags(friend, 3):05x}")
+    ok["C1 the client's pieces: the client's in both games"] = bool(gift1 + [staff]) and all(  # (part 1 may only take off)
+        seen["A", 2, hex(x)] and all(seen["A", 2, hex(x)]) and seen["B", 2, hex(x)] and not any(seen["B", 2, hex(x)])
+        for x in gift1 + [staff])
+    ok["C1 the host's piece: the host's in both games"] = bool(gift2) and all(
+        seen["B", 3, hex(x)] and all(seen["B", 3, hex(x)]) and seen["A", 3, hex(x)] and not any(seen["A", 3, hex(x)])
+        for x in gift2)
+    # The tags through a room change (the only path that reads them back from the record, L2321): 04/09 and back.
+    t_before = {(c.name, w): tags(c, w) for c in copies for w in (2, 3)}
+    rmark = {c.name: c.mark() for c in copies}
+    for room in ((0x04, 0x09), a.room):
+        bench.warp(*room)
+        bench.wait(f"both in {room}", lambda: all(c.room() == tuple(room) for c in copies), 60, copies)
+        time.sleep(6)
+    t_after = {(c.name, w): tags(c, w) for c in copies for w in (2, 3)}
+    carried = [l for c in copies for l in c.since(rmark[c.name]) if "tags carried" in l]
+    out.append(f"C1. tags before the room change {t_before}, after {t_after}; retags {len(carried)}")
+    ok["C1 the tags the same after a room change"] = t_after == t_before and not carried
+    if a.zero_tags:  # FORCED FAILURE CASE: the host's Donald tags read all its own, then the host changes his accessory
+        write_mem(host, rec(host, 2) + 0x100, b"\0\0\0")
+        time.sleep(1)
+        press(host, "tap", "start", wait=2500)
+        press(host, "tap", "cross", wait=2000)
+        to_row(host, 1)
+        s = press(host, "tap", "cross", wait=2000)
+        changed = s[:2] == (2, 2) and change_accessory(host, 2, "z")
+        time.sleep(2)
+        for c in (host, friend):
+            for _ in range(4):
+                if camp(c)[0] < 0 or menu(c) == 0xFF:
+                    break
+                press(c, "tap", "circle", wait=1000)
+            if menu(c) != 0xFF:
+                press(c, "tap", "start", wait=1500)
+        bench.wait("both menus closed", lambda: menu(host) == 0xFF and menu(friend) == 0xFF, 15, copies)
+        time.sleep(2)
+        out.append(f"--zero-tags: the host's Donald {gear(host, 2)}; the client's staff 0x{staff:X} tagged "
+                   f"{tag_of(friend, 2, staff)} there (0 = the client's); raw client D {tags(friend, 2):05x}")
+        ok["--zero-tags: the host's Donald change reached the client"] = changed and same(2)
+        ok["--zero-tags: the client's staff still the client's in its game"] = bool(tag_of(friend, 2, staff)) and \
+            not any(tag_of(friend, 2, staff))
+    if a.title:  # FORCED FAILURE CASE: the host's own save comes back under the shared set
+        fbag, d_set = bag(friend), gear(friend, 2)
+        before = {w: gear(friend, w) for w in (2, 3)}
+        tags_before = {w: tags(friend, w) for w in (2, 3)}
+        tmark = friend.mark()
+        bench.to_title("A")
+        time.sleep(8)
+        out.append(f"--title: the friend's room {friend.room()}, Donald friend {gear(friend, 2)} (was {d_set})")
+        ok["4 the client kept the set while the host was at the title"] = gear(friend, 2) == d_set
+        scene.load_slot(host.game, a.slot)
+        bench.wait("the host back", lambda: host.room() == a.room, 60, copies)
+        time.sleep(8)
+        ok["4 the host's Donald is its save's"] = gear(host, 2) == g0["A", 2]
+        ok["4 the client resynced"] = same(2) and same(3)
+        got = bag_diff(friend, fbag)
+        rs = said(friend, tmark, "resyncs to the host's set")
+        want = sorted(sum((expected_refunds(before[w], tags_before[w], gear(host, w)) for w in (2, 3)), []))  # own only (C1)
+        back = [int(re.search(r"'s 0x([0-9A-F]+) isn't", l).group(1), 16) for l in said(friend, tmark, "isn't in the host's set") if "gone with its revert" not in l]
+        changed = sum(before[w] != gear(host, w) for w in (2, 3))
+        out.append(f"4. own-tagged refunds expected {[hex(x) for x in want]}, got {[hex(x) for x in back]}; the host's "
+                   f"pieces not refunded: {len(said(friend, tmark, 'gone with its revert'))}")
+        ok["4 one resync per changed companion (no default block leaked)"] = len(rs) == changed and changed >= 1
+        ok["4 exactly the pieces the host's set lacks into the client's bag"] = sorted(back) == want and \
+            sum(n1 - n0 for _, n0, n1 in got) == len(want)
+        out.append(f"4. after the host's reload: Donald host {gear(host, 2)} friend {gear(friend, 2)}; the client's bag {got}")
+        out.extend("   " + l[:200] for l in friend.since(tmark) if "gear share:" in l)
+    if not a.friend_slot:  # the advisor's hard check for step C: no gear item's total falls (but a logged 99 case)
+        fell = {hex(i): (total0[i], n) for i, n in totals().items() if n < total0[i]}
+        full = [l for c in copies for l in c.since(marks[c.name]) if "LOST (" in l]
+        ok["C no gear item lost over both bags and the set"] = not fell or bool(full)
+        out.append(f"C. gear totals that fell: {fell or 'none'}; rose: "
+                   f"{ {hex(i): (total0[i], n) for i, n in totals().items() if n > total0[i]} or 'none'}")
+    # The AP cost byte (L2336): Sora's Abilities list in the host's game, the menu's cache against the item rows.
+    press(host, "tap", "start", wait=2500)
+    press(host, "tap", "down", wait=600)
+    press(host, "tap", "cross", wait=2000)
+    s = press(host, "tap", "cross", wait=2500)
+    cache = rd(host, host.game.base + 0xBF00F0, 8)
+    if s[0] == 16 and cache:
+        n = rd(host, cache + 7, 1)
+        ent = [(rd(host, cache + 0xC + 8 * k, 2), rd(host, cache + 0xC + 8 * k + 5, 1)) for k in range(min(n, 80))]
+        ent = [(i & 0x7FFF, c_) for i, c_ in ent if i & 0x7FFF in rows_h]
+        by6 = sum(rows_h[i][6] == c_ for i, c_ in ent)
+        by7 = sum(rows_h[i][7] == c_ for i, c_ in ent)
+        out.append(f"AP cost: Sora's list max {rd(host, cache + 2, 2)} used {rd(host, cache + 4, 2)}, {len(ent)} entries; "
+                   f"the menu's cost matches row +6 {by6}, row +7 {by7}: {ent[:12]}")
+        odd = [(hex(i), c_, rows_h[i][6], rows_h[i][7]) for i, c_ in ent if rows_h[i][7] != c_]
+        out.append(f"   not row +7 (id, the menu's cost, +6, +7): {odd}")
+        ok["AP cost is the item row's +7"] = len(ent) > 3 and by7 >= len(ent) - 1 and by7 > 2 * by6
+    else:
+        out.append(f"AP cost: not on Sora's ability list ({s}, cache {cache:#x})")
+    shot("abilities")
+    for _ in range(4):
+        if menu(host) == 0xFF:
+            break
+        press(host, "tap", "circle", wait=1000)
+    for c in copies:
+        lines = [l for l in c.since(marks[c.name]) if "gear share:" in l]
+        out.append(f"{c.name}: gear share log lines {len(lines)}")
+        out.extend("   " + l[:200] for l in lines[:40])
+    ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
+    for k, v in ok.items():
+        out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+    return all(c.alive() and not c.crash for c in copies) and all(ok.values())
 
 
 def gain(copies, a, out):
@@ -16728,9 +17813,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "gear_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "gear_probe", "gear_hooks", "gear_dim", "gear_strip"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -16739,6 +17824,11 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
+    ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP
+    ap.add_argument("--title", action="store_true")  # gear_share: FORCED FAILURE CASE, the host to the title and back
+    ap.add_argument("--zero-tags", action="store_true")  # gear_share: FORCED FAILURE CASE (implies --title)
+    ap.add_argument("--demyx", action="store_true")  # gear_share: --human A --slot 26, you through story Demyx (C2)
+    ap.add_argument("--strip", choices=("", "host", "friend", "99", "reload", "load", "alone"), default="")  # gear_share: C2, scripted
     ap.add_argument("--together", action="store_true")  # chest_pose: both press Triangle at their own chest at once
     ap.add_argument("--limit-first", action="store_true")  # heal: the friend's Limit, then the friend held low (TODO 1.283)
     ap.add_argument("--bursts", type=int, default=1)
@@ -16894,6 +17984,8 @@ def main():
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
     if a.scenario in ("steps", "hit_fx") and a.slot == 52:
         a.slot = 20 if a.warp else 59  # 04/06, no enemies; with --warp, save 20 (the Twin Lords' 7,3,3B)
+    if a.scenario == "gear_share" and a.slot == 52:
+        a.slot = 57  # no enemies, Donald and Goofy, accessories in the bag (gear_hooks)
     if a.scenario == "shared_pause" and a.slot == 52:
         a.slot = 59  # 04/06, no enemies: Start opens the Start menu
     if a.scenario in ("copy_sheet", "blade_restart", "move_turn") and a.slot == 52:
@@ -16980,7 +18072,8 @@ def main():
     plain = {"KH2COOP_ENEMY_GOD": "enemies take no HP", "KH2COOP_GOD": "the party takes no HP",
              "KH2COOP_TEST_ONE_HIT": "one hit kills an enemy", "KH2COOP_TEST_BLADE_DELAY_MS": "the copy's Keyblade built late",
              "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
-             "KH2COOP_NET_SIM": "simulated lag and loss"}
+             "KH2COOP_NET_SIM": "simulated lag and loss",
+             "KH2COOP_TEST_GEAR_EPOCH_HOLD_MS": "the friend's game takes the host's new gear set late"}
     tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if v not in ("", "0") and
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
@@ -16990,7 +18083,15 @@ def main():
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
             [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [
             e for e in a.env if "MISS" in e or "REMOVES_COPY" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (
-            ["--fade (the enemy held unhittable in phase 2)"] if getattr(a, "fade", False) else [])
+            ["--fade (the enemy held unhittable in phase 2)"] if getattr(a, "fade", False) else []) + (
+            ["--title (the host's save reloaded under the shared set)"] if a.scenario == "gear_share" and a.title else []) + (
+            ["--over-ap (the host's Donald at his max AP)"] if getattr(a, "over_ap", False) else []) + (
+            ["--zero-tags (the host's Donald tags read all its own)"] if getattr(a, "zero_tags", False) else []) + (
+            [{"99": "the host's bag at 99 of the friend's gift",
+              "reload": "the host's save reloaded with the gift's count raised",
+              "load": "the host's strip lands during a room load",
+              "alone": "the friend strips, the host never does"}[a.strip].join((f"--strip {a.strip} (", ")"))]
+            if getattr(a, "strip", "") in ("99", "reload", "load", "alone") else [])
         title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
                  + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]")
                  + (f"  [TEST SETTING: {', '.join(tests)}]" if tests else ""))

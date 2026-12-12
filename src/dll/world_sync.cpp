@@ -54,6 +54,7 @@
 #include "peer_sora.hpp"
 #include "limit_sync.hpp"
 #include "companion_sync.hpp"
+#include "gear_share.hpp"
 #include "world_census.hpp"
 #include "mickey_sync.hpp"
 #include "mission_sync.hpp"
@@ -2080,6 +2081,7 @@ void WorldSyncInit(bool host) {
         SharedMoveInit(host);
         LimitSyncInit(host);
         CompanionSyncInit(host);
+        GearShareInit(host);
         MissionSyncInit(host);
     }
 }
@@ -3178,6 +3180,7 @@ void WorldSyncFrame() {
         LimitSyncFrame();
         CopyBladeFrame();
         PeerSoraFrame();
+        GearShareFrame();
         CopySheetFrame();
         CompanionSyncFrame();
         MissionSyncFrame();

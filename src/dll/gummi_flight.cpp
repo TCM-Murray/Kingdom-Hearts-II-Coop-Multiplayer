@@ -37,6 +37,7 @@
 #include "common.hpp"
 #include "game.hpp"
 #include "game_over.hpp"
+#include "gear_share.hpp"
 #include "gummi_menu.hpp"
 #include "pause_sync.hpp"
 #include "spawn_sync.hpp"
@@ -524,7 +525,8 @@ std::int32_t __fastcall HookListInput(std::uintptr_t list) {
     std::uintptr_t current = 0;
     if ((menu != kMenuPause && menu != kMenuGameOver && menu != kMenuResults) || !Ship() ||
         !ReadAny(ExeBase() + kList, &current) || current != list)
-        return GameOverSyncListInput(list, g_realListInput(list));  // not a flight's list: a Game Over pick may wait
+        return GearShareListInput(list, GameOverSyncListInput(list, g_realListInput(list)));  // not a flight's list: a Game
+        // Over pick may wait; a member whose gear the other player changes steps back (gear_share.cpp)
     return menu == kMenuPause ? PauseInput(list) : EndListInput(list);
 }
 

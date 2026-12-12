@@ -797,17 +797,20 @@ void OnChestPacket(const char* buf, int n) {
 
 }  // namespace
 
+bool StorySyncAddToBag(std::uint32_t item) { return g_itemAdd && g_itemAdd(item, kToBag, 0); }
+
 void StorySyncInit(bool host) {
     g_host = host;
     g_on = EnvInt("KH2COOP_STORY_SYNC", 1) == 1;
-    if (!g_on) {
-        Log("story sync: off (STORY_SYNC=0)");
-        return;
-    }
+    // Before the setting: gear sharing's refunds use it too (StorySyncAddToBag).
     if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kItemAdd), kItemAddBytes, sizeof(kItemAddBytes)) == 0)
         g_itemAdd = reinterpret_cast<PFN_ItemAdd>(ExeBase() + kItemAdd);
     else
         Log("story sync: the item add's bytes differ (different game build?): the other player's chests give no items");
+    if (!g_on) {
+        Log("story sync: off (STORY_SYNC=0)");
+        return;
+    }
     if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kInfoBar), kInfoBarBytes, sizeof(kInfoBarBytes)) == 0)
         g_infoBar = reinterpret_cast<PFN_InfoBar>(ExeBase() + game::kInfoBar);
     else if (host)
