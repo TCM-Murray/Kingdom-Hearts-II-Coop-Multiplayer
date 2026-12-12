@@ -605,6 +605,7 @@ Only the rows that were keyed by a field are here. Field facts stated inside oth
 | `actor+0x184` | The entry the motion controller plays (controller +0x2C): motion x 4 + variant | s32 | Read live on both Soras and the copy, matched the stance's pick and the entry set (bench `variants`) | 2026-11-27 |
 | `actor+0x188` | The variant playing (controller +0x30): 0-3, -1 for a motion set without variants | s32 | Read live, as `actor+0x184` (bench `variants`) | 2026-11-27 |
 | `actor+0x18C` | Collision flags: bit 0x40 = skip actor/terrain collision | u8 | Setting it on the puppet let it pass through actors; restoring it brought collision back (bench) | 2026-10-04 |
+| `actor+0x19C` | The motion's clock: frames since its start, counted from the start frame SetMotion was given (F1303); 253 stops at its last frame (F1304) | f32 | getup bench sheets, the clock read each frame | 2026-12-12 |
 | Actor addresses in two copies on one PC | The same save and room put the same actors at the same addresses in both copies (all 19 of 04/09: Soras, companions, chests, weapons, turrets) | rule | `tools/inspect_actors.py`, two-copy bench session 54: every untagged pair had equal `addr` | 2026-11-03 |
 | `actor+0x2B8` | Motion bank: pointer to the motion set (a BAR) the current motion comes from when it isn't the actor's own (Limit, RC, a capture); 0 with its own set. `+0x180` is then the motion's number in it. In the set: +4 s32 entry count, entry n at +0x10 + 16 n with its handle at +8 (`exe+0x40D7A0`'s lookup) | u64 | Bench: Bushido set it on Sora for motions 252..257 (2026-10-06); `belt_capture`: Oogie's belt set read as 254 entries, 252/253 with a handle, 2 without (F726). | 2026-11-19 |
 | `actor+0x4DC` | Team: 0 untouchable, 1 party, 2 enemies, 3 world helpers (HB turrets F_HB020) | u32 | Logs: Sora/Donald/Goofy/copy 1, Heartless 2, turrets 3; the Soras 3 during the Cerberus event | 2026-10-05 |
@@ -831,6 +832,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1192 | The Sora copy's movement `+0x10` / `+0x1C` is set from this game's own stick (each player reads pad 0). In one bench run, with this game's stick at rest, the copy of a Sora running alone played step 8 on almost every frame (190 calls in 4.5 s); while both ran it stepped as the runner (TODO 1.246). | step trace, two-copy bench steps | 2026-12-07 |
 | F1193 | A footstep's sound id is the footstep table row x 1000 + the step id (step 0 plus the turn 0-3 kept at `+0x9BC`) + the floor type x 16, played at the actor's `+0x670` by `exe+0x1DE150`: in one bench run Sora's run played 705016-705019 and its stop 705024. | step and sound trace, two-copy bench steps | 2026-12-07 |
 | F1198 | Setting the Sora copy's speed `+0x1C` to its own walk or run speed (`+0x128` in motion 1, `+0x12C` in 2) after its update's stick write (`exe+0x3D7280`) stops F1191's stop scuff: in one bench run each the copy stepped every 315-335 ms running, 516-535 ms walking. Our DLL does it (TODO 1.246). | two-copy bench steps (run, --tilt 0.6) | 2026-12-07 |
+| F1303 | SetMotion `exe+0x3C86A0`'s fourth argument starts the motion mid-way: Sora's 253 set with start 119 and blend 8 ran on from 119 to its end with no reset. In one bench run the clock `actor+0x19C` read 2 during the blend, then 121. | getup bench, the clock read each frame | 2026-12-12 |
 
 ### Spawning, targeting and enemy removal
 
@@ -2019,6 +2021,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1160 | Mickey's Healing Light exit `exe+0x416100` clears the kept Sora `exe+0x2A11268`: it read 0 right after the call in five bench runs, with the player pointer `exe+0x2A105D0` back on that Sora. | two-copy bench mickey_coop, five runs, the loser's log | 2026-12-06 |
 | F1161 | The Sora kept aside while the rescue Mickey is the player (`exe+0x2A11268`) passes `exe+0x3BA720` (in the actor list, not going): in six bench runs our DLL's actor take of it succeeded at the rescue's start. | two-copy bench mickey_coop five runs, mickey_real one | 2026-12-06 |
 | F1162 | Mickey's last-HP exit `exe+0x416030`, run for the loser's Mickey, clears the kept Sora `exe+0x2A11268` too: in one bench run it read 0 right after, with the player pointer `exe+0x2A105D0` back on the lying Sora. | two-copy bench mickey_real, the loser's log | 2026-12-06 |
+| F1302 | Motion 253 (Sora's get-up, the Mickey rescue's, 288 frames) holds the lying pose from frame 0 to about 120, has him pushing up by 135 and on his feet by 150, standing and stretching to about 225; the Keyblade comes back at 238 (its trigger). | bench contact sheet, every 15 frames | 2026-12-12 |
+| F1304 | Motion 253 doesn't wrap: Sora stays on its last frame (clock 288) until another motion is set. | getup bench, the clock read each frame | 2026-12-12 |
 
 ### Cutscenes and cameras
 
@@ -3242,7 +3246,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3C6CC0` | `kCapture` |  | F154, F257, L41, L48, L98, L2289 |
 | `exe+0x3C7C50` | `kFindMotion` | section 1 | F242, F963, L51, L87, L2137, L2289 |
 | `exe+0x3C8440` | `kMotionSync` |  | F315, L5, L14 |
-| `exe+0x3C86A0` | `kSetMotion` | section 1 | F242, F315, F412, F413, L5, L14, L41, L51, L100 |
+| `exe+0x3C86A0` | `kSetMotion` | section 1 | F242, F315, F412, F413, F1303, L5, L14, L41, L51, L100 |
 | `exe+0x3C88C0` | `kMotionChainSet` |  | F161, row `exe+0x3C86A0` / `exe+0x3C88C0` |
 | `exe+0x3C94C0` | `kShapesMeet` |  | L33 |
 | `exe+0x3C9C00` | `kShapeOf` |  | L30 |
