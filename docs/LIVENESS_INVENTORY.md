@@ -258,7 +258,9 @@ every use, or the pointer is only compared.
 - Steam or Windows objects: steam_link, kh2coop, diag_hud, crash_log, safe_read.
 - No game object held: avatar_link, scene_sync, follow, game_over (reads the Game Over object again each time),
   limit_sync, peer_sora, auto_limit, pause_sync, link_menu, link_watch, load_barrier, title_menu, skip_sync,
-  save_guard. companion_sync reads the party slot again at each use and tests it with the game's check (`live::ActorStaying`); its only held pointers are in `g_move`.
+  save_guard, gear_share (the party list, the camp screen, the records and the member list's rows read again each
+  frame; it keeps only copies of the gear blocks, their tags and their bag counts, the strip's snapshot dropped on any frame out of play; each item row read again at use; the weapon swap rows are added only after their two
+  tables are read non-null in the same call, menu open). companion_sync reads the party slot again at each use and tests it with the game's check (`live::ActorStaying`); its only held pointers are in `g_move`.
 
 **Pointers we plant in game objects** (the game holds them, so a registry needs these too)
 - copy_sheet.cpp:208 and :210: the copy's handle in our stat sheet, and our sheet in the copy's +0x5C0.
@@ -270,6 +272,8 @@ every use, or the pointer is only compared.
 - stand_in.cpp:766: `g_body` as a script answer.
 - form_look.cpp:867: the copy's Keyblade's own motion file, found by name (`g_weaponOwnName`), into the weapon's controller.
 - mission_sync `g_extra`: in the mission's part list.
+- gear_share `g_helpText` (static, never freed): our text's address in the help bar sprite's +0x1F8, through the
+  message lookup; the game's own line is put back (`kMemberHelp`) once the row isn't locked.
 
 ## 3. The rules in use
 

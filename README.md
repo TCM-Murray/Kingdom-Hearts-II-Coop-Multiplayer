@@ -17,6 +17,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Most RCs (reaction commands) work for both players. An RC that grabs a player is for one player at a time, and its camera shows only on that player's screen.
 - HP, MP, and drive orbs drop for both players, once each, and each player picks up their own. 
 - Abilities like Second Chance and Once More, including other level-up mechanics like the Drive Form level-ups.
+- Donald's and Goofy's weapons, armor, and accessories are one set shared by both players: either player equips them from their own bag in the Start menu, one player at a time, and a piece taken off goes back to its owner's bag (tested with two game copies on one PC so far).
 
 ## What doesn't yet
 - Gummi Ship missions: an experimental switch is built and several missions were completed on two PCs, but not enjoyable to play with yet.
@@ -27,13 +28,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 70%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-07).
+**Progress: about 71%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-12).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 1 | 0 |
-| P1 (needed to play well) | 188 | 64 | 78 |
-| P2 (polish) | 40 | 15 | 68 |
+| P1 (needed to play well) | 189 | 64 | 77 |
+| P2 (polish) | 40 | 15 | 70 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.

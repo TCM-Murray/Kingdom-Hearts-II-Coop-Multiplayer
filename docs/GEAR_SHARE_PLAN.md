@@ -1,8 +1,34 @@
 # Shared Donald and Goofy gear: plan (TODO 3.26)
 
 Your picks are in `docs/DECISIONS.md` (the row 'Donald's and Goofy's weapons, armor and accessories are one set').
-Addresses are leads until a bench confirms them: L2300-L2319 in `VERIFIED_OFFSETS.md` (Ghidra, 2026-12-10).
-Nothing here is built. Step 0 (`gear_probe`, your interactive bench) comes before any code.
+Addresses are leads until a bench confirms them: L2300-L2319 in `VERIFIED_OFFSETS.md` (Ghidra, 2026-12-10); the
+probes and benches of 2026-12-11 confirmed F1276-F1287.
+
+## Status (2026-12-12, session 102; committed 6479a76 on benches, counted as the two-PC run by your word; two real PCs not run yet)
+- **Built and benched:** A1, the guards (`gear_hooks` PASS); A2, the packet and rules 1-4, 6, 8 (`gear_share` PASS:
+  normal, `--title`, `--friend-slot 20`; regressions `gear_hooks`, `shared_pause`, `party_menu`, `companion_weapons`
+  with `GEAR_SHARE=0` PASS).
+- **Built and benched since (part 2, packet version 2):** B, the look (your pick: his name dimmed live by the row's
+  colour floats, F1292; the cursor may land on him and the help bar says who is changing his gear, F1297; a pick
+  buzzes; no skip); D, the other player's change shows here (stats: the game rebuilds them at our menu's close, F1291,
+  and with no menu open we rebuild his sheet, F1296; the weapon model through the menu's own swap rows, F1294; over
+  his AP his last abilities are turned off, your pick); C1, the tags (rule 10): a resync refunds only the player's own
+  pieces, and the other game's tags never make our own pieces its (`--zero-tags`). Item-slot confirms always go through (your pick). Benches: `gear_hooks`, `gear_share` normal, `--over-ap`,
+  `--title`, `--friend-slot 20` PASS; regressions `shared_pause`, `party_menu`, `companion_weapons` (sharing off PASS;
+  on, only 'records unchanged' fails, by design) on the C1 build.
+- **C2, the strip's take-back (rule 9), built 2026-12-12:** found by its effect right after an in-play frame (every armor
+  and accessory gone, weapon and counts kept, each gone item's bag count up by its pieces or stopped at 99); the
+  other player's pieces leave our bag by the bag take (F1301); the client, if its strip comes first, waits for the
+  host's next epoch (15 s at most: past that, our own pieces may be twice). Scripted benches `--strip host`, `friend`
+  (with the epoch hold), `99`, `reload`, `load`, `alone` PASS; your two interactive Demyx runs PASS (2026-12-12, both orders). Still, a resync can leave a piece twice (a piece taken off during a lost edit comes back in the slot): never
+  none.
+- **What changed from the plan:** the packet is "KH2e" ("KH2E" is the friend's enemy hits); nothing is sent or applied
+  unless the save is in play: the in-field byte 1 for half a second (at the title the records hold the new-game set
+  while the room byte keeps the last room, F1286); 'editing' is camp screens 2-9 (4 is a pick list's INFORMATION
+  dialog, F1287); a host epoch starts from the clock, so a restarted host's always differs; the client asks to edit
+  only while in step with the host (synced, no edit of its own unechoed).
+  Rule 8 narrowed: 3.22's room-load pick stays on (its host item is the shared set's, and it covers the first room
+  after first contact); only its menu-swap override steps aside (`companion_weapons` with sharing on, session 102).
 
 ## What moves
 - **The gear block:** per companion (record 2 Donald, 3 Goofy): weapon +0, armor count +0x10, accessory count
@@ -12,7 +38,7 @@ Nothing here is built. Step 0 (`gear_probe`, your interactive bench) comes befor
   old piece into that player's bag and takes the new one out (L2303). The other game only writes the slots, its bag
   untouched (a 'cheat-like' write, your words).
 
-## The packet (new file `gear_share.cpp`, "KH2E", both ways, raw)
+## The packet (new file `gear_share.cpp`, "KH2e", both ways, raw)
 Sent when anything in it changes and again every second, so a lost packet heals by the next one (a reliable message
 gives up after 10 s: an item must never depend on one message).
 - **editing**: the companion this game's player has picked for gear (0 none, 2, 3): camp screen 2 or 5-9 (L2300) and
@@ -63,11 +89,17 @@ gives up after 10 s: an item must never depend on one message).
    are the shared set, and its pick would otherwise show the host's old staff after a client's change.
 9. **The story's strip of Goofy at Hollow Bastion (F1250):** both games run it and bank all his pieces. Each game
    then takes back out of its own bag every piece that was tagged the other player's (`exe+0x3C4A40(item, 1)`), so
-   each player keeps exactly their own. Found by its effect (a slot of record 2 or 3 empties while nobody owns it and
-   that piece's bag count rises, not on a frame of our own writes), no hook. Only a piece whose bag count really rose
-   is taken back (the add fails at 99, L2315). After its own strip a game applies no host block of the old epoch for
-   that companion: it waits for the host's strip and its new epoch, so the client is never paid twice (both orders
-   benched). The trigger is likely 04/03's program 1 (event 413, `SetMember 1`; OpenKH's decode of its script).
+   each player keeps exactly their own. Found by its effect, no hook: on a change of record 2 or 3 nobody of ours
+   made, right after an in-play frame (the snapshot of his gear, tags and bag counts is dropped on any frame out of
+   play, so never across a load), every armor and accessory slot empty, the weapon and slot counts kept, and each
+   gone item's bag count up by its pieces or stopped at 99 (the add fails there, L2315). Our own pieces are counted
+   first against what the bag got: at the cap a doubt stays ours. After its own strip the client applies no host
+   block of the old epoch for that companion until the host's next epoch, 15 s at most; past that its own pieces
+   may be twice, never none (both orders benched, the timeout scripted only). Donald's record goes through the same
+   code; no Donald strip is known or benched. The trigger: the jump after Demyx's fight (04/04 program 55 to 04/10 program 62, mode 2, F1299), in
+   each game at its own jump (F1300). Your interactive run (2026-12-12): the host's strip first, its new epoch, the
+   friend's resync refunding its own pieces, then the friend's own strip finding only item slots and abilities; the
+   one duplicate was the friend's gift in the host's bag (tagged the friend's there): what this rule takes back.
 10. **Per-player tags (your pick, feasible: L2321).** In Donald's and Goofy's records, bytes +0x100..+0x102 (never
    used by the game as far as Ghidra shows; saved and reloaded with the gear): bit 0 the weapon, bits 1-8 the armor
    slots, bits 9-16 the accessory slots; a set bit = the other player's piece, from this save's point of view, so a
@@ -86,7 +118,7 @@ gives up after 10 s: an item must never depend on one message).
 `GEAR_SHARE=1` (on) in both packages; both PCs must match (a changed packet needs both builds anyway).
 
 ## Risks known now
-- The strip `exe+0x3FD8D0` (L2318) is only likely to be what empties Goofy at Hollow Bastion (F1250); no other
+- The strip runs in the mode-2 jump (F1299); `exe+0x3FD8D0` (L2318) is only likely to be the function. No other
   emptying of Donald or Goofy shows in two playthroughs' saves.
 - The mouse paths and the up move were not read (L2309): the pick refusals (rule 4) are the guard, not the mask.
 
