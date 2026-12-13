@@ -332,6 +332,10 @@ Scenarios:
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
            member lists through debug command 32: Donald dimmed (floats and screenshots), our help line on him, the
            game's back unlocked and off him. --env KH2COOP_GEAR_SHARE=0: FORCED FAILURE CASE.
+  guest_reserve TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah), nothing written: Aladdin (record 7) sent
+           to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
+           the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
+           (on the street 07/00). PASS = he was benched and the camp menu opened.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
            colour multipliers (+0x17C..+0x184, L2310) written 0.5; his name's brightness measured in screenshots,
            with the cursor on him and off, and after the list is rebuilt. PASS = no crash.
@@ -13899,6 +13903,110 @@ def kit_look(copies, a, out):
     return all(ok.values()) and not one.crash and one.alive()
 
 
+def guest_reserve(copies, a, out):
+    """TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah: Sora, Aladdin and Donald, Goofy on the bench):
+    does a world companion on the bench keep a stat sheet, and what max AP does it give? Nothing is written. Warped to
+    the street 07/00 (Party opens there, party_swap), Aladdin is sent to the bench with the Party command (the first
+    member, then the second if Donald went). At each stage his sheet (the in-use pool sheet with record id 7: its max
+    AP +0x18E, users +0x264) and his record (AP boost +8, equipped abilities) are read, with Donald's and Goofy's
+    sheets beside: in the party, benched, 10 s later, then in the save room 07/02 (no enemies: Start opens the camp
+    menu there, not the battle pause) the Start menu open, Items' member list (screen 1), the menu closed, then back
+    on the street swapped back in. PASS = he was benched and no crash; the stages are the finding (F1325 was Goofy)."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    base, h = one.game.base, one.game.h
+    rd = lambda at, n, sign=False: int.from_bytes(peek.read(h, at, n), "little", signed=sign)
+    bench.warp(0x07, 0x00)
+    time.sleep(4)
+    bench.wait("in 07/00", lambda: one.room() == (0x07, 0x00) and one.game.sora(), 90, copies)
+    time.sleep(8)
+
+    def sheets():  # record id -> [(pool index, max AP, users)] of the in-use sheets
+        n = rd(base + 0x2A23950, 4, True)  # the free count; the free indices (i32) at the pool's end (kSheetPoolEnd)
+        gone = set(struct.unpack(f"<{n}i", peek.read(h, base + 0x2A23810, 4 * n))) if 0 < n <= 80 else set()
+        got = {}
+        for k in range(80):
+            sh = base + 0x2A17290 + 0x278 * k
+            who, users = rd(sh + 0x260, 4, True), rd(sh + 0x264, 4, True)
+            if k not in gone and users > 0 and who in (2, 3, 7):
+                got.setdefault(who, []).append((k, rd(sh + 0x18E, 2), users))
+        return got
+
+    def stage(name):
+        rec = peek.read(h, base + RECORDS + 0x114 * 6, 0x114)
+        words = struct.unpack_from("<80H", rec, 0x54)
+        on = sum(1 for w in words if w & 0x8000 and w & 0x7FFF)
+        sh = sheets()
+        menu = rd(base + 0x7435D0, 1)
+        lst = rd(base + CAMP_LIST, 8)
+        scr = rd(base + CAMP_SCREEN, 4, True) if lst else -1
+        out.append(f"{name}: party {party_state(one)}; Aladdin's sheet {sh.get(7, 'none')}, Donald's {sh.get(2, 'none')}, "
+                   f"Goofy's {sh.get(3, 'none')}; his record AP boost {rec[8]}, level {rec[0xF]}, abilities on {on}; "
+                   f"menu byte {menu:#x}, camp screen {scr}")
+        bench.screenshot(one.hwnd, os.path.join(OUT, f"guest_reserve_{len(out)}.png"))
+        return party_state(one)[0]
+
+    def swap(pick):  # the Party command: page 2, Party, member `pick` (0 first), the one offered
+        was = party_state(one)[0]
+        for attempt in range(2):  # a press can be swallowed: once more if the entry didn't change
+            one.game.pad.run(PAGE2 + ["tap", "up", "wait", "500", "tap", "cross", "wait", "900", "tap", "cross", "wait", "900"])
+            if pick:
+                one.game.pad.run(["tap", "down", "wait", "500"])
+            one.game.pad.run(["tap", "cross", "wait", "900", "tap", "cross", "wait", "900"])
+            time.sleep(3)
+            if party_state(one)[0] != was:
+                return True
+            one.game.pad.run(["tap", "circle", "wait", "500"] * 3)
+        return False
+
+    stage("in the party")
+    benched = False
+    for pick in (0, 1, 0):
+        if not swap(pick):
+            out.append(f"   the swap (member {pick}) changed nothing")
+        if stage(f"after a swap (member {pick})")[3] == 3:
+            benched = True
+            break
+    if not benched:
+        out.append("   FAIL: Aladdin never went to the bench")
+        return False
+    time.sleep(10)
+    stage("benched, 10 s later")
+    # The street has enemies: Start there is the battle pause (first run 2026-12-13). The save room 07/02 has none and
+    # opens the camp menu (kit_look on this save); the party entry stays as benched across the warp.
+    bench.warp(0x07, 0x02)
+    time.sleep(4)
+    bench.wait("in 07/02", lambda: one.room() == (0x07, 0x02) and one.game.sora(), 90, copies)
+    time.sleep(8)
+    stage("benched, in the save room 07/02")
+    one.game.pad.run(["tap", "start", "wait", "2500"])
+    camp = stage("Start menu open") and rd(base + CAMP_LIST, 8) != 0
+    if not camp:
+        out.append("   FAIL: Start did not open the camp menu (no list widget)")
+    one.game.pad.run(["tap", "cross", "wait", "2500"])  # Items: the member list (screen 1)
+    stage("Items' member list")
+    one.game.pad.run(["tap", "circle", "wait", "1500", "tap", "circle", "wait", "2500"])
+    stage("menu closed")
+    time.sleep(5)
+    stage("menu closed, 5 s later")
+    if rd(base + 0x7435D0, 1) != 0xFF:  # a menu still open: out of it before the warp
+        one.game.pad.run(["tap", "circle", "wait", "1500"] * 2)
+    bench.warp(0x07, 0x00)
+    time.sleep(4)
+    bench.wait("back in 07/00", lambda: one.room() == (0x07, 0x00) and one.game.sora(), 90, copies)
+    time.sleep(8)
+    back = False
+    for pick in (0, 1):
+        swap(pick)
+        if stage(f"swapped back (member {pick})")[3] != 3:
+            back = True
+            break
+    time.sleep(5)
+    stage("back in, 5 s later")
+    out.append(f"result: benched {benched}, camp menu opened {camp}, back in {back}")
+    return benched and camp and one.alive() and not one.crash
+
+
 def gear_hooks(copies, a, out):
     """TODO 3.26 step A1, one copy, scripted: gear sharing's three guards alone, through debug command 32 'gearlock'
     (Donald treated as the other player's): the member list's pick refused, RT / LT never onto him, his slot screen and
@@ -19588,9 +19696,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
