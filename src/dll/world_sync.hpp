@@ -13,6 +13,7 @@ void WorldSyncOnPacket(const char* buf, int n);     // a "KH2W" packet from the 
 void WorldSyncOnClaim(const char* buf, int n);      // a "KH2E" hit claim from the friend (host side)
 void WorldSyncOnParts(const char* buf, int n);      // a "KH2h" list of boss part HP from the host (friend side)
 void WorldSyncFrame();
+bool WorldSyncSaveInPlay();                        // our save is in play: in the field 30 frames in a row (TODO 3.28)
 void WorldSyncOnPeerRestart();                     // the other game restarted: drop its old state                              // from OnFrame (game thread)
 void WorldSyncAfterUpdate(std::uintptr_t actor);    // from the entity update hook, after the game's update
 bool WorldSyncSkipAi(std::uintptr_t actor);         // friend AI hook: true = we drive this companion

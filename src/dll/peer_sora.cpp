@@ -16,6 +16,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
+#include "world_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -61,6 +62,7 @@ void PeerSoraFrame() {
     if (!On()) return;
     std::uint8_t world = 0xFF, menu = 0;
     if (!ReadAny(ExeBase() + game::kNow, &world) || world == 0xFF) return;  // no save loaded
+    if (!WorldSyncSaveInPlay()) return;  // at the title kNow keeps the last room, the record the new game's (F1286)
     if (!ReadAny(ExeBase() + game::kOpenMenu, &menu)) return;
     // The record is in the exe image's data, always mapped.
     const auto* ours = reinterpret_cast<const std::uint8_t*>(ExeBase() + game::kSoraRecord);

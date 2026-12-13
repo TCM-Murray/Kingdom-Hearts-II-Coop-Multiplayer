@@ -34,6 +34,7 @@
 #include "liveness.hpp"
 #include "motion_mirror.hpp"
 #include "puppet.hpp"
+#include "world_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -434,6 +435,7 @@ void CopyBladeFrame() {
     if (!On()) return;
     __try {
         if (ReadAt<std::uint8_t>(ExeBase() + game::kNow) == 0xFF) return;  // no save loaded
+        if (!WorldSyncSaveInPlay()) return;  // at the title kNow keeps the last room, the record the new game's (F1286)
         Packet p{};
         ReadOurs(p);
         if (!p.main) return;

@@ -158,6 +158,8 @@ std::uint16_t g_roomKey = 0xFFFF;  // world << 8 | room the tables belong to
 std::uint16_t g_instance = 0;      // our room instance: +1 after every completed load
 std::uint32_t g_epoch = 0;         // +1 whenever our room or the host's room instance changes (spawn_sync.cpp)
 std::uint8_t g_lastInField = 0;
+int g_inPlayFrames = 0;            // frames in a row with kInField 1 (WorldSyncSaveInPlay)
+constexpr int kSettleFrames = 30;  // half a second in the field before our save counts as in play
 
 std::uint16_t RoomKey() {
     return static_cast<std::uint16_t>(ReadAt<std::uint8_t>(ExeBase() + game::kNow) << 8 | ReadAt<std::uint8_t>(ExeBase() + game::kNow + 1));
@@ -3128,6 +3130,10 @@ bool WorldSyncBlocksDamage(std::uintptr_t actor, int damage, int react, int stat
     return false;
 }
 
+// Our save is in play: kInField 1 for kSettleFrames in a row. At the title the records hold the new-game set while kNow
+// keeps the last room (F1286), and a load's first frames never count (TODO 3.28).
+bool WorldSyncSaveInPlay() { return g_inPlayFrames >= kSettleFrames; }
+
 void WorldSyncFrame() {
     ++g_frame;  // also with world sync off: the debug boss HP window counts frames
     if (!g_on) return;
@@ -3141,6 +3147,7 @@ void WorldSyncFrame() {
             if (!g_host) UnbindAll("our room was loaded");
         }
         g_lastInField = inField;
+        g_inPlayFrames = inField == 1 ? g_inPlayFrames + 1 : 0;
         AgeEnemies();
         if (g_host) {
             if (g_claimCount && g_updatesThisFrame) PlayHitClaims();

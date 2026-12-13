@@ -57,6 +57,7 @@
 #include "game.hpp"
 #include "link_menu.hpp"
 #include "story_sync.hpp"
+#include "world_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -74,7 +75,6 @@ constexpr std::uint32_t kMagic = 0x6532484B;  // "KH2e"
 constexpr std::uint16_t kVersion = 2;  // 2: the tags (step C1)
 constexpr std::uint64_t kResendMs = 1000, kFreshMs = 3000;
 constexpr int kHoldFrames = 30;   // 'editing' holds this long after the member's screens close (the compaction, L2314)
-constexpr int kSettleFrames = 30;  // in field this long before our records count (InPlay)
 constexpr int kKickFrames = 60;   // the back step after our write into the member whose screens are up (F1278)
 constexpr std::uintptr_t kRecordSize = 0x114;
 constexpr std::uintptr_t kArmorCount = 0x10, kAccCount = 0x11, kArmors = 0x14, kAccs = 0x24;
@@ -183,14 +183,9 @@ int EditingNow() {
     return id == 2 || id == 3 ? id : 0;
 }
 
-// Our save is in play: kInField 1 (F1286) for kSettleFrames in a row, so a load's first frames never count (one
-// sample can't tell whether the records or the in-field byte come first).
-int g_inPlayFrames = 0;
-bool InPlay() {
-    std::uint8_t field = 0;
-    g_inPlayFrames = ReadAny(Exe(game::kInField), &field) && field == 1 ? g_inPlayFrames + 1 : 0;
-    return g_inPlayFrames >= kSettleFrames;
-}
+// Our save is in play: in the field for half a second in a row (world_sync.cpp; F1286), so a load's first frames never
+// count (one sample can't tell whether the records or the in-field byte come first).
+bool InPlay() { return WorldSyncSaveInPlay(); }
 
 bool PeerFresh() { return g_peerKnown && GetTickCount64() - g_peerAt < kFreshMs && g_peer.valid; }
 
