@@ -261,7 +261,10 @@ every use, or the pointer is only compared.
   limit_sync, peer_sora, auto_limit, pause_sync, link_menu, link_watch, load_barrier, title_menu, skip_sync,
   save_guard, gear_share (the party list, the camp screen, the records and the member list's rows read again each
   frame; it keeps only copies of the gear blocks, their tags and their bag counts, the strip's snapshot dropped on any frame out of play; each item row read again at use; the weapon swap rows are added only after their two
-  tables are read non-null in the same call, menu open). companion_sync reads the party slot again at each use and tests it with the game's check (`live::ActorStaying`); its only held pointers are in `g_move`.
+  tables are read non-null in the same call, menu open; 3.27's Abilities and Customize lists, `*(exe+0xBF00F0)` and
+  `*(exe+0xBF0068)`, read again at each use and only while their screens run; step B's kits are copies of the record
+  bytes, read again each frame, and companion_kit.cpp holds nothing; step C finds Donald's and Goofy's own stat sheet
+  anew each frame, by the pool's free indices and his +0x260 with users above 0, and keeps only the max AP it read; with none (in reserve, F1325) a sheet is taken and given back in one call, and only its max AP is kept, with his record's first 0x54 bytes: a change of them reads it again). companion_sync reads the party slot again at each use and tests it with the game's check (`live::ActorStaying`); its only held pointers are in `g_move`.
 
 **Pointers we plant in game objects** (the game holds them, so a registry needs these too)
 - copy_sheet.cpp:208 and :210: the copy's handle in our stat sheet, and our sheet in the copy's +0x5C0.
@@ -274,7 +277,9 @@ every use, or the pointer is only compared.
 - form_look.cpp:867: the copy's Keyblade's own motion file, found by name (`g_weaponOwnName`), into the weapon's controller.
 - mission_sync `g_extra`: in the mission's part list.
 - gear_share `g_helpText` (static, never freed): our text's address in the help bar sprite's +0x1F8, through the
-  message lookup; the game's own line is put back (`kMemberHelp`) once the row isn't locked.
+  message lookup; the game's own line is put back (`kMemberHelp` on 1, `kAbilityHelp` on 15, `kCustomizeHelp` on 25)
+  once the row isn't locked. The dimmed rows (1, 15, 25) are read anew each frame, only when the shared list widget's
+  row count is that list's (step D).
 
 ## 3. The rules in use
 

@@ -18,6 +18,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - HP, MP, and drive orbs drop for both players, once each, and each player picks up their own. 
 - Abilities like Second Chance and Once More, including other level-up mechanics like the Drive Form level-ups.
 - Donald's and Goofy's weapons, armor, and accessories are one set shared by both players: either player equips them from their own bag in the Start menu, one player at a time, and a piece taken off goes back to its owner's bag (tested with two game copies on one PC so far).
+- Donald's and Goofy's equipped abilities and Customize settings are shared too: one player edits a companion at a time (the other's menu dims his name, names who is editing him and buzzes), and turning on an ability past the lower of the two games' free AP is refused (tested on two PCs).
 
 ## What doesn't yet
 - Gummi Ship missions: an experimental switch is built and several missions were completed on two PCs, but not enjoyable to play with yet.
@@ -34,7 +35,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 1 | 0 |
 | P1 (needed to play well) | 200 | 61 | 69 |
-| P2 (polish) | 43 | 15 | 68 |
+| P2 (polish) | 44 | 15 | 68 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
