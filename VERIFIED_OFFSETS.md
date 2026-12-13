@@ -1402,6 +1402,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1299 | Goofy's story strip ran in the jump after Demyx's fight (04/04 program 55 to 04/10 program 62, mode 2), with event 412 skipped: his armors and accessories went to the bag in one frame, each +1 there; his item slots went too, his abilities were unequipped; his weapon and slot counts stayed. | interactive two-copy bench, story Demyx | 2026-12-12 |
 | F1300 | In co-op each game strips its own Goofy at its own jump: in one run the friend's game asked for the same 04/10 program 62 jump about 160 ms after the host's. | two-copy bench, both logs | 2026-12-12 |
 | F1301 | `exe+0x3C4A40(item, 1)` took the item's bag count from 1 to 0 (the bag `exe+0x9ACE30`, its byte at the u16 of the item row's +0x12); Ghidra shows no check for a missing item row. | strip bench, the host's take-back | 2026-12-12 |
+| F1306 | In the two players' co-op files of 2026-11-24, Donald's and Goofy's ability lists (record +0x54) held the same ids in the same order in all 34 paired saves; only the equipped bit 0x8000 differed. Customize +0xF4..+0xFF was equal in every pair. | offline read of both files, scratch script | 2026-12-13 |
 
 ### Drive Forms, bodies and Keyblades
 
@@ -2097,6 +2098,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F890 | In one two-PC run the friend's game ran both worlds at a lower battle level than the host's, though both saves are one shared playthrough: its enemies were born with about 45% (Land of Dragons) and 51% (Beast's Castle) of the host's max HP. Cause: our DLL's story copy left the battle-level bits `save+0x3724` out (F902); fixed in our DLL. | two-PC run, both logs; two-copy bench | 2026-11-25 |
 | F902 | A room load (`exe+0x3A2170`, after `kCommitLocation`) sets the battle level `exe+0x2AE5970` from the world's `btlv` rows whose bit is set in `save+0x3724` (a room's own level: L2059). In one bench run a Dusk's max HP (F889) and EXP (F903) followed it. | two-copy bench gusts: bit 4 cleared, level 35 → 10 | 2026-11-25 |
 | F1286 | After a return to the title (debug link 4) `kNow` kept the last room (04/06) while Donald's record held the new-game staff (0x4B) and `kInField` read 0 until the save's load; with the Start menu open `kInField` read 1. | gear_hooks bench, memory sampled every 0.1 s | 2026-12-11 |
+| F1305 | After a return to the title (debug link 4) Sora's record `exe+0x9ABDA0` held the new-game Kingdom Key (0x29) and level 1 until the save's load. Our DLL sent them to the other game (fixed in our DLL). | title_sends bench, the host's memory read | 2026-12-13 |
 
 ### Gummi Ship and World Map
 
