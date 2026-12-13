@@ -336,6 +336,10 @@ Scenarios:
            to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
            the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
            (on the street 07/00). PASS = he was benched and the camp menu opened.
+  sparrow_strip TODO 3.29 research (L2352), one copy, --human A (you play), --slot 69 of the 2026-11-24 comparison file
+           (the Rampart, Sparrow just joined): plain LOAD (the mod off; the file served from the save guard's sandbox) or
+           --coop (LOAD (CO-OP)). Sparrow's record, the Port Royal party entry and the room logged on each change until
+           10 s in Rock Face 10/08 or --seconds. PASS = the setup held and it got there; the log is the finding.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
            colour multipliers (+0x17C..+0x184, L2310) written 0.5; his name's brightness measured in screenshots,
            with the cursor on him and off, and after the list is rebuilt. PASS = no crash.
@@ -516,6 +520,7 @@ import glob
 import os
 import re
 import math
+import shutil
 import statistics
 import struct
 import sys
@@ -526,6 +531,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench  # noqa: E402
 import peek  # noqa: E402
 import scene  # noqa: E402
+from nav import LOGS  # noqa: E402
 
 OUT = os.path.join(bench.ROOT, "build", "bench", "extra_copy")
 
@@ -14007,6 +14013,76 @@ def guest_reserve(copies, a, out):
     return benched and camp and one.alive() and not one.crash
 
 
+# The 2026-11-24 comparison copy of the host's co-op file (read only): slot 69 is the Rampart 10/00 at story-bit
+# count 421 with Sparrow just in the party; by 426 (10/08) he had left it, stripped (F1335).
+PR_SAVE = os.path.join(bench.ROOT, "build", "test_coop_saves", "latest", "KHIIFM_WW HOST.png")
+PR_COOP_DIR = os.path.join(bench.ROOT, "build", "test_coop_saves", "pr69")
+
+
+def pr_seed(name, proc):
+    """bench.ON_START for sparrow_strip without --coop: the comparison file as the game's own save, in this copy's save
+    guard sandbox (`ForRead` serves a sandbox copy that exists; the start's cleanup skips its own pid). Placed before
+    the game boots; the real save is never touched."""
+    box = os.path.join(LOGS, f"save_sandbox_{proc.pid}")
+    os.makedirs(box, exist_ok=True)
+    shutil.copyfile(PR_SAVE, os.path.join(box, "KHIIFM_WW.png"))
+
+
+def sparrow_strip(copies, a, out):
+    """TODO 3.29 research (L2352, F1335), one copy, --human A (you play), --slot 69 of the comparison file: does the
+    game itself strip Jack Sparrow (record 8) when he leaves the party in Port Royal, or only with our DLL? Plain LOAD
+    (the mod off: pr_seed serves the file as the game's own save) or --coop (LOAD (CO-OP) from build/test_coop_saves/pr69,
+    a copy). After the load the script is silent: you play from the Rampart to Isla de Muerta's Rock Face (10/08).
+    Every 100 ms: the room and its programs (kNow), the Port Royal party entry, and Sparrow's equipped abilities, items
+    and gear; each change is logged with its time. Ends 10 s after reaching 10/08, after --seconds, or when the copy
+    closes. PASS = save 69 loaded with Sparrow in the party, co-op on or off as asked, 10/08 reached, no crash."""
+    (one,) = copies
+    mark = one.mark()
+    scene.load_slot(one.game, a.slot, None, coop=a.coop)
+    base, h = one.game.base, one.game.h
+    rd = lambda at, n: peek.read(h, at, n)
+
+    def state():
+        now = rd(base + 0x717008, 10)  # kNow: world, room, door, pad, programs map / btl / evt
+        rec = rd(base + RECORDS + 0x114 * 7, 0x114)
+        words = struct.unpack_from("<80H", rec, 0x54)
+        on = tuple(sorted(w & 0x7FFF for w in words if w & 0x8000 and w & 0x7FFF))
+        items = tuple(struct.unpack_from("<8H", rec, 0x34)[:min(rec[0x12], 8)])
+        gear = (tuple(x for x in struct.unpack_from("<8H", rec, 0x14) if x), tuple(x for x in struct.unpack_from("<8H", rec, 0x24) if x))
+        entry = tuple(rd(base + PARTY_ENTRY + 4 * 0x10, 4))
+        return (f"{now[0]:02X}/{now[1]:02X} door {now[2]} programs {struct.unpack_from('<3H', now, 4)}", entry, len(on), items, gear)
+
+    first = state()  # at once: you may leave the Rampart within seconds (first try 2026-12-13: the Harbor 6 s later)
+    time.sleep(3)
+    coop_on = any("co-op: ON" in l for l in one.since(mark))
+    out.append(f"loaded: co-op on {coop_on} (asked {a.coop}); {first[0]}; party entry {first[1]}; Sparrow: {first[2]} on, "
+               f"items {first[3]}, armor / accessories {first[4]}")
+    setup = first[0].startswith("10/") and 3 in [b & 0x1F for b in first[1][1:]] and first[2] > 0 and coop_on == a.coop
+    if not setup:
+        out.append("   FAIL: not save 69 as expected (Port Royal, Sparrow in the party, equipped) or co-op not as asked")
+        return False
+    print("you play now: from the Rampart to Isla de Muerta's Rock Face; the run ends 10 s after you get there")
+    t0, last, arrived, ends = time.time(), first, None, []
+    while time.time() - t0 < a.seconds and one.alive():
+        try:
+            now = state()
+        except Exception:  # the copy closing mid-read
+            break
+        if now != last:
+            what = [n for n, x, y in zip(("room", "party entry", "abilities on", "items", "gear"), last, now) if x != y]
+            out.append(f"   {time.time() - t0:6.1f} s: {', '.join(what)} -> {now}")
+            last = now
+        if arrived is None and now[0].startswith("10/08"):
+            arrived = time.time()
+        if arrived and time.time() - arrived > 10:
+            break
+        time.sleep(0.1)
+    out.extend(f"   log: {l[13:220]}" for l in one.since(mark) if "map jump" in l or "party" in l.lower() and "swap" in l)
+    out.append(f"result: Sparrow's abilities on {first[2]} -> {last[2]}, items {first[3]} -> {last[3]}; party entry "
+               f"{first[1]} -> {last[1]}; reached 10/08 {arrived is not None}")
+    return setup and arrived is not None and not one.crash
+
+
 def gear_hooks(copies, a, out):
     """TODO 3.26 step A1, one copy, scripted: gear sharing's three guards alone, through debug command 32 'gearlock'
     (Donald treated as the other player's): the member list's pick refused, RT / LT never onto him, his slot screen and
@@ -19696,9 +19772,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -19951,6 +20027,13 @@ def main():
         ["KH2COOP_PUPPET=0"] if a.scenario in ONE_COPY else []) + a.env
     started = time.time()
     out = [f"{a.scenario} {time.strftime('%Y-%m-%d %H:%M:%S')} slot {a.slot} by {a.by} pick {a.pick} env {' '.join(env)}"]
+    if a.scenario == "sparrow_strip":  # the comparison file as the save: in the sandbox (the mod off) or a co-op folder
+        if a.coop:
+            os.makedirs(PR_COOP_DIR, exist_ok=True)
+            shutil.copyfile(PR_SAVE, os.path.join(PR_COOP_DIR, "KHIIFM_WW.png"))
+            env = env + [f"KH2COOP_COOP_SAVE_DIR={PR_COOP_DIR}"]
+        else:
+            bench.ON_START = pr_seed
     if a.human:
         bench.HUMAN[a.human] = a.human_pad
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))

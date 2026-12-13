@@ -161,6 +161,7 @@ def load_slot_both(copies, slot, room=None, name=None):
 
 
 STARTED = set()  # pids of the copies this run started: the only KH2 a bench may close
+ON_START = None  # (name, proc): run as soon as a copy's process exists, before it boots (a test's save fixture)
 
 
 def check_save_guard(c, timeout=30):
@@ -197,6 +198,8 @@ def launch(extra=(), names=("A", "B"), keep_running=False):
         mine = [s for s in settings if s[1:2] != ":"] + [s[2:] for s in settings if s[:2] == name + ":"]  # "B:KEY=1": B only
         proc = launch_pair.launch(name, 0 if name == "A" else 2, cfg["debug"], cfg["peer"], cfg["vpad"], mine + own)
         STARTED.add(proc.pid)
+        if ON_START:
+            ON_START(name, proc)
         hwnd = launch_pair.wait_window(proc)
         launch_pair.wait_windowed(hwnd)
         launch_pair.place(hwnd, MONITOR_X + i * WIDTH, MONITOR_Y, WIDTH, HEIGHT)
