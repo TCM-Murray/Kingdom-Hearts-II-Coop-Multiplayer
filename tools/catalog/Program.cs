@@ -104,6 +104,10 @@ foreach (var mset in motions.Keys)
 var item = Item.Read(ReadBar(Path.Combine(data, "03system.bin")).First(e => e.Name == "item").Stream);
 var items = item.Items.Select(i => new { id = i.Id, hex = $"{i.Id:X}", type = i.Type.ToString(), name = Text(i.Name),
     stat = i.StatEntry, command = i.Command, bag = i.Slot });  // bag: the item row +0x12, its byte in the bag save+0x3580
+// Equipment stats (the same table's second part): each stat entry's ability (an equipped weapon's own, TODO 3.27), AP and
+// the rest, so an item's 'stat' can be looked up.
+var stats = item.Stats.Select(t => new { id = t.Id, ability = t.Ability, abilityHex = $"{t.Ability:X}", attack = t.Attack,
+    magic = t.Magic, defense = t.Defense, ap = t.AbilityPoints });
 
 // Commands (03system.bin 'cmd'): every command with its name and fields, RCs among them.
 var cmds = Cmd.Read(ReadBar(Path.Combine(data, "03system.bin")).First(e => e.Name == "cmd").Stream)
@@ -137,6 +141,6 @@ var battle = new {
 var opts = new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 void Save(string name, object value) => File.WriteAllText(Path.Combine(outDir, name + ".json"), JsonSerializer.Serialize(value, opts));
 Save("rooms", rooms); Save("objects", objects); Save("motions", motions); Save("items", items); Save("missions", missions);
-Save("callbacks", callbacks); Save("commands", cmds); Save("battle", battle);
+Save("callbacks", callbacks); Save("commands", cmds); Save("battle", battle); Save("stats", stats);
 Console.WriteLine($"catalog: {rooms.Count} rooms, {objs.Count} objects, {motions.Count} motion sets, {item.Items.Count} items, " +
                   $"{missionUse.Count} missions -> {outDir}");
