@@ -322,6 +322,8 @@ Scenarios:
   kit_share TODO 3.27 step B, two copies, scripted, --slot 57 (--friend-slot N: a first sync): Donald's abilities,
            Customize and Auto-Reload one set; the lock both ways; the host's trim; a bad kit leaves the gear shared.
            Forced: --env B:KH2COOP_TEST_KIT_OFF=1 (must fail); --kit-loop (the write-loop stop, must pass).
+           --cap: step C (the cap at the lower free AP, each game's Donald lowered in turn); forced:
+           --cap --env B:KH2COOP_TEST_AP_UNKNOWN=1 (C1-C2 must fail, C3 passes).
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
@@ -14018,13 +14020,20 @@ def kit_share(copies, a, out):
     3. The friend opens Donald's 16: granted; the host's pick of Donald on 15 refused; the friend's toggle lands in the
     host's game; once the friend leaves, the host may pick him. 3b. The friend's battle style through Customize (25, 27,
     32) lands in the host's game. 4. The trim: the friend on Donald's gear slots (granted)
-    turns all his support abilities on (a bench write, an edit): the host applies them, trims over its max AP once the
-    friend leaves, and the friend takes the trimmed set. 5. A bad kit (a non-ability word in the friend's Donald): the
+    turns all his support abilities on (a bench write, an edit): the host applies them, trims to the lower free AP of
+    the two games once the friend leaves (step C), and the friend takes the trimmed set. 5. A bad kit (a non-ability word in the friend's Donald): the
     host refuses it, kit sharing off for Donald in both games, and the friend's accessory swap on him is still shared.
     No write loop: the friend writes each host set at most once. PASS = every check ok, no crash.
     FORCED FAILURE CASE: --env B:KH2COOP_TEST_KIT_OFF=1 (the friend's kit sharing off): the follow checks of 1-4 must
     fail. FORCED FAILURE CASE that must pass: --kit-loop (step 5's cause is the friend's game undoing the host's battle
-    style 20 times: the write-loop stop turns kit sharing off in both, the gear still shared)."""
+    style 20 times: the write-loop stop turns kit sharing off in both, the gear still shared).
+    --cap (step C, after step 0 instead of 1-5): C0 each DLL's free AP (max AP less its abilities the other lacks)
+    matches the bench's reading of the sheet pool; C1 the friend's Donald 20 levels lower: the host counts its free AP
+    and trims a full shared set to it, the friend follows; C2 on the host's 16: triangle over the friend's free AP
+    refused, a confirm on Donald Blizzard's 17 (off) refused, on Donald Fire's (on) passes, an ability only the host
+    has and a turn-off pass; C3 the host 20 levels lower instead: the friend's triangle over it refused.
+    FORCED FAILURE CASE: --cap --env B:KH2COOP_TEST_AP_UNKNOWN=1: C1 and C2 fail (the host can't count the friend's),
+    C3 and "an unknown free AP trims nothing below the host's own" pass."""
     host, friend = copies
     slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
     rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}
@@ -14186,17 +14195,186 @@ def kit_share(copies, a, out):
             time.sleep(0.2)
         return False
 
-    since = lambda c, mark, part: [l for l in c.since(mark) if ("gear share:" in l or "kit lock:" in l) and part in l]
+    since = lambda c, mark, part: [l for l in c.since(mark) if ("gear share:" in l or "kit lock:" in l or "kit cap:" in l)
+                                   and part in l]
     said = lambda c, part: since(c, marks[c.name], part)
     used_ap = lambda c: sum(cost(w & 0x7FFF) for w in kit(c)[0] if w & 0x8000 and w & 0x7FFF)
+
+    def max_ap(c):  # Donald's own sheet in c's pool, as the DLL finds it (OwnSheet): its max AP +0x18E, 0 with none
+        b = c.game.base
+        n = rd(c, b + 0x2A23950, 4, True)  # the free count; the free indices (i32) at the pool's end
+        gone = set(struct.unpack(f"<{n}i", peek.read(c.game.h, b + 0x2A23810, 4 * n))) if 0 < n <= 80 else set()
+        for k in range(80):
+            sh = b + 0x2A17290 + 0x278 * k
+            if k not in gone and rd(c, sh + 0x260, 4, True) == 2 and rd(c, sh + 0x264, 4, True) > 0:
+                return rd(c, sh + 0x18E, 2)
+        return 0
+
+    other = lambda c: friend if c is host else host
+    ids = lambda c: {w & 0x7FFF for w in kit(c)[0] if w & 0x7FFF}
+
+    def shared_used(c):  # the AP of c's equipped Donald abilities the other game has too (never 0x1A1)
+        o = ids(other(c))
+        return sum(cost(w & 0x7FFF) for w in kit(c)[0] if w & 0x8000 and w & 0x7FFF in o and w & 0x7FFF != 0x1A1)
+
+    def free_of(c):  # c's free AP by the plan: max AP less its equipped abilities the other lacks (and 0x1A1)
+        o = ids(other(c))
+        own = sum(cost(w & 0x7FFF) for w in kit(c)[0]
+                  if w & 0x8000 and w & 0x7FFF and (w & 0x7FFF not in o or w & 0x7FFF == 0x1A1))
+        return max(0, max_ap(c) - own)
     ok = {}
     written = set()
+
+    def kit_cap():  # step C (--cap): the cap at the lower free AP and the host's trim, each game lowered in turn
+        forced = any("AP_UNKNOWN" in e for e in (a.env or []))
+
+        def logged(c):  # c's DLL's newest Donald free AP line: (ours, max AP, the other game's)
+            ls = said(c, "Donald's free AP:")
+            m = re.search(r"ours (-?\d+) \(max AP (\d+)\), the other game's (-?\d+)", ls[-1]) if ls else None
+            return tuple(int(g) for g in m.groups()) if m else (-2, 0, -2)
+
+        def relevel(c, lv):  # c's Donald to level lv, a Start menu opened and closed: its close rebuilds his sheet (F1291)
+            write_mem(c, rec(c, 2) + 0xF, bytes([lv]))
+            start_menu(c)
+            close_all()
+
+        def support_rows(c):  # on 16: rows of shared support abilities (category 2, no style, in the record)
+            o = ids(other(c))
+            return [r for r in rows(c) if r[4] == 2 and r[6] == -1 and r[3] >= 0 and r[1] in o and r[1] != 0x1A1]
+
+        def tap_row(c, row, key):  # on 16 (or 17): `key` on `row`; (the record changed, the screen after)
+            if not to_row(c, row):
+                return None, camp(c)[0]
+            k0 = kit(c)
+            sc = press(c, "tap", key, wait=1300)[0]
+            return kit(c) != k0, sc
+
+        # C0. Each game's free AP as its DLL logs it matches the bench's own reading of the sheet and the kits.
+        until(lambda: logged(host)[0] == free_of(host) and logged(friend)[0] == free_of(friend), 8)
+        ok["C0 each game's DLL sends the free AP the bench reads"] = logged(host)[0] == free_of(host) > 0 and \
+            (forced or logged(friend)[0] == free_of(friend) > 0)
+        out.append(f"C0. free AP host {free_of(host)} (max {max_ap(host)}) logged {logged(host)}; friend {free_of(friend)} "
+                   f"(max {max_ap(friend)}) logged {logged(friend)}")
+        # C1. The friend's Donald 20 levels lower: its free AP drops, the host counts it; every shared support ability
+        # turned on in the host's game (a bench write, Donald Fire on, Donald Blizzard off): the host trims to the
+        # friend's free AP and the friend takes it.
+        lv_f, lv_h = rd(friend, rec(friend, 2) + 0xF, 1), rd(host, rec(host, 2) + 0xF, 1)
+        h_free0, f_max0 = free_of(host), max_ap(friend)
+        relevel(friend, max(1, lv_f - 20))
+        lowered = until(lambda: 0 < max_ap(friend) < f_max0, 6)
+        f_free = free_of(friend)
+        counted = until(lambda: logged(host)[2] == f_free, 6)
+        m1 = {x.name: x.mark() for x in copies}
+        ab, o = kit(host)[0], ids(friend)
+        sup = {w & 0x7FFF for w in ab if w & 0x7FFF in o and 0x186 <= w & 0x7FFF <= 0x1A6 and w & 0x7FFF != 0x1A1}
+        flip = lambda w: (w | 0x8000 if w & 0x7FFF in sup | {0xA5} else w & 0x7FFF if w & 0x7FFF == 0xA6 else w)
+        new = [flip(w) for w in ab]
+        set_ap = sum(cost(w & 0x7FFF) for w in new if w & 0x8000 and w & 0x7FFF in o and w & 0x7FFF != 0x1A1)
+        a1a = bit(host, 0x1A1)
+        write_mem(host, rec(host, 2) + 0x54, struct.pack("<80H", *new))
+        trimmed = until(lambda: since(host, m1["A"], "trimmed: his shared abilities' AP"), 8)
+        settled = until(lambda: not diffs(kit(friend), kit(host)), 8)
+        lines = since(host, m1["A"], "trimmed: his shared abilities' AP")
+        mt = re.search(r"AP (\d+) of (\d+)", lines[-1]) if lines else None
+        ok["C1 setup: the friend's lower level lowers its free AP below the host's, and the host counts it"] = \
+            lowered and counted and f_free < h_free0
+        ok["C1 the host trimmed its shared abilities to the friend's free AP, the friend took the set"] = \
+            bool(trimmed) and set_ap > f_free and shared_used(host) <= f_free and settled
+        ok["C1 the trim left Auto Limit 0x1A1 alone"] = bit(host, 0x1A1) == a1a
+        if forced:  # the friend's value unknown: the host trims against its own free AP only, never lower
+            ok["C1 an unknown free AP trims nothing below the host's own"] = mt is None or int(mt.group(2)) == free_of(host)
+        out.append(f"C1. friend's level {lv_f} -> {max(1, lv_f - 20)}: max AP {f_max0} -> {max_ap(friend)}, free {f_free} "
+                   f"(the host's {h_free0}), the host logs {logged(host)}; set written {set_ap} AP shared; trimmed "
+                   f"{[l[-90:] for l in lines]}; shared now {shared_used(host)}; kits same {settled}")
+        # C2. On the host's Donald 16 (its own game would allow each): a shared ability off over the friend's free AP:
+        # triangle refused; Donald Blizzard (off) over it: a confirm on its 17 refused; Donald Fire (on): a confirm on
+        # its 17 passes; an ability only the host has passes; turning a shared one off passes.
+        spare = next((x for x in list(range(0x186, 0x1A7)) + [0x21E] if x not in ids(host) | ids(friend)
+                      and 0 < cost(x) <= 2 and items.get(x, {}).get("type") == "Ability"), None)
+        if spare:
+            empty = next(k for k in range(79, -1, -1) if not kit(host)[0][k])
+            write_mem(host, rec(host, 2) + 0x54 + 2 * empty, struct.pack("<H", spare))
+        time.sleep(0.5)
+        h16 = open_menu(host, 15) is not None and donald_abilities(host)
+        room = f_free - shared_used(host)
+        own_room = free_of(host) - shared_used(host)
+        rs = rows(host) if h16 else []
+        target = next((r for r in sorted(support_rows(host), key=lambda r: -r[5]) if not bit(host, r[1]) and
+                       room < cost(r[1]) <= own_room), None) if h16 else None
+        m2 = {x.name: x.mark() for x in copies}
+        tri = tap_row(host, target[0], "triangle")[0] if target else None
+        capped = since(host, m2["A"], "kit cap:")
+        ok["C2 the host's triangle on a shared ability over the friend's free AP refused (its own AP allows it)"] = \
+            tri is False and bool(capped)
+        bl = next((r for r in rs if r[1] == 0xA6), None)
+        m2b = {x.name: x.mark() for x in copies}
+        b17 = (None, -1)
+        if bl and room < cost(0xA6) <= own_room:
+            b16 = tap_row(host, bl[0], "cross")
+            if b16[1] == 17:
+                b17 = tap_row(host, 0, "cross")
+            if camp(host)[0] != 16:
+                press(host, "tap", "circle", wait=1200)
+        ok["C2 a confirm on 17 for Donald Blizzard (off, over the cap) refused"] = b17[0] is False and \
+            bool(since(host, m2b["A"], "a confirm on 17-19"))
+        fi = next((r for r in rs if r[1] == 0xA5), None)
+        m2c = {x.name: x.mark() for x in copies}
+        f17 = (None, -1)
+        if fi and bit(host, 0xA5):
+            f16 = tap_row(host, fi[0], "cross")
+            if f16[1] == 17:
+                f17 = tap_row(host, 0, "cross")
+            if camp(host)[0] != 16:
+                press(host, "tap", "circle", wait=1200)
+        ok["C2 a confirm on 17 for Donald Fire (already on) passes"] = f17[0] is True and not since(host, m2c["A"], "kit cap:")
+        sp = next((r for r in rs if spare and r[1] == spare), None)
+        sp_over = spare is not None and shared_used(host) + cost(spare) > f_free
+        sp_on = tap_row(host, sp[0], "triangle")[0] if sp else None
+        ok["C2 an ability only the host has is never capped"] = sp_on is True and bit(host, spare) is True
+        onr = next((r for r in support_rows(host) if bit(host, r[1])), None)
+        off_ok = tap_row(host, onr[0], "triangle")[0] if onr else None
+        ok["C2 turning a shared ability off passes"] = off_ok is True and bit(host, onr[1]) is False
+        out.append(f"C2. host on 16 {h16}; room under the friend's free AP {room}, under its own {own_room}; target "
+                   f"{hex(target[1]) if target else None} ({cost(target[1]) if target else '-'} AP) changed {tri}; "
+                   f"cap lines {[l[-120:] for l in capped][:2]}; 0xA6 17 {b17}; 0xA5 17 {f17}; spare "
+                   f"{hex(spare) if spare else None} over the cap {sp_over}, turned on {sp_on}; turned off "
+                   f"{hex(onr[1]) if onr else None}: {off_ok}")
+        close_all()
+        # C3. The other way: the friend back to its level, the host's Donald 20 levels lower: the host trims to its own
+        # free AP, and the friend's triangle over the host's free AP is refused in the friend's game.
+        relevel(friend, lv_f)
+        h_max0 = max_ap(host)
+        relevel(host, max(1, lv_h - 20))
+        h_low = until(lambda: 0 < max_ap(host) < h_max0, 6)
+        h_free = free_of(host)
+        f_counts = until(lambda: logged(friend)[2] == h_free, 6)
+        settled3 = until(lambda: shared_used(host) <= h_free and not diffs(kit(friend), kit(host)), 8)
+        f16 = open_menu(friend, 15) is not None and donald_abilities(friend)
+        g3 = f16 and until(lambda: said(host, "the client edits Donald"), 6)
+        room3, own3 = h_free - shared_used(friend), free_of(friend) - shared_used(friend)
+        t3 = next((r for r in sorted(support_rows(friend), key=lambda r: -r[5]) if not bit(friend, r[1]) and
+                   room3 < cost(r[1]) <= own3), None) if g3 else None
+        m3 = {x.name: x.mark() for x in copies}
+        tri3 = tap_row(friend, t3[0], "triangle")[0] if t3 else None
+        capped3 = since(friend, m3["B"], "kit cap:")
+        close_all()
+        ok["C3 setup: the host's lower level lowers its free AP, the friend counts it, both match"] = \
+            h_low and f_counts and settled3
+        ok["C3 the friend's triangle over the host's free AP refused (its own AP allows it)"] = tri3 is False and bool(capped3)
+        out.append(f"C3. host's level {lv_h} -> {max(1, lv_h - 20)}: max AP {h_max0} -> {max_ap(host)}, free {h_free}, "
+                   f"the friend logs {logged(friend)}; friend on 16 {f16}, granted {bool(g3)}; room {room3}, own {own3}; "
+                   f"target {hex(t3[1]) if t3 else None} changed {tri3}; cap lines {[l[-120:] for l in capped3][:2]}")
     abilities = sorted(i for i, v in items.items() if v.get("type") == "Ability")
     # 0. One kit at the start (the first sync: the friend takes the host's).
     same0 = until(lambda: not diffs(kit(friend), kit(host)), 10)
     ok["0 the same kit at the start"] = same0
     out.append(f"0. kits same {same0}; host's Donald abilities {sum(1 for w in kit(host)[0] if w)}, friend's "
                f"{sum(1 for w in kit(friend)[0] if w)}; differences {diffs(kit(friend), kit(host))[:6]}")
+    if a.cap:
+        kit_cap()
+        for k, v in ok.items():
+            out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+        return all(ok.values())
     # 1. Bench writes in play with no menu: what moves and what stays.
     hk, fk = kit(host), kit(friend)
     have = {w & 0x7FFF for w in hk[0] + fk[0] if w}
@@ -14322,7 +14500,7 @@ def kit_share(copies, a, out):
     m4 = {c.name: c.mark() for c in copies}
     f4 = open_menu(friend, 15) is not None and donald_abilities(friend)
     lp = rd(friend, friend.game.base + ABIL_LIST, 8) if f4 else 0
-    max_ap = rd(friend, lp + 2, 2) if lp else 0
+    list_max = rd(friend, lp + 2, 2) if lp else 0
     fs = press(friend, "tap", "square", wait=2000) if f4 else (-1,)
     g4 = fs[0] == 2 and until(lambda: since(host, m4["A"], "the client edits Donald"), 6)
     ab = kit(friend)[0]
@@ -14331,36 +14509,35 @@ def kit_share(copies, a, out):
     if g4:
         write_mem(friend, rec(friend, 2) + 0x54, struct.pack("<80H", *(w | 0x8000 if w & 0x7FFF in support else w for w in ab)))
     applied = g4 and until(lambda: all(bit(host, i) for i in support if bit(host, i) is not None), 6)
-    host_used = used_ap(host)
-    rebuilt = said(host, "Donald's sheet rebuilt from the shared set")  # the host's own max AP: it trims against that
-    mh = re.search(r"max AP (\d+)", rebuilt[-1]) if rebuilt else None
-    host_max = int(mh.group(1)) if mh else 0
+    host_used, shared4 = used_ap(host), shared_used(host)
+    host_max, cap4 = max_ap(host), min(free_of(host), free_of(friend))  # step C: the host trims to the lower free AP
     close_all()
-    trimmed = until(lambda: since(host, m4["A"], "is over his AP"), 10)
+    trimmed = until(lambda: since(host, m4["A"], "trimmed: his shared abilities' AP"), 10)
     settled = until(lambda: not diffs(kit(friend), kit(host)), 8)
-    over = since(host, m4["A"], "Donald's sheet rebuilt from the shared set")
-    m = re.search(r"max AP (\d+), his abilities' AP (\d+)", over[-1]) if over else None
+    over = since(host, m4["A"], "trimmed: his shared abilities' AP")
+    m = re.search(r"AP (\d+) of (\d+)", over[-1]) if over else None
     ok["4 the friend's edit (every support ability on) applied in the host's game"] = applied
-    if a.friend_slot and applied and 0 < host_used <= host_max:  # another save's Donald: his set may fit the host's AP
-        out.append(f"4. the friend's set ({host_used} AP in the host's game) fits the host's max AP {host_max}: no trim due")
-        ok["4 no trim while the set fits the host's own max AP; the friend took the host's set"] = not trimmed and settled
+    if a.friend_slot and applied and 0 < shared4 <= cap4:  # another save's Donald: the abilities both have may fit
+        out.append(f"4. the shared set ({shared4} AP) fits the lower free AP {cap4}: no trim due")
+        ok["4 no trim while the shared set fits the lower free AP; the friend took the host's set"] = not trimmed and settled
     else:
-        ok["4 setup: the friend's set costs more than the host's max AP"] = applied and host_used > host_max > 0
-        ok["4 the host trimmed to its max AP, the friend took the trimmed set"] = bool(trimmed) and m is not None and \
-            int(m.group(2)) <= int(m.group(1)) and settled
+        ok["4 setup: the set's shared AP passes the lower free AP of the two games"] = applied and shared4 > cap4 > 0
+        ok["4 the host trimmed to the lower free AP, the friend took the trimmed set"] = bool(trimmed) and \
+            m is not None and int(m.group(1)) <= int(m.group(2)) == cap4 and settled
         ok["4 the trim left 0x1A1 and each game's own ability alone"] = bool(trimmed) and bit(host, 0x1A1) is True and \
             bit(friend, 0x1A1) is False and len(spare) == 2 and bit(friend, spare[0]) is True and bit(host, spare[1]) is True
-    out.append(f"4. friend on 16 {f4} (its max AP {max_ap}, the host's {host_max}), square to {fs}, granted {bool(g4)}; support {len(support)}; applied "
-               f"{applied}, the host's AP used then {host_used}; trimmed {bool(trimmed)}: "
-               f"{[l[-110:] for l in since(host, m4['A'], 'is over his AP')][:4]}; last rebuild "
-               f"{over[-1][-80:] if over else '-'}; kits same after {settled}; friend's AP used {used_ap(friend)}")
+    out.append(f"4. friend on 16 {f4} (its list's max AP {list_max}, the host's {host_max}), square to {fs}, granted {bool(g4)}; "
+               f"support {len(support)}; applied {applied}, the host's AP used then {host_used} (shared {shared4}, the "
+               f"lower free AP {cap4}); trimmed {bool(trimmed)}: "
+               f"{[l[-110:] for l in since(host, m4['A'], 'over the lower free AP')][:4]}; last "
+               f"{over[-1][-60:] if over else '-'}; kits same after {settled}; friend's AP used {used_ap(friend)}")
     # 5. A bad kit: kit sharing off for Donald, his gear still shared.
     writes_pre5 = said(friend, "takes the host's abilities and Customize")
     if not a.env or not any("KIT_OFF" in e for e in a.env):
         # Room for the swap: the trim left Donald at his max AP, and a swap that lowers it would stop at the AP dialog.
         hab = kit(host)[0]
         write_mem(host, rec(host, 2) + 0x54, struct.pack("<80H", *(w & 0x7FFF if w & 0x7FFF in support else w for w in hab)))
-        room = until(lambda: not diffs(kit(friend), kit(host)) and used_ap(friend) < max_ap, 6)
+        room = until(lambda: not diffs(kit(friend), kit(host)) and used_ap(friend) < list_max, 6)
         out.append(f"5. support abilities off in the host's game: the friend followed {room} (AP used host "
                    f"{used_ap(host)}, friend {used_ap(friend)})")
         fk5 = kit(friend)
@@ -19139,6 +19316,7 @@ def main():
     ap.add_argument("--kind", action="store_true")  # chest_pose --together: after the control, two openings in the host's game
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5
     ap.add_argument("--kit-loop", action="store_true")  # kit_share: step 5 by the friend undoing the host's style (the write-loop stop)
     ap.add_argument("--grey", action="store_true")  # gear_probe: Donald's member row dimmed and skipped (L2309, L2310)
     ap.add_argument("--drive", action="store_true")  # blade_swap: the friend's Valor + Revert first
@@ -19389,6 +19567,7 @@ def main():
             ["KH2COOP_GEAR_SHARE=0 (gear sharing's hooks off)"] if a.scenario == "kit_hooks" and "KH2COOP_GEAR_SHARE=0" in a.env else []) + (
             ["KH2COOP_TEST_KIT_OFF=1 (the friend's kit sharing off)"] if a.scenario == "kit_share" and any("KIT_OFF=1" in e for e in a.env) else []) + (
             ["--kit-loop (the friend's game keeps undoing the host's battle style)"] if a.scenario == "kit_share" and getattr(a, "kit_loop", False) else []) + (
+            ["KH2COOP_TEST_AP_UNKNOWN=1 (the friend's free AP sent unknown)"] if a.scenario == "kit_share" and any("AP_UNKNOWN=1" in e for e in a.env) else []) + (
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
             ["--over-ap (the host's Donald at his max AP)"] if getattr(a, "over_ap", False) else []) + (
             ["--zero-tags (the host's Donald tags read all its own)"] if getattr(a, "zero_tags", False) else []) + (
