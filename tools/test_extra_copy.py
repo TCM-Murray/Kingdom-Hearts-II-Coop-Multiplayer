@@ -13725,14 +13725,17 @@ def kit_jump(copies, a, out):
     return not bad and not one.crash
 
 def kit_look(copies, a, out):
-    """TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' member list (15) and Customize's
-    (25), through debug command 32 'gearlock' (Donald treated as the other player's). On each list, the cursor on Sora:
+    """TODO 3.27 step D, one copy, scripted, --slot 57 (--slot 20: four members, Goofy in reserve): the gear's look on
+    Items' member list (1), Abilities' (15) and Customize's (25), through debug command 32 'gearlock' (Donald treated as
+    the other player's). On each list first, unlocked: every row entry the widget counts (+0x16) a row item (non-zero,
+    distinct, floats 1.0; their flags reported). Then the cursor on Sora:
     locked, Donald's row dimmed (its floats 0.5 and its name darker in screenshots, the changed region his row), Goofy's,
     Sora's and a form row untouched; the cursor onto him: our help line (the bar's text ours, the DLL's note); onto Goofy:
     the game's line; back onto him: ours; unlocked there: his row and the game's line back; locked again: dimmed and ours;
-    back to the main menu with our line: not ours there; in again: his new row dimmed. On 15, with more rows than shown,
-    the cursor to the last row and back onto him. PASS = all held, no crash. Run with --env KH2COOP_GEAR_SHARE=0 it is
-    the FORCED FAILURE CASE (gear sharing off): FAIL expected."""
+    back to the main menu with our line: not ours there; in again: his new row dimmed. The cursor to the last row: if
+    the list scrolled (+0x12), his row measured there too (dimmed in a screenshot). No 'look skips' line all run (the
+    DLL's row-count guard). PASS = all held, no crash. Run with --env KH2COOP_GEAR_SHARE=0 it is the FORCED FAILURE CASE
+    (gear sharing off): FAIL expected."""
     from PIL import Image, ImageChops, ImageFilter
     (one,) = copies
     load_both(copies, a.slot, a.room)
@@ -13813,17 +13816,25 @@ def kit_look(copies, a, out):
 
     lock = lambda v: (bench.debug("A", 32, v), time.sleep(0.8))
     ok = {}
+    m0 = one.mark()
     lock(0)
-    for scr in (15, 25):
+    for scr in (1, 15, 25):
         open_menu(scr)
         w = widget()
-        n, vis = rd(w + 0x16, 2, True), rd(w + 4, 2, True)
+        n, placed, cap = rd(w + 0x16, 2, True), rd(w + 4, 2, True), rd(w + 0x10, 2, True)
         forms = sum(1 for b in FORM_BITS if rd(rd(base + ABIL_LIST, 8), 2) & b) if scr == 15 else 0
+        members = min(rd(rd(base + CAMP_LIST, 8), 4, True), 4)
         drow, grow = party_row(2), party_row(3)
         if drow < 1 or grow < 1:
             raise bench.Failed(f"no Donald / Goofy in the party list: {drow}, {grow}")
         drow, grow = drow + forms, grow + forms
-        others = [0, grow] + ([1] if forms else [])
+        others = [0, grow] + ([1] if forms else []) + ([n - 1] if scr == 1 else [])
+        items = [item(k) for k in range(n)]
+        flags = [rd(x + 0x10, 4) if x else None for x in items]
+        real = all(items) and len(set(items)) == n and all(mult(k) == (1.0,) * 3 for k in range(n))
+        ok[f"{scr}: every counted row a row item"] = real and n <= cap
+        out.append(f"{scr}. widget rows {n}, placed {placed}, capacity {cap}; members {members}, forms {forms}; "
+                   f"row flags {sorted(set(f'{f:#x}' for f in flags if f is not None))}; items real {real}")
         to_row(0)
         free0 = shot(f"{scr}_free0")
         time.sleep(0.5)
@@ -13834,7 +13845,7 @@ def kit_look(copies, a, out):
         b_free, b_dim = (p98(free, box), p98(dim, box)) if box else (-1, -1)
         ok[f"{scr}: Donald's row dimmed, the others not"] = mult(drow) == (0.5,) * 3 and all(mult(k) == (1.0,) * 3 for k in others)
         ok[f"{scr}: his name darker in the screenshot"] = bool(box) and b_dim < b_free - 30
-        out.append(f"{scr}. rows {n} (shown {vis}), forms {forms}, Donald row {drow}, Goofy row {grow}: Donald {mult(drow)}, "
+        out.append(f"   Donald row {drow}, Goofy row {grow}: Donald {mult(drow)}, "
                    f"others {[mult(k) for k in others]}; changed region {box}, brightness {b_free} -> {b_dim}")
         m = one.mark()
         to_row(drow)
@@ -13854,11 +13865,23 @@ def kit_look(copies, a, out):
         ok[f"{scr}: locked again: dimmed, our line"] = mult(drow) == (0.5,) * 3 and bar() == ours
         out.append(f"   bar: on Donald {ours:#x}, on Goofy {on_goofy:#x}, again {back_on:#x}; unlocked {free_mult} {free_bar:#x}; "
                    f"locked again {mult(drow)} {bar():#x}")
-        if scr == 15 and n > vis:
-            to_row(n - 1)
-            to_row(drow)
-            ok["15: scrolled to the end and back: dimmed, our line"] = mult(drow) == (0.5,) * 3 and bar() == ours
-            out.append(f"   scrolled: last row {n - 1}, back on Donald: {mult(drow)} {bar():#x}")
+        to_row(n - 1)
+        scroll = rd(widget() + 0x12, 2, True)
+        if scroll > 0:  # scrolled: his row's name measured on screen again (two free shots, then locked)
+            lock(0)
+            f0 = shot(f"{scr}_scrolled_free0")
+            time.sleep(0.5)
+            f1 = shot(f"{scr}_scrolled_free")
+            lock(2)
+            d1 = shot(f"{scr}_scrolled_dim")
+            sb = name_box(f0, f1, d1)
+            sf, sd = (p98(f1, sb), p98(d1, sb)) if sb else (-1, -1)
+            ok[f"{scr}: scrolled ({scroll}): his row dimmed on screen"] = mult(drow) == (0.5,) * 3 and bool(sb) and sd < sf - 30
+            out.append(f"   scrolled {scroll} at the last row {n - 1}: Donald {mult(drow)}; changed region {sb}, brightness {sf} -> {sd}")
+        else:
+            out.append(f"   not scrolled at the last row {n - 1}")
+        to_row(drow)
+        ok[f"{scr}: back onto him from the last row: dimmed, our line"] = mult(drow) == (0.5,) * 3 and bar() == ours
         s = press("tap", "circle", wait=1500)
         left_bar = bar()
         ok[f"{scr}: back on the main menu: not our line"] = s[0] == 0 and left_bar != ours
@@ -13868,6 +13891,9 @@ def kit_look(copies, a, out):
         out.append(f"   back: screen {s[0]}, bar {left_bar:#x}; in again: {again}")
         lock(0)
     home()
+    skips = [l for l in one.since(m0) if "look skips" in l]
+    ok["no 'look skips' line (the row-count guard held)"] = not skips
+    out.append(f"'look skips' lines: {skips[:3]}")
     for k, v in ok.items():
         out.append(f"{'PASS' if v else 'FAIL'}  {k}")
     return all(ok.values()) and not one.crash and one.alive()
