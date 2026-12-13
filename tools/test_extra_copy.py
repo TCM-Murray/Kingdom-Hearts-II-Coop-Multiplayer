@@ -314,6 +314,9 @@ Scenarios:
            (Donald locked): his pick refused, RT / LT never onto him, his slots and pick list step back, his
            accessory list's confirms refused, his item list's let through; his gear and the bag unchanged. Then the world and in-field bytes and his weapon
            from 'to the title' to the load. PASS = every guard held, no crash.
+  kit_hooks TODO 3.27 step A, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: the kit lock through
+           debug command 32 (Donald locked): RT / LT predictions, his picks, RT / LT onto him, his confirms on 16, 17, 27
+           and 32 refused, back steps to 15 / 25, Goofy's toggle through. --env KH2COOP_GEAR_SHARE=0: FORCED FAILURE CASE.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
            colour multipliers (+0x17C..+0x184, L2310) written 0.5; his name's brightness measured in screenshots,
            with the cursor on him and off, and after the list is rebuilt. PASS = no crash.
@@ -13082,6 +13085,322 @@ def abil_probe(copies, a, out):
     return not one.crash
 
 
+def kit_hooks(copies, a, out):
+    """TODO 3.27 step A, one copy, scripted, --slot 57, with --env KH2COOP_TEST_KIT_HOOKS=1: the kit lock through debug
+    command 32 'gearlock' (Donald treated as the other player's; until step B the kit screens take only that lock).
+    Unlocked first: full RT and LT cycles from Sora on Abilities' 16 and Customize's 26 (the DLL's predicted row against
+    where the game lands), a support ability of Donald's toggled on and off on 16 (which code flips it; an action row's
+    confirm opens 17 instead, and square / triangle on 16 jump to other menus: run 1). Locked, no back step: his picks
+    on 15 and 25, RT / LT onto him from both neighbours, his confirms on 16, each option of 17, his confirms on 27 and 32: refused, his
+    record unchanged; back still leaves each screen; Goofy's toggle still goes through. Locked with the back step: 16, 17,
+    27 and 32 end on 15 / 25. PASS = every guard held and every prediction right, no crash. Run with
+    --env KH2COOP_GEAR_SHARE=0 it is the FORCED FAILURE CASE (the hooks off): FAIL expected."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    time.sleep(3)
+    base, h = one.game.base, one.game.h
+    rd = lambda at, n, sign=False: int.from_bytes(peek.read(h, at, n), "little", signed=sign)
+    rec = lambda cid: peek.read(h, base + RECORDS + 0x114 * (cid - 1) + 0x34, 0xCC)  # item slots .. Customize +0xFF
+    bit = lambda cid, idx: struct.unpack_from("<H", rec(cid), 0x20 + 2 * idx)[0] >> 15  # +0x54: the equipped bit
+    saved = lambda n: rd(base + CAMP_CURSOR + 2 * n, 2, True) + rd(base + CAMP_SCROLL + 2 * n, 2, True)
+
+    def camp():  # (screen, phase, the cursor's row); screen -1 with no party list (menus closed)
+        if not rd(base + CAMP_LIST, 8):
+            return -1, -1, -1
+        w = rd(base + CAMP_WIDGET, 8)
+        cur = rd(w, 2, True) + rd(w + 0x12, 2, True) if w else -1
+        return rd(base + CAMP_SCREEN, 4, True), rd(base + CAMP_PHASE, 4, True), cur
+
+    def press(*steps, wait=1200):
+        one.game.pad.run(list(steps) + ["wait", str(wait)])
+        one.lines()
+        if one.crash or not one.alive():
+            raise bench.Failed(f"the copy {'crashed' if one.crash else 'closed'}")
+        return camp()
+
+    def to_row(k):  # the cursor onto row k of the open list; False if it stops short (fewer rows)
+        for _ in range(40):
+            cur = camp()[2]
+            if cur == k:
+                return True
+            if press("tap", "down" if cur < k else "up", wait=350)[2] == cur:
+                return False
+        return False
+
+    def until(cond, t=4.0):
+        end = time.time() + t
+        while time.time() < end:
+            if cond(camp()):
+                return camp()
+            time.sleep(0.1)
+        return None
+
+    def home():  # every menu closed
+        for _ in range(8):
+            if camp()[0] == -1:
+                return
+            press("tap", "circle", wait=1000)
+        raise bench.Failed(f"the menus didn't close: {camp()}")
+
+    def open_menu(want):  # Start, then down row by row (the menu keeps its cursor) until a confirm opens `want`
+        home()
+        press("tap", "start", wait=1500)
+        for _ in range(6):
+            s = press("tap", "cross", wait=2000)
+            if s[0] == want:
+                return s
+            if s[0] != 0:
+                press("tap", "circle", wait=1200)
+            press("tap", "down", wait=400)
+        raise bench.Failed(f"Start's rows never opened screen {want}: {camp()}")
+
+    def pick(row, want):  # on a member list (15 / 25): the cursor onto `row`, confirm; the screen it ends on
+        if not to_row(row):
+            raise bench.Failed(f"member list row {row} not reached: {camp()}")
+        return press("tap", "cross", wait=2000)
+
+    def rows():  # the open Abilities list's rows: (row, id, on, record index, category, cost, style)
+        lp = rd(base + ABIL_LIST, 8)
+        n = rd(lp + 7, 1) if lp else 0
+        body = peek.read(h, lp + 0xC, 8 * n) if n else b""
+        return [(k,) + struct.unpack_from("<HBbBBb", body, 8 * k) for k in range(n)]
+
+    support = lambda r, on: r[6] == -1 and r[4] == 2 and r[2] == on and r[3] >= 0  # toggled on 16 itself (probe 1)
+
+    def free_ap():
+        lp = rd(base + ABIL_LIST, 8)
+        return rd(lp + 2, 2) - rd(lp + 4, 2) if lp else 0
+
+    def codes(m, screen):  # the codes the DLL logged for the check on `screen` since mark m
+        return [int(x.group(1)) for x in (re.search(rf"check, screen {screen}, code (-?\d+)", l) for l in one.since(m)) if x]
+
+    def cycle(key, list_n, count):  # `count` presses of RT / LT: the saved rows landed on, and the DLL's predictions
+        m, landed = one.mark(), [saved(list_n)]
+        for _ in range(count):
+            press("tap", key, wait=1300)
+            landed.append(saved(list_n))
+        pred = [int(x.group(1)) for x in (re.search(r"kit lock: (?:RT|LT) on screen \d+ from row -?\d+ of \d+: to row (-?\d+)", l)
+                                          for l in one.since(m)) if x]
+        return landed, pred
+
+    lock = lambda v: (bench.debug("A", 32, v), time.sleep(0.4))
+    ok = {}
+    lock(0)
+    # A1. Abilities, unlocked: Sora's 16, then full RT and LT cycles over 15's rows (forms included).
+    open_menu(15)
+    lp15 = rd(base + ABIL_LIST, 8)
+    s = pick(0, 16)
+    if s[0] != 16:
+        raise bench.Failed(f"Sora's Abilities didn't open: {s}")
+    lp = rd(base + ABIL_LIST, 8)
+    bits, n15 = rd(lp, 2), rd(lp + 6, 1)
+    forms = sum(1 for b in FORM_BITS if bits & b)
+    donald_row = 1 + forms
+    rt, rt_pred = cycle("r2", 15, n15)
+    lt, lt_pred = cycle("l2", 15, n15)
+    ok["A1 RT on 16: each landing as predicted"] = len(rt_pred) == n15 and rt_pred == rt[1:]
+    ok["A1 LT on 16: each landing as predicted"] = len(lt_pred) == n15 and lt_pred == lt[1:]
+    out.append(f"A1. 15's list readable before 16: {bool(lp15)}; forms {forms}, member rows {n15}; RT landed {rt}, "
+               f"predicted {rt_pred}; LT landed {lt}, predicted {lt_pred}")
+    i = rt.index(donald_row) if donald_row in rt else -1
+    before_d, after_d = (rt[i - 1], rt[i + 1]) if 0 < i < len(rt) - 1 else (None, None)
+    # A2. Donald's 16, unlocked: a support ability he can afford off -> on -> off, on 16 itself.
+    press("tap", "circle", wait=1500)
+    s = pick(donald_row, 16)
+    rs = rows()
+    plain_off = next((r for r in rs if support(r, 0) and r[5] <= free_ap()), None)
+    plain_on = next((r for r in rs if support(r, 1)), None)
+    styled = next((r for r in rs if r[6] != -1 and r[3] >= 0), None)
+    if s[0] != 16 or saved(15) != donald_row or not (plain_off and plain_on and styled):
+        raise bench.Failed(f"Donald's Abilities: {s}, saved row {saved(15)}, rows {rs}")
+    def back16():  # back onto 16 from a sub-choice
+        for _ in range(3):
+            if camp()[0] == 16:
+                return
+            press("tap", "circle", wait=1200)
+
+    def toggle(cid, row, how):  # one toggle of `row` the way A2 found: triangle on 16, or 19's option k
+        to_row(row[0])
+        if how == "triangle":
+            press("tap", "triangle", wait=1300)
+        else:
+            press("tap", "cross", wait=1500)
+            if camp()[0] == 17 + row[4] and to_row(how):
+                press("tap", "cross", wait=1300)
+        back16()
+        return bit(cid, row[3])
+
+    # How a support ability toggles (run 2: a confirm opens its sub-choice 19, whose option 0 changed nothing; probe 1's
+    # toggles never left 16): triangle first, then 19's options in turn.
+    m, how = one.mark(), None
+    for way in ("triangle", 0, 1, 2, 3):
+        if toggle(2, plain_off, way) == 1:
+            how = way
+            break
+    on1 = bit(2, plain_off[3])
+    on2 = toggle(2, plain_off, how) if how is not None else on1
+    if on2 == 1 and how is not None:  # the same way didn't turn it off: try the others once
+        for way in ("triangle", 0, 1, 2, 3):
+            if toggle(2, plain_off, way) == 0:
+                break
+        on2 = bit(2, plain_off[3])
+    toggle_codes = [l.split("kit hooks: ")[1][:60] for l in one.since(m) if "kit hooks: Abilities check, screen 1" in l]
+    if camp()[0] != 16:
+        raise bench.Failed(f"the toggles left 16: {camp()}")
+    ok["A2 unlocked: a support ability toggles on and off"] = (on1, on2) == (1, 0)
+    out.append(f"A2. Donald's support row {plain_off} (free AP {free_ap()}): toggled on by {how!r} -> {on1}, off -> {on2}; "
+               f"checks {toggle_codes}")
+    # A3. Donald Fire's 17, entered unlocked, then locked with no back step: each option refused; back leaves 17.
+    to_row(styled[0])
+    s = press("tap", "cross", wait=1500)
+    if s[0] != 17:
+        raise bench.Failed(f"the styled row's confirm didn't open 17: {s}")
+    lock(0x102)
+    tried, kept = [], True
+    for k in range(5):
+        if not to_row(k):
+            break
+        r0 = rec(2)
+        s = press("tap", "cross", wait=1300)
+        tried.append(k)
+        kept = kept and s[0] == 17 and rec(2) == r0
+    ok["A3 each option on 17 refused"] = len(tried) >= 2 and kept
+    s = press("tap", "circle", wait=1300)
+    ok["A3 back leaves 17"] = s[0] == 16
+    out.append(f"A3. 17 locked: options {tried} confirmed, all refused {kept}; back -> {s}")
+    # A4. Donald's 16 locked: a confirm on a support row that is off, one that is on, and on Donald Fire: nothing changes.
+    r0, m, seen = rec(2), one.mark(), []
+    presses = [("cross", plain_off), ("cross", plain_on), ("cross", styled)] + (
+        [("triangle", plain_off), ("triangle", plain_on)] if how == "triangle" else [])  # triangle only if it is the toggle
+    for key, row in presses:
+        to_row(row[0])
+        seen.append(press("tap", key, wait=1300)[0])
+        if seen[-1] != 16:
+            press("tap", "circle", wait=1200)
+    refused = [l for l in one.since(m) if "kit lock: Abilities check, a confirm on screen 16" in l]
+    ok["A4 16 locked: record unchanged, no 17"] = rec(2) == r0 and seen == [16] * len(presses)
+    s = press("tap", "circle", wait=1500)
+    ok["A4 back leaves 16"] = s[0] == 15
+    out.append(f"A4. 16 locked: screens after the confirms (off row, on row, Donald Fire), triangle (off, on) {seen}; record unchanged "
+               f"{rec(2) == r0}; refusal lines {len(refused)}; back -> {s}")
+    # A5. 15 locked: Donald's pick refused.
+    s = pick(donald_row, 15)
+    ok["A5 Donald's pick on 15 refused"] = s[0] == 15
+    if s[0] != 15:
+        press("tap", "circle", wait=1500)
+    out.append(f"A5. 15 locked, Donald's row {donald_row} confirmed: {s} (15 expected)")
+    # A6. RT from the row before him, LT from the row after him (the RT cycle's order): refused. Goofy's toggle goes through.
+    held = []
+    for start, key in ((before_d, "r2"), (after_d, "l2")):
+        if start is None:
+            held.append(None)
+            continue
+        s = pick(start, 16)
+        s2 = press("tap", key, wait=1300)
+        held.append(s[0] == 16 and s2[0] == 16 and saved(15) == start)
+        if start == after_d and saved(15) == start and rows():  # Goofy, if he is the row after Donald
+            g = next((r for r in rows() if support(r, 1)), None)
+            if g and how is not None:
+                off = toggle(3, g, how)
+                on = toggle(3, g, how) if off == 0 else off
+                ok["A6 Goofy's toggle goes through"] = (off, on) == (0, 1)
+                out.append(f"A6. Goofy's row {g}: toggled by {how!r} -> {off}, again -> {on}")
+        press("tap", "circle", wait=1500)
+    ok["A6 RT / LT never onto Donald"] = held == [True, True]
+    ok.setdefault("A6 Goofy's toggle goes through", False)
+    out.append(f"A6. rows before / after Donald in RT order {before_d} / {after_d}: held there {held}")
+    # A7. The back step: Donald's 16, then 17, locked with the back step: both end on 15.
+    lock(0)
+    pick(donald_row, 16)
+    lock(2)
+    b16 = until(lambda c: c[0] == 15 and c[1] == 1)
+    lock(0)
+    pick(donald_row, 16)
+    to_row(styled[0])
+    s = press("tap", "cross", wait=1500)
+    lock(2)
+    b17 = until(lambda c: c[0] == 15 and c[1] == 1, 6)
+    ok["A7 back step: 16 to 15"] = b16 is not None
+    ok["A7 back step: 17 to 15"] = s[0] == 17 and b17 is not None
+    out.append(f"A7. locked on 16: {b16}; on 17 ({s[0]}): {b17} (15 expected)")
+    lock(0)
+    # B1. Customize, unlocked: Sora's 26, full RT and LT cycles over the party rows.
+    open_menu(25)
+    n25 = rd(rd(base + CAMP_LIST, 8), 4)
+    s = pick(0, 26)
+    rt, rt_pred = cycle("r2", 25, n25)
+    lt, lt_pred = cycle("l2", 25, n25)
+    ok["B1 RT on 26 / 27: each landing as predicted"] = len(rt_pred) == n25 and rt_pred == rt[1:]
+    ok["B1 LT on 26 / 27: each landing as predicted"] = len(lt_pred) == n25 and lt_pred == lt[1:]
+    out.append(f"B1. Sora's Customize {s}; party rows {n25}; RT landed {rt}, predicted {rt_pred}; LT landed {lt}, predicted {lt_pred}")
+    i = rt.index(1) if 1 in rt else -1
+    before_d, after_d = (rt[i - 1], rt[i + 1]) if 0 < i < len(rt) - 1 else (None, None)
+    press("tap", "circle", wait=1500)
+    # B2. 25 locked: Donald's pick refused.
+    lock(0x102)
+    s = pick(1, 25)
+    ok["B2 Donald's pick on 25 refused"] = s[0] == 25
+    if s[0] != 25:
+        press("tap", "circle", wait=1500)
+    out.append(f"B2. 25 locked, Donald's row confirmed: {s} (25 expected)")
+    # B3. RT from the row before him, LT from the row after him: refused.
+    held = []
+    for start, key in ((before_d, "r2"), (after_d, "l2")):
+        if start is None:
+            held.append(None)
+            continue
+        s = pick(start, 27)
+        s2 = press("tap", key, wait=1300)
+        held.append(s[0] in (26, 27) and s2[0] == s[0] and saved(25) == start)
+        press("tap", "circle", wait=1500)
+    ok["B3 RT / LT never onto Donald"] = held == [True, True]
+    out.append(f"B3. rows before / after Donald {before_d} / {after_d}: held there {held}")
+    # B4. Donald's 27 locked: the confirms on rows 0 (battle style: no 32) and 1: nothing changes. Then 32
+    # entered unlocked and locked: its confirm refused; back leaves 32 and 27.
+    lock(0)
+    s = pick(1, 27)
+    lock(0x102)
+    r0, seen = rec(2), []
+    for key, row in (("cross", 0), ("cross", 1)):
+        to_row(row)
+        seen.append(press("tap", key, wait=1300)[0])
+        if seen[-1] != 27:
+            press("tap", "circle", wait=1200)
+    ok["B4 27 locked: record unchanged, no 32"] = s[0] == 27 and rec(2) == r0 and seen == [27, 27]
+    lock(0)
+    to_row(0)
+    s32 = press("tap", "cross", wait=1500)
+    lock(0x102)
+    style = rec(2)[0xC0]
+    to_row(0 if style else 1)
+    r0 = rec(2)
+    s = press("tap", "cross", wait=1300)
+    ok["B4 32 locked: confirm refused"] = s32[0] == 32 and rec(2) == r0
+    s = press("tap", "circle", wait=1300)
+    s2 = press("tap", "circle", wait=1500)
+    ok["B4 back leaves 32 and 27"] = s[0] == 27 and s2[0] == 25
+    out.append(f"B4. 27 locked: screens after the confirms on rows 0 and 1 {seen}, record unchanged {rec(2) == r0}; 32 "
+               f"({s32[0]}) locked confirm kept the record {rec(2) == r0}; back -> {s[0]}, {s2[0]}")
+    # B5. The back step: Donald's 27, then 32, locked with the back step: both end on 25.
+    lock(0)
+    pick(1, 27)
+    lock(2)
+    b27 = until(lambda c: c[0] == 25 and c[1] == 1)
+    lock(0)
+    pick(1, 27)
+    to_row(0)
+    s = press("tap", "cross", wait=1500)
+    lock(2)
+    b32 = until(lambda c: c[0] == 25 and c[1] == 1, 6)
+    ok["B5 back step: 27 to 25"] = b27 is not None
+    ok["B5 back step: 32 to 25"] = s[0] == 32 and b32 is not None
+    out.append(f"B5. locked on 27: {b27}; on 32 ({s[0]}): {b32} (25 expected)")
+    lock(0)
+    home()
+    for k, v in ok.items():
+        out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+    return all(ok.values()) and not one.crash
+
 def gear_hooks(copies, a, out):
     """TODO 3.26 step A1, one copy, scripted: gear sharing's three guards alone, through debug command 32 'gearlock'
     (Donald treated as the other player's): the member list's pick refused, RT / LT never onto him, his slot screen and
@@ -18123,9 +18442,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -18396,6 +18715,7 @@ def main():
             e for e in a.env if "MISS" in e or "REMOVES_COPY" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (
             ["--fade (the enemy held unhittable in phase 2)"] if getattr(a, "fade", False) else []) + (
             ["--title (the host's save reloaded under the shared set)"] if a.scenario == "gear_share" and a.title else []) + (
+            ["KH2COOP_GEAR_SHARE=0 (gear sharing's hooks off)"] if a.scenario == "kit_hooks" and "KH2COOP_GEAR_SHARE=0" in a.env else []) + (
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
             ["--over-ap (the host's Donald at his max AP)"] if getattr(a, "over_ap", False) else []) + (
             ["--zero-tags (the host's Donald tags read all its own)"] if getattr(a, "zero_tags", False) else []) + (
