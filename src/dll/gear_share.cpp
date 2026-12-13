@@ -500,6 +500,7 @@ constexpr int kAbilityCount = 80;
 constexpr std::uint16_t kEquipped = 0x8000, kAutoLimit = 0x1A1;
 constexpr std::uintptr_t kAbilityCost = 7;  // an ability's item row: its AP cost (L2336)
 bool g_rebuild[2] = {};                    // we wrote that companion: rebuild his sheet, trim his abilities
+bool g_sheetWait[2] = {};                  // that rebuild waits for the fight's end (SheetWaits): said once
 
 bool MenuOpen() { return ReadAt<std::uint8_t>(Exe(game::kOpenMenu)) != 0xFF; }
 
@@ -574,6 +575,10 @@ std::uintptr_t OwnSheet(int c) {
     }
     return 0;
 }
+
+// In a fight a companion with no sheet of his own gets none built: the pool is the enemies' too (F652). A rebuild
+// waiting on this stays in g_rebuild, so AfterWrites does it whole once the fight is over.
+bool SheetWaits(int c) { return ReadExe<std::uint32_t>(game::kBattle) && !OwnSheet(c); }
 
 // Max AP of companion i with no sheet out (in reserve he has none outside the menu, F1325): a sheet built from his
 // record and given back (RebuildSheet, F1296), again only when his record before the abilities (level, AP Boost,
@@ -688,7 +693,10 @@ void HostTrim(int i) {
         Note("gear share: %s's shared abilities are over the lower free AP (%d of %d; ours %d, the other game's %d): his "
              "ability 0x%X turned off", Name(c), used, cap, ApOrUnknown(g_ourFree[i]), ApOrUnknown(g_theirFree[i]), off[k]);
     if (!n) return;
-    RebuildSheet(c);  // the sheet's abilities follow the record (L2337)
+    if (SheetWaits(c))
+        g_rebuild[i] = true;  // AfterWrites builds it after the fight
+    else
+        RebuildSheet(c);  // the sheet's abilities follow the record (L2337)
     g_lastKit[i] = g_trimOurs[i] = kit::Read(Rec(c));  // our own write: never a change
     Note("gear share: %s trimmed: his shared abilities' AP %d of %d", Name(c),
          kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost), cap);
@@ -704,12 +712,22 @@ void AfterWrites() {
             if (g_host && shared) HostTrim(i);  // a free AP changed with no write of ours (step C)
             continue;
         }
+        if (SheetWaits(c)) {
+            if (!g_sheetWait[i])
+                Log("gear share: %s's sheet waits for the fight's end (none of his own; the pool is the enemies' too)",
+                    Name(c));
+            g_sheetWait[i] = true;
+            if (g_host && shared) HostTrim(i);  // the record's trim needs no sheet
+            continue;
+        }
         g_rebuild[i] = false;
         const int maxAp = RebuildSheet(c);
         if (maxAp <= 0) {
             Note("gear share: %s's sheet not rebuilt (none to be had): his stats wait for the next room", Name(c));
             continue;
         }
+        if (g_sheetWait[i]) Log("gear share: %s's sheet rebuilt after the fight: max AP %d", Name(c), maxAp);
+        g_sheetWait[i] = false;
         g_maxApStale[i] = false;
         auto* ab = reinterpret_cast<std::uint16_t*>(Rec(c) + kAbilities);
         int used = 0;
@@ -1666,6 +1684,7 @@ void GearShareFrame() {
             g_kitWroteFor[i] = 0;
             g_grantWait[i] = 0;
             g_maxApStale[i] = g_trimKnown[i] = g_fitsKnown[i] = g_stampSaid[i] = g_reserveKnown[i] = false;
+            g_sheetWait[i] = false;  // a rebuild still due after the load is no longer the fight's
             g_stampOff[i] = 0;
         }
         g_capAbility = 0;

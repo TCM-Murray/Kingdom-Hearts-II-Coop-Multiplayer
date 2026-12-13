@@ -14621,7 +14621,13 @@ def kit_share(copies, a, out):
     --reserve (save 20, Goofy in reserve; after step 0 instead of 1-5): R0 no sheet of his in either pool, both DLLs
     know his free AP; R1 the friend's Goofy 20 levels lower with no menu: the host counts it and trims his shared set
     to it, the friend follows, the pools' free counts unchanged, his record as written (HP and MP aside, F1327); R2 the Start menu's sheet has the max AP read in
-    reserve. FORCED FAILURE CASE: --reserve --control with the DLL from before the fix (65d2962): R0-R2 fail."""
+    reserve. FORCED FAILURE CASE: --reserve --control with the DLL from before the fix (65d2962): R0-R2 fail.
+    --fight (save 20, TODO 3.29's fight check; after step 0 instead of 1-5): both warped to the Bazaar 07/01 (programs
+    0: no enemies, the party out), the friend's game held in a fight (debug battle on, no room change), the host's not. F1 one equipped Goofy ability both have turned off in the
+    host's game: the friend's takes it, its Goofy (reserve, no sheet) gets no sheet in the fight, the rebuild's 'waits'
+    line instead, the pool as before; F2 the same on Donald (his own sheet): rebuilt at once; F3 the hold handed back:
+    Goofy's sheet rebuilt once ('after the fight'), none kept. FORCED FAILURE CASE: --fight --control with the DLL from
+    before the fix installed: F1 and F3 fail, F2 passes."""
     host, friend = copies
     slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
     rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}
@@ -15025,14 +15031,72 @@ def kit_share(copies, a, out):
             has and all(sheet[c.name] == pre[c.name] > 0 for c in copies)
         out.append(f"R2. read in reserve {pre}, his sheet with the menu open {sheet}")
 
+    def kit_fight():  # --fight: a companion with no sheet of his own gets none built in a fight (TODO 3.29)
+        battle = lambda c: rd(c, c.game.base + 0x2A11404, 4)  # game::kBattle: 0 none, 1 a fight, 2 a forced one
+        pool_free = lambda c: rd(c, c.game.base + 0x2A23950, 4, True)
+        rebuilt = lambda c, m, who: [l for l in since(c, m, f"{who}'s sheet rebuilt") if "after the fight" not in l]
+        free_line = lambda c: (said(c, "Goofy's free AP:") or ["none"])[-1][-120:]
+
+        def turn_off(who):  # one equipped ability both games' companion has (never 0x1A1), off in the host's game
+            hk, fk = kit(host, who)[0], {w & 0x7FFF for w in kit(friend, who)[0]}
+            w = next((w for w in hk if w & 0x8000 and w & 0x7FFF in fk and w & 0x7FFF not in (0, 0x1A1)), None)
+            if w is not None:
+                write_mem(host, rec(host, who) + 0x54 + 2 * hk.index(w), struct.pack("<H", w & 0x7FFF))
+            return w
+
+        # F0. The friend's game in a fight, the host's not; Goofy in reserve (no sheet), Donald in the party (his own).
+        # The save room has no party actors and so no sheets (F1337): the Bazaar with programs 0, no battle program.
+        bench.warp(0x07, 0x01, 0)
+        bench.wait("both in the Bazaar 07/01", lambda: all(c.room() == (0x07, 0x01) for c in copies), 60, copies)
+        time.sleep(8)
+        bench.debug("B", 20, 1)
+        in_fight = until(lambda: battle(friend) != 0, 6)
+        time.sleep(1)
+        menus = all(menu(c) == 0xFF for c in copies)
+        ok["F0 setup: the friend's game in a fight, the host's not; Goofy without a sheet, Donald with his own; no menu"] = \
+            in_fight and battle(host) == 0 and max_ap(friend, 3) == 0 and max_ap(friend, 2) > 0 and menus
+        free0 = pool_free(friend)
+        out.append(f"F0. battle host {battle(host)}, friend {battle(friend)}; the friend's sheets: Goofy max AP "
+                   f"{max_ap(friend, 3)}, Donald {max_ap(friend, 2)}; pool free {free0}; menus closed {menus}")
+        # F1. Goofy: the friend's game takes the change mid-fight and builds him no sheet until the fight is over.
+        m1 = friend.mark()
+        g = turn_off(3)
+        took = g is not None and until(lambda: not diffs(kit(friend, 3), kit(host, 3), 3), 8)
+        time.sleep(2)
+        waits, early = since(friend, m1, "Goofy's sheet waits for the fight's end"), rebuilt(friend, m1, "Goofy")
+        ok["F1 the friend's game took the host's Goofy change in the fight"] = took
+        ok["F1 no sheet built for Goofy in the fight: the 'waits' line, no rebuild, none of his, the pool as before"] = \
+            bool(waits) and not early and max_ap(friend, 3) == 0 and pool_free(friend) == free0 and battle(friend) != 0
+        out.append(f"F1. Goofy's 0x{(g or 0) & 0x7FFF:X} off in the host's game: taken {took}; waits {len(waits)}, rebuilt "
+                   f"{len(early)}; Goofy's free AP in the fight: host '{free_line(host)}', friend '{free_line(friend)}'")
+        # F2. Donald, his own sheet: rebuilt at once in the fight, as before the fix.
+        m2 = friend.mark()
+        d = turn_off(2)
+        took2 = d is not None and until(lambda: not diffs(kit(friend, 2), kit(host, 2), 2), 8)
+        d_now = until(lambda: rebuilt(friend, m2, "Donald"), 6)
+        ok["F2 Donald (his own sheet) took the change and was rebuilt in the fight"] = \
+            took2 and d_now and not since(friend, m2, "Donald's sheet waits") and battle(friend) != 0
+        out.append(f"F2. Donald's 0x{(d or 0) & 0x7FFF:X} off: taken {took2}; rebuilt {rebuilt(friend, m2, 'Donald')[:1]}")
+        # F3. The hold handed back: the fight is over and Goofy's waiting rebuild runs once, through the usual path.
+        m3 = friend.mark()
+        bench.debug("B", 20, 0)
+        over = until(lambda: battle(friend) == 0, 6)
+        until(lambda: since(friend, m3, "Goofy's sheet rebuilt after the fight"), 6)
+        time.sleep(2)
+        late = since(friend, m3, "Goofy's sheet rebuilt after the fight")
+        ok["F3 the fight over: Goofy's sheet rebuilt once ('after the fight'), none of his kept, the pool as before"] = \
+            over and len(late) == 1 and max_ap(friend, 3) == 0 and pool_free(friend) == free0
+        out.append(f"F3. battle {battle(friend)}; {late[:1]}; Goofy's sheet {max_ap(friend, 3)}; pool free "
+                   f"{free0} -> {pool_free(friend)}")
+
     abilities = sorted(i for i, v in items.items() if v.get("type") == "Ability")
     # 0. One kit at the start (the first sync: the friend takes the host's).
     same0 = until(lambda: not diffs(kit(friend), kit(host)), 10)
     ok["0 the same kit at the start"] = same0
     out.append(f"0. kits same {same0}; host's Donald abilities {sum(1 for w in kit(host)[0] if w)}, friend's "
                f"{sum(1 for w in kit(friend)[0] if w)}; differences {diffs(kit(friend), kit(host))[:6]}")
-    if a.cap or a.reserve:
-        kit_cap() if a.cap else kit_reserve()
+    if a.cap or a.reserve or a.fight:
+        kit_cap() if a.cap else kit_reserve() if a.reserve else kit_fight()
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(ok.values())
@@ -19979,6 +20043,7 @@ def main():
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--tags", action="store_true")  # ally_probe: the tag bytes through your save and a load
     ap.add_argument("--coop", action="store_true")  # reserve_hp: load through LOAD (CO-OP) instead of LOAD (the mod off)
+    ap.add_argument("--fight", action="store_true")  # kit_share: a companion's sheet in a fight (save 20), after step 0
     ap.add_argument("--reserve", action="store_true")  # kit_share: a companion in reserve's free AP (save 20), after step 0
     ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5
     ap.add_argument("--kit-loop", action="store_true")  # kit_share: step 5 by the friend undoing the host's style (the write-loop stop)
