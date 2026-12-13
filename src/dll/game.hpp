@@ -166,6 +166,9 @@ constexpr std::uintptr_t kTexAnimSet = 0x3CD8A0;  // (actor, pattern): a texture
 constexpr std::uintptr_t kNow = 0x717008;
 constexpr std::uintptr_t kSave = 0x9A98B0;        // the save in memory, starts with "KH2J" (F60)
 constexpr std::uintptr_t kSoraRecord = 0x9ABDA0;   // Sora's 0x114-byte character record (save+0x24F0, L121)
+constexpr std::uintptr_t kPartyEntry = 0x3E2E20;   // (world, -1 = this one) -> u8[4] party places & 0x1F, [3] the bench
+// The room's member objects: a u16 object id per party place value (exe+0x3E2E50 reads it; L2354).
+constexpr std::uintptr_t kCharObjects = 0x2A25300;
 
 // Stats.
 constexpr std::uintptr_t kSoraSlot = 0x2A23598;  // u32 HP (0 = Game Over), u32 max HP; Donald's slot 0x278 below, Goofy's below it

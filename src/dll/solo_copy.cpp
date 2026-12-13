@@ -38,10 +38,10 @@ constexpr std::uint8_t kSpawnEntryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48,
                                              0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30};
 constexpr std::uint32_t kObjPlayer = 0x236;
 constexpr std::uint32_t kRecordSize = 0x40;
-// Character -> object table (u16 each, exe+0x3E2E50 reads it): what member placeholder 0x237 resolves to when the
-// party slot holds character 0x00 (exe+0x3C32E0), i.e. how the copy is built. Building from the PLAYER
-// placeholder 0x236 instead made the new Sora the head of the actor list (bench session 28, 03:13:48).
-constexpr std::uintptr_t kCharObjects = 0x2A25300;
+// game::kCharObjects: what member placeholder 0x237 resolves to when the party slot holds character 0x00
+// (exe+0x3C32E0), i.e. how the copy is built. Building from the PLAYER placeholder 0x236 instead made the new Sora
+// the head of the actor list (bench session 28, 03:13:48).
+using game::kCharObjects;
 
 using PFN_SpawnEntry = std::uintptr_t(__fastcall*)(std::uint32_t*, std::uintptr_t);
 

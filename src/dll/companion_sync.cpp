@@ -101,7 +101,7 @@ constexpr std::uintptr_t kReviveFlags = 0x6C8;      // bit 14: an HP gain revive
 constexpr std::uintptr_t kRevive = 0x3C3C30;        // (actor, gain) -> scaled gain: clears the KO, motion 54 -> 55
 constexpr std::uint8_t kThinkBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x81, 0xB8, 0x09, 0x00, 0x00};
 // Party swaps.
-constexpr std::uintptr_t kPartyEntry = 0x3E2E20;    // (world, -1 = this one) -> u8[4] party places & 0x1F, [3] the bench
+using game::kPartyEntry;                            // (world, -1 = this one) -> u8[4] party places
 constexpr std::uintptr_t kSwapAllowed = 0x3E8F30;   // () -> the game's gate: no Limit, a bench, no swap under way
 constexpr std::uintptr_t kCanSwap = 0x3C3950;       // (member) -> here, not held, nothing bound to it
 constexpr std::uintptr_t kFieldSwap = 0x3E8F80;     // (member): starts the swap task; the entry changes at its end
