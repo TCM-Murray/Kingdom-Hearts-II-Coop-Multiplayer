@@ -1180,12 +1180,13 @@ void Send(bool valid) {
 }
 
 // ---- Step B: the look of a companion the other player has (your picks 2026-12-11) ----
-// On our member list (screen 1, running) his name is dimmed (his row's colour multipliers, F1292, set again after
-// each rebuild of the rows, which makes new ones), and with the cursor on him the help bar says who is changing his
-// gear (our message id through link_menu.cpp's lookup); the game's own line comes back once he is free. A pick of him
-// buzzes (step A1). The rows are read anew each frame, never kept.
+// On our member lists (Items' 1, and TODO 3.27 step D: Abilities' 15 and Customize's 25, the same list widget, L2347)
+// his name is dimmed (his row's colour multipliers, F1292, set again after each rebuild of the rows, which makes new
+// ones), and with the cursor on him the help bar says who is editing him (our message id through link_menu.cpp's
+// lookup; one line on all three, your pick 2026-12-13); the game's own line comes back once he is free, through each
+// screen's own setter (L2348). A pick of him buzzes (steps A1, 3.27 A). The rows are read anew each frame, never kept.
 constexpr int kMsgGear = 0x7F46;
-constexpr std::uintptr_t kRowItems = 0x28, kRowMult = 0x17C, kBarText = 0x1F8;
+constexpr std::uintptr_t kRowItems = 0x28, kListRows = 0x16, kRowMult = 0x17C, kBarText = 0x1F8;
 constexpr float kDim = 0.5f;
 std::uint8_t g_helpText[96];
 int g_helpFor = 0;  // the companion our help text names, 0 none
@@ -1198,15 +1199,29 @@ void SetRowMult(std::uintptr_t item, float want) {
     f[0] = f[1] = f[2] = want;
 }
 
+// The party row that row `row` of member list `s` (1, 15, 25) stands for, -1 none (a form row on 15).
+int ListPartyRow(int s, int row) { return s == 1 ? row : PartyRowOfList(s, row); }
+
 void LookFrame() {
+    const int s = Screen();
     std::int32_t phase = 0;
     std::uintptr_t widget = 0, rows = 0;
-    if (Screen() != 1 || !ReadAny(Exe(game::kCampPhase), &phase) || phase != 1 ||
-        !ReadAny(Exe(game::kCampList), &widget) || !widget || !ReadAny(widget + kRowItems, &rows) || !rows)
+    std::int16_t n = 0;
+    if ((s != 1 && s != 15 && s != 25) || !ReadAny(Exe(game::kCampPhase), &phase) || phase != 1 ||
+        !ReadAny(Exe(game::kCampList), &widget) || !widget || !ReadAny(widget + kRowItems, &rows) || !rows ||
+        !ReadAny(widget + kListRows, &n))
         return;
-    const int n = MemberCount();
+    // Every camp screen shares the widget: its rows are this list's only when their count is: the party, plus 15's form
+    // rows after Sora, plus 1's Stock row last (its help line is the last row's own, exe+0x3508C0).
+    const int forms = s == 15 ? FormRows() : 0;
+    if (forms < 0 || n != MemberCount() + forms + (s == 1)) {
+        static int s_skipped = -1;
+        if (s_skipped != s * 100 + n) Note("gear share: the look skips screen %d: %d rows, not its list's", s, n);
+        s_skipped = s * 100 + n;
+        return;
+    }
     for (int k = 0; k < n; ++k) {
-        const int id = RecordOfRow(k);
+        const int id = RecordOfRow(ListPartyRow(s, k));
         std::uintptr_t item = 0;
         if ((id == 2 || id == 3) && ReadAny(rows + 8 * k, &item) && item) SetRowMult(item, OtherHas(id) ? kDim : 1.0f);
     }
@@ -1215,19 +1230,21 @@ void LookFrame() {
     if (!ReadAny(widget, &cur) || !ReadAny(widget + 0x12, &scroll) || !ReadAny(Exe(game::kHelpBar), &bar) || !bar ||
         !ReadAny(bar + kBarText, &text))
         return;
-    const int id = RecordOfRow(cur + scroll);
+    const int id = RecordOfRow(ListPartyRow(s, cur + scroll));
     const int want = OtherHas(id) ? id : 0;
     const bool ours = text == reinterpret_cast<std::uintptr_t>(g_helpText);
     if (want && (!ours || want != g_helpFor)) {
         char line[80];
-        std::snprintf(line, sizeof(line), "The %s is changing %s's gear.", g_host ? "Client" : "Host", Name(want));
+        std::snprintf(line, sizeof(line), "The %s is editing %s.", g_host ? "Client" : "Host", Name(want));
         LinkMenuEncode(line, g_helpText, sizeof(g_helpText));
         g_helpFor = want;
         reinterpret_cast<void(__fastcall*)(int, char)>(Exe(game::kHelpText))(kMsgGear, 1);
         Note("gear share: the help bar names %s's editor", Name(want));
     } else if (!want && ours) {
         g_helpFor = 0;
-        reinterpret_cast<void(__fastcall*)()>(Exe(game::kMemberHelp))();  // the game's own line for the row
+        if (s == 1) reinterpret_cast<void(__fastcall*)()>(Exe(game::kMemberHelp))();  // the game's own line for the row
+        else if (s == 15) reinterpret_cast<void(__fastcall*)()>(Exe(game::kAbilityHelp))();
+        else reinterpret_cast<void(__fastcall*)(int)>(Exe(game::kCustomizeHelp))(1);  // 25's own call passes 1
     }
 }
 
