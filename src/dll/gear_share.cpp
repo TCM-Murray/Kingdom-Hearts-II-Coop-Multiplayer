@@ -158,6 +158,9 @@ constexpr std::uint64_t kKitWaitMs = 5000;
 std::uint16_t g_ourFree[2] = {kit::kUnknownAp, kit::kUnknownAp};    // this frame's, as sent
 std::uint16_t g_theirFree[2] = {kit::kUnknownAp, kit::kUnknownAp};  // the other game's, when it may count
 bool g_maxApStale[2] = {};         // we wrote his gear: his sheet's max AP waits for our rebuild
+std::uint8_t g_reserveKey[2][0x54] = {};  // no sheet of his out: his record up to the abilities his max AP was read with
+int g_reserveMax[2] = {};
+bool g_reserveKnown[2] = {};
 bool g_testApUnknown = false;      // KH2COOP_TEST_AP_UNKNOWN=1: ours sent unknown (the bench's forced case)
 std::uint64_t g_stampOff[2] = {};  // since when the other game's free AP comes with pieces unlike ours
 bool g_stampSaid[2] = {};
@@ -551,8 +554,6 @@ bool KitShared(int i) { return !KitOff(i) && PeerFresh() && !PeerKitBad(i); }
 
 // Companion c's own stat sheet, read only (no rebuild, no user taken): the pool's in-use sheet with his id, the one the
 // game's find takes (L1977, F308); 0 with none.
-// shortcut: no sheet (he isn't out) makes his free AP unknown; the plan's read through the sheet pair with no menu
-// and no fight isn't built: build it if a party without him shows in play.
 std::uintptr_t OwnSheet(int c) {
     constexpr int kPoolSheets = 80;
     constexpr std::uintptr_t kSheetSize = 0x278, kSheetId = 0x260, kSheetUsers = 0x264;
@@ -574,6 +575,22 @@ std::uintptr_t OwnSheet(int c) {
     return 0;
 }
 
+// Max AP of companion i with no sheet out (in reserve he has none outside the menu, F1325): a sheet built from his
+// record and given back (RebuildSheet, F1296), again only when his record before the abilities (level, AP Boost,
+// pieces) changes; never in a fight (the pool is the enemies' too, F652) nor with a menu open. -1 when not to be had.
+int ReserveMaxAp(int i) {
+    static_assert(sizeof g_reserveKey[0] == kAbilities, "his record up to the abilities");
+    const std::uint8_t* rec = Rec(2 + i);
+    if (g_reserveKnown[i] && !std::memcmp(rec, g_reserveKey[i], kAbilities)) return g_reserveMax[i];
+    if (MenuOpen() || ReadExe<std::uint32_t>(game::kBattle)) return -1;
+    const int max = RebuildSheet(2 + i);
+    if (max <= 0) return -1;
+    std::memcpy(g_reserveKey[i], rec, kAbilities);  // taken after the build: a write of its own is never a change
+    g_reserveMax[i] = max;
+    g_reserveKnown[i] = true;
+    return max;
+}
+
 // A free AP's stamp: the worn pieces it was read with (never the counts: two saves' can differ), to 16 bits.
 std::uint16_t SlotStamp(const Block& b) {
     std::uint32_t h = 2166136261u;
@@ -586,15 +603,16 @@ std::uint16_t SlotStamp(const Block& b) {
     return static_cast<std::uint16_t>(h ^ (h >> 16));
 }
 
-// Our free AP for companion i: his max AP (his own sheet's +0x18E, F1296) less what his equipped abilities only we have
+// Our free AP for companion i: his max AP (his own sheet's +0x18E, F1296, or ReserveMaxAp's with none) less what his equipped abilities only we have
 // cost (0x1A1, any the other kit lacks), at least 0. Unknown on any doubt: the host never trims on it. A kit write
 // leaves his max AP as it was (it follows his level and pieces, L2336); only a gear write of ours makes it wait.
 std::uint16_t OurFreeAp(int i, int* maxAp) {
     const int c = 2 + i;
     if (g_testApUnknown || !KitShared(i) || g_maxApStale[i]) return kit::kUnknownAp;
     const std::uintptr_t sheet = OwnSheet(c);
-    std::uint16_t max = 0;
-    if (!sheet || !ReadAny(sheet + kSheetMaxAp, &max) || !max) return kit::kUnknownAp;
+    std::uint16_t onSheet = 0;
+    const int max = sheet ? (ReadAny(sheet + kSheetMaxAp, &onSheet) ? onSheet : 0) : ReserveMaxAp(i);
+    if (max <= 0) return kit::kUnknownAp;
     *maxAp = max;
     const int own = kit::Cost(Rec(c), g_peer.kit[i], false, AbilityCost);
     return static_cast<std::uint16_t>(max > own ? max - own : 0);
@@ -1541,7 +1559,7 @@ void GearShareFrame() {
             g_kitWrites[i] = 0;
             g_kitWroteFor[i] = 0;
             g_grantWait[i] = 0;
-            g_maxApStale[i] = g_trimKnown[i] = g_fitsKnown[i] = g_stampSaid[i] = false;
+            g_maxApStale[i] = g_trimKnown[i] = g_fitsKnown[i] = g_stampSaid[i] = g_reserveKnown[i] = false;
             g_stampOff[i] = 0;
         }
         g_capAbility = 0;
