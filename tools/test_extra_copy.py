@@ -319,6 +319,9 @@ Scenarios:
            and 32 refused, back steps to 15 / 25, Goofy's toggle through. --env KH2COOP_GEAR_SHARE=0: FORCED FAILURE CASE.
   gear_square TODO 3.27 lead L2346, one copy, scripted, --slot 57: square from Donald's Abilities into the gear
            slots (screen 2): whose slots it shows against the gear lock's member, a locked swap, the back step.
+  kit_share TODO 3.27 step B, two copies, scripted, --slot 57 (--friend-slot N: a first sync): Donald's abilities,
+           Customize and Auto-Reload one set; the lock both ways; the host's trim; a bad kit leaves the gear shared.
+           Forced: --env B:KH2COOP_TEST_KIT_OFF=1 (must fail); --kit-loop (the write-loop stop, must pass).
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
@@ -14004,6 +14007,402 @@ def gear_strip(copies, a, out):
     return not one.crash and one.alive()
 
 
+def kit_share(copies, a, out):
+    """TODO 3.27 step B, two copies, scripted, save 57 (--friend-slot for a first sync between two saves): Donald's
+    kit (abilities' equipped bits by id, Customize, Auto-Reload by item) is one set. 0. The kits are the same at the
+    start. 1. Bench writes (a change nobody made in a menu): the host's battle style, Hi-Potion's use +0xF6, Donald
+    Thunder's style +0xFE, one of Goofy's ability bits and Goofy Bash's style +0xFD, an ability only the friend has
+    (on), one only the host has (on), Auto Limit 0x1A1 opposite in the two games, the host's Auto-Reload of slot 0's
+    item, a friend slot holding an item the host lacks with Auto-Reload ON: the friend follows the host on the shared
+    parts and keeps the rest. 2. The host toggles a support ability on Donald's Abilities (16): the friend's follows.
+    3. The friend opens Donald's 16: granted; the host's pick of Donald on 15 refused; the friend's toggle lands in the
+    host's game; once the friend leaves, the host may pick him. 3b. The friend's battle style through Customize (25, 27,
+    32) lands in the host's game. 4. The trim: the friend on Donald's gear slots (granted)
+    turns all his support abilities on (a bench write, an edit): the host applies them, trims over its max AP once the
+    friend leaves, and the friend takes the trimmed set. 5. A bad kit (a non-ability word in the friend's Donald): the
+    host refuses it, kit sharing off for Donald in both games, and the friend's accessory swap on him is still shared.
+    No write loop: the friend writes each host set at most once. PASS = every check ok, no crash.
+    FORCED FAILURE CASE: --env B:KH2COOP_TEST_KIT_OFF=1 (the friend's kit sharing off): the follow checks of 1-4 must
+    fail. FORCED FAILURE CASE that must pass: --kit-loop (step 5's cause is the friend's game undoing the host's battle
+    style 20 times: the write-loop stop turns kit sharing off in both, the gear still shared)."""
+    host, friend = copies
+    slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
+    rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}
+    marks = {c.name: c.mark() for c in copies}
+    bench.both(lambda c: scene.load_slot(c.game, slots[c.name], rooms[c.name]), copies)
+    time.sleep(10)
+    rd = lambda c, at, n, sign=False: int.from_bytes(peek.read(c.game.h, at, n), "little", signed=sign)
+    rec = lambda c, who: c.game.base + RECORDS + 0x114 * (who - 1)
+    menu = lambda c: peek.read(c.game.h, c.game.base + 0x7435D0, 1)[0]
+    import json as _json
+    items = {i["id"]: i for i in _json.load(open(os.path.join(bench.ROOT, "build", "catalog", "items.json"), encoding="utf-8"))}
+    t = rd(host, host.game.base + 0x2A25370, 8)  # the live item table (puppet.cpp kItemTable): rows of 0x18 bytes
+    n_rows = rd(host, t + 4, 4) if t else 0
+    raw = peek.read(host.game.h, t + 8, 0x18 * n_rows) if 0 < n_rows < 0x1000 else b""
+    ap_of = {int.from_bytes(raw[k:k + 2], "little"): raw[k + 7] for k in range(0, len(raw), 0x18)}
+    cost = lambda i: ap_of.get(i, 0)  # an ability's AP: its row +7 (F1317)
+    STYLED = {2: (0xA5, 0xA6, 0xA7, 0xA8), 3: (0x1A7, 0x1AD, 0x1A9)}
+
+    def kit(c, who=2):  # (abilities, styles, items, reloads) of record `who`, items / reloads below its slot count
+        r = rec(c, who)
+        n = min(rd(c, r + 0x12, 1), 8)
+        it = struct.unpack("<8H", peek.read(c.game.h, r + 0x34, 16))
+        rl = struct.unpack("<8H", peek.read(c.game.h, r + 0x44, 16))
+        return (list(struct.unpack("<80H", peek.read(c.game.h, r + 0x54, 160))), list(peek.read(c.game.h, r + 0xF4, 12)),
+                [it[i] if i < n else 0 for i in range(8)], [rl[i] if i < n else 0 for i in range(8)])
+
+    def diffs(x, y, who=2):  # companion_kit.cpp's Apply of kit y onto kit x: what it would change (empty = the same kit)
+        ab, st, it, rl = x
+        ab2, st2, it2, rl2 = y
+        ids2 = {w & 0x7FFF: w for w in ab2 if w & 0x7FFF}
+        d = [f"0x{w & 0x7FFF:X} {'on' if w & 0x8000 else 'off'}" for w in ab if w & 0x7FFF and w & 0x7FFF != 0x1A1 and
+             w & 0x7FFF in ids2 and (w ^ ids2[w & 0x7FFF]) & 0x8000]
+        d += [f"+0x{0xF4 + b:X} {st[b]} vs {st2[b]}" for b in range(8) if st[b] != st2[b]]
+        have = lambda abl, i: any(w & 0x7FFF == i for w in abl)
+        d += [f"+0x{0xFC + p:X} {st[8 + p]} vs {st2[8 + p]}" for p, i in enumerate(STYLED[who])
+              if have(ab, i) and have(ab2, i) and st[8 + p] != st2[8 + p]]
+        for k in range(8):
+            if not it[k]:
+                continue
+            nth = it[:k].count(it[k])
+            js = [j for j in range(8) if it2[j] == it[k]]
+            if nth < len(js) and bool(rl[k]) != bool(rl2[js[nth]]):
+                d.append(f"slot {k} item {it[k]} reload {rl[k]} vs {rl2[js[nth]]}")
+        return d
+
+    def camp(c):  # (screen, phase, the cursor's row); screen -1 with no party list
+        if not rd(c, c.game.base + CAMP_LIST, 8):
+            return -1, -1, -1
+        w = rd(c, c.game.base + CAMP_WIDGET, 8)
+        cur = rd(c, w, 2, True) + rd(c, w + 0x12, 2, True) if w else -1
+        return rd(c, c.game.base + CAMP_SCREEN, 4, True), rd(c, c.game.base + CAMP_PHASE, 4, True), cur
+
+    def press(c, *steps, wait=1200):
+        c.game.pad.run(list(steps) + ["wait", str(wait)])
+        for x in copies:
+            x.lines()
+            if x.crash or not x.alive():
+                raise bench.Failed(f"copy {x.name} {'crashed' if x.crash else 'closed'}: {x.crash or ''}")
+        return camp(c)
+
+    def to_row(c, k):
+        for _ in range(20):
+            cur = camp(c)[2]
+            if cur == k:
+                return True
+            if press(c, "tap", "down" if cur < k else "up", wait=350)[2] == cur:
+                return False
+        return False
+
+    def back_out(c):  # every menu of c closed (the shared pause: the host's Start closes both)
+        for _ in range(8):
+            if camp(c)[0] == -1 and menu(c) == 0xFF:
+                return
+            press(c, "tap", "circle", wait=900)
+        if menu(c) != 0xFF:
+            press(c, "tap", "start", wait=1500)
+
+    def to_start(c):  # back to c's Start menu (screen 0), never out of it: leaving it first puts up our PAUSE
+        for _ in range(6):
+            if camp(c)[0] in (0, -1):
+                return
+            press(c, "tap", "circle", wait=1000)
+
+    def close_all():  # the host's menus first, then the friend's (each Start opens both games', the shared pause)
+        back_out(host)
+        back_out(friend)
+        until(lambda: menu(host) == 0xFF and menu(friend) == 0xFF, 5)
+
+    def start_menu(c):  # c's Start menu up: the host's Start opens both games' (shared pause), else c's own
+        for _ in range(3):
+            if camp(c)[0] == 0:
+                return True
+            if camp(c)[0] > 0:
+                to_start(c)
+                continue
+            press(host if menu(host) == 0xFF else c, "tap", "start", wait=2500)
+            if camp(c)[0] == -1:
+                time.sleep(1.5)
+        out.append(f"   {c.name}: no Start menu: camp {camp(c)}, menus host {menu(host):#x} friend {menu(friend):#x}")
+        return camp(c)[0] == 0
+
+    def open_menu(c, want):  # from c's Start menu (it keeps its cursor): the row of `want`, from the row a confirm shows
+        order = [1, 15, 25, 20, 23]  # Items, Abilities, Customize, Party, Status; Journal and Config below (-1)
+        if not start_menu(c):
+            return None
+        trail = []
+        for _ in range(10):
+            s = press(c, "tap", "cross", wait=2000)
+            trail.append(s[0])
+            if s[0] == want:
+                return s
+            for _ in range(4):  # back to the Start menu (the Journal can take more than one)
+                if camp(c)[0] == 0:
+                    break
+                press(c, "tap", "circle", wait=1200)
+            step = order.index(want) - order.index(s[0]) if s[0] in order else -1  # below Status: up
+            for _ in range(abs(step)):
+                press(c, "tap", "down" if step > 0 else "up", wait=400)
+        out.append(f"   {c.name}: Start's rows never opened screen {want}: screens seen {trail}")
+        return None
+
+    def forms(c):
+        lp = rd(c, c.game.base + ABIL_LIST, 8)
+        return sum(1 for b in FORM_BITS if rd(c, lp, 2) & b) if lp else 5
+
+    def donald_abilities(c):  # c on 15: Donald's row, confirm: True on 16
+        if not to_row(c, 1 + forms(c)):
+            return False
+        return press(c, "tap", "cross", wait=2000)[0] == 16
+
+    def rows(c):  # the open Abilities list's rows: (row, id, on, record index, category, cost, style)
+        lp = rd(c, c.game.base + ABIL_LIST, 8)
+        n = rd(c, lp + 7, 1) if lp else 0
+        body = peek.read(c.game.h, lp + 0xC, 8 * n) if n else b""
+        return [(k,) + struct.unpack_from("<HBbBBb", body, 8 * k) for k in range(n)]
+
+    def toggle(c):  # on 16: triangle on a support row (category 2, no style) the bench didn't write, an on one first
+        # (turning one off is never refused for AP); its id once the record changed
+        for r in sorted(rows(c), key=lambda r: -r[2]):
+            if r[4] == 2 and r[6] == -1 and r[3] >= 0 and r[1] not in written:
+                if not to_row(c, r[0]):
+                    return None
+                ab0 = kit(c)[0]
+                press(c, "tap", "triangle", wait=1200)
+                return r[1] if kit(c)[0] != ab0 else None
+        return None
+
+    def bit(c, i, who=2):  # ability i's equipped bit in c's record `who`, None if absent
+        w = next((w for w in kit(c, who)[0] if w & 0x7FFF == i), None)
+        return None if w is None else bool(w & 0x8000)
+
+    def until(cond, t=6.0):
+        end = time.time() + t
+        while time.time() < end:
+            for x in copies:
+                x.lines()
+            if cond():
+                return True
+            time.sleep(0.2)
+        return False
+
+    since = lambda c, mark, part: [l for l in c.since(mark) if ("gear share:" in l or "kit lock:" in l) and part in l]
+    said = lambda c, part: since(c, marks[c.name], part)
+    used_ap = lambda c: sum(cost(w & 0x7FFF) for w in kit(c)[0] if w & 0x8000 and w & 0x7FFF)
+    ok = {}
+    written = set()
+    abilities = sorted(i for i, v in items.items() if v.get("type") == "Ability")
+    # 0. One kit at the start (the first sync: the friend takes the host's).
+    same0 = until(lambda: not diffs(kit(friend), kit(host)), 10)
+    ok["0 the same kit at the start"] = same0
+    out.append(f"0. kits same {same0}; host's Donald abilities {sum(1 for w in kit(host)[0] if w)}, friend's "
+               f"{sum(1 for w in kit(friend)[0] if w)}; differences {diffs(kit(friend), kit(host))[:6]}")
+    # 1. Bench writes in play with no menu: what moves and what stays.
+    hk, fk = kit(host), kit(friend)
+    have = {w & 0x7FFF for w in hk[0] + fk[0] if w}
+    spare = [i for i in abilities if i not in have and 0 < cost(i) <= 2][:2]
+    free = lambda ab: next(k for k in range(79, -1, -1) if not ab[k])
+    if len(spare) == 2:
+        only_f, only_h = spare
+        write_mem(friend, rec(friend, 2) + 0x54 + 2 * free(fk[0]), struct.pack("<H", only_f | 0x8000))
+        write_mem(host, rec(host, 2) + 0x54 + 2 * free(hk[0]), struct.pack("<H", only_h | 0x8000))
+        written |= {only_f, only_h}
+    al = {c.name: next((k for k, w in enumerate(kit(c)[0]) if w & 0x7FFF == 0x1A1), None) for c in copies}
+    for c in copies:
+        if al[c.name] is None:
+            al[c.name] = free(kit(c)[0])
+            write_mem(c, rec(c, 2) + 0x54 + 2 * al[c.name], struct.pack("<H", 0x1A1))
+    write_mem(host, rec(host, 2) + 0x54 + 2 * al["A"], struct.pack("<H", 0x1A1 | 0x8000))
+    write_mem(friend, rec(friend, 2) + 0x54 + 2 * al["B"], struct.pack("<H", 0x1A1))
+    style = (hk[1][0] + 1) % 4
+    write_mem(host, rec(host, 2) + 0xF4, bytes([style]))
+    n_host, n_friend = rd(host, rec(host, 2) + 0x12, 1), rd(friend, rec(friend, 2) + 0x12, 1)
+    x, reload_x = (2 if n_host and n_friend else 0), None  # Hi-Potion in slot 0 of both, Auto-Reload OFF, then ON in the host's
+    if x:
+        for c in copies:
+            write_mem(c, rec(c, 2) + 0x34, struct.pack("<H", x))
+            write_mem(c, rec(c, 2) + 0x44, struct.pack("<H", 0))
+        time.sleep(1.5)
+        reload_x = x
+        write_mem(host, rec(host, 2) + 0x44, struct.pack("<H", x))
+    item_style = 0 if hk[1][2] else 2  # +0xF6: Hi-Potion's (item 2) use (F1312)
+    write_mem(host, rec(host, 2) + 0xF6, bytes([item_style]))
+    both_a7 = bit(host, 0xA7) is not None and bit(friend, 0xA7) is not None
+    a7_was, a7_style = fk[1][10], (hk[1][10] + 1) % 3  # +0xFE: Donald Thunder's (0xA7) style (F1310, L2344)
+    write_mem(host, rec(host, 2) + 0xFE, bytes([a7_style]))
+    gh, gf = kit(host, 3), kit(friend, 3)  # Goofy: one ability bit both have (an on one first) and Goofy Bash's +0xFD
+    gf_ids = {w & 0x7FFF for w in gf[0] if w & 0x7FFF}
+    g_both = [w for w in gh[0] if w & 0x7FFF in gf_ids and w & 0x7FFF not in (0, 0x1A1)]
+    g_word = next((w for w in g_both if w & 0x8000), g_both[0] if g_both else None)
+    if g_word is not None:
+        write_mem(host, rec(host, 3) + 0x54 + 2 * gh[0].index(g_word), struct.pack("<H", g_word ^ 0x8000))
+    both_bash = bit(host, 0x1AD, 3) is not None and bit(friend, 0x1AD, 3) is not None
+    bash_was, bash_style = gf[1][9], (gh[1][9] + 1) % 3
+    write_mem(host, rec(host, 3) + 0xFD, bytes([bash_style]))
+    lack = next((i for i in range(7, 0, -1) if i not in kit(host)[2]), None)
+    lack_slot = n_friend - 1 if n_friend >= 2 and lack else None
+    if lack_slot is not None:
+        write_mem(friend, rec(friend, 2) + 0x34 + 2 * lack_slot, struct.pack("<H", lack))
+        write_mem(friend, rec(friend, 2) + 0x44 + 2 * lack_slot, struct.pack("<H", lack))
+    moved = until(lambda: kit(friend)[1][0] == style and x in kit(friend)[2] and
+                  bool(kit(friend)[3][kit(friend)[2].index(x)]) == bool(reload_x), 6)
+    styles_moved = until(lambda: kit(friend)[1][2] == item_style and
+                         kit(friend)[1][10] == (a7_style if both_a7 else a7_was), 4)
+    goofy_moved = g_word is not None and until(
+        lambda: bit(friend, g_word & 0x7FFF, 3) == (not g_word & 0x8000) and
+        kit(friend, 3)[1][9] == (bash_style if both_bash else bash_was) and not diffs(kit(friend, 3), kit(host, 3), 3), 4)
+    time.sleep(1.5)
+    fk1, hk1 = kit(friend), kit(host)
+    ok["1 the host's battle style and Auto-Reload moved to the friend"] = moved and x != 0
+    ok["1 the item style +0xF6 moved, Donald Thunder's +0xFE moved only if both saves have him"] = styles_moved
+    ok["1 Goofy: an ability bit and Goofy Bash's +0xFD moved to the friend"] = goofy_moved
+    ok["1 Auto Limit 0x1A1 stayed each game's own"] = bit(host, 0x1A1) is True and bit(friend, 0x1A1) is False
+    ok["1 the friend's own ability stayed on, the host's own never came"] = len(spare) == 2 and \
+        bit(friend, spare[0]) is True and bit(friend, spare[1]) is None and bit(host, spare[0]) is None
+    ok["1 the friend's slot of an item the host lacks kept its Auto-Reload"] = lack_slot is not None and \
+        fk1[3][lack_slot] == lack
+    out.append(f"1. +0xF6 {item_style} friend {kit(friend)[1][2]}; 0xA7 both {both_a7}: +0xFE {a7_style} friend "
+               f"{kit(friend)[1][10]}; Goofy 0x{(g_word or 0) & 0x7FFF:X} host {bit(host, (g_word or 0) & 0x7FFF, 3)} friend "
+               f"{bit(friend, (g_word or 0) & 0x7FFF, 3)}, 0x1AD both {both_bash}: +0xFD {bash_style} friend {kit(friend, 3)[1][9]}")
+    out.append(f"1. style {style} friend {fk1[1][0]}; slot 0 item {x} host reload {reload_x} friend "
+               f"{fk1[3][fk1[2].index(x)] if x in fk1[2] else '-'}; 0x1A1 host {bit(host, 0x1A1)} friend "
+               f"{bit(friend, 0x1A1)}; only the friend's 0x{spare[0] if spare else 0:X} {bit(friend, spare[0]) if spare else '-'}, "
+               f"only the host's 0x{spare[1] if spare else 0:X} in the friend {bit(friend, spare[1]) if spare else '-'}; "
+               f"lacked item {lack} in friend slot {lack_slot}: {fk1[3][lack_slot] if lack_slot is not None else '-'}; "
+               f"left {diffs(fk1, hk1)}")
+    # 2. The host toggles a support ability on Donald's 16; the friend's follows.
+    h16 = open_menu(host, 15) is not None and donald_abilities(host)
+    t_host = toggle(host) if h16 else None
+    close_all()
+    ok["2 the host's toggle reached the friend"] = t_host is not None and until(
+        lambda: bit(friend, t_host) == bit(host, t_host), 6)
+    out.append(f"2. host on 16 {h16}; toggled 0x{t_host or 0:X} to {bit(host, t_host) if t_host else '-'}; friend "
+               f"{bit(friend, t_host) if t_host else '-'}")
+    # 3. The friend on Donald's 16: granted, the host refused, the friend's toggle lands.
+    f16 = open_menu(friend, 15) is not None and donald_abilities(friend)
+    granted = f16 and until(lambda: said(host, "the client edits Donald"), 6)
+    h15 = open_menu(host, 15) is not None
+    to_row(host, 1 + forms(host)) if h15 else None
+    hs = press(host, "tap", "cross", wait=2000) if h15 else (-1,)
+    refused = h15 and hs[0] == 15 and bool(said(host, "kit lock: the Abilities list's pick of row"))
+    before = {w & 0x7FFF: bool(w & 0x8000) for w in kit(host)[0] if w & 0x7FFF}
+    t_friend = toggle(friend) if f16 else None
+    landed = t_friend is not None and until(  # the host's bit moved to the friend's (not merely equal already)
+        lambda: bit(host, t_friend) == bit(friend, t_friend) != before.get(t_friend), 6)
+    to_start(friend)
+    freed = until(lambda: said(host, "the client is done with Donald"), 6)
+    hs2 = press(host, "tap", "cross", wait=2000) if h15 and camp(host)[0] == 15 else camp(host)
+    close_all()
+    ok["3 the friend on Donald's 16 granted"] = bool(granted)
+    ok["3 the host's pick of Donald refused meanwhile"] = refused
+    ok["3 the friend's toggle landed in the host's game"] = landed
+    ok["3 the host may pick Donald once the friend left"] = freed and hs2[0] == 16
+    out.append(f"3. friend on 16 {f16}, granted {bool(granted)}; host's pick {hs} refused {refused}; friend toggled "
+               f"0x{t_friend or 0:X} host {bit(host, t_friend) if t_friend else '-'}; freed {freed}, host's pick then {hs2}")
+    # 3b. Customize through the menu: the friend on Donald's 27 (granted), its battle style list 32, a new style.
+    m3 = {c.name: c.mark() for c in copies}
+    f27 = open_menu(friend, 25) is not None and to_row(friend, 1) and press(friend, "tap", "cross", wait=2000)[0] == 27
+    g27 = f27 and until(lambda: since(host, m3["A"], "the client edits Donald"), 6)
+    st0, hst0, s32 = kit(friend)[1][0], kit(host)[1][0], (-1,)
+    want = next(v for v in range(3) if v not in (st0, hst0))  # a style neither game has: the host's must move
+    if g27:
+        to_row(friend, 0)
+        s32 = press(friend, "tap", "cross", wait=1500)
+        if s32[0] == 32:
+            to_row(friend, want)
+            press(friend, "tap", "cross", wait=1300)
+    moved27 = g27 and kit(friend)[1][0] == want and until(lambda: kit(host)[1][0] == want, 6)
+    close_all()
+    ok["3b the friend's battle style through Customize (25, 27, 32) landed in the host's game"] = moved27
+    out.append(f"3b. friend on Donald's 27 {f27}, granted {bool(g27)}; 32 {s32[0]}; +0xF4 friend {st0}, host {hst0}, "
+               f"row {want} -> friend "
+               f"{kit(friend)[1][0]}, host {kit(host)[1][0]}")
+    # 4. The trim: the friend granted on Donald's 16, square to his gear slots (2, F1321), every support ability on there
+    # (a bench write while granted: an edit); the host applies it, then trims to its max AP once the friend leaves.
+    m4 = {c.name: c.mark() for c in copies}
+    f4 = open_menu(friend, 15) is not None and donald_abilities(friend)
+    lp = rd(friend, friend.game.base + ABIL_LIST, 8) if f4 else 0
+    max_ap = rd(friend, lp + 2, 2) if lp else 0
+    fs = press(friend, "tap", "square", wait=2000) if f4 else (-1,)
+    g4 = fs[0] == 2 and until(lambda: since(host, m4["A"], "the client edits Donald"), 6)
+    ab = kit(friend)[0]
+    support = {w & 0x7FFF for w in ab if w & 0x7FFF and items.get(w & 0x7FFF, {}).get("type") == "Ability" and
+               w & 0x7FFF not in written and w & 0x7FFF not in STYLED[2] and w & 0x7FFF != 0x1A1}
+    if g4:
+        write_mem(friend, rec(friend, 2) + 0x54, struct.pack("<80H", *(w | 0x8000 if w & 0x7FFF in support else w for w in ab)))
+    applied = g4 and until(lambda: all(bit(host, i) for i in support if bit(host, i) is not None), 6)
+    host_used = used_ap(host)
+    rebuilt = said(host, "Donald's sheet rebuilt from the shared set")  # the host's own max AP: it trims against that
+    mh = re.search(r"max AP (\d+)", rebuilt[-1]) if rebuilt else None
+    host_max = int(mh.group(1)) if mh else 0
+    close_all()
+    trimmed = until(lambda: since(host, m4["A"], "is over his AP"), 10)
+    settled = until(lambda: not diffs(kit(friend), kit(host)), 8)
+    over = since(host, m4["A"], "Donald's sheet rebuilt from the shared set")
+    m = re.search(r"max AP (\d+), his abilities' AP (\d+)", over[-1]) if over else None
+    ok["4 the friend's edit (every support ability on) applied in the host's game"] = applied
+    if a.friend_slot and applied and 0 < host_used <= host_max:  # another save's Donald: his set may fit the host's AP
+        out.append(f"4. the friend's set ({host_used} AP in the host's game) fits the host's max AP {host_max}: no trim due")
+        ok["4 no trim while the set fits the host's own max AP; the friend took the host's set"] = not trimmed and settled
+    else:
+        ok["4 setup: the friend's set costs more than the host's max AP"] = applied and host_used > host_max > 0
+        ok["4 the host trimmed to its max AP, the friend took the trimmed set"] = bool(trimmed) and m is not None and \
+            int(m.group(2)) <= int(m.group(1)) and settled
+        ok["4 the trim left 0x1A1 and each game's own ability alone"] = bool(trimmed) and bit(host, 0x1A1) is True and \
+            bit(friend, 0x1A1) is False and len(spare) == 2 and bit(friend, spare[0]) is True and bit(host, spare[1]) is True
+    out.append(f"4. friend on 16 {f4} (its max AP {max_ap}, the host's {host_max}), square to {fs}, granted {bool(g4)}; support {len(support)}; applied "
+               f"{applied}, the host's AP used then {host_used}; trimmed {bool(trimmed)}: "
+               f"{[l[-110:] for l in since(host, m4['A'], 'is over his AP')][:4]}; last rebuild "
+               f"{over[-1][-80:] if over else '-'}; kits same after {settled}; friend's AP used {used_ap(friend)}")
+    # 5. A bad kit: kit sharing off for Donald, his gear still shared.
+    writes_pre5 = said(friend, "takes the host's abilities and Customize")
+    if not a.env or not any("KIT_OFF" in e for e in a.env):
+        # Room for the swap: the trim left Donald at his max AP, and a swap that lowers it would stop at the AP dialog.
+        hab = kit(host)[0]
+        write_mem(host, rec(host, 2) + 0x54, struct.pack("<80H", *(w & 0x7FFF if w & 0x7FFF in support else w for w in hab)))
+        room = until(lambda: not diffs(kit(friend), kit(host)) and used_ap(friend) < max_ap, 6)
+        out.append(f"5. support abilities off in the host's game: the friend followed {room} (AP used host "
+                   f"{used_ap(host)}, friend {used_ap(friend)})")
+        fk5 = kit(friend)
+        bad_at = free(fk5[0])
+        m5 = {c.name: c.mark() for c in copies}
+        if a.kit_loop:  # FORCED: the friend's game keeps undoing the host's battle style: the write-loop stop
+            for _ in range(20):
+                write_mem(friend, rec(friend, 2) + 0xF4, bytes([(kit(host)[1][0] + 1) % 4]))
+                time.sleep(0.1)
+        else:
+            write_mem(friend, rec(friend, 2) + 0x54 + 2 * bad_at, struct.pack("<H", 0x0001))
+        f5 = open_menu(friend, 15) is not None and donald_abilities(friend)
+        fs5 = press(friend, "tap", "square", wait=2000) if f5 else (-1,)
+        refuser, other = (friend, host) if a.kit_loop else (host, friend)
+        why = "written twice and it didn't stick" if a.kit_loop else "an ability word isn't an ability"
+        off_h = until(lambda: [l for l in since(refuser, m5[refuser.name], "are no longer shared until our next load")
+                               if why in l], 8)
+        off_f = until(lambda: since(other, m5[other.name], "not shared (the other game turned it off)"), 4)
+        g5 = until(lambda: since(host, m5["A"], "the client edits Donald"), 6)
+        gear0 = peek.read(host.game.h, rec(host, 2), 0x34)
+        swapped = False
+        if g5 and fs5[0] == 2:
+            to_row(friend, 1 + rd(friend, rec(friend, 2) + 0x10, 1))
+            if press(friend, "tap", "cross", wait=1500)[0] == 8:
+                press(friend, "tap", "down", wait=500)
+                press(friend, "tap", "cross", wait=1500)
+                swapped = until(lambda: peek.read(host.game.h, rec(host, 2), 0x34) != gear0, 6)
+        if not a.kit_loop:
+            write_mem(friend, rec(friend, 2) + 0x54 + 2 * bad_at, struct.pack("<H", 0))
+        close_all()
+        cause = "a write that doesn't stick" if a.kit_loop else "a bad kit"
+        ok[f"5 {cause}: kit sharing off for Donald in both games"] = bool(off_h) and bool(off_f)
+        ok[f"5 {cause}: the friend still granted and its accessory swap shared"] = g5 and swapped
+        out.append(f"5. {cause} (bad word at {bad_at}): the refuser off {bool(off_h)}, friend off {off_f}, granted {g5}, swap shared {swapped}")
+    # --kit-loop's step 5 writes one host set twice by design (the stop): only the writes before it count here.
+    writes = writes_pre5 if a.kit_loop else said(friend, "takes the host's abilities and Customize")
+    ok["no write loop (each host set written once)"] = not any("write 2" in l for l in writes)
+    out.append(f"friend's kit writes: {len(writes)}; refusals {[l[-100:] for l in said(host, 'refused') + said(friend, 'refused')][:4]}")
+    for k, v in ok.items():
+        out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+    return all(ok.values())
+
 def gear_share(copies, a, out):
     """TODO 3.26 step A2, two copies, scripted: Donald's and Goofy's gear, one set. The host opens the Start menu (the
     client's follows, the shared pause). 1. The client changes Donald's first accessory: the host's Donald wears it,
@@ -18715,7 +19114,7 @@ def hit_fx(copies, a, out):
 
 ONE_COPY = {"vanilla_rc", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -18740,6 +19139,7 @@ def main():
     ap.add_argument("--kind", action="store_true")  # chest_pose --together: after the control, two openings in the host's game
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--kit-loop", action="store_true")  # kit_share: step 5 by the friend undoing the host's style (the write-loop stop)
     ap.add_argument("--grey", action="store_true")  # gear_probe: Donald's member row dimmed and skipped (L2309, L2310)
     ap.add_argument("--drive", action="store_true")  # blade_swap: the friend's Valor + Revert first
     ap.add_argument("--forms-only", action="store_true")  # blade: only step 4 (the form Keyblades)
@@ -18987,6 +19387,8 @@ def main():
             ["--fade (the enemy held unhittable in phase 2)"] if getattr(a, "fade", False) else []) + (
             ["--title (the host's save reloaded under the shared set)"] if a.scenario == "gear_share" and a.title else []) + (
             ["KH2COOP_GEAR_SHARE=0 (gear sharing's hooks off)"] if a.scenario == "kit_hooks" and "KH2COOP_GEAR_SHARE=0" in a.env else []) + (
+            ["KH2COOP_TEST_KIT_OFF=1 (the friend's kit sharing off)"] if a.scenario == "kit_share" and any("KIT_OFF=1" in e for e in a.env) else []) + (
+            ["--kit-loop (the friend's game keeps undoing the host's battle style)"] if a.scenario == "kit_share" and getattr(a, "kit_loop", False) else []) + (
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
             ["--over-ap (the host's Donald at his max AP)"] if getattr(a, "over_ap", False) else []) + (
             ["--zero-tags (the host's Donald tags read all its own)"] if getattr(a, "zero_tags", False) else []) + (
