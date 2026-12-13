@@ -26,10 +26,26 @@ void Put(std::uint8_t* r, std::size_t at, std::uint16_t v) { std::memcpy(r + at,
 
 int Slots(const std::uint8_t* r) { return r[kItemCount] < kSlots ? r[kItemCount] : kSlots; }
 
-int Find(const std::uint16_t* words, std::uint16_t id) {
+// The `nth` copy (0 the first) of ability `id` in `words`, -1 none: Sparrow's list holds 0x195 three times (F1340).
+int Find(const std::uint16_t* words, std::uint16_t id, int nth = 0) {
     for (int k = 0; k < kAbilities; ++k)
-        if ((words[k] & kIdMask) == id) return k;
+        if ((words[k] & kIdMask) == id && nth-- == 0) return k;
     return -1;
+}
+
+// Which copy of its id word `k` of `words` is (0 the first).
+int Occurrence(const std::uint16_t* words, int k) {
+    int n = 0;
+    for (int j = 0; j < k; ++j) n += (words[j] & kIdMask) == (words[k] & kIdMask);
+    return n;
+}
+
+void Words(const std::uint8_t* r, std::uint16_t* out) { std::memcpy(out, r + kAbilityWords, 2 * kAbilities); }
+
+// Word `k` of `ours` is shared: its copy is in `theirs` too (never Auto Limit 0x1A1).
+bool SharedAt(const std::uint16_t* ours, int k, const Kit& theirs) {
+    const std::uint16_t id = ours[k] & kIdMask;
+    return id && id != kAutoLimit && Find(theirs.ability, id, Occurrence(ours, k)) >= 0;
 }
 
 // The slot of `items` (n of them) holding `item` for the `nth` time (0 the first), -1 none.
@@ -80,8 +96,8 @@ bool Apply(std::uint8_t* r, int c, const Kit& theirs) {
     for (int k = 0; k < kAbilities; ++k) {
         const std::uint16_t id = ours[k] & kIdMask;
         if (!id || id == kAutoLimit) continue;
-        const int j = Find(theirs.ability, id);
-        if (j < 0) continue;  // only our save has it: ours
+        const int j = Find(theirs.ability, id, Occurrence(ours, k));
+        if (j < 0) continue;  // only our save has this copy: ours
         const auto want = static_cast<std::uint16_t>((ours[k] & kIdMask) | (theirs.ability[j] & kOn));
         if (want != ours[k]) {
             Put(r, kAbilityWords + 2 * k, want);
@@ -115,9 +131,7 @@ const char* Fits(const Kit& k, bool (*isAbility)(std::uint16_t)) {
     for (int a = 0; a < kAbilities; ++a) {
         const std::uint16_t id = k.ability[a] & kIdMask;
         if (!id) continue;
-        if (!isAbility(id)) return "an ability word isn't an ability";
-        for (int b = 0; b < a; ++b)
-            if ((k.ability[b] & kIdMask) == id) return "an ability twice";
+        if (!isAbility(id)) return "an ability word isn't an ability";  // an id twice is fine: matched by copy (F1340)
     }
     if (k.style[0] > 5) return "the battle style over 5";
     for (int b = 1; b < kStyles; ++b)
@@ -130,24 +144,31 @@ const char* Fits(const Kit& k, bool (*isAbility)(std::uint16_t)) {
     return nullptr;
 }
 
-bool Has(const Kit& k, std::uint16_t id) { return Find(k.ability, id) >= 0; }
+bool Has(const Kit& k, std::uint16_t id, int nth) { return Find(k.ability, id, nth) >= 0; }
 
-static bool SharedId(const Kit& theirs, std::uint16_t id) { return id && id != kAutoLimit && Find(theirs.ability, id) >= 0; }
+int Occurrence(const std::uint8_t* r, int k) {
+    std::uint16_t words[kAbilities];
+    Words(r, words);
+    return Occurrence(words, k);
+}
 
 int Cost(const std::uint8_t* r, const Kit& theirs, bool shared, int (*cost)(std::uint16_t)) {
+    std::uint16_t words[kAbilities];
+    Words(r, words);
     int sum = 0;
-    for (int k = 0; k < kAbilities; ++k) {
-        const std::uint16_t w = Get(r, kAbilityWords + 2 * k), id = w & kIdMask;
-        if ((w & kOn) && id && SharedId(theirs, id) == shared) sum += cost(id);
-    }
+    for (int k = 0; k < kAbilities; ++k)
+        if ((words[k] & kOn) && (words[k] & kIdMask) && SharedAt(words, k, theirs) == shared)
+            sum += cost(words[k] & kIdMask);
     return sum;
 }
 
 int Trim(std::uint8_t* r, const Kit& theirs, int cap, int (*cost)(std::uint16_t), std::uint16_t* off) {
+    std::uint16_t words[kAbilities];
+    Words(r, words);  // a turn-off keeps the id, so each word's copy number holds through the loop
     int used = Cost(r, theirs, true, cost), n = 0;
     for (int k = kAbilities - 1; k >= 0 && used > cap; --k) {
-        const std::uint16_t w = Get(r, kAbilityWords + 2 * k), id = w & kIdMask;
-        if (!(w & kOn) || !SharedId(theirs, id)) continue;
+        const std::uint16_t w = words[k], id = w & kIdMask;
+        if (!(w & kOn) || !SharedAt(words, k, theirs)) continue;
         used -= cost(id);
         Put(r, kAbilityWords + 2 * k, id);
         off[n++] = id;
@@ -187,14 +208,14 @@ bool SelfCheck() {
     const auto isAbility = [](std::uint16_t id) { return id >= 0x52; };
     const auto refused = [&](int which) {
         Kit k = t;
-        if (which == 0) k.ability[5] = 0x52;  // an id twice
+        if (which == 0) k.ability[5] = 0x52;  // an id twice: fine (F1340), matched by copy
         if (which == 1) k.style[3] = 3;       // an item style over 2
         if (which == 2) k.reload[0] = 3;      // Auto-Reload of an item the slot doesn't hold
         if (which == 3) k.ability[6] = 1;     // a word that isn't an ability
         if (which == 4) k.reload[5] = 1;      // a leftover word in an empty slot: fine (F1323)
         return Fits(k, isAbility) != nullptr;
     };
-    const bool fits = !Fits(t, isAbility) && refused(0) && refused(1) && refused(2) && refused(3) && !refused(4);
+    const bool fits = !Fits(t, isAbility) && !refused(0) && refused(1) && refused(2) && refused(3) && !refused(4);
     // The AP: ours now 0xA5 (made on, 1 AP), 0x1A1 on (1), 0x52 on (3), 0x100 on (5, only ours). Shared 4, ours alone 6;
     // a trim to 1 takes 0x52 (the last shared one on) and keeps 0xA5, 0x1A1 and 0x100.
     const auto ap = [](std::uint16_t id) { return id == 0x52 ? 3 : id == 0x100 ? 5 : 1; };
@@ -204,7 +225,24 @@ bool SelfCheck() {
     const bool trim = Trim(ours, t, 1, ap, off) == 1 && off[0] == 0x52 && Get(ours, kAbilityWords) == (0xA5 | kOn) &&
                       Get(ours, kAbilityWords + 2) == (kAutoLimit | kOn) && Get(ours, kAbilityWords + 6) == (0x100 | kOn) &&
                       Cost(ours, t, true, ap) == 1 && Trim(ours, t, 1, ap, off) == 0;
-    return changed && abilities && styles && reload && same && fits && costs && trim;
+    // Copies (Sparrow's 0x195, F1340), the lists in different orders: our n-th copy takes their n-th; a third copy only
+    // ours stays ours, never counted shared nor trimmed.
+    alignas(8) std::uint8_t o[kRecordSize] = {}, p[kRecordSize] = {};
+    const std::uint16_t oa[] = {0x195 | kOn, 0x60, 0x195, 0x195 | kOn};  // ours: copy 0 on, 1 off, 2 on (only ours)
+    const std::uint16_t pa[] = {0x60, 0x195, 0x195 | kOn};              // theirs: copy 0 off, 1 on
+    for (int k = 0; k < 4; ++k) Put(o, kAbilityWords + 2 * k, oa[k]);
+    for (int k = 0; k < 3; ++k) Put(p, kAbilityWords + 2 * k, pa[k]);
+    const Kit q = Read(p);
+    const auto one = [](std::uint16_t) { return 1; };
+    const bool occApply = Apply(o, 3, q) && Get(o, kAbilityWords) == 0x195 &&
+                          Get(o, kAbilityWords + 4) == (0x195 | kOn) && Get(o, kAbilityWords + 6) == (0x195 | kOn) &&
+                          Same(o, 3, q);
+    const bool occFind = Has(q, 0x195, 1) && !Has(q, 0x195, 2) && Occurrence(o, 3) == 2 && Occurrence(o, 1) == 0;
+    const bool occCost = Cost(o, q, true, one) == 1 && Cost(o, q, false, one) == 1;
+    const bool occTrim = Trim(o, q, 0, one, off) == 1 && off[0] == 0x195 && Get(o, kAbilityWords + 4) == 0x195 &&
+                         Get(o, kAbilityWords + 6) == (0x195 | kOn);
+    return changed && abilities && styles && reload && same && fits && costs && trim && occApply && occFind &&
+           occCost && occTrim;
 }
 
 }  // namespace kh2coop::kit

@@ -164,7 +164,8 @@ bool g_reserveKnown[2] = {};
 bool g_testApUnknown = false;      // KH2COOP_TEST_AP_UNKNOWN=1: ours sent unknown (the bench's forced case)
 std::uint64_t g_stampOff[2] = {};  // since when the other game's free AP comes with pieces unlike ours
 bool g_stampSaid[2] = {};
-std::uint16_t g_capAbility = 0;    // the ability whose row a confirm on 16 opened 17-19 for, and its member
+std::uint16_t g_capAbility = 0;    // the ability whose row a confirm on 16 opened 17-19 for, its record word and member
+int g_capIndex = -1;
 int g_capFor = 0;
 kit::Kit g_fitsFor[2] = {};        // the other game's kit last checked, and the answer
 const char* g_fitsWhy[2] = {};
@@ -1343,19 +1344,26 @@ void LockNote(const char* fmt, A... a) {  // the lock's own lines: the row dumps
     if (g_lockLogs++ < 200) Log(fmt, a...);
 }
 
-bool AbilityOn(int c, std::uint16_t id) {
+// The record word of companion c the cap is about: `index`, the list row's own, while that word still holds `id` (the
+// list is a copy made on entry), else the first copy of `id`; -1 none.
+int AbilityWord(int c, std::uint16_t id, int index) {
     const auto* ab = reinterpret_cast<const std::uint16_t*>(Rec(c) + kAbilities);
+    if (index >= 0 && index < kAbilityCount && (ab[index] & ~kEquipped) == id) return index;
     for (int k = 0; k < kAbilityCount; ++k)
-        if ((ab[k] & ~kEquipped) == id) return On(ab[k]);
-    return false;
+        if ((ab[k] & ~kEquipped) == id) return k;
+    return -1;
 }
 
 // The cap (your pick): turning on an ability both saves have is refused when the shared abilities' AP plus its cost
-// would pass the lower known free AP. Turning one off, a style, and an ability only we have never are.
-bool OverCap(int c, std::uint16_t id, const char* how) {
+// would pass the lower known free AP. Turning one off, a style, and an ability only we have never are. With an id
+// twice (Sparrow's 0x195, F1340) it's about the copy the row stands for, matched with the other game's same copy.
+bool OverCap(int c, std::uint16_t id, int index, const char* how) {
     const int i = c - 2;
     const int cap = Cap(i);
-    if (cap < 0 || !KitShared(i) || id == kAutoLimit || !kit::Has(g_peer.kit[i], id) || AbilityOn(c, id)) return false;
+    if (cap < 0 || !KitShared(i) || id == kAutoLimit) return false;
+    const int k = AbilityWord(c, id, index);
+    const bool on = k >= 0 && On(reinterpret_cast<const std::uint16_t*>(Rec(c) + kAbilities)[k]);
+    if (on || !kit::Has(g_peer.kit[i], id, k >= 0 ? kit::Occurrence(Rec(c), k) : 0)) return false;
     const int cost = AbilityCost(id), used = kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost);
     if (used + cost <= cap) return false;
     LockNote("kit cap: %s's ability 0x%X (%d AP) refused (%s): the shared abilities' AP %d would pass %d (free AP ours "
@@ -1364,9 +1372,10 @@ bool OverCap(int c, std::uint16_t id, const char* how) {
     return true;
 }
 
-// The ability of the Abilities list's row under the cursor on 16 (a copy made on entry, read only while 16 runs);
-// false for none or a row outside the record (index -1: the worn piece's own ability, F1317, never shared).
-bool CursorAbility(std::uint16_t* id) {
+// The ability of the Abilities list's row under the cursor on 16 (a copy made on entry, read only while 16 runs) and
+// its record word; false for none or a row outside the record (index -1: the worn piece's own ability, F1317, never
+// shared).
+bool CursorAbility(std::uint16_t* id, int* index) {
     std::uintptr_t widget = 0, list = 0;
     std::int16_t cur = 0, scroll = 0;
     std::uint8_t rows = 0;
@@ -1378,6 +1387,7 @@ bool CursorAbility(std::uint16_t* id) {
         !ReadAny(list + 0xC + 8 * r, &row) || static_cast<std::int8_t>(row >> 24) < 0)
         return false;
     *id = static_cast<std::uint16_t>(row);
+    *index = static_cast<std::int8_t>(row >> 24);
     return true;
 }
 
@@ -1386,15 +1396,18 @@ bool CursorAbility(std::uint16_t* id) {
 bool CapRefused(int s, int code, int c) {
     if (s == 16) {
         std::uint16_t id = 0;
-        const bool known = CursorAbility(&id);
+        int index = -1;
+        const bool known = CursorAbility(&id, &index);
         if (code >= 0) {
             g_capAbility = known ? id : 0;
+            g_capIndex = index;
             g_capFor = c;
             return false;
         }
-        return code == kQuickToggle && known && OverCap(c, id, "triangle on 16");
+        return code == kQuickToggle && known && OverCap(c, id, index, "triangle on 16");
     }
-    return s >= 17 && s <= 19 && code >= 0 && g_capFor == c && g_capAbility && OverCap(c, g_capAbility, "a confirm on 17-19");
+    return s >= 17 && s <= 19 && code >= 0 && g_capFor == c && g_capAbility &&
+           OverCap(c, g_capAbility, g_capIndex, "a confirm on 17-19");
 }
 
 // The kit lock's answer to check `check` (0 Abilities, 1 Customize) on screen `s` with `code`: true refuses it.
