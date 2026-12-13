@@ -54,6 +54,7 @@
 
 #include <windows.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -153,6 +154,22 @@ std::uint64_t g_kitWroteAt[2] = {};
 constexpr std::uint64_t kKitRewriteMs = 3000;  // writes of one host set further apart are a new change here, not a loop
 std::uint64_t g_grantWait[2] = {};    // host: since when the client asks with a kit unlike ours
 constexpr std::uint64_t kKitWaitMs = 5000;
+// 3.27 step C: free AP and the cap (docs/ABILITY_SHARE_PLAN.md 'Free AP, the cap and the host's trim').
+std::uint16_t g_ourFree[2] = {kit::kUnknownAp, kit::kUnknownAp};    // this frame's, as sent
+std::uint16_t g_theirFree[2] = {kit::kUnknownAp, kit::kUnknownAp};  // the other game's, when it may count
+bool g_maxApStale[2] = {};         // we wrote his gear: his sheet's max AP waits for our rebuild
+bool g_testApUnknown = false;      // KH2COOP_TEST_AP_UNKNOWN=1: ours sent unknown (the bench's forced case)
+std::uint64_t g_stampOff[2] = {};  // since when the other game's free AP comes with pieces unlike ours
+bool g_stampSaid[2] = {};
+std::uint16_t g_capAbility = 0;    // the ability whose row a confirm on 16 opened 17-19 for, and its member
+int g_capFor = 0;
+kit::Kit g_fitsFor[2] = {};        // the other game's kit last checked, and the answer
+const char* g_fitsWhy[2] = {};
+bool g_fitsKnown[2] = {};
+kit::Kit g_trimOurs[2] = {}, g_trimTheirs[2] = {};  // host: what its trim last looked at
+int g_trimCap[2] = {};
+bool g_trimKnown[2] = {};
+int g_apLogs = 0, g_kitOffLogs = 0;
 // The other game's newest packet.
 Packet g_peer{};
 bool g_peerKnown = false;
@@ -515,32 +532,180 @@ int AbilityCost(std::uint16_t a) {
 
 bool On(std::uint16_t a) { return (a & kEquipped) && (a & ~kEquipped); }
 
+// ---- 3.27 step C: free AP and the host's trim (docs/ABILITY_SHARE_PLAN.md 'Free AP, the cap and the host's trim') ----
+constexpr std::uint8_t kAbilityType = 19;  // an item row's +2 for an ability (OpenKH Item.Type)
+
+bool IsAbility(std::uint16_t id) { return ItemType(id) == kAbilityType; }
+
+// The other game's kit is safe to apply (nullptr), else why not; checked again only when its bytes change.
+const char* PeerKitBad(int i) {
+    if (!g_fitsKnown[i] || std::memcmp(&g_fitsFor[i], &g_peer.kit[i], offsetof(kit::Kit, freeAp)) != 0) {
+        g_fitsFor[i] = g_peer.kit[i];
+        g_fitsWhy[i] = kit::Fits(g_peer.kit[i], IsAbility);
+        g_fitsKnown[i] = true;
+    }
+    return g_fitsWhy[i];
+}
+
+bool KitShared(int i) { return !KitOff(i) && PeerFresh() && !PeerKitBad(i); }
+
+// Companion c's own stat sheet, read only (no rebuild, no user taken): the pool's in-use sheet with his id, the one the
+// game's find takes (L1977, F308); 0 with none.
+// shortcut: no sheet (he isn't out) makes his free AP unknown; the plan's read through the sheet pair with no menu
+// and no fight isn't built: build it if a party without him shows in play.
+std::uintptr_t OwnSheet(int c) {
+    constexpr int kPoolSheets = 80;
+    constexpr std::uintptr_t kSheetSize = 0x278, kSheetId = 0x260, kSheetUsers = 0x264;
+    static_assert((game::kSheetPoolEnd - game::kSheetPool) / kSheetSize == kPoolSheets, "the pool's 80 sheets");
+    std::int32_t freeCount = 0;
+    if (!ReadAny(Exe(game::kSheetsFree), &freeCount) || freeCount < 0 || freeCount > kPoolSheets) return 0;
+    bool isFree[kPoolSheets] = {};
+    for (int k = 0; k < freeCount; ++k) {  // the free indices (i32) start at the pool's end
+        std::int32_t at = -1;
+        if (!ReadAny(Exe(game::kSheetPoolEnd) + 4 * k, &at)) return 0;
+        if (at >= 0 && at < kPoolSheets) isFree[at] = true;
+    }
+    for (int k = 0; k < kPoolSheets; ++k) {
+        const std::uintptr_t sheet = Exe(game::kSheetPool) + kSheetSize * k;
+        std::int32_t id = 0, users = 0;
+        if (!isFree[k] && ReadAny(sheet + kSheetId, &id) && id == c && ReadAny(sheet + kSheetUsers, &users) && users > 0)
+            return sheet;
+    }
+    return 0;
+}
+
+// A free AP's stamp: the worn pieces it was read with (never the counts: two saves' can differ), to 16 bits.
+std::uint16_t SlotStamp(const Block& b) {
+    std::uint32_t h = 2166136261u;
+    const auto mix = [&h](const void* p, std::size_t n) {
+        for (std::size_t k = 0; k < n; ++k) h = (h ^ static_cast<const std::uint8_t*>(p)[k]) * 16777619u;
+    };
+    mix(&b.weapon, sizeof(b.weapon));
+    mix(b.armor, sizeof(b.armor));
+    mix(b.acc, sizeof(b.acc));
+    return static_cast<std::uint16_t>(h ^ (h >> 16));
+}
+
+// Our free AP for companion i: his max AP (his own sheet's +0x18E, F1296) less what his equipped abilities only we have
+// cost (0x1A1, any the other kit lacks), at least 0. Unknown on any doubt: the host never trims on it. A kit write
+// leaves his max AP as it was (it follows his level and pieces, L2336); only a gear write of ours makes it wait.
+std::uint16_t OurFreeAp(int i, int* maxAp) {
+    const int c = 2 + i;
+    if (g_testApUnknown || !KitShared(i) || g_maxApStale[i]) return kit::kUnknownAp;
+    const std::uintptr_t sheet = OwnSheet(c);
+    std::uint16_t max = 0;
+    if (!sheet || !ReadAny(sheet + kSheetMaxAp, &max) || !max) return kit::kUnknownAp;
+    *maxAp = max;
+    const int own = kit::Cost(Rec(c), g_peer.kit[i], false, AbilityCost);
+    return static_cast<std::uint16_t>(max > own ? max - own : 0);
+}
+
+// The other game's free AP for companion i when it may count: from a game synced to the host's epoch, read with the
+// pieces he wears here. Pieces unlike ours for 5 s are logged once.
+std::uint16_t TheirFreeAp(int i) {
+    if (!KitShared(i)) return kit::kUnknownAp;
+    const kit::Kit& k = g_peer.kit[i];
+    const bool synced = g_host ? g_peer.synced[i] == g_epoch[i] : g_syncedKnown[i] && g_synced[i] == g_peer.epoch[i];
+    if (k.freeAp == kit::kUnknownAp || !synced) return kit::kUnknownAp;
+    if (k.apStamp == SlotStamp(ReadBlock(2 + i))) {
+        g_stampOff[i] = 0;
+        g_stampSaid[i] = false;
+        return k.freeAp;
+    }
+    const std::uint64_t now = GetTickCount64();
+    if (!g_stampOff[i]) g_stampOff[i] = now;
+    if (now - g_stampOff[i] > 5000 && !g_stampSaid[i]) {
+        g_stampSaid[i] = true;
+        Log("gear share: %s: the other game's free AP comes with pieces unlike his here for 5 s: not counted", Name(2 + i));
+    }
+    return kit::kUnknownAp;
+}
+
+// The lower known free AP of companion i, -1 with neither known.
+int Cap(int i) {
+    const std::uint16_t a = g_ourFree[i], b = g_theirFree[i];
+    if (a == kit::kUnknownAp) return b == kit::kUnknownAp ? -1 : b;
+    return b == kit::kUnknownAp || a < b ? a : b;
+}
+
+int ApOrUnknown(std::uint16_t v) { return v == kit::kUnknownAp ? -1 : v; }
+
+// Once a frame in play: both free AP values, a change logged (the bench reads them).
+void ApFrame() {
+    for (int i = 0; i < 2; ++i) {
+        int max = 0;
+        const std::uint16_t ours = OurFreeAp(i, &max), theirs = TheirFreeAp(i);
+        if ((ours != g_ourFree[i] || theirs != g_theirFree[i]) && g_apLogs++ < 300)
+            Log("gear share: %s's free AP: ours %d (max AP %d), the other game's %d (-1 unknown)", Name(2 + i),
+                ApOrUnknown(ours), max, ApOrUnknown(theirs));
+        g_ourFree[i] = ours;
+        g_theirFree[i] = theirs;
+    }
+}
+
+// Host, his kit shared, nobody on him and our menu closed: shared abilities costing more than the lower known free AP
+// lose the last ones (your pick: the host trims, both follow; never on an unknown value). Looked at again only when his
+// kit, the other kit or the cap changed.
+void HostTrim(int i) {
+    const int c = 2 + i;
+    const int cap = Cap(i);
+    if (cap < 0) {
+        g_trimKnown[i] = false;
+        return;
+    }
+    const kit::Kit ours = kit::Read(Rec(c));
+    constexpr std::size_t kBytes = offsetof(kit::Kit, freeAp);
+    if (g_trimKnown[i] && g_trimCap[i] == cap && !std::memcmp(&g_trimOurs[i], &ours, kBytes) &&
+        !std::memcmp(&g_trimTheirs[i], &g_peer.kit[i], kBytes))
+        return;
+    g_trimKnown[i] = true;
+    g_trimCap[i] = cap;
+    g_trimOurs[i] = ours;
+    g_trimTheirs[i] = g_peer.kit[i];
+    const int used = kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost);
+    if (used <= cap) return;
+    std::uint16_t off[kit::kAbilities];
+    const int n = kit::Trim(Rec(c), g_peer.kit[i], cap, AbilityCost, off);
+    for (int k = 0; k < n; ++k)
+        Note("gear share: %s's shared abilities are over the lower free AP (%d of %d; ours %d, the other game's %d): his "
+             "ability 0x%X turned off", Name(c), used, cap, ApOrUnknown(g_ourFree[i]), ApOrUnknown(g_theirFree[i]), off[k]);
+    if (!n) return;
+    RebuildSheet(c);  // the sheet's abilities follow the record (L2337)
+    g_lastKit[i] = g_trimOurs[i] = kit::Read(Rec(c));  // our own write: never a change
+    Note("gear share: %s trimmed: his shared abilities' AP %d of %d", Name(c),
+         kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost), cap);
+}
+
 void AfterWrites() {
     if (MenuOpen()) return;  // its close rebuilds first (F1291)
     for (int i = 0; i < 2; ++i) {
         const int c = 2 + i;
-        if (!g_rebuild[i] || OtherHas(c) || g_hold[i]) continue;
+        if (OtherHas(c) || g_hold[i]) continue;
+        const bool shared = KitShared(i);
+        if (!g_rebuild[i]) {
+            if (g_host && shared) HostTrim(i);  // a free AP changed with no write of ours (step C)
+            continue;
+        }
         g_rebuild[i] = false;
         const int maxAp = RebuildSheet(c);
         if (maxAp <= 0) {
             Note("gear share: %s's sheet not rebuilt (none to be had): his stats wait for the next room", Name(c));
             continue;
         }
+        g_maxApStale[i] = false;
         auto* ab = reinterpret_cast<std::uint16_t*>(Rec(c) + kAbilities);
         int used = 0;
         for (int k = 0; k < kAbilityCount; ++k)
             if (On(ab[k])) used += AbilityCost(ab[k]);
         const int was = used;
-        // With his kit shared (3.27) only the host trims, and only abilities both saves have: the client takes its set.
-        const bool shared = !KitOff(i) && PeerFresh();
-        if (shared && !g_host) {
-            Note("gear share: %s's sheet rebuilt from the shared set: max AP %d, his abilities' AP %d (the host trims)",
-                 Name(c), maxAp, used);
+        // With his kit shared (3.27) only the host trims, against both games' free AP (HostTrim, from the next frame).
+        if (shared) {
+            Note("gear share: %s's sheet rebuilt from the shared set: max AP %d, his abilities' AP %d%s", Name(c), maxAp,
+                 used, g_host ? "" : " (the host trims)");
             continue;
         }
         for (int k = kAbilityCount - 1; k >= 0 && used > maxAp; --k) {
-            const auto id = static_cast<std::uint16_t>(ab[k] & ~kEquipped);
-            if (!On(ab[k]) || (shared && (id == kAutoLimit || !kit::Has(g_peer.kit[i], id)))) continue;
+            if (!On(ab[k])) continue;
             used -= AbilityCost(ab[k]);
             Note("gear share: %s is over his AP (%d of %d): his ability 0x%X turned off", Name(c), was, maxAp,
                  ab[k] & ~kEquipped);
@@ -555,15 +720,11 @@ void AfterWrites() {
 }
 
 // ---- 3.27: the kits (docs/ABILITY_SHARE_PLAN.md 'The lock') ----
-constexpr std::uint8_t kAbilityType = 19;  // an item row's +2 for an ability (OpenKH Item.Type)
-
-bool IsAbility(std::uint16_t id) { return ItemType(id) == kAbilityType; }
-
 void TurnKitOff(int i, const char* whose, const char* why) {
     if (g_kitOff[i]) return;
-    g_kitOff[i] = true;
-    Note("gear share: %s's abilities and Customize are no longer shared until our next load: %s kit refused (%s); his "
-         "gear still is", Name(2 + i), whose, why);
+    g_kitOff[i] = true;  // once per companion and load: its own line, never lost under Note's cap
+    Log("gear share: %s's abilities and Customize are no longer shared until our next load: %s kit refused (%s); his "
+        "gear still is", Name(2 + i), whose, why);
 }
 
 // After any kit write of ours: his sheet follows (L2337), the write is never a change of ours, and a kit screen of his
@@ -580,7 +741,7 @@ void KitWritten(int c) {
 // place from the other game's kit instead, so the clear is never an edit.
 void KitRefill(int c) {
     const int i = c - 2;
-    if (KitOff(i) || !g_lastKitKnown[i] || !PeerFresh() || kit::Fits(g_peer.kit[i], IsAbility)) return;
+    if (KitOff(i) || !g_lastKitKnown[i] || !PeerFresh() || PeerKitBad(i)) return;
     const kit::Kit now = kit::Read(Rec(c));
     std::uint32_t slots = 0;
     for (int k = 0; k < kit::kSlots; ++k)
@@ -593,7 +754,7 @@ void KitRefill(int c) {
 void TakeClientKit(int c) {
     const int i = c - 2;
     if (KitOff(i)) return;
-    if (const char* bad = kit::Fits(g_peer.kit[i], IsAbility)) return TurnKitOff(i, "the client's", bad);
+    if (const char* bad = PeerKitBad(i)) return TurnKitOff(i, "the client's", bad);
     if (kit::Same(Rec(c), c, g_peer.kit[i])) return;
     kit::Apply(Rec(c), c, g_peer.kit[i]);
     KitWritten(c);
@@ -604,7 +765,7 @@ void TakeClientKit(int c) {
 bool KitReady(int c) {
     const int i = c - 2;
     if (KitOff(i)) return true;
-    if (const char* bad = kit::Fits(g_peer.kit[i], IsAbility)) {
+    if (const char* bad = PeerKitBad(i)) {
         TurnKitOff(i, "the client's", bad);
         return true;
     }
@@ -629,7 +790,7 @@ void FollowHostKit(int c) {
     const int i = c - 2;
     if (KitOff(i)) return;
     const kit::Kit& h = g_peer.kit[i];
-    if (const char* bad = kit::Fits(h, IsAbility)) return TurnKitOff(i, "the host's", bad);
+    if (const char* bad = PeerKitBad(i)) return TurnKitOff(i, "the host's", bad);
     if (kit::Same(Rec(c), c, h)) return;
     const std::uint32_t hash = kit::Hash(h);
     const std::uint64_t now = GetTickCount64();
@@ -653,6 +814,8 @@ void WriteBlock(int c, const Block& b, bool counts, std::uint32_t theirTags) {
     std::memcpy(&weapon, r, 2);
     if (weapon != b.weapon && b.weapon) AddWeaponRow(c, b.weapon);
     g_rebuild[c - 2] = true;
+    g_maxApStale[c - 2] = true;  // his max AP follows the pieces at our rebuild (AfterWrites)
+    if (EditingNow() == c && OnKitScreens(Screen())) g_kitKick[c - 2] = true;  // their lists show the old max AP
     std::memcpy(r, &b.weapon, 2);
     std::memcpy(r + kArmors, b.armor, sizeof(b.armor));
     std::memcpy(r + kAccs, b.acc, sizeof(b.acc));
@@ -979,6 +1142,8 @@ void Send(bool valid) {
             p.block[i] = ReadBlock(2 + i);
             p.tags[i] = StoredTags(2 + i, p.block[i]);
             p.kit[i] = kit::Read(Rec(2 + i));
+            p.kit[i].freeAp = g_ourFree[i];
+            p.kit[i].apStamp = SlotStamp(p.block[i]);
         }
         if (g_testKitOff || g_kitOff[i]) p.kitOff |= static_cast<std::uint8_t>(1 << i);
         p.edits[i] = g_edits[i];
@@ -1124,6 +1289,60 @@ void LockNote(const char* fmt, A... a) {  // the lock's own lines: the row dumps
     if (g_lockLogs++ < 200) Log(fmt, a...);
 }
 
+bool AbilityOn(int c, std::uint16_t id) {
+    const auto* ab = reinterpret_cast<const std::uint16_t*>(Rec(c) + kAbilities);
+    for (int k = 0; k < kAbilityCount; ++k)
+        if ((ab[k] & ~kEquipped) == id) return On(ab[k]);
+    return false;
+}
+
+// The cap (your pick): turning on an ability both saves have is refused when the shared abilities' AP plus its cost
+// would pass the lower known free AP. Turning one off, a style, and an ability only we have never are.
+bool OverCap(int c, std::uint16_t id, const char* how) {
+    const int i = c - 2;
+    const int cap = Cap(i);
+    if (cap < 0 || !KitShared(i) || id == kAutoLimit || !kit::Has(g_peer.kit[i], id) || AbilityOn(c, id)) return false;
+    const int cost = AbilityCost(id), used = kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost);
+    if (used + cost <= cap) return false;
+    LockNote("kit cap: %s's ability 0x%X (%d AP) refused (%s): the shared abilities' AP %d would pass %d (free AP ours "
+             "%d, the other game's %d)", Name(c), id, cost, how, used, cap, ApOrUnknown(g_ourFree[i]),
+             ApOrUnknown(g_theirFree[i]));
+    return true;
+}
+
+// The ability of the Abilities list's row under the cursor on 16 (a copy made on entry, read only while 16 runs);
+// false for none or a row outside the record (index -1: the worn piece's own ability, F1317, never shared).
+bool CursorAbility(std::uint16_t* id) {
+    std::uintptr_t widget = 0, list = 0;
+    std::int16_t cur = 0, scroll = 0;
+    std::uint8_t rows = 0;
+    std::uint64_t row = 0;
+    if (!ReadAny(Exe(game::kCampList), &widget) || !widget || !ReadAny(widget, &cur) || !ReadAny(widget + 0x12, &scroll))
+        return false;
+    const int r = cur + scroll;
+    if (r < 0 || !ReadAny(Exe(game::kAbilityList), &list) || !list || !ReadAny(list + 7, &rows) || r >= rows ||
+        !ReadAny(list + 0xC + 8 * r, &row) || static_cast<std::int8_t>(row >> 24) < 0)
+        return false;
+    *id = static_cast<std::uint16_t>(row);
+    return true;
+}
+
+// The cap on the Abilities screens of companion c, whose editor we are: triangle's quick change on 16, and any confirm
+// on 17-19, the sub-choice a confirm on 16 opened for its row (F1315, F1318; any option there may turn it on).
+bool CapRefused(int s, int code, int c) {
+    if (s == 16) {
+        std::uint16_t id = 0;
+        const bool known = CursorAbility(&id);
+        if (code >= 0) {
+            g_capAbility = known ? id : 0;
+            g_capFor = c;
+            return false;
+        }
+        return code == kQuickToggle && known && OverCap(c, id, "triangle on 16");
+    }
+    return s >= 17 && s <= 19 && code >= 0 && g_capFor == c && g_capAbility && OverCap(c, g_capAbility, "a confirm on 17-19");
+}
+
 // The kit lock's answer to check `check` (0 Abilities, 1 Customize) on screen `s` with `code`: true refuses it.
 bool KitRefused(int check, int s, int code) {
     const char* what = check ? "Customize" : "Abilities";
@@ -1160,7 +1379,8 @@ bool KitRefused(int check, int s, int code) {
         return refused;
     }
     const int id = MemberNow(s);
-    if ((code < 0 && code != kQuickToggle) || MayEdit(id)) return false;
+    if (code < 0 && code != kQuickToggle) return false;
+    if (MayEdit(id)) return check == 0 && (id == 2 || id == 3) && CapRefused(s, code, id);
     LockNote("kit lock: %s check, a confirm on screen %d (code %d) for record %d refused: not ours to edit now", what, s,
              code, id);
     return true;
@@ -1285,6 +1505,8 @@ void GearShareInit(bool host) {
         if (kit && !g_kitHooks) Log("gear share: the kit's self-check FAILED: kit sharing off");
         g_testKitOff = EnvInt("KH2COOP_TEST_KIT_OFF", 0) == 1;
         if (g_testKitOff) Log("gear share: TEST setting: kit sharing off here (KIT_OFF)");
+        g_testApUnknown = EnvInt("KH2COOP_TEST_AP_UNKNOWN", 0) == 1;
+        if (g_testApUnknown) Log("gear share: TEST setting: our free AP sent unknown (AP_UNKNOWN)");
     }
     g_takeOk = std::memcmp(reinterpret_cast<const void*>(Exe(game::kItemTake)), kItemTakeBytes, sizeof(kItemTakeBytes)) == 0;
     g_testHoldMs = EnvInt("KH2COOP_TEST_GEAR_EPOCH_HOLD_MS", 0);
@@ -1319,13 +1541,17 @@ void GearShareFrame() {
             g_kitWrites[i] = 0;
             g_kitWroteFor[i] = 0;
             g_grantWait[i] = 0;
+            g_maxApStale[i] = g_trimKnown[i] = g_fitsKnown[i] = g_stampSaid[i] = false;
+            g_stampOff[i] = 0;
         }
+        g_capAbility = 0;
     }
     wasValid = valid;
     for (int i = 0; i < 2; ++i)
         if (KitOff(i) != g_kitOffSeen[i]) {
             g_kitOffSeen[i] = KitOff(i);
-            Note("gear share: %s's abilities and Customize %s", Name(2 + i),
+            if (g_kitOffLogs++ < 100)
+                Log("gear share: %s's abilities and Customize %s", Name(2 + i),
                  g_kitOffSeen[i] ? (g_kitOff[i] ? "not shared (we refused a kit)"
                                     : g_kitHooks && !g_testKitOff ? "not shared (the other game turned it off)"
                                                                   : "not shared (no hooks, or the TEST setting KIT_OFF)")
@@ -1337,10 +1563,12 @@ void GearShareFrame() {
         TagsFrame();
         if (g_host) HostFrame();
         else ClientFrame();
+        ApFrame();
         AfterWrites();
         Snapshot();
     } else {
         g_snapOk = false;  // a gap: the next change may be a load's, never the strip's
+        g_ourFree[0] = g_ourFree[1] = g_theirFree[0] = g_theirFree[1] = kit::kUnknownAp;
     }
     LookFrame();
     KitLogFrame();

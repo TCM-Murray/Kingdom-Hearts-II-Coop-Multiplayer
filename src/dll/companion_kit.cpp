@@ -132,6 +132,29 @@ const char* Fits(const Kit& k, bool (*isAbility)(std::uint16_t)) {
 
 bool Has(const Kit& k, std::uint16_t id) { return Find(k.ability, id) >= 0; }
 
+static bool SharedId(const Kit& theirs, std::uint16_t id) { return id && id != kAutoLimit && Find(theirs.ability, id) >= 0; }
+
+int Cost(const std::uint8_t* r, const Kit& theirs, bool shared, int (*cost)(std::uint16_t)) {
+    int sum = 0;
+    for (int k = 0; k < kAbilities; ++k) {
+        const std::uint16_t w = Get(r, kAbilityWords + 2 * k), id = w & kIdMask;
+        if ((w & kOn) && id && SharedId(theirs, id) == shared) sum += cost(id);
+    }
+    return sum;
+}
+
+int Trim(std::uint8_t* r, const Kit& theirs, int cap, int (*cost)(std::uint16_t), std::uint16_t* off) {
+    int used = Cost(r, theirs, true, cost), n = 0;
+    for (int k = kAbilities - 1; k >= 0 && used > cap; --k) {
+        const std::uint16_t w = Get(r, kAbilityWords + 2 * k), id = w & kIdMask;
+        if (!(w & kOn) || !SharedId(theirs, id)) continue;
+        used -= cost(id);
+        Put(r, kAbilityWords + 2 * k, id);
+        off[n++] = id;
+    }
+    return n;
+}
+
 std::uint32_t Hash(const Kit& k) {
     std::uint32_t h = 2166136261u;
     const auto* p = reinterpret_cast<const std::uint8_t*>(&k);
@@ -172,7 +195,16 @@ bool SelfCheck() {
         return Fits(k, isAbility) != nullptr;
     };
     const bool fits = !Fits(t, isAbility) && refused(0) && refused(1) && refused(2) && refused(3) && !refused(4);
-    return changed && abilities && styles && reload && same && fits;
+    // The AP: ours now 0xA5 (made on, 1 AP), 0x1A1 on (1), 0x52 on (3), 0x100 on (5, only ours). Shared 4, ours alone 6;
+    // a trim to 1 takes 0x52 (the last shared one on) and keeps 0xA5, 0x1A1 and 0x100.
+    const auto ap = [](std::uint16_t id) { return id == 0x52 ? 3 : id == 0x100 ? 5 : 1; };
+    Put(ours, kAbilityWords, 0xA5 | kOn);
+    std::uint16_t off[kAbilities] = {};
+    const bool costs = Cost(ours, t, true, ap) == 4 && Cost(ours, t, false, ap) == 6;
+    const bool trim = Trim(ours, t, 1, ap, off) == 1 && off[0] == 0x52 && Get(ours, kAbilityWords) == (0xA5 | kOn) &&
+                      Get(ours, kAbilityWords + 2) == (kAutoLimit | kOn) && Get(ours, kAbilityWords + 6) == (0x100 | kOn) &&
+                      Cost(ours, t, true, ap) == 1 && Trim(ours, t, 1, ap, off) == 0;
+    return changed && abilities && styles && reload && same && fits && costs && trim;
 }
 
 }  // namespace kh2coop::kit

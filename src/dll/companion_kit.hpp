@@ -16,7 +16,7 @@ struct Kit {
     std::uint16_t item[kSlots];         // record +0x34 below the slot count +0x12, else 0
     std::uint16_t reload[kSlots];       // record +0x44 below the slot count: with an item, it with Auto-Reload ON, else
                                         // 0; an empty slot may keep a leftover word (F1323)
-    std::uint16_t freeAp, apStamp;      // step C (the cap); kUnknownAp until then
+    std::uint16_t freeAp, apStamp;      // the sender's free AP (kUnknownAp: unknown) and the worn pieces it's read with
 };
 #pragma pack(pop)
 
@@ -32,6 +32,12 @@ bool Same(const std::uint8_t* record, int c, const Kit& theirs);
 // A kit from the other PC is safe to apply: nullptr, else why not.
 const char* Fits(const Kit& k, bool (*isAbility)(std::uint16_t));
 bool Has(const Kit& k, std::uint16_t id);  // ability `id` is in the kit, on or off
+// The AP of the abilities equipped in `record`: with `shared`, those `theirs` has too (never Auto Limit 0x1A1), else
+// the rest (ours alone). `cost` gives an ability's AP.
+int Cost(const std::uint8_t* record, const Kit& theirs, bool shared, int (*cost)(std::uint16_t));
+// Turns off `record`'s last equipped shared abilities (from the end; never 0x1A1 nor one only we have) until the shared
+// ones cost at most `cap`; their ids into `off` (room for kAbilities). How many it turned off.
+int Trim(std::uint8_t* record, const Kit& theirs, int cap, int (*cost)(std::uint16_t), std::uint16_t* off);
 std::uint32_t Hash(const Kit& k);
 bool SelfCheck();
 
