@@ -329,6 +329,9 @@ Scenarios:
            reserve, no sheet: his free AP known, the host trims to the friend's; forced: --control, the DLL before it.
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
+  kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
+           member lists through debug command 32: Donald dimmed (floats and screenshots), our help line on him, the
+           game's back unlocked and off him. --env KH2COOP_GEAR_SHARE=0: FORCED FAILURE CASE.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
            colour multipliers (+0x17C..+0x184, L2310) written 0.5; his name's brightness measured in screenshots,
            with the cursor on him and off, and after the list is rebuilt. PASS = no crash.
@@ -13721,6 +13724,155 @@ def kit_jump(copies, a, out):
     out.append(f"verdict: {len(jumps)} jump(s) into 16-19 / 26-33; saved row names the shown companion in all: {not bad}")
     return not bad and not one.crash
 
+def kit_look(copies, a, out):
+    """TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' member list (15) and Customize's
+    (25), through debug command 32 'gearlock' (Donald treated as the other player's). On each list, the cursor on Sora:
+    locked, Donald's row dimmed (its floats 0.5 and its name darker in screenshots, the changed region his row), Goofy's,
+    Sora's and a form row untouched; the cursor onto him: our help line (the bar's text ours, the DLL's note); onto Goofy:
+    the game's line; back onto him: ours; unlocked there: his row and the game's line back; locked again: dimmed and ours;
+    back to the main menu with our line: not ours there; in again: his new row dimmed. On 15, with more rows than shown,
+    the cursor to the last row and back onto him. PASS = all held, no crash. Run with --env KH2COOP_GEAR_SHARE=0 it is
+    the FORCED FAILURE CASE (gear sharing off): FAIL expected."""
+    from PIL import Image, ImageChops, ImageFilter
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    time.sleep(3)
+    base, h = one.game.base, one.game.h
+    rd = lambda at, n, sign=False: int.from_bytes(peek.read(h, at, n), "little", signed=sign)
+    widget = lambda: rd(base + CAMP_WIDGET, 8)
+    item = lambda k: rd(rd(widget() + 0x28, 8) + 8 * k, 8)
+    mult = lambda k: tuple(round(f, 2) for f in struct.unpack("<3f", peek.read(h, item(k) + 0x17C, 12)))
+    bar = lambda: rd(rd(base + 0xBEE860, 8) + 0x1F8, 8)
+
+    def camp():  # (screen, phase, the cursor's row); screen -1 with no party list (menus closed)
+        if not rd(base + CAMP_LIST, 8):
+            return -1, -1, -1
+        w = widget()
+        return rd(base + CAMP_SCREEN, 4, True), rd(base + CAMP_PHASE, 4, True), (rd(w, 2, True) + rd(w + 0x12, 2, True) if w else -1)
+
+    def press(*steps, wait=1200):
+        one.game.pad.run(list(steps) + ["wait", str(wait)])
+        one.lines()
+        if one.crash or not one.alive():
+            raise bench.Failed(f"the copy {'crashed' if one.crash else 'closed'}")
+        return camp()
+
+    def to_row(k):
+        for _ in range(40):
+            cur = camp()[2]
+            if cur == k:
+                time.sleep(0.6)
+                return
+            if press("tap", "down" if cur < k else "up", wait=350)[2] == cur:
+                break
+        raise bench.Failed(f"row {k} not reached: {camp()}")
+
+    def home():
+        for _ in range(8):
+            if camp()[0] == -1:
+                return
+            press("tap", "circle", wait=1000)
+        raise bench.Failed(f"the menus didn't close: {camp()}")
+
+    def open_menu(want):  # Start, then down row by row (the menu keeps its cursor) until a confirm opens `want`
+        home()
+        press("tap", "start", wait=1500)
+        for _ in range(6):
+            s = press("tap", "cross", wait=2000)
+            if s[0] == want:
+                return s
+            if s[0] != 0:
+                press("tap", "circle", wait=1200)
+            press("tap", "down", wait=400)
+        raise bench.Failed(f"Start's rows never opened screen {want}: {camp()}")
+
+    def shot(tag):
+        path = os.path.join(OUT, f"kit_look_{tag}.png")
+        bench.screenshot(one.hwnd, path)
+        return path
+
+    def p98(path, box):
+        v = sorted(Image.open(path).convert("L").crop(box).getdata())
+        return v[int(len(v) * 0.98)] if v else -1
+
+    def name_box(p0, p1, p2):  # the dimmed name: the 24-px band with the most pixels changed from p1 to p2 but not
+        # from p0 to p1 (two free shots: the cursor's pulse and the sparkle move on their own), the changes in it
+        g = lambda p: Image.open(p).convert("L")
+        mask = lambda a, b: ImageChops.difference(g(a), g(b)).point(lambda v: 255 if v > 24 else 0)
+        d = ImageChops.subtract(mask(p1, p2), mask(p0, p1).filter(ImageFilter.MaxFilter(9)))
+        W, H = d.size
+        rows = [sum(1 for v in d.crop((0, y, W, y + 1)).getdata() if v) for y in range(H)]
+        best = max(range(H - 24), key=lambda y: sum(rows[y:y + 24]))
+        bb = d.crop((0, best, W, best + 24)).getbbox()
+        return (bb[0], best + bb[1], bb[2], best + bb[3]) if bb else None
+
+    def party_row(rid):  # the party list's row of record `rid`
+        lst = rd(base + CAMP_LIST, 8)
+        n = min(rd(lst, 4, True), 4)
+        return next((k for k in range(n) if rd(lst + 0xA + 0x20 * k, 2, True) == rid), -1)
+
+    lock = lambda v: (bench.debug("A", 32, v), time.sleep(0.8))
+    ok = {}
+    lock(0)
+    for scr in (15, 25):
+        open_menu(scr)
+        w = widget()
+        n, vis = rd(w + 0x16, 2, True), rd(w + 4, 2, True)
+        forms = sum(1 for b in FORM_BITS if rd(rd(base + ABIL_LIST, 8), 2) & b) if scr == 15 else 0
+        drow, grow = party_row(2), party_row(3)
+        if drow < 1 or grow < 1:
+            raise bench.Failed(f"no Donald / Goofy in the party list: {drow}, {grow}")
+        drow, grow = drow + forms, grow + forms
+        others = [0, grow] + ([1] if forms else [])
+        to_row(0)
+        free0 = shot(f"{scr}_free0")
+        time.sleep(0.5)
+        free = shot(f"{scr}_free")
+        lock(2)
+        dim = shot(f"{scr}_dim")
+        box = name_box(free0, free, dim)
+        b_free, b_dim = (p98(free, box), p98(dim, box)) if box else (-1, -1)
+        ok[f"{scr}: Donald's row dimmed, the others not"] = mult(drow) == (0.5,) * 3 and all(mult(k) == (1.0,) * 3 for k in others)
+        ok[f"{scr}: his name darker in the screenshot"] = bool(box) and b_dim < b_free - 30
+        out.append(f"{scr}. rows {n} (shown {vis}), forms {forms}, Donald row {drow}, Goofy row {grow}: Donald {mult(drow)}, "
+                   f"others {[mult(k) for k in others]}; changed region {box}, brightness {b_free} -> {b_dim}")
+        m = one.mark()
+        to_row(drow)
+        ours = bar()
+        named = [l for l in one.since(m) if "help bar names Donald" in l]
+        shot(f"{scr}_hover")
+        to_row(grow)
+        on_goofy = bar()
+        to_row(drow)
+        back_on = bar()
+        ok[f"{scr}: our line on him, the game's on Goofy, ours again"] = len(named) >= 1 and on_goofy != ours and back_on == ours
+        lock(0)
+        free_mult, free_bar = mult(drow), bar()
+        shot(f"{scr}_unlocked_on")
+        lock(2)
+        ok[f"{scr}: unlocked on him: his row and the game's line back"] = free_mult == (1.0,) * 3 and free_bar != ours
+        ok[f"{scr}: locked again: dimmed, our line"] = mult(drow) == (0.5,) * 3 and bar() == ours
+        out.append(f"   bar: on Donald {ours:#x}, on Goofy {on_goofy:#x}, again {back_on:#x}; unlocked {free_mult} {free_bar:#x}; "
+                   f"locked again {mult(drow)} {bar():#x}")
+        if scr == 15 and n > vis:
+            to_row(n - 1)
+            to_row(drow)
+            ok["15: scrolled to the end and back: dimmed, our line"] = mult(drow) == (0.5,) * 3 and bar() == ours
+            out.append(f"   scrolled: last row {n - 1}, back on Donald: {mult(drow)} {bar():#x}")
+        s = press("tap", "circle", wait=1500)
+        left_bar = bar()
+        ok[f"{scr}: back on the main menu: not our line"] = s[0] == 0 and left_bar != ours
+        s = press("tap", "cross", wait=2000)
+        again = mult(drow) if s[0] == scr else None
+        ok[f"{scr}: in again: his new row dimmed"] = again == (0.5,) * 3
+        out.append(f"   back: screen {s[0]}, bar {left_bar:#x}; in again: {again}")
+        lock(0)
+    home()
+    for k, v in ok.items():
+        out.append(f"{'PASS' if v else 'FAIL'}  {k}")
+    return all(ok.values()) and not one.crash and one.alive()
+
+
 def gear_hooks(copies, a, out):
     """TODO 3.26 step A1, one copy, scripted: gear sharing's three guards alone, through debug command 32 'gearlock'
     (Donald treated as the other player's): the member list's pick refused, RT / LT never onto him, his slot screen and
@@ -19410,9 +19562,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -19687,7 +19839,7 @@ def main():
             e for e in a.env if "MISS" in e or "REMOVES_COPY" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (
             ["--fade (the enemy held unhittable in phase 2)"] if getattr(a, "fade", False) else []) + (
             ["--title (the host's save reloaded under the shared set)"] if a.scenario == "gear_share" and a.title else []) + (
-            ["KH2COOP_GEAR_SHARE=0 (gear sharing's hooks off)"] if a.scenario == "kit_hooks" and "KH2COOP_GEAR_SHARE=0" in a.env else []) + (
+            ["KH2COOP_GEAR_SHARE=0 (gear sharing's hooks off)"] if a.scenario in ("kit_hooks", "kit_look") and "KH2COOP_GEAR_SHARE=0" in a.env else []) + (
             ["KH2COOP_TEST_KIT_OFF=1 (the friend's kit sharing off)"] if a.scenario == "kit_share" and any("KIT_OFF=1" in e for e in a.env) else []) + (
             ["--kit-loop (the friend's game keeps undoing the host's battle style)"] if a.scenario == "kit_share" and getattr(a, "kit_loop", False) else []) + (
             ["KH2COOP_TEST_AP_UNKNOWN=1 (the friend's free AP sent unknown)"] if a.scenario == "kit_share" and any("AP_UNKNOWN=1" in e for e in a.env) else []) + (
