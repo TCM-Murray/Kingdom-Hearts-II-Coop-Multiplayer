@@ -173,6 +173,52 @@ int MemberRow() {
 
 bool OnMemberScreens(int s) { return s == 2 || (s >= 5 && s <= 9); }
 
+// TODO 3.27: a companion's Abilities screens (16-19) and Customize screens (26-33), whose member lists are 15 and 25.
+bool OnKitScreens(int s) { return (s >= 16 && s <= 19) || (s >= 26 && s <= 33); }
+
+constexpr std::uint16_t kFormBits = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x80;  // list +0: Sora's form rows (exe+0x35EE10)
+
+// Camp screen `s`'s saved row plus its scroll, -1 unread (F1309).
+int SavedRow(int s) {
+    std::int16_t row = 0, scroll = 0;
+    return ReadAny(Exe(game::kCampCursors + 2 * s), &row) && ReadAny(Exe(game::kCampScrolls + 2 * s), &scroll) ? row + scroll
+                                                                                                              : -1;
+}
+
+// Sora's form rows in the Abilities lists (the list's +0 bits, F1308), -1 with no list.
+int FormRows() {
+    std::uintptr_t list = 0;
+    std::uint16_t bits = 0;
+    if (!ReadAny(Exe(game::kAbilityList), &list) || !list || !ReadAny(list, &bits)) return -1;
+    int n = 0;
+    for (std::uint32_t b = bits & kFormBits; b; b &= b - 1) ++n;
+    return n;
+}
+
+// The party row (0 Sora) that row `row` of member list `list` stands for, -1 none: Abilities' (15) counts Sora, his form
+// rows, then the others; Customize's (25) is the party row (F1309).
+int PartyRowOfList(int list, int row) {
+    if (row < 0) return -1;
+    if (list == 25) return row;
+    const int forms = FormRows();
+    if (forms < 0) return -1;
+    return row == 0 ? 0 : row <= forms ? -1 : row - forms;
+}
+
+// The party row camp screen `s` is on: 2-9 screen 1's saved row, 16-19 15's, 26-33 25's (they follow RT / LT, F1314).
+int PartyRowNow(int s) {
+    if (s >= 2 && s <= 9) return MemberRow();
+    if (s >= 16 && s <= 19) return PartyRowOfList(15, SavedRow(15));
+    if (s >= 26 && s <= 33) return PartyRowOfList(25, SavedRow(25));
+    return -1;
+}
+
+int MemberNow(int s) { return RecordOfRow(PartyRowNow(s)); }
+
+// Step A: the kit screens are locked by the debug lock alone (command 32). Step B gives them OtherHas / MayEdit with the
+// claim widened to them (plan 'The lock'): MayEdit before that would refuse the client there for good.
+bool KitLocked(int c) { return c != 0 && c == g_testLock; }
+
 // The companion (2, 3) whose slot screen or pick list is open in our menu now, else 0 (F1276). Screens 2-9: a pick
 // list's INFORMATION dialog is 4 (F1287), 3 and 6 aren't known, so they hold the claim too (the back step and the
 // confirm refusal stay on the benched screens).
@@ -902,6 +948,171 @@ bool __fastcall HookSlotCheck(int code) {
     return g_realSlotCheck(code);
 }
 
+// ---- TODO 3.27 step A (docs/ABILITY_SHARE_PLAN.md): the Abilities and Customize row checks ----
+// The kit lock refuses, for a companion it locks (KitLocked: the debug lock until step B), a member list's pick of him,
+// RT / LT onto him, and a confirm or -6 on his screens; every other code (back -2, -5, -7) passes untouched. With
+// KH2COOP_TEST_KIT_HOOKS=1: each new (check, screen, code, answer, member) is logged (every call on 16 and 17, with the
+// cursor row's on and cost on 16), RT / LT's target, the calls per screen, and each entry into a companion's Abilities
+// list dumps its rows with both costs. The lists are copies the game makes on entry, read only while their screens run.
+constexpr std::uintptr_t kAbilityCheck = 0x361620;  // (code) -> bool: the Abilities screens' row check (L2345)
+constexpr std::uint8_t kAbilityCheckBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24,
+                                               0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x63, 0xF9};
+constexpr std::uintptr_t kCustomizeCheck = 0x35C180;  // (code) -> bool: the Customize screens' row check (L2345)
+constexpr std::uint8_t kCustomizeCheckBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24,
+                                                 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xF9};
+constexpr int kQuickToggle = -6;  // 16's direct toggle, 26 / 27's quick change (L2340, L2341)
+PFN_Check g_realAbilityCheck = nullptr;
+PFN_Check g_realCustomizeCheck = nullptr;
+bool g_kitLog = false;
+int g_kitLogs = 0, g_lockLogs = 0;
+std::uint64_t g_kitSeen[128] = {};
+int g_kitSeenCount = 0;
+int g_kitCalls[2] = {};
+int g_kitScreen = -1;
+int g_kitDumped = 0;  // the record whose Abilities rows this entry dumped
+
+template <class... A>
+void KitNote(const char* fmt, A... a) {
+    if (g_kitLogs++ < 400) Log(fmt, a...);
+}
+
+template <class... A>
+void LockNote(const char* fmt, A... a) {  // the lock's own lines: the row dumps never use them up
+    if (g_lockLogs++ < 200) Log(fmt, a...);
+}
+
+// The kit lock's answer to check `check` (0 Abilities, 1 Customize) on screen `s` with `code`: true refuses it.
+bool KitRefused(int check, int s, int code) {
+    const char* what = check ? "Customize" : "Abilities";
+    if (s == 15 || s == 25) {  // a member list's pick: the code is its row
+        if (code < 0) return false;
+        if (g_kitLog && s == 15 && FormRows() < 0)
+            LockNote("kit lock: screen 15's pick of row %d: no Abilities list to count the form rows (the back step "
+                     "guards it)", code);
+        const int id = RecordOfRow(PartyRowOfList(s, code));
+        if (!KitLocked(id)) return false;
+        LockNote("kit lock: the %s list's pick of row %d (record %d) refused", what, code, id);
+        return true;
+    }
+    if (!OnKitScreens(s)) return false;
+    if (code == kNextMember || code == kPrevMember) {
+        if (s != 16 && s != 26 && s != 27) return false;
+        // RT / LT step screen 15's rows, Sora's forms included (the list's +6 counts them, F1308), or 25's party rows.
+        const int list = s == 16 ? 15 : 25;
+        int n = 0;
+        if (s == 16) {
+            std::uintptr_t rows = 0;
+            std::uint8_t count = 0;
+            n = ReadAny(Exe(game::kAbilityList), &rows) && rows && ReadAny(rows + 6, &count) ? count : 0;
+        } else {
+            n = MemberCount();
+        }
+        const int row = SavedRow(list);
+        const int to = n > 0 && row >= 0 && row < n ? (row + (code == kNextMember ? 1 : n - 1)) % n : -1;
+        const int id = RecordOfRow(PartyRowOfList(list, to));
+        const bool refused = KitLocked(id);
+        if (g_kitLog || refused)
+            LockNote("kit lock: %s on screen %d from row %d of %d: to row %d (record %d)%s",
+                     code == kNextMember ? "RT" : "LT", s, row, n, to, id, refused ? " refused" : "");
+        return refused;
+    }
+    const int id = MemberNow(s);
+    if ((code < 0 && code != kQuickToggle) || !KitLocked(id)) return false;
+    LockNote("kit lock: %s check, a confirm on screen %d (code %d) for record %d refused", what, s, code, id);
+    return true;
+}
+
+void KitSeen(int check, bool allowed, int code) {
+    const int s = Screen();
+    ++g_kitCalls[check];
+    if (!g_kitLog) return;
+    const int member = MemberNow(s);
+    if (s != 16 && s != 17) {  // 16 and 17 log every call (the cap's paths, plan step A)
+        const std::uint64_t key = static_cast<std::uint64_t>(check) << 48 | static_cast<std::uint64_t>(s & 0xFF) << 40 |
+                                  static_cast<std::uint64_t>(static_cast<std::uint32_t>(code)) << 8 |
+                                  static_cast<std::uint64_t>(member & 0x7F) << 1 | (allowed ? 1u : 0u);
+        for (int k = 0; k < g_kitSeenCount; ++k)
+            if (g_kitSeen[k] == key) return;
+        if (g_kitSeenCount < 128) g_kitSeen[g_kitSeenCount++] = key;
+    }
+    std::uintptr_t widget = 0, list = 0;
+    std::int16_t cur = 0, scroll = 0;
+    const int rowNow =
+        ReadAny(Exe(game::kCampList), &widget) && widget && ReadAny(widget, &cur) && ReadAny(widget + 0x12, &scroll) ? cur + scroll : -1;
+    char extra[64] = "";
+    std::uint8_t rows = 0;
+    std::uint64_t row = 0;
+    if (s == 16 && rowNow >= 0 && ReadAny(Exe(game::kAbilityList), &list) && list && ReadAny(list + 7, &rows) &&
+        rowNow < rows && ReadAny(list + 0xC + 8 * rowNow, &row))
+        std::snprintf(extra, sizeof(extra), "; its id 0x%X on %u cost %u", static_cast<unsigned>(row & 0xFFFF),
+                      static_cast<unsigned>(row >> 16 & 0xFF), static_cast<unsigned>(row >> 40 & 0xFF));
+    KitNote("kit hooks: %s check, screen %d, code %d: %s (member record %d; saved rows 15 %d, 25 %d; list row %d%s; "
+            "forms %d)", check ? "Customize" : "Abilities", s, code, allowed ? "allowed" : "refused", member, SavedRow(15),
+            SavedRow(25), rowNow, extra, FormRows());
+}
+
+bool __fastcall HookAbilityCheck(int code) {
+    if (KitRefused(0, Screen(), code)) {
+        KitSeen(0, false, code);
+        return false;
+    }
+    const bool r = g_realAbilityCheck(code);
+    KitSeen(0, r, code);
+    return r;
+}
+
+bool __fastcall HookCustomizeCheck(int code) {
+    if (KitRefused(1, Screen(), code)) {
+        KitSeen(1, false, code);
+        return false;
+    }
+    const bool r = g_realCustomizeCheck(code);
+    KitSeen(1, r, code);
+    return r;
+}
+
+// Each entry into a member's Abilities list (screen 16 running): its rows, the list's cost (+5) beside the item row's
+// (+7, the trim's), and the worn weapon (the rows of record index -1: likely its own ability, plan 'One cost function').
+void DumpAbilityRows(int record) {
+    std::uintptr_t list = 0;
+    std::uint64_t head = 0;
+    std::uint32_t counts = 0;
+    if (!ReadAny(Exe(game::kAbilityList), &list) || !list || !ReadAny(list, &head) || !ReadAny(list + 8, &counts)) return;
+    const int n = (counts & 0xFF) + (counts >> 8 & 0xFF) + (counts >> 16 & 0xFF) + (counts >> 24);
+    std::uint16_t weapon = 0;
+    if (record >= 1 && record <= 13) ReadAny(Exe(game::kSoraRecord + kRecordSize * (record - 1)), &weapon);
+    KitNote("kit hooks: record %d's Abilities list: max AP %u, used %u, %d rows; weapon 0x%X", record,
+            static_cast<unsigned>(head >> 16 & 0xFFFF), static_cast<unsigned>(head >> 32 & 0xFFFF), n, weapon);
+    for (int r = 0; r < n && r < 100; ++r) {
+        std::uint64_t row = 0;
+        if (!ReadAny(list + 0xC + 8 * r, &row)) break;
+        const auto id = static_cast<std::uint16_t>(row);
+        KitNote("kit hooks:   row %d: id 0x%X on %u index %d category %u cost %u (item row +7: %d) style %d", r, id,
+                static_cast<unsigned>(row >> 16 & 0xFF), static_cast<std::int8_t>(row >> 24), static_cast<unsigned>(row >> 32 & 0xFF),
+                static_cast<unsigned>(row >> 40 & 0xFF), AbilityCost(id), static_cast<std::int8_t>(row >> 48));
+    }
+}
+
+// Once a frame: the calls per screen, and the dump on entering a member's Abilities list.
+void KitLogFrame() {
+    if (!g_kitLog) return;
+    const int s = Screen();
+    if (s != g_kitScreen) {
+        if (g_kitCalls[0] || g_kitCalls[1])
+            KitNote("kit hooks: screen %d ran %d Abilities and %d Customize checks", g_kitScreen, g_kitCalls[0], g_kitCalls[1]);
+        g_kitCalls[0] = g_kitCalls[1] = 0;
+        g_kitScreen = s;
+    }
+    std::int32_t phase = 0;
+    if (s == 16 && ReadAny(Exe(game::kCampPhase), &phase) && phase == 1) {
+        const int m = MemberNow(16);
+        if (m && m != g_kitDumped) DumpAbilityRows(m);
+        g_kitDumped = m;
+    } else if (s < 16 || s > 19) {
+        g_kitDumped = 0;
+    }
+}
+
 }  // namespace
 
 void GearShareInit(bool host) {
@@ -915,6 +1126,18 @@ void GearShareInit(bool host) {
                         reinterpret_cast<void**>(&g_realMemberPick), "gear share: member pick check") &&
            HookFunction(kSlotCheck, kSlotCheckBytes, sizeof(kSlotCheckBytes), reinterpret_cast<void*>(HookSlotCheck),
                         reinterpret_cast<void**>(&g_realSlotCheck), "gear share: slot screen check");
+    if (g_on) {  // 3.27 step A: the kit lock (the debug lock alone until step B); gear sharing runs without it
+        g_kitLog = EnvInt("KH2COOP_TEST_KIT_HOOKS", 0) == 1;
+        const bool kit =
+            HookFunction(kAbilityCheck, kAbilityCheckBytes, sizeof(kAbilityCheckBytes), reinterpret_cast<void*>(HookAbilityCheck),
+                         reinterpret_cast<void**>(&g_realAbilityCheck), "gear share: Abilities row check") &&
+            HookFunction(kCustomizeCheck, kCustomizeCheckBytes, sizeof(kCustomizeCheckBytes),
+                         reinterpret_cast<void*>(HookCustomizeCheck), reinterpret_cast<void**>(&g_realCustomizeCheck),
+                         "gear share: Customize row check");
+        if (g_kitLog || !kit)
+            Log("gear share: the Abilities and Customize checks%s%s", g_kitLog ? " logged (TEST setting KIT_HOOKS)" : "",
+                kit ? "" : ": a hook FAILED, the kit lock is off");
+    }
     g_takeOk = std::memcmp(reinterpret_cast<const void*>(Exe(game::kItemTake)), kItemTakeBytes, sizeof(kItemTakeBytes)) == 0;
     g_testHoldMs = EnvInt("KH2COOP_TEST_GEAR_EPOCH_HOLD_MS", 0);
     Log("gear share: %s (%s)%s%s%s", g_on ? "on" : "OFF, a hook failed", host ? "host: our set is the shared one" : "client",
@@ -954,6 +1177,7 @@ void GearShareFrame() {
         g_snapOk = false;  // a gap: the next change may be a load's, never the strip's
     }
     LookFrame();
+    KitLogFrame();
     Send(valid);
 }
 
@@ -985,14 +1209,16 @@ void GearShareOnPacket(const char* buf, int n) {
 
 int GearShareListInput(std::uintptr_t /*list*/, int r) {
     const int s = Screen();
-    if (!g_on || g_testNoBack || !OnMemberScreens(s)) {
+    const bool kit = OnKitScreens(s);
+    if (!g_on || g_testNoBack || (!OnMemberScreens(s) && !kit)) {
         g_backScreen = -1;
         return r;
     }
     std::int32_t phase = 0;
-    const int id = RecordOfRow(MemberRow());
-    const bool kicked = (id == 2 || id == 3) && g_kick[id - 2];
-    if ((!OtherHas(id) && !kicked) || !ReadAny(Exe(game::kCampPhase), &phase) || phase != 1) return r;
+    const int id = MemberNow(s);
+    const bool kicked = !kit && (id == 2 || id == 3) && g_kick[id - 2];
+    const bool theirs = kit ? KitLocked(id) : OtherHas(id);
+    if ((!theirs && !kicked) || !ReadAny(Exe(game::kCampPhase), &phase) || phase != 1) return r;
     if (g_backScreen != s)
         Note("gear share: back from screen %d (%s, %s)", s, Name(id), kicked ? "its record just changed" : "the other player's");
     g_backScreen = s;

@@ -276,6 +276,10 @@ constexpr std::uintptr_t kCampList = 0xBEECD8;    // ptr: the camp list widget, 
 constexpr std::uintptr_t kHelpBar = 0xBEE860;     // ptr: the camp help bar's sprite, +0x1F8 its text (L2312)
 constexpr std::uintptr_t kHelpText = 0x2FA1D0;    // (message id, 1): the help bar's text (L2312)
 constexpr std::uintptr_t kMemberHelp = 0x3508C0;  // (): screen 1's own help text for the cursor's row (L2312)
+constexpr std::uintptr_t kCampCursors = 0xBEEC30;  // s16 per camp screen n at +2n: its saved row (F1309); kCampMember is screen 1's
+constexpr std::uintptr_t kCampScrolls = 0xBEEC7C;  // s16 per camp screen n at +2n: its saved scroll (L2343)
+constexpr std::uintptr_t kAbilityList = 0xBF00F0;  // ptr: the Abilities screens' list, a copy made on entry (F1308)
+constexpr std::uintptr_t kCustomizeList = 0xBF0068;  // ptr: Customize's list, a copy made on entry (F1310, F1312)
 // The weapon-model swaps a camp menu makes at its close (L2010): both tables live only while the menu is open.
 constexpr std::uintptr_t kWeaponSwaps = 0xBF0E10;     // ptr: 8 pending rows {id, kind, item}
 constexpr std::uintptr_t kWeaponSnapshot = 0xBF0E18;  // ptr: the records' weapons at the menu's open
