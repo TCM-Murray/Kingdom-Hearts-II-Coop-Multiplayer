@@ -5980,7 +5980,8 @@ def title_sends(copies, a, out):
     its records hold the new-game set while the room byte keeps the last room (F1286): neither sender may send them.
     Read from the friend's log: every Keyblade and Sora record of the host's it got is the host's own, read from the
     host's memory before and after. The build before 3.28 sends the title's (run it with --control: FORCED FAILURE
-    CASE, expect FAIL). PASS = no title record reached the friend, no crash."""
+    CASE, expect FAIL). Then the host changes Keyblade in the pause menu: the senders send again after the load, so the
+    friend gets the new Keyblade and record. PASS = no title record reached the friend, the change did, no crash."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
     rec = lambda: (read_u(host, host.game.base + SORA_RECORD, 2), read_u(host, host.game.base + SORA_RECORD + 0xF, 1))
@@ -5994,9 +5995,17 @@ def title_sends(copies, a, out):
     time.sleep(8)
     after = rec()
     got = friend.since(marks["B"])
+    sent = [l for l in host.since(marks["A"]) if "copy blade: our Keyblade items changed" in l]
+    marks = {c.name: c.mark() for c in copies}
+    menu_swap(copies, host, MENU_FIRST_WEAPON, "after the reload")  # the first weapon in the list (0x29 on slot 52)
+    time.sleep(4)
+    changed = rec()
+    late = friend.since(marks["B"])
+    late_blade = any(f"copy blade: the other player's Keyblade {changed[0]:#x} " in l for l in late)
+    late_rec = any(re.search(rf"peer sora: the other Sora's record changed: level {changed[1]}, Keyblade {changed[0]:#x},", l)
+                   for l in late)
     blades = [int(m.group(1), 16) for m in (re.search(r"copy blade: the other player's Keyblade 0x([0-9a-f]+)", l) for l in got) if m]
     levels = [int(m.group(1)) for m in (re.search(r"peer sora: the other Sora's record \w+: level (\d+),", l) for l in got) if m]
-    sent = [l for l in host.since(marks["A"]) if "copy blade: our Keyblade items changed" in l]
     out.append(f"the host's (Keyblade, level): before {before[0]:#x} / {before[1]}, at the title {title[0]:#x} / {title[1]}, "
                f"after the load {after[0]:#x} / {after[1]}")
     out.append(f"the friend got Keyblades {[hex(b) for b in blades]}, records of level {levels}; the host sent {len(sent)} "
@@ -6005,7 +6014,12 @@ def title_sends(copies, a, out):
     ok = {"the title's record differs from the save's (the case can show)": title != before,
           "no title Keyblade reached the friend": all(b in (before[0], after[0]) for b in blades),
           "no title record reached the friend": all(lv in (before[1], after[1]) for lv in levels),
-          "the host sent no title Keyblade": not any(f"-> {title[0]:#x}," in l for l in sent) or title[0] in (before[0], after[0])}
+          "the host sent no title Keyblade": not any(f"-> {title[0]:#x}," in l for l in sent) or title[0] in (before[0], after[0]),
+          "the host's menu change took (the resume can show)": changed[0] != after[0],
+          "the friend got the host's new Keyblade after the reload": late_blade,
+          "the friend got the host's new record after the reload": late_rec}
+    out.append(f"after the reload the host changed to {changed[0]:#x}; the friend's lines since:")
+    out.extend("   " + l[:200] for l in late if "copy blade: the other" in l or "peer sora: the other" in l)
     for k, v in ok.items():
         out.append(f"{'ok  ' if v else 'FAIL'} {k}")
     return all(c.alive() and not c.crash for c in copies) and all(ok.values())
