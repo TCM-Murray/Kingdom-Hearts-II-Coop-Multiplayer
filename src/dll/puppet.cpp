@@ -3159,7 +3159,6 @@ constexpr std::uint8_t kSheetRefreshVtBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0
                                                  0x8A, 0xC0, 0x05, 0x00, 0x00};
 constexpr std::uintptr_t kSheetRecalc = 0x3D6850;     // (actor): the refresh's recalculation of the sheet
 constexpr std::uintptr_t kSheetSetForm = 0x3C26C0;    // (sheet, form): +0x254 = handle of the form's record
-constexpr std::uintptr_t kSheetPool = 0x2A17290, kSheetPoolEnd = 0x2A23810;  // 0x278 bytes each
 constexpr std::uintptr_t kSheetCharId = 0x260, kSheetFormLink = 0x254, kActorForm = 0xDE0;
 constexpr std::uintptr_t kFormRecords = game::kSoraRecord + 0xE04;  // form 1's save record; 0x38 bytes each, forms 1-10
 using PFN_SheetRefreshVt = void(__fastcall*)(std::uintptr_t self, std::uintptr_t actor);
@@ -3778,7 +3777,7 @@ void KeepSoraSheetForm() {
         std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
         if (!sora || sora == g_clone || !PuppetIsFieldPlayer(sora)) return;
         std::uintptr_t sheet = *reinterpret_cast<const std::uintptr_t*>(sora + kActorStats);
-        if (sheet < exe + kSheetPool || sheet >= exe + kSheetPoolEnd) return;
+        if (sheet < exe + game::kSheetPool || sheet >= exe + game::kSheetPoolEnd) return;
         std::int32_t id = *reinterpret_cast<const std::int32_t*>(sheet + kSheetCharId);
         std::int32_t form = *reinterpret_cast<const std::int32_t*>(sora + kActorForm);
         if ((id != 1 && id != 0xE) || form < 1 || form > 10) return;

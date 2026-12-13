@@ -302,6 +302,8 @@ constexpr std::uintptr_t kSheetAcquire = 0x3C04C0;    // (record id) -> sheet
 constexpr std::uintptr_t kSheetRelease = 0x3C07E0;    // (sheet): commit, users--, below 1 back to the pool (L1977)
 constexpr std::uintptr_t kSheetsFree = 0x2A23950;  // i32: free stat sheets of the pool's 80; exe+0x3C0280 takes one
                                                    // with no check for none left (F652), the acquire too when none is his
+constexpr std::uintptr_t kSheetPool = 0x2A17290, kSheetPoolEnd = 0x2A23810;  // 80 sheets of 0x278 bytes (F308); the
+                                                                             // free indices (i32) start at the end
 
 // The HUD.
 constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8 first 2D element (elements: +8 next handle)
