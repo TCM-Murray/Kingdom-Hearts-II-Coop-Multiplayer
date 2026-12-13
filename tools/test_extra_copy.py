@@ -327,6 +327,8 @@ Scenarios:
            --cap: step C (the cap at the lower free AP, each game's Donald lowered in turn); forced:
            --cap --env B:KH2COOP_TEST_AP_UNKNOWN=1 (C1-C2 must fail, C3 passes). --reserve (save 20): Goofy in
            reserve, no sheet: his free AP known, the host trims to the friend's; forced: --control, the DLL before it.
+           --fight (save 20, TODO 3.29): a companion with no sheet gets none built in a fight (each game held in one
+           in turn, no enemies), his rebuild after it; forced: --fight --control with the DLL before the fix.
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
@@ -14626,8 +14628,11 @@ def kit_share(copies, a, out):
     0: no enemies, the party out), the friend's game held in a fight (debug battle on, no room change), the host's not. F1 one equipped Goofy ability both have turned off in the
     host's game: the friend's takes it, its Goofy (reserve, no sheet) gets no sheet in the fight, the rebuild's 'waits'
     line instead, the pool as before; F2 the same on Donald (his own sheet): rebuilt at once; F3 the hold handed back:
-    Goofy's sheet rebuilt once ('after the fight'), none kept. FORCED FAILURE CASE: --fight --control with the DLL from
-    before the fix installed: F1 and F3 fail, F2 passes."""
+    Goofy's sheet rebuilt once ('after the fight'), none kept. F4 the host's game held in a fight instead, the friend's
+    Goofy 20 levels lower, every shared Goofy ability on in the host's: the host trims in the fight with his free AP
+    known, builds no sheet (the 'waits' line), the friend takes the trimmed set; F5 the hold handed back: one 'after the
+    fight' line in the host's game. FORCED FAILURE CASE: --fight --control with the DLL from before the fix installed:
+    F1, F3, F4's no-sheet check and F5 fail; F2 and F4's trim pass."""
     host, friend = copies
     slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
     rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}
@@ -15088,6 +15093,50 @@ def kit_share(copies, a, out):
             over and len(late) == 1 and max_ap(friend, 3) == 0 and pool_free(friend) == free0
         out.append(f"F3. battle {battle(friend)}; {late[:1]}; Goofy's sheet {max_ap(friend, 3)}; pool free "
                    f"{free0} -> {pool_free(friend)}")
+        # F4. The host's game in a fight: its trim of Goofy's record (step C) runs, his sheet waits (HostTrim's rebuild).
+        def logged(c):  # c's newest Goofy free AP line: (ours, max AP, the other game's)
+            ls = said(c, "Goofy's free AP:")
+            m = re.search(r"ours (-?\d+) \(max AP (\d+)\), the other game's (-?\d+)", ls[-1]) if ls else None
+            return tuple(int(g) for g in m.groups()) if m else (-2, 0, -2)
+        lv, f_max0 = rd(friend, rec(friend, 3) + 0xF, 1), logged(friend)[1]
+        write_mem(friend, rec(friend, 3) + 0xF, bytes([max(1, lv - 20)]))
+        lowered = until(lambda: 0 < logged(friend)[1] < f_max0, 6)
+        counted = until(lambda: logged(host)[2] == logged(friend)[0] >= 0, 6)
+        bench.debug("A", 20, 1)
+        held = until(lambda: battle(host) != 0, 6) and battle(friend) == 0
+        time.sleep(1)
+        known = logged(host)[0] >= 0 and logged(host)[2] >= 0 and battle(host) != 0
+        f_free, hfree0 = logged(friend)[0], pool_free(host)
+        o = {w & 0x7FFF for w in kit(friend, 3)[0] if w & 0x7FFF}
+        ab = kit(host, 3)[0]
+        new = [w | 0x8000 if w & 0x7FFF in o and w & 0x7FFF != 0x1A1 else w for w in ab]
+        set_ap = sum(cost(w & 0x7FFF) for w in new if w & 0x8000 and w & 0x7FFF in o and w & 0x7FFF != 0x1A1)
+        m4 = {c.name: c.mark() for c in copies}
+        write_mem(host, rec(host, 3) + 0x54, struct.pack("<80H", *new))
+        trimmed = until(lambda: since(host, m4["A"], "Goofy trimmed"), 8)
+        settled = until(lambda: not diffs(kit(friend, 3), kit(host, 3), 3), 8)
+        time.sleep(2)
+        h_waits, h_early = since(host, m4["A"], "Goofy's sheet waits"), rebuilt(host, m4["A"], "Goofy")
+        ok["F4 setup: the host's game in a fight, the friend's not; the friend's Goofy lower; the host knows both free AP"] = \
+            lowered and counted and held and known and set_ap > f_free >= 0
+        ok["F4 the host trimmed Goofy's record in the fight and the friend took the trimmed set"] = \
+            bool(trimmed) and settled
+        ok["F4 no sheet built for Goofy in the host's fight: the 'waits' line, no rebuild, none of his, the pool as before"] = \
+            bool(h_waits) and not h_early and max_ap(host, 3) == 0 and pool_free(host) == hfree0 and battle(host) != 0
+        out.append(f"F4. friend's Goofy level {lv} -> {max(1, lv - 20)}: max AP {f_max0} -> {logged(friend)[1]}; host "
+                   f"battle {battle(host)}, logs {logged(host)}; set {set_ap} AP shared over the friend's {f_free}; "
+                   f"trimmed {[l[-70:] for l in since(host, m4['A'], 'Goofy trimmed')][:2]}; kits same {settled}; waits "
+                   f"{len(h_waits)}, rebuilt {len(h_early)}; pool {hfree0} -> {pool_free(host)}")
+        # F5. The host's hold handed back: his waiting rebuild runs once.
+        m5 = host.mark()
+        bench.debug("A", 20, 0)
+        over5 = until(lambda: battle(host) == 0, 6)
+        until(lambda: since(host, m5, "Goofy's sheet rebuilt after the fight"), 6)
+        time.sleep(2)
+        late5 = since(host, m5, "Goofy's sheet rebuilt after the fight")
+        ok["F5 the host's fight over: Goofy's sheet rebuilt once ('after the fight'), none kept, the pool as before"] = \
+            over5 and len(late5) == 1 and max_ap(host, 3) == 0 and pool_free(host) == hfree0
+        out.append(f"F5. battle {battle(host)}; {late5[:1]}; Goofy's sheet {max_ap(host, 3)}; pool {pool_free(host)}")
 
     abilities = sorted(i for i, v in items.items() if v.get("type") == "Ability")
     # 0. One kit at the start (the first sync: the friend takes the host's).

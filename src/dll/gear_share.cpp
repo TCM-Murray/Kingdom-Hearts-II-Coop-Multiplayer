@@ -721,13 +721,14 @@ void AfterWrites() {
             continue;
         }
         g_rebuild[i] = false;
+        const bool late = g_sheetWait[i];
+        g_sheetWait[i] = false;  // cleared even when no sheet is to be had: a later rebuild is no longer the fight's
         const int maxAp = RebuildSheet(c);
         if (maxAp <= 0) {
             Note("gear share: %s's sheet not rebuilt (none to be had): his stats wait for the next room", Name(c));
             continue;
         }
-        if (g_sheetWait[i]) Log("gear share: %s's sheet rebuilt after the fight: max AP %d", Name(c), maxAp);
-        g_sheetWait[i] = false;
+        if (late) Log("gear share: %s's sheet rebuilt after the fight: max AP %d", Name(c), maxAp);
         g_maxApStale[i] = false;
         auto* ab = reinterpret_cast<std::uint16_t*>(Rec(c) + kAbilities);
         int used = 0;
