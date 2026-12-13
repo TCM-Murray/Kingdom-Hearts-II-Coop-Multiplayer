@@ -14130,6 +14130,7 @@ def ally_probe(copies, a, out):
                 ok[f"{w:02X}/{r:02X}: a place line"] = False
                 out.append(f"{w:02X}/{r:02X}: no probe line")
                 continue
+            ok[f"{w:02X}/{r:02X}: one place line (no stale read after the warp)"] = len(got) == 1
             _, ent, recs = got[-1]
             want = expected(w, ent)
             key = f"{w:02X}/{r:02X} ({'ally ' + str(ALLY_OF[w]) if w in ALLY_OF else 'no ally'}): places' records as expected"
@@ -14139,8 +14140,9 @@ def ally_probe(copies, a, out):
             out.extend(f"   {l}" for l in sheets)
             if w in ALLY_OF and any(b & 0x1F == 3 for b in ent[3:]):  # the ally on the bench: one sheet built and given back
                 built = [l for l in sheets if "on the bench" in l]
-                ok[f"{w:02X}/{r:02X}: his sheet built with his id, the pool's count kept"] = bool(built) and all(
-                    f"+0x260 {ALLY_OF[w]}," in l and re.search(r"count (\d+) -> \1$", l) for l in built)
+                ok[f"{w:02X}/{r:02X}: his sheet built with his id, the pool's count kept, his record unchanged"] = bool(
+                    built) and all(f"+0x260 {ALLY_OF[w]}," in l and re.search(r"count (\d+) -> \1;", l)
+                                   and "record: 0 bytes changed" in l for l in built)
     elif a.slot == 20 and not a.tags:
         got = entries(m0, "07/02")
         out.append(f"07/02 after the load: {got[-1] if got else 'no probe line'}")

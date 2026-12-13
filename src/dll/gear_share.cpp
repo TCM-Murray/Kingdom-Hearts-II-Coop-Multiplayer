@@ -1578,6 +1578,8 @@ void AllyProbeFrame() {
             ownSaid = c;
         } else if (!own && k == 3 && built != c && !MenuOpen() && !ReadExe<std::uint32_t>(game::kBattle)) {
             const std::int32_t before = ReadExe<std::int32_t>(game::kSheetsFree);
+            std::uint8_t was[0x114];
+            std::memcpy(was, Rec(c), sizeof was);  // the release writes the sheet back: his record must come out the same
             std::int32_t id = -1, users = -1;
             std::uint16_t ap = 0;
             const std::uintptr_t sheet =
@@ -1586,9 +1588,13 @@ void AllyProbeFrame() {
                 ReadAny(sheet + 0x260, &id), ReadAny(sheet + 0x264, &users), ReadAny(sheet + kSheetMaxAp, &ap);
                 reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(Exe(game::kSheetRelease))(sheet);
             }
+            int diffs = 0, first = -1;
+            for (int b = 0; b < static_cast<int>(sizeof was); ++b)
+                if (was[b] != Rec(c)[b]) diffs++, first = first < 0 ? b : first;
             log("ally probe: record %d on the bench, no sheet: one built and given back: %s, +0x260 %d, users %d, "
-                "max AP %d; the pool's free count %d -> %d", c, sheet ? "built" : "none to be had", id, users, ap, before,
-                ReadExe<std::int32_t>(game::kSheetsFree));
+                "max AP %d; the pool's free count %d -> %d; his record: %d bytes changed (first +0x%X)", c,
+                sheet ? "built" : "none to be had", id, users, ap, before, ReadExe<std::int32_t>(game::kSheetsFree), diffs,
+                first < 0 ? 0 : first);
             built = c;
         }
     }
