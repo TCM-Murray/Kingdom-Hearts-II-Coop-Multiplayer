@@ -284,6 +284,8 @@ Scenarios:
            KH2COOP_CLAIM_LOG=1 names each hit's attacker. EXP (save+0x36E0) in both
            games after each kill; the Status screen of each game shot at the start and after each kill. PASS = each
            game's EXP rose by the same in (2) and (3), twice its rise in (1).
+  reserve_hp  F1327, one copy: a reserve companion's record HP and MP written to 1, watched 10 s. --slot of the game's
+           own save file through LOAD (the mod off), or --coop (LOAD (CO-OP), the bench's file); --pick 2 / 3 his id.
   shared_pause  TODO 1.286 step 2c, the shared Start menu (save 59, 04/06, no enemies; pause sync on): (1) the host
            opens its Start menu, the friend's follows (both 0x0A in 3 s, the phase 0 -> 1 and 'following' lines);
            (2) the host leaves first: its PAUSE (0x08 in 2 s, the friend still 0x0A; its menu byte sampled every 15 ms
@@ -12932,6 +12934,47 @@ ABIL_LIST, CUST_LIST = 0xBF00F0, 0xBF0068  # ptrs: the Abilities screens' list (
 FORM_BITS = (0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x80)  # the Abilities list's +0 bits: one member-list row each after Sora
 
 
+def reserve_hp(copies, a, out):
+    """F1327, one copy: does a companion in reserve get his HP and MP back by himself? Loads --slot through LOAD (the
+    mod stays off; the game's own save file) or, with --coop, LOAD (CO-OP) (the bench's copy); --pick is the member in
+    reserve by that save's party (2 Donald, 3 Goofy). He must have no sheet in the pool (in reserve) and no menu be
+    open; his record HP +4 and MP +6 are written to 1 and read every 100 ms for 10 s. PASS = no crash, the setup held
+    and co-op on or off as asked; the result is when (or whether) they came back."""
+    (one,) = copies
+    mark = one.mark()
+    scene.load_slot(one.game, a.slot, None, coop=a.coop)
+    time.sleep(8)
+    b, h = one.game.base, one.game.h
+    rd = lambda at, n: int.from_bytes(peek.read(h, at, n), "little", signed=n == 4)
+    who = a.pick if a.pick in (2, 3) else 3
+    rec = b + RECORDS + 0x114 * (who - 1)
+    n = rd(b + 0x2A23950, 4)  # the pool's free count; its free indices (i32) at the pool's end
+    gone = set(struct.unpack(f"<{n}i", peek.read(h, b + 0x2A23810, 4 * n))) if 0 < n <= 80 else set()
+    sheet = any(k not in gone and rd(b + 0x2A17290 + 0x278 * k + 0x260, 4) == who and
+                rd(b + 0x2A17290 + 0x278 * k + 0x264, 4) > 0 for k in range(80))
+    menu0, battle = rd(b + 0x7435D0, 1) == 0xFF, rd(b + 0x2A11404, 4)
+    coop_on = any("co-op: ON" in l for l in one.since(mark))
+    before = peek.read(h, rec, 8)
+    write_mem(one, rec + 4, bytes([1]))
+    write_mem(one, rec + 6, bytes([1]))
+    t0, seen, back = time.time(), [], None
+    while time.time() - t0 < 10:
+        hp, mp = peek.read(h, rec + 4, 1)[0], peek.read(h, rec + 6, 1)[0]
+        if not seen or seen[-1][1:] != (hp, mp):
+            seen.append((round(time.time() - t0, 2), hp, mp))
+        if back is None and (hp, mp) != (1, 1):
+            back = round(time.time() - t0, 2)
+        time.sleep(0.1)
+    after = peek.read(h, rec, 8)
+    name = {2: "Donald", 3: "Goofy"}[who]
+    out.append(f"save {a.slot} through {'LOAD (CO-OP)' if a.coop else 'LOAD (the mod off)'}: co-op on {coop_on}; {name} "
+               f"sheet in the pool {sheet}, menus closed {menu0}, battle {battle}; record +0..+7 before {before.hex()}, "
+               f"after {after.hex()}; HP/MP over 10 s (s, HP, MP): {seen}; first change at {back} s")
+    out.append(f"result: {name}'s HP and MP written to 1 in reserve " +
+               ("stayed 1 for 10 s" if back is None else f"changed after {back} s to HP {after[4]}, MP {after[6]}"))
+    return one.alive() and not one.crash and not sheet and menu0 and coop_on == a.coop
+
+
 def abil_probe(copies, a, out):
     """TODO 3.27 step 1, one copy, --human A (you at the pad), nothing written: what the Abilities and Customize screens
     write. Every 20 ms: Sora's, Donald's and Goofy's records +0x34..+0x100 (items, item use +0x44, abilities +0x54,
@@ -14037,7 +14080,7 @@ def kit_share(copies, a, out):
     C3 and "an unknown free AP trims nothing below the host's own" pass.
     --reserve (save 20, Goofy in reserve; after step 0 instead of 1-5): R0 no sheet of his in either pool, both DLLs
     know his free AP; R1 the friend's Goofy 20 levels lower with no menu: the host counts it and trims his shared set
-    to it, the friend follows, the pools' free counts unchanged; R2 the Start menu's sheet has the max AP read in
+    to it, the friend follows, the pools' free counts unchanged, his record as written (HP and MP aside, F1327); R2 the Start menu's sheet has the max AP read in
     reserve. FORCED FAILURE CASE: --reserve --control with the DLL from before the fix (65d2962): R0-R2 fail."""
     host, friend = copies
     slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
@@ -14396,8 +14439,22 @@ def kit_share(copies, a, out):
         # friend follows, with no menu opened and each pool's free count as before.
         free0 = [pool_free(c) for c in copies]
         lv, f_max0, h_free0 = rd(friend, rec(friend, G) + 0xF, 1), logged(friend)[1], logged(host)[0]
+        # His HP +4 and MP +6 (OpenKH CharacterFinalMix) to 1 as well: the read's sheet is given back with a commit, and
+        # its logged max AP drop proves a read ran after these writes; his record must stay exactly as written.
+        want = bytearray(peek.read(friend.game.h, rec(friend, G), 0x54))
+        want[4], want[6], want[0xF] = 1, 1, max(1, lv - 20)
+        write_mem(friend, rec(friend, G) + 4, bytes([1]))
+        write_mem(friend, rec(friend, G) + 6, bytes([1]))
         write_mem(friend, rec(friend, G) + 0xF, bytes([max(1, lv - 20)]))
         lowered = until(lambda: 0 < logged(friend)[1] < f_max0, 6)
+        time.sleep(1)
+        got = bytearray(peek.read(friend.game.h, rec(friend, G), 0x54))
+        refill = got[4], got[6]  # the game refills a reserve member's HP +4 and MP +6 within 0.1 s (F1327)
+        got[4], got[6] = want[4], want[6]
+        ok["R1 the reserve read left his record as written (HP and MP aside: the game refills them, F1327)"] = \
+            lowered and got == want
+        out.append(f"R1b. the friend's Goofy record after the read: HP {refill[0]}/{got[5]}, MP {refill[1]}/{got[7]}, level "
+                   f"{got[0xF]}; bytes unlike the written ones {[hex(k) for k in range(0x54) if got[k] != want[k]]}")
         counted = until(lambda: logged(host)[2] == logged(friend)[0] >= 0, 6)
         f_free = logged(friend)[0]
         m1 = {x.name: x.mark() for x in copies}
@@ -19353,9 +19410,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -19380,6 +19437,7 @@ def main():
     ap.add_argument("--kind", action="store_true")  # chest_pose --together: after the control, two openings in the host's game
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--coop", action="store_true")  # reserve_hp: load through LOAD (CO-OP) instead of LOAD (the mod off)
     ap.add_argument("--reserve", action="store_true")  # kit_share: a companion in reserve's free AP (save 20), after step 0
     ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5
     ap.add_argument("--kit-loop", action="store_true")  # kit_share: step 5 by the friend undoing the host's style (the write-loop stop)

@@ -68,10 +68,11 @@ def open_save_list(g, coop=True):
     g.pad.run(["tap", "cross", "wait", "8000"])  # 'Checking PC for save data', then the save list
 
 
-def load_slot(g, slot, expect=None, name=None):
-    """Load save <slot> (1-99) through LOAD (CO-OP). The list opens on the last saved slot and stops at slots 1 and 99
-    (no wrap), so: hold to the nearer end, then tap the rest (95 taps in a row lost some and opened the wrong save, 2026-11-10)."""
-    open_save_list(g)
+def load_slot(g, slot, expect=None, name=None, coop=True):
+    """Load save <slot> (1-99) through LOAD (CO-OP), or LOAD with coop=False (the mod stays off; the game's own save
+    file). The list opens on the last saved slot and stops at slots 1 and 99 (no wrap), so: hold to the nearer end,
+    then tap the rest (95 taps in a row lost some and opened the wrong save, 2026-11-10)."""
+    open_save_list(g, coop)
     hold, tap, taps = ("up", "down", slot - 1) if slot <= 50 else ("down", "up", 99 - slot)
     g.pad.run(["hold", hold, "8000", "wait", "500"] + ["tap", tap, "wait", "100"] * taps + ["wait", "500"])
     g.pad.run(["tap", "cross"])
