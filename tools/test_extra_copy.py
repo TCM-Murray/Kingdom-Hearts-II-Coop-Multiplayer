@@ -12913,6 +12913,168 @@ def gear_probe(copies, a, out):
     return not one.crash
 
 
+
+CAMP_CURSOR, CAMP_SCROLL = 0xBEEC30, 0xBEEC7C  # s16 per camp screen: its saved cursor and scroll (exe+0x304E30, L2343)
+ABIL_LIST, CUST_LIST = 0xBF00F0, 0xBF0068  # ptrs: the Abilities screens' list (L2339), Customize's (L2341)
+FORM_BITS = (0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x80)  # the Abilities list's +0 bits: one member-list row each after Sora
+
+
+def abil_probe(copies, a, out):
+    """TODO 3.27 step 1, one copy, --human A (you at the pad), nothing written: what the Abilities and Customize screens
+    write. Every 20 ms: Sora's, Donald's and Goofy's records +0x34..+0x100 (items, item use +0x44, abilities +0x54,
+    Customize +0xF4..+0xFF), the camp screen and phase, and the saved cursors of screens 15-33 (L2343); each change is
+    logged with the screen. On screen 16 the Abilities list (*(exe+0xBF00F0), L2339) is decoded and each row checked
+    against the member's record; on 26/27 Customize's list (*(exe+0xBF0068), L2341) is dumped. Ends after --seconds or
+    when the copy closes. Without --human A: a scripted look only (Sora's Abilities list, then Sora's Customize list,
+    nothing changed), to check the probe itself. PASS = no crash; the change list is the result."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    base, h = one.game.base, one.game.h
+    rd = lambda at, n: peek.read(h, at, n)
+    script = {"done": a.human == "A"}
+    if not script["done"]:
+        import threading
+
+        def presses():  # Start, Abilities (2nd), Sora, back x3; Start, one down (Customize), Sora, back x3
+            for down in (1, 1):  # the Start menu keeps its cursor: Abilities, then one more down to Customize
+                one.game.pad.run(["wait", "2000", "tap", "start", "wait", "1500"] + ["tap", "down", "wait", "400"] * down +
+                                 ["tap", "cross", "wait", "2500", "tap", "cross", "wait", "3000"] + ["tap", "circle", "wait", "1200"] * 3)
+            script["done"] = True
+        threading.Thread(target=presses, daemon=True).start()
+    q = lambda at: struct.unpack("<Q", rd(at, 8))[0]
+    s16 = lambda at: struct.unpack("<h", rd(at, 2))[0]
+    rec = lambda cid: base + RECORDS + 0x114 * (cid - 1)
+    cursor = lambda n: s16(base + CAMP_CURSOR + 2 * n) + s16(base + CAMP_SCROLL + 2 * n)
+    who = {1: "Sora", 2: "Donald", 3: "Goofy"}
+    SCREENS = (15, 16, 17, 18, 19, 25, 26, 27, 28, 29, 30, 31, 32, 33)
+
+    def party(k):  # the record id of party-list row k, or None
+        lst = q(base + CAMP_LIST)
+        return s16(lst + 0xA + 0x20 * k) if lst and 0 <= k < 8 else None
+
+    def abil_member(forms):  # screen 15's row -> (record id or None, label)
+        m = cursor(15)
+        n = sum(1 for b in FORM_BITS if forms & b)
+        if m == 0:
+            return 1, "Sora"
+        if m <= n:
+            return None, f"form row {m}"
+        rid = party(m - n)
+        return rid, who.get(rid, f"record {rid}")
+
+    def screen():
+        lst = q(base + CAMP_LIST)
+        return (struct.unpack("<i", rd(base + CAMP_SCREEN, 4))[0] if lst else -1,
+                struct.unpack("<i", rd(base + CAMP_PHASE, 4))[0] if lst else -1,
+                tuple(cursor(n) for n in SCREENS) if lst else ())
+
+    def decode(cid, o, old, new):  # one changed u16 / byte of record cid at +o, as words
+        if o < 0x44:
+            return f"item slot {(o - 0x34) // 2}: {struct.unpack_from('<H', old, o - 0x34)[0]:#x} -> {struct.unpack_from('<H', new, o - 0x34)[0]:#x}"
+        if o < 0x54:
+            return f"item use slot {(o - 0x44) // 2} (+{o:#x}): {struct.unpack_from('<H', old, o - 0x34)[0]:#x} -> {struct.unpack_from('<H', new, o - 0x34)[0]:#x}"
+        if o < 0xF4:
+            i = (o - 0x54) // 2
+            w0, w1 = struct.unpack_from("<H", old, o - 0x34)[0], struct.unpack_from("<H", new, o - 0x34)[0]
+            return f"ability {i} (+{o:#x}) id {w1 & 0x7FFF:#x}: {'on' if w0 & 0x8000 else 'off'} -> {'on' if w1 & 0x8000 else 'off'} ({w0:#06x} -> {w1:#06x})"
+        return f"+{o:#x} ({'battle style' if o == 0xF4 else 'style byte'}): {old[o - 0x34]} -> {new[o - 0x34]}"
+
+    def abil_rows(tag):  # screen 16: the list against the member's record
+        lp = q(base + ABIL_LIST)
+        if not lp:
+            out.append(f"{stamp()} ABIL LIST ({tag}): no list")
+            return
+        head = rd(lp, 0xC)
+        forms, counts = struct.unpack_from("<H", head, 0)[0], list(head[8:12])
+        rid, label = abil_member(forms)
+        rows = sum(counts)
+        body = rd(lp + 0xC, 8 * min(rows, 80))
+        r = rd(rec(rid), 0x114) if rid in (1, 2, 3) else None
+        good, bad = 0, []
+        for k in range(min(rows, 80)):
+            aid, on, idx, kind, allowed = struct.unpack_from("<HBbBB", body, 8 * k)
+            if r is not None and 0 <= idx < 80:
+                w = struct.unpack_from("<H", r, 0x54 + 2 * idx)[0]
+                if (w & 0x7FFF) == aid and bool(w & 0x8000) == bool(on):
+                    good += 1
+                else:
+                    bad.append(f"row {k}: id {aid:#x} on {on} idx {idx} kind {kind} allowed {allowed} vs record {w:#06x}")
+            elif r is not None:
+                bad.append(f"row {k}: id {aid:#x} idx {idx} out of range")
+        out.append(f"{stamp()} ABIL LIST ({tag}) member {label}: header {head.hex()}, category counts {counts}, "
+                   f"{rows} rows, {good} match the record" + (f"; mismatches {bad[:6]}" if bad else ""))
+        out.append(f"{stamp()}    rows: " + " ".join(rd(lp + 0xC + 8 * k, 8).hex() for k in range(min(rows, 24))))
+
+    def cust_rows(tag):  # screens 26/27: the raw list, its header, and the member's Customize bytes
+        lp = q(base + CUST_LIST)
+        if not lp:
+            out.append(f"{stamp()} CUST LIST ({tag}): no list")
+            return
+        n = max(0, min(struct.unpack("<b", rd(lp + 4, 1))[0], 30))
+        rid = party(cursor(25))
+        tail = rd(rec(rid) + 0xF4, 12).hex() if rid in (1, 2, 3) else "-"
+        out.append(f"{stamp()} CUST LIST ({tag}) member {who.get(rid, rid)}: count {n}, header {rd(lp, 8).hex()}, "
+                   f"rows {' '.join(rd(lp + 8 * k, 8).hex() for k in range(1, n + 1))}; record +0xF4.. {tail}")
+
+    def safe(fn, tag):  # a decode error is logged, never the end of your run
+        try:
+            fn(tag)
+        except Exception as e:  # noqa: BLE001
+            out.append(f"{stamp()} {fn.__name__} ({tag}) failed: {e!r}")
+
+    t0 = time.time()
+    stamp = lambda: f"{time.time() - t0:6.1f} s"
+    recs = {cid: rd(rec(cid) + 0x34, 0xCC) for cid in (1, 2, 3)}
+    for cid in (2, 3):
+        ab = [struct.unpack_from("<H", recs[cid], 0x20 + 2 * i)[0] for i in range(80)]
+        out.append(f"start {who[cid]}: abilities {' '.join(f'{x:04x}' for x in ab if x)}; item use "
+                   f"{recs[cid][0x10:0x20].hex()}; +0xF4.. {recs[cid][0xC0:0xCC].hex()}")
+    was = screen()
+    end = t0 + a.seconds
+    while time.time() < end:
+        one.lines()
+        if one.crash or not one.alive():
+            out.append(f"{stamp()} the copy {'crashed' if one.crash else 'closed'}")
+            break
+        try:
+            now = screen()
+        except OSError:  # you closed the game between the check above and this read
+            if one.alive():
+                raise
+            out.append(f"{stamp()} the copy closed")
+            break
+        if now != was:
+            moved = {n: (x, y) for n, x, y in zip(SCREENS, was[2] or [None] * len(SCREENS), now[2] or [None] * len(SCREENS)) if x != y}
+            out.append(f"{stamp()} screen {was[0]} -> {now[0]}, phase {was[1]} -> {now[1]}" + (f", cursors {moved}" if moved else ""))
+            if now[0] == 16 and now[1] == 1 and (was[0], was[1]) != (16, 1):
+                safe(abil_rows, "entered")
+            if now[0] in (26, 27) and now[1] == 1 and (was[0], was[1]) != (now[0], 1):
+                safe(cust_rows, "entered")
+        changed = False
+        for cid in (1, 2, 3):
+            try:
+                r = rd(rec(cid) + 0x34, 0xCC)
+            except OSError:
+                if one.alive():
+                    raise
+                break
+            if r != recs[cid]:
+                old = recs[cid]
+                offs = sorted({0x34 + (k & ~1 if k < 0xC0 else k) for k in range(0xCC) if r[k] != old[k]})
+                out.append(f"{stamp()} {who[cid]} record (screen {now[0]}): " + "; ".join(decode(cid, o, old, r) for o in offs))
+                recs[cid] = r
+                changed = True
+        if changed and now[0] == 16:
+            safe(abil_rows, "after the change")
+        if changed and now[0] in (26, 27, 28) + tuple(range(29, 34)):
+            safe(cust_rows, "after the change")
+        was = now
+        if script["done"] and a.human != "A":
+            break
+        time.sleep(0.02)
+    return not one.crash
+
+
 def gear_hooks(copies, a, out):
     """TODO 3.26 step A1, one copy, scripted: gear sharing's three guards alone, through debug command 32 'gearlock'
     (Donald treated as the other player's): the member list's pick refused, RT / LT never onto him, his slot screen and
@@ -17954,9 +18116,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "gear_probe", "gear_hooks", "gear_dim", "gear_strip"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
