@@ -1512,11 +1512,94 @@ void KitLogFrame() {
     }
 }
 
+// ---- 3.29 step 0: the ally probe (KH2COOP_TEST_ALLY_PROBE=1, test only; docs/WORLD_COMPANION_SHARE_PLAN.md) ----
+bool g_allyProbe = false;
+
+// The record id in place `slot` of a party entry, found as the game's exe+0x3E3680 does (L2354) but with each 'none'
+// its own answer: 0 an empty place (0x12), -1 no member object, -2 no object row.
+int RecordInPlace(std::uint32_t entry, int slot) {
+    const int member = entry >> (8 * slot) & 0x1F;
+    if (member == 0x12) return 0;
+    std::uint16_t obj = 0, id = 0;
+    if (!ReadAny(Exe(game::kCharObjects) + 2 * member, &obj) || !obj) return -1;
+    const std::uintptr_t row = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(Exe(game::kObjectEntry))(obj);
+    return row && ReadAny(row + 0x4C, &id) ? id : -2;  // the row's +0x4C (OpenKH 'Neo Status')
+}
+
+// In play, with our frame count: this world's entry and each place's record when either changes; each world
+// companion's equipped abilities and items when they change; a world companion's own sheet once per party entry; one
+// on the bench with no sheet, outside a menu and a fight, gets one built and given back (F1326's way), logged.
+void AllyProbeFrame() {
+    static unsigned frame = 0, lines = 0;
+    static std::uint32_t lastEntry = 0xFFFFFFFF;
+    static int lastRec[4] = {}, lastWorld = -1, lastOn[14] = {}, lastItems[14] = {}, built = 0, ownSaid = 0;
+    static bool counted = false;
+    ++frame;
+    const auto log = [](const char* fmt, auto... a) { if (lines++ < 400) Log(fmt, a...); };
+    const auto* at = reinterpret_cast<const std::uint8_t*(__fastcall*)(int)>(Exe(game::kPartyEntry))(-1);
+    std::uint32_t entry = 0;
+    std::uint8_t now[3] = {};
+    if (!at || !ReadAny(reinterpret_cast<std::uintptr_t>(at), &entry) || !ReadAny(Exe(game::kNow), &now[0]) ||
+        !ReadAny(Exe(game::kNow) + 1, &now[1]))
+        return;
+    int rec[4];
+    for (int k = 0; k < 4; ++k) rec[k] = RecordInPlace(entry, k);
+    if (entry != lastEntry || now[0] != lastWorld || std::memcmp(rec, lastRec, sizeof rec)) {  // same bytes, other world
+        log("ally probe: frame %u, %02X/%02X, entry %02X %02X %02X %02X -> records %d %d %d %d", frame, now[0], now[1],
+            entry & 0xFF, entry >> 8 & 0xFF, entry >> 16 & 0xFF, entry >> 24, rec[0], rec[1], rec[2], rec[3]);
+        lastEntry = entry, lastWorld = now[0];
+        std::memcpy(lastRec, rec, sizeof rec);
+        built = ownSaid = 0;
+    }
+    for (int c = 5; c <= 13; ++c) {  // the equipped abilities (record +0x54) and items (+0x34, under the count +0x12)
+        const std::uint8_t* r = Rec(c);
+        int on = 0, items = 0;
+        for (int k = 0; k < 80; ++k) {
+            std::uint16_t w;
+            std::memcpy(&w, r + kAbilities + 2 * k, 2);
+            on += On(w);
+        }
+        for (int k = 0; k < r[0x12] && k < kSlots; ++k) items += r[0x34 + 2 * k] || r[0x35 + 2 * k];
+        if (counted && (on != lastOn[c] || items != lastItems[c]))
+            log("ally probe: frame %u, %02X/%02X, record %d: %d abilities on -> %d, %d items -> %d", frame, now[0], now[1], c,
+                lastOn[c], on, lastItems[c], items);
+        lastOn[c] = on, lastItems[c] = items;
+    }
+    counted = true;
+    for (int k = 1; k < 4; ++k) {
+        const int c = rec[k];
+        if (c < 5 || c > 13) continue;
+        const std::uintptr_t own = OwnSheet(c);
+        if (own && ownSaid != c) {
+            std::int32_t id = 0;
+            std::uint16_t ap = 0;
+            ReadAny(own + 0x260, &id), ReadAny(own + kSheetMaxAp, &ap);
+            log("ally probe: record %d in place %d: his own sheet, +0x260 %d, max AP %d", c, k, id, ap);
+            ownSaid = c;
+        } else if (!own && k == 3 && built != c && !MenuOpen() && !ReadExe<std::uint32_t>(game::kBattle)) {
+            const std::int32_t before = ReadExe<std::int32_t>(game::kSheetsFree);
+            std::int32_t id = -1, users = -1;
+            std::uint16_t ap = 0;
+            const std::uintptr_t sheet =
+                before < 1 ? 0 : reinterpret_cast<std::uintptr_t(__fastcall*)(int)>(Exe(game::kSheetAcquire))(c);
+            if (sheet) {
+                ReadAny(sheet + 0x260, &id), ReadAny(sheet + 0x264, &users), ReadAny(sheet + kSheetMaxAp, &ap);
+                reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(Exe(game::kSheetRelease))(sheet);
+            }
+            log("ally probe: record %d on the bench, no sheet: one built and given back: %s, +0x260 %d, users %d, "
+                "max AP %d; the pool's free count %d -> %d", c, sheet ? "built" : "none to be had", id, users, ap, before,
+                ReadExe<std::int32_t>(game::kSheetsFree));
+            built = c;
+        }
+    }
+}
+
 }  // namespace
 
 void GearShareInit(bool host) {
     g_host = host;
     g_epoch[0] = g_epoch[1] = static_cast<std::uint16_t>((GetTickCount64() >> 4) | 1);
+    g_allyProbe = EnvInt("KH2COOP_TEST_ALLY_PROBE", 0) == 1;
     if (EnvInt("KH2COOP_GEAR_SHARE", 1) != 1) {
         Log("gear share: off (GEAR_SHARE=0)");
         return;
@@ -1601,6 +1684,7 @@ void GearShareFrame() {
         ApFrame();
         AfterWrites();
         Snapshot();
+        if (g_allyProbe) AllyProbeFrame();
     } else {
         g_snapOk = false;  // a gap: the next change may be a load's, never the strip's
         g_ourFree[0] = g_ourFree[1] = g_theirFree[0] = g_theirFree[1] = kit::kUnknownAp;

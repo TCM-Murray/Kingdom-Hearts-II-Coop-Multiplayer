@@ -340,6 +340,13 @@ Scenarios:
            (the Rampart, Sparrow just joined): plain LOAD (the mod off; the file served from the save guard's sandbox) or
            --coop (LOAD (CO-OP)). Sparrow's record, the Port Royal party entry and the room logged on each change until
            10 s in Rock Face 10/08 or --seconds. PASS = the setup held and it got there; the log is the finding.
+  ally_probe TODO 3.29 step 0, one copy, --env KH2COOP_TEST_ALLY_PROBE=1 (the DLL logs each party place's record,
+           L2354, the world companions' abilities and items, their sheets). --slot 57: a warp through the nine ally
+           worlds and back to 04/06: each place's record against the world's ally (and Sora 1, Donald 2, Goofy 3), a
+           benched ally's sheet built and given back. --slot 20: the member rows' records on lists 1, 15 and 25 and
+           Aladdin's and Donald's slot screens (rows against their records' counts), his Abilities and Customize
+           screens (screenshots). --slot 20 --tags --human A: record 7 and 8's +0x100..+0x104 written; you save over
+           slot 20 at the save point; the file's bytes, then to the title and a load: memory's. PASS = all as expected.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
            colour multipliers (+0x17C..+0x184, L2310) written 0.5; his name's brightness measured in screenshots,
            with the cursor on him and off, and after the list is rebuilt. PASS = no crash.
@@ -14077,10 +14084,179 @@ def sparrow_strip(copies, a, out):
         if arrived and time.time() - arrived > 10:
             break
         time.sleep(0.1)
-    out.extend(f"   log: {l[13:220]}" for l in one.since(mark) if "map jump" in l or "party" in l.lower() and "swap" in l)
+    out.extend(f"   log: {l[13:220]}" for l in one.since(mark) if "map jump" in l or "party" in l.lower() and "swap" in l
+               or "ally probe:" in l and ("10/" in l or "record 8" in l))
     out.append(f"result: Sparrow's abilities on {first[2]} -> {last[2]}, items {first[3]} -> {last[3]}; party entry "
                f"{first[1]} -> {last[1]}; reached 10/08 {arrived is not None}")
     return setup and arrived is not None and not one.crash
+
+
+ALLY_OF = {0x05: 9, 0x06: 5, 0x07: 7, 0x08: 6, 0x0A: 11, 0x0E: 10, 0x10: 8, 0x11: 12, 0x12: 13}  # world: its ally's record
+ALLY_ROOMS = ((0x05, 0x01), (0x06, 0x0A), (0x07, 0x02), (0x08, 0x00), (0x0A, 0x01), (0x0E, 0x01), (0x10, 0x06),
+              (0x11, 0x05), (0x12, 0x0D), (0x04, 0x06))  # rooms bench saves stand in; 04/06 has no ally
+TAG_BYTES = bytes([0xA5, 0x5A, 0x3C, 0xC3, 0x11])
+TAG_DIR = os.path.join(bench.ROOT, "build", "test_coop_saves", "tags20")
+
+
+def ally_probe(copies, a, out):
+    """TODO 3.29 step 0 (docs/WORLD_COMPANION_SHARE_PLAN.md), one copy, KH2COOP_TEST_ALLY_PROBE=1: see the help."""
+    (one,) = copies
+    m0 = one.mark()
+    load_both(copies, a.slot, a.room)
+    base, h = one.game.base, one.game.h
+    rd = lambda at, n, sign=False: int.from_bytes(peek.read(h, at, n), "little", signed=sign)
+    ok = {}
+
+    def entries(m, room=None):  # [(world/room, entry bytes, records)] of the probe's place lines since m
+        got = []
+        for l in one.since(m):
+            x = re.search(r"ally probe: frame \d+, (\w\w/\w\w), entry (\w\w) (\w\w) (\w\w) (\w\w) -> records (-?\d+) (-?\d+) (-?\d+) (-?\d+)", l)
+            if x and (room is None or x.group(1) == room):
+                got.append((x.group(1), [int(v, 16) for v in x.groups()[1:5]], [int(v) for v in x.groups()[5:]]))
+        return got
+
+    def expected(world, ent):  # each place's record as the plan reads it: Sora 1, Donald 2, Goofy 3, the world's ally
+        return [{0: 1, 1: 2, 2: 3, 3: ALLY_OF.get(world, -9), 0x12: 0}.get(b & 0x1F, -9) for b in ent]
+
+    if a.slot == 57:
+        for w, r in ((0x04, 0x06),) + ALLY_ROOMS:
+            m = m0 if (w, r) == (0x04, 0x06) and not ok else one.mark()
+            if one.room() != (w, r):
+                bench.warp(w, r)
+                bench.wait(f"in {w:02X}/{r:02X}", lambda: one.room() == (w, r), 45, copies)
+            time.sleep(5)
+            got = entries(m, f"{w:02X}/{r:02X}")
+            if not got:
+                ok[f"{w:02X}/{r:02X}: a place line"] = False
+                out.append(f"{w:02X}/{r:02X}: no probe line")
+                continue
+            _, ent, recs = got[-1]
+            want = expected(w, ent)
+            key = f"{w:02X}/{r:02X} ({'ally ' + str(ALLY_OF[w]) if w in ALLY_OF else 'no ally'}): places' records as expected"
+            ok[key] = recs == want and (w not in ALLY_OF or ALLY_OF[w] in recs)
+            sheets = [l[l.index("ally probe:"):][:200] for l in one.since(m) if "sheet" in l and "ally probe:" in l]
+            out.append(f"{w:02X}/{r:02X}: entry {' '.join(f'{b:02X}' for b in ent)} -> records {recs} (expected {want})")
+            out.extend(f"   {l}" for l in sheets)
+            if w in ALLY_OF and any(b & 0x1F == 3 for b in ent[3:]):  # the ally on the bench: one sheet built and given back
+                built = [l for l in sheets if "on the bench" in l]
+                ok[f"{w:02X}/{r:02X}: his sheet built with his id, the pool's count kept"] = bool(built) and all(
+                    f"+0x260 {ALLY_OF[w]}," in l and re.search(r"count (\d+) -> \1$", l) for l in built)
+    elif a.slot == 20 and not a.tags:
+        got = entries(m0, "07/02")
+        out.append(f"07/02 after the load: {got[-1] if got else 'no probe line'}")
+        ok["07/02: Aladdin (7) in a place"] = bool(got) and 7 in got[-1][2] and got[-1][2] == expected(0x07, got[-1][1])
+        widget = lambda: rd(base + CAMP_WIDGET, 8)
+
+        def camp():
+            if not rd(base + CAMP_LIST, 8):
+                return -1, -1, -1
+            w = widget()
+            return rd(base + CAMP_SCREEN, 4, True), rd(base + CAMP_PHASE, 4, True), (rd(w, 2, True) + rd(w + 0x12, 2, True) if w else -1)
+
+        def press(*steps, wait=1200):
+            one.game.pad.run(list(steps) + ["wait", str(wait)])
+            one.lines()
+            if one.crash or not one.alive():
+                raise bench.Failed(f"the copy {'crashed' if one.crash else 'closed'}")
+            return camp()
+
+        def to_row(k):
+            for _ in range(40):
+                cur = camp()[2]
+                if cur == k:
+                    time.sleep(0.6)
+                    return
+                if press("tap", "down" if cur < k else "up", wait=350)[2] == cur:
+                    break
+            raise bench.Failed(f"row {k} not reached: {camp()}")
+
+        def home():
+            for _ in range(8):
+                if camp()[0] == -1:
+                    return
+                press("tap", "circle", wait=1000)
+            raise bench.Failed(f"the menus didn't close: {camp()}")
+
+        def open_menu(want):
+            home()
+            press("tap", "start", wait=1500)
+            for _ in range(6):
+                s = press("tap", "cross", wait=2000)
+                if s[0] == want:
+                    return s
+                if s[0] != 0:
+                    press("tap", "circle", wait=1200)
+                press("tap", "down", wait=400)
+            raise bench.Failed(f"Start's rows never opened screen {want}: {camp()}")
+
+        def shot(tag):
+            path = os.path.join(OUT, f"ally_probe_{tag}.png")
+            bench.screenshot(one.hwnd, path)
+            return path
+
+        def rows():  # the party list's rows: (row, the entry's +2 record id)
+            lst = rd(base + CAMP_LIST, 8)
+            return [(k, rd(lst + 0xA + 0x20 * k, 2, True)) for k in range(min(rd(lst, 4, True), 4))]
+
+        rec = lambda c: peek.read(h, base + RECORDS + 0x114 * (c - 1), 0x114)
+        for scr, inner in ((1, 2), (15, 16), (25, None)):
+            open_menu(scr)
+            forms = sum(1 for b in FORM_BITS if rd(rd(base + ABIL_LIST, 8), 2) & b) if scr == 15 else 0
+            rs = rows()
+            ok[f"{scr}: Aladdin's row on the list (+2 = 7)"] = any(r == 7 for _, r in rs)
+            out.append(f"list {scr}: rows (row, +2) {rs}, forms {forms}; widget rows {rd(widget() + 0x16, 2, True)}")
+            shot(f"{scr}_list")
+            for c in (7, 2):
+                k = next((k for k, r in rs if r == c), None)
+                if k is None:
+                    continue
+                to_row(k + forms)
+                s = press("tap", "cross", wait=2200)
+                w = widget()
+                n = rd(w + 0x16, 2, True) if w else -1
+                r = rec(c)
+                out.append(f"   record {c} (row {k + forms}): screen {s[0]}, widget rows {n}; record armor {r[0x10]}, "
+                           f"accessory {r[0x11]}, item {r[0x12]} slots; screenshot {os.path.basename(shot(f'{scr}_{c}'))}")
+                if inner:
+                    ok[f"{scr}: record {c}'s screen {inner} opened"] = s[0] == inner
+                for _ in range(4):
+                    if camp()[0] == scr:
+                        break
+                    press("tap", "circle", wait=1200)
+        home()
+    elif a.slot == 20 and a.tags:
+        import coop_save_diff
+        path = os.path.join(TAG_DIR, "KHIIFM_WW.png")
+        at = lambda c: base + RECORDS + 0x114 * (c - 1) + 0x100
+        for c in (7, 8):
+            write_mem(one, at(c), TAG_BYTES)
+        before, t0 = coop_save_diff.records(path), os.path.getmtime(path)
+        out.append(f"tag bytes {TAG_BYTES.hex(' ')} written at records 7 and 8 +0x100; in memory "
+                   f"{peek.read(h, at(7), 5).hex(' ')}, {peek.read(h, at(8), 5).hex(' ')}")
+        print("you now: save over slot 20 at the save point (just that); the script takes it from there")
+        bench.wait("the save file written", lambda: os.path.getmtime(path) != t0, a.seconds, copies)
+        time.sleep(3)
+        after = coop_save_diff.records(path)
+        changed = [s for s in after if after[s] != before.get(s)]
+        out.append(f"slots changed in the file: {changed}")
+        for s in changed:
+            for c in (7, 8):
+                o = 0x24F0 + 0x114 * (c - 1) + 0x100
+                ok[f"slot {s}: record {c}'s bytes saved"] = after[s][o:o + 5] == TAG_BYTES
+        if changed:
+            bench.to_title("A")
+            time.sleep(8)
+            scene.load_slot(one.game, changed[0], None, coop=True)
+            time.sleep(8)
+            for c in (7, 8):
+                got = peek.read(h, at(c), 5)
+                ok[f"record {c}'s bytes back after a load of slot {changed[0]}"] = got == TAG_BYTES
+                out.append(f"after the load: record {c} +0x100 {got.hex(' ')}")
+    else:
+        raise bench.Failed("ally_probe takes --slot 57 or --slot 20")
+    for k, v in ok.items():
+        out.append(f"{'PASS' if v else 'FAIL'}  {k}")
+    return bool(ok) and all(ok.values()) and not one.crash and one.alive()
 
 
 def gear_hooks(copies, a, out):
@@ -19772,9 +19948,9 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -19799,6 +19975,7 @@ def main():
     ap.add_argument("--kind", action="store_true")  # chest_pose --together: after the control, two openings in the host's game
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--tags", action="store_true")  # ally_probe: the tag bytes through your save and a load
     ap.add_argument("--coop", action="store_true")  # reserve_hp: load through LOAD (CO-OP) instead of LOAD (the mod off)
     ap.add_argument("--reserve", action="store_true")  # kit_share: a companion in reserve's free AP (save 20), after step 0
     ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5
@@ -20027,6 +20204,13 @@ def main():
         ["KH2COOP_PUPPET=0"] if a.scenario in ONE_COPY else []) + a.env
     started = time.time()
     out = [f"{a.scenario} {time.strftime('%Y-%m-%d %H:%M:%S')} slot {a.slot} by {a.by} pick {a.pick} env {' '.join(env)}"]
+    if a.scenario == "ally_probe":  # the probe's lines; --tags saves into a copy of the bench file, never the bench's
+        env = env + ["KH2COOP_TEST_ALLY_PROBE=1"]
+        if a.tags:
+            os.makedirs(TAG_DIR, exist_ok=True)
+            shutil.copyfile(os.path.join(bench.ROOT, "build", "test_coop_saves", "A", "KHIIFM_WW.png"),
+                            os.path.join(TAG_DIR, "KHIIFM_WW.png"))
+            env = env + [f"KH2COOP_COOP_SAVE_DIR={TAG_DIR}"]
     if a.scenario == "sparrow_strip":  # the comparison file as the save: in the sandbox (the mod off) or a co-op folder
         if a.coop:
             os.makedirs(PR_COOP_DIR, exist_ok=True)
