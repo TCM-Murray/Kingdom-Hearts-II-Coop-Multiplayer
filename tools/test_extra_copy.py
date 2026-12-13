@@ -323,7 +323,8 @@ Scenarios:
            Customize and Auto-Reload one set; the lock both ways; the host's trim; a bad kit leaves the gear shared.
            Forced: --env B:KH2COOP_TEST_KIT_OFF=1 (must fail); --kit-loop (the write-loop stop, must pass).
            --cap: step C (the cap at the lower free AP, each game's Donald lowered in turn); forced:
-           --cap --env B:KH2COOP_TEST_AP_UNKNOWN=1 (C1-C2 must fail, C3 passes).
+           --cap --env B:KH2COOP_TEST_AP_UNKNOWN=1 (C1-C2 must fail, C3 passes). --reserve (save 20): Goofy in
+           reserve, no sheet: his free AP known, the host trims to the friend's; forced: --control, the DLL before it.
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
   gear_dim TODO 3.26 step B's research, one copy, scripted, --slot 57, no DLL change: Donald's member-list row's
@@ -14033,7 +14034,11 @@ def kit_share(copies, a, out):
     refused, a confirm on Donald Blizzard's 17 (off) refused, on Donald Fire's (on) passes, an ability only the host
     has and a turn-off pass; C3 the host 20 levels lower instead: the friend's triangle over it refused.
     FORCED FAILURE CASE: --cap --env B:KH2COOP_TEST_AP_UNKNOWN=1: C1 and C2 fail (the host can't count the friend's),
-    C3 and "an unknown free AP trims nothing below the host's own" pass."""
+    C3 and "an unknown free AP trims nothing below the host's own" pass.
+    --reserve (save 20, Goofy in reserve; after step 0 instead of 1-5): R0 no sheet of his in either pool, both DLLs
+    know his free AP; R1 the friend's Goofy 20 levels lower with no menu: the host counts it and trims his shared set
+    to it, the friend follows, the pools' free counts unchanged; R2 the Start menu's sheet has the max AP read in
+    reserve. FORCED FAILURE CASE: --reserve --control with the DLL from before the fix (65d2962): R0-R2 fail."""
     host, friend = copies
     slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
     rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}
@@ -14200,13 +14205,13 @@ def kit_share(copies, a, out):
     said = lambda c, part: since(c, marks[c.name], part)
     used_ap = lambda c: sum(cost(w & 0x7FFF) for w in kit(c)[0] if w & 0x8000 and w & 0x7FFF)
 
-    def max_ap(c):  # Donald's own sheet in c's pool, as the DLL finds it (OwnSheet): its max AP +0x18E, 0 with none
+    def max_ap(c, who=2):  # `who`'s own sheet in c's pool, as the DLL finds it (OwnSheet): its max AP +0x18E, 0 with none
         b = c.game.base
         n = rd(c, b + 0x2A23950, 4, True)  # the free count; the free indices (i32) at the pool's end
         gone = set(struct.unpack(f"<{n}i", peek.read(c.game.h, b + 0x2A23810, 4 * n))) if 0 < n <= 80 else set()
         for k in range(80):
             sh = b + 0x2A17290 + 0x278 * k
-            if k not in gone and rd(c, sh + 0x260, 4, True) == 2 and rd(c, sh + 0x264, 4, True) > 0:
+            if k not in gone and rd(c, sh + 0x260, 4, True) == who and rd(c, sh + 0x264, 4, True) > 0:
                 return rd(c, sh + 0x18E, 2)
         return 0
 
@@ -14364,14 +14369,73 @@ def kit_share(copies, a, out):
         out.append(f"C3. host's level {lv_h} -> {max(1, lv_h - 20)}: max AP {h_max0} -> {max_ap(host)}, free {h_free}, "
                    f"the friend logs {logged(friend)}; friend on 16 {f16}, granted {bool(g3)}; room {room3}, own {own3}; "
                    f"target {hex(t3[1]) if t3 else None} changed {tri3}; cap lines {[l[-120:] for l in capped3][:2]}")
+    def kit_reserve():  # --reserve (save 20: Goofy in reserve behind Aladdin): his free AP with no sheet of his (F1325)
+        G = 3
+
+        def logged(c):  # c's DLL's newest Goofy free AP line: (ours, max AP, the other game's)
+            ls = said(c, "Goofy's free AP:")
+            m = re.search(r"ours (-?\d+) \(max AP (\d+)\), the other game's (-?\d+)", ls[-1]) if ls else None
+            return tuple(int(g) for g in m.groups()) if m else (-2, 0, -2)
+        gids = lambda c: {w & 0x7FFF for w in kit(c, G)[0] if w & 0x7FFF}
+
+        def g_shared(c):  # the AP of c's equipped Goofy abilities the other game has too (never 0x1A1)
+            o = gids(other(c))
+            return sum(cost(w & 0x7FFF) for w in kit(c, G)[0] if w & 0x8000 and w & 0x7FFF in o and w & 0x7FFF != 0x1A1)
+        pool_free = lambda c: rd(c, c.game.base + 0x2A23950, 4, True)
+        battle = lambda c: rd(c, c.game.base + 0x2A11404, 4)
+        closed = lambda: all(menu(c) == 0xFF for c in copies)
+        # R0. Goofy in reserve, no menu: no sheet of his in either pool, and both DLLs still know his free AP.
+        no_sheet, menu0 = all(max_ap(c, G) == 0 for c in copies), closed()
+        known = until(lambda: all(logged(c)[0] >= 0 and logged(c)[2] >= 0 for c in copies), 8)
+        ok["R0 setup: Goofy in reserve, no sheet of his in either game's pool, no menu"] = no_sheet and menu0
+        ok["R0 both DLLs know Goofy's free AP in reserve, their own and the other game's"] = known
+        out.append(f"R0. no sheet {no_sheet}, menus closed {menu0}, battle {[battle(c) for c in copies]}; logged host "
+                   f"{logged(host)}, friend {logged(friend)}; pool free {[pool_free(c) for c in copies]}")
+        # R1. The friend's Goofy 20 levels lower, no menu: its DLL reads his lower max AP, the host counts it; every
+        # shared ability of his on in the host's game (a bench write): the host trims to the friend's free AP and the
+        # friend follows, with no menu opened and each pool's free count as before.
+        free0 = [pool_free(c) for c in copies]
+        lv, f_max0, h_free0 = rd(friend, rec(friend, G) + 0xF, 1), logged(friend)[1], logged(host)[0]
+        write_mem(friend, rec(friend, G) + 0xF, bytes([max(1, lv - 20)]))
+        lowered = until(lambda: 0 < logged(friend)[1] < f_max0, 6)
+        counted = until(lambda: logged(host)[2] == logged(friend)[0] >= 0, 6)
+        f_free = logged(friend)[0]
+        m1 = {x.name: x.mark() for x in copies}
+        ab, o = kit(host, G)[0], gids(friend)
+        new = [w | 0x8000 if w & 0x7FFF in o and w & 0x7FFF != 0x1A1 else w for w in ab]
+        set_ap = sum(cost(w & 0x7FFF) for w in new if w & 0x8000 and w & 0x7FFF in o and w & 0x7FFF != 0x1A1)
+        write_mem(host, rec(host, G) + 0x54, struct.pack("<80H", *new))
+        trimmed = until(lambda: since(host, m1["A"], "Goofy trimmed: his shared abilities' AP"), 8)
+        settled = until(lambda: not diffs(kit(friend, G), kit(host, G), G), 8)
+        free1, menu1 = [pool_free(c) for c in copies], closed()
+        ok["R1 setup: the friend's lower level lowers Goofy's free AP in reserve, the host counts it"] = \
+            lowered and counted and 0 <= f_free < h_free0
+        ok["R1 the host trimmed Goofy's shared abilities to the friend's free AP in reserve, the friend took the set"] = \
+            bool(trimmed) and set_ap > f_free and g_shared(host) <= f_free and settled
+        ok["R1 no menu opened, each pool's free count unchanged, Goofy still without a sheet"] = \
+            menu1 and free1 == free0 and all(max_ap(c, G) == 0 for c in copies)
+        out.append(f"R1. friend's Goofy level {lv} -> {max(1, lv - 20)}: max AP {f_max0} -> {logged(friend)[1]}, free "
+                   f"{f_free} (the host's {h_free0}), the host logs {logged(host)}; set written {set_ap} AP shared; "
+                   f"trimmed {[l[-60:] for l in since(host, m1['A'], 'Goofy trimmed')]}; shared now {g_shared(host)}; "
+                   f"kits same {settled}; pool free {free0} -> {free1}")
+        # R2. The Start menu gives Goofy his sheet: its max AP equals what each DLL read in reserve.
+        pre = {c.name: logged(c)[1] for c in copies}
+        start_menu(host)
+        has = until(lambda: all(max_ap(c, G) > 0 for c in copies), 6)
+        sheet = {c.name: max_ap(c, G) for c in copies}
+        close_all()
+        ok["R2 the max AP read in reserve equals his sheet's once the Start menu opens"] = \
+            has and all(sheet[c.name] == pre[c.name] > 0 for c in copies)
+        out.append(f"R2. read in reserve {pre}, his sheet with the menu open {sheet}")
+
     abilities = sorted(i for i, v in items.items() if v.get("type") == "Ability")
     # 0. One kit at the start (the first sync: the friend takes the host's).
     same0 = until(lambda: not diffs(kit(friend), kit(host)), 10)
     ok["0 the same kit at the start"] = same0
     out.append(f"0. kits same {same0}; host's Donald abilities {sum(1 for w in kit(host)[0] if w)}, friend's "
                f"{sum(1 for w in kit(friend)[0] if w)}; differences {diffs(kit(friend), kit(host))[:6]}")
-    if a.cap:
-        kit_cap()
+    if a.cap or a.reserve:
+        kit_cap() if a.cap else kit_reserve()
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(ok.values())
@@ -19316,6 +19380,7 @@ def main():
     ap.add_argument("--kind", action="store_true")  # chest_pose --together: after the control, two openings in the host's game
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--reserve", action="store_true")  # kit_share: a companion in reserve's free AP (save 20), after step 0
     ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5
     ap.add_argument("--kit-loop", action="store_true")  # kit_share: step 5 by the friend undoing the host's style (the write-loop stop)
     ap.add_argument("--grey", action="store_true")  # gear_probe: Donald's member row dimmed and skipped (L2309, L2310)
