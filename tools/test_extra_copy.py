@@ -13029,6 +13029,13 @@ def abil_probe(copies, a, out):
         ab = [struct.unpack_from("<H", recs[cid], 0x20 + 2 * i)[0] for i in range(80)]
         out.append(f"start {who[cid]}: abilities {' '.join(f'{x:04x}' for x in ab if x)}; item use "
                    f"{recs[cid][0x10:0x20].hex()}; +0xF4.. {recs[cid][0xC0:0xCC].hex()}")
+    def closing():  # a read failed: the copy is closing if it is gone within 2 s (it still reads as alive while exiting)
+        for _ in range(40):
+            if not one.alive():
+                return True
+            time.sleep(0.05)
+        return False
+
     was = screen()
     end = t0 + a.seconds
     while time.time() < end:
@@ -13039,7 +13046,7 @@ def abil_probe(copies, a, out):
         try:
             now = screen()
         except OSError:  # you closed the game between the check above and this read
-            if one.alive():
+            if not closing():
                 raise
             out.append(f"{stamp()} the copy closed")
             break
@@ -13055,7 +13062,7 @@ def abil_probe(copies, a, out):
             try:
                 r = rd(rec(cid) + 0x34, 0xCC)
             except OSError:
-                if one.alive():
+                if not closing():
                     raise
                 break
             if r != recs[cid]:
