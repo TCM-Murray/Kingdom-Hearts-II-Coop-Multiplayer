@@ -260,7 +260,7 @@ every use, or the pointer is only compared.
 - No game object held: avatar_link, scene_sync, follow, game_over (reads the Game Over object again each time),
   limit_sync, peer_sora, auto_limit, pause_sync, link_menu, link_watch, load_barrier, title_menu, skip_sync,
   save_guard, gear_share (the party list, the camp screen, the records and the member list's rows read again each
-  frame; it keeps only copies of the gear blocks, their tags and their bag counts, the strip's snapshot dropped on any frame out of play; each item row read again at use; the weapon swap rows are added only after their two
+  frame; it keeps only copies of the gear blocks, their tags and their bag counts, per record 2-13 across worlds (TODO 3.29 A1), each record's strip snapshot stamped with its frame and used only on the next one, so never after a frame out of play; each item row read again at use; the weapon swap rows are added only after their two
   tables are read non-null in the same call, menu open; 3.27's Abilities and Customize lists, `*(exe+0xBF00F0)` and
   `*(exe+0xBF0068)`, read again at each use and only while their screens run; step B's kits are copies of the record
   bytes, read again each frame, and companion_kit.cpp holds nothing; step C finds Donald's and Goofy's own stat sheet
