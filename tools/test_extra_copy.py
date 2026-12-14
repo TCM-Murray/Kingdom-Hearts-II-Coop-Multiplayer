@@ -16369,6 +16369,8 @@ def gear_share(copies, a, out):
                 out.append(f"2. {who_name}'s abilities on again in the host's game: host {on(host)}, friend {on(friend)}")
             else:
                 bench.warp(0x04, 0x04, program=55)
+            bench.set_title(host.hwnd, "A host: gear_share  [YOUR TURN: the script no longer presses here]")
+            print("your turn: the script no longer presses on A", flush=True)
             bmenu, lastb, lastshot = None, 0, 0
             while time.time() - t0 < 1500:
                 for c in copies:
