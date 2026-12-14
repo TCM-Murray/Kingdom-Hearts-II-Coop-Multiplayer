@@ -4,13 +4,14 @@ Your picks are in `docs/DECISIONS.md` (row 149): the nine world companions follo
 (rows 147, 148; `docs/GEAR_SHARE_PLAN.md`, `docs/ABILITY_SHARE_PLAN.md`), either player edits one at a time, all nine
 in one build. Findings F1332-F1340; leads L2350-L2354 (Ghidra only). Lines below are `gear_share.cpp`'s unless named.
 
-## Status (2026-12-14, session 103)
+## Status (2026-12-14, session 104)
 Design: four Opus research reports (packet and ownership; menus and rows; kit, AP and strip; benches and saves), the
 advisor's five edits, then three Opus reviews (listing and packet; kit and AP; whether each bench proves its step),
 all folded in; your two picks on it (below). Built: the fight check (32ef064, ea02549), step A1 (d44231b, 71f8f30,
 8454aff; benches in MODLOG 103 part 15) and step A2 (d109100 the kit, bf359dd the listing; benched on Aladdin, MODLOG
 103 part 16): the nine are listed and shared. Steps C (cec33a7, the cap's first-copy line) and B benched on all nine
-(MODLOG 103 part 17). Not built: step D (debug 33 for an ally and its strip bench); your pad check.
+(MODLOG 103 part 17). Step D's scripted strip built and benched (3922234, MODLOG 104). Open: the real Port Royal
+strip with you at the pad (its own session), then your pad check.
 
 ## Who is shared
 - **Records:** 2 Donald, 3 Goofy (as today), and 5 Auron, 6 Mulan, 7 Aladdin, 8 Jack Sparrow, 9 Beast, 10 Jack
@@ -128,8 +129,8 @@ entry, as the story does.
 
 ## Code
 - `gear_share.cpp`: the above. `companion_kit.cpp` / `.hpp`: occurrence matching, `kStyled[12][4]`, self-checks.
-  `avatar_link.cpp` / `gear_share.hpp`: debug 32 `gearlock` takes any record with slots (A2); 33 `gearstrip` stays
-  Donald and Goofy until step D, which adds an ally dropped from the entry too.
+  `avatar_link.cpp` / `gear_share.hpp`: debug 32 `gearlock` takes any record with slots (A2); 33 `gearstrip` too, an
+  ally also dropped from the entry (D).
 - `game.hpp`: `exe+0x2A25300` (member objects) and `exe+0x3DFEB0` (objentry by object) new; the party entry
   `exe+0x9ACDE4` reused from `companion_sync.cpp`'s `kPartyEntry` (moving it to `game.hpp` is its own commit first).
 - No new hooks. Nothing kept across frames but our own values: the ally is read again each frame;
@@ -194,8 +195,14 @@ entry, as the story does.
   other player gave; the pass per order as above. Forced run: a test delay on the debug strip's entry drop (the
   re-equip must show, then end at the rejoin, the entry put back by a bench write). Then the real Port Royal strip,
   two copies from the comparison file's save 69, you at the pad (new work: `sparrow_strip` is one copy today).
-  Not built yet: debug 33 drops only Donald and Goofy, and `--strip` is Goofy's alone. `companion_sync`'s
-  `FollowParty` returns when the bench is nobody, so a strip's change from bench to nobody makes no swap.
+  **Scripted part done 2026-12-14** (3922234, MODLOG 104): debug 33 for an ally banks his pieces, unequips his
+  abilities and drops his entry place (later places up, the bench 0x12), before the frame's listing; `+ 0x100` drops
+  him 3 s late. Not listed by both games at his strip, so each takes the other player's piece back and neither waits
+  (Goofy's friend-first wait can't start for him). Aladdin both orders, with gifts and `--bare`: PASS; `--strip late
+  --bare`: the friend re-equips him from the host's old kit until the rejoin (forced PASS). The real Port Royal run is
+  `gear_share --demyx --companion 8 --coop --slot 69 --human A` (its setup reached the handover once, not played).
+  `companion_sync`'s `FollowParty` returns when the bench is nobody, so a strip's change from bench to nobody makes
+  no swap.
 - Then your check at the pad.
 
 ## Known limits
