@@ -7,8 +7,9 @@ in one build. Findings F1332-F1340; leads L2350-L2354 (Ghidra only). Lines below
 ## Status (2026-12-14, session 103)
 Design: four Opus research reports (packet and ownership; menus and rows; kit, AP and strip; benches and saves), the
 advisor's five edits, then three Opus reviews (listing and packet; kit and AP; whether each bench proves its step),
-all folded in; your two picks on it (below). Built: the fight check (32ef064, ea02549) and step A1 (d44231b, 71f8f30,
-8454aff; benches in MODLOG 103 part 15). Not built: A2 onwards; the nine are not shared yet.
+all folded in; your two picks on it (below). Built: the fight check (32ef064, ea02549), step A1 (d44231b, 71f8f30,
+8454aff; benches in MODLOG 103 part 15) and step A2 (d109100 the kit, bf359dd the listing; benched on Aladdin, MODLOG
+103 part 16): the nine are listed and shared. Not built: B-D's benches and debug 33 for an ally; your pad check.
 
 ## Who is shared
 - **Records:** 2 Donald, 3 Goofy (as today), and 5 Auron, 6 Mulan, 7 Aladdin, 8 Jack Sparrow, 9 Beast, 10 Jack
@@ -125,8 +126,8 @@ entry, as the story does.
 
 ## Code
 - `gear_share.cpp`: the above. `companion_kit.cpp` / `.hpp`: occurrence matching, `kStyled[12][4]`, self-checks.
-  `avatar_link.cpp` / `gear_share.hpp`: debug 32 `gearlock` and 33 `gearstrip` take any record with slots (33 drops an
-  ally from the entry too).
+  `avatar_link.cpp` / `gear_share.hpp`: debug 32 `gearlock` takes any record with slots (A2); 33 `gearstrip` stays
+  Donald and Goofy until step D, which adds an ally dropped from the entry too.
 - `game.hpp`: `exe+0x2A25300` (member objects) and `exe+0x3DFEB0` (objentry by object) new; the party entry
   `exe+0x9ACDE4` reused from `companion_sync.cpp`'s `kPartyEntry` (moving it to `game.hpp` is its own commit first).
 - No new hooks. Nothing kept across frames but our own values: the ally is read again each frame;
@@ -160,7 +161,9 @@ entry, as the story does.
   DLL can't reach the check: the link drops every packet from another build): both log the version refusal, nothing
   shared. A packet's listing and its kits come from the same in-play snapshot:
   `Send` runs outside the `valid` block (F1345: a strip and an unlisting land on the same in-play frame).
-- **A2. The allies:** `HasSlots` widened, the weapon rule, the names, `kStyled`, the ally read, the debug commands.
+- **A2. The allies** (done on benches 2026-12-14: d109100, bf359dd; Aladdin's AP is 20 at every level, so `--reserve`
+  raises the host's AP Boost instead of lowering the friend's level, F1348): `HasSlots` widened, the weapon rule, the
+  names, `kStyled`, the ally read, the debug commands.
   `--companion 7` on save 20 for `gear_share`, `kit_share` (with `--reserve`) and `kit_look`, each checking the row's
   record against `--companion` at every row it uses, each starting from a bench write that makes the two games differ:
   a host change shows in the client, a client edit lands and is echoed, the lock and the look ('Aladdin' read from the
