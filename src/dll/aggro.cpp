@@ -229,7 +229,7 @@ bool PeerNotBackYet() {
     return AvatarLinkPeerNow(p) && (p.downed || p.gettingUp);
 }
 
-// TODO 5.5a (DECISIONS row 155, your pick 2026-12-11, option a): in a running mission (a forced or boss fight) with one
+// TODO 5.5a (DECISIONS row 160, your pick 2026-12-11, option a): in a running mission (a forced or boss fight) with one
 // Sora down or getting up and the other up, enemies neither wait by the downed one nor stay on it: every enemy's player
 // is the up one (two PCs 2026-12-10: Sephiroth's fire pillars stayed up while he waited). Free roam keeps the wait.
 // Host only (the friend's enemies don't think). 0: not that case; 1: our Sora up; 2: the copy up.

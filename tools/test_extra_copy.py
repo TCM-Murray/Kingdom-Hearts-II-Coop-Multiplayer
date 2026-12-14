@@ -10775,7 +10775,7 @@ def luxord_race(copies, a, out):
     friend's as its game sent it (friend log 'we used command 458'), as the host's game ran it ('the friend used') or
     dropped it ('not run: a script holds our player'), our own dropped ('our command 458 ... dropped'). A try counts
     when both 458 presses come within 0.5 s; it is watched 45 s: Luxord's die / card calls on each Sora, each Sora's
-    motion and capture bit (254 = the penalty), any `trap_mission_failed`. DECISIONS row 177 (the first press wins
+    motion and capture bit (254 = the penalty), any `trap_mission_failed`. DECISIONS row 238 (the first press wins
     while a script holds that player): a counted try passes when one card game ran from the pair (within 1 s of it)
     and the other press was dropped, the winner turned into a die or card (or won its pick), neither Sora left in 254,
     no Game Over (the pads stop 1.5 s after the pair). TODO 1.258: the host's pad presses 15-45 ms after the friend's (a different delay each try) so its
