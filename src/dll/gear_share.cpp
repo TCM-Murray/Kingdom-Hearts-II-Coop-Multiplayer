@@ -130,7 +130,9 @@ using PFN_Check = bool(__fastcall*)(int);
 PFN_Check g_realMemberPick = nullptr;
 PFN_Check g_realSlotCheck = nullptr;
 bool g_on = false, g_host = false;
-int g_testStrip = 0;  // debug command 33: the record whose strip's effect our next frame makes
+int g_testStrip = 0;  // debug command 33: the record whose strip's effect our next frame makes (+ 0x100: late drop)
+int g_testDrop = 0;   // ... a world companion's entry drop still due (FORCED FAILURE CASE), at g_testDropAt
+std::uint64_t g_testDropAt = 0;
 int g_testHoldMs = 0;
 std::uint64_t g_holdingSince = 0;  // KH2COOP_TEST_GEAR_EPOCH_HOLD_MS (client): a new host epoch taken late
 int g_testLock = 0;  // debug command 32: the record id the bench treats as the other player's
@@ -1147,8 +1149,25 @@ void Snapshot() {
     }
 }
 
-// Debug command 33: the strip's effect on record `c` (its armors and accessories banked, their slots emptied).
-void TestStrip(int c) {
+// A world companion out of this world's party entry as the story's strip does it (F1345: (0,3,1,2) -> (0,1,2,18)):
+// his place gone, the later places one up, the bench place empty (0x12).
+void DropFromEntry(int c) {
+    auto* at = reinterpret_cast<std::uint8_t*(__fastcall*)(int)>(Exe(game::kPartyEntry))(-1);
+    std::uint32_t entry = 0;
+    if (!at || !ReadAny(reinterpret_cast<std::uintptr_t>(at), &entry)) return Note("gear share: TEST strip: no party entry here");
+    for (int k = 1; k < 4; ++k) {
+        if (RecordInPlace(entry, k) != c) continue;
+        for (int j = k; j < 3; ++j) at[j] = at[j + 1];
+        at[3] = 0x12;
+        return Note("gear share: TEST strip: %s out of this world's party (place %d)", Name(c), k);
+    }
+    Note("gear share: TEST strip: %s isn't in this world's party: nobody dropped", Name(c));
+}
+
+// Debug command 33: the strip's effect on record `c` (its armors and accessories banked, their slots emptied); a world
+// companion's abilities unequipped and his entry place dropped too, as the story's (F1338), the drop 3 s late with
+// `lateDrop` (FORCED FAILURE CASE: the known limit's record-first order).
+void TestStrip(int c, bool lateDrop) {
     std::uint8_t* r = Rec(c);
     const Block b = ReadBlock(c);
     for (int k = 1; k < kPieces; ++k) {
@@ -1159,6 +1178,16 @@ void TestStrip(int c) {
         std::memset(r + at, 0, 2);
         Note("gear share: TEST strip: %s's 0x%X %s", Name(c), item, added ? "into our bag" : "lost (no add)");
     }
+    if (c < 5) return;  // Donald's and Goofy's benches turn their abilities off first themselves
+    kit::Kit k = kit::Read(r);
+    int off = 0;
+    for (std::uint16_t& w : k.ability) off += (w & 0x8000) != 0, w &= 0x7FFF;
+    std::memcpy(r + 0x54, k.ability, sizeof(k.ability));  // record +0x54, as the game's strip (no rebuild of ours)
+    Note("gear share: TEST strip: %s's %d abilities unequipped", Name(c), off);
+    if (!lateDrop) return DropFromEntry(c);
+    g_testDrop = c;
+    g_testDropAt = GetTickCount64() + 3000;
+    Note("gear share: TEST strip: %s leaves the party 3 s late (FORCED FAILURE CASE)", Name(c));
 }
 
 void HostFrame() {
@@ -1818,7 +1847,7 @@ void GearShareInit(bool host) {
 
 void GearShareDebugStrip(int record) {
     g_testStrip = record;
-    Log("gear share: debug strip: record %d at our next frame", record);
+    Log("gear share: debug strip: record %d at our next frame%s", record & 0xFF, record & 0x100 ? ", his drop 3 s late" : "");
 }
 
 bool GearShareOn() { return g_on; }
@@ -1860,6 +1889,10 @@ void GearShareFrame() {
                                  : "shared");
         }
     if (valid) {
+        // Debug 33 before the listing: an ally's record and entry change on one frame, as the story's (F1345).
+        if (HasSlots(g_testStrip & 0xFF)) TestStrip(g_testStrip & 0xFF, (g_testStrip & 0x100) != 0);
+        g_testStrip = 0;
+        if (g_testDrop && GetTickCount64() >= g_testDropAt) DropFromEntry(g_testDrop), g_testDrop = 0;
         g_ally = AllyHere();
         for (int i = 0; i < kCompanions; ++i) {  // one listing per in-play frame: every use this frame and the send
             g_listedLast[i] = g_listed[i];
@@ -1868,9 +1901,6 @@ void GearShareFrame() {
                 Note("gear share: we %s %s", g_listed[i] ? "list" : "no longer list", Name(2 + i));
         }
         ApartFrame();
-        // Donald and Goofy only: a world companion's (step D) drops him from the entry too, as the story's does.
-        if (g_testStrip == 2 || g_testStrip == 3) TestStrip(g_testStrip);
-        g_testStrip = 0;
         TagsFrame();
         if (g_host) HostFrame();
         else ClientFrame();

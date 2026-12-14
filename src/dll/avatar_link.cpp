@@ -1131,7 +1131,7 @@ void DrainReceive() {
                 GearShareDebugLock(amount);
                 continue;
             }
-            if (who == 33) {  // gearstrip <record id>: the story's strip's effect (gear_share.cpp, TODO 3.26 step C2)
+            if (who == 33) {  // gearstrip <record id | 0x100 late drop>: the story's strip's effect (gear_share.cpp, 3.26 C2, 3.29 D)
                 GearShareDebugStrip(amount);
                 continue;
             }

@@ -17,8 +17,10 @@ int GearShareListInput(std::uintptr_t list, int r);
 // list that companion (TODO 3.29: not shared until it does again), 0x200 alone lists all again; the lock is left as it
 // was.
 void GearShareDebugLock(int packed);
-// Debug command 33 'gearstrip' (bench only): the story's strip's effect on record 2 or 3 at our next frame: his armors
-// and accessories into our bag through the item add, their slots emptied (step C2's scripted bench).
+// Debug command 33 'gearstrip' (bench only): the story's strip's effect on a record with slots at our next frame: his
+// armors and accessories into our bag through the item add, their slots emptied (step C2's scripted bench); a world
+// companion's abilities unequipped and his place dropped from this world's party entry too (TODO 3.29 D), + 0x100:
+// the drop 3 s late (FORCED FAILURE CASE).
 void GearShareDebugStrip(int record);
 // link_menu.cpp's message lookup: the member list's help line for `id` (our 0x7F46) while it names a companion the
 // other player is changing (step B), else null.
