@@ -16367,6 +16367,12 @@ def gear_share(copies, a, out):
                 write_mem(host, rec(host, who) + 0x54, struct.pack("<80H", *ab0))
                 time.sleep(3)
                 out.append(f"2. {who_name}'s abilities on again in the host's game: host {on(host)}, friend {on(friend)}")
+                if not on(host) or on(host) != on(friend):  # else the no-re-equip check would pass on nothing
+                    ok[f"D setup: {who_name}'s abilities on in both games before you play"] = False
+                    for k, v in ok.items():
+                        out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+                    return False
+                mark2 = {c.name: c.mark() for c in copies}  # after the friend's follow of that write: not the strip's
             else:
                 bench.warp(0x04, 0x04, program=55)
             bench.set_title(host.hwnd, "A host: gear_share  [YOUR TURN: the script no longer presses here]")
