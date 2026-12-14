@@ -1945,9 +1945,10 @@ def listed_allies(copies):
     return got
 
 
-def others_kept(copies):
+def others_kept(copies, level=False):
     """TODO 3.29 A1: records 4-13 (Mickey and the nine world companions) of each copy now, HP +4 and MP +6 aside (the
-    game refills them, F1327), and the level +0xF (it follows Sora's level-up, F1307). Returns a check: called later with the scenario's out list, True when every one is
+    game refills them, F1327); with level (a played run), the level +0xF too (in one played run it changed in all of
+    them around a fight, L2356). Returns a check: called later with the scenario's out list, True when every one is
     byte-equal; each change is listed. A2: a world companion either game listed in the run is shared: not compared."""
     def snap():
         recs = {}
@@ -1955,7 +1956,8 @@ def others_kept(copies):
             for r in range(4, 14):
                 b = bytearray(peek.read(c.game.h, c.game.base + RECORDS + 0x114 * (r - 1), 0x114))
                 b[4:8] = bytes(4)
-                b[0xF] = 0
+                if level:
+                    b[0xF] = 0
                 recs[c.name, r] = b
         return recs
     was = snap()
@@ -14705,7 +14707,7 @@ def kit_share(copies, a, out):
     C3 and "an unknown free AP trims nothing below the host's own" pass.
     --reserve (save 20, Goofy in reserve; after step 0 instead of 1-5): R0 no sheet of his in either pool, both DLLs
     know his free AP; R1 the friend's Goofy 20 levels lower with no menu: the host counts it and trims his shared set
-    to it, the friend follows, the pools' free counts unchanged, his record as written (HP, MP and level aside); R2 the Start menu's sheet has the max AP read in
+    to it, the friend follows, the pools' free counts unchanged, his record as written (HP and MP aside, F1327); R2 the Start menu's sheet has the max AP read in
     reserve. FORCED FAILURE CASE: --reserve --control with the DLL from before the fix (65d2962): R0-R2 fail.
     --fight (save 20, TODO 3.29's fight check; after step 0 instead of 1-5): both warped to the Bazaar 07/01 (programs
     0: no enemies, the party out), the friend's game held in a fight (debug battle on, no room change), the host's not. F1 one equipped Goofy ability both have turned off in the
@@ -15536,7 +15538,7 @@ def kit_share(copies, a, out):
             else kit_ally()
         if a.companion == 8 and not (a.cap or a.reserve or a.fight or a.unlist):
             kit_copies()  # TODO 3.29 C: Sparrow's three 0x195
-        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+        ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(ok.values())
@@ -15741,7 +15743,7 @@ def kit_share(copies, a, out):
     writes = writes_pre5 if a.kit_loop else said(friend, "takes the host's abilities and Customize")
     ok["no write loop (each host set written once)"] = not any("write 2" in l for l in writes)
     out.append(f"friend's kit writes: {len(writes)}; refusals {[l[-100:] for l in said(host, 'refused') + said(friend, 'refused')][:4]}")
-    ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+    ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
     for k, v in ok.items():
         out.append(f"{'ok  ' if v else 'FAIL'} {k}")
     return all(ok.values())
@@ -15773,7 +15775,8 @@ def gear_share(copies, a, out):
     bench.both(lambda c: scene.load_slot(c.game, slots[c.name], rooms[c.name]), copies)
     time.sleep(10)
     ally_warp(copies, a)
-    others = others_kept(copies)  # TODO 3.29 A1: no write outside Donald and Goofy
+    others = others_kept(copies, level=bool(a.human))  # TODO 3.29 A1: no write outside Donald and Goofy
+    aside = "HP, MP and level aside" if a.human else "HP and MP aside, F1327"
     rd = lambda c, at, n, sign=False: int.from_bytes(peek.read(c.game.h, at, n), "little", signed=sign)
     rec = lambda c, who: c.game.base + RECORDS + 0x114 * (who - 1)
     # The shared block only: the weapon, the two counts, the 8 armor and 8 accessory slots (not +0x12, +0x13).
@@ -16094,7 +16097,7 @@ def gear_share(copies, a, out):
                        f"{back3}, ability {kit3}, same {one3}, resyncs {len(res3)}; refunds {[hex(x) for x in got3]} "
                        f"(expected {[hex(x) for x in want3]})")
             ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-            ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+            ok[f"A1 records 4-13 unchanged in both games ({aside})"] = others(out)
             for k, v in ok.items():
                 out.append(f"{'ok  ' if v else 'FAIL'} {k}")
             return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16182,7 +16185,7 @@ def gear_share(copies, a, out):
         if who != 7:
             out.append(f"G4. not run: Agrabah's rooms only, {name} is record {who}")
             ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-            ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+            ok[f"A1 records 4-13 unchanged in both games ({aside})"] = others(out)
             for k, v in ok.items():
                 out.append(f"{'ok  ' if v else 'FAIL'} {k}")
             return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16200,7 +16203,7 @@ def gear_share(copies, a, out):
         out.append(f"G4. tags {[t4[c.name].hex() for c in copies]} -> "
                    f"{[peek.read(c.game.h, rec(c, who) + 0x100, 5).hex() for c in copies]}; unlisted {gone[:2]}")
         ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+        ok[f"A1 records 4-13 unchanged in both games ({aside})"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16304,7 +16307,7 @@ def gear_share(copies, a, out):
         if not ready:
             out.append(f"   the friend's gift {put_f} (screens {s}), the host's {put_h} (screens {s2}); abilities on "
                        f"{on(host)} / {on(friend)}: stopped before the strip")
-            ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+            ok[f"A1 records 4-13 unchanged in both games ({aside})"] = others(out)
             for k, v in ok.items():
                 out.append(f"{'ok  ' if v else 'FAIL'} {k}")
             return False
@@ -16392,7 +16395,7 @@ def gear_share(copies, a, out):
                 for c in copies:
                     g = now[c.name]
                     if g != last[c.name]:
-                        out.append(f"{time.time() - t0:6.1f} s {c.name}: Goofy {g[0][:72]} tags {g[1]:05x} bag {g[2]} "
+                        out.append(f"{time.time() - t0:6.1f} s {c.name}: {who_name} {g[0][:72]} tags {g[1]:05x} bag {g[2]} "
                                    f"abilities {g[3]} items {g[4][:24]} room {g[5]} menu {g[6]:#x}")
                 last = now
                 if stripped is None and any(bare(c) for c in copies):
@@ -16498,7 +16501,7 @@ def gear_share(copies, a, out):
                     [l for l in friend.since(mark2["B"]) if "only after its own strip" in l])
             else:  # the host's strip first: the friend's resync, no take on its side
                 ok["C2 the friend took nothing back (the host's set came first)"] = not takes["B"]
-        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+        ok[f"A1 records 4-13 unchanged in both games ({aside})"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16529,7 +16532,7 @@ def gear_share(copies, a, out):
         time.sleep(3)
         ok["0 no crash after Goofy's Abilities"] = all(c.alive() and not c.crash for c in copies)
         ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+        ok[f"A1 records 4-13 unchanged in both games ({aside})"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16762,7 +16765,7 @@ def gear_share(copies, a, out):
         out.append(f"{c.name}: gear share log lines {len(lines)}")
         out.extend("   " + l[:200] for l in lines[:40])
     ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-    ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
+    ok[f"A1 records 4-13 unchanged in both games ({aside})"] = others(out)
     for k, v in ok.items():
         out.append(f"{'ok  ' if v else 'FAIL'} {k}")
     return all(c.alive() and not c.crash for c in copies) and all(ok.values())
