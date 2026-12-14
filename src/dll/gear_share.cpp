@@ -1490,7 +1490,11 @@ int AbilityWord(int c, std::uint16_t id, int index) {
     const auto* ab = reinterpret_cast<const std::uint16_t*>(Rec(c) + kAbilities);
     if (index >= 0 && index < kAbilityCount && (ab[index] & ~kEquipped) == id) return index;
     for (int k = 0; k < kAbilityCount; ++k)
-        if ((ab[k] & ~kEquipped) == id) return k;
+        if ((ab[k] & ~kEquipped) == id) {
+            LockNote("kit cap: %s's row word %d doesn't hold 0x%X: its first copy, word %d, taken", Name(c), index, id,
+                     k);
+            return k;
+        }
     return -1;
 }
 
