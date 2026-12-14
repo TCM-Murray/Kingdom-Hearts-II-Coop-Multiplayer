@@ -2617,6 +2617,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Sparrow's loss in co-op only:** (L2352): Confirmed: the strip at the Interceptor's jump is the game's own, see F1338. Open: the solo save 437 has him back with 9 on, the co-op ones with 0; in the solo saves a stripped Auron, back in Olympus's party from story-bit count 752, stays at 0, so likely a player's re-equip. Source: offline save read, 2026-12-13. To verify: Sparrow's rejoin at 10/04, mod off.
 - **Why the host's world companions hold fewer items:** (L2353): F1336's gap is likely the host's companion, the one that fights, using his Potions and Ethers while the friend's mirrored one never does. Source: offline save read, 2026-12-13. To verify: a world companion's item slots in both games before and after a fight where he heals.
 - **A party slot to its record id:** (L2354): Confirmed: see F1341.
+- **Goofy leaves 04's party entry at his strip:** (L2355): Demyx's event (04/04 program 55, SetMember 6: Sora and Donald only) likely removes Goofy from world 4's party entry (`exe+0x3E2E20`) before the jump that strips him (F1299), as Sparrow leaves 0x10's (F1345). Source: OpenKH's decode, 2026-12-11; no entry read on this build. To verify: the entry read after his strip with event 412 watched.
 
 ### Drive Forms, bodies and Keyblades
 
