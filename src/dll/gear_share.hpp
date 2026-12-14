@@ -13,7 +13,8 @@ void GearShareOnPacket(const char* buf, int n);  // a "KH2e" packet from the oth
 // member's slot screen or pick list is up and running.
 int GearShareListInput(std::uintptr_t list, int r);
 // Debug command 32 'gearlock' (bench only): record id 2 or 3 is treated as the other player's to edit, 0 none;
-// + 0x100: without the back step (to test the pick lists' own refusal).
+// + 0x100: without the back step (to test the pick lists' own refusal). 0x200 + record id: this game doesn't list
+// that companion (TODO 3.29: not shared until it does again), 0x200 alone lists all again; the lock is left as it was.
 void GearShareDebugLock(int packed);
 // Debug command 33 'gearstrip' (bench only): the story's strip's effect on record 2 or 3 at our next frame: his armors
 // and accessories into our bag through the item add, their slots emptied (step C2's scripted bench).

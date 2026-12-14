@@ -1127,7 +1127,7 @@ void DrainReceive() {
                 WorldMirrorDebugMpDrive(amount);
                 continue;
             }
-            if (who == 32) {  // gearlock <record id | 0x100 no back step>: gear sharing's guards (gear_share.cpp, TODO 3.26)
+            if (who == 32) {  // gearlock <record id | 0x100 no back step | 0x200 unlist>: gear_share.cpp's guards
                 GearShareDebugLock(amount);
                 continue;
             }

@@ -329,6 +329,8 @@ Scenarios:
            reserve, no sheet: his free AP known, the host trims to the friend's; forced: --control, the DLL before it.
            --fight (save 20, TODO 3.29): a companion with no sheet gets none built in a fight (each game held in one
            in turn, no enemies), his rebuild after it; forced: --fight --control with the DLL before the fix.
+           --unlist (TODO 3.29 A1): Goofy unlisted in the friend's game, not shared, then listed again; forced:
+           --unlist --env B:KH2COOP_TEST_GEAR_VERSION=3 (packets of another version refused, nothing shared).
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
@@ -14655,7 +14657,13 @@ def kit_share(copies, a, out):
     Goofy 20 levels lower, every shared Goofy ability on in the host's: the host trims in the fight with his free AP
     known, builds no sheet (the 'waits' line), the friend takes the trimmed set; F5 the hold handed back: one 'after the
     fight' line in the host's game. FORCED FAILURE CASE: --fight --control with the DLL from before the fix installed:
-    F1, F3, F4's no-sheet check and F5 fail; F2 and F4's trim pass."""
+    F1, F3, F4's no-sheet check and F5 fail; F2 and F4's trim pass.
+    --unlist (save 57, TODO 3.29 A1; after step 0 instead of 1-5): U1 the friend on Goofy's 16, granted; U2 the
+    friend's game stops listing Goofy (debug 32 + 0x200): the host frees him, the friend's triangle on him refused; U3
+    menus closed, bench writes: the host's Donald change reaches the friend, a Goofy change in each game stays in that
+    game; U4 listed again: the friend takes the host's Goofy kit with one write, no refund nor resync. FORCED FAILURE
+    CASE: --unlist --env B:KH2COOP_TEST_GEAR_VERSION=3 (the friend's packets another version: both log the refusal,
+    nothing shared: U1 and U3's Donald fail)."""
     host, friend = copies
     slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
     rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}
@@ -15162,14 +15170,72 @@ def kit_share(copies, a, out):
             over5 and len(late5) == 1 and max_ap(host, 3) == 0 and pool_free(host) == hfree0
         out.append(f"F5. battle {battle(host)}; {late5[:1]}; Goofy's sheet {max_ap(host, 3)}; pool {pool_free(host)}")
 
+    def kit_unlist():  # --unlist (TODO 3.29 A1): Goofy not listed by the friend's game (debug 32 + 0x200)
+        def turn_off(c, who, skip=()):  # one equipped ability both games' `who` has (never 0x1A1), off in c's game
+            mine, other = kit(c, who)[0], {w & 0x7FFF for w in kit(friend if c is host else host, who)[0]}
+            w = next((w for w in mine if w & 0x8000 and w & 0x7FFF in other and w & 0x7FFF not in (0, 0x1A1, *skip)),
+                     None)
+            if w is not None:
+                write_mem(c, rec(c, who) + 0x54 + 2 * mine.index(w), struct.pack("<H", w & 0x7FFF))
+            return None if w is None else w & 0x7FFF
+
+        # U1. The friend on Goofy's Abilities (16): granted.
+        m1 = {c.name: c.mark() for c in copies}
+        f16 = open_menu(friend, 15) is not None and to_row(friend, 2 + forms(friend)) and \
+            press(friend, "tap", "cross", wait=2000)[0] == 16
+        granted = f16 and until(lambda: since(host, m1["A"], "the client edits Goofy"), 6)
+        ok["U1 the friend on Goofy's 16, granted"] = bool(granted)
+        # U2. The friend's game no longer lists Goofy: the host frees him, the friend's toggle on him is refused.
+        m2 = {c.name: c.mark() for c in copies}
+        bench.debug("B", 32, 0x203)
+        freed = until(lambda: since(host, m2["A"], "Goofy isn't listed by both games now: he is free"), 6)
+        seen = since(friend, m2["B"], "we no longer list Goofy") and since(host, m2["A"], "the other game no longer lists Goofy")
+        g_before = kit(friend, 3)
+        row = next((r for r in rows(friend) if r[4] == 2 and r[6] == -1 and r[3] >= 0), None) \
+            if camp(friend)[0] == 16 else None
+        if row:
+            to_row(friend, row[0])
+            press(friend, "tap", "triangle", wait=1200)
+        refused = bool(row) and kit(friend, 3) == g_before and bool(since(friend, m2["B"], "for record 3 refused"))
+        ok["U2 the host freed Goofy (owner nobody), both games saw the listing change"] = bool(freed) and bool(seen)
+        ok["U2 the friend's toggle on Goofy refused (not listed by both)"] = refused
+        out.append(f"U1-U2. friend on 16 {f16}, granted {bool(granted)}; freed {bool(freed)}, seen {bool(seen)}; row "
+                   f"{row}, refused {refused}")
+        close_all()
+        # U3. Ability writes nobody's menu made: Donald still shared, Goofy written in neither game.
+        m3 = {c.name: c.mark() for c in copies}
+        g = turn_off(host, 3)
+        d = turn_off(host, 2)
+        f = turn_off(friend, 3, (g,) if g else ())
+        donald = d is not None and until(lambda: not diffs(kit(friend, 2), kit(host, 2), 2), 6)
+        time.sleep(3)
+        apart = g is not None and f is not None and bit(friend, g, 3) is True and bit(host, f, 3) is True and \
+            not since(friend, m3["B"], "Goofy takes the host's") and not since(host, m3["A"], "change to Goofy")
+        ok["U3 Donald still shared: the friend's took the host's change"] = donald
+        ok["U3 Goofy written in neither game while the friend doesn't list him"] = apart
+        out.append(f"U3. host's Donald 0x{d or 0:X} off: taken {donald}; host's Goofy 0x{g or 0:X} off, friend's 0x{f or 0:X}"
+                   f" off: friend's 0x{g or 0:X} {bit(friend, g, 3) if g else '-'}, host's 0x{f or 0:X} "
+                   f"{bit(host, f, 3) if f else '-'}")
+        # U4. Listed again: the friend follows the host's Goofy once; no refund nor resync since the unlisting.
+        m4 = {c.name: c.mark() for c in copies}
+        bench.debug("B", 32, 0x200)
+        followed = until(lambda: not diffs(kit(friend, 3), kit(host, 3), 3), 8)
+        time.sleep(2)
+        follows = since(friend, m4["B"], "Goofy takes the host's abilities")
+        quiet = [l for c in copies for l in since(c, m2[c.name], "") if "into our bag" in l or "Goofy resyncs" in l]
+        ok["U4 listed again: the friend took the host's Goofy kit with one write"] = followed and len(follows) == 1 and \
+            bit(friend, g, 3) is False and bit(host, f, 3) is True
+        ok["U4 no refund and no resync in either game since the unlisting"] = not quiet
+        out.append(f"U4. followed {followed}, writes {len(follows)}; refunds or resyncs {quiet[:2]}")
+
     abilities = sorted(i for i, v in items.items() if v.get("type") == "Ability")
     # 0. One kit at the start (the first sync: the friend takes the host's).
     same0 = until(lambda: not diffs(kit(friend), kit(host)), 10)
     ok["0 the same kit at the start"] = same0
     out.append(f"0. kits same {same0}; host's Donald abilities {sum(1 for w in kit(host)[0] if w)}, friend's "
                f"{sum(1 for w in kit(friend)[0] if w)}; differences {diffs(kit(friend), kit(host))[:6]}")
-    if a.cap or a.reserve or a.fight:
-        kit_cap() if a.cap else kit_reserve() if a.reserve else kit_fight()
+    if a.cap or a.reserve or a.fight or a.unlist:
+        kit_cap() if a.cap else kit_reserve() if a.reserve else kit_fight() if a.fight else kit_unlist()
         ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
@@ -20123,6 +20189,7 @@ def main():
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--tags", action="store_true")  # ally_probe: the tag bytes through your save and a load
     ap.add_argument("--coop", action="store_true")  # reserve_hp: load through LOAD (CO-OP) instead of LOAD (the mod off)
+    ap.add_argument("--unlist", action="store_true")  # kit_share: Goofy unlisted in the friend's game (3.29 A1)
     ap.add_argument("--fight", action="store_true")  # kit_share: a companion's sheet in a fight (save 20), after step 0
     ap.add_argument("--reserve", action="store_true")  # kit_share: a companion in reserve's free AP (save 20), after step 0
     ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5

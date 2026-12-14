@@ -79,7 +79,7 @@ constexpr int kMaxMembers = 8;
 constexpr int kItemList = 9;  // a member's item-slot pick list (F1276)
 
 constexpr std::uint32_t kMagic = 0x6532484B;  // "KH2e"
-constexpr std::uint16_t kVersion = 3;  // 2: the tags (step C1); 3: the kits (3.27)
+constexpr std::uint16_t kVersion = 4;  // 2: the tags (step C1); 3: the kits (3.27); 4: entries by record (3.29)
 constexpr std::uint64_t kResendMs = 1000, kFreshMs = 3000;
 constexpr int kHoldFrames = 30;   // 'editing' holds this long after the member's screens close (the compaction, L2314)
 constexpr int kKickFrames = 60;   // the back step after our write into the member whose screens are up (F1278)
@@ -96,23 +96,32 @@ struct Block {
     std::uint8_t armorCount, accCount;
     std::uint16_t armor[kSlots], acc[kSlots];
 };
+constexpr int kEntries = 3;  // Donald, Goofy, this game's ally or empty (TODO 3.29)
+// One companion the sender lists (docs/WORLD_COMPANION_SHARE_PLAN.md 'The packet').
+struct Entry {
+    std::uint8_t record;   // 0 an empty entry, else 2, 3 or 5-13
+    std::uint8_t flags;    // kFlagEditing, kFlagKitOff
+    Block block;
+    std::uint16_t edits;   // client: its edit counter
+    std::uint16_t echo;    // host: the client's edit counter applied
+    std::uint16_t epoch;   // host
+    std::uint16_t synced;  // client: the host epoch it resynced to
+    std::uint8_t owner;    // host: Owner
+    std::uint32_t tags;    // the tags of block from the sender's point of view (bit set = the receiver's piece)
+    kit::Kit kit;          // 3.27
+};
 struct Packet {
     std::uint32_t magic;
     std::uint16_t version;
     std::uint32_t build;
     std::uint32_t seq;
-    std::uint8_t fromHost, valid, editing;  // editing: bit 0 Donald, bit 1 Goofy
-    Block block[2];
-    std::uint16_t edits[2];   // client: its edit counters
-    std::uint16_t echo[2];    // host: the client's edit counter applied
-    std::uint16_t epoch[2];   // host
-    std::uint16_t synced[2];  // client: the host epoch it resynced to
-    std::uint8_t owner[2];    // host: Owner
-    std::uint32_t tags[2];    // the tags of block[i] from the sender's point of view (bit set = the receiver's piece)
-    kit::Kit kit[2];          // 3.27
-    std::uint8_t kitOff;      // bit i: the sender turned companion i's kit sharing off (its own reasons only)
+    std::uint8_t fromHost, valid;
+    Entry entry[kEntries];
 };
 #pragma pack(pop)
+static_assert(sizeof(Entry) == 259 && sizeof(Packet) == 793, "packet v4's size (WORLD_COMPANION_SHARE_PLAN.md)");
+constexpr std::uint8_t kFlagEditing = 1;  // we're in his screens
+constexpr std::uint8_t kFlagKitOff = 2;   // we turned his kit sharing off (our own reasons only)
 
 using PFN_Check = bool(__fastcall*)(int);
 PFN_Check g_realMemberPick = nullptr;
@@ -286,18 +295,42 @@ bool InPlay() { return WorldSyncSaveInPlay(); }
 
 bool PeerFresh() { return g_peerKnown && GetTickCount64() - g_peerAt < kFreshMs && g_peer.valid; }
 
+// ---- TODO 3.29: who is listed. A companion is shared in a frame only when both games' packets list him. ----
+bool g_listed[kCompanions] = {};      // this game lists him: set at the start of each in-play frame, sent as is
+bool g_listedLast[kCompanions] = {};  // ... in the in-play frame before
+bool g_peerKitOff[kCompanions] = {};  // the other game's kit-off flag for him, from its last packet listing him
+int g_testUnlist = 0;                 // debug command 32 + 0x200 (bench): the record this game doesn't list
+
+// This game lists companion c this in-play frame: Donald and Goofy always (step A2 adds this world's ally).
+bool ListedNow(int c) { return HasSlots(c) && (c == 2 || c == 3) && c != g_testUnlist; }
+bool Listed(int c) { return HasSlots(c) && g_listed[c - 2]; }
+// Our own tracking of him (last block and epoch bump, tags, the strip snapshot): listed now or in the in-play frame
+// before, so a change on the frame he leaves the listing is still seen (F1345).
+bool Tracked(int c) { return HasSlots(c) && (g_listed[c - 2] || g_listedLast[c - 2]); }
+
+// The other game's entry for companion c in its newest packet, null unless both games list him: every read of the
+// other game goes through here. Whether it is fresh is the link's (PeerFresh).
+const Entry* PeerOf(int c) {
+    if (!g_peerKnown || !Listed(c)) return nullptr;
+    for (const Entry& e : g_peer.entry)
+        if (e.record == c) return &e;
+    return nullptr;
+}
+
 // Companion i's kit isn't shared: no hooks, the bench's forced case, or either game refused one since its last load.
 bool KitOff(int i) {
-    return !g_kitHooks || g_testKitOff || g_kitOff[i] || (g_peerKnown && (g_peer.kitOff >> i & 1));
+    return !g_kitHooks || g_testKitOff || g_kitOff[i] || g_peerKitOff[i];
 }
 
 // The other player has companion `c` (2, 3): this game's player may not open it.
 bool OtherHas(int c) {
     if (!HasSlots(c)) return false;
     if (c == g_testLock) return true;
+    const Entry* e = PeerOf(c);
+    if (!e) return false;  // not listed by both: nobody else has him
     const int i = c - 2;
     if (g_host) return g_owner[i] == kClientHas;
-    return PeerFresh() && g_peer.fromHost && g_peer.owner[i] == kHostHas;
+    return PeerFresh() && g_peer.fromHost && e->owner == kHostHas;
 }
 
 // This game's player may change companion `c`'s gear now. The client only once the host names it as the editor and
@@ -307,8 +340,8 @@ bool MayEdit(int c) {
     if (c == g_testLock) return false;
     const int i = c - 2;
     if (g_host) return g_owner[i] != kClientHas;
-    return PeerFresh() && g_peer.fromHost && g_peer.owner[i] == kClientHas && g_syncedKnown[i] &&
-           g_synced[i] == g_peer.epoch[i];
+    const Entry* e = PeerOf(c);  // not listed by both: our confirms on him buzz until he is
+    return e && PeerFresh() && g_peer.fromHost && e->owner == kClientHas && g_syncedKnown[i] && g_synced[i] == e->epoch;
 }
 
 std::uint8_t* Rec(int c) { return reinterpret_cast<std::uint8_t*>(Exe(game::kSoraRecord + kRecordSize * (c - 1))); }
@@ -444,7 +477,7 @@ void WriteTags(int c, const Block& b, std::uint32_t t) {
 // own); else the block changed since: retag from what we last knew (nothing after a load: all ours).
 void TagsFrame() {
     for (int c = 2; c < 2 + kCompanions; ++c) {
-        if (!HasSlots(c)) continue;
+        if (!Tracked(c)) continue;
         const int i = c - 2;
         const Block b = ReadBlock(c);
         std::uint16_t k = 0;
@@ -555,16 +588,19 @@ constexpr std::uint8_t kAbilityType = 19;  // an item row's +2 for an ability (O
 bool IsAbility(std::uint16_t id) { return ItemType(id) == kAbilityType; }
 
 // The other game's kit is safe to apply (nullptr), else why not; checked again only when its bytes change.
-const char* PeerKitBad(int i) {
-    if (!g_fitsKnown[i] || std::memcmp(&g_fitsFor[i], &g_peer.kit[i], offsetof(kit::Kit, freeAp)) != 0) {
-        g_fitsFor[i] = g_peer.kit[i];
-        g_fitsWhy[i] = kit::Fits(g_peer.kit[i], IsAbility);
+const char* PeerKitBad(int i, const kit::Kit& k) {
+    if (!g_fitsKnown[i] || std::memcmp(&g_fitsFor[i], &k, offsetof(kit::Kit, freeAp)) != 0) {
+        g_fitsFor[i] = k;
+        g_fitsWhy[i] = kit::Fits(k, IsAbility);
         g_fitsKnown[i] = true;
     }
     return g_fitsWhy[i];
 }
 
-bool KitShared(int i) { return !KitOff(i) && PeerFresh() && !PeerKitBad(i); }
+bool KitShared(int i) {
+    const Entry* e = PeerOf(2 + i);
+    return e && !KitOff(i) && PeerFresh() && !PeerKitBad(i, e->kit);
+}
 
 // Companion c's own stat sheet, read only (no rebuild, no user taken): the pool's in-use sheet with his id, the one the
 // game's find takes (L1977, F308); 0 with none.
@@ -632,7 +668,7 @@ std::uint16_t OurFreeAp(int i, int* maxAp) {
     const int max = sheet ? (ReadAny(sheet + kSheetMaxAp, &onSheet) ? onSheet : 0) : ReserveMaxAp(i);
     if (max <= 0) return kit::kUnknownAp;
     *maxAp = max;
-    const int own = kit::Cost(Rec(c), g_peer.kit[i], false, AbilityCost);
+    const int own = kit::Cost(Rec(c), PeerOf(c)->kit, false, AbilityCost);  // KitShared: listed by both
     return static_cast<std::uint16_t>(max > own ? max - own : 0);
 }
 
@@ -640,8 +676,9 @@ std::uint16_t OurFreeAp(int i, int* maxAp) {
 // pieces he wears here. Pieces unlike ours for 5 s are logged once.
 std::uint16_t TheirFreeAp(int i) {
     if (!KitShared(i)) return kit::kUnknownAp;
-    const kit::Kit& k = g_peer.kit[i];
-    const bool synced = g_host ? g_peer.synced[i] == g_epoch[i] : g_syncedKnown[i] && g_synced[i] == g_peer.epoch[i];
+    const Entry& e = *PeerOf(2 + i);
+    const kit::Kit& k = e.kit;
+    const bool synced = g_host ? e.synced == g_epoch[i] : g_syncedKnown[i] && g_synced[i] == e.epoch;
     if (k.freeAp == kit::kUnknownAp || !synced) return kit::kUnknownAp;
     if (k.apStamp == SlotStamp(ReadBlock(2 + i))) {
         g_stampOff[i] = 0;
@@ -691,19 +728,22 @@ void HostTrim(int i) {
         g_trimKnown[i] = false;
         return;
     }
+    const Entry* e = PeerOf(c);
+    if (!e) return;  // a known cap comes only with his kit shared: listed by both
+    const kit::Kit& theirs = e->kit;
     const kit::Kit ours = kit::Read(Rec(c));
     constexpr std::size_t kBytes = offsetof(kit::Kit, freeAp);
     if (g_trimKnown[i] && g_trimCap[i] == cap && !std::memcmp(&g_trimOurs[i], &ours, kBytes) &&
-        !std::memcmp(&g_trimTheirs[i], &g_peer.kit[i], kBytes))
+        !std::memcmp(&g_trimTheirs[i], &theirs, kBytes))
         return;
     g_trimKnown[i] = true;
     g_trimCap[i] = cap;
     g_trimOurs[i] = ours;
-    g_trimTheirs[i] = g_peer.kit[i];
-    const int used = kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost);
+    g_trimTheirs[i] = theirs;
+    const int used = kit::Cost(Rec(c), theirs, true, AbilityCost);
     if (used <= cap) return;
     std::uint16_t off[kit::kAbilities];
-    const int n = kit::Trim(Rec(c), g_peer.kit[i], cap, AbilityCost, off);
+    const int n = kit::Trim(Rec(c), theirs, cap, AbilityCost, off);
     for (int k = 0; k < n; ++k)
         Note("gear share: %s's shared abilities are over the lower free AP (%d of %d; ours %d, the other game's %d): his "
              "ability 0x%X turned off", Name(c), used, cap, ApOrUnknown(g_ourFree[i]), ApOrUnknown(g_theirFree[i]), off[k]);
@@ -714,13 +754,13 @@ void HostTrim(int i) {
         RebuildSheet(c);  // the sheet's abilities follow the record (L2337)
     g_lastKit[i] = g_trimOurs[i] = kit::Read(Rec(c));  // our own write: never a change
     Note("gear share: %s trimmed: his shared abilities' AP %d of %d", Name(c),
-         kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost), cap);
+         kit::Cost(Rec(c), theirs, true, AbilityCost), cap);
 }
 
 void AfterWrites() {
     if (MenuOpen()) return;  // its close rebuilds first (F1291)
     for (int c = 2; c < 2 + kCompanions; ++c) {
-        if (!HasSlots(c)) continue;
+        if (!Listed(c)) continue;  // a write in his last listed frame keeps his rebuild for when he is listed again
         const int i = c - 2;
         if (OtherHas(c) || g_hold[i]) continue;
         const bool shared = KitShared(i);
@@ -794,35 +834,36 @@ void KitWritten(int c) {
 // place from the other game's kit instead, so the clear is never an edit.
 void KitRefill(int c) {
     const int i = c - 2;
-    if (KitOff(i) || !g_lastKitKnown[i] || !PeerFresh() || PeerKitBad(i)) return;
+    const Entry* e = PeerOf(c);
+    if (!e || KitOff(i) || !g_lastKitKnown[i] || !PeerFresh() || PeerKitBad(i, e->kit)) return;
     const kit::Kit now = kit::Read(Rec(c));
     std::uint32_t slots = 0;
     for (int k = 0; k < kit::kSlots; ++k)
         if (now.item[k] && now.item[k] != g_lastKit[i].item[k]) slots |= 1u << k;
-    if (slots && kit::ApplyReload(Rec(c), g_peer.kit[i], slots))
+    if (slots && kit::ApplyReload(Rec(c), e->kit, slots))
         Note("gear share: %s's refilled item slots (%02X) take the shared Auto-Reload", Name(c), slots);
 }
 
 // Host: a client edit's kit, whatever its gear did (kit twin 1).
-void TakeClientKit(int c) {
+void TakeClientKit(int c, const Entry& e) {
     const int i = c - 2;
     if (KitOff(i)) return;
-    if (const char* bad = PeerKitBad(i)) return TurnKitOff(i, "the client's", bad);
-    if (kit::Same(Rec(c), c, g_peer.kit[i])) return;
-    kit::Apply(Rec(c), c, g_peer.kit[i]);
+    if (const char* bad = PeerKitBad(i, e.kit)) return TurnKitOff(i, "the client's", bad);
+    if (kit::Same(Rec(c), c, e.kit)) return;
+    kit::Apply(Rec(c), c, e.kit);
     KitWritten(c);
-    Note("gear share: the client's change to %s's abilities or Customize applied (edit %u)", Name(c), g_peer.edits[i]);
+    Note("gear share: the client's change to %s's abilities or Customize applied (edit %u)", Name(c), e.edits);
 }
 
 // Host: the client may have companion c only with the same kit as ours (or none shared); it waits 5 s at most.
-bool KitReady(int c) {
+bool KitReady(int c, const Entry& e) {
     const int i = c - 2;
     if (KitOff(i)) return true;
-    if (const char* bad = PeerKitBad(i)) {
+    if (const char* bad = PeerKitBad(i, e.kit)) {
         TurnKitOff(i, "the client's", bad);
         return true;
     }
-    if (kit::Same(Rec(c), c, g_peer.kit[i])) {
+    if (kit::Same(Rec(c), c, e.kit)) {
         g_grantWait[i] = 0;
         return true;
     }
@@ -839,11 +880,11 @@ bool KitReady(int c) {
 
 // Client, with nobody of ours on him: the host's kit when ours isn't the same (kit twin 2); a write that doesn't stick
 // twice within 3 s turns it off (no write loop; a level-up's new ability later under the same host set is no loop).
-void FollowHostKit(int c) {
+void FollowHostKit(int c, const Entry& e) {
     const int i = c - 2;
     if (KitOff(i)) return;
-    const kit::Kit& h = g_peer.kit[i];
-    if (const char* bad = PeerKitBad(i)) return TurnKitOff(i, "the host's", bad);
+    const kit::Kit& h = e.kit;
+    if (const char* bad = PeerKitBad(i, h)) return TurnKitOff(i, "the host's", bad);
     if (kit::Same(Rec(c), c, h)) return;
     const std::uint32_t hash = kit::Hash(h);
     const std::uint64_t now = GetTickCount64();
@@ -1031,7 +1072,7 @@ bool StripSeen(int c, const Block& now) {
 // End of an in-play frame: what the next one's strip check compares with.
 void Snapshot() {
     for (int c = 2; c < 2 + kCompanions; ++c) {
-        if (!HasSlots(c)) continue;
+        if (!Tracked(c)) continue;
         const int i = c - 2;
         g_snapBlock[i] = ReadBlock(c);
         g_snapTags[i] = StoredTags(c, g_snapBlock[i]);
@@ -1056,10 +1097,11 @@ void TestStrip(int c) {
 }
 
 void HostFrame() {
-    const bool fresh = PeerFresh() && !g_peer.fromHost;
     for (int c = 2; c < 2 + kCompanions; ++c) {
-        if (!HasSlots(c)) continue;
+        if (!Tracked(c)) continue;
         const int i = c - 2;
+        const Entry* e = PeerOf(c);
+        const bool fresh = PeerFresh() && !g_peer.fromHost && e;
         KitRefill(c);
         const std::uint8_t was = g_owner[i];
         Block b = ReadBlock(c);
@@ -1077,22 +1119,23 @@ void HostFrame() {
         if (o == kClientHas) {
             if (!fresh) {
                 o = kNobody;
-                Note("gear share: the client went quiet: %s is free", Name(c));
-            } else if (g_peer.edits[i] != g_echo[i]) {
-                const Block& in = g_peer.block[i];
+                if (e) Note("gear share: the client went quiet: %s is free", Name(c));
+                else Note("gear share: %s isn't listed by both games now: he is free", Name(c));
+            } else if (e->edits != g_echo[i]) {
+                const Block& in = e->block;
                 const char* why = nullptr;
                 if (in.armorCount != b.armorCount || in.accCount != b.accCount) why = "its counts differ from ours";
                 if (!why && Fits(in, c, &why) && !SameSlots(in, b)) {
-                    WriteBlock(c, in, false, g_peer.tags[i]);
-                    Note("gear share: the client's change to %s applied (edit %u)", Name(c), g_peer.edits[i]);
+                    WriteBlock(c, in, false, e->tags);
+                    Note("gear share: the client's change to %s applied (edit %u)", Name(c), e->edits);
                 } else if (why) {
                     ++g_epoch[i];  // the client resyncs: what it gave comes back to its bag
                     Note("gear share: the client's %s refused (%s): epoch %u", Name(c), why, g_epoch[i]);
                 }
-                TakeClientKit(c);
-                g_echo[i] = g_peer.edits[i];
+                TakeClientKit(c, *e);
+                g_echo[i] = e->edits;
             }
-            if (o == kClientHas && !(g_peer.editing & (1 << i)) && g_echo[i] == g_peer.edits[i]) {
+            if (o == kClientHas && !(e->flags & kFlagEditing) && g_echo[i] == e->edits) {  // still fresh: e is there
                 o = kNobody;
                 Note("gear share: the client is done with %s", Name(c));
             }
@@ -1103,25 +1146,26 @@ void HostFrame() {
         if (o == kNobody && g_hold[i]) {
             o = kHostHas;
             Note("gear share: we edit %s", Name(c));
-        } else if (o == kNobody && fresh && (g_peer.editing & (1 << i)) && g_peer.synced[i] == g_epoch[i] && KitReady(c)) {
+        } else if (o == kNobody && fresh && (e->flags & kFlagEditing) && e->synced == g_epoch[i] && KitReady(c, *e)) {
             o = kClientHas;
-            g_echo[i] = g_peer.edits[i];
+            g_echo[i] = e->edits;
             Note("gear share: the client edits %s (its edit %u)", Name(c), g_echo[i]);
         }
-        if (!fresh || !(g_peer.editing & (1 << i)) || o == kClientHas) g_grantWait[i] = 0;
+        if (!fresh || !(e->flags & kFlagEditing) || o == kClientHas) g_grantWait[i] = 0;
         g_lastKit[i] = kit::Read(Rec(c));
         g_lastKitKnown[i] = true;
     }
 }
 
 void ClientFrame() {
-    const bool fresh = PeerFresh() && g_peer.fromHost;
     for (int c = 2; c < 2 + kCompanions; ++c) {
-        if (!HasSlots(c)) continue;
+        if (!Tracked(c)) continue;
         const int i = c - 2;
+        const Entry* e = PeerOf(c);
+        const bool fresh = PeerFresh() && g_peer.fromHost && e;
         KitRefill(c);
         const Block b = ReadBlock(c);
-        const bool mine = fresh && g_peer.owner[i] == kClientHas;
+        const bool mine = fresh && e->owner == kClientHas;
         // A kit change is an edit only while the host has named us his editor (the item-slot confirms pass ungranted).
         if (g_lastKitKnown[i] && mine && !kit::Same(Rec(c), c, g_lastKit[i])) {
             ++g_edits[i];
@@ -1136,7 +1180,7 @@ void ClientFrame() {
             } else {
                 g_resync[i] = true;
                 Note("gear share: %s's gear changed here with nobody of ours editing: resync", Name(c));
-                if (StripSeen(c, b) && g_syncedKnown[i] && g_peer.epoch[i] == g_synced[i]) {
+                if (StripSeen(c, b) && g_syncedKnown[i] && e && e->epoch == g_synced[i]) {
                     g_stripWait[i] = true;  // the host's old set still holds the pieces we just banked
                     g_stripAt[i] = GetTickCount64();
                     Note("gear share: %s: we take the host's set only after its own strip (its next epoch), 15 s at most",
@@ -1146,19 +1190,19 @@ void ClientFrame() {
         }
         g_last[i] = b;
         g_lastKnown[i] = true;
-        if (!fresh || mine) continue;
+        if (!fresh || mine) continue;  // not listed by both: unechoed edits of ours resync when he is (rule 4)
         if (g_stripWait[i]) {
-            const bool moved = g_peer.epoch[i] != g_synced[i];
+            const bool moved = e->epoch != g_synced[i];
             if (!moved && GetTickCount64() - g_stripAt[i] < kStripWaitMs) continue;
             g_stripWait[i] = false;
             Note(moved ? "gear share: the host's %s changed too: we take its set"
                        : "gear share: the host's %s didn't change within 15 s of our strip: we take its set (our own "
                          "pieces may now be twice: in our bag and on him)", Name(c));
         }
-        FollowHostKit(c);  // apart from the gear: a gear refusal or skip below never holds the kit back
-        const Block& h = g_peer.block[i];
-        const bool lost = g_edits[i] != g_peer.echo[i];  // ours the host never took (a link lost mid-edit)
-        const bool resync = !g_syncedKnown[i] || g_synced[i] != g_peer.epoch[i] || g_resync[i] || lost;
+        FollowHostKit(c, *e);  // apart from the gear: a gear refusal or skip below never holds the kit back
+        const Block& h = e->block;
+        const bool lost = g_edits[i] != e->echo;  // ours the host never took (a link lost mid-edit)
+        const bool resync = !g_syncedKnown[i] || g_synced[i] != e->epoch || g_resync[i] || lost;
         if (!resync && Same(b, h)) continue;
         const char* why = nullptr;
         if (!Fits(h, c, &why)) {
@@ -1169,46 +1213,57 @@ void ClientFrame() {
         if (resync) {
             const std::uint32_t tags = StoredTags(c, b);
             Note("gear share: %s resyncs to the host's set (epoch %u%s%s%s): ours %s, the host's %s; tags ours %05X, "
-                 "the host's %05X", Name(c), g_peer.epoch[i], g_syncedKnown[i] ? "" : ", the first",
+                 "the host's %05X", Name(c), e->epoch, g_syncedKnown[i] ? "" : ", the first",
                  g_resync[i] ? ", changed here" : "", lost ? ", our edits not taken" : "", Hex(b).s, Hex(h).s, tags,
-                 g_peer.tags[i]);
+                 e->tags);
             Refund(c, b, tags, h);
-            g_synced[i] = g_peer.epoch[i];
+            g_synced[i] = e->epoch;
             g_syncedKnown[i] = true;
             g_resync[i] = false;
-            g_edits[i] = g_peer.echo[i];
+            g_edits[i] = e->echo;
         } else {
             Note("gear share: %s takes the host's set", Name(c));
         }
-        WriteBlock(c, h, true, g_peer.tags[i]);
+        WriteBlock(c, h, true, e->tags);
     }
 }
 
+std::uint16_t g_testVersion = 0;  // KH2COOP_TEST_GEAR_VERSION (bench): the version we send and take instead of kVersion
+std::uint16_t Version() { return g_testVersion ? g_testVersion : kVersion; }
+
+// Each frame: the companions we listed at our last in-play frame (the listing and the kits one snapshot: with no
+// play, no block nor kit goes).
 void Send(bool valid) {
     Packet p{};
     p.magic = kMagic;
-    p.version = kVersion;
+    p.version = Version();
     p.build = AvatarLinkBuild();
     p.fromHost = g_host ? 1 : 0;
     p.valid = valid ? 1 : 0;
-    for (int i = 0; i < 2; ++i) {
+    int n = 0;
+    for (int c = 2; c < 2 + kCompanions && n < kEntries; ++c) {  // Listed: at most 3
+        if (!Listed(c)) continue;
+        const int i = c - 2;
+        Entry& e = p.entry[n++];
+        e.record = static_cast<std::uint8_t>(c);
+        const Entry* peer = PeerOf(c);
         // The client asks only in step with the host: its resync settles any edit of ours the host didn't take first.
-        const bool inStep = g_host || (g_peerKnown && g_peer.owner[i] == kClientHas) ||
-                            (g_syncedKnown[i] && !g_resync[i] && g_edits[i] == g_peer.echo[i]);
-        if (g_hold[i] && inStep) p.editing |= static_cast<std::uint8_t>(1 << i);
+        const bool inStep = g_host || (peer && (peer->owner == kClientHas ||
+                                                (g_syncedKnown[i] && !g_resync[i] && g_edits[i] == peer->echo)));
+        if (g_hold[i] && inStep) e.flags |= kFlagEditing;
+        if (g_testKitOff || g_kitOff[i]) e.flags |= kFlagKitOff;
         if (valid) {
-            p.block[i] = ReadBlock(2 + i);
-            p.tags[i] = StoredTags(2 + i, p.block[i]);
-            p.kit[i] = kit::Read(Rec(2 + i));
-            p.kit[i].freeAp = g_ourFree[i];
-            p.kit[i].apStamp = SlotStamp(p.block[i]);
+            e.block = ReadBlock(c);
+            e.tags = StoredTags(c, e.block);
+            e.kit = kit::Read(Rec(c));
+            e.kit.freeAp = g_ourFree[i];
+            e.kit.apStamp = SlotStamp(e.block);
         }
-        if (g_testKitOff || g_kitOff[i]) p.kitOff |= static_cast<std::uint8_t>(1 << i);
-        p.edits[i] = g_edits[i];
-        p.echo[i] = g_echo[i];
-        p.epoch[i] = g_epoch[i];
-        p.synced[i] = g_synced[i];
-        p.owner[i] = g_owner[i];
+        e.edits = g_edits[i];
+        e.echo = g_echo[i];
+        e.epoch = g_epoch[i];
+        e.synced = g_synced[i];
+        e.owner = g_owner[i];
     }
     const std::uint64_t now = GetTickCount64();
     p.seq = g_sent.seq;
@@ -1381,10 +1436,11 @@ bool OverCap(int c, std::uint16_t id, int index, const char* how) {
     const int i = c - 2;
     const int cap = Cap(i);
     if (cap < 0 || !KitShared(i) || id == kAutoLimit) return false;
+    const kit::Kit& theirs = PeerOf(c)->kit;  // KitShared: listed by both
     const int k = AbilityWord(c, id, index);
     const bool on = k >= 0 && On(reinterpret_cast<const std::uint16_t*>(Rec(c) + kAbilities)[k]);
-    if (on || !kit::Has(g_peer.kit[i], id, k >= 0 ? kit::Occurrence(Rec(c), k) : 0)) return false;
-    const int cost = AbilityCost(id), used = kit::Cost(Rec(c), g_peer.kit[i], true, AbilityCost);
+    if (on || !kit::Has(theirs, id, k >= 0 ? kit::Occurrence(Rec(c), k) : 0)) return false;
+    const int cost = AbilityCost(id), used = kit::Cost(Rec(c), theirs, true, AbilityCost);
     if (used + cost <= cap) return false;
     LockNote("kit cap: %s's ability 0x%X (%d AP) refused (%s): the shared abilities' AP %d would pass %d (free AP ours "
              "%d, the other game's %d)", Name(c), id, cost, how, used, cap, ApOrUnknown(g_ourFree[i]),
@@ -1685,6 +1741,8 @@ void GearShareInit(bool host) {
         g_testKitOff = EnvInt("KH2COOP_TEST_KIT_OFF", 0) == 1;
         if (g_testKitOff) Log("gear share: TEST setting: kit sharing off here (KIT_OFF)");
         g_testApUnknown = EnvInt("KH2COOP_TEST_AP_UNKNOWN", 0) == 1;
+        g_testVersion = static_cast<std::uint16_t>(EnvInt("KH2COOP_TEST_GEAR_VERSION", 0));
+        if (g_testVersion) Log("gear share: TEST setting: our packets say version %u (GEAR_VERSION)", g_testVersion);
         if (g_testApUnknown) Log("gear share: TEST setting: our free AP sent unknown (AP_UNKNOWN)");
     }
     g_takeOk = std::memcmp(reinterpret_cast<const void*>(Exe(game::kItemTake)), kItemTakeBytes, sizeof(kItemTakeBytes)) == 0;
@@ -1739,6 +1797,12 @@ void GearShareFrame() {
                                  : "shared");
         }
     if (valid) {
+        for (int i = 0; i < kCompanions; ++i) {  // one listing per in-play frame: every use this frame and the send
+            g_listedLast[i] = g_listed[i];
+            g_listed[i] = ListedNow(2 + i);
+            if (g_listed[i] != g_listedLast[i])
+                Note("gear share: we %s %s", g_listed[i] ? "list" : "no longer list", Name(2 + i));
+        }
         if (HasSlots(g_testStrip)) TestStrip(g_testStrip);
         g_testStrip = 0;
         TagsFrame();
@@ -1757,11 +1821,44 @@ void GearShareFrame() {
     Send(valid);
 }
 
+// The entries' records: each 0 or a companion with slots in some build (2, 3, 5-13), none twice; nullptr when so.
+const char* EntriesBad(const Packet& p) {
+    for (int k = 0; k < kEntries; ++k) {
+        const int r = p.entry[k].record;
+        if (r && (r < 2 || r > 13 || r == 4)) return "a record no companion's";
+        for (int j = 0; j < k && r; ++j)
+            if (p.entry[j].record == r) return "a record twice";
+    }
+    return nullptr;
+}
+
+const Entry* EntryOf(const Packet& p, int c) {
+    for (const Entry& e : p.entry)
+        if (e.record == c) return &e;
+    return nullptr;
+}
+
 void GearShareOnPacket(const char* buf, int n) {
-    if (!g_on || n != static_cast<int>(sizeof(Packet))) return;
+    if (!g_on || n < 6) return;
+    std::uint16_t version = 0;
+    std::memcpy(&version, buf + 4, 2);
+    if (version != Version()) {  // read before the size: another version's packets differ in size too
+        static int s_said = -1;
+        if (s_said != version)
+            Log("gear share: the other game's packets are version %u, ours %u: nothing shared (both PCs need the same "
+                "kh2coop.dll)", version, Version());
+        s_said = version;
+        return;
+    }
+    if (n != static_cast<int>(sizeof(Packet))) return;
     Packet p;
     std::memcpy(&p, buf, sizeof(p));
-    if (p.version != kVersion || p.build != AvatarLinkBuild() || (p.fromHost != 0) == g_host) return;
+    if (p.build != AvatarLinkBuild() || (p.fromHost != 0) == g_host) return;
+    if (const char* bad = EntriesBad(p)) {
+        static int s_bad = 0;
+        if (s_bad++ < 3) Log("gear share: the other game's packet refused: %s", bad);
+        return;
+    }
     // Older than the newest (raw packets can come late), unless far older: the other game restarted.
     if (g_peerKnown && p.seq <= g_peer.seq && g_peer.seq - p.seq < 64) return;
     if (!g_peerKnown || p.seq < g_peer.seq) {
@@ -1769,15 +1866,25 @@ void GearShareOnPacket(const char* buf, int n) {
             p.fromHost ? "the host" : "the client");
         for (bool& known : g_syncedKnown) known = false;  // a restarted host: resync to its set (never take it unpaid)
     }
-    if (g_testHoldMs > 0 && g_peerKnown && !g_host && (p.epoch[0] != g_peer.epoch[0] || p.epoch[1] != g_peer.epoch[1])) {
+    if (g_testHoldMs > 0 && g_peerKnown && !g_host) {
+        bool moved = false;
+        for (const Entry& e : p.entry)
+            if (const Entry* was = e.record ? EntryOf(g_peer, e.record) : nullptr)
+                moved = moved || was->epoch != e.epoch;
         const std::uint64_t now = GetTickCount64();
-        if (!g_holdingSince) {
+        if (moved && !g_holdingSince) {
             g_holdingSince = now;
             Log("gear share: TEST: the host's new epoch held %d ms (GEAR_EPOCH_HOLD_MS)", g_testHoldMs);
         }
-        if (now - g_holdingSince < static_cast<std::uint64_t>(g_testHoldMs)) return;
+        if (moved && now - g_holdingSince < static_cast<std::uint64_t>(g_testHoldMs)) return;
     }
     g_holdingSince = 0;
+    for (int c = 2; c < 2 + kCompanions; ++c) {
+        const Entry* now = EntryOf(p, c);
+        if (now) g_peerKitOff[c - 2] = (now->flags & kFlagKitOff) != 0;  // else the last one received for him
+        if (g_peerKnown && HasSlots(c) && !now != !EntryOf(g_peer, c))
+            Note("gear share: the other game %s %s", now ? "lists" : "no longer lists", Name(c));
+    }
     g_peer = p;
     g_peerKnown = true;
     g_peerAt = GetTickCount64();
@@ -1804,6 +1911,11 @@ int GearShareListInput(std::uintptr_t /*list*/, int r) {
 const std::uint8_t* GearShareText(int id) { return id == kMsgGear && g_helpFor ? g_helpText : nullptr; }
 
 void GearShareDebugLock(int packed) {
+    if (packed & 0x200) {
+        g_testUnlist = packed & 0xFF;
+        Log("gear share: debug unlist: %s", g_testUnlist ? Name(g_testUnlist) : "none, all listed again");
+        return;
+    }
     g_testLock = packed & 0xFF;
     g_testNoBack = (packed & 0x100) != 0;
     g_backScreen = -1;
