@@ -2618,6 +2618,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Why the host's world companions hold fewer items:** (L2353): F1336's gap is likely the host's companion, the one that fights, using his Potions and Ethers while the friend's mirrored one never does. Source: offline save read, 2026-12-13. To verify: a world companion's item slots in both games before and after a fight where he heals.
 - **A party slot to its record id:** (L2354): Confirmed: see F1341.
 - **Goofy leaves 04's party entry at his strip:** (L2355): Demyx's event (04/04 program 55, SetMember 6: Sora and Donald only) likely removes Goofy from world 4's party entry (`exe+0x3E2E20`) before the jump that strips him (F1299), as Sparrow leaves 0x10's (F1345). Source: OpenKH's decode, 2026-12-11; no entry read on this build. To verify: the entry read after his strip with event 412 watched.
+- **World companions' level moves with the party's:** (L2356): In one played Port Royal run, record +0xF (the level, F1307) changed in every record 4-13 but Sparrow's, in both games, around the ship fight; likely the reserve companions' level follows Sora's level-up. Source: two-copy bench (bytes compared, values not read), 2026-12-14. To verify: read +0xF of a reserve record before and after one of Sora's level-ups.
 
 ### Drive Forms, bodies and Keyblades
 
