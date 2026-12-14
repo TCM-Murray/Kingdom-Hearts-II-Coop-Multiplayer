@@ -197,8 +197,9 @@ entry, as the story does.
   two copies from the comparison file's save 69, you at the pad (new work: `sparrow_strip` is one copy today).
   **Scripted part done 2026-12-14** (3922234, MODLOG 104): debug 33 for an ally banks his pieces, unequips his
   abilities and drops his entry place (later places up, the bench 0x12), before the frame's listing; `+ 0x100` drops
-  him 3 s late. Not listed by both games at his strip, so each takes the other player's piece back and neither waits
-  (Goofy's friend-first wait can't start for him). Aladdin both orders, with gifts and `--bare`: PASS; `--strip late
+  him 3 s late. In this scripted strip (an in-play frame right after an in-play snapshot) he isn't listed by both
+  games at his strip, so each takes the other player's piece back and neither waits (Goofy's friend-first wait can't
+  start for him). Aladdin both orders, with gifts and `--bare`: PASS; `--strip late
   --bare`: the friend re-equips him from the host's old kit until the rejoin (forced PASS). The real Port Royal run is
   `gear_share --demyx --companion 8 --coop --slot 69 --human A` (its setup reached the handover once, not played).
   `companion_sync`'s `FollowParty` returns when the bench is nobody, so a strip's change from bench to nobody makes
@@ -212,6 +213,9 @@ entry, as the story does.
   logs one line.
 - If a strip changes his record a frame or more before his entry slot (never seen apart by our in-play loop at Port Royal's, F1345), the client keeps him
   re-equipped from the host's old kit until he is listed again; the host's stripped set then turns it off.
+- If an ally's story strip comes after an out-of-play frame (a scene before the jump), our strip check has no
+  fresh snapshot and takes nothing back: each giver's piece would be in both bags, as Goofy's `--strip load` case.
+  Whether Port Royal's does is not known: the real run will show it (Demyx's frame before the jump was in play).
 - Mulan's line says 'Mulan' where the game's menu may still say 'Ping' on the first visit.
 - Whether an ally's style byte changes how he fights isn't benched: we only copy the byte the game reads.
 - A failed sheet rebuild leaves his free AP unknown until a load (as for Donald today).
