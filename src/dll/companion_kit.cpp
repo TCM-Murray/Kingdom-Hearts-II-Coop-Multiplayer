@@ -13,8 +13,22 @@ constexpr std::size_t kRecordSize = 0x114;
 constexpr std::size_t kItemCount = 0x12, kItems = 0x34, kReload = 0x44, kAbilityWords = 0x54, kStyleBytes = 0xF4;
 constexpr int kItemStyles = 8;  // +0xF4 the battle style, +0xF5..+0xFB items 1-7
 constexpr std::uint16_t kOn = 0x8000, kIdMask = 0x7FFF, kAutoLimit = 0x1A1;
-// The styled action abilities' bytes +0xFC + place, per companion (the rows at exe+0x7249D0: Ghidra only, L2344).
-constexpr std::uint16_t kStyled[2][4] = {{0xA5, 0xA6, 0xA7, 0xA8}, {0x1A7, 0x1AD, 0x1A9, 0}};
+// The styled action abilities' bytes +0xFC + place, per companion 2-13 (the rows at exe+0x7249D0: Ghidra only, L2344;
+// the world companions' from the same rows, L2350, Aladdin's two seen on his Customize screen, F1343). 0: no ability.
+constexpr std::uint16_t kStyled[12][4] = {
+    {0xA5, 0xA6, 0xA7, 0xA8},  // 2 Donald
+    {0x1A7, 0x1AD, 0x1A9, 0},  // 3 Goofy
+    {0, 0, 0, 0},              // 4 Mickey: no slots
+    {0x1AC, 0xB0, 0, 0},       // 5 Auron
+    {0x1B2, 0x1B3, 0, 0},      // 6 Mulan
+    {0x1AA, 0x1AB, 0, 0},      // 7 Aladdin
+    {0x1BE, 0x1BF, 0x1C0, 0},  // 8 Jack Sparrow
+    {0xB1, 0x1AE, 0, 0},       // 9 Beast
+    {0x1AF, 0x1B0, 0x1B1, 0},  // 10 Jack Skellington
+    {0x1B7, 0x1B8, 0xBE, 0},   // 11 Simba
+    {0x1BC, 0, 0, 0xD7},       // 12 Tron
+    {0x1B4, 0, 0x1B6, 0xBB},   // 13 Riku
+};
 
 std::uint16_t Get(const std::uint8_t* r, std::size_t at) {
     std::uint16_t v = 0;
@@ -109,7 +123,7 @@ bool Apply(std::uint8_t* r, int c, const Kit& theirs) {
             r[kStyleBytes + b] = theirs.style[b];
             changed = true;
         }
-    if (c == 2 || c == 3)
+    if (c >= 2 && c <= 13)
         for (int p = 0; p < 4; ++p) {
             const std::uint16_t id = kStyled[c - 2][p];
             const int b = kItemStyles + p;
@@ -241,8 +255,16 @@ bool SelfCheck() {
     const bool occCost = Cost(o, q, true, one) == 1 && Cost(o, q, false, one) == 1;
     const bool occTrim = Trim(o, q, 0, one, off) == 1 && off[0] == 0x195 && Get(o, kAbilityWords + 4) == 0x195 &&
                          Get(o, kAbilityWords + 6) == (0x195 | kOn);
+    // A world companion's styled places with a gap (Tron, record 12: 0x1BC at 0, 0xD7 at 3, none at 1 and 2, L2350):
+    // 0xD7's byte moves (both have it), place 1's stays (no ability of his there).
+    alignas(8) std::uint8_t tr[kRecordSize] = {}, tt[kRecordSize] = {};
+    Put(tr, kAbilityWords, 0xD7), Put(tt, kAbilityWords, 0xD7 | kOn);
+    tr[kStyleBytes + kItemStyles + 3] = 1, tt[kStyleBytes + kItemStyles + 3] = 2;
+    tr[kStyleBytes + kItemStyles + 1] = 1, tt[kStyleBytes + kItemStyles + 1] = 2;
+    const bool gapStyles = Apply(tr, 12, Read(tt)) && tr[kStyleBytes + kItemStyles + 3] == 2 &&
+                           tr[kStyleBytes + kItemStyles + 1] == 1 && Get(tr, kAbilityWords) == (0xD7 | kOn);
     return changed && abilities && styles && reload && same && fits && costs && trim && occApply && occFind &&
-           occCost && occTrim;
+           occCost && occTrim && gapStyles;
 }
 
 }  // namespace kh2coop::kit

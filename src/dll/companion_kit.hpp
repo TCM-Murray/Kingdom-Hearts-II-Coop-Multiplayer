@@ -21,10 +21,10 @@ struct Kit {
 #pragma pack(pop)
 
 Kit Read(const std::uint8_t* record);
-// Writes the shared parts of `theirs` into companion `c`'s record (2 Donald, 3 Goofy): each equipped bit of an ability
-// both have, our n-th copy of an id from their n-th (never Auto Limit 0x1A1), the battle and item styles, an ability's
-// style byte when both have it, and Auto-Reload slot by slot among slots holding the same item, in order. True if a
-// byte changed.
+// Writes the shared parts of `theirs` into companion `c`'s record (2 Donald, 3 Goofy, 5-13 the world companions): each
+// equipped bit of an ability both have, our n-th copy of an id from their n-th (never Auto Limit 0x1A1), the battle
+// and item styles, an ability's style byte when both have it, and Auto-Reload slot by slot among slots holding the
+// same item, in order. True if a byte changed.
 bool Apply(std::uint8_t* record, int c, const Kit& theirs);
 // Auto-Reload alone, for the slots in `slots` (bit i = slot i) only: a slot our menu just refilled.
 bool ApplyReload(std::uint8_t* record, const Kit& theirs, std::uint32_t slots);
