@@ -331,6 +331,9 @@ Scenarios:
            in turn, no enemies), his rebuild after it; forced: --fight --control with the DLL before the fix.
            --unlist (TODO 3.29 A1): Goofy unlisted in the friend's game, not shared, then listed again; forced:
            --unlist --env B:KH2COOP_TEST_GEAR_VERSION=3 (packets of another version refused, nothing shared).
+           --companion N (TODO 3.29, records 5-13; gear_share and kit_look too): that ally's checks (A0-A4; for
+           Sparrow, 8, his three Draws S0-S3); --warp W,R[,P] (hex) to his room after the load. Forced: --env
+           KH2COOP_TEST_ALLY_READ=1 (he is never listed).
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
@@ -13784,6 +13787,16 @@ def kit_jump(copies, a, out):
     out.append(f"verdict: {len(jumps)} jump(s) into 16-19 / 26-33; saved row names the shown companion in all: {not bad}")
     return not bad and not one.crash
 
+def ally_warp(copies, a):  # TODO 3.29 C: --warp W,R[,P] (hex) for --companion: both to his world's room after the load
+    if not a.warp:
+        return
+    w = [int(x, 16) for x in a.warp.split(",")]
+    bench.warp(*w[:3])
+    bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies),
+               90, copies)
+    time.sleep(8)
+
+
 def kit_look(copies, a, out):
     """TODO 3.27 step D, one copy, scripted, --slot 57 (--slot 20: four members, Goofy in reserve): the gear's look on
     Items' member list (1), Abilities' (15) and Customize's (25), through debug command 32 'gearlock' (Donald treated as
@@ -13800,6 +13813,7 @@ def kit_look(copies, a, out):
     (one,) = copies
     load_both(copies, a.slot, a.room)
     time.sleep(3)
+    ally_warp(copies, a)
     base, h = one.game.base, one.game.h
     rd = lambda at, n, sign=False: int.from_bytes(peek.read(h, at, n), "little", signed=sign)
     widget = lambda: rd(base + CAMP_WIDGET, 8)
@@ -14713,6 +14727,7 @@ def kit_share(copies, a, out):
     marks = {c.name: c.mark() for c in copies}
     bench.both(lambda c: scene.load_slot(c.game, slots[c.name], rooms[c.name]), copies)
     time.sleep(10)
+    ally_warp(copies, a)
     others = others_kept(copies)  # TODO 3.29 A1: no write outside Donald and Goofy
     rd = lambda c, at, n, sign=False: int.from_bytes(peek.read(c.game.h, at, n), "little", signed=sign)
     rec = lambda c, who: c.game.base + RECORDS + 0x114 * (who - 1)
@@ -14739,9 +14754,15 @@ def kit_share(copies, a, out):
     def diffs(x, y, who=2):  # companion_kit.cpp's Apply of kit y onto kit x: what it would change (empty = the same kit)
         ab, st, it, rl = x
         ab2, st2, it2, rl2 = y
-        ids2 = {w & 0x7FFF: w for w in ab2 if w & 0x7FFF}
-        d = [f"0x{w & 0x7FFF:X} {'on' if w & 0x8000 else 'off'}" for w in ab if w & 0x7FFF and w & 0x7FFF != 0x1A1 and
-             w & 0x7FFF in ids2 and (w ^ ids2[w & 0x7FFF]) & 0x8000]
+        copies2, nth, d = {}, {}, []  # an id's n-th copy against the other's n-th (Sparrow's 0x195 three times, F1340)
+        for w in ab2:
+            if w & 0x7FFF:
+                copies2.setdefault(w & 0x7FFF, []).append(w)
+        for w in ab:
+            i = w & 0x7FFF
+            n = nth[i] = nth.get(i, -1) + 1
+            if i and i != 0x1A1 and n < len(copies2.get(i, ())) and (w ^ copies2[i][n]) & 0x8000:
+                d.append(f"0x{i:X} {'on' if w & 0x8000 else 'off'}")
         d += [f"+0x{0xF4 + b:X} {st[b]} vs {st2[b]}" for b in range(8) if st[b] != st2[b]]
         have = lambda abl, i: any(w & 0x7FFF == i for w in abl)
         d += [f"+0x{0xFC + p:X} {st[8 + p]} vs {st2[8 + p]}" for p, i in enumerate(STYLED[who])
@@ -15255,6 +15276,8 @@ def kit_share(copies, a, out):
     def kit_ally():  # --companion N (TODO 3.29 A2; save 20, Aladdin in the party): his kit shared as Donald's
         who, name = a.companion, NAMES[a.companion]
         ids_of = lambda c: {w & 0x7FFF for w in kit(c, who)[0] if w & 0x7FFF}
+        # an id held twice in either game (Sparrow's 0x195): A1 and A3 pick others (their checks read one copy; S0-S3's)
+        twice = {i for c in copies for i in ids_of(c) if sum(1 for w in kit(c, who)[0] if w & 0x7FFF == i) > 1}
 
         def logged(c):  # c's DLL's newest free AP line for him: (ours, max AP, the other game's)
             ls = said(c, f"{name}'s free AP:")
@@ -15271,7 +15294,8 @@ def kit_share(copies, a, out):
 
         def toggle_who(c):  # on his 16: triangle on a support row both games have (an on one first); its id once moved
             for r in sorted(rows(c), key=lambda r: -r[2]):
-                if r[4] == 2 and r[6] == -1 and r[3] >= 0 and r[1] != 0x1A1 and r[1] in ids_of(other(c)):
+                if r[4] == 2 and r[6] == -1 and r[3] >= 0 and r[1] != 0x1A1 and r[1] in ids_of(other(c)) and \
+                        r[1] not in twice:
                     if not to_row(c, r[0]):
                         return None
                     ab0 = kit(c, who)[0]
@@ -15286,9 +15310,20 @@ def kit_share(copies, a, out):
         ok[f"A0 one {name} kit at the start"] = same0
         out.append(f"A0. listed {listed}; kits same {same0}; differences {diffs(kit(friend, who), kit(host, who), who)[:6]}; "
                    f"place lines {[l[-70:] for c in copies for l in c.since(0) if 'party place' in l]}")
+        # A setup: with nothing of his on (Auron after Olympus's strip, F1335), the host's record turns on his styled
+        # abilities both games hold and one more (a bench write), the friend follows: A1 needs one on, A4 a styled one.
+        both = (ids_of(host) & ids_of(friend)) - twice - {0x1A1}
+        if not any(w & 0x8000 and w & 0x7FFF in both for w in kit(host, who)[0]):
+            on_ids = {i for i in STYLED.get(who, ()) if i in both}
+            on_ids |= set(sorted(both - on_ids)[:1])
+            write_mem(host, rec(host, who) + 0x54,
+                      struct.pack("<80H", *(w | 0x8000 if w & 0x7FFF in on_ids else w for w in kit(host, who)[0])))
+            setup = until(lambda: not diffs(kit(friend, who), kit(host, who), who), 8)
+            out.append(f"A setup. nothing of {name}'s on: {[hex(i) for i in sorted(on_ids)]} on in the host's record, "
+                       f"the friend's followed {setup}")
         # A1. Bench writes on the host's (no menu): one ability both have off, his first styled byte both have to a
         # value neither game has; Donald's ability too (shared in every build: the forced run's control).
-        g, d = turn_off(host, who), turn_off(host, 2)
+        g, d = turn_off(host, who, tuple(twice)), turn_off(host, 2)
         p = next((p for p, i in enumerate(STYLED.get(who, ())) if i and i in ids_of(host) and i in ids_of(friend)), None)
         if p is not None:
             v = next(v for v in (1, 2, 0) if v not in (kit(host, who)[1][8 + p], kit(friend, who)[1][8 + p]))
@@ -15342,24 +15377,86 @@ def kit_share(copies, a, out):
         f27 = cr > 0 and to_row(friend, cr) and press(friend, "tap", "cross", wait=2000)[0] == 27
         g27 = f27 and until(lambda: since(host, m4["A"], f"the client edits {name}"), 6)
         st0, hst0 = kit(friend, who)[1], kit(host, who)[1]
-        p0 = next((p for p, i in enumerate(STYLED.get(who, ())) if i), 0)
+        p0 = next((p for p, i in enumerate(STYLED.get(who, ())) if i and i in ids_of(friend) and i in ids_of(host)), 0)
         want = next(v for v in range(3) if v not in (st0[8 + p0], hst0[8 + p0]))
-        sl = (-1,)
-        if g27 and to_row(friend, 1):
-            sl = press(friend, "tap", "cross", wait=1500)
-            if sl[0] not in (27, -1):
-                to_row(friend, want)
-                press(friend, "tap", "cross", wait=1300)
+
+        def pick27(v):  # on his 27: row 1's style list, style v
+            r = (-1,)
+            if to_row(friend, 1):
+                r = press(friend, "tap", "cross", wait=1500)
+                if r[0] not in (27, -1):
+                    to_row(friend, v)
+                    press(friend, "tap", "cross", wait=1300)
+            return r
+        sl = pick27(want) if g27 else (-1,)
+        if g27 and kit(friend, who)[1] == st0 and sl[0] not in (27, -1):  # row 1 is another place, already at `want`
+            sl = pick27(next(v for v in range(3) if v != want))
         st1 = kit(friend, who)[1]
         moved = [0xF4 + k for k in range(len(st1)) if st1[k] != st0[k]]
-        landed = until(lambda: kit(host, who)[1][8 + p0] == st1[8 + p0], 6)
+        # the row's place: the one byte that moved (Riku's row 1 is his place 3, 0xBB), a styled ability both hold
+        p1 = moved[0] - 0xFC if len(moved) == 1 and 0xFC <= moved[0] <= 0xFF else None
+        held = p1 is not None and STYLED[who][p1] in ids_of(friend) and STYLED[who][p1] in ids_of(host)
+        landed = p1 is not None and until(lambda: kit(host, who)[1][8 + p1] == st1[8 + p1], 6)
         close_all()
-        ok[f"A4 the friend's Customize on {name}'s first styled ability (0x{STYLED[who][p0]:X}) moved +0x{0xFC + p0:X} only"] = \
-            bool(g27) and moved == [0xFC + p0] and st1[8 + p0] == want
-        ok["A4 it landed in the host's game"] = bool(g27) and landed and moved == [0xFC + p0]
+        ok[f"A4 the friend's Customize on {name}'s row 1 moved one styled ability's byte, an ability both games hold"] = \
+            bool(g27) and held
+        ok["A4 it landed in the host's game"] = bool(g27) and held and landed
         out.append(f"A4. friend's row {cr} on 27 {f27}, granted {bool(g27)}; row 1's list {sl[0]}; moved "
-                   f"{[hex(x) for x in moved]} (want {want} at +0x{0xFC + p0:X}); host's +0x{0xFC + p0:X} "
-                   f"{kit(host, who)[1][8 + p0]}")
+                   f"{[hex(x) for x in moved]} (place {p1}: 0x{STYLED[who][p1] if p1 is not None else 0:X}); host's "
+                   f"{'+0x%X %d' % (0xFC + p1, kit(host, who)[1][8 + p1]) if p1 is not None else '-'}")
+
+    def kit_copies():  # --companion 8 (TODO 3.29 C): Sparrow's 0x195, three times in every save (F1340), copy by copy
+        who, name, X = 8, NAMES[8], 0x195
+        words = lambda c: [k for k, w in enumerate(kit(c, who)[0]) if w & 0x7FFF == X]
+        bits = lambda c: [bool(kit(c, who)[0][k] & 0x8000) for k in words(c)]
+        put = lambda c, k, on: write_mem(c, rec(c, who) + 0x54 + 2 * k, struct.pack("<H", X | (0x8000 if on else 0)))
+        hw, fw = words(host), words(friend)
+        ok[f"S0 {name}'s 0x{X:X} three times in both games"] = len(hw) == 3 and len(fw) == 3
+        out.append(f"S0. host's copies at words {hw} {bits(host)}, friend's {fw} {bits(friend)}")
+        if len(hw) != 3 or len(fw) != 3:
+            return
+        # S1. The host's three bench-written to a pattern with the middle one apart, unlike the friend's: the friend's
+        # take it copy by copy (its n-th the host's n-th; matching by id alone would give all three one bit).
+        # the 3rd on in both patterns: S2 then turns it off (never refused by the cap)
+        pat = [True, False, True] if bits(friend) != [True, False, True] else [False, True, True]
+        for k, on in zip(hw, pat):
+            put(host, k, on)
+        s1 = until(lambda: bits(friend) == pat, 8)
+        ok["S1 the friend's three copies took the host's bench write, copy by copy"] = s1
+        out.append(f"S1. host's pattern {pat}: friend's {bits(friend)}")
+        # S2. The friend on his 16 by his row (granted): triangle on the 3rd copy's row (its record word): that copy
+        # turns in both games, the other two stay; the cap read the row's own word (no 'first copy' line, step C).
+        m2 = {c.name: c.mark() for c in copies}
+        f15 = open_menu(friend, 15) is not None
+        fr = party_row(friend, who) if f15 else -1
+        f16 = fr > 0 and to_row(friend, forms(friend) + fr) and press(friend, "tap", "cross", wait=2000)[0] == 16
+        granted = f16 and until(lambda: since(host, m2["A"], f"the client edits {name}"), 6)
+        r3 = next((r for r in rows(friend) if r[1] == X and r[3] == fw[2]), None) if f16 else None
+        b0 = bits(host)
+        if r3 is not None and to_row(friend, r3[0]):
+            press(friend, "tap", "triangle", wait=1200)
+        want = b0[:2] + [not b0[2]]
+        s2 = r3 is not None and until(lambda: bits(friend) == want and bits(host) == want, 6)
+        first = [l for c in copies for l in since(c, m2[c.name], "its first copy, word")]
+        to_start(friend)
+        close_all()
+        ok["S2 the friend's triangle on the 3rd copy's row turned that copy in both games, the others kept"] = \
+            bool(granted) and s2
+        ok["S2 the cap took the row's own record word (no 'first copy' line)"] = r3 is not None and not first
+        out.append(f"S2. friend's row {fr} on 16 {f16}, granted {bool(granted)}; 3rd copy's row {r3}; host {b0} -> "
+                   f"{bits(host)}, friend {bits(friend)}; first-copy lines {first[:2]}")
+        # S3. The friend's 1st copy zeroed (its list holds two now): a host bench write with its 1st and 2nd apart:
+        # the friend's two take the host's 1st and 2nd (by word index they would take its 2nd and 3rd), its empty
+        # word stays 0.
+        write_mem(friend, rec(friend, who) + 0x54 + 2 * fw[0], struct.pack("<H", 0))
+        time.sleep(1)
+        pat3 = [True, False, True] if bits(friend) != [True, False] else [False, True, False]
+        for k, on in zip(hw, pat3):
+            put(host, k, on)
+        s3 = until(lambda: bits(friend) == pat3[:2] and kit(friend, who)[0][fw[0]] == 0, 8)
+        ok["S3 lists apart (the friend's 1st copy gone): its two took the host's 1st and 2nd, its empty word kept"] = s3
+        out.append(f"S3. host's pattern {pat3}: friend's words {words(friend)} {bits(friend)}, word {fw[0]} "
+                   f"0x{kit(friend, who)[0][fw[0]]:X}")
 
     def kit_unlist():  # --unlist (TODO 3.29 A1): Goofy not listed by one game (debug 32 + 0x200): the friend's or the host's
         unl = host if a.unlist == "host" else friend  # the game that stops listing him
@@ -15426,6 +15523,8 @@ def kit_share(copies, a, out):
                 to_reserve(a.companion)
         kit_cap() if a.cap else kit_reserve() if a.reserve else kit_fight() if a.fight else kit_unlist() if a.unlist \
             else kit_ally()
+        if a.companion == 8 and not (a.cap or a.reserve or a.fight or a.unlist):
+            kit_copies()  # TODO 3.29 C: Sparrow's three 0x195
         ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
@@ -15661,6 +15760,7 @@ def gear_share(copies, a, out):
                            if "went to our bag with nobody" in l or "out of our bag again" in l]
     bench.both(lambda c: scene.load_slot(c.game, slots[c.name], rooms[c.name]), copies)
     time.sleep(10)
+    ally_warp(copies, a)
     others = others_kept(copies)  # TODO 3.29 A1: no write outside Donald and Goofy
     rd = lambda c, at, n, sign=False: int.from_bytes(peek.read(c.game.h, at, n), "little", signed=sign)
     rec = lambda c, who: c.game.base + RECORDS + 0x114 * (who - 1)
@@ -15895,6 +15995,11 @@ def gear_share(copies, a, out):
         # G1. The client changes his first accessory through Items (his row by record); the host's pick of him refused
         # meanwhile, allowed once the client left his slots.
         m1 = {c.name: c.mark() for c in copies}
+        # an early save's bag may hold no piece of his kind (save 10: no accessory): one put in the friend's first
+        if not any(bag(friend)[b] for i, b in gear_items.items() if kinds.get(i) == kind):
+            given = unworn(kind, 1)[0]
+            write_mem(friend, friend.game.base + 0x9ACE30 + gear_items[given], bytes([1]))
+            out.append(f"G1 setup: the friend's bag held no {kind.lower()}: 0x{given:X} put in it")
         press(host, "tap", "start", wait=2500)
         press(friend, "tap", "cross", wait=2000)
         fr = party_row(friend, who)
@@ -15960,7 +16065,15 @@ def gear_share(copies, a, out):
         ok["G3 his weapon put back: one set again"] = back
         out.append(f"G3. host's {name} weapon 0x{w0:X} -> 0x{wx:X}: refused {n_ref}, friend's set kept {kept}, bit 0 "
                    f"{bit0}; put back: same {back}")
-        # G4. A room change inside his world (07/00 and back): his tags kept in both games, never unlisted.
+        # G4. A room change inside his world (07/00 and back): his tags kept in both games, never unlisted. Agrabah's
+        # rooms only (save 20, Aladdin): another world's run ends here.
+        if who != 7:
+            out.append(f"G4. not run: Agrabah's rooms only, {name} is record {who}")
+            ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
+            ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+            for k, v in ok.items():
+                out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+            return all(c.alive() and not c.crash for c in copies) and all(ok.values())
         m4 = {c.name: c.mark() for c in copies}
         t4 = {c.name: peek.read(c.game.h, rec(c, who) + 0x100, 5) for c in copies}
         for room in (0x00, 0x02):
