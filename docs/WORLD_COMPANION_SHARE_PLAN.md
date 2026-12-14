@@ -10,8 +10,8 @@ advisor's five edits, then three Opus reviews (listing and packet; kit and AP; w
 all folded in; your two picks on it (below). Built: the fight check (32ef064, ea02549), step A1 (d44231b, 71f8f30,
 8454aff; benches in MODLOG 103 part 15) and step A2 (d109100 the kit, bf359dd the listing; benched on Aladdin, MODLOG
 103 part 16): the nine are listed and shared. Steps C (cec33a7, the cap's first-copy line) and B benched on all nine
-(MODLOG 103 part 17). Step D's scripted strip built and benched (3922234, MODLOG 104). Open: the real Port Royal
-strip with you at the pad (its own session), then your pad check.
+(MODLOG 103 part 17). Step D's scripted strip built and benched (3922234, MODLOG 104); the real Port Royal strip
+run once with you: no re-equip, but each gift in both bags (Known limits). Open: your pick on that, then your pad check.
 
 ## Who is shared
 - **Records:** 2 Donald, 3 Goofy (as today), and 5 Auron, 6 Mulan, 7 Aladdin, 8 Jack Sparrow, 9 Beast, 10 Jack
@@ -215,7 +215,8 @@ entry, as the story does.
   re-equipped from the host's old kit until he is listed again; the host's stripped set then turns it off.
 - If an ally's story strip comes after an out-of-play frame (a scene before the jump), our strip check has no
   fresh snapshot and takes nothing back: each giver's piece would be in both bags, as Goofy's `--strip load` case.
-  Whether Port Royal's does is not known: the real run will show it (Demyx's frame before the jump was in play).
+  Port Royal's does: in one two-copy run each gift ended in both bags (MODLOG 104, F1351); Demyx's frame before its
+  jump was in play. Open: your pick (accept it, or a check that spans the jump).
 - Mulan's line says 'Mulan' where the game's menu may still say 'Ping' on the first visit.
 - Whether an ally's style byte changes how he fights isn't benched: we only copy the byte the game reads.
 - A failed sheet rebuild leaves his free AP unknown until a load (as for Donald today).

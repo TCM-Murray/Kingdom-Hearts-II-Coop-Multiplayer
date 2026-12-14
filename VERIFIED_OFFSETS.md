@@ -1443,6 +1443,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1348 | This PC's 00battle `lvup` (OpenKH's reader) gives each world companion one AP at every level 1-99: Mickey 20, Auron 19, Mulan 6, Aladdin 20, Sparrow 25, Beast 17, Jack Skellington 24, Simba 17, Tron 7, Riku 28. In one run Aladdin's Start menu sheet at level 3 had max AP 20, as at 23. | OpenKH Lvup read; kit_share --reserve bench | 2026-12-14 |
 | F1349 | In one run (save 20), Aladdin's AP Boost (record +8) written from 0 to 5 in reserve gave him max AP 25 instead of 20: on the sheet our DLL built for him and on his Start menu sheet. | kit_share --companion 7 --reserve bench | 2026-12-14 |
 | F1350 | A row's +3 record index (F1308) can differ from its place in the list: in one run (save 31), Sparrow's row 6 on screen 16 held his 3rd Draw (0x195) at record word 8. A triangle there flipped word 8 only. | kit_share --companion 8 bench, two copies | 2026-12-14 |
+| F1351 | In one two-copy run (save 69 of the comparison file), the 10/03 to 10/19 jump moved Jack Sparrow's armor 0x43 and accessory 0x8 to the bag, +1 each, in both games, with his items and all equipped abilities, as Goofy's strip (F1299). | interactive two-copy bench, Port Royal | 2026-12-14 |
 
 ### Drive Forms, bodies and Keyblades
 
