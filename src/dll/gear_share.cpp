@@ -1020,15 +1020,18 @@ void Refund(int c, const Block& ours, std::uint32_t tags, const Block& theirs) {
 }
 
 // ---- Step C2: the story's strip (rule 9) ----
-// Only on a frame that changed a companion's gear with nobody of ours editing and no write of ours, right after an
-// in-play frame (never across a load, whose bag may rise too): every armor and accessory slot emptied, the weapon and
-// the counts kept, and each gone item's bag count up by its pieces (or stopped at 99). Then the other player's pieces
+// Only on a frame that changed a companion's gear with nobody of ours editing and no write of ours, against the last
+// in-play frame (across a jump only if he left the party: a reload's bag may rise too): every slot emptied, the weapon
+// and the counts kept, and each gone item's bag count up by its pieces (or stopped at 99). Then the other player's pieces
 // come back out of our bag, our own first counted against what the bag got (a doubt stays ours).
 constexpr std::uint8_t kItemTakeBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xDA, 0xE8};
 constexpr std::uint64_t kStripWaitMs = 15000;
 bool g_takeOk = false;     // the take's bytes as expected (init)
 std::uint32_t g_frame = 0;  // GearShareFrame's calls, from 1: the snapshots' stamps
 std::uint32_t g_snapFrame[kCompanions] = {};  // the frame each companion's snapshot below was taken in play, 0 none
+int g_snapWorld[kCompanions] = {};             // ... its world, and whether he was in that world's party then
+bool g_snapInParty[kCompanions] = {};
+std::uint32_t g_playFrame = 0, g_prevPlay = 0;  // this in-play frame's g_frame, and the one before it
 Block g_snapBlock[kCompanions] = {};
 std::uint32_t g_snapTags[kCompanions] = {};
 int g_snapBag[kCompanions][kPieces] = {};  // the bag count of each piece of g_snapBlock
@@ -1108,20 +1111,40 @@ bool StripSelfCheck() {
     return one && two && three && four && five;
 }
 
+// Companion c in this world's party entry (a place 1-3): 1 yes, 0 no, -1 unread.
+int InParty(int c) {
+    const auto* at = reinterpret_cast<const std::uint8_t*(__fastcall*)(int)>(Exe(game::kPartyEntry))(-1);
+    std::uint32_t entry = 0;
+    if (!at || !ReadAny(reinterpret_cast<std::uintptr_t>(at), &entry)) return -1;
+    for (int k = 1; k < 4; ++k)
+        if (RecordInPlace(entry, k) == c) return 1;
+    return 0;
+}
+
 // At a change nobody of ours made: the strip's effect? Then the other player's pieces come back out of our bag.
 bool StripSeen(int c, const Block& now) {
     const int i = c - 2;
-    // Only the last frame's snapshot, taken in play: never one from a past visit, nor across a load.
-    if (!g_snapFrame[i] || g_snapFrame[i] + 1 != g_frame) return false;
+    // Only the last in-play frame's snapshot: never one from a past visit.
+    if (!g_snapFrame[i] || g_snapFrame[i] != g_prevPlay) return false;
     int bagNow[kPieces];
     for (int k = 0; k < kPieces; ++k) bagNow[k] = Piece(g_snapBlock[i], k) ? BagCount(Piece(g_snapBlock[i], k)) : -1;
     bool strip = false;
     const std::uint32_t take = StripTakes(g_snapBlock[i], g_snapTags[i], g_snapBag[i], bagNow, now, &strip);
     if (!strip) return false;
+    // Across out-of-play frames (a jump, a scene) only when he left this world's party meanwhile: the game strips only
+    // a leaving member (L2318, F1351); a reload or a Continue that keeps him in it, or an unread entry, never counts.
+    const bool gap = g_prevPlay + 1 != g_frame;
+    const int world = ReadExe<std::uint8_t>(game::kNow), here = InParty(c);
+    if (gap && !(g_snapInParty[i] && world == g_snapWorld[i] && here == 0)) {
+        Note("gear share: %s's gear went to our bag across out-of-play frames, but he didn't leave this world's party: "
+             "nothing taken (in it then %d, now %d; world 0x%02X then, 0x%02X now)", Name(c), g_snapInParty[i], here,
+             g_snapWorld[i], world);
+        return false;
+    }
     int n = 0;
     for (std::uint32_t t = take; t; t &= t - 1) ++n;
-    Note("gear share: %s's armors and accessories went to our bag with nobody on him (the story's strip, F1299); the "
-         "other player's pieces to take back: %d", Name(c), n);
+    Note("gear share: %s's armors and accessories went to our bag with nobody on him (the story's strip, F1299%s); the "
+         "other player's pieces to take back: %d", Name(c), gap ? ", across a jump: he left the party" : "", n);
     for (int k = 0; k < kPieces; ++k) {
         if (!(take >> k & 1)) continue;
         const std::uint16_t item = Piece(g_snapBlock[i], k);
@@ -1138,9 +1161,12 @@ bool StripSeen(int c, const Block& now) {
 
 // End of an in-play frame: what the next one's strip check compares with.
 void Snapshot() {
+    const int world = ReadExe<std::uint8_t>(game::kNow);
     for (int c = 2; c < 2 + kCompanions; ++c) {
         if (!Tracked(c)) continue;
         const int i = c - 2;
+        g_snapWorld[i] = world;
+        g_snapInParty[i] = InParty(c) == 1;
         g_snapBlock[i] = ReadBlock(c);
         g_snapTags[i] = StoredTags(c, g_snapBlock[i]);
         for (int k = 0; k < kPieces; ++k)
@@ -1889,6 +1915,8 @@ void GearShareFrame() {
                                  : "shared");
         }
     if (valid) {
+        g_prevPlay = g_playFrame;  // the strip check's 'last in-play frame'
+        g_playFrame = g_frame;
         // Debug 33 before the listing: an ally's record and entry change on one frame, as the story's (F1345).
         if (HasSlots(g_testStrip & 0xFF)) TestStrip(g_testStrip & 0xFF, (g_testStrip & 0x100) != 0);
         g_testStrip = 0;
@@ -1910,7 +1938,7 @@ void GearShareFrame() {
         if (g_allyProbe) AllyProbeFrame();
     } else {
         for (int i = 0; i < kCompanions; ++i) g_ourFree[i] = g_theirFree[i] = kit::kUnknownAp;  // no snapshot this
-        // frame either: the next change may be a load's, never the strip's
+        // frame either: a change seen after it is the strip's only if he left the party (StripSeen)
     }
     LookFrame();
     KitLogFrame();

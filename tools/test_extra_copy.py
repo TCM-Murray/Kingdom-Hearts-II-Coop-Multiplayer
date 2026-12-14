@@ -385,14 +385,15 @@ Scenarios:
            KH2COOP_TEST_GEAR_EPOCH_HOLD_MS=2000; the friend takes the host's gift back and waits); --strip 99 /
            reload: FORCED FAILURE CASES (the host's bag at 99 of the friend's gift; the host's save reloaded with
            the gift's count raised): nothing taken back, no gear total falls. --strip load (FORCED: the host's
-           strip lands during a room load: nothing taken, the friend's gift in both bags); --strip alone (FORCED:
+           strip lands during a room load, Goofy stays in the party: nothing taken, the gift in both bags); --strip alone (FORCED:
            the friend strips alone: it takes the host's armor back, takes the host's set after 15 s). Every other
            gear_share run: no strip seen. With --demyx, the hold setting expects the friend's take and wait, else
            none on its side. TODO 3.29 D: --strip host|friend --companion N (7 Aladdin, save 20): the same for a
            world companion, gifts on his own slot kinds; debug 33 also unequips his abilities and drops him from the
            party entry, as the story's strip; PASS = both games strip and unlist him, each takes the other player's
            gift back (no wait), nothing written to him until the bench puts both entries back, then one set, no
-           refund. --bare: no gifts, his slots emptied, his abilities left on (the kit's case). --strip late --bare
+           refund. --strip load --companion N: each game's strip during its room load (he leaves the party, as Port
+           Royal's jump): each takes the other player's gift back across the jump. --bare: no gifts, his slots emptied, his abilities left on (the kit's case). --strip late --bare
            --companion N: FORCED FAILURE CASE, the friend's entry drop 3 s after its strip: its game re-equips him from
            the host's old kit until the rejoin. --demyx --companion 8 --coop --slot 69 --human A: Port Royal's story
            strip, both copies from the comparison file, the gifts, his abilities back on, then you play.
@@ -1946,7 +1947,7 @@ def listed_allies(copies):
 
 def others_kept(copies):
     """TODO 3.29 A1: records 4-13 (Mickey and the nine world companions) of each copy now, HP +4 and MP +6 aside (the
-    game refills them, F1327). Returns a check: called later with the scenario's out list, True when every one is
+    game refills them, F1327), and the level +0xF (it follows Sora's level-up, F1307). Returns a check: called later with the scenario's out list, True when every one is
     byte-equal; each change is listed. A2: a world companion either game listed in the run is shared: not compared."""
     def snap():
         recs = {}
@@ -1954,6 +1955,7 @@ def others_kept(copies):
             for r in range(4, 14):
                 b = bytearray(peek.read(c.game.h, c.game.base + RECORDS + 0x114 * (r - 1), 0x114))
                 b[4:8] = bytes(4)
+                b[0xF] = 0
                 recs[c.name, r] = b
         return recs
     was = snap()
@@ -14703,7 +14705,7 @@ def kit_share(copies, a, out):
     C3 and "an unknown free AP trims nothing below the host's own" pass.
     --reserve (save 20, Goofy in reserve; after step 0 instead of 1-5): R0 no sheet of his in either pool, both DLLs
     know his free AP; R1 the friend's Goofy 20 levels lower with no menu: the host counts it and trims his shared set
-    to it, the friend follows, the pools' free counts unchanged, his record as written (HP and MP aside, F1327); R2 the Start menu's sheet has the max AP read in
+    to it, the friend follows, the pools' free counts unchanged, his record as written (HP, MP and level aside); R2 the Start menu's sheet has the max AP read in
     reserve. FORCED FAILURE CASE: --reserve --control with the DLL from before the fix (65d2962): R0-R2 fail.
     --fight (save 20, TODO 3.29's fight check; after step 0 instead of 1-5): both warped to the Bazaar 07/01 (programs
     0: no enemies, the party out), the friend's game held in a fight (debug battle on, no room change), the host's not. F1 one equipped Goofy ability both have turned off in the
@@ -15534,7 +15536,7 @@ def kit_share(copies, a, out):
             else kit_ally()
         if a.companion == 8 and not (a.cap or a.reserve or a.fight or a.unlist):
             kit_copies()  # TODO 3.29 C: Sparrow's three 0x195
-        ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(ok.values())
@@ -15739,7 +15741,7 @@ def kit_share(copies, a, out):
     writes = writes_pre5 if a.kit_loop else said(friend, "takes the host's abilities and Customize")
     ok["no write loop (each host set written once)"] = not any("write 2" in l for l in writes)
     out.append(f"friend's kit writes: {len(writes)}; refusals {[l[-100:] for l in said(host, 'refused') + said(friend, 'refused')][:4]}")
-    ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+    ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
     for k, v in ok.items():
         out.append(f"{'ok  ' if v else 'FAIL'} {k}")
     return all(ok.values())
@@ -16092,7 +16094,7 @@ def gear_share(copies, a, out):
                        f"{back3}, ability {kit3}, same {one3}, resyncs {len(res3)}; refunds {[hex(x) for x in got3]} "
                        f"(expected {[hex(x) for x in want3]})")
             ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-            ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+            ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
             for k, v in ok.items():
                 out.append(f"{'ok  ' if v else 'FAIL'} {k}")
             return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16180,7 +16182,7 @@ def gear_share(copies, a, out):
         if who != 7:
             out.append(f"G4. not run: Agrabah's rooms only, {name} is record {who}")
             ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-            ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+            ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
             for k, v in ok.items():
                 out.append(f"{'ok  ' if v else 'FAIL'} {k}")
             return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16198,7 +16200,7 @@ def gear_share(copies, a, out):
         out.append(f"G4. tags {[t4[c.name].hex() for c in copies]} -> "
                    f"{[peek.read(c.game.h, rec(c, who) + 0x100, 5).hex() for c in copies]}; unlisted {gone[:2]}")
         ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-        ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16302,7 +16304,7 @@ def gear_share(copies, a, out):
         if not ready:
             out.append(f"   the friend's gift {put_f} (screens {s}), the host's {put_h} (screens {s2}); abilities on "
                        f"{on(host)} / {on(friend)}: stopped before the strip")
-            ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+            ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
             for k, v in ok.items():
                 out.append(f"{'ok  ' if v else 'FAIL'} {k}")
             return False
@@ -16316,21 +16318,23 @@ def gear_share(copies, a, out):
                 time.sleep(1)  # the DLL's snapshot holds the 99 before the strip
                 bags0["A"] = bag(host)
                 total_s = totals()
-            if a.strip == "load":  # FORCED FAILURE CASE: the strip's effect lands during a room load (no snapshot)
-                landed = None
-                bench.warp(0x04, 0x09)
-                t1 = time.time()
-                while read_u(host, host.game.base + 0x9BA8D0, 1) != 0 and time.time() - t1 < 30:
-                    time.sleep(0.02)
-                bench.debug("A", 33, who)
-                while landed is None and time.time() - t1 < 30:
-                    host.lines()
-                    if [l for l in host.since(mark2["A"]) if "debug strip" in l]:
-                        landed = read_u(host, host.game.base + 0x9BA8D0, 1)
-                    time.sleep(0.01)
-                out.append(f"   the strip command received with the in-field byte at {landed} (0 = out of play)")
-                ok["C2 forced: the command landed out of play"] = landed == 0
-                bench.wait("both in 04/09", lambda: all(c.room() == (0x04, 0x09) for c in copies), 60, copies)
+            if a.strip == "load":  # the strip's effect lands during a room load: Goofy stays in the party (FORCED
+                # FAILURE CASE, nothing taken); an ally leaves it in each game, as Port Royal's jump (a take in each)
+                to = (0x04, 0x09) if who < 5 else (host.room()[0], 0x00 if host.room()[1] else 0x01)
+                bench.warp(*to)
+                for c in (copies if who >= 5 else [host]):
+                    landed, t1 = None, time.time()
+                    while read_u(c, c.game.base + 0x9BA8D0, 1) != 0 and time.time() - t1 < 30:
+                        time.sleep(0.02)
+                    bench.debug(c.name, 33, who)
+                    while landed is None and time.time() - t1 < 30:
+                        c.lines()
+                        if [l for l in c.since(mark2[c.name]) if "debug strip" in l]:
+                            landed = read_u(c, c.game.base + 0x9BA8D0, 1)
+                        time.sleep(0.01)
+                    out.append(f"   {c.name}: the strip command received with the in-field byte at {landed} (0 = out of play)")
+                    ok[f"C2 the command landed out of play in {c.name}"] = landed == 0
+                bench.wait(f"both in {to[0]:02X}/{to[1]:02X}", lambda: all(c.room() == to for c in copies), 60, copies)
                 time.sleep(6)
             elif a.strip == "alone":  # FORCED FAILURE CASE: the friend strips, the host never does (the 15 s timeout)
                 bench.debug("B", 33, who)
@@ -16442,8 +16446,10 @@ def gear_share(copies, a, out):
         elif a.strip == "reload":
             ok["C2 forced: nothing taken back"] = not takes["A"] and not takes["B"]
             ok["C2 forced: the host keeps the count its reload raised"] = cnt(host, x_gift) >= 1
-        elif a.strip == "load":  # no snapshot across the load: the friend's gift left twice, never lost
+        elif a.strip == "load" and who < 5:  # he stays in the party: the strip across the load refused, the gift twice
             ok["C2 forced: nothing taken back"] = not takes["A"] and not takes["B"]
+            ok["C2 forced: the host said why (he didn't leave the party)"] = bool(
+                [l for l in host.since(mark2["A"]) if "didn't leave this world's party" in l])
             ok["C2 forced: the friend's gift in both bags"] = cnt(host, x_gift) == cnt(host, x_gift, bags0["A"]) + 1 \
                 and cnt(friend, x_gift) == cnt(friend, x_gift, bags0["B"]) + 1
         elif a.strip == "alone":  # the host's old set taken after 15 s: our own pieces may be twice, never none
@@ -16460,6 +16466,9 @@ def gear_share(copies, a, out):
             ok[f"D {who_name} stripped in both games: bare, abilities off, no longer listed"] = \
                 all(bare(c) for c in copies) and not any(offs.values()) and \
                 all([l for l in seg(c) if f"we no longer list {who_name}" in l] for c in copies)
+            if a.strip == "load":  # each game's strip at its load's first in-play frame: seen across the jump
+                ok["D load: each game's take came across the jump (he left the party)"] = all(
+                    [l for l in c.since(mark2[c.name]) if "across a jump" in l] for c in copies)
             ok["D nothing written to him after the strip (no re-equip, no resync, no client change)"] = not [
                 l for c in copies for l in seg(c) if l.find("gear share:") >= 0 and (
                     f"{who_name} takes the host's" in l or f"{who_name} resyncs" in l or "the client's change" in l)]
@@ -16489,7 +16498,7 @@ def gear_share(copies, a, out):
                     [l for l in friend.since(mark2["B"]) if "only after its own strip" in l])
             else:  # the host's strip first: the friend's resync, no take on its side
                 ok["C2 the friend took nothing back (the host's set came first)"] = not takes["B"]
-        ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16520,7 +16529,7 @@ def gear_share(copies, a, out):
         time.sleep(3)
         ok["0 no crash after Goofy's Abilities"] = all(c.alive() and not c.crash for c in copies)
         ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-        ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+        ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
         for k, v in ok.items():
             out.append(f"{'ok  ' if v else 'FAIL'} {k}")
         return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -16753,7 +16762,7 @@ def gear_share(copies, a, out):
         out.append(f"{c.name}: gear share log lines {len(lines)}")
         out.extend("   " + l[:200] for l in lines[:40])
     ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
-    ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+    ok["A1 records 4-13 unchanged in both games (HP, MP and level aside)"] = others(out)
     for k, v in ok.items():
         out.append(f"{'ok  ' if v else 'FAIL'} {k}")
     return all(c.alive() and not c.crash for c in copies) and all(ok.values())
@@ -20965,9 +20974,9 @@ def main():
     ap.add_argument("--cast-slot", type=int, default=2)  # medals: the magic slot cast at the Reaper (2 = Thunder)
     ap.add_argument("--catches", type=int, default=2)  # bolt: catches in a row (the host never caught after, 1.197)
     a = ap.parse_args()
-    if a.scenario == "gear_share" and (a.strip in ("99", "reload", "load", "alone") and a.companion or
+    if a.scenario == "gear_share" and (a.strip in ("99", "reload", "alone") and a.companion or
                                        a.strip == "late" and not a.companion or a.bare and not (a.strip and a.companion)):
-        ap.error("gear_share: --strip 99|reload|load|alone are Goofy's; late and --bare need --strip with --companion")
+        ap.error("gear_share: --strip 99|reload|alone are Goofy's; late and --bare need --strip with --companion")
     saves = {}
     with open(os.path.join(bench.ROOT, "build", "bench", "coop_saves.txt")) as fh:
         for line in fh:
@@ -21109,7 +21118,8 @@ def main():
               "load": "the host's strip lands during a room load",
               "alone": "the friend strips, the host never does",
               "late": "the friend's party entry dropped 3 s after its strip"}[a.strip].join((f"--strip {a.strip} (", ")"))]
-            if getattr(a, "strip", "") in ("99", "reload", "load", "alone", "late") else [])
+            if getattr(a, "strip", "") in ("99", "reload", "load", "alone", "late") and not (
+                a.strip == "load" and getattr(a, "companion", 0)) else [])
         title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
                  + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]")
                  + (f"  [TEST SETTING: {', '.join(tests)}]" if tests else ""))
