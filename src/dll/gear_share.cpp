@@ -48,6 +48,9 @@
 // (26-33) screens too; the host grants him only to a client whose kit is the same as ours, the host alone trims abilities
 // over his AP, and a kit either side refuses turns kit sharing off for him (both games, until that game's next load)
 // while his gear stays shared.
+// TODO 3.29 (docs/WORLD_COMPANION_SHARE_PLAN.md): the nine world companions (records 5-13) too, by the same rules, each
+// only while both games list him: this world's companion, read from its party entry every frame. A world companion's
+// weapon never changes (F1339): a block with another one is refused, and his weapon is never anyone's piece (tag 0).
 // GEAR_SHARE=0 in kh2coop.ini turns it off (both PCs).
 
 #include "gear_share.hpp"
@@ -204,9 +207,9 @@ const char* Name(int c) {
     return c >= 1 && c <= 13 ? kNames[c - 1] : "?";
 }
 
-// The companions whose gear and kit are shared, the one test for them: Donald and Goofy (TODO 3.29 step A2 adds the
-// world companions, records 5-13).
-bool HasSlots(int c) { return c == 2 || c == 3; }
+// The companions whose gear and kit are shared, the one test for them: Donald, Goofy and the nine world companions
+// (records 5-13, TODO 3.29); Mickey (4) has no slots. Each is shared only while both games list him (Listed).
+bool HasSlots(int c) { return c == 2 || c == 3 || (c >= 5 && c <= 13); }
 
 // The open camp screen, -1 with no party list (the screen's value is stale then, L2300).
 int Screen() {
@@ -300,21 +303,81 @@ bool g_listed[kCompanions] = {};      // this game lists him: set at the start o
 bool g_listedLast[kCompanions] = {};  // ... in the in-play frame before
 bool g_peerKitOff[kCompanions] = {};  // the other game's kit-off flag for him, from its last packet listing him
 int g_testUnlist = 0;                 // debug command 32 + 0x200 (bench): the record this game doesn't list
+int g_ally = 0;                       // this world's companion this in-play frame (AllyHere), 0 none: never kept
+int g_testAllyRead = 0;               // KH2COOP_TEST_ALLY_READ=1|2 (bench): his place reads as -1 / -2 (RecordInPlace)
 
-// This game lists companion c this in-play frame: Donald and Goofy always (step A2 adds this world's ally).
-bool ListedNow(int c) { return HasSlots(c) && (c == 2 || c == 3) && c != g_testUnlist; }
+// The record id in place `slot` of a party entry, found as the game's exe+0x3E3680 does (L2354) but with each 'none'
+// its own answer: 0 an empty place (0x12), -1 no member object, -2 no object row.
+int RecordInPlace(std::uint32_t entry, int slot) {
+    const int member = entry >> (8 * slot) & 0x1F;
+    if (member == 0x12) return 0;
+    std::uint16_t obj = 0, id = 0;
+    if (!ReadAny(Exe(game::kCharObjects) + 2 * member, &obj) || !obj) return -1;
+    const std::uintptr_t row = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(Exe(game::kObjectEntry))(obj);
+    return row && ReadAny(row + 0x4C, &id) ? id : -2;  // the row's +0x4C (OpenKH 'Neo Status')
+}
+
+// This world's companion: the first of places 1-3 of this world's party entry (in the party or on the bench) holding
+// a record 5-13 (F1341), 0 with none. A place that can't be read (no member object, no object row) lists nobody from
+// it, said once per kind.
+int AllyHere() {
+    const auto* at = reinterpret_cast<const std::uint8_t*(__fastcall*)(int)>(Exe(game::kPartyEntry))(-1);
+    std::uint32_t entry = 0;
+    if (!at || !ReadAny(reinterpret_cast<std::uintptr_t>(at), &entry)) return 0;
+    for (int k = 1; k < 4; ++k) {
+        int c = RecordInPlace(entry, k);
+        if (g_testAllyRead && c >= 5 && c <= 13) c = -g_testAllyRead;
+        if (c == -1 || c == -2) {
+            static bool s_said[2] = {};
+            if (!s_said[-c - 1])
+                Log("gear share: this world's party place %d has %s: nobody listed from it", k,
+                    c == -1 ? "no member object" : "no object row");
+            s_said[-c - 1] = true;
+        } else if (c >= 5 && c <= 13) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+// This game lists companion c this in-play frame: Donald and Goofy always, a world companion while he is this
+// world's (g_ally, read at the frame's start).
+bool ListedNow(int c) { return HasSlots(c) && (c == 2 || c == 3 || c == g_ally) && c != g_testUnlist; }
 bool Listed(int c) { return HasSlots(c) && g_listed[c - 2]; }
 // Our own tracking of him (last block and epoch bump, tags, the strip snapshot): listed now or in the in-play frame
 // before, so a change on the frame he leaves the listing is still seen (F1345).
 bool Tracked(int c) { return HasSlots(c) && (g_listed[c - 2] || g_listedLast[c - 2]); }
 
-// The other game's entry for companion c in its newest packet, null unless both games list him: every read of the
-// other game goes through here. Whether it is fresh is the link's (PeerFresh).
-const Entry* PeerOf(int c) {
-    if (!g_peerKnown || !Listed(c)) return nullptr;
-    for (const Entry& e : g_peer.entry)
+const Entry* EntryOf(const Packet& p, int c) {
+    for (const Entry& e : p.entry)
         if (e.record == c) return &e;
     return nullptr;
+}
+
+// The other game's entry for companion c in its newest packet, null unless both games list him: every read of the
+// other game goes through here. Whether it is fresh is the link's (PeerFresh).
+const Entry* PeerOf(int c) { return g_peerKnown && Listed(c) ? EntryOf(g_peer, c) : nullptr; }
+
+// One game lists a companion and the other not for 5 s on a fresh link (a door or a strip a frame apart is normal,
+// F1300): said once until they agree again (the plan's Known limits).
+std::uint64_t g_apartSince[kCompanions] = {};
+bool g_apartSaid[kCompanions] = {};
+
+void ApartFrame() {
+    const std::uint64_t now = GetTickCount64();
+    for (int i = 0; i < kCompanions; ++i) {
+        if (!HasSlots(2 + i) || !PeerFresh() || g_listed[i] == (EntryOf(g_peer, 2 + i) != nullptr)) {
+            g_apartSince[i] = 0;
+            g_apartSaid[i] = false;
+            continue;
+        }
+        if (!g_apartSince[i]) g_apartSince[i] = now;
+        if (now - g_apartSince[i] > 5000 && !g_apartSaid[i]) {
+            g_apartSaid[i] = true;
+            Log("gear share: %s listed by %s game only for 5 s: not shared until both list him", Name(2 + i),
+                g_listed[i] ? "our" : "the other");
+        }
+    }
 }
 
 // Companion i's kit isn't shared: no hooks, the bench's forced case, or either game refused one since its last load.
@@ -322,7 +385,7 @@ bool KitOff(int i) {
     return !g_kitHooks || g_testKitOff || g_kitOff[i] || g_peerKitOff[i];
 }
 
-// The other player has companion `c` (2, 3): this game's player may not open it.
+// The other player has companion `c` (2, 3, 5-13): this game's player may not open it.
 bool OtherHas(int c) {
     if (!HasSlots(c)) return false;
     if (c == g_testLock) return true;
@@ -465,6 +528,7 @@ bool RetagSelfCheck() {
 void WriteTags(int c, const Block& b, std::uint32_t t) {
     std::uint8_t* r = Rec(c) + kTags;
     t &= Occupied(b);
+    if (c >= 5) t &= ~1u;  // a world companion's weapon never changes (F1339): never the other player's piece
     r[0] = static_cast<std::uint8_t>(t), r[1] = static_cast<std::uint8_t>(t >> 8), r[2] = static_cast<std::uint8_t>(t >> 16);
     const std::uint16_t k = Check(b);
     std::memcpy(Rec(c) + kTagCheck, &k, 2);
@@ -525,7 +589,8 @@ std::uint8_t ItemType(std::uint16_t item) {
 bool Fits(const Block& b, int c, const char** why) {
     *why = nullptr;
     if (b.armorCount > kSlots || b.accCount > kSlots) *why = "a count over 8";
-    else if (ItemType(b.weapon) != (c == 2 ? kStaff : kShield)) *why = "the weapon isn't its kind";
+    else if (c >= 5 && b.weapon != ReadBlock(c).weapon) *why = "the weapon isn't his own: it never changes, F1339";
+    else if (c < 5 && ItemType(b.weapon) != (c == 2 ? kStaff : kShield)) *why = "the weapon isn't its kind";
     for (int k = 0; k < kSlots && !*why; ++k) {
         if (b.armor[k] && (k >= b.armorCount || ItemType(b.armor[k]) != kArmor)) *why = "an armor slot";
         else if (b.acc[k] && (k >= b.accCount || ItemType(b.acc[k]) != kAccessory)) *why = "an accessory slot";
@@ -1623,17 +1688,6 @@ void KitLogFrame() {
 // ---- 3.29 step 0: the ally probe (KH2COOP_TEST_ALLY_PROBE=1, test only; docs/WORLD_COMPANION_SHARE_PLAN.md) ----
 bool g_allyProbe = false;
 
-// The record id in place `slot` of a party entry, found as the game's exe+0x3E3680 does (L2354) but with each 'none'
-// its own answer: 0 an empty place (0x12), -1 no member object, -2 no object row.
-int RecordInPlace(std::uint32_t entry, int slot) {
-    const int member = entry >> (8 * slot) & 0x1F;
-    if (member == 0x12) return 0;
-    std::uint16_t obj = 0, id = 0;
-    if (!ReadAny(Exe(game::kCharObjects) + 2 * member, &obj) || !obj) return -1;
-    const std::uintptr_t row = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(Exe(game::kObjectEntry))(obj);
-    return row && ReadAny(row + 0x4C, &id) ? id : -2;  // the row's +0x4C (OpenKH 'Neo Status')
-}
-
 // In play, with our frame count: this world's entry and each place's record when either changes; each world
 // companion's equipped abilities and items when they change; a world companion's own sheet once per party entry; one
 // on the bench with no sheet, outside a menu and a fight, gets one built and given back (F1326's way), logged.
@@ -1717,6 +1771,11 @@ void GearShareInit(bool host) {
         g_ourFree[i] = g_theirFree[i] = kit::kUnknownAp;
     }
     g_allyProbe = EnvInt("KH2COOP_TEST_ALLY_PROBE", 0) == 1;
+    g_testAllyRead = EnvInt("KH2COOP_TEST_ALLY_READ", 0);
+    if (g_testAllyRead != 1 && g_testAllyRead != 2) g_testAllyRead = 0;
+    if (g_testAllyRead)
+        Log("gear share: TEST setting: this world's companion's place reads as %s (ALLY_READ)",
+            g_testAllyRead == 1 ? "no member object" : "no object row");
     if (EnvInt("KH2COOP_GEAR_SHARE", 1) != 1) {
         Log("gear share: off (GEAR_SHARE=0)");
         return;
@@ -1787,7 +1846,7 @@ void GearShareFrame() {
     }
     wasValid = valid;
     for (int i = 0; i < kCompanions; ++i)
-        if (HasSlots(2 + i) && KitOff(i) != g_kitOffSeen[i]) {
+        if (Listed(2 + i) && KitOff(i) != g_kitOffSeen[i]) {  // said for a companion we list: an absent one waits
             g_kitOffSeen[i] = KitOff(i);
             if (g_kitOffLogs++ < 100)
                 Log("gear share: %s's abilities and Customize %s", Name(2 + i),
@@ -1797,13 +1856,16 @@ void GearShareFrame() {
                                  : "shared");
         }
     if (valid) {
+        g_ally = AllyHere();
         for (int i = 0; i < kCompanions; ++i) {  // one listing per in-play frame: every use this frame and the send
             g_listedLast[i] = g_listed[i];
             g_listed[i] = ListedNow(2 + i);
             if (g_listed[i] != g_listedLast[i])
                 Note("gear share: we %s %s", g_listed[i] ? "list" : "no longer list", Name(2 + i));
         }
-        if (HasSlots(g_testStrip)) TestStrip(g_testStrip);
+        ApartFrame();
+        // Donald and Goofy only: a world companion's (step D) drops him from the entry too, as the story's does.
+        if (g_testStrip == 2 || g_testStrip == 3) TestStrip(g_testStrip);
         g_testStrip = 0;
         TagsFrame();
         if (g_host) HostFrame();
@@ -1829,12 +1891,6 @@ const char* EntriesBad(const Packet& p) {
         for (int j = 0; j < k && r; ++j)
             if (p.entry[j].record == r) return "a record twice";
     }
-    return nullptr;
-}
-
-const Entry* EntryOf(const Packet& p, int c) {
-    for (const Entry& e : p.entry)
-        if (e.record == c) return &e;
     return nullptr;
 }
 
