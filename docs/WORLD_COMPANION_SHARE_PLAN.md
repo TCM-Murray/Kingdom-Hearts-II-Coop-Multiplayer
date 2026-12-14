@@ -9,7 +9,8 @@ Design: four Opus research reports (packet and ownership; menus and rows; kit, A
 advisor's five edits, then three Opus reviews (listing and packet; kit and AP; whether each bench proves its step),
 all folded in; your two picks on it (below). Built: the fight check (32ef064, ea02549), step A1 (d44231b, 71f8f30,
 8454aff; benches in MODLOG 103 part 15) and step A2 (d109100 the kit, bf359dd the listing; benched on Aladdin, MODLOG
-103 part 16): the nine are listed and shared. Not built: B-D's benches and debug 33 for an ally; your pad check.
+103 part 16): the nine are listed and shared. Steps C (cec33a7, the cap's first-copy line) and B benched on all nine
+(MODLOG 103 part 17). Not built: step D (debug 33 for an ally and its strip bench); your pad check.
 
 ## Who is shared
 - **Records:** 2 Donald, 3 Goofy (as today), and 5 Auron, 6 Mulan, 7 Aladdin, 8 Jack Sparrow, 9 Beast, 10 Jack
@@ -93,7 +94,8 @@ all folded in; your two picks on it (below). Built: the fight check (32ef064, ea
   ally's Customize bytes are in range in every save (F1340): the arrival check won't refuse them.
 - **AP:** free AP, max AP (his own sheet by +0x260), the reserve sheet (F1326), the cap and the host's trim run per
   record. `AfterWrites` runs only for listed companions; a write in his last listed frame keeps his rebuild pending
-  until he is listed again.
+  until he is listed again. A world companion's AP is the same at every level (F1348): the two games' free AP for him
+  differ only by AP Boost (F1349), his pieces and the abilities one game has alone.
 - **In a fight** (its own commit before A1, a gap for Donald too; the reason is the 3.27 plan's 'never in a fight'
   precaution for building a sheet): the sheet rebuilds at 691, 708 and 733 run only when `game::kBattle` is clear or
   the companion has a sheet of his own (`OwnSheet`); else the rebuild stays due (`g_rebuild`) and runs whole once the
@@ -178,17 +180,22 @@ entry, as the story does.
   copy's entry slot for Agrabah written to 0x12 for 5 s, the host's Aladdin bench-written meanwhile: the client
   unchanged, then one follow when the slot comes back. Then to Halloween Town and back: a kit write on the host's
   Aladdin while away is followed on return with no new refund; a gear write while away moves his epoch and resyncs
-  once.
+  once. **Done 2026-12-14** (`gear_share --companion 7 --listing`; the slot write is debug 32 0x207; MODLOG 103 part 17).
 - **C. More worlds:** Mulan (save 10), Jack Skellington (57 + the Lab warp), Tron (57 + a warp, place 3): a gear change
   and an ability toggle both ways, a styled byte; Sparrow (save 31 or 32): three 0x195 copies asserted in both games,
   the 2nd or 3rd toggled with its bit unlike the others, compared by word index; then the client's 1st copy zeroed
   (lists differ) and the toggle again. Sparrow's `--cap` run proves the cap used the row's record index, not the
   first-copy fallback (`AbilityWord`): a log line or count when the fallback fires, none in the run; A1's benches
-  couldn't tell them apart (Donald and Goofy repeat no id).
+  couldn't tell them apart (Donald and Goofy repeat no id). **Done 2026-12-14** (cec33a7 the line; MODLOG 103 part 17):
+  `kit_share` and `gear_share --companion N` for all nine (`--warp` to their rooms from save 57; Sparrow from 31, Mulan
+  from 10), S0-S3 for Sparrow (row 6 = his word 8, F1350; no fallback line in any log). Auron in save 57 has nothing on
+  (L2352), so the bench turns his styled abilities on first; Riku's Customize row 1 is his place 3 (0xBB).
 - **D. The strip:** `gear_share --strip host|friend --companion 7`, both orders, once bare and once with a piece the
   other player gave; the pass per order as above. Forced run: a test delay on the debug strip's entry drop (the
   re-equip must show, then end at the rejoin, the entry put back by a bench write). Then the real Port Royal strip,
   two copies from the comparison file's save 69, you at the pad (new work: `sparrow_strip` is one copy today).
+  Not built yet: debug 33 drops only Donald and Goofy, and `--strip` is Goofy's alone. `companion_sync`'s
+  `FollowParty` returns when the bench is nobody, so a strip's change from bench to nobody makes no swap.
 - Then your check at the pad.
 
 ## Known limits
