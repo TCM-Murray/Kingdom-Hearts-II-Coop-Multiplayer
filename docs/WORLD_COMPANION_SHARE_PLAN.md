@@ -11,7 +11,7 @@ all folded in; your two picks on it (below). Built: the fight check (32ef064, ea
 8454aff; benches in MODLOG 103 part 15) and step A2 (d109100 the kit, bf359dd the listing; benched on Aladdin, MODLOG
 103 part 16): the nine are listed and shared. Steps C (cec33a7, the cap's first-copy line) and B benched on all nine
 (MODLOG 103 part 17). Step D's scripted strip built and benched (3922234, MODLOG 104); the real Port Royal strip
-run once with you: no re-equip, but each gift in both bags; fixed (MODLOG 104, not committed). Open: Port Royal's rerun, then your pad check.
+doubled the gifts once; fixed (ba1570a), and its rerun with you passed (MODLOG 104). Open: your pad check.
 
 ## Who is shared
 - **Records:** 2 Donald, 3 Goofy (as today), and 5 Auron, 6 Mulan, 7 Aladdin, 8 Jack Sparrow, 9 Beast, 10 Jack
@@ -216,8 +216,7 @@ entry, as the story does.
 - If an ally's story strip comes after an out-of-play frame (a scene before the jump), our strip check has no
   fresh snapshot and takes nothing back: each giver's piece would be in both bags, as Goofy's `--strip load` case.
   Port Royal's did: in one two-copy run each gift ended in both bags (MODLOG 104, F1351). Your pick: fixed generally
-  (not committed yet): across a jump the check counts when he left this world's party entry; benched, Port Royal's
-  rerun open. Goofy's with event 412 watched rests on L2355. A save load leaving him out of the same world's party,
+  (ba1570a): across a jump the check counts when he left this world's party entry; Port Royal's rerun passed. Goofy's with event 412 watched rests on L2355. A save load leaving him out of the same world's party,
   bare, every piece's bag count up, would still count: the DLL has no save-load signal.
 - Mulan's line says 'Mulan' where the game's menu may still say 'Ping' on the first visit.
 - Whether an ally's style byte changes how he fights isn't benched: we only copy the byte the game reads.

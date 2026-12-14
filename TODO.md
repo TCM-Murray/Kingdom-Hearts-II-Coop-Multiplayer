@@ -1,6 +1,6 @@
 # KH2 Co-op: master to-do list
 
-Last updated: 2026-12-14 (session 104: 3.29 step D's scripted strip done; session 103: 1.24d, 1.27, 1.31, 1.55, 1.61, 1.62, 1.63, 1.65, 1.76, 1.87, 1.92, 1.100 closed on your word; 1.21's stale open note removed; 3.28 done on benches; 3.27 done on two PCs; 3.29 added, its step 0, fight check, steps A1, A2, B and C done).
+Last updated: 2026-12-14 (session 104: 3.29 step D done; session 103: 1.24d, 1.27, 1.31, 1.55, 1.61, 1.62, 1.63, 1.65, 1.76, 1.87, 1.92, 1.100 closed on your word; 1.21's stale open note removed; 3.28 done on benches; 3.27 done on two PCs; 3.29 added, its step 0, fight check, steps A1, A2, B and C done).
 
 This file is **the plan**: what's left, in what order, and what we're ignoring on purpose. `MODLOG.md` is the diary (what happened, with evidence), `VERIFIED_OFFSETS.md` the address book, `docs/DECISIONS.md` the rules we decided.
 
@@ -514,7 +514,7 @@ Each player's Sora lives in their own save, so items, gear, level, and munny are
 - [x] **3.26 P1. Donald's and Goofy's gear shared between the players** (your ask 2026-12-10; picks in DECISIONS: one set in both saves, one editor at a time, live). Weapons, armor, accessories: the giver's bag pays, the taker's gets. **Done** (6479a76): steps A-D and C2 (the strip, F1299); benches and your two interactive Demyx runs PASS, counted as the two-PC run (your word 2026-12-12); two real PCs not run yet. Plan: `docs/GEAR_SHARE_PLAN.md`.
 - [x] **3.27 P2. Donald's and Goofy's abilities and Customize settings shared too** (your ask 2026-12-11). The client's menus showed its own save's while the companions act by the host's. Picks: DECISIONS 148. **Done:** steps A-D (c1043cb, e8a567b, 65d2962, 18a9847, b15f812; plan `docs/ABILITY_SHARE_PLAN.md`, its gaps); benches PASS; two-PC check passed with zip `friend-pc-b1dfd941d97a` (your word 2026-12-13).
 - [x] **3.28 P2. 'No save loaded' gates passed at the title** (F1286): `peer_sora.cpp` and `copy_blade.cpp` took `kNow`'s world 0xFF as 'no save', but at the title it keeps the last room, so the other game got the title's Kingdom Key and level 1 (F1305). **Done** (427c507): both send only while the save is in play (gear sharing's check, now `WorldSyncSaveInPlay`). Bench `title_sends`: old DLL FAIL, fix PASS; `blade`, `gear_share --title` PASS.
-- [ ] **3.29 P2. World companions' gear, abilities and Customize shared too** (your ask 2026-12-13). The nine allies' gear, kits and styles were each game's own. **Status:** built (DECISIONS 149, plan `docs/WORLD_COMPANION_SHARE_PLAN.md`): A1, A2 (d109100, bf359dd), C (cec33a7), D's scripted strip (3922234), benched (MODLOG 103-104); Port Royal's real strip doubled the gifts: fixed and benched, not committed. **Next:** Port Royal's rerun at the pad, then your pad check, new zip.
+- [ ] **3.29 P2. World companions' gear, abilities and Customize shared too** (your ask 2026-12-13). The nine allies' gear, kits and styles were each game's own. **Status:** built (DECISIONS 149, plan `docs/WORLD_COMPANION_SHARE_PLAN.md`): A1, A2 (d109100, bf359dd), C (cec33a7), D's scripted strip (3922234), benched (MODLOG 103-104); Port Royal's real strip fixed (ba1570a), its rerun with you passed (MODLOG 104). **Next:** your pad check, new friend zip.
 
 ---
 
