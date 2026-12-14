@@ -4,14 +4,15 @@ Your picks are in `docs/DECISIONS.md` (row 149): the nine world companions follo
 (rows 147, 148; `docs/GEAR_SHARE_PLAN.md`, `docs/ABILITY_SHARE_PLAN.md`), either player edits one at a time, all nine
 in one build. Findings F1332-F1340; leads L2350-L2354 (Ghidra only). Lines below are `gear_share.cpp`'s unless named.
 
-## Status (2026-12-14, session 104)
+## Status (2026-12-14, session 104): done on benches
 Design: four Opus research reports (packet and ownership; menus and rows; kit, AP and strip; benches and saves), the
 advisor's five edits, then three Opus reviews (listing and packet; kit and AP; whether each bench proves its step),
 all folded in; your two picks on it (below). Built: the fight check (32ef064, ea02549), step A1 (d44231b, 71f8f30,
 8454aff; benches in MODLOG 103 part 15) and step A2 (d109100 the kit, bf359dd the listing; benched on Aladdin, MODLOG
 103 part 16): the nine are listed and shared. Steps C (cec33a7, the cap's first-copy line) and B benched on all nine
 (MODLOG 103 part 17). Step D's scripted strip built and benched (3922234, MODLOG 104); the real Port Royal strip
-doubled the gifts once; fixed (ba1570a), and its rerun with you passed (MODLOG 104). Open: your pad check.
+doubled the gifts once; fixed (ba1570a), and its rerun with you passed (MODLOG 104). Done on benches, closed on your
+word (TODO 3.29); real play with the friend still to see it.
 
 ## Who is shared
 - **Records:** 2 Donald, 3 Goofy (as today), and 5 Auron, 6 Mulan, 7 Aladdin, 8 Jack Sparrow, 9 Beast, 10 Jack
