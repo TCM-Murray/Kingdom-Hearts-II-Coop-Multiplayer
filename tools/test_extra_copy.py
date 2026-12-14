@@ -334,6 +334,8 @@ Scenarios:
            --companion N (TODO 3.29, records 5-13; gear_share and kit_look too): that ally's checks (A0-A4; for
            Sparrow, 8, his three Draws S0-S3); --warp W,R[,P] (hex) to his room after the load. Forced: --env
            KH2COOP_TEST_ALLY_READ=1 (he is never listed).
+           gear_share --companion 7 --listing (save 57): B0-B3, his listing changes (04/06, Agrabah, one game
+           unlisting him, away and back).
   kit_jump  TODO 3.27 step B's check, one copy, scripted, --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1: square / triangle
            from Donald's gear slots and Customize: any jump into 16-19 / 26-33, and the saved rows our claim reads there.
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
@@ -15986,6 +15988,105 @@ def gear_share(copies, a, out):
             return [i for i in sorted(gear_items) if kinds.get(i) == kind and i not in worn][:n]
         # his piece kind for G1 and G2: an accessory if he has accessory slots (+0x11), else an armor (F1276's lists)
         kind, pick, at = ("Accessory", 8, 0x24) if rd(host, rec(host, who) + 0x11, 1) else ("Armor", 7, 0x14)
+        if a.listing:  # TODO 3.29 B (save 57, 04/06 first: no ally there): his listing changes mid-session
+            abl = lambda c: list(struct.unpack("<80H", peek.read(c.game.h, rec(c, who) + 0x54, 160)))
+            on = lambda c, i: next((bool(w & 0x8000) for w in abl(c) if w & 0x7FFF == i), None)
+            other_c = lambda c: friend if c is host else host
+
+            def ability_off(c, skip=()):  # an equipped ability both games hold once (never 0x1A1): off in c's record
+                for k, w in enumerate(abl(c)):
+                    i = w & 0x7FFF
+                    if w & 0x8000 and i and i != 0x1A1 and i not in skip and \
+                            all([x & 0x7FFF for x in abl(y)].count(i) == 1 for y in copies):
+                        write_mem(c, rec(c, who) + 0x54 + 2 * k, struct.pack("<H", i))
+                        return i
+                return None
+
+            def to_room(w, r):
+                bench.warp(w, r)
+                bench.wait(f"both in {w:02X}/{r:02X}", lambda: all(c.room() == (w, r) and c.game.sora() for c in copies),
+                           90, copies)
+                time.sleep(4)
+
+            def refunds(c, was):
+                return sorted(inv[k] for k, b0, b1 in bag_diff(c, was) if k in inv for _ in range(max(0, b1 - b0)))
+            # B0. 04/06 (no ally): nobody lists him; the friend's own piece on its record (a bench write) stays its own.
+            listed0 = any(said(c, marks[c.name], f"we list {name}") for c in copies)
+            piece = unworn(kind, 1)[0]
+            write_mem(friend, rec(friend, who) + at, struct.pack("<H", piece))
+            fblock, ftags, fbag = gear(friend, who), tags(friend, who), bag(friend)
+            time.sleep(3)
+            ok[f"B0 in 04/06 nobody lists {name}; the friend's own piece on him stays in its game only"] = \
+                not listed0 and gear(friend, who) == fblock and gear(host, who) != fblock
+            out.append(f"B0. listed {listed0}; friend's {name} {gear(friend, who)} (0x{piece:X}), host's {gear(host, who)}")
+            # B1. Into Agrabah: both list him (his first time this session): one set, the host's; the friend's own piece
+            # into its bag once (rule 4), one first resync.
+            m1 = {c.name: c.mark() for c in copies}
+            to_room(0x07, 0x02)
+            listed1 = settle(lambda: all(said(c, m1[c.name], f"we list {name}") for c in copies), 15)
+            one1 = settle(lambda: same(who), 8)
+            time.sleep(2)
+            want1, got1 = expected_refunds(fblock, ftags, gear(host, who)), refunds(friend, fbag)
+            first1 = said(friend, m1["B"], f"{name} resyncs to the host's set")
+            ok[f"B1 in Agrabah both list {name}: one set, the friend's own piece refunded once"] = \
+                listed1 and one1 and got1 == want1 and piece in want1 and len(first1) == 1
+            out.append(f"B1. listed {listed1}, same {one1}; refunds {[hex(x) for x in got1]} (expected "
+                       f"{[hex(x) for x in want1]}); resyncs {len(first1)}")
+            # B2. The friend's game stops listing him (debug 32 + 0x200, A1's command) past 5 s: a host bench write
+            # (an ability off) stays in the host's game; each game says once that they list him apart; listed again:
+            # the friend follows with one write, no refund nor resync.
+            m2 = {c.name: c.mark() for c in copies}
+            bench.debug("B", 32, 0x200 + who)
+            gone2 = settle(lambda: said(friend, m2["B"], f"we no longer list {name}"), 6)
+            g2 = ability_off(host)
+            time.sleep(3)
+            kept2 = g2 is not None and on(friend, g2) is True
+            apart2 = settle(lambda: said(host, m2["A"], f"{name} listed by our game only") and
+                            said(friend, m2["B"], f"{name} listed by the other game only"), 8)
+            m2b = {c.name: c.mark() for c in copies}
+            bench.debug("B", 32, 0x200)
+            back2 = settle(lambda: on(friend, g2) is False, 8)
+            time.sleep(1.5)
+            writes2 = said(friend, m2b["B"], f"{name} takes the host's abilities")
+            quiet2 = [l for c in copies for l in said(c, m2[c.name], "") if "into our bag" in l or f"{name} resyncs" in l]
+            ok[f"B2 unlisted in the friend's game: the host's write on {name} stayed in the host's game"] = \
+                bool(gone2) and kept2
+            ok["B2 each game said once that they list him apart (5 s)"] = bool(apart2)
+            ok["B2 listed again: the friend followed with one write, no refund nor resync"] = \
+                back2 and len(writes2) == 1 and not quiet2
+            out.append(f"B2. unlisted {bool(gone2)}; host's 0x{g2 or 0:X} off: friend's {on(friend, g2) if g2 else '-'} "
+                       f"(kept {kept2}); apart lines {bool(apart2)}; back {back2}, writes {len(writes2)}; quiet {quiet2[:2]}")
+            # B3. Away in Halloween Town (nobody lists him): the host's kit and gear bench writes stay in the host's
+            # game; back in Agrabah the friend follows: the ability, one resync to the new set, refunds as rule 4.
+            m3 = {c.name: c.mark() for c in copies}
+            fblock3, ftags3, fbag3 = gear(friend, who), tags(friend, who), bag(friend)
+            to_room(0x0E, 0x01)
+            away3 = settle(lambda: all(said(c, m3[c.name], f"we no longer list {name}") for c in copies), 10)
+            g3 = ability_off(host, (g2,))
+            n = rd(host, rec(host, who) + (0x11 if kind == "Accessory" else 0x10), 1)
+            piece3 = unworn(kind, 1)[0]
+            write_mem(host, rec(host, who) + at + 2 * max(0, n - 1), struct.pack("<H", piece3))
+            time.sleep(3)
+            stayed3 = g3 is not None and on(friend, g3) is True and gear(friend, who) == fblock3
+            m3b = {c.name: c.mark() for c in copies}
+            to_room(0x07, 0x02)
+            back3 = settle(lambda: all(said(c, m3b[c.name], f"we list {name}") for c in copies), 15)
+            kit3 = settle(lambda: on(friend, g3) is False, 8)
+            one3 = settle(lambda: same(who), 8)
+            time.sleep(2)
+            res3 = said(friend, m3b["B"], f"{name} resyncs to the host's set")
+            want3, got3 = expected_refunds(fblock3, ftags3, gear(host, who)), refunds(friend, fbag3)
+            ok[f"B3 away from Agrabah: the host's writes on {name} stayed in the host's game"] = bool(away3) and stayed3
+            ok[f"B3 back in Agrabah: the friend took the host's ability and set (one resync, refunds by rule 4)"] = \
+                back3 and kit3 and one3 and len(res3) == 1 and got3 == want3
+            out.append(f"B3. away {bool(away3)}; host's 0x{g3 or 0:X} off and 0x{piece3:X}: stayed {stayed3}; back "
+                       f"{back3}, ability {kit3}, same {one3}, resyncs {len(res3)}; refunds {[hex(x) for x in got3]} "
+                       f"(expected {[hex(x) for x in want3]})")
+            ok["C2 no strip seen (a false one would take a piece)"] = not false_strip()
+            ok["A1 records 4-13 unchanged in both games (HP and MP aside, F1327)"] = others(out)
+            for k, v in ok.items():
+                out.append(f"{'ok  ' if v else 'FAIL'} {k}")
+            return all(c.alive() and not c.crash for c in copies) and all(ok.values())
         # G0. Both games list him; one set of his.
         listed = all(said(c, marks[c.name], f"we list {name}") for c in copies)
         ok[f"G0 both games list {name}"] = listed
@@ -20634,6 +20735,7 @@ def main():
     ap.add_argument("--unlist", nargs="?", const="friend", default="", choices=("", "friend", "host"))  # kit_share:
     # Goofy unlisted in one game (3.29 A1; host: the host's game, while the friend holds the grant)
     ap.add_argument("--companion", type=int, default=0)  # gear_share, kit_share, kit_look: a world companion (3.29 A2)
+    ap.add_argument("--listing", action="store_true")  # gear_share --companion 7 --slot 57: his listing changes (3.29 B)
     ap.add_argument("--fight", action="store_true")  # kit_share: a companion's sheet in a fight (save 20), after step 0
     ap.add_argument("--reserve", action="store_true")  # kit_share: a companion in reserve's free AP (save 20), after step 0
     ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5
