@@ -14,9 +14,11 @@
 //
 // KH2COOP_GOD=1 (tests only, never in the friend package): the ship's HP stays full, so a bench flight reaches its goal.
 //
-// Kept across frames: nothing of the game's. The ship and the list are read each frame from the game's own pointers
-// (gb::PLAYER's constructor sets the ship's and its destructor clears it). The other player's gb::FRIEND isn't kept either:
-// the game hands it to the hook each frame, and its slot number says whether it's the one we filled. The small gauge's sprites
+// Kept across frames: the other player's ships, the gb::FRIEND objects we make outside the Teeny Ship slots (g_extra[], TODO
+// 5.2h): each is cleared by the game's own free of that class (HookFriendFree) and at each flight's blueprints; the hooks only
+// compare it with the object the game hands them, and every other use goes through OtherShip(), which checks the game's dead
+// bit. The ship and the list are read each frame from the game's own pointers (gb::PLAYER's constructor sets the ship's and its
+// destructor clears it). The small gauge's sprites
 // are the game's own gauge code's: it makes them in our gauge's memory and deletes them when ours is deleted, in the same call
 // as the real gauge's delete, and we touch them only while that gauge's state says they exist. A volley's enemy pointer lives
 // at most two frames in g_volley, taken inside that enemy's own step and checked against its gone flag before use; once in the
@@ -68,15 +70,20 @@ constexpr std::uint8_t kStartEventBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48,
 constexpr std::uintptr_t kEventState = 0x10;  // i32: 3 the tips wait for a press; 2 and 5 a press skips the count-in
 constexpr std::uint64_t kConfirm = 0x04;      // the bit START_EVENT reads in the pad's pressed bits
 
-// The other player's ship in our flight (stage 2, a test so far: KH2COOP_GUMMI_SHIP_TEST=1): their chosen ship's data goes
-// into an empty Teeny Ship blueprint, and the game builds a gb::FRIEND from it.
+// The other player's ships in our flight (stage 2, a test so far: KH2COOP_GUMMI_SHIP_TEST=1): their chosen ship's data and
+// their Teeny Ships' go into blueprint objects of ours, and one gb::FRIEND outside the game's two Teeny Ship slots is built
+// from each (TODO 5.2h, F1352). Both slots stay the local player's.
 constexpr std::uintptr_t kShipChosen = 0x9A8824;  // u8: a ship is chosen
 constexpr std::uintptr_t kShipData = 0x9A8880;    // the chosen ship's data
+constexpr std::uintptr_t kTeenyChosen = 0x9A8825;  // u8 each: Teeny Ship n is brought (L228)
+constexpr std::uintptr_t kTeenyData = 0x9A9080;    // Teeny Ship n's data at n x kTeenyBytes (L228)
+constexpr std::size_t kTeenyBytes = 0x400;
+constexpr int kTeenies = 2;
 constexpr std::size_t kShipBytes = 0x800;
 constexpr int kShipChunks = 2;
 constexpr std::size_t kChunkBytes = kShipBytes / kShipChunks;
+static_assert(kTeenyBytes == kChunkBytes, "a Teeny Ship goes in one ship packet");
 constexpr std::uintptr_t kShipParts = 10;  // u16 in the ship data: its part count
-constexpr std::uintptr_t kTeenyBlueprints[] = {0xAEF4B0, 0xAEF4D8};  // gb's blueprint objects for the two Teeny Ships
 constexpr std::uintptr_t kBlueprintData = 8;                         // ptr: the ship data, 0 = empty
 constexpr std::uintptr_t kFillBlueprints = 0x1FA590;                 // (heap): fills the blueprints for a flight
 constexpr std::uint8_t kFillBlueprintsBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
@@ -87,12 +94,14 @@ constexpr std::uint8_t kLoadBlueprintBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x
 // It flies where the other player flies: these three gb::OBJ vectors are what the game draws a ship from.
 constexpr std::uintptr_t kObjVectors[] = {0x08, 0x28, 0x38};  // position on the rail's plane; the two directions that turn it
 constexpr int kVectors = 3;
-constexpr std::uintptr_t kPlaceAcrossRail = 0xAEA1A0 + 0x80;  // f32 x, then y: our ship's place; the stick only adds to it
+constexpr std::uintptr_t kRail = 0xAEA1A0;  // the rail object (exe+0x1E8ED0 returns it, L2360)
+constexpr std::uintptr_t kPlaceAcrossRail = kRail + 0x80;  // f32 x, then y: our ship's place; the stick only adds to it
 constexpr float kStartApart = 50.0f;                          // the Host starts this far left of the rail's centre, the Client right
 constexpr std::uintptr_t kFriendSlot = 0x438;       // i32: gb::FRIEND's Teeny Ship slot
 constexpr std::uintptr_t kFriendMatrix = 0x22B4B0;  // (its VTABLE object, friend): builds what's drawn from those vectors
 constexpr std::uint8_t kFriendMatrixBytes[] = {0x48, 0x8B, 0xCA, 0xE9, 0x38, 0x9F, 0xFB, 0xFF};
 constexpr float kPoseLimit = 100000.0f;  // the farthest a value in a pose from the network may be
+constexpr float kHiddenY = 30000.0f;     // an extra ship with nowhere to be goes this far below the rail (y points down)
 // A friend's stats add to the player's: the other player's go to a state of their own.
 constexpr std::uintptr_t kShipStats = 0x1FB8B0;  // (gumiship, gb::PLAYER_STATE)
 constexpr std::uint8_t kShipStatsBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
@@ -102,6 +111,23 @@ constexpr std::uintptr_t kNewPlayerState = 0x225C30;  // (state): gb::PLAYER_STA
 constexpr std::uint8_t kNewPlayerStateBytes[] = {0x48, 0x8D, 0x05, 0x39, 0x02, 0x39, 0x00, 0x48,
                                                  0xC7, 0x41, 0x3C, 0x64, 0x00, 0x00, 0x00};
 constexpr std::size_t kPlayerStateBytes = 0x68;
+// The extra ships (F1352): a gb::FRIEND each, made after the game's own ships, built from a blueprint object of ours (L2363-L2367).
+constexpr std::uintptr_t kShipsMade = 0x1FCF00;  // (): makes gb::PLAYER and its two gb::FRIEND
+constexpr std::uint8_t kShipsMadeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
+constexpr std::uintptr_t kPartPlace = 0x1FAFE0;  // (gumiship, matrix): places a ship's parts, every frame, from its blueprint
+constexpr std::uint8_t kPartPlaceBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41, 0x56};
+constexpr std::uintptr_t kFriendFree = 0x22B410;  // (its VTABLE object, friend): frees its parts and itself
+constexpr std::uint8_t kFriendFreeBytes[] = {0x48, 0x85, 0xD2, 0x74, 0x29, 0x53, 0x48, 0x83, 0xEC, 0x20};
+constexpr std::uintptr_t kGummiAlloc = 0x1E1FA0;  // (size): the flight heap's allocator
+constexpr std::uint8_t kGummiAllocBytes[] = {0x48, 0x8B, 0xD1, 0x45, 0x33, 0xC0, 0x48, 0x8B, 0x0D};
+constexpr std::uintptr_t kFriendNew = 0x22B500;  // (memory, place, angles, slot): gb::FRIEND's constructor; slot 0 / 1 builds its parts
+constexpr std::uint8_t kFriendNewBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
+constexpr std::uintptr_t kPlayerBlueprint = 0xAEF488;  // the player's blueprint object: what any index but 1 and 2 reads
+constexpr std::uintptr_t kGumishipParts = 0x98, kPartNext = 0x540;  // the first part; a part's next (handle)
+constexpr std::size_t kFriendBytes = 0x5A0, kBlueprintBytes = 0x28;
+constexpr std::int32_t kExtraSlot = 2, kExtraIndex = 3;  // the first extra's; the k-th takes + k (any but 0 to 2 reads kPlayerBlueprint)
+constexpr int kExtras = 1 + kTeenies;  // the other player's ship, then their Teeny Ship 0 and 1
+constexpr std::uintptr_t kFriendDrawn = 0x298 + 0x30;  // the matrix part placement takes (exe+0x22B470): its translation
 // Shared enemies. For an enemy's step our ship's place is the other ship's when theirs is nearer; what it does there is only
 // for show here, because the other game's copy of that enemy does it to them for real.
 constexpr std::uintptr_t kObjectStep = 0x1E7880;  // (gb::OBJ): one object's step for this frame
@@ -163,9 +189,6 @@ constexpr std::uintptr_t kScriptRoll = 0x41DBF0;     // trap_random_get: its fir
 constexpr std::uint8_t kScriptRollBytes[] = {0x69, 0x05, 0xC6, 0x59, 0x33, 0x00, 0xCD, 0x0D, 0x01, 0x00};
 constexpr std::uintptr_t kEnemyTreasure = 0x21C;  // i32: non-zero, it drops a treasure instead, in the game that made the kill
 constexpr std::uintptr_t kOrbScoreReturns[] = {0x20E56C, 0x20E5E9};  // the orb pickup's two calls of exe+0x2339B0, which jumps to kAddScore
-constexpr std::uintptr_t kFriendAbsorb = 0x22B770;  // (friend, shot): a friend takes the shot, +100 score
-constexpr std::uint8_t kFriendAbsorbBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x07, 0x82, 0x00,
-                                               0x00, 0x48, 0x8D, 0x0D, 0xC0, 0xB9, 0x8C, 0x00};
 // The other player's small gauge: the game's gb::MENU_GAUGE built a second time in our memory (L233, L234). It reads every
 // value through the ship global, so for its step that global points at a stand-in holding the other player's numbers.
 constexpr std::uintptr_t kGauge = 0x72C388;      // the game's gauge
@@ -214,6 +237,8 @@ constexpr std::uint8_t kFriendFireMoreBytes[] = {0x48, 0x81, 0xC1, 0x40, 0x04, 0
 constexpr std::uintptr_t kLockonStep = 0x1F7900;  // (gb::LOCKON): runs each sight's states
 constexpr std::uint8_t kLockonStepBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x81, 0xEC, 0x80, 0x00};
 constexpr std::uintptr_t kTeenyShips = 0x688;     // two gb::FRIEND* in gb::PLAYER
+constexpr std::uintptr_t kPlayerGumi = 0x488, kFriendGumi = 0x440, kPartGumi = 0x548;  // TEMP gun aim: the gumiship in gb::PLAYER, gb::FRIEND, a part (L2357)
+constexpr std::uintptr_t kGunGroup = 0x90, kRailView = kRail + 0x94;  // TEMP gun aim: u16 its group; i32 the view 0-3 (L2360)
 constexpr std::uintptr_t kObjDead = 0x1FC;        // u8, bit 0: the game's own "this object is gone"
 constexpr std::size_t kLockonBytes = 0x780;
 constexpr std::uintptr_t kSightPlace = 8, kSightTarget = 0x18, kSightPart = 0x20, kSightGroup = 0x30;
@@ -256,7 +281,7 @@ constexpr int kStatusEvery = 10;         // frames
 constexpr int kLoadGraceFrames = 1800;   // the tips wait this long for a game that hasn't reached its flight
 
 constexpr std::uint32_t kMagic = 0x6632484B;  // "KH2f"
-constexpr std::uint8_t kVersion = 1;
+constexpr std::uint8_t kVersion = 2;  // 2: Teeny Ships in the ship and pose packets (TODO 5.2h)
 
 enum Phase : std::uint8_t { kOutside, kTips, kTipsPressed, kFlying, kPaused, kDown, kBusy, kAtList, kPhaseCount };
 const char* const kPhaseName[kPhaseCount] = {"outside a flight", "at the tips",       "at the tips, pressed",
@@ -271,7 +296,8 @@ struct Packet {
 };
 struct ShipPacket {
     std::uint32_t magic, build;
-    std::uint8_t version, kind, index, pad;
+    std::uint8_t version, kind, index;  // index 0, 1: the ship's halves; kShipChunks + n: Teeny Ship n, whole
+    std::uint8_t brings;                // bit n: the sender brings Teeny Ship n
     std::uint32_t sum;  // of the whole ship: the two halves of one ship carry the same
     std::uint8_t data[kChunkBytes];
 };
@@ -279,6 +305,8 @@ struct PosePacket {
     std::uint32_t magic, build;
     std::uint8_t version, kind;
     float pose[kVectors * 3];  // kObjVectors' x, y, z in order
+    std::uint8_t teenyOut;     // bit n: teeny[n] holds Teeny Ship n's this frame
+    float teeny[kTeenies][kVectors * 3];
 };
 struct KillPacket {
     std::uint32_t magic, build;
@@ -352,12 +380,11 @@ using PFN_EnemyContact = void(__fastcall*)(std::uintptr_t);
 using PFN_EnemyDown = void(__fastcall*)(std::uintptr_t, std::uint8_t);
 using PFN_EnemyHit = std::int32_t(__fastcall*)(std::uintptr_t, std::uintptr_t);
 using PFN_AddScore = void(__fastcall*)(std::int32_t);
-using PFN_FriendAbsorb = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
 using PFN_Gauge = void(__fastcall*)(std::uintptr_t);
 
 bool g_on = false;
 PFN_Gauge g_realGaugeStep = nullptr, g_realGaugeDelete = nullptr, g_gaugeClear = nullptr;
-void(__fastcall* g_realBuildParts)(std::uintptr_t, std::int32_t) = nullptr;
+void(__fastcall* g_buildParts)(std::uintptr_t, std::int32_t) = nullptr;
 alignas(16) std::uint8_t g_otherGauge[kGaugeBytes] = {};  // stays put: the game keeps pointers into it for its ring's draw
 alignas(16) std::uint8_t g_standShip[kShipBytesAll] = {};  // only the fields the gauge reads are ever set
 GaugePacket g_peerGauge = {};
@@ -390,18 +417,59 @@ PFN_StartEvent g_realStartEvent = nullptr;
 PFN_FillBlueprints g_realFillBlueprints = nullptr;
 PFN_LoadBlueprint g_loadBlueprint = nullptr;
 std::uint8_t g_shipSent[kShipBytes] = {};       // the ship we last told the other game about
+std::uint8_t g_teenySent[kTeenies][kTeenyBytes] = {};
+std::uint8_t g_bringsSent = 0;
 bool g_shipSentValid = false;
 std::uint8_t g_peerShipIn[kShipBytes] = {};     // the other's ship as its halves arrive
 std::uint32_t g_peerShipInSum = 0;
 int g_peerShipInHave = 0;                       // bit per half
+// What has arrived, whole and checked; a flight takes it at its start (HookFillBlueprints), so what the game reads never
+// changes under a flight.
+std::uint8_t g_peerShipNext[kShipBytes] = {};
+bool g_peerShipNextReady = false;
+std::uint8_t g_peerTeenyNext[kTeenies][kTeenyBytes] = {};
+bool g_peerTeenyNextReady[kTeenies] = {};
+std::uint8_t g_peerBrings = 0;                  // bit n: they bring Teeny Ship n
 std::uint8_t g_peerShip[kShipBytes] = {};       // stays put: the game keeps a pointer to it for the flight
+std::uint8_t g_peerTeeny[kTeenies][kTeenyBytes] = {};  // likewise
 bool g_peerShipReady = false;
 PFN_FriendMatrix g_realFriendMatrix = nullptr;
 PFN_ShipStats g_realShipStats = nullptr;
 PFN_NewPlayerState g_newPlayerState = nullptr;
-alignas(16) std::uint8_t g_otherState[kPlayerStateBytes] = {};  // stays put: their gumiship keeps a pointer to it
-int g_otherSlot = -1;                                           // this flight's Teeny Ship slot holding the other player's ship
+// KH2COOP_GUMMI_EXTRA_FAIL, forced failure cases for the bench: 1 no memory for extra ship 0 (their ship), 2 their Teeny Ships'
+// data never arrived.
+int ExtraFail() {
+    static const int fail = EnvInt("KH2COOP_GUMMI_EXTRA_FAIL", 0);
+    return fail;
+}
+alignas(16) std::uint8_t g_extraBlueprint[kExtras][kBlueprintBytes] = {};  // stay put while the extra ships live
+alignas(16) std::uint8_t g_extraState[kExtras][kPlayerStateBytes] = {};    // their gumiships keep pointers to them
+bool g_extraBlueprintReady[kExtras] = {};
+int g_makingExtra = -1;  // the extra being made, -1 none
+// The extra gb::FRIEND objects. Kept across frames: each cleared by the game's free of that class (HookFriendFree) and at each
+// flight's blueprints. The hooks compare them with the object the game hands them; OtherShip() also checks the dead bit, since
+// the game kills its objects a little before it frees them.
+std::uintptr_t g_extra[kExtras] = {};
+int g_extraPlaced[kExtras] = {}, g_extraFrames = 0;
+bool g_extraSeen[kExtras] = {};  // it has had a place from the other game since it was made
+int ExtraOf(std::uintptr_t friendObj) {
+    for (int k = 0; k < kExtras; ++k)
+        if (friendObj && g_extra[k] == friendObj) return k;
+    return -1;
+}
+// The other player's ship in our flight: extra ship 0, while the game hasn't killed it.
+std::uintptr_t OtherShip() {
+    std::uint8_t dead = 1;
+    return g_extra[0] && ReadAny(g_extra[0] + kObjDead, &dead) && !(dead & 1) ? g_extra[0] : 0;
+}
+void(__fastcall* g_realShipsMade)() = nullptr;
+void(__fastcall* g_realPartPlace)(std::uintptr_t, std::uintptr_t) = nullptr;
+void(__fastcall* g_realFriendFree)(std::uintptr_t, std::uintptr_t) = nullptr;
+std::uintptr_t(__fastcall* g_gummiAlloc)(std::size_t) = nullptr;
+std::uintptr_t(__fastcall* g_friendNew)(std::uintptr_t, const float*, const float*, std::int32_t) = nullptr;
 float g_peerPose[kVectors * 3] = {};
+float g_peerTeenyPose[kTeenies][kVectors * 3] = {};
+std::uint8_t g_peerTeenyOut = 0;  // bit n: their Teeny Ship n was out in their last pose
 bool g_peerPoseReady = false;
 PFN_ObjectStep g_realObjectStep = nullptr;
 PFN_MotionSet g_realMotionSet = nullptr;
@@ -417,7 +485,6 @@ PFN_AddScore g_realAddScore = nullptr;
 void(__fastcall* g_dropOrbs)(std::uintptr_t) = nullptr;
 std::int32_t g_statOrbPoints = 0;
 std::uint32_t* g_scriptRandom = nullptr;  // null unless this build's code names it
-PFN_FriendAbsorb g_realFriendAbsorb = nullptr;
 bool g_aimingAtOther = false;  // this enemy's step sees the other ship as ours
 struct PendingKill {
     std::uint32_t id;
@@ -550,34 +617,73 @@ std::uintptr_t __fastcall HookStartEvent(std::uintptr_t event) {
     return result;
 }
 
-std::uint32_t ShipSum(const std::uint8_t* ship) {
+std::uint32_t ShipSum(const std::uint8_t* data, std::size_t bytes) {
     std::uint32_t h = 2166136261u;
-    for (std::size_t i = 0; i < kShipBytes; ++i) h = (h ^ ship[i]) * 16777619u;
+    for (std::size_t i = 0; i < bytes; ++i) h = (h ^ data[i]) * 16777619u;
     return h;
 }
 
+std::uint16_t PartCount(const std::uint8_t* data) {
+    std::uint16_t parts = 0;
+    std::memcpy(&parts, data + kShipParts, sizeof(parts));
+    return parts;
+}
+
+// Our ship and the Teeny Ships we bring, sent again whenever any of them changes (the Teeny Ships are picked after the ship).
 // shortcut: sent once per ship, so a game restarted after our pick doesn't get it; send again on a peer restart when stage 2 is real.
 void ShipFrame() {
     std::uint8_t chosen = 0;
     if (!ReadAny(ExeBase() + kShipChosen, &chosen) || !chosen || !GummiMenuLinked()) return;
     const auto* const ship = reinterpret_cast<const std::uint8_t*>(ExeBase() + kShipData);
-    if (g_shipSentValid && std::memcmp(ship, g_shipSent, kShipBytes) == 0) return;
+    const auto* const teeny = reinterpret_cast<const std::uint8_t*>(ExeBase() + kTeenyData);
+    std::uint8_t brings = 0;
+    for (int n = 0; n < kTeenies; ++n) {
+        std::uint8_t on = 0;
+        if (ReadAny(ExeBase() + kTeenyChosen + n, &on) && on) brings |= 1 << n;
+    }
+    bool same = g_shipSentValid && brings == g_bringsSent && std::memcmp(ship, g_shipSent, kShipBytes) == 0;
+    for (int n = 0; same && n < kTeenies; ++n) same = !(brings >> n & 1) || std::memcmp(teeny + n * kTeenyBytes, g_teenySent[n], kTeenyBytes) == 0;
+    if (same) return;
     std::memcpy(g_shipSent, ship, kShipBytes);
+    for (int n = 0; n < kTeenies; ++n)
+        if (brings >> n & 1) std::memcpy(g_teenySent[n], teeny + n * kTeenyBytes, kTeenyBytes);
+    g_bringsSent = brings;
     g_shipSentValid = true;
-    ShipPacket p {kMagic, AvatarLinkBuild(), kVersion, kShipChunk, 0, 0, ShipSum(ship), {}};
+    ShipPacket p {kMagic, AvatarLinkBuild(), kVersion, kShipChunk, 0, brings, ShipSum(ship, kShipBytes), {}};
     for (int i = 0; i < kShipChunks; ++i) {
         p.index = static_cast<std::uint8_t>(i);
         std::memcpy(p.data, ship + i * kChunkBytes, kChunkBytes);
         AvatarLinkSendReliable(&p, sizeof(p));
     }
-    Log("gummi flight: our ship sent to the other game (sum %08X, %u parts)", p.sum, *reinterpret_cast<const std::uint16_t*>(ship + kShipParts));
+    for (int n = 0; n < kTeenies; ++n) {
+        if (!(brings >> n & 1)) continue;
+        p.index = static_cast<std::uint8_t>(kShipChunks + n);
+        p.sum = ShipSum(teeny + n * kTeenyBytes, kTeenyBytes);
+        std::memcpy(p.data, teeny + n * kTeenyBytes, kTeenyBytes);
+        AvatarLinkSendReliable(&p, sizeof(p));
+    }
+    Log("gummi flight: our ships sent to the other game (sum %08X, %u parts; Teeny Ship 0: %u parts, 1: %u parts, 0 = not brought)", ShipSum(ship, kShipBytes),
+        PartCount(ship), brings & 1 ? PartCount(teeny) : 0, brings & 2 ? PartCount(teeny + kTeenyBytes) : 0);
 }
 
 void OnShipPacket(const char* buf) {
     ShipPacket p;
     std::memcpy(&p, buf, sizeof(p));
-    if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kShipChunk || p.index >= kShipChunks)
+    if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kShipChunk || p.index >= kShipChunks + kTeenies)
         return;
+    g_peerBrings = p.brings & ((1 << kTeenies) - 1);
+    if (p.index >= kShipChunks) {  // a Teeny Ship, whole
+        const int n = p.index - kShipChunks;
+        const std::uint16_t parts = PartCount(p.data);
+        if (ShipSum(p.data, kTeenyBytes) != p.sum || parts == 0 || parts >= kTeenyBytes) {  // the game walks these parts: only a whole ship
+            Log("gummi flight: the other player's Teeny Ship %d refused (sum %08X, %u parts)", n, p.sum, parts);
+            return;
+        }
+        std::memcpy(g_peerTeenyNext[n], p.data, kTeenyBytes);
+        g_peerTeenyNextReady[n] = true;
+        Log("gummi flight: the other player's Teeny Ship %d arrived (sum %08X, %u parts)", n, p.sum, parts);
+        return;
+    }
     if (p.sum != g_peerShipInSum) {
         g_peerShipInSum = p.sum;
         g_peerShipInHave = 0;
@@ -585,14 +691,14 @@ void OnShipPacket(const char* buf) {
     std::memcpy(g_peerShipIn + p.index * kChunkBytes, p.data, kChunkBytes);
     g_peerShipInHave |= 1 << p.index;
     if (g_peerShipInHave != (1 << kShipChunks) - 1) return;
-    const std::uint16_t parts = *reinterpret_cast<const std::uint16_t*>(g_peerShipIn + kShipParts);
-    if (ShipSum(g_peerShipIn) != p.sum || parts == 0 || parts >= kShipBytes) {  // the game walks these parts: only a whole ship
+    const std::uint16_t parts = PartCount(g_peerShipIn);
+    if (ShipSum(g_peerShipIn, kShipBytes) != p.sum || parts == 0 || parts >= kShipBytes) {  // the game walks these parts: only a whole ship
         Log("gummi flight: the other player's ship refused (sum %08X, %u parts)", p.sum, parts);
         return;
     }
-    std::memcpy(g_peerShip, g_peerShipIn, kShipBytes);
-    g_peerShipReady = true;
-    Log("gummi flight: the other player's ship arrived (sum %08X, %u parts)", p.sum, parts);
+    std::memcpy(g_peerShipNext, g_peerShipIn, kShipBytes);
+    g_peerShipNextReady = true;
+    Log("gummi flight: the other player's ship arrived (sum %08X, %u parts; Teeny Ships brought %X)", p.sum, parts, g_peerBrings);
 }
 
 bool ShipTest() {
@@ -602,30 +708,47 @@ bool ShipTest() {
 
 void __fastcall HookFillBlueprints(std::uintptr_t heap) {
     g_realFillBlueprints(heap);
-    g_otherSlot = -1;
+    for (int k = 0; k < kExtras; ++k) {
+        if (g_extra[k]) Log("gummi flight: the last flight's extra ship %d (%p) was never freed; dropped", k, reinterpret_cast<void*>(g_extra[k]));
+        g_extra[k] = 0;
+        g_extraBlueprintReady[k] = false;
+    }
     g_peerPoseReady = g_peerGaugeReady = false;
+    g_peerTeenyOut = 0;
     g_volleyCount = g_volleyFrames = 0;
     g_showOtherHit = false;
     std::memset(g_standLockon, 0, sizeof(g_standLockon));
-    if (!ShipTest() || !g_peerShipReady || !GummiMenuLinked()) return;
-    for (int slot = 0; slot < 2; ++slot) {
-        const std::uintptr_t blueprint = ExeBase() + kTeenyBlueprints[slot];
-        std::uintptr_t data = 1;
-        if (!ReadAny(blueprint + kBlueprintData, &data) || data) continue;
-        g_loadBlueprint(blueprint, g_peerShip, heap);
-        g_otherSlot = slot;
-        Log("gummi flight: the other player's ship put in Teeny Ship slot %d", slot);
-        return;
+    if (!ShipTest() || !GummiMenuLinked()) return;
+    // The ships that have arrived by now are this flight's: the game reads them until it ends.
+    if (g_peerShipNextReady) {
+        std::memcpy(g_peerShip, g_peerShipNext, kShipBytes);
+        g_peerShipReady = true;
     }
-    // shortcut: with both Teeny Ship slots taken the other player's ship isn't shown; replace one when stage 2 is real.
-    Log("gummi flight: no free Teeny Ship slot for the other player's ship");
+    if (!g_peerShipReady) return;
+    const bool forced = ExtraFail() == 2;
+    for (int k = 0; k < kExtras; ++k) {
+        const std::uint8_t* data = g_peerShip;
+        if (k) {
+            const int n = k - 1;
+            if (!(g_peerBrings >> n & 1)) continue;
+            if (!g_peerTeenyNextReady[n] || forced) {
+                Log("gummi flight: %sthe other player's Teeny Ship %d hasn't arrived; this flight doesn't show it", forced ? "[FORCED] " : "", n);
+                continue;
+            }
+            std::memcpy(g_peerTeeny[n], g_peerTeenyNext[n], kTeenyBytes);
+            data = g_peerTeeny[n];
+        }
+        std::memset(g_extraBlueprint[k], 0, kBlueprintBytes);
+        g_loadBlueprint(reinterpret_cast<std::uintptr_t>(g_extraBlueprint[k]), data, heap);
+        g_extraBlueprintReady[k] = true;
+    }
+    Log("gummi flight: the other player's ships loaded for this flight (their ship, Teeny Ships %d %d)", g_extraBlueprintReady[1], g_extraBlueprintReady[2]);
 }
 
 void __fastcall HookShipStats(std::uintptr_t gumiship, std::uintptr_t state) {
-    std::int32_t blueprint = -1;
-    if (g_otherSlot >= 0 && ReadAny(gumiship + kGumishipBlueprint, &blueprint) && blueprint == g_otherSlot + 1) {
-        g_newPlayerState(g_otherState);
-        state = reinterpret_cast<std::uintptr_t>(g_otherState);
+    if (g_makingExtra >= 0) {  // a friend's constructor hands it the player's state, and a friend's stats add to it: an extra gets its own
+        g_newPlayerState(g_extraState[g_makingExtra]);
+        state = reinterpret_cast<std::uintptr_t>(g_extraState[g_makingExtra]);
     }
     g_realShipStats(gumiship, state);
 }
@@ -678,42 +801,162 @@ void FireVolley(std::uintptr_t other) {
     g_volleyCount = 0;
 }
 
+bool ReadPlace(std::uintptr_t obj, float* out);
+
 void __fastcall HookFriendMatrix(std::uintptr_t table, std::uintptr_t ship) {
-    std::int32_t slot = -1;
-    const bool other = g_otherSlot >= 0 && ReadAny(ship + kFriendSlot, &slot) && slot == g_otherSlot;
-    if (other && g_peerPoseReady && ShipOut(g_peer))
-        for (int i = 0; i < kVectors; ++i) std::memcpy(reinterpret_cast<void*>(ship + kObjVectors[i]), g_peerPose + i * 3, 3 * sizeof(float));
+    const int k = ExtraOf(ship);
+    if (k < 0) return g_realFriendMatrix(table, ship);
+    // The other player's ships fly where theirs fly. While their game is paused or at the goal they stay where they were;
+    // otherwise one with no place from it (their game outside a flight or shot down, or that Teeny Ship gone) is hidden.
+    const bool flying = g_peerPoseReady && ShipOut(g_peer);
+    const float* const pose = k == 0 ? g_peerPose : (g_peerTeenyOut >> (k - 1) & 1 ? g_peerTeenyPose[k - 1] : nullptr);
+    if (pose && flying) {
+        for (int i = 0; i < kVectors; ++i) std::memcpy(reinterpret_cast<void*>(ship + kObjVectors[i]), pose + i * 3, 3 * sizeof(float));
+        g_extraSeen[k] = true;
+    } else if (flying || !g_extraSeen[k] || (g_peer != kPaused && g_peer != kBusy)) {
+        *reinterpret_cast<float*>(ship + kObjVectors[0] + sizeof(float)) = kHiddenY;
+    }
     g_realFriendMatrix(table, ship);
-    if (other && g_volleyCount && g_volleyFrames <= 0) FireVolley(ship);
-    if (other && g_showOtherHit && g_playEffect) {
+    if (k == 0 && g_volleyCount && g_volleyFrames <= 0) FireVolley(ship);
+    if (k == 0 && g_showOtherHit && g_playEffect) {
         g_showOtherHit = false;
         alignas(16) const EffectDescription hit {{0, 0, 0, 1}, {0, 0, 0, 0}, {1, 1, 1, 0}, ship + kObjMatrix, 0, 1};
         const std::uintptr_t effect = g_playEffect(ExeBase() + kEffects, kEffectHit, &hit, 1, 0, 0);
         Log("gummi flight: the other player's ship took a hit (effect %s)", effect ? "played" : "refused");
     }
+    if (k == 0 && g_extraFrames++ % 300 == 0)
+        for (int e = 0; e < kExtras; ++e) {
+            if (!g_extra[e]) continue;
+            float at[3] = {}, drawn[3] = {};
+            std::uint8_t dead = 0;
+            ReadPlace(g_extra[e], at);
+            for (int i = 0; i < 3; ++i) ReadAny(g_extra[e] + kFriendDrawn + i * sizeof(float), &drawn[i]);
+            ReadAny(g_extra[e] + kObjDead, &dead);
+            Log("gummi flight: extra ship %d at %.0f %.0f %.0f, drawn at %.0f %.0f %.0f, dead %u, parts placed %d", e, at[0], at[1], at[2], drawn[0], drawn[1], drawn[2], dead & 1,
+                g_extraPlaced[e]);
+        }
+}
+
+// The player's blueprint object holds an extra ship's while the game reads it for that ship (its index 3 or more reads the
+// player's, L2366); put back at once. The game's reads all run on its frame thread (checked once in HookPartPlace's log).
+struct ExtraBlueprintIn {
+    std::uint8_t saved[kBlueprintBytes];
+    explicit ExtraBlueprintIn(int k) {
+        std::memcpy(saved, Player(), sizeof(saved));
+        std::memcpy(Player(), g_extraBlueprint[k], sizeof(saved));
+    }
+    ~ExtraBlueprintIn() { std::memcpy(Player(), saved, sizeof(saved)); }
+    static void* Player() { return reinterpret_cast<void*>(ExeBase() + kPlayerBlueprint); }
+};
+
+void __fastcall HookPartPlace(std::uintptr_t gumiship, std::uintptr_t matrix) {
+    const int k = ExtraOf(gumiship - kFriendGumi);
+    if (k < 0) return g_realPartPlace(gumiship, matrix);
+    static bool told = false;
+    if (!told && (told = true)) Log("gummi flight: extra ships' parts placed on thread %lu", GetCurrentThreadId());
+    ExtraBlueprintIn in(k);
+    ++g_extraPlaced[k];
+    g_realPartPlace(gumiship, matrix);
+}
+
+void __fastcall HookFriendFree(std::uintptr_t table, std::uintptr_t ship) {
+    if (const int k = ExtraOf(ship); k >= 0) {
+        Log("gummi flight: the game frees the extra ship %d (%p; parts placed %d)", k, reinterpret_cast<void*>(ship), g_extraPlaced[k]);
+        g_extra[k] = 0;
+    }
+    g_realFriendFree(table, ship);
+}
+
+// One gb::FRIEND per ship of theirs once the game has made its own, the way it makes its own (exe+0x1FCF00), with no slot of the
+// player's: its parts from its blueprint, its stats into a state of its own, the player's lock-on counts kept.
+void __fastcall HookShipsMade() {
+    g_realShipsMade();
+    const std::uintptr_t ship = Ship();
+    if (!ship) return;
+    const auto decode = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(ExeBase() + game::kDecodeHandle);
+    std::uint16_t playerParts = 0;
+    std::uintptr_t playerData = 0;
+    if (ReadAny(ExeBase() + kPlayerBlueprint + kBlueprintData, &playerData) && playerData) ReadAny(playerData + kShipParts, &playerParts);
+    g_extraFrames = 0;
+    for (int k = 0; k < kExtras; ++k) {
+        if (!g_extraBlueprintReady[k]) continue;
+        const bool forced = k == 0 && ExtraFail() == 1;
+        const std::uintptr_t mem = forced ? 0 : g_gummiAlloc(kFriendBytes);
+        if (!mem) {
+            Log("gummi flight: %sno memory for extra ship %d; the flight goes on without it", forced ? "[FORCED] " : "", k);
+            continue;
+        }
+        std::int32_t counts[kPipCountFields] = {};
+        for (int i = 0; i < kPipCountFields; ++i) ReadAny(ship + kPipCounts + i * sizeof(std::int32_t), &counts[i]);
+        alignas(16) const float place[4] = {0, 0, 0, 1}, angles[4] = {};
+        g_makingExtra = k;
+        g_friendNew(mem, place, angles, kExtraSlot + k);
+        g_makingExtra = -1;
+        {
+            ExtraBlueprintIn in(k);
+            g_buildParts(mem + kFriendGumi, kExtraIndex + k);
+            g_newPlayerState(g_extraState[k]);
+            g_realShipStats(mem + kFriendGumi, reinterpret_cast<std::uintptr_t>(g_extraState[k]));
+        }
+        std::memcpy(reinterpret_cast<void*>(ship + kPipCounts), counts, sizeof(counts));  // the game adds every friend's lasers to the player's lock-on
+        g_extra[k] = mem;
+        g_extraPlaced[k] = 0;
+        g_extraSeen[k] = false;
+        int parts = 0;
+        std::uint32_t next = 0;
+        std::uintptr_t part = 0, data = 0;
+        if (ReadAny(mem + kFriendGumi + kGumishipParts, &part))
+            while (part && parts < 200 && ++parts && ReadAny(part + kPartNext, &next)) part = decode(next);
+        std::uint16_t dataParts = 0;
+        if (ReadAny(reinterpret_cast<std::uintptr_t>(g_extraBlueprint[k]) + kBlueprintData, &data) && data) ReadAny(data + kShipParts, &dataParts);
+        std::int32_t index = -1;
+        ReadAny(mem + kFriendGumi + kGumishipBlueprint, &index);
+        Log("gummi flight: extra ship %d %p made: slot %d, blueprint index %d, %d parts (its ship data %u, the player's %u)", k, reinterpret_cast<void*>(mem),
+            kExtraSlot + k, index, parts, dataParts, playerParts);
+    }
+}
+
+bool ReadVectors(std::uintptr_t obj, float* out) {
+    for (int i = 0; i < kVectors * 3; ++i)
+        if (!ReadAny(obj + kObjVectors[i / 3] + (i % 3) * sizeof(float), &out[i])) return false;
+    return true;
 }
 
 void SendPose(std::uintptr_t ship) {
-    PosePacket p {kMagic, AvatarLinkBuild(), kVersion, kShipPose, {}};
-    for (int i = 0; i < kVectors * 3; ++i) {
-        float value = 0.0f;
-        if (!ReadAny(ship + kObjVectors[i / 3] + (i % 3) * sizeof(float), &value)) return;
-        p.pose[i] = value;
+    PosePacket p {kMagic, AvatarLinkBuild(), kVersion, kShipPose, {}, 0, {}};
+    if (!ReadVectors(ship, p.pose)) return;
+    for (int i = 0; i < kTeenies; ++i) {  // our Teeny Ships, as the game lists them this frame
+        std::uintptr_t teeny = 0;
+        std::int32_t slot = -1;
+        std::uint8_t dead = 1;
+        if (ReadAny(ship + kTeenyShips + i * sizeof(std::uintptr_t), &teeny) && teeny && ReadAny(teeny + kFriendSlot, &slot) && slot >= 0 && slot < kTeenies &&
+            ReadAny(teeny + kObjDead, &dead) && !(dead & 1) && ReadVectors(teeny, p.teeny[slot]))
+            p.teenyOut |= 1 << slot;
     }
     AvatarLinkSendRaw(&p, sizeof(p));
+}
+
+bool PoseOk(const float* pose) {
+    for (int i = 0; i < kVectors * 3; ++i)
+        if (!std::isfinite(pose[i]) || std::fabs(pose[i]) > kPoseLimit) return false;  // the game draws from these
+    return true;
 }
 
 void OnPosePacket(const char* buf) {
     PosePacket p;
     std::memcpy(&p, buf, sizeof(p));
-    if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kShipPose) return;
-    for (const float v : p.pose)
-        if (!std::isfinite(v) || std::fabs(v) > kPoseLimit) return;  // the game draws from these
+    if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kShipPose || !PoseOk(p.pose)) return;
     std::memcpy(g_peerPose, p.pose, sizeof(g_peerPose));
+    g_peerTeenyOut = 0;
+    for (int n = 0; n < kTeenies; ++n)
+        if (p.teenyOut >> n & 1 && PoseOk(p.teeny[n])) {
+            std::memcpy(g_peerTeenyPose[n], p.teeny[n], sizeof(g_peerTeenyPose[n]));
+            g_peerTeenyOut |= 1 << n;
+        }
     g_peerPoseReady = true;
 }
 
-bool Sharing() { return ShipTest() && GummiMenuLinked() && g_otherSlot >= 0 && g_peerPoseReady && ShipOut(g_peer); }
+bool Sharing() { return ShipTest() && GummiMenuLinked() && OtherShip() && g_peerPoseReady && ShipOut(g_peer); }
 
 // A bit per pip that's locked on an enemy.
 std::uint32_t LitSights(std::uintptr_t ship) {
@@ -807,16 +1050,6 @@ void StepOtherGauge() {
     g_realGaugeStep(gauge);
     *shipGlobal = ship;
     if (state == kGaugeRunning) PlaceOtherGauge(gauge);
-}
-
-void __fastcall HookBuildParts(std::uintptr_t gumiship, std::int32_t blueprint) {
-    // The game adds every Teeny Ship's lasers to the player's lock-on; the other player's ship keeps its own count.
-    const std::uintptr_t ship = Ship();
-    std::int32_t counts[kPipCountFields] = {};
-    bool keep = ship && g_otherSlot >= 0 && blueprint == g_otherSlot + 1;
-    for (int i = 0; keep && i < kPipCountFields; ++i) keep = ReadAny(ship + kPipCounts + i * sizeof(std::int32_t), &counts[i]);
-    g_realBuildParts(gumiship, blueprint);
-    if (keep) std::memcpy(reinterpret_cast<void*>(ship + kPipCounts), counts, sizeof(counts));
 }
 
 void __fastcall HookGaugeStep(std::uintptr_t gauge) {
@@ -1144,22 +1377,13 @@ void OnVolleyPacket(const char* buf) {
 }
 
 void __fastcall HookPlayerFire(std::uintptr_t player) {
-    // The game fires both Teeny Ships on the player's release; the other player's ship fires on that player's release instead.
-    std::uintptr_t* hidden = nullptr;
-    for (int i = 0; i < 2 && g_otherSlot >= 0 && !hidden; ++i) {
-        auto* const entry = reinterpret_cast<std::uintptr_t*>(player + kTeenyShips + i * sizeof(std::uintptr_t));
-        std::int32_t slot = -1;
-        if (*entry && ReadAny(*entry + kFriendSlot, &slot) && slot == g_otherSlot) hidden = entry;
-    }
-    const std::uintptr_t teeny = hidden ? *hidden : 0;
+    // The game fires both Teeny Ship slots on the player's release; the other player's ships are outside them and fire on theirs.
     const std::uint32_t lit = Sharing() ? LitSights(player) : 0;
-    if (hidden) *hidden = 0;
     g_realPlayerFire(player);
-    if (hidden) *hidden = teeny;
     const std::uint32_t fired = lit & ~LitSights(player);
     if (!fired) return;
     SendVolley(player, fired);
-    Log("gummi flight: we fired on sights %08X; the other ship held back: %s", fired, hidden ? "yes" : "no");
+    Log("gummi flight: we fired on sights %08X", fired);
 }
 
 void __fastcall HookGunTake(std::uintptr_t gun, std::uintptr_t lockon, std::uint8_t sound) {
@@ -1220,14 +1444,31 @@ const Tracked* LiveTracked(std::uintptr_t obj) {
     return nullptr;
 }
 
-// The other player's ship as this game holds it: the gb::FRIEND in their Teeny Ship slot, kept at their place by HookFriendMatrix.
-std::uintptr_t OtherShipCopy(std::uintptr_t ship) {
-    for (int i = 0; i < 2 && g_otherSlot >= 0; ++i) {
-        std::uintptr_t entry = 0;
-        std::int32_t slot = -1;
-        if (ReadAny(ship + kTeenyShips + i * sizeof(std::uintptr_t), &entry) && entry && ReadAny(entry + kFriendSlot, &slot) && slot == g_otherSlot) return entry;
-    }
-    return 0;
+// TEMP gun aim (TODO 5.2e, the measuring bench): where our guns and the other ship's guns fire from and toward. P = a gun on one of
+// our parts, C = the other ship's (its owner is the gb::FRIEND, or a part of its gumiship); enemy guns are left out.
+void LogGunAim(std::uintptr_t ship, std::uintptr_t gun, const float* start, const float* dir) {
+    static int logs[2] = {};
+    std::uintptr_t owner = 0, partGumi = 0;
+    if (!ReadAny(gun + kEnemyGunOwner, &owner) || !owner) return;
+    ReadAny(owner + kPartGumi, &partGumi);
+    const std::uintptr_t copy = OtherShip();
+    const int who = partGumi == ship + kPlayerGumi ? 0 : copy && (owner == copy || partGumi == copy + kFriendGumi) ? 1 : -1;
+    if (who < 0 || logs[who] >= 1500) return;
+    ++logs[who];
+    std::uint32_t flags = 0;
+    std::uint16_t group = 0;
+    std::uint8_t kind = 0;
+    std::int32_t power = 0, view = -1;
+    float at[3] = {};
+    ReadAny(gun + kEnemyGunFlags, &flags);
+    ReadAny(gun + kGunGroup, &group);
+    ReadAny(gun + kEnemyGunKind, &kind);
+    ReadAny(gun + kGunPower, &power);
+    ReadAny(ExeBase() + kRailView, &view);
+    ReadPlace(who ? copy : ship, at);
+    Log("gummi gun %c %p owner %s kind %02X group %u flags %X power %d view %d start %.0f %.0f %.0f dir %.3f %.3f %.3f ship %.0f %.0f %.0f", who ? 'C' : 'P',
+        reinterpret_cast<void*>(gun), owner == copy ? "friend" : "part", kind, group, flags, power, view, start[0], start[1], start[2], dir[0], dir[1], dir[2], at[0],
+        at[1], at[2]);
 }
 
 // Guns tick outside their enemy's step too, so a shot or beam takes our ship's place as its target here as well: the place is
@@ -1241,6 +1482,7 @@ void __fastcall HookShotAim(std::uintptr_t gun, float* start, float* dir) {
     if (!ship || !Sharing() || !ReadAny(gun + kEnemyGunFlags, &flags) || !(flags & kGunReadsShip) || !ReadAny(gun + kEnemyGunOwner, &owner) ||
         !ReadPlace(ship, mine)) {
         g_realShotAim(gun, start, dir);
+        if (ship && Sharing()) LogGunAim(ship, gun, start, dir);  // TEMP gun aim
         return;
     }
     const Tracked* const t = LiveTracked(owner);
@@ -1266,7 +1508,7 @@ void __fastcall HookGunFire(std::uintptr_t gun, float* start, float* dir) {
     std::uintptr_t owner = 0, shot = 0, vtable = 0, target = 0;
     if (!ship || !ReadAny(gun + kEnemyGunKind, &kind) || kind != kHomingKind || !ReadAny(gun + kEnemyGunOwner, &owner)) return;
     const Tracked* const t = LiveTracked(owner);
-    const std::uintptr_t copy = t && t->aimedAtOther && Sharing() ? OtherShipCopy(ship) : 0;
+    const std::uintptr_t copy = t && t->aimedAtOther && Sharing() ? OtherShip() : 0;
     const bool marked = copy && ReadAny(ExeBase() + kNewestHoming, &shot) && shot && ReadAny(shot, &vtable) && vtable == ExeBase() + kHomingVtable &&
                         ReadAny(shot + kHomingTarget, &target) && target == ship;
     if (marked) *reinterpret_cast<std::uintptr_t*>(shot + kHomingTarget) = copy;
@@ -1275,11 +1517,11 @@ void __fastcall HookGunFire(std::uintptr_t gun, float* start, float* dir) {
 }
 
 // The radius the game gives a ship for a missile's stop (exe+0x200560): half its widest side, from the ship data of the blueprint it
-// was built from (exe+0x52E520). The other player's ship is the one in Teeny Ship slot g_otherSlot; 0 when there's none.
+// was built from (exe+0x52E520): for the other player's ship, their ship data this flight took; 0 when there's none.
 float OtherShipRadius() {
-    std::uintptr_t data = 0;
     std::uint64_t head = 0;  // +2 u16 the three sides in blocks (4 bits each), +4 +5 +6 s8 what each side gives back
-    if (g_otherSlot < 0 || !ReadAny(ExeBase() + kTeenyBlueprints[g_otherSlot] + kBlueprintData, &data) || !data || !ReadAny(data, &head)) return 0.0f;
+    if (!g_peerShipReady) return 0.0f;
+    std::memcpy(&head, g_peerShip, sizeof(head));
     float side[3];
     for (int i = 0; i < 3; ++i)
         side[i] = static_cast<float>(static_cast<int>((head >> (16 + 4 * i)) & 0xF) - std::abs(static_cast<int>(static_cast<std::int8_t>(head >> (32 + 8 * i))))) * kShipBlock;
@@ -1288,8 +1530,8 @@ float OtherShipRadius() {
     return widest * 0.5f;
 }
 
-// Kept across steps: the mark counts only while it is the copy listed in our ship's Teeny Ship entries now; otherwise the missile
-// goes back to our ship. The game never reads the copy through it.
+// Kept across steps: the mark counts only while it is the other player's extra ship now (OtherShip); otherwise the missile goes
+// back to our ship. The game never reads the copy through it.
 void TrackHoming(std::uintptr_t shot, bool marked) {  // TEMP homing: its place, life left (+0x78) and distance to each ship after each step
     static int trackLogs = 0;
     float at[3], mine[3], life = 0;
@@ -1311,7 +1553,7 @@ bool __fastcall HookHomingStep(std::uintptr_t shot) {
         return flying;
     }
     *target = ship;
-    if (mark != OtherShipCopy(ship) || !Sharing() || g_aimingAtOther || !ReadPlace(ship, mine)) return g_realHomingStep(shot);  // back on our ship
+    if (mark != OtherShip() || !Sharing() || g_aimingAtOther || !ReadPlace(ship, mine)) return g_realHomingStep(shot);  // back on our ship
     std::memcpy(reinterpret_cast<void*>(ship + kObjVectors[0]), g_peerPose, 3 * sizeof(float));
     const bool flying = g_realHomingStep(shot);
     std::memcpy(reinterpret_cast<void*>(ship + kObjVectors[0]), mine, sizeof(mine));
@@ -1323,12 +1565,12 @@ bool __fastcall HookHomingStep(std::uintptr_t shot) {
 // The game's test for a missile chasing our ship: it hurts the ship it touches, and stops steering within 400 of the ship's sphere.
 // One marked for the other ship can still hurt ours (your pick, 2026-11-10), but our ship doesn't stop it: the game's 400 test is
 // done again on their ship, its radius and its place as the game reads it (our ship lent their place). The mark counts only while
-// it is the copy listed now, as in HookHomingStep.
+// it is the other player's extra ship now, as in HookHomingStep.
 bool __fastcall HookHomingHit(std::uintptr_t shot, std::uintptr_t a2, const float* centre) {
     const std::uintptr_t ship = Ship();
     std::uintptr_t mark = 0;
     std::uint8_t done = 1;
-    if (!ship || !centre || !Sharing() || g_aimingAtOther || !ReadAny(shot + kHomingTarget, &mark) || !mark || mark == ship || mark != OtherShipCopy(ship) ||
+    if (!ship || !centre || !Sharing() || g_aimingAtOther || !ReadAny(shot + kHomingTarget, &mark) || !mark || mark == ship || mark != OtherShip() ||
         !ReadAny(shot + kHomingDone, &done))
         return g_realHomingHit(shot, a2, centre);
     if (g_realHomingHit(shot, a2, centre)) return true;  // it hit our ship
@@ -1348,6 +1590,9 @@ bool __fastcall HookHomingHit(std::uintptr_t shot, std::uintptr_t a2, const floa
 }
 
 // These are told apart by size.
+static_assert(sizeof(PosePacket) != sizeof(Packet) && sizeof(PosePacket) != sizeof(ShipPacket) && sizeof(PosePacket) != sizeof(KillPacket) &&
+              sizeof(PosePacket) != sizeof(HitPacket) && sizeof(PosePacket) != sizeof(ScorePacket) && sizeof(PosePacket) != sizeof(GaugePacket) &&
+              sizeof(PosePacket) != sizeof(VolleyPacket));
 static_assert(sizeof(StrongPacket) != sizeof(Packet) && sizeof(StrongPacket) != sizeof(ShipPacket) && sizeof(StrongPacket) != sizeof(PosePacket) && sizeof(StrongPacket) != sizeof(KillPacket) &&
               sizeof(StrongPacket) != sizeof(HitPacket) && sizeof(StrongPacket) != sizeof(ScorePacket) && sizeof(StrongPacket) != sizeof(GaugePacket) && sizeof(StrongPacket) != sizeof(VolleyPacket));
 
@@ -1447,12 +1692,6 @@ void __fastcall HookAddScore(std::int32_t points) {
     if (!had || !ReadAny(ExeBase() + kScore, &after) || after <= before || !ShipTest() || !GummiMenuLinked()) return;
     if (from == kOrbScoreReturns[0] || from == kOrbScoreReturns[1]) g_statOrbPoints += after - before;  // an orb's score stays with whoever took it
     else g_scoreOut += after - before;
-}
-
-void __fastcall HookFriendAbsorb(std::uintptr_t ship, std::uintptr_t shot) {
-    std::int32_t slot = -1;
-    if (g_otherSlot >= 0 && ReadAny(ship + kFriendSlot, &slot) && slot == g_otherSlot) return;  // only their copy: no score here
-    g_realFriendAbsorb(ship, shot);
 }
 
 void OnKillPacket(const char* buf) {
@@ -1566,8 +1805,6 @@ void GummiFlightInit() {
                             reinterpret_cast<void**>(&g_realEnemyDown), "Gummi flight enemy down") &&
                HookFunction(kAddScore, kAddScoreBytes, sizeof(kAddScoreBytes), reinterpret_cast<void*>(HookAddScore),
                             reinterpret_cast<void**>(&g_realAddScore), "Gummi flight score") &&
-               HookFunction(kFriendAbsorb, kFriendAbsorbBytes, sizeof(kFriendAbsorbBytes), reinterpret_cast<void*>(HookFriendAbsorb),
-                            reinterpret_cast<void**>(&g_realFriendAbsorb), "Gummi flight friend absorb") &&
                HookFunction(kEnemyContact, kEnemyContactBytes, sizeof(kEnemyContactBytes), reinterpret_cast<void*>(HookEnemyContact),
                             reinterpret_cast<void**>(&g_realEnemyContact), "Gummi flight enemy contact") &&
                HookFunction(kEnemyHit, kEnemyHitBytes, sizeof(kEnemyHitBytes), reinterpret_cast<void*>(HookEnemyHit),
@@ -1590,8 +1827,6 @@ void GummiFlightInit() {
         reinterpret_cast<PFN_Gauge>(ExeBase() + kGaugeCtor)(reinterpret_cast<std::uintptr_t>(g_otherGauge));
         g_gaugeClear = reinterpret_cast<PFN_Gauge>(ExeBase() + kGaugeClear);
         g_gaugeClear(reinterpret_cast<std::uintptr_t>(g_otherGauge));
-        HookFunction(kBuildParts, kBuildPartsBytes, sizeof(kBuildPartsBytes), reinterpret_cast<void*>(HookBuildParts),
-                     reinterpret_cast<void**>(&g_realBuildParts), "Gummi flight build parts");
         // The delete first: a gauge that could be made but never deleted would outlive the flight's sprites.
         (void)(HookFunction(kGaugeDelete, kGaugeDeleteBytes, sizeof(kGaugeDeleteBytes), reinterpret_cast<void*>(HookGaugeDelete),
                             reinterpret_cast<void**>(&g_realGaugeDelete), "Gummi flight gauge delete") &&
@@ -1617,6 +1852,22 @@ void GummiFlightInit() {
         if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kScriptRoll), kScriptRollBytes, sizeof(kScriptRollBytes)) == 0)
             g_scriptRandom = reinterpret_cast<std::uint32_t*>(ExeBase() + kScriptRandom);
     }
+    // The other player's ships, all or none: the free first (a made extra ship is always let go), the maker last.
+    if (g_on && ShipTest() && g_realShipStats && g_realFriendMatrix && g_realFillBlueprints && g_newPlayerState && g_loadBlueprint &&
+        std::memcmp(reinterpret_cast<const void*>(ExeBase() + kBuildParts), kBuildPartsBytes, sizeof(kBuildPartsBytes)) == 0 &&
+        std::memcmp(reinterpret_cast<const void*>(ExeBase() + kGummiAlloc), kGummiAllocBytes, sizeof(kGummiAllocBytes)) == 0 &&
+        std::memcmp(reinterpret_cast<const void*>(ExeBase() + kFriendNew), kFriendNewBytes, sizeof(kFriendNewBytes)) == 0) {
+        g_buildParts = reinterpret_cast<decltype(g_buildParts)>(ExeBase() + kBuildParts);
+        g_gummiAlloc = reinterpret_cast<decltype(g_gummiAlloc)>(ExeBase() + kGummiAlloc);
+        g_friendNew = reinterpret_cast<decltype(g_friendNew)>(ExeBase() + kFriendNew);
+        const bool made = HookFunction(kFriendFree, kFriendFreeBytes, sizeof(kFriendFreeBytes), reinterpret_cast<void*>(HookFriendFree),
+                                       reinterpret_cast<void**>(&g_realFriendFree), "Gummi flight friend free") &&
+                          HookFunction(kPartPlace, kPartPlaceBytes, sizeof(kPartPlaceBytes), reinterpret_cast<void*>(HookPartPlace),
+                                       reinterpret_cast<void**>(&g_realPartPlace), "Gummi flight part place") &&
+                          HookFunction(kShipsMade, kShipsMadeBytes, sizeof(kShipsMadeBytes), reinterpret_cast<void*>(HookShipsMade),
+                                       reinterpret_cast<void**>(&g_realShipsMade), "Gummi flight ships made");
+        Log("gummi flight: the other player's ships %s (forced failure case %d)", made ? "on" : "off (a hook failed): not shown", ExtraFail());
+    }
     Log("gummi flight: %s", g_on ? "on: both players' flights start, pause and end together" : "off (a hook failed)");
 }
 
@@ -1635,6 +1886,8 @@ void GummiFlightFrame() {
     if (now == kTips && g_mine != kTips && g_mine != kTipsPressed && ShipTest() && GummiMenuLinked())
         *reinterpret_cast<float*>(ExeBase() + kPlaceAcrossRail) = AvatarLinkIsHost() ? -kStartApart : kStartApart;
     if (ShipOut(now) && ShipTest() && GummiMenuLinked()) {
+        static bool told = false;  // the extra ships' blueprint swap needs the game's reads on this thread (HookPartPlace logs its own)
+        if (!told && (told = true)) Log("gummi flight: flight frames on thread %lu", GetCurrentThreadId());
         SendPose(Ship());
         SendGauge(Ship());
     }
