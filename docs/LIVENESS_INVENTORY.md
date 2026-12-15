@@ -186,8 +186,10 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | gummi_flight.cpp:884 g_tracked[].obj | Gummi enemy | ptr + kind + age + frame | R8+R5+R6; use R5+R9 | Track :888, LiveEnemy :923, LiveTracked :1221; IdOf :916 compares with no frame check | :1511 out of a flight | N |
-| gummi_flight.cpp:376 g_volley[].enemy | Gummi enemy | ptr | R9 (dead bit) | FireVolley :644 | :676 | N |
-| gummi_flight.cpp:402 g_otherSlot | ship slot | index | R7+R6 | compared through ReadAny | HookFillBlueprints :601 (:603) | N |
+| gummi_flight.cpp:441 g_volley[].enemy | Gummi enemy | ptr | R9 (dead bit) | FireVolley :856 | FireVolley; ForgetFlight :660 at a pick that ends the flight and on leaving it | N |
+| gummi_flight.cpp:434 g_standLockon sights' target | Gummi enemy | ptr (held by the game's sight step) | the game's own sight step drops a gone enemy; the flight's end frees enemies without that (a Retry crashed on one, MODLOG 105), so ForgetFlight :660 zeroes the sights first | the game's sight step | ForgetFlight, HookFillBlueprints | N |
+| gummi_flight.cpp:489 g_extra[] (TODO 5.2h) | Gummi ship we made | ptr | R7a-like (cleared by the game's own free of the class, HookFriendFree `exe+0x22B410`) + R8; uses gate on the dead bit through ReadAny (R9) | ExtraOf compares only; LiveExtra :498 checks the dead bit (OtherShip = extra 0); ExtraOfGun :1647 compares only; HookShotAim :1693 writes only the gun the game just handed to its aim, and lends a Teeny copy (LiveExtra) as that gun's owner for the one aim call, put back before it returns; the hooks write through the pointer the game hands them | HookFriendFree, HookFillBlueprints | N |
+| gummi_flight.cpp:517 g_spawned[] (TODO 5.2f) | treasure row (pointer into the game's treasure table) | ptr | compare only; TreasureStart :2127 reads the table only while its owner `exe+0xAF5328` still holds it (L2374) | FirstSpawn :1405 compares with a row the game just returned | TreasureStart, at each flight's tips | N |
 | gummi_menu.cpp:182 g_ours | menu window | ptr + marks | R1 (the game's window check) + R6 | StillOurs :268, every frame | :296, :301 | N |
 | mission_sync.cpp:118 g_loggedMission, :131 g_ownedMission | mission | ptr + name | R8+R6 | LogMissionChange :377, FriendFrame :620 | never / :629 | N |
 | mission_sync.cpp:235 g_extra (+ its widget and SEQD ptr) | ours, in the game's mission list; HUD widget; file data | ptr | R2 (+R7 widget; R9 SEQD) | Listed :280, RelabelExtra :254 | widget :315 | N |
@@ -254,7 +256,7 @@ every use, or the pointer is only compared.
   `g_inbox`, reaction_sync `g_offers` / `g_use` / `g_peerLock` / `g_book` / `g_copyBook` (netId + room epoch), world_sync `g_remote` / `g_claims`, spawn_sync `g_spawned`,
   cutscene_twin `g_peerBlade` / `g_peerBody`, solo_copy `g_rides`, scene_sync's wait and place, follow `g_trail`.
 - Our own memory: fx_pool `g_buffer`, event_block `g_block` / `g_pool`, form_look `g_negBuf`, gummi_flight
-  `g_standLockon`, party_hud `g_drive*`, coop_save `g_coop`.
+  `g_standLockon` / `g_standObj`, party_hud `g_drive*`, coop_save `g_coop`.
 - Exe-static data: puppet `g_save`, model-name pointers, gummi `g_scriptRandom`, watch `g_readWatch`.
 - Steam or Windows objects: steam_link, kh2coop, diag_hud, crash_log, safe_read.
 - No game object held: avatar_link, scene_sync, follow, game_over (reads the Game Over object again each time),

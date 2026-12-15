@@ -36,6 +36,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x1B0020` | `kFriendAi` | FriendAI thunk (friend vtable +0x10: typeHandler, actor) → `mov rcx,rdx; jmp exe+0x3C3660` | fn | MinHook; skipping it for the puppet and mirrored companions stops their own AI (bench) | 2026-10-04 |
 | `exe+0x1B5E30` |  | Companion AI: copies {player, GetFriend(0), GetFriend(1)} into its table exe+0xAD6A18..0xAD6A30 and uses each friend's helper (actor+0xDF8) | fn | Crash exe+0x1CD1D0 when the copy was put into a slot; keeping the copy from callers in exe+0x1B0000..0x1CE000 fixed it | 2026-10-05 |
 | `exe+0x1DE150(id, place)` | `kPlaySound` | Plays a sound by id at a place: a footstep comes here with its id (footstep table row x 1000 + step + floor type x 16) at the actor's `+0x670` (F1193); other callers not checked | fn | Hook on this build (motion_mirror.cpp, STEP_TRACE=1), two-copy bench steps | 2026-12-07 |
+| `exe+0x1E1FA0(size)` | `kGummiAlloc` | The Gummi heap's allocator; returns the new memory | func | Two-copy probe bench: a `gb::FRIEND` allocated at each flight's start | 2026-12-14 |
 | `exe+0x1E6BA0(obj, &place)` | `kObjPlace` | A `gb::OBJ`'s place in the world (a 16-byte vector). Good enough to match one enemy between two games within 80 units | func | Runs kh2coop_16544, kh2coop_18904: all 12 kills the other game reported found theirs by kind and place | 2026-11-09 |
 | `exe+0x1E7880(obj)` | `kObjectStep` | One `gb::OBJ`'s step. Swapping `gb::PLAYER +0x08` around it for an enemy (types 2, 3) turns that enemy's aim to the swapped place. Every kill seen happened inside it (return `exe+0x1E790B`) | func | Runs kh2coop_12632, kh2coop_5224: stored aim mirrored between the games (12 at me, 32 at the other / 32, 12), no crash | 2026-11-08 |
 | `exe+0x1F0C50(gun, start, direction)` | `kGunFire` | Makes one shot of the gun's kind (+0x92); kind 0x25 makes a `gb::ENEMY_HOMING` (L253) | function | bench runs kh2coop_22032 / 19020, 9840 / 28116: each of the 11 calls for kind 0x25 left a new object with vtable `exe+0x5B5CE0` as `*(exe+0xAF8410)`, its target our ship | 2026-11-10 |
@@ -43,7 +44,10 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x1F7900(lockon)` | `kLockonStep` | Steps one `gb::LOCKON`'s sights; safe to call each frame on a second one in our own memory that is not in the game's list | func | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: ran every frame of two flights and a Retry, volleys played, no crash | 2026-11-09 |
 | `exe+0x1FA590(heap)` | `kFillBlueprints` | Fills a flight's three ship blueprints. Once it returns, a Teeny Ship blueprint it left empty can be loaded with any ship, and the game builds a `gb::FRIEND` from it | func | Two-copy bench, runs kh2coop_23220, kh2coop_5220: each game drew the other's ship (screenshots) | 2026-11-08 |
 | `exe+0x1FAB30(gumiship, blueprint)` | `kBuildParts` | Builds a ship's parts, adding each laser's pips to the player's `gb::LOCKON` whichever ship they are on. Putting +0x70C..+0x71F back after a friend's call keeps that friend's lasers out of the count | func | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: two different ships, 2 and 4 pips in the two games (6 in both before) | 2026-11-09 |
+| `exe+0x1FAFE0(gumiship, matrix)` | `kPartPlace` | Places a ship's parts every frame, from the blueprint its gumiship +0x90 names (1, 2, else the player's `exe+0xAEF488`) | func | Two-copy probe bench: called each frame for three extra friends, each drawn as the blueprint swapped in | 2026-12-14 |
+| `exe+0x1FB350(gumiship, out)` | `kShipSize` | A ship's size, from the blueprint its +0x90 names (what it returns: Ghidra only) | func | Hook on this build, never seen called; not for the extra friends in two probe runs | 2026-12-14 |
 | `exe+0x1FB8B0(gumiship, state)` | `kShipStats` | Adds a ship's stats to a `gb::PLAYER_STATE`; gumiship +0x90 i32 is its blueprint (0 the player's, slot + 1 a friend's). A friend's stats add to the player's | func | Runs kh2coop_23220, kh2coop_5220 read max HP 346 in both games (177 + 169); with a state of its own for the friend, runs kh2coop_12516, kh2coop_12280 read 177 and 169 | 2026-11-08 |
+| `exe+0x1FCF00()` | `kShipsMade` | Makes a flight's `gb::PLAYER` and its two `gb::FRIEND` (slots 0 and 1), at a flight's start and after a pause Retry | func | Two-copy probe bench: our hook after it ran each flight, the Retry's included | 2026-12-14 |
 | `exe+0x1FE6C0(player)` | `kPlayerFire` | The lock-on's release: fires the ship's guns, then those of the friends at +0x688 and +0x690. Zeroing a friend's pointer around the call keeps that friend from firing | func | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: 'held back: yes' at each release, the fired sights' bits correct, 2 and 3 lasers played in the other game | 2026-11-09 |
 | `exe+0x2061D0(blueprint, ship data, heap)` | `kLoadBlueprint` | Loads a ship's parts into a blueprint; the data pointer stays at blueprint +8, so the data must stay put for the flight | func | Runs kh2coop_23220, kh2coop_5220, kh2coop_12516, kh2coop_12280: a static buffer built the ship, no crash | 2026-11-08 |
 | `exe+0x207A50(points)` | `kAddScore` | Adds to the score; negative points take off | func | Runs kh2coop_16544, kh2coop_18904: 4 kills made in both games taken off once each side, 5568 against 5567 at the end (only the last digit differs) | 2026-11-09 |
@@ -55,7 +59,9 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x221450(missile)` | `kHomingStep` | `gb::ENEMY_HOMING`'s update: steers toward its target +0x98's place (`exe+0x1E6BA0`) unless +0xA4 is set, moves, counts +0x78 down; returns 'still flying' while +0x78 >= 0 | function | runs kh2coop_11316 / 37720, 1640 / 5256 (ships ~392 apart): with our ship lent the other ship's place, all 12 missiles steered as in the other game, 0-7 units apart | 2026-11-10 |
 | `exe+0x221650(missile, previous, current)` | `kHomingHit` | Its hit test, run by the shot tick before the update: hurts our own ship (`exe+0x1FD150`) on touch and returns 1; else sets +0xA4 within 400 plus the ship's radius | function | runs 24240 / 34688, 30288 / 11284: it stopped missiles chasing the other ship near ours (4 of 11 off by 2-4 steps); redone on theirs, runs 11316 / 37720, 1640 / 5256: 12 of 12 on the same step | 2026-11-10 |
 | `exe+0x225C30(state)` | `kNewPlayerState` | `gb::PLAYER_STATE`'s constructor (0x68 bytes) | func | Runs kh2coop_12516, kh2coop_12280: a state it built took the friend's stats, the flight ran on | 2026-11-08 |
+| `exe+0x22B410(table, friend)` | `kFriendFree` | `gb::FRIEND`'s vtable [0]: frees its parts, then itself; the game calls it at a pause Retry and at a flight's end | func | Two-copy probe bench: freed our extra friend at both | 2026-12-14 |
 | `exe+0x22B4B0(table, friend)` | `kFriendMatrix` | `gb::FRIEND`'s step that builds what's drawn from its position and directions, each frame after the formation moved it: values written just before it are where the ship appears and how it's turned | func | Runs kh2coop_18196, kh2coop_11736: the drawn ship followed and banked with the other game's ship (position gap 0 at rest, 15 moving; screenshots) | 2026-11-08 |
+| `exe+0x22B500(memory, place, angles, slot)` | `kFriendNew` | `gb::FRIEND`'s constructor: slot 0 or 1 builds its parts from blueprint 1 or 2, another slot builds none | func | Two-copy probe bench: slot 2, then parts from `kBuildParts` index 3; drawn, moved and freed by the game | 2026-12-14 |
 | `exe+0x22B7C0(friend, lockon)` | `kFriendFire` | Makes a `gb::FRIEND`'s guns take one locked sight each from the given `gb::LOCKON`; the lock-on need not be the player's | func | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: 2, 3 and 4 lasers from the friend's own guns at a second lock-on | 2026-11-09 |
 | `exe+0x22B7D0(friend, lockon)` | `kFriendFireMore` | The same for the guns that shoot group 2's sights; the game calls it until group 2 has none locked | func | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: called the game's way, no hang, no crash (whether a test ship has group 2 guns isn't known) | 2026-11-09 |
 | `exe+0x2326C0(gun, lockon, sound)` | `kGunTake` | A `gb::LOCKON_GUN` takes the next locked sight of its group and asks to fire | func | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: hooked, reached for each laser of a volley | 2026-11-09 |
@@ -257,14 +263,17 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x1B53B0` | `kThink` | `40 53 48 83 EC 30 8B 81 B8 09 00 00` | hook | companion_sync.cpp, world_census.cpp |
 | `exe+0x1B7D90` | `kUseItem` | `4D 85 C0 0F 84 89 00 00 00` | hook | world_census.cpp |
 | `exe+0x1DE150` | `kPlaySound` | `48 89 5C 24 10 48 89 74 24 18 57` | hook | motion_mirror.cpp |
+| `exe+0x1E1FA0` | `kGummiAlloc` | `48 8B D1 45 33 C0 48 8B 0D` | checked | gummi_flight.cpp |
 | `exe+0x1E6BA0` | `kObjPlace` | `48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9` | checked | gummi_flight.cpp |
 | `exe+0x1E7880` | `kObjectStep` | `40 57 48 83 EC 60 0F B6 81 FC 01 00 00 48 8B F9` | hook | gummi_flight.cpp |
 | `exe+0x1F0C50` | `kGunFire` | `40 55 56 57 48 83 EC 70` | hook | gummi_flight.cpp |
 | `exe+0x1F1B20` | `kShotAim` | `48 8B C4 48 89 70 18 4C 89 70 20 55 48 8D 68 D8` | hook | gummi_flight.cpp |
 | `exe+0x1F7900` | `kLockonStep` | `48 89 5C 24 08 48 89 74 24 10 57 48 81 EC 80 00` | checked | gummi_flight.cpp |
 | `exe+0x1FA590` | `kFillBlueprints` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B D9 E8` | hook | gummi_flight.cpp |
-| `exe+0x1FAB30` | `kBuildParts` | `40 53 57 48 83 EC 28 48 89 6C 24 40 48 8B F9 48` | hook | gummi_flight.cpp |
+| `exe+0x1FAB30` | `kBuildParts` | `40 53 57 48 83 EC 28 48 89 6C 24 40 48 8B F9 48` | checked | gummi_flight.cpp |
+| `exe+0x1FAFE0` | `kPartPlace` | `48 89 5C 24 10 48 89 74 24 18 55 57 41 56` | hook | gummi_flight.cpp |
 | `exe+0x1FB8B0` | `kShipStats` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57` | hook | gummi_flight.cpp |
+| `exe+0x1FCF00` | `kShipsMade` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | hook | gummi_flight.cpp |
 | `exe+0x1FE6C0` | `kPlayerFire` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | hook | gummi_flight.cpp |
 | `exe+0x2061D0` | `kLoadBlueprint` | `48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B F0` | checked | gummi_flight.cpp |
 | `exe+0x207A50` | `kAddScore` | `80 3D DD 36 52 00 00 75 31 03 0D D1 36 52 00 89` | hook | gummi_flight.cpp |
@@ -277,8 +286,9 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x221450` | `kHomingStep` | `48 8B C4 48 89 58 18 55 48 8D 68 A1` | hook | gummi_flight.cpp |
 | `exe+0x221650` | `kHomingHit` | `48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 50` | hook | gummi_flight.cpp |
 | `exe+0x225C30` | `kNewPlayerState` | `48 8D 05 39 02 39 00 48 C7 41 3C 64 00 00 00` | checked | gummi_flight.cpp |
+| `exe+0x22B410` | `kFriendFree` | `48 85 D2 74 29 53 48 83 EC 20` | hook | gummi_flight.cpp |
 | `exe+0x22B4B0` | `kFriendMatrix` | `48 8B CA E9 38 9F FB FF` | hook | gummi_flight.cpp |
-| `exe+0x22B770` | `kFriendAbsorb` | `48 83 EC 28 E8 07 82 00 00 48 8D 0D C0 B9 8C 00` | hook | gummi_flight.cpp |
+| `exe+0x22B500` | `kFriendNew` | `48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57` | checked | gummi_flight.cpp |
 | `exe+0x22B7C0` | `kFriendFire` | `48 81 C1 40 04 00 00 E9 44 FE FC FF` | checked | gummi_flight.cpp |
 | `exe+0x22B7D0` | `kFriendFireMore` | `48 81 C1 40 04 00 00 E9 C4 FE FC FF` | checked | gummi_flight.cpp |
 | `exe+0x2326C0` | `kGunTake` | `40 53 48 83 EC 20 83 89 9C 00 00 00 01 48 8B C2` | hook | gummi_flight.cpp |
@@ -511,6 +521,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x9A8788` | `kGummiRoute` | u32 Gummi route, its files `gm%02d` (L197): 0 → 2 in the frame of the World Map's Proceed for your route, whose flight ran on gm02's rail; kept after the return to the map | u32 | Probe run kh2coop_28128 | 2026-11-07 |
 | `exe+0x9A878C` |  | u8: the next flight is the EX mission (set `exe+0x151B40`) | u8 | Bench `test_gummi_menu.py` `ex`: 1 in both games after the Host's EX pick | 2026-11-08 |
 | `exe+0x9A8880` / `exe+0x9A8824` | `kShipData`, `kShipChosen` | The chosen ship's data, 0x800 bytes, +10 u16 its part count / u8 set once a ship is chosen | data | Runs kh2coop_23220, kh2coop_5220: two ships read 8 and 7 parts (last used bytes 0x1FE, 0x1D1); sent across, the other game built each | 2026-11-08 |
+| `exe+0x9A9080` / `exe+0x9A8825` | `kTeenyData`, `kTeenyChosen` | Teeny Ship n's data, 0x400 bytes at + n x 0x400 (+0xA u16 its part count) / u8 at + n: set for a brought Teeny Ship (not-brought case not seen) | data | Two-copy bench, save 93: both set, 1 and 2 parts, extras built from them drew those ships | 2026-12-14 |
 | `exe+0x9A98B0` | `kSave` | Live save data (starts with "KH2J"). The other lead, 0x9A9830, does not hold the signature | bytes | DLL checks both candidates for "KH2J"; 0x9A98B0 matched in every run | 2026-10-04 |
 | `exe+0x9ACE30` | `kBag` | The bag: one u8 count per item, at the u16 of its item row's +0x12 (F1301) | u8[] | strip bench, the host's take-back | 2026-12-12 |
 | `exe+0x9B9990` | `kRecords` | The save's Gummi mission records, 0x40 bytes each; EX of Mission n: index 0x1A + n + route x 3, its +0x1E u8 set = that EX mission is on the list (route 0 Mission 1: `exe+0x9BA06E`); +0x1D u8 set = cleared (1 after the other player's clear, route 0 Mission 1); +0x19 = 1 on Mission 1's record | struct | Bench `ex`: writing that byte in a bench copy put 'EX Mission' on the list, and the pick reached both | 2026-11-08 |
@@ -527,6 +538,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0xAE9688` |  | Handle of the first `gb::OBJ`; the list goes on through +0x224 and ends at 0 (decode F96) | handle | Runs kh2coop_32108, kh2coop_37012: walked to 73 + 44 + 8 objects each sample, no crash | 2026-11-08 |
 | `exe+0xAEA1A0 +0x80` | `kPlaceAcrossRail` | f32 x, y: our ship's place across the rail; the ship's +0x08 follows it. Written once at the launch it holds, and the stick carries on from there up to x +-180 | vec2 | Runs kh2coop_12912, kh2coop_23452, kh2coop_8404, kh2coop_2100: -50 and +50 from the launch on, the Host steered to 180 | 2026-11-08 |
 | `exe+0xAEA388` | `kEffects` | The manager `exe+0x1F00A0` returns, for the ship's effects | static | Runs kh2coop_33800, kh2coop_25200: hit effect played through it | 2026-11-09 |
+| `exe+0xAEF488` | `kPlayerBlueprint` | The player's ship blueprint object (0x28 bytes, +8 the ship data); the blueprint readers take it for any index but 1 and 2 | data | Two-copy probe bench: other ships' blueprints copied in around the part reads drew those ships | 2026-12-14 |
 | `exe+0xAEF4B0` | `kTeenyBlueprints` | Blueprint of Teeny Ship slot 0: 0x28 bytes, +8 the ship data or 0 for empty | data | Runs kh2coop_23220, kh2coop_5220, kh2coop_12516, kh2coop_12280: empty on this save, filled by us, built as slot 0 | 2026-11-08 |
 | `*(exe+0xAF0540)` | `kShip` | `gb::PLAYER`, the flight's ship, 0 outside a flight. +0x578 f32 HP, +0x57C i32 max HP; +0x5D8 i32: 1 starting, 2 flying, 3 goal, 4 shot down; +0x140C u32: setting 0x10 and 0x80000 takes the ship down by the game's own path (state 4 within 10 s, then the Game Over list) | ptr | Bench probes (kh2coop_25244, kh2coop_31532: 177/177, hits of 20-30, HP 0 with 4; kh2coop_30660, kh2coop_10788: 3 at the goal); `test_gummi_flight.py` main (kh2coop_13712, kh2coop_28712), down (kh2coop_17024, kh2coop_15476) | 2026-11-08 |
 | `*(exe+0xAF9E00)` | `kMenuStack` | The Gummi menu's screen stack; +0x50 i32 current entry, one more per screen entered, 0 = top. Writing 1 makes the next step back land on the top menu | ptr | Bench `test_gummi_menu.py`: read on every screen; both back on the top menu with 0 | 2026-11-08 |
@@ -737,6 +749,7 @@ Only the rows that were keyed by a field are here. Field facts stated inside oth
 | `+0xD0`, `+0xD4`, `+0xE0` | An enemy's motion player +0x18 (what a script's `syscall 3, 39` reads), +0x1C (what the setter wrote) and the frames into it, back to 0 at each change; the first two read the same unless the real setter is called directly (L249) | i32, i32, f32 | bench runs kh2coop_5876 / 14916, 7208 / 21152, 38612 / 5016: boss 233, 205, 201, 206, 202, 203, 204, 45, 0 | 2026-11-10 |
 | `gb::ENEMY +0x450` | HP (`kEnemyHp`): 80 to 14000 by kind, -1 once shot down | i32 | bench runs kh2coop_5876 / 14916, 7208 / 21152, 38612 / 5016 | 2026-11-09 |
 | `gb::PLAYER +0x688` | The first `gb::FRIEND`, 0 without one | ptr | Runs kh2coop_23220, kh2coop_5220: 0 kept until a blueprint was filled | 2026-11-08 |
+| `gb::PLAYER +0x690` | The second `gb::FRIEND`, 0 without one | ptr | Two-copy bench, save 93: read with +0x688, each extra matched the Teeny Ship of its slot | 2026-12-14 |
 | `gb::FRIEND +0x438` | Its Teeny Ship slot | i32 | Runs kh2coop_12516, kh2coop_12280: slot 0 matched the ship we filled | 2026-11-08 |
 | `gb::ENEMY +0x438` | Its stored aim, enemy to target. Follows whichever place the step found at the target's +0x08 | vec3 | Runs kh2coop_12632, kh2coop_5224: read against both ships, always within 0.9 cosine of one (never neither) | 2026-11-08 |
 | `gb::PLAYER +0x140C` bit 1 | Set for the one step in which the ship's hit effect played | u32 | Runs kh2coop_33800, kh2coop_25200: one message per hit reached the other game | 2026-11-09 |
@@ -748,6 +761,7 @@ Only the rows that were keyed by a field are here. Field facts stated inside oth
 | `gb::ENEMY_HOMING +0xA4` | It stopped steering: set by the hit test (`kHomingHit`); cleared only at launch (`exe+0x221750`) | u8 | runs kh2coop_24240 / 34688: no steering after it, the paths went straight | 2026-11-10 |
 | `gb::LOCKON_GUN +0x68` | i32: its laser's power, 0 and the hit still lands but takes no HP | i32 | Runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: enemies of the watching game lost 0 HP over each volley (compared through the enemy list) | 2026-11-09 |
 | `gb::FRIEND +0x240` | Its matrix, as for `gb::PLAYER +0x240`: effects can attach to it | matrix | Runs kh2coop_33800, kh2coop_25200: hit effect on the other ship | 2026-11-09 |
+| `gb::FRIEND +0x2C8` | The translation of the matrix at +0x298 that its part placement takes (`exe+0x22B470`): the ship's world place (`kFriendDrawn`) | vec3 f32 | Two-copy probe bench: three extras placed 150 apart read 150 apart | 2026-12-14 |
 | `gb::SPRITE +0x1B4`, `+0x1B8` | x, y on screen | f32 | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: the small gauge's sprites moved, screenshots | 2026-11-09 |
 | `gb::SPRITE +0xF8` bit 1, `+0x188` | The bit turns on the scale: +0x188 uniform, +0x18C x, +0x190 y; the draw uses it | u32, f32 | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: small gauge drawn at 0.6, screenshots | 2026-11-09 |
 | `gb::CIRCLE_MASK +8`, `+0xC`, `+0x14` | x, y, radius (100 at full size) | f32 | runs kh2coop_35636, kh2coop_23648, kh2coop_33800, kh2coop_25200: the ring's mask moved and shrunk with the small gauge, screenshots | 2026-11-09 |
@@ -2198,6 +2212,12 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F767 | Lent our ship's motion file at `actor+0x158` and played with `exe+0x3C86A0`, the stand-in's motion runs, it is drawn at the real ship's height, and with its holder `+0x80` filled from our ship's PAX it makes the thruster effects. | Two-copy bench `ships`, and the user's look | 2026-11-20 |
 | F768 | The game sets the stand-in's motion back to 0 every frame, as it re-sets every actor's; refused in our motion hook (`exe+0x3C88C0`) while we drive it, the stand-in keeps the other player's flight and Dash: 4 sets for a flight and a Dash. | Two-copy bench `ships` | 2026-11-20 |
 
+| F1352 | A `gb::FRIEND` made by `kFriendNew` with slot 2 to 4 and given its parts by `kBuildParts` with index 3 to 5, while `exe+0xAEF488` holds another ship's blueprint (also around `kPartPlace`), is drawn as that ship, moved each frame and freed by the game at a pause Retry and at a flight's end. | two-copy benches, save 93, extras of 1 to 9 parts (the player's 6) | 2026-12-15 |
+| F1353 | In one two-copy bench (save 93, both Teeny Ships brought), Teeny Ship n's data was the 0x400 bytes at `exe+0x9A9080` + n x 0x400 (part count u16 at +0xA) and byte `exe+0x9A8825` + n was set. | two-copy bench, save 93 | 2026-12-14 |
+| F1354 | The game places a `gb::FRIEND`'s parts (`kPartPlace`) on the thread that runs our frame hook. | two-copy bench, thread ids logged | 2026-12-14 |
+| F1355 | A pause or Game Over Retry of a Gummi flight makes the ships again without filling the blueprints (`kFillBlueprints` runs only at the flight's first load). | two-copy bench logs, one load line per Retry chain | 2026-12-15 |
+| F1356 | A Teeny Ship's guns are owned by the Teeny Ship itself (gun +0x38 = its `gb::FRIEND`), so flag 0x400 turns their shots by the ship's +0x68 matrix. Its part's +0x68 matrix is the ship's with rows 1 and 2 negated; a ship built through the player's blueprint has part-owned guns. | live read of both copies, two-copy bench | 2026-12-15 |
+| F1357 | In one bench (save 93's ship, Asteroid Sweep M1), the lock-on started locking (+0x708 = 1) 0.12 s into the flight with no button pressed, one sight per 0.2 s, all 6 on one group-1 enemy about 6200 away (+0x468). A Cross press fired them at once (sight states 5, then 7 and 8, target cleared). | two-copy bench, sights polled, co-op flight on and off | 2026-12-15 |
 ### Link, DLL runtime and crashes
 
 | # | Finding | How verified | Date |
@@ -3073,7 +3093,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The Gummi flight's menus:** (L225): Confirmed: the list's answers and items, see section 1 `exe+0x2F9440`. One result block `*(exe+0x9A8790)` (`exe+0x1519E0()`): +0 to +2 settings, +3 the result (0 Continue, 1 Retry, 2 Gummi Menu, 3 World Map), +8 the callback run when the menu closes. Pause task `exe+0x2F0E20` (input `exe+0x2EF830`); Game Over and results task `exe+0x2F0A20`; `exe+0x2F6500()` closes the menu. The pause opens from `exe+0x1E2110` on pressed bit 2 at pad +8, ship state 2 and `*(exe+0x9006B0)` 0, menu id 0x33. Source: Ghidra 2026-11-08 (TODO 5.2). To verify: read the block's +3 after each answer on a bench.
 - **How a Gummi ship goes down:** (L226): Confirmed: setting the two bits, see section 2 `*(exe+0xAF0540)`. `exe+0x1FE240(ship)` sets +0x140C bit 0x10 when a part is dead (+0x488, or sub-ships +0x688, +0x690); then it blows the ship up and writes +0x5D8: 5 (rebirth) when +0x140C bit 0x80000 is clear and `exe+0x225E30` allows it, else 4. Pause callback `exe+0x1E2080` handles 1 Retry and 0 resume, not 2 and 3. Source: Ghidra 2026-11-08 (TODO 5.2). To verify: read +0x5D8 on a bench.
 - **What a Gummi clear writes to the save:** (L227): When the tally `exe+0x210730` opens: Mission 1's first clear sets +0x1E on records (route, 1) and (route, 2); otherwise a rank above 5 opens this mission's EX and a rank above 2 on Missions 1 and 2 opens Mission 3. The closing Cross runs `exe+0x209750`: record +0x1D = 1, then the best scores. Route, mission, EX now: `exe+0x151B20`, `exe+0x151AE0`, `exe+0x151B30`. Source: Ghidra 2026-11-08 (TODO 5.2). To verify: diff the save around a clear.
-- **How a flight's ships are made:** (L228): `exe+0x1FCF00` allocates `gb::PLAYER` (0x1410 bytes) and, for filled blueprint slots 1 and 2, up to two `gb::FRIEND` (0x5A0 bytes, constructor `exe+0x22B500`), the second at PLAYER +0x690, both handed to the `gb::FRIEND_FORMATION` at PLAYER +0x698. `exe+0x1FAB30(gumiship, index)` builds a ship's parts from three blueprints: `exe+0xAEF488` (the player's), slot 0's (section 2), `exe+0xAEF4D8` (slot 1). `exe+0x1FA590` fills them from `exe+0x151C80()` (the chosen ship) and `exe+0x151CC0(0 or 1)` (the Teeny Ships, buffers `exe+0x9A9080` + n x 0x400). Source: Ghidra 2026-11-08 (TODO 5.2 stage 2). To verify: read the three blueprints on a bench with Teeny Ships set.
+- **How a flight's ships are made:** (L228): Confirmed: `kShipsMade` makes them at each flight's start, see F1352; Teeny Ship n's data with both brought, see F1353; the second friend at PLAYER +0x690, see section 3. It makes a `gb::FRIEND` per filled Teeny blueprint, in the formation at PLAYER +0x698; `kFillBlueprints` reads Teeny Ship n through `exe+0x151CC0(n)`. Source: Ghidra 2026-11-08, 12-14. To verify: the formation at +0x698 on a bench.
 - **A friend ship's place and what's drawn:** (L229): `exe+0x22CEF0(formation)` runs once a frame (guard PLAYER +0x140C bit 0x20000) and writes each friend's +8, +0x28 and +0x38. `exe+0x1E53F0(obj)` builds the matrix at +0x68 from those and the scale +0x58; with +0x1F8 bit 1 it first moves them off the rail's plane. `exe+0x205EE0` (blueprint cleanup) frees +0 and +0x10 and only clears +8. Source: Ghidra 2026-11-08 (TODO 5.2 stage 2). To verify: log a friend's +8 and +0x68 on a bench.
 - **What Gummi enemies aim at and what hurts a ship:** (L230): Enemy aim and shot tests get their one target from `exe+0x1FD150()` (returns `*(exe+0xAF0540)`). Five shot hit tests (`exe+0x21EE20`, `exe+0x21FA00`, `exe+0x220390`, `exe+0x220B70`, `exe+0x221650`, likely the five `gb::ENEMY_*` shot classes) damage with `exe+0x1FF340(player, shot+0x44)` (+0x18 the damage). `exe+0x21EE20` tries the friends first: a friend absorbs the shot and `exe+0x22B770` adds 100 score. Contact: `exe+0x1FF4F0(player, amount)`, called from `exe+0x213D70` among others. `exe+0x207A50` adds the score (section 2). Source: Ghidra 2026-11-08 (TODO 5.2 stage 3). To verify: hook `exe+0x1FF340` and `exe+0x22B770` on a bench with a friend ship.
 - **How a ship's place across the rail moves:** (L231): Confirmed: the place, see section 2 `exe+0xAEA1A0 +0x80`. `exe+0x1E8ED0()` returns that object (mode at +0x94). `exe+0x1FFE80(player)` turns the stick into a step that `exe+0x1E9B00` adds, stopping at x +-180, y +-140 for modes 0-3. `exe+0x1FD1E0` reads the stick only in state 2; in state 3 (the goal) it pulls the place back to the centre (not seen in a run). Source: Ghidra 2026-11-08 (TODO 5.2 stage 2). To verify: read +0x80 at a corner.
@@ -3100,6 +3120,27 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **How a capture finds its motion:** (L1974): `exe+0x3C64A0` builds a tag with `"%03d0"` from the target's object row byte +7 (`exe+0x3B5C10`); `exe+0x3C65E0` looks up the motion entry's part with that tag (`exe+0x3A6480`, 4 tries), and on no match clears the motion object (`ctl+0x18` = 0). F766's stand-in shares the row, so why it fails is open. Source: Ghidra 2026-11-20. To verify: log `+0x170` right after the capture.
 - **The motion controller's teardown:** (L1975): The actor teardown `exe+0x3B3D60` ends the holders `+0xB0` and `+0x80` and calls `exe+0x3C63C0(actor+0x158)`: `exe+0x3C7300` drops the users count `ctl+0x1B0`, stops its sounds and ends its motion's effects; `exe+0x3C7040` frees `ctl+0x120` and `+0x128`. Neither frees the files at `ctl+0` or `ctl+8`. Source: Ghidra 2026-11-20. To verify: a stand-in lent our ship's file across a map unload.
 - **Where the map ship's Dash boost comes from:** (L1976): In one probe run the Host's own Dash (motion 154, F764) made no effect through the logged effect maker (`exe+0x2BD510`), and the stand-in playing 154 with our PAX showed no boost. Source: two-copy probe log, 2026-11-20. To verify: find what the map ship's class (constructor `exe+0x4199F0`, its table `exe+0x752810`) starts while Dash is held.
+- **A ship's gun parts and their guns:** (L2357): The part maker `exe+0x232770` builds gun parts (ids 0x1ED-0x1F5, 0x1F9, 0x1FA) with `exe+0x201140`. Part: +0x4C8 kind (1 gun part, 0xD fired through its table's +0x30), +0x540 next part's handle, +0x548 its gumiship (+0x90 blueprint: 0 the player's, slot + 1 a Teeny Ship's), +0x5A8 first gun. Gun (`gb::SEARCH_GUN`, vtable `exe+0x5B60F0`, 0xB0 bytes): +0x08 place on its part, +0x18 direction, +0x38 owner, +0x68 power, +0x90 group, +0x92 kind, +0x9C flags (bit 0 fire request), +0xA4 next gun's handle. Source: Ghidra, 2026-12-14. To verify: log a ship's parts and guns on a bench.
+- **Teeny Ship guns aim from the whole ship:** (L2358): A gun part's first step (`exe+0x202BD0`) gives the player's guns flag 0x100 (turned by the rail object's matrix) with their part as owner, and a Teeny Ship's guns 0x400 (turned by the owner's matrix) with the `gb::FRIEND` as owner, so they shoot from the ship's middle. Aim: `exe+0x1F1B20`. Source: Ghidra, 2026-12-14. To verify: log both kinds' shot start and direction through a view turn.
+- **Who fires a ship's normal guns:** (L2359): While fire (pad bit 0x100) is held and no lock-on runs, `exe+0x1FF100` (also `exe+0x1FD040`, `exe+0x1FD720`) calls `exe+0x1FBBD0` on the player's gumiship, then `exe+0x22B8D0` on each Teeny Ship. That sets each gun's fire request (`exe+0x1F26A0`), fired by the gun's step `exe+0x1F0F00` after its cooldown. Source: Ghidra, 2026-12-14. To verify: one copy firing, the other idle; log whose guns fire.
+- **The rail object's view:** (L2360): `exe+0x1E8ED0()` returns the rail object `exe+0xAEA1A0`. Its +0x94 is the view index (0-3) and +0x98 the one a manual turn asks for (L or R in EX missions: `exe+0x1EA150`, `exe+0x1EA120`). What writes its matrix at +0x00 isn't read. Source: Ghidra, 2026-12-14. To verify: log +0x94 and +0x00 through an automatic turn and a manual one.
+- **A Gummi kill's treasure:** (L2361): Only an awarding kill (`exe+0x214350(enemy, 1)`) of an enemy with +0x21C set finds its treasure row (`exe+0x208240(index)`). If this save's bit is clear (`exe+0x2087C0(row)`, bits at `exe+0x9BA810`) it spawns the item that flies to the ship (`exe+0x208A70(enemy, row)`); else the orbs drop. Award 0 skips it. Source: Ghidra, 2026-12-14. To verify: the other player kills a carrier; read the bit and item count.
+- **The Gummi treasure table:** (L2362): `gumibattle/treasure.bin` (the table `*(exe+0xAF5318)` reads, L2361): u32 count at +4 (544), 0x20-byte rows from +8: +0 save bit (up to 552), +4 item, +8 route, +9 mission, +0xA carrier index (346 rows; 0 = no carrier), +0xB a second index (0-6, only on rows with no carrier, likely the clear rewards). Source: the game file, read with a scratch script, 2026-12-14. To verify: a carrier's kill on a bench sets its row's bit.
+- **A friendly ship's class:** (L2363): Confirmed: made with slot 2, drawn, moved and freed by the game, see F1352. `gb::FRIEND` (0x5A0 bytes from `exe+0x1E1FA0`), constructor `exe+0x22B500(obj, place, dirs, slot)`: slot (+0x438) 0 or 1 builds its parts from blueprint index 1 or 2; any other slot builds none. Vtable `exe+0x5B5FB0`: [0] `exe+0x22B410` frees its parts (`exe+0x1FA240`) and itself, [1] `exe+0x22B440` runs the formation once a frame (`exe+0x1FF840`), [3] `exe+0x22B470` places its parts, [4] `kFriendMatrix`, [5] `exe+0x22B4C0` kills it. Source: Ghidra 2026-12-14. To verify: an extra friend made on a bench is drawn and freed.
+- **The Gummi object list:** (L2364): Confirmed: an extra object is stepped and freed at a pause Retry and a flight's end, see F1352. The list's head is `exe+0xAE9688` (next handle at +0x224); `exe+0x1E4F50` kills every live object and `exe+0x1E4AE0` frees those with `kObjDead` set through their vtable [0]. Source: Ghidra 2026-12-14. To verify: which of the two runs at the Retry.
+- **Building a ship's parts by blueprint index:** (L2365): Confirmed: parts built while the player's blueprint object holds another ship's draw that ship, see F1352. The part maker `exe+0x205C20` reads the blueprint only while building; the friend 0 / 1 checks serve only the gun owner setup (L2358). Source: Ghidra 2026-12-14. To verify: no other reader of the blueprint during a build.
+- **A ship's blueprint read while flying:** (L2366): Confirmed: `kPartPlace` runs every frame for a friend, see F1352. `kShipSize` (a friend's collision sphere `exe+0x22B690`, the radius `exe+0x200560`) and `kShipStats` (both ship constructors) pick the blueprint by gumiship +0x90 too. Source: Ghidra 2026-12-14. To verify: when `kShipSize` runs for a friend.
+- **Guns of a ship with blueprint index 3 or more:** (L2367): `exe+0x202BD0` gives every gun of a non-player part flag 0x400; it, `exe+0x203330` and `exe+0x203480` set the friend as owner only for index 1 and 2, so a higher index keeps each gun's part as owner (shots from the real guns, along the part's facing). Source: Ghidra 2026-12-14. To verify: the TEMP gun log on such a ship.
+- **An enemy shot's hit on the ships:** (L2368): `exe+0x21EE20` tests the two slot friends first (their sphere `exe+0x22B690`, sized by `kShipSize`); one that's hit absorbs the shot (`kFriendAbsorb`), else the player is tested. A friend outside the slots is never tested, so enemy shots pass through it. Source: Ghidra 2026-12-14. To verify: an enemy shot through an extra friend on a bench.
+- **Blueprint readers that take only the player's ship:** (L2369): `exe+0x1FB410` (shot down), `exe+0x1FB450` (has part id, for the advice picker `exe+0x233A40`), `exe+0x1FA8D0` / `exe+0x1FAA00` (collision points, on PLAYER +0x488). So a friend outside the slots has its blueprint read only by `kBuildParts`, `kShipStats` and `kPartPlace`. Source: Ghidra 2026-12-14. To verify: count each reader's calls on a bench.
+- **What the blueprint loader reads in a ship's data:** (L2370): `kLoadBlueprint` keeps the data pointer at blueprint +8 and calls `exe+0x529AC0`, which walks s16 +8 entries from the table at u32 +0xD8 into a 1000-cell grid by three 4-bit places, with no 0-9 check. `exe+0x52E320` reads part i at data + u32 +0xD8 + (s16 +8 + i) x 4; `exe+0x52E390` returns u16 +10, the part count. Source: Ghidra 2026-12-14, a review agent. To verify: read these fields in a ship's data on a bench.
+- **A Gummi treasure item's pickup:** (L2371): `exe+0x208A70(obj, row)` places a `gb::TREASURE_ITEM` at `exe+0x1E66A0(obj)` (+0x418 hit list, else +0x08). The pickup `exe+0x2081E0` adds row +4's item to a pending count and the row to a list at `exe+0xAF5330` (count `exe+0xAF5730`); the save's bits are set only at the results (`exe+0x2080F0`); a Retry empties both. Source: Ghidra 2026-12-14, 12-15. To verify: the treasure bench's lists.
+- **What turns a ship's shot:** (L2372): Confirmed: 0x400 turns by the owner's +0x68 matrix, a Teeny Ship's for its guns, see F1356. `kShotAim` starts every shot at its owner's matrix x gun +0x08. Flag 0x100 turns gun +0x18 by the rail's matrix (`exe+0xAEA1A0` +0x00, as `exe+0x13F900`: x*row0 + y*row1 + z*row2), 0x400 by the owner's; bits 6 and 0xD use the player's place. Source: Ghidra 2026-12-14. To verify: the weapons bench's C0 and P directions.
+- **A gun's shot, and gun parts of kind 0xD:** (L2373): A gun's fire `exe+0x1F1110` aims (`kShotAim`), then makes the shot (`exe+0x1F0C50`), likely from the gun's power +0x68. Parts 0x26A and 0x26C (kind 0xD) keep two guns at part +0x560, which `exe+0x1FBBD0` fires through the part's table +0x30. Source: Ghidra 2026-12-15. To verify: the weapons bench's power-0 shots send no hits.
+- **treasure.bin's block and a clear's rewards:** (L2374): The table's block is owned at `exe+0xAF5328` (`kTreasureOwner`); the teardown `exe+0x2081B0` frees it and clears that pointer, not `exe+0xAF5318`. A clear's reward rows come from `exe+0x207400` up to a tier from the mission type: the awarding kills' count `exe+0xAF7146`, or the score. Source: Ghidra 2026-12-15. To verify: a two-copy clear with one player idle.
+- **The Gummi orbs' pool:** (L2375): An orb drop (`exe+0x20D560`, from `kDropOrbs`) takes an entry from the pool `*(exe+0xAF7368)` (count at +0xBF40). In one bench crash the pointer was already 0 two frames after a pause Retry, while objects still stepped. Source: crash and Ghidra, 2026-12-15. To verify: read the pointer across a Retry on a bench.
+- **A part's guns and a gun's fire flag:** (L2376): A gun part's guns start at part +0x5A8, the next by handle at gun +0xA4 (`exe+0x2034E0`). `exe+0x1F26A0` sets bit 0 of gun +0x9C while fire is held (logs show 0x605 firing, 0x604 idle). Under flags 0x100 and 0x400 `kShotAim` negates the direction (the -1 at `exe+0x623C48`). Source: Ghidra 2026-12-15. To verify: a shot's flight against its aimed direction.
+- **The lock-on's target picker:** (L2377): `exe+0x1F96A0(lockon, group, &target, &part)`: groups 0 and 2 take the nearest enemy of the enemy list by enemy +0x468 (a float under `exe+0x5B22E4`), needing bit 1 of +0x358 and a part no locked sight holds; group 1 the highest row +0x20, nearest on ties; group 3 our own ship (`exe+0x1FD150`). Likely only enemies are picked. Source: Ghidra 2026-12-15. To verify: log each fired sight's target on a bench.
 
 ### Link, DLL runtime and crashes
 
@@ -3179,18 +3220,25 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x1DC340` | `kLoaderBusy2` |  | F130, L17 |
 | `exe+0x1DE150` | `kPlaySound` | section 1 | F1193 |
 | `exe+0x1E1BA0` |  | section 6 | L224 |
+| `exe+0x1E1FA0` | `kGummiAlloc` | section 1 | L2363, F1352 |
 | `exe+0x1E6BA0` | `kObjPlace` | section 1 | L253 |
 | `exe+0x1E7880` | `kObjectStep` | section 1 |  |
 | `exe+0x1F0C50` | `kGunFire` | section 1 | L253 |
-| `exe+0x1F1B20` | `kShotAim` | section 1 | L253 |
+| `exe+0x1F1B20` | `kShotAim` | section 1 | L253, F1356 |
 | `exe+0x1FA590` | `kFillBlueprints` | section 1 | L228 |
+| `exe+0x1FAFE0` | `kPartPlace` | section 1 | L2366, F1352 |
+| `exe+0x1FB350` | `kShipSize` | section 1 | L2366 |
 | `exe+0x1FB8B0` | `kShipStats` | section 1 |  |
-| `exe+0x1FCF00` |  | section 6 | L228 |
+| `exe+0x1FBBD0` | `kShipGuns` |  | L2359, L2373 |
+| `exe+0x1FCF00` | `kShipsMade` | section 1 | L228, F1352 |
 | `exe+0x1FD150` |  | section 6 | L224, L230, L247, L253 |
 | `exe+0x1FE240` |  | section 6 | L226 |
 | `exe+0x1FF340` |  | section 6 | L230 |
 | `exe+0x2061D0` | `kLoadBlueprint` | section 1 |  |
 | `exe+0x207A50` | `kAddScore` | section 1 | L230, L232, L238 |
+| `exe+0x208240` | `kTreasureRow` |  | L2361 |
+| `exe+0x2087C0` | `kTreasureGot` |  | L2361 |
+| `exe+0x208A70` | `kTreasureSpawn` |  | L2361, L2371 |
 | `exe+0x20FF40` | `kStartEvent` | section 1 |  |
 | `exe+0x213D70` | `kEnemyContact` | section 6 | L230, L232 |
 | `exe+0x214190` | `kEnemyHit` | section 1 | L232, L236 |
@@ -3199,8 +3247,9 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x221450` | `kHomingStep` | section 1 | L253 |
 | `exe+0x221650` | `kHomingHit` | section 1 | L230, L253 |
 | `exe+0x225C30` | `kNewPlayerState` | section 1 |  |
+| `exe+0x22B410` | `kFriendFree` | section 1 | L2363, F1352 |
 | `exe+0x22B4B0` | `kFriendMatrix` | section 1 |  |
-| `exe+0x22B500` |  | section 6 | L228 |
+| `exe+0x22B500` | `kFriendNew` | section 1 | L228, L2363, F1352 |
 | `exe+0x22B770` | `kFriendAbsorb` | section 6 | L230, L232 |
 | `exe+0x22CEF0` |  | section 6 | L229 |
 | `exe+0x2435B0` | `kSetScreen` | section 1 | L198, L202 |
@@ -3492,13 +3541,16 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x9A8788` | `kGummiRoute` | section 2 | L197 |
 | `exe+0x9A878C` |  | section 2 | L197 |
 | `exe+0x9A8824` | `kShipChosen` | section 2 |  |
+| `exe+0x9A8825` | `kTeenyChosen` | section 2 | L228, F1353 |
 | `exe+0x9A8880` | `kShipData` | section 2 |  |
+| `exe+0x9A9080` | `kTeenyData` | section 2 | L228, F1353 |
 | `exe+0x9A98B0` | `kSave` | section 2 | F60, F119, F191, L69, L157 |
 | `exe+0x9ACCC0` | `kAntiPoints` |  | F173 |
 | `exe+0x9ACDD4` | `kForm` |  | F42, F173, F223, L27 |
 | `exe+0x9ACE30` | `kBag` | section 2 | F1301 |
 | `exe+0x9AD660` | `kAppearances` |  | F9, F15, F16, F32 |
 | `exe+0x9B9990` | `kRecords` | section 2 | L199 |
+| `exe+0x9BA810` | `kTreasureBits` |  | L2361, L2371 |
 | `exe+0x9BA8D0` | `kInField` | section 2 | F53, F54, F130, F388, L64, L67, L157, L193 |
 | `exe+0x9BA920` | `kModelAlloc` |  | F310, L55 |
 | `exe+0x9BA928` | `kLoadTask` | section 2 | F130, L64 |
@@ -3516,10 +3568,13 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0xAD803C` | `kSoundPause` |  | L2117, L2121 |
 | `exe+0xAD9474` |  | section 6 | L224 |
 | `exe+0xAE9688` |  | section 2 |  |
-| `exe+0xAEA1A0` | `kPlaceAcrossRail` | section 2 | L231, L247 |
+| `exe+0xAEA1A0` | `kRail` | section 2 | L231, L247, L2360 |
+| `exe+0xAEF488` | `kPlayerBlueprint` | section 2 | L2365, L2366, F1352 |
 | `exe+0xAEF4B0` | `kTeenyBlueprints` | section 2 |  |
 | `exe+0xAEF4D8` | `kTeenyBlueprints` | section 6 | L228 |
 | `exe+0xAF0540` | `kShip` | section 2 | L224, L226, L230, L233, L247 |
+| `exe+0xAF5318` | `kTreasureTable` |  | L2362, L2374 |
+| `exe+0xAF5328` | `kTreasureOwner` |  | L2374 |
 | `exe+0xAF8410` | `kNewestHoming` | section 2 | L253 |
 | `exe+0xAF9E00` | `kMenuStack` | section 2 | L198, L202, L220 |
 | `exe+0xAF9F00` | `kHelpObj` | section 2 | L206 |
