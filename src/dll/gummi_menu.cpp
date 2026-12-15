@@ -671,6 +671,13 @@ bool GummiMenuLinked() { return g_on && Linked(); }
 
 std::uint64_t* GummiMenuPressed() { return g_on ? reinterpret_cast<std::uint64_t*>(g_getPad(0) + 8) : nullptr; }
 
+bool GummiMenuRouteMission(std::int32_t* route, std::int32_t* mission) {
+    if (!g_on) return false;
+    *route = g_getRoute();
+    *mission = g_getMission();
+    return true;
+}
+
 void GummiMenuCountClear() {
     if (!g_on) return;
     const std::int32_t route = g_getRoute(), mission = g_getMission();

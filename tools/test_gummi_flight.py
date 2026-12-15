@@ -25,12 +25,25 @@ Usage: py tools/test_gummi_flight.py [main] [down] [lost]     (default: all thre
         Ships still come in A, B's volley reaches A and shows nothing there, the flight goes on.
   extras_fail2  [FORCED FAILURE CASE] their Teeny Ships' data missing at the flight's start (=2): only their ship shows,
         and it still fires their volley.
+  weapons  TODO 5.2e: copy B taps its guns ~7 s while A is idle: in A, B's ships fire only then, from their own guns, turned
+        as B's own (TEMP 'gummi gun' lines: C0 in A against P in B), at power 0: B hits enemies, A sends no hits; B's Teeny
+        Ships fire too, each copy along B's own Teeny Ship's shots (T<slot> in B); then B's lasers. Screenshot weapons_A.png.
+  treasure  TODO 5.2f, 5.2g: both saves' treasure bits wiped in memory at the Gummi menu (one bit kept); copy B fires 20 s,
+        A idle; the Host's Retry; B fires to the goal: no row taken twice; both games' 'treasure this flight' lines hold
+        the same carriers' bits, the kept bit in neither; a carrier spawned before the Retry spawns again after it.
+  treasure_fail  [FORCED FAILURE CASE] as treasure, A firing too, and A never matches B's carriers
+        (A:KH2COOP_GUMMI_TREASURE_FAIL=1): each one's kill waits, then its treasure flies to A's ship; A's own kill of such
+        a carrier gives orbs; no row taken twice, the same bits in both games.
+  repick  TODO 5.2h: copy B takes the next ship in ship selection: A's flight loads B's new ship (its sum); both ships
+        downed at HP 1, the Host's Gummi Menu; B goes back to the first ship: A's flight loads it again. Screenshot
+        repick_A.png.
 
 Everything is read from the logs and memory. Exit code 0 = every check passed. The real saves are never written (bench.py).
 """
 import os
 import re
 import struct
+import threading
 import sys
 import time
 
@@ -530,9 +543,221 @@ def run_extras_alone(copies):
     bench.screenshot(friend.hwnd, os.path.join(SHOTS, f"alone_{friend.name}.png"))
 
 
+TREASURE_BITS, TREASURE_WORDS = 0x9BA810, 18  # the save's treasure bits, set only at the results (L2371)
+TAKEN_ROWS, TAKEN_COUNT = 0xAF5330, 0xAF5730  # this flight's taken treasure: row pointers, then their count (L2371)
+HAD_BIT = 18 * 32 - 1  # set before the flight in both saves: it must never show as taken in it
+
+
+def stamp(line):
+    """A log line's time in seconds of the day (both copies log this PC's clock)."""
+    h, m, sec = line[:12].split(":")
+    return int(h) * 3600 + int(m) * 60 + float(sec)
+
+
+LASER_KIND = "46"  # the lasers' aim lines on save 93's ships (their release at 'we fired on sights'); the rest are the guns
+FIRE_TAPS = ["tap", "cross"] * 15  # ~3.75 s: each tap fires every gun once; a Cross hold runs the lock-on, no guns (session 105)
+
+
+def gun_lines(c, mark, who):
+    """TEMP 'gummi gun' lines since mark of P (our guns), T<slot> (our Teeny Ships') or C<k> (the other player's extra ship k), lasers left out:
+    (time, flags, power, direction)."""
+    out = []
+    for x in c.since(mark):
+        if f"kind {LASER_KIND} " in x:
+            continue
+        g = re.search(rf"gummi gun {who} \S+ owner \S+ kind \w+ group \d+ flags ([0-9A-F]+) power (-?\d+) view -?\d+ start \S+ \S+ \S+ dir (\S+) (\S+) (\S+)", x)
+        if g:
+            out.append((stamp(x), int(g[1], 16), int(g[2]), tuple(float(v) for v in g.groups()[2:5])))
+    return out
+
+
+def stat(c, name):
+    """A count of this copy's last enemy stats line ('hits sent', 'kills sent'); None before the first."""
+    line = next((x for x in reversed(c.since(0)) if "hits sent" in x), "")
+    g = re.search(rf"{name} (\d+)", line)
+    return int(g[1]) if g else None
+
+
+def run_weapons(copies):
+    host, friend = copies
+    flight_start(copies)
+    m = marks(copies)
+    time.sleep(3)
+    check(not gun_lines(host, m[host.name], "C0"), "copy A: B's ship doesn't fire while B doesn't")
+    print("--- copy B taps Cross 7 s (its guns); copy A is idle", flush=True)
+    m = marks(copies)
+    a_hits, b_hits, b_kills = stat(host, "hits sent") or 0, stat(friend, "hits sent") or 0, stat(friend, "kills sent") or 0
+    friend.game.pad.run(FIRE_TAPS)
+    bench.screenshot(host.hwnd, os.path.join(SHOTS, f"weapons_{host.name}.png"))
+    friend.game.pad.run(FIRE_TAPS)
+    time.sleep(12)  # past the stats line (every 10 s)
+    theirs, own = gun_lines(host, m[host.name], "C0"), gun_lines(friend, m[friend.name], "P")
+    check(len(own) > 0, f"copy B fired ({len(own)} shots aimed)")
+    check(len(theirs) > 0, f"copy A: copy B's ship fired here ({len(theirs)} shots aimed)")
+    if theirs and own:
+        check(theirs[-1][0] <= own[-1][0] + 0.3, f"copy A: B's ship stopped with B (last shot {theirs[-1][0] - own[-1][0]:+.2f} s after B's)")
+        mine_flags = {f & 0x500 for _, f, _, _ in own}
+        check({f & 0x500 for _, f, _, _ in theirs} <= mine_flags, f"copy A: its shots turned as B's own guns' (flags {sorted(mine_flags)})")
+        a, b = ([sum(d[i] for _, _, _, d in xs) / len(xs) for i in range(3)] for xs in (theirs, own))
+        apart = max(abs(x - y) for x, y in zip(a, b))
+        check(apart < 0.1, f"copy A: they fly as copy B's own (mean direction {a[0]:.3f} {a[1]:.3f} {a[2]:.3f}, B's {b[0]:.3f} {b[1]:.3f} {b[2]:.3f})")
+    teeny = gun_lines(host, m[host.name], "C1") + gun_lines(host, m[host.name], "C2")
+    check(all(p == 0 for _, _, p, _ in theirs + teeny), "copy A: every shot of B's ships at power 0")
+    b_after = (stat(friend, "hits sent") or 0) + (stat(friend, "kills sent") or 0)
+    check(b_after > b_hits + b_kills, f"copy B hit enemies meanwhile (hits and kills sent {b_hits + b_kills}, then {b_after})")
+    check((stat(host, "hits sent") or 0) == a_hits, f"copy A: no hits sent while idle ({a_hits}, then {stat(host, 'hits sent')})")
+    if any(sent(friend)[1]):
+        check(len(teeny) > 0, f"copy A: B's Teeny Ships fired too ({len(teeny)} shots aimed; none = their guns don't fire, or they carry none)")
+        for k in (1, 2):  # extra k copies B's Teeny Ship slot k - 1
+            copy, real = gun_lines(host, m[host.name], f"C{k}"), gun_lines(friend, m[friend.name], f"T{k - 1}")
+            if not real:
+                continue
+            a, b = ([sum(d[i] for _, _, _, d in xs) / len(xs) for i in range(3)] for xs in (copy or [(0, 0, 0, (9, 9, 9))], real))
+            apart = max(abs(x - y) for x, y in zip(a, b))
+            check(apart < 0.1, f"copy A: B's Teeny Ship {k}'s shots fly as B's own ({len(copy)} shots, mean direction {a[0]:.3f} {a[1]:.3f} {a[2]:.3f}, "
+                               f"B's {len(real)}: {b[0]:.3f} {b[1]:.3f} {b[2]:.3f})")
+    check_volley(friend, host, copies)
+    time.sleep(2)
+    check(all(state(c) == FLYING for c in copies), f"both fly on ({row(host)}; {row(friend)})")
+
+
+def carriers_taken(c, mark):
+    """The carrier rows' bits of this copy's last 'treasure this flight' line since mark, and all its bits."""
+    line = next((x for x in reversed(c.since(mark)) if "treasure this flight:" in x), "")
+    if not line:
+        raise Failed(f"copy {c.name} logged no 'treasure this flight' line")
+    rows = [tuple(int(v, 16) if i == 1 else int(v) for i, v in enumerate(g)) for g in re.findall(r" (\d+)/([0-9A-F]+)/(\d+)", line)]
+    return sorted(b for b, _, carrier in rows if carrier), sorted(b for b, _, _ in rows)
+
+
+def taken_twice(c):
+    """Rows in this copy's taken list more than once (the list lasts until the next flight's start)."""
+    n = i32(c, c.game.base + TAKEN_COUNT)
+    check(0 <= n <= 128, f"copy {c.name}: {n} treasure taken this flight")
+    rows = struct.unpack(f"<{n}Q", peek.read(c.game.h, c.game.base + TAKEN_ROWS, 8 * n)) if n else ()
+    return sorted({r for r in rows if rows.count(r) > 1})
+
+
+def fire_until(c, done, copies, also=None):
+    """c taps its guns in ~4 s strokes until done; also, if given, taps them at the same time."""
+    end = time.time() + FLIGHT_S
+    while not done() and time.time() < end and not any(x.crash for x in copies):
+        other = threading.Thread(target=also.game.pad.run, args=(FIRE_TAPS,)) if also else None
+        if other:
+            other.start()
+        c.game.pad.run(FIRE_TAPS)
+        if other:
+            other.join()
+
+
+def run_treasure(copies, forced=False):
+    host, friend = copies
+    os.makedirs(SHOTS, exist_ok=True)
+    gummi.enter(copies)
+    had = bytes(4 * (TREASURE_WORDS - 1)) + struct.pack("<I", 1 << (HAD_BIT % 32))
+    for c in copies:  # memory only (the real saves are never written): no treasure had yet in either save, but one bit
+        write_mem(c, c.game.base + TREASURE_BITS, had)
+    check(True, f"both saves' treasure bits wiped in memory, bit {HAD_BIT} kept")
+    m = marks(copies)
+    gummi.scene_launch(host, friend, copies)
+    scene_tips(host, friend, copies)
+    if forced:
+        check(logged(host, 0, "their kills' treasure shared (forced failure case 1)"), "copy A: [FORCED FAILURE CASE] its setting took")  # logged at install
+    print("--- copy B fires 20 s; copy A is idle; then the Host's Retry", flush=True)
+    end = time.time() + 20
+    fire_until(friend, lambda: time.time() > end, copies)  # A idle in both: firing, A shoots the carriers itself first
+    first = [re.search(r"carrier (\d+)", x)[1] for x in host.since(m[host.name]) if "its treasure (carrier" in x]
+    scene_pause_retry(host, friend, copies)
+    scene_tips(friend, host, copies)
+    m = marks(copies)
+    print("--- copy B fires to the goal", flush=True)
+    fire_until(friend, lambda: state(friend) != FLYING, copies)
+    wait("both ships at the goal", lambda: all(state(c) == GOAL for c in copies), FLIGHT_S, copies, step=0.5)
+    for c in copies:
+        twice = taken_twice(c)
+        check(not twice, f"copy {c.name}: no treasure taken twice ({[hex(r) for r in twice]})")
+    scene_goal(friend, host, copies)
+    pick(host, friend, copies, WORLD_MAP)
+    wait("both on the World Map", lambda: all(in_field(c) and not ship(c) for c in copies), 60, copies, step=0.2)
+    time.sleep(1)
+    (a, a_all), (b, b_all) = carriers_taken(host, m[host.name]), carriers_taken(friend, m[friend.name])
+    spawned = [x for x in host.since(m[host.name]) if "its treasure (carrier" in x]
+    fallback = [x for x in host.since(m[host.name]) if "never matched here: its treasure comes to our ship" in x]
+    again = {re.search(r"carrier (\d+)", x)[1] for x in spawned}
+    check(len(b) > 0, f"copy B took carriers' treasure in the retried flight ({b})")
+    check(a == b, f"copy A took the same carriers' treasure ({a})")
+    check(HAD_BIT not in a_all + b_all, f"bit {HAD_BIT}, had before, isn't counted as taken")
+    if first:
+        check(bool(again & set(first)), f"copy A: a carrier spawned before the Retry spawned again after it ({sorted(first)} then {sorted(again)})")
+    if forced:
+        check(len(fallback) > 0, f"copy A: [FORCED FAILURE CASE] {len(fallback)} of B's carriers never matched; their treasure flew to A's ship")
+        print(f"  (info) copy A: our own kills of a carrier already spawned: {sum('orbs instead' in x for x in host.since(m[host.name]))}", flush=True)
+    else:
+        check(len(spawned) > len(fallback), f"copy A: B's kills spawned their treasure here ({len(spawned)}, {len(fallback)} of them at the ship)")
+
+
+def launch_picking(host, friend, copies, button):
+    """gummi.scene_launch, with the Client moving one ship along in ship selection first."""
+    real = gummi.to_launch
+
+    def picking(cs):
+        tap(friend, button, 1.0)
+        real(cs)
+    gummi.to_launch = picking
+    try:
+        gummi.scene_launch(host, friend, copies)
+    finally:
+        gummi.to_launch = real
+
+
+def last_sum(c, text, mark=0):
+    line = next((x for x in reversed(c.since(mark)) if text in x), "")
+    g = re.search(r"sum ([0-9A-F]+)", line)
+    return g[1] if g else None
+
+
+def run_repick(copies):
+    host, friend = copies
+    os.makedirs(SHOTS, exist_ok=True)
+    gummi.enter(copies)
+    print("--- copy B takes the next ship", flush=True)
+    m = marks(copies)
+    launch_picking(host, friend, copies, "right")
+    scene_tips(host, friend, copies)
+    mine, theirs = last_sum(host, "our ships sent"), last_sum(friend, "our ships sent")
+    check(theirs and theirs != mine, f"copy B flies another ship than copy A (B {theirs}, A {mine}; the same means save 93 has one ship)")
+    check(last_sum(host, "loaded for this flight", m[host.name]) == theirs, "copy A's flight loaded B's new ship")
+    extras_made(host, m, expect(host, friend), "made B's new ship")
+    time.sleep(4)
+    bench.screenshot(host.hwnd, os.path.join(SHOTS, f"repick_{host.name}.png"))
+    print("--- both ships down at HP 1; the Host's Gummi Menu; copy B picks another ship", flush=True)
+    for c in copies:
+        p = ship(c)
+        check(bool(p), f"copy {c.name}: a ship to weaken")
+        write_mem(c, p + SHIP_HP, struct.pack("<f", 1.0))
+    m = marks(copies)
+    wait("both ships shot down", lambda: all(state(c) == SHOT_DOWN for c in copies), FLIGHT_S, copies, step=0.5)
+    both_menu(copies, GAME_OVER, "both on the Game Over list", 20)
+    until(friend, m, "waiting for the Host's pick", copies)
+    client_inert(friend)
+    pick(host, friend, copies, GUMMI_MENU)
+    wait("both on the Gummi menu", lambda: all(screen(c) == "top" for c in copies), 40, copies, step=0.2)
+    m = marks(copies)
+    launch_picking(host, friend, copies, "left")
+    scene_tips(host, friend, copies)
+    again = last_sum(friend, "our ships sent")
+    # the list's cursor doesn't come back where it was after a Game Over (one step left wrapped to the last ship): any other ship counts
+    check(again and again != theirs, f"copy B picked another ship again ({theirs} then {again})")
+    check(last_sum(host, "loaded for this flight", m[host.name]) == again, "copy A's flight loaded B's new pick")
+    extras_made(host, m, expect(host, friend), "made B's ship again")
+
+
 LABELS = {"extras_fail1": "[FORCED FAILURE CASE: copy A has no memory for B's ship; B's Teeny Ships still show]",
           "extras_fail2": "[FORCED FAILURE CASE: their Teeny Ships' data missing; only their ship shows]",
-          "down": "[TEST SETTING: ships can be shot down, HP set to 1]"}
+          "down": "[TEST SETTING: ships can be shot down, HP set to 1]",
+          "treasure": "[TEST SETTING: treasure bits wiped in memory]",
+          "treasure_fail": "[FORCED FAILURE CASE: copy A never matches B's carriers; their treasure flies to A's ship]",
+          "repick": "[TEST SETTING: ships can be shot down, HP set to 1]"}
 
 
 RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (run_lost, []),
@@ -540,7 +765,11 @@ RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (
         "extras": (run_extras, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "extras_alone": (run_extras_alone, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "extras_fail1": (run_extras_fail1, ["KH2COOP_GUMMI_SHIP_TEST=1", "A:KH2COOP_GUMMI_EXTRA_FAIL=1"]),
-        "extras_fail2": (run_extras_fail2, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GUMMI_EXTRA_FAIL=2"])}
+        "extras_fail2": (run_extras_fail2, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GUMMI_EXTRA_FAIL=2"]),
+        "weapons": (run_weapons, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
+        "treasure": (run_treasure, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
+        "treasure_fail": (lambda c: run_treasure(c, forced=True), ["KH2COOP_GUMMI_SHIP_TEST=1", "A:KH2COOP_GUMMI_TREASURE_FAIL=1"]),
+        "repick": (run_repick, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GOD=0"])}
 
 
 def main():

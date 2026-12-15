@@ -6,10 +6,13 @@
 //   - the Game Over and results lists: the first there waits until both are; then only the Host's list responds and the
 //     Client's game takes the Host's pick;
 //   - quitting through the pause counts as shot down: that player waits on the Game Over list;
-//   - a clear counts in both saves; rank and rewards stay each player's own.
+//   - a clear counts in both saves; rank and rewards stay each player's own; a kill's treasure flies to both ships, once per
+//     flight in each (TODO 5.2f); the game keeps it only at the results, so a player shot down keeps none, as in one-player
+//     play; each game logs the treasure it took in a flight (TODO 5.2g);
 // With KH2COOP_GUMMI_SHIP_TEST=1 the other player's ship flies in our mission, and the enemies are shared: each game keeps its
 // own (they stay in step, F459), each enemy goes for the nearer ship, and kills and score reach the other game. A small gauge
-// beside ours shows the other player's HP and lock-on pips, and their ship fires its charged lasers and shows its hits here, for show.
+// beside ours shows the other player's HP and lock-on pips, and their ships fire their guns and charged lasers and show their hits
+// here, for show (TODO 5.2e: power 0, each shot turned by their view).
 // Without the other game (no link, or it isn't in a flight) nothing is held.
 //
 // KH2COOP_GOD=1 (tests only, never in the friend package): the ship's HP stays full, so a bench flight reaches its goal.
@@ -24,15 +27,21 @@
 // at most two frames in g_volley, taken inside that enemy's own step and checked against its gone flag before use; once in the
 // stand-in lock-on's sight it follows the game's rule for its own sights: the game's sight step runs on it every frame and
 // drops it the frame the game marks the enemy gone. A hit effect holds their ship's matrix like the game's own effects on it do:
-// it is played from the hook that was just handed that ship, and the ship lasts the whole flight.
+// it is played from the hook that was just handed that ship, and the ship lasts the whole flight. A gun of the other player's ships
+// is changed only inside the aim the game just handed it to, never kept. g_spawned holds treasure rows (TODO 5.2f): pointers into
+// the game's treasure table, only compared, cleared at each flight's tips; the table itself is read only at the tips, while its
+// owner pointer still holds it (the teardown frees it and clears only that one).
 
 #include "gummi_flight.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <intrin.h>
+#include <iterator>
 #include <windows.h>  // TEMP pick stack
 
 #include "avatar_link.hpp"
@@ -187,6 +196,25 @@ constexpr std::uint32_t kEnemyFlashed = 0x20, kEnemyNoFlash = 0x0A;
 constexpr std::uintptr_t kScriptRandom = 0x7535C0;  // u32: what scripts roll (L243); not the flight's number
 constexpr std::uintptr_t kScriptRoll = 0x41DBF0;     // trap_random_get: its first instruction names kScriptRandom
 constexpr std::uint8_t kScriptRollBytes[] = {0x69, 0x05, 0xC6, 0x59, 0x33, 0x00, 0xCD, 0x0D, 0x01, 0x00};
+// A kill's treasure (L2361, TODO 5.2f): what exe+0x214350 gives for an awarding kill, run for the other player's kills too.
+constexpr std::uint32_t kEnemyNoTreasure = 0x800;  // in kEnemyFlags: that kill gives neither treasure nor orbs
+constexpr std::uintptr_t kTreasureRow = 0x208240;  // (u32 carrier index) -> its row on this route and mission, 0 none
+constexpr std::uint8_t kTreasureRowBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B};
+constexpr std::uintptr_t kTreasureGot = 0x2087C0;  // (row) -> this save has it: its bit in kTreasureBits
+constexpr std::uint8_t kTreasureGotBytes[] = {0x8B, 0x11, 0x8B, 0xC2, 0x8B, 0xCA, 0x48, 0xC1, 0xE8, 0x05, 0x48, 0x8D, 0x15, 0x3F, 0x20, 0x7B};
+constexpr std::uintptr_t kTreasureSpawn = 0x208A70;  // (obj, row): the item that flies to our ship from the obj's place
+constexpr std::uint8_t kTreasureSpawnBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
+constexpr std::uintptr_t kTreasureBits = 0x9BA810;  // u32[]: a bit per row this save has; set only at the results (L2371)
+constexpr int kTreasureWords = 18;                  // rows' bits go up to 552 (L2362)
+constexpr std::uintptr_t kTreasureTable = 0xAF5318;  // ptr to treasure.bin: i32 row count at +4, 0x20-byte rows from +8
+constexpr std::uintptr_t kTreasureOwner = 0xAF5328;  // the same block's owner: the teardown frees it and clears this one only
+constexpr std::uintptr_t kTreasureRows = 8, kRowBytes = 0x20, kRowItem = 4, kRowWhere = 8;  // +0 bit, +4 item, +8 route, mission, carrier
+constexpr int kMaxTreasureRows = 1024, kMaxSpawned = 64, kMaxTreasureLogs = 24;
+constexpr std::int32_t kMaxCarrier = 0xFF;  // the row's carrier index is a byte (L2362)
+// What exe+0x1E66A0 reads of the object the spawn is handed: +0x08 place, +0x1F8 bit 1 (on the rail's plane), +0x418 hit list.
+constexpr std::uintptr_t kObjFlags = 0x1F8, kObjHitList = 0x418;
+constexpr std::uint32_t kOnRailPlane = 2;
+constexpr float kTreasureRise = 120.0f;  // a lost carrier's treasure starts this far above our ship (y down) and flies in
 constexpr std::uintptr_t kEnemyTreasure = 0x21C;  // i32: non-zero, it drops a treasure instead, in the game that made the kill
 constexpr std::uintptr_t kOrbScoreReturns[] = {0x20E56C, 0x20E5E9};  // the orb pickup's two calls of exe+0x2339B0, which jumps to kAddScore
 // The other player's small gauge: the game's gb::MENU_GAUGE built a second time in our memory (L233, L234). It reads every
@@ -234,6 +262,12 @@ constexpr std::uintptr_t kFriendFire = 0x22B7C0;  // (gb::FRIEND, gb::LOCKON): i
 constexpr std::uint8_t kFriendFireBytes[] = {0x48, 0x81, 0xC1, 0x40, 0x04, 0x00, 0x00, 0xE9, 0x44, 0xFE, 0xFC, 0xFF};
 constexpr std::uintptr_t kFriendFireMore = 0x22B7D0;  // the same for the group 2 guns, called until group 2 has no sights left
 constexpr std::uint8_t kFriendFireMoreBytes[] = {0x48, 0x81, 0xC1, 0x40, 0x04, 0x00, 0x00, 0xE9, 0xC4, 0xFE, 0xFC, 0xFF};
+// The other player's guns (L2359, TODO 5.2e): their ships' own gun parts, asked to fire while their fire is held, for show.
+constexpr std::uintptr_t kShipGuns = 0x1FBBD0;  // (gumiship): asks each gun part to fire; the game calls it while fire is held
+constexpr std::uint8_t kShipGunsBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xF9, 0x33, 0xDB, 0x90};
+constexpr std::uint32_t kGunAlongView = 0x100, kGunAlongOwner = 0x400;  // what turns a shot: the rail's view, or its owner (L2372)
+constexpr int kFireFresh = 3;  // a "fire held" older than kFireFresh frames is let go
+constexpr float kSameView = 0.001f, kTurnSlack = 0.05f;
 constexpr std::uintptr_t kLockonStep = 0x1F7900;  // (gb::LOCKON): runs each sight's states
 constexpr std::uint8_t kLockonStepBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x81, 0xEC, 0x80, 0x00};
 constexpr std::uintptr_t kTeenyShips = 0x688;     // two gb::FRIEND* in gb::PLAYER
@@ -281,7 +315,7 @@ constexpr int kStatusEvery = 10;         // frames
 constexpr int kLoadGraceFrames = 1800;   // the tips wait this long for a game that hasn't reached its flight
 
 constexpr std::uint32_t kMagic = 0x6632484B;  // "KH2f"
-constexpr std::uint8_t kVersion = 2;  // 2: Teeny Ships in the ship and pose packets (TODO 5.2h)
+constexpr std::uint8_t kVersion = 3;  // 2: Teeny Ships in the ship and pose packets (TODO 5.2h); 3: their fire and view, a kill's treasure (5.2e, 5.2f)
 
 enum Phase : std::uint8_t { kOutside, kTips, kTipsPressed, kFlying, kPaused, kDown, kBusy, kAtList, kPhaseCount };
 const char* const kPhaseName[kPhaseCount] = {"outside a flight", "at the tips",       "at the tips, pressed",
@@ -307,6 +341,8 @@ struct PosePacket {
     float pose[kVectors * 3];  // kObjVectors' x, y, z in order
     std::uint8_t teenyOut;     // bit n: teeny[n] holds Teeny Ship n's this frame
     float teeny[kTeenies][kVectors * 3];
+    std::uint8_t firing;  // our game asked our guns to fire this frame or the last
+    float view[3][3];     // the rail's turn this frame (kRail rows 0-2): what turns our shots
 };
 struct KillPacket {
     std::uint32_t magic, build;
@@ -314,7 +350,8 @@ struct KillPacket {
     std::uint32_t id;        // Tracked::id, 0 = the sender has none
     std::int32_t enemyKind;  // its row's id
     float place[3];
-    std::int32_t points;  // what it gave the sender
+    std::int32_t points;    // what it gave the sender
+    std::int32_t treasure;  // its carrier index (kEnemyTreasure), 0 none: each game finds its own row and bit
 };
 struct HitEntry {
     std::uint32_t id;
@@ -457,10 +494,40 @@ int ExtraOf(std::uintptr_t friendObj) {
         if (friendObj && g_extra[k] == friendObj) return k;
     return -1;
 }
-// The other player's ship in our flight: extra ship 0, while the game hasn't killed it.
-std::uintptr_t OtherShip() {
+// Extra ship k while the game hasn't killed it.
+std::uintptr_t LiveExtra(int k) {
     std::uint8_t dead = 1;
-    return g_extra[0] && ReadAny(g_extra[0] + kObjDead, &dead) && !(dead & 1) ? g_extra[0] : 0;
+    return g_extra[k] && ReadAny(g_extra[k] + kObjDead, &dead) && !(dead & 1) ? g_extra[k] : 0;
+}
+// The other player's ship in our flight: extra ship 0.
+std::uintptr_t OtherShip() { return LiveExtra(0); }
+// The extra ship a gun belongs to, -1 none: its owner is one of the extra's parts (L2367), whose gumiship is the extra's.
+int ExtraOfGun(std::uintptr_t gun);
+bool Sharing();
+bool ReadView(float (*view)[3]);
+// Their fire and view (TODO 5.2e), from their pose packets.
+bool g_peerFiring = false, g_peerViewReady = false;
+float g_peerView[3][3] = {};
+int g_peerPoseFrame = 0, g_fireFrame = -100;
+void(__fastcall* g_realShipGuns)(std::uintptr_t) = nullptr;
+// A kill's treasure (TODO 5.2f, 5.2g).
+std::uintptr_t(__fastcall* g_treasureRow)(std::uint32_t) = nullptr;
+bool(__fastcall* g_treasureGot)(std::uintptr_t) = nullptr;
+void(__fastcall* g_treasureSpawn)(std::uintptr_t, std::uintptr_t) = nullptr;
+std::uintptr_t g_spawned[kMaxSpawned] = {};  // rows whose item this game spawned this flight; compared only
+int g_spawnedCount = 0;
+std::uint32_t g_treasureStart[kTreasureWords] = {};
+bool g_treasureStartReady = false;
+struct MissionRow {
+    std::uint32_t bit, item;
+    std::uint8_t carrier;
+};
+MissionRow g_missionRows[kMaxSpawned] = {};  // this mission's treasure rows, noted at the tips: the log can't read the table later
+int g_missionRowCount = 0;
+alignas(16) std::uint8_t g_standObj[kObjHitList + 0x10] = {};  // a place for a lost carrier's treasure: what exe+0x1E66A0 reads
+int TreasureFail() {  // KH2COOP_GUMMI_TREASURE_FAIL=1, a forced failure case for the bench: no carrier of theirs matches here
+    static const int fail = EnvInt("KH2COOP_GUMMI_TREASURE_FAIL", 0);
+    return fail;
 }
 void(__fastcall* g_realShipsMade)() = nullptr;
 void(__fastcall* g_realPartPlace)(std::uintptr_t, std::uintptr_t) = nullptr;
@@ -492,6 +559,7 @@ struct PendingKill {
     float place[3];
     int frames;
     std::int32_t points;
+    std::int32_t treasure;
 };
 PendingKill g_kills[kMaxKills] = {};
 int g_killCount = 0;
@@ -587,6 +655,13 @@ std::int32_t EndListInput(std::uintptr_t list) {
     return r;
 }
 
+// The flight's enemies are freed (a Retry, or leaving it) before anything of ours steps again: nothing kept may point at them.
+// The blueprints aren't filled again at a Retry (F1355), so this can't wait for HookFillBlueprints.
+void ForgetFlight() {
+    g_killCount = g_volleyCount = 0;
+    std::memset(g_standLockon, 0, sizeof(g_standLockon));  // a sight in it holds its enemy; their lasers then fly straight
+}
+
 std::int32_t __fastcall HookListInput(std::uintptr_t list) {
     const std::uint8_t menu = PauseSyncOpenMenu();
     std::uintptr_t current = 0;
@@ -594,7 +669,11 @@ std::int32_t __fastcall HookListInput(std::uintptr_t list) {
         !ReadAny(ExeBase() + kList, &current) || current != list)
         return GearShareListInput(list, GameOverSyncListInput(list, g_realListInput(list)));  // not a flight's list: a Game
         // Over pick may wait; a member whose gear the other player changes steps back (gear_share.cpp)
-    return menu == kMenuPause ? PauseInput(list) : EndListInput(list);
+    const std::int32_t r = menu == kMenuPause ? PauseInput(list) : EndListInput(list);
+    // A pick that ends the flight (a Retry, ours or theirs, or leaving it): the game frees its orbs' pool and enemies, then steps
+    // its objects once more. A kill of theirs that waited out the pause replayed there crashed, so did a sight's freed enemy (MODLOG 105).
+    if (menu == kMenuPause ? r == kPauseRetry || r == kPauseGummiMenu || r == kPauseWorldMap : r >= 0) ForgetFlight();
+    return r;
 }
 
 std::uintptr_t __fastcall HookStartEvent(std::uintptr_t event) {
@@ -717,6 +796,7 @@ void __fastcall HookFillBlueprints(std::uintptr_t heap) {
     g_peerTeenyOut = 0;
     g_volleyCount = g_volleyFrames = 0;
     g_showOtherHit = false;
+    g_peerFiring = g_peerViewReady = false;
     std::memset(g_standLockon, 0, sizeof(g_standLockon));
     if (!ShipTest() || !GummiMenuLinked()) return;
     // The ships that have arrived by now are this flight's: the game reads them until it ends.
@@ -742,7 +822,8 @@ void __fastcall HookFillBlueprints(std::uintptr_t heap) {
         g_loadBlueprint(reinterpret_cast<std::uintptr_t>(g_extraBlueprint[k]), data, heap);
         g_extraBlueprintReady[k] = true;
     }
-    Log("gummi flight: the other player's ships loaded for this flight (their ship, Teeny Ships %d %d)", g_extraBlueprintReady[1], g_extraBlueprintReady[2]);
+    Log("gummi flight: the other player's ships loaded for this flight (their ship sum %08X, Teeny Ships %d %d)", ShipSum(g_peerShip, kShipBytes),
+        g_extraBlueprintReady[1], g_extraBlueprintReady[2]);
 }
 
 void __fastcall HookShipStats(std::uintptr_t gumiship, std::uintptr_t state) {
@@ -766,6 +847,12 @@ bool GroupLocked(std::int32_t group) {
 }
 
 // Their volley, from their ship's own guns: the same calls the game makes on the player's release, at our stand-in lock-on.
+// For show (TODO 5.2e): a gun of the other player's ships takes no HP off our enemies (a hit that did would reach their game
+// too, through HookEnemyHit), and its shot is turned by the rail's view like their own guns' (L2358); HookShotAim then turns it
+// into their view. The parts and guns are walked through the game's handles from a ship the caller just checked.
+// Their Teeny Ships shown here: extras 1 and 2, while their game lists them.
+std::uintptr_t ShownTeeny(int k) { return g_peerTeenyOut >> (k - 1) & 1 ? LiveExtra(k) : 0; }
+
 void FireVolley(std::uintptr_t other) {
     const auto lockon = reinterpret_cast<std::uintptr_t>(g_standLockon);
     *reinterpret_cast<std::int32_t*>(lockon + (kPips - kLockon)) = kMaxPips;
@@ -784,8 +871,13 @@ void FireVolley(std::uintptr_t other) {
         SightState(sight) = kSightLocked;
         onEnemy += alive;
     }
-    g_friendFire(other, lockon);
-    for (int i = 0; i < kMaxPips && GroupLocked(kGroupMore); ++i) g_friendFireMore(other, lockon);
+    // As their game does (kPlayerFire): their ship's guns first, then each Teeny Ship's take the sights left.
+    for (int k = 0; k < kExtras; ++k) {
+        const std::uintptr_t ship = k ? ShownTeeny(k) : other;
+        if (!ship) continue;
+        g_friendFire(ship, lockon);
+        for (int i = 0; i < kMaxPips && GroupLocked(kGroupMore); ++i) g_friendFireMore(ship, lockon);
+    }
     int fired = 0;
     for (int i = 0; i < kMaxPips; ++i) {
         const std::uintptr_t sight = StandSight(i);
@@ -817,6 +909,9 @@ void __fastcall HookFriendMatrix(std::uintptr_t table, std::uintptr_t ship) {
         *reinterpret_cast<float*>(ship + kObjVectors[0] + sizeof(float)) = kHiddenY;
     }
     g_realFriendMatrix(table, ship);
+    // Their fire held: this ship's guns fire as theirs do (each gun's own cooldown sets the rate); HookShotAim makes each shot harmless.
+    if (pose && flying && g_peerFiring && g_frame - g_peerPoseFrame <= kFireFresh && g_realShipGuns && g_realShotAim && Sharing())
+        g_realShipGuns(ship + kFriendGumi);
     if (k == 0 && g_volleyCount && g_volleyFrames <= 0) FireVolley(ship);
     if (k == 0 && g_showOtherHit && g_playEffect) {
         g_showOtherHit = false;
@@ -923,8 +1018,10 @@ bool ReadVectors(std::uintptr_t obj, float* out) {
 }
 
 void SendPose(std::uintptr_t ship) {
-    PosePacket p {kMagic, AvatarLinkBuild(), kVersion, kShipPose, {}, 0, {}};
+    PosePacket p {kMagic, AvatarLinkBuild(), kVersion, kShipPose, {}, 0, {}, 0, {}};
     if (!ReadVectors(ship, p.pose)) return;
+    if (!ReadView(p.view)) p.view[0][0] = NAN;  // their game then keeps its own view for our shots
+    p.firing = g_frame - g_fireFrame <= 1;
     for (int i = 0; i < kTeenies; ++i) {  // our Teeny Ships, as the game lists them this frame
         std::uintptr_t teeny = 0;
         std::int32_t slot = -1;
@@ -947,6 +1044,14 @@ void OnPosePacket(const char* buf) {
     std::memcpy(&p, buf, sizeof(p));
     if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kShipPose || !PoseOk(p.pose)) return;
     std::memcpy(g_peerPose, p.pose, sizeof(g_peerPose));
+    g_peerViewReady = true;  // a turn: each row of length 1 (AimLikeTheirs undoes ours with its rows)
+    for (int r = 0; r < 3; ++r) {
+        const float len = p.view[r][0] * p.view[r][0] + p.view[r][1] * p.view[r][1] + p.view[r][2] * p.view[r][2];
+        g_peerViewReady &= std::isfinite(len) && std::fabs(len - 1.0f) < kTurnSlack;
+    }
+    if (g_peerViewReady) std::memcpy(g_peerView, p.view, sizeof(g_peerView));
+    g_peerFiring = p.firing != 0;
+    g_peerPoseFrame = g_frame;
     g_peerTeenyOut = 0;
     for (int n = 0; n < kTeenies; ++n)
         if (p.teenyOut >> n & 1 && PoseOk(p.teeny[n])) {
@@ -1298,18 +1403,72 @@ bool SameEnemy(const PendingKill& k, std::uint32_t id, std::int32_t kind, const 
     return k.id && id ? k.id == id : k.enemyKind == kind && Near(k.place, at);
 }
 
+// The row of a carrier this save still lacks, 0 if none. The save's bit is set only at the results, so through a flight the
+// game would give the same row's item again: g_spawned holds every row spawned in this one, by either player's kill.
+std::uintptr_t RowToGive(std::int32_t treasure) {
+    if (!g_treasureRow || treasure <= 0 || treasure > kMaxCarrier) return 0;
+    const std::uintptr_t row = g_treasureRow(static_cast<std::uint32_t>(treasure));
+    return row && !g_treasureGot(row) ? row : 0;
+}
+
+// Notes the row; false if this flight already spawned it.
+bool FirstSpawn(std::uintptr_t row) {
+    for (int i = 0; i < g_spawnedCount; ++i)
+        if (g_spawned[i] == row) return false;
+    if (g_spawnedCount < kMaxSpawned) g_spawned[g_spawnedCount++] = row;
+    return true;
+}
+
+// A treasure row's item, spawned at obj's place, unless this save has it. True: no orbs (spawned, or already flying here).
+bool SpawnTreasure(std::uintptr_t obj, std::int32_t treasure) {
+    const std::uintptr_t row = RowToGive(treasure);
+    if (!row) return false;
+    if (!FirstSpawn(row)) return true;  // its item is on its way or taken: the game gives orbs for a treasure already had
+    g_treasureSpawn(obj, row);
+    std::uint32_t item = 0;
+    ReadAny(row + kRowItem, &item);
+    Log("gummi flight: the other player's kill: its treasure (carrier %d, item %X) spawned here", treasure, item);
+    return true;
+}
+
+// What exe+0x214350 gives for an awarding kill besides the score (L2361), for the other player's kill: the carrier's treasure if
+// this save hasn't had it, else the orbs. So each save gets each treasure once and each player their own orbs.
+void KillTreasure(std::uintptr_t enemy, std::uint32_t flags, std::int32_t treasure) {
+    if (flags & kEnemyNoDown) return;  // the game's down does nothing for such an enemy
+    if (treasure && (flags & kEnemyNoTreasure)) return;
+    if (treasure && SpawnTreasure(enemy, treasure)) return;
+    if (g_dropOrbs) g_dropOrbs(enemy);
+}
+
+// Their kill of a carrier our game never matched (gone here, or never made): the treasure flies in from just above our ship.
+void TreasureAtShip(std::int32_t treasure) {
+    const std::uintptr_t ship = Ship();
+    std::uint32_t flags = 0;
+    float at[4] = {0, 0, 0, 1};
+    if (!ship || Mine() != kFlying || !ReadAny(ship + kObjFlags, &flags) || !ReadPlace(ship, at)) {
+        Log("gummi flight: a lost carrier's treasure (%d) isn't given: no ship of ours flying", treasure);
+        return;
+    }
+    at[1] -= kTreasureRise;
+    std::memset(g_standObj, 0, sizeof(g_standObj));
+    std::memcpy(g_standObj + kObjVectors[0], at, sizeof(at));
+    *reinterpret_cast<std::uint32_t*>(g_standObj + kObjFlags) = flags & kOnRailPlane;
+    if (SpawnTreasure(reinterpret_cast<std::uintptr_t>(g_standObj), treasure))
+        Log("gummi flight: the other player's carrier %d never matched here: its treasure comes to our ship", treasure);
+}
+
 void DownIfKilled(std::uintptr_t enemy, std::uint32_t id) {
-    std::int32_t kind = 0;
+    std::int32_t kind = 0, treasure = 0;
     std::uint32_t flags = kEnemyGoingDown;
     float at[3];
     if (!EnemyKind(enemy, &kind) || !ReadAny(enemy + kEnemyFlags, &flags) || (flags & kEnemyGoingDown) || !ReadPlace(enemy, at)) return;
+    ReadAny(enemy + kEnemyTreasure, &treasure);
+    if (treasure && TreasureFail() == 1) return;  // [FORCED] their carriers never match: the kill waits, then the fallback
     for (int i = 0; i < g_killCount; ++i) {
         if (!SameEnemy(g_kills[i], id, kind, at)) continue;
         g_kills[i] = g_kills[--g_killCount];
         ++g_statDone;
-        // shortcut: a treasure enemy whose treasure is already gone gives orbs only to the killer; read exe+0x208240 if a score gap shows.
-        std::int32_t treasure = 0;
-        if (g_dropOrbs && !(flags & kEnemyNoDown) && ReadAny(enemy + kEnemyTreasure, &treasure) && !treasure) g_dropOrbs(enemy);
+        KillTreasure(enemy, flags, treasure);
         g_realEnemyDown(enemy, 0);
         return;
     }
@@ -1386,6 +1545,13 @@ void __fastcall HookPlayerFire(std::uintptr_t player) {
     Log("gummi flight: we fired on sights %08X", fired);
 }
 
+// The game asks a gumiship's guns to fire (L2359): when it's our own ship's, the other game's copies of our ships fire too (TODO 5.2e).
+void __fastcall HookShipGuns(std::uintptr_t gumi) {
+    const std::uintptr_t ship = Ship();
+    if (ship && gumi == ship + kPlayerGumi) g_fireFrame = g_frame;
+    g_realShipGuns(gumi);
+}
+
 void __fastcall HookGunTake(std::uintptr_t gun, std::uintptr_t lockon, std::uint8_t sound) {
     // For show: the laser is real and hits, but this game's enemies only lose HP to its own player's shots.
     if (lockon == reinterpret_cast<std::uintptr_t>(g_standLockon)) *reinterpret_cast<std::int32_t*>(gun + kGunPower) = 0;
@@ -1447,12 +1613,15 @@ const Tracked* LiveTracked(std::uintptr_t obj) {
 // TEMP gun aim (TODO 5.2e, the measuring bench): where our guns and the other ship's guns fire from and toward. P = a gun on one of
 // our parts, C = the other ship's (its owner is the gb::FRIEND, or a part of its gumiship); enemy guns are left out.
 void LogGunAim(std::uintptr_t ship, std::uintptr_t gun, const float* start, const float* dir) {
-    static int logs[2] = {};
-    std::uintptr_t owner = 0, partGumi = 0;
+    static int logs[3] = {};
+    std::uintptr_t owner = 0, partGumi = 0, teeny[kTeenies] = {};
     if (!ReadAny(gun + kEnemyGunOwner, &owner) || !owner) return;
     ReadAny(owner + kPartGumi, &partGumi);
-    const std::uintptr_t copy = OtherShip();
-    const int who = partGumi == ship + kPlayerGumi ? 0 : copy && (owner == copy || partGumi == copy + kFriendGumi) ? 1 : -1;
+    for (int i = 0; i < kTeenies; ++i) ReadAny(ship + kTeenyShips + i * sizeof(std::uintptr_t), &teeny[i]);
+    const int slot = owner == teeny[0] ? 0 : owner == teeny[1] ? 1 : -1;  // our own Teeny Ships own their guns
+    int extra = ExtraOfGun(gun);
+    const int who = partGumi == ship + kPlayerGumi ? 0 : extra >= 0 ? 1 : slot >= 0 ? 2 : -1;
+    if (who == 2) extra = slot;
     if (who < 0 || logs[who] >= 1500) return;
     ++logs[who];
     std::uint32_t flags = 0;
@@ -1465,16 +1634,81 @@ void LogGunAim(std::uintptr_t ship, std::uintptr_t gun, const float* start, cons
     ReadAny(gun + kEnemyGunKind, &kind);
     ReadAny(gun + kGunPower, &power);
     ReadAny(ExeBase() + kRailView, &view);
-    ReadPlace(who ? copy : ship, at);
-    Log("gummi gun %c %p owner %s kind %02X group %u flags %X power %d view %d start %.0f %.0f %.0f dir %.3f %.3f %.3f ship %.0f %.0f %.0f", who ? 'C' : 'P',
-        reinterpret_cast<void*>(gun), owner == copy ? "friend" : "part", kind, group, flags, power, view, start[0], start[1], start[2], dir[0], dir[1], dir[2], at[0],
+    ReadPlace(who == 1 ? LiveExtra(extra) : who == 2 ? owner : ship, at);
+    const char tag[3] = {"PCT"[who], who ? static_cast<char>('0' + extra) : '\0', '\0'};  // C<k>: extra ship k's; T<slot>: our Teeny Ship's
+    Log("gummi gun %s %p owner %s kind %02X group %u flags %X power %d view %d start %.0f %.0f %.0f dir %.3f %.3f %.3f ship %.0f %.0f %.0f", tag,
+        reinterpret_cast<void*>(gun), who == 2 ? "ship" : who == 1 && owner == g_extra[extra] ? "friend" : "part", kind, group, flags, power, view, start[0], start[1], start[2], dir[0], dir[1], dir[2], at[0],
         at[1], at[2]);
 }
 
 // Guns tick outside their enemy's step too, so a shot or beam takes our ship's place as its target here as well: the place is
 // the other ship's when the gun's owner picked it in its last step. The owner is only compared with enemies that stepped in the
 // last kLiveFrames frames; the gun is the game's own argument for this call.
+int ExtraOfGun(std::uintptr_t gun) {
+    std::uintptr_t owner = 0, gumi = 0;
+    if (!ReadAny(gun + kEnemyGunOwner, &owner) || !owner || !ReadAny(owner + kPartGumi, &gumi)) return -1;
+    for (int k = 0; k < kExtras; ++k)
+        if (g_extra[k] && gumi == g_extra[k] + kFriendGumi) return k;
+    return -1;
+}
+
+bool ReadView(float (*view)[3]) {
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            if (!ReadAny(ExeBase() + kRail + r * 4 * sizeof(float) + c * sizeof(float), &view[r][c]) || !std::isfinite(view[r][c])) return false;
+    return true;
+}
+
+// A shot of the other player's ships, aimed by the game with our view: turned into theirs (L2360: a manual turn can differ).
+// The game turns a gun's direction d as x*row0 + y*row1 + z*row2 of the view (exe+0x13F900); the rows are a turn, so the
+// gun's own direction is d's dot with each of our rows, and theirs is that direction through their rows.
+constexpr void TurnLike(const float (&mine)[3][3], const float (&theirs)[3][3], float (&d)[3]) {
+    float out[3] = {};
+    for (int r = 0; r < 3; ++r) {
+        const float own = d[0] * mine[r][0] + d[1] * mine[r][1] + d[2] * mine[r][2];
+        for (int c = 0; c < 3; ++c) out[c] += own * theirs[r][c];
+    }
+    for (int c = 0; c < 3; ++c) d[c] = out[c];
+}
+static_assert([] {  // our view a quarter turn one way, theirs the other: the gun's forward and side follow their rows, not ours
+    const float mine[3][3] = {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}}, theirs[3][3] = {{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}};
+    float forward[3] = {1, 0, 0}, side[3] = {0, 0, -1};  // our rows 2 and 0
+    TurnLike(mine, theirs, forward);
+    TurnLike(mine, theirs, side);
+    return forward[0] == -1 && forward[1] == 0 && forward[2] == 0 && side[0] == 0 && side[1] == 0 && side[2] == 1;
+}());
+
+void AimLikeTheirs(float* dir) {
+    float mine[3][3];
+    if (!g_peerViewReady || !ReadView(mine)) return;
+    for (int r = 0; r < 3; ++r)
+        if (std::fabs(mine[r][0] * mine[r][0] + mine[r][1] * mine[r][1] + mine[r][2] * mine[r][2] - 1.0f) >= kTurnSlack) return;
+    float apart = 0;
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) apart = (std::max)(apart, std::fabs(mine[r][c] - g_peerView[r][c]));
+    if (apart < kSameView) return;
+    TurnLike(mine, g_peerView, *reinterpret_cast<float(*)[3]>(dir));
+}
+
 void __fastcall HookShotAim(std::uintptr_t gun, float* start, float* dir) {
+    if (const int extra = ExtraOfGun(gun); extra >= 0) {
+        // A shot of the other player's ships is for show: power 0 before the game makes it (exe+0x1F1110 aims, then makes the
+        // shot). Their own ship's guns turn by the view as on their side, where they are the player's; as a gb::FRIEND here they
+        // would turn by its matrix. Their Teeny Ships' turn by the Teeny Ship's matrix, the gun's owner in the game's own (F1356);
+        // built here through the player's blueprint, a part owns them, its matrix turned half round: the ship lends itself to the aim.
+        *reinterpret_cast<std::int32_t*>(gun + kGunPower) = 0;
+        std::uint32_t flags = 0;
+        if (extra == 0 && ReadAny(gun + kEnemyGunFlags, &flags))
+            *reinterpret_cast<std::uint32_t*>(gun + kEnemyGunFlags) = (flags & ~kGunAlongOwner) | kGunAlongView;
+        const std::uintptr_t teeny = extra > 0 ? LiveExtra(extra) : 0;  // live: the gun's own part points at it (ExtraOfGun)
+        std::uintptr_t part = 0;
+        if (teeny && ReadAny(gun + kEnemyGunOwner, &part)) *reinterpret_cast<std::uintptr_t*>(gun + kEnemyGunOwner) = teeny;
+        g_realShotAim(gun, start, dir);
+        if (teeny && part) *reinterpret_cast<std::uintptr_t*>(gun + kEnemyGunOwner) = part;
+        if (extra == 0) AimLikeTheirs(dir);
+        if (Ship() && Sharing()) LogGunAim(Ship(), gun, start, dir);  // TEMP gun aim
+        return;
+    }
     const std::uintptr_t ship = Ship();
     std::uintptr_t owner = 0;
     std::uint32_t flags = 0;
@@ -1590,11 +1824,15 @@ bool __fastcall HookHomingHit(std::uintptr_t shot, std::uintptr_t a2, const floa
 }
 
 // These are told apart by size.
-static_assert(sizeof(PosePacket) != sizeof(Packet) && sizeof(PosePacket) != sizeof(ShipPacket) && sizeof(PosePacket) != sizeof(KillPacket) &&
-              sizeof(PosePacket) != sizeof(HitPacket) && sizeof(PosePacket) != sizeof(ScorePacket) && sizeof(PosePacket) != sizeof(GaugePacket) &&
-              sizeof(PosePacket) != sizeof(VolleyPacket));
-static_assert(sizeof(StrongPacket) != sizeof(Packet) && sizeof(StrongPacket) != sizeof(ShipPacket) && sizeof(StrongPacket) != sizeof(PosePacket) && sizeof(StrongPacket) != sizeof(KillPacket) &&
-              sizeof(StrongPacket) != sizeof(HitPacket) && sizeof(StrongPacket) != sizeof(ScorePacket) && sizeof(StrongPacket) != sizeof(GaugePacket) && sizeof(StrongPacket) != sizeof(VolleyPacket));
+constexpr std::size_t kPacketSizes[] = {sizeof(Packet),       sizeof(ShipPacket),  sizeof(PosePacket),  sizeof(KillPacket),  sizeof(HitPacket),
+                                        sizeof(StrongPacket), sizeof(ScorePacket), sizeof(GaugePacket), sizeof(VolleyPacket)};
+constexpr bool SizesDiffer() {
+    for (std::size_t i = 0; i < std::size(kPacketSizes); ++i)
+        for (std::size_t j = i + 1; j < std::size(kPacketSizes); ++j)
+            if (kPacketSizes[i] == kPacketSizes[j]) return false;
+    return true;
+}
+static_assert(SizesDiffer(), "every Gummi flight packet needs its own size");
 
 void SendHits() {
     if (!g_hitCount) return;
@@ -1657,13 +1895,26 @@ void TakeOffLower(std::int32_t a, std::int32_t b) {
     ++g_statBoth;
 }
 
+// Our own awarding kill of a carrier: the game spawns its item (exe+0x214350) unless this flight already did, by the other
+// player's kill; then it gets the carrier index 0 and drops the orbs instead, as for a treasure the save has. Not put back: the
+// down marks the enemy gone and nothing reads it again.
+void OwnTreasure(std::uintptr_t enemy, std::int32_t treasure) {
+    std::uint32_t flags = 0;
+    if (!ReadAny(enemy + kEnemyFlags, &flags) || (flags & (kEnemyNoDown | kEnemyNoTreasure))) return;
+    const std::uintptr_t row = RowToGive(treasure);
+    if (!row || FirstSpawn(row)) return;
+    *reinterpret_cast<std::int32_t*>(enemy + kEnemyTreasure) = 0;
+    Log("gummi flight: our kill of carrier %d: its treasure is already on its way, orbs instead", treasure);
+}
+
 void __fastcall HookEnemyDown(std::uintptr_t enemy, std::uint8_t award) {
-    KillPacket p {kMagic, AvatarLinkBuild(), kVersion, kKill, 0, 0, {}, 0};
+    KillPacket p {kMagic, AvatarLinkBuild(), kVersion, kKill, 0, 0, {}, 0, 0};
     std::int32_t type = 0, before = 0, after = 0;
     const bool tell = award && ShipTest() && GummiMenuLinked() && Mine() == kFlying && ReadAny(enemy + kObjType, &type) &&
                       (type == kEnemyTypeA || type == kEnemyTypeB) && EnemyKind(enemy, &p.enemyKind) && ReadPlace(enemy, p.place) &&
                       ReadAny(ExeBase() + kScore, &before);
     p.id = tell ? IdOf(enemy) : 0;
+    if (tell && ReadAny(enemy + kEnemyTreasure, &p.treasure) && p.treasure) OwnTreasure(enemy, p.treasure);
     g_realEnemyDown(enemy, award);
     if (!tell || !ReadAny(ExeBase() + kScore, &after)) return;
     p.points = after - before;
@@ -1697,7 +1948,9 @@ void __fastcall HookAddScore(std::int32_t points) {
 void OnKillPacket(const char* buf) {
     KillPacket p;
     std::memcpy(&p, buf, sizeof(p));
-    if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kKill || p.points < 0 || p.points > kScoreLimit) return;
+    if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kKill || p.points < 0 || p.points > kScoreLimit ||
+        p.treasure < 0 || p.treasure > kMaxCarrier)
+        return;
     for (const float v : p.place)
         if (!std::isfinite(v)) return;
     for (int i = 0; i < g_ownCount; ++i) {
@@ -1716,6 +1969,7 @@ void OnKillPacket(const char* buf) {
     std::memcpy(k.place, p.place, sizeof(k.place));
     k.frames = kKillFrames;
     k.points = p.points;
+    k.treasure = p.treasure;
 }
 
 void OnScorePacket(const char* buf) {
@@ -1729,7 +1983,7 @@ void SharedFrame(Phase now) {
     for (int i = g_ownCount - 1; i >= 0; --i)
         if (--g_own[i].frames <= 0) g_own[i] = g_own[--g_ownCount];
     for (int i = g_killCount - 1; i >= 0; --i)
-        if (--g_kills[i].frames <= 0) {
+        if (now != kPaused && --g_kills[i].frames <= 0) {  // no enemy steps in a pause: the kill waits for them
             static int logged = 0;
             if (logged < kMaxLostKillLogs && ++logged) {  // one run lost 39 kills and nothing has shown why: -1 = this game never had it, 90 or more = gone before the message came
                 int since = -1;
@@ -1737,6 +1991,7 @@ void SharedFrame(Phase now) {
                     if (g_tracked[t].id == g_kills[i].id) since = g_frame - g_tracked[t].frame;
                 Log("gummi kill lost %08X kind %X at %.0f %.0f: last step %d frames ago", g_kills[i].id, g_kills[i].enemyKind, g_kills[i].place[0], g_kills[i].place[1], since);
             }
+            if (g_kills[i].treasure) TreasureAtShip(g_kills[i].treasure);
             g_kills[i] = g_kills[--g_killCount];
             ++g_statLost;
         }
@@ -1849,6 +2104,15 @@ void GummiFlightInit() {
             g_playEffect = reinterpret_cast<decltype(g_playEffect)>(ExeBase() + kPlayEffect);
         if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kDropOrbs), kDropOrbsBytes, sizeof(kDropOrbsBytes)) == 0)
             g_dropOrbs = reinterpret_cast<decltype(g_dropOrbs)>(ExeBase() + kDropOrbs);
+        // A kill's treasure, all three or none (TODO 5.2f): without them their kills give orbs only, as before.
+        if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kTreasureRow), kTreasureRowBytes, sizeof(kTreasureRowBytes)) == 0 &&
+            std::memcmp(reinterpret_cast<const void*>(ExeBase() + kTreasureGot), kTreasureGotBytes, sizeof(kTreasureGotBytes)) == 0 &&
+            std::memcmp(reinterpret_cast<const void*>(ExeBase() + kTreasureSpawn), kTreasureSpawnBytes, sizeof(kTreasureSpawnBytes)) == 0) {
+            g_treasureGot = reinterpret_cast<decltype(g_treasureGot)>(ExeBase() + kTreasureGot);
+            g_treasureSpawn = reinterpret_cast<decltype(g_treasureSpawn)>(ExeBase() + kTreasureSpawn);
+            g_treasureRow = reinterpret_cast<decltype(g_treasureRow)>(ExeBase() + kTreasureRow);  // last: SpawnTreasure tests this one
+        }
+        Log("gummi flight: their kills' treasure %s (forced failure case %d)", g_treasureRow ? "shared" : "off (a check failed): orbs only", TreasureFail());
         if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + kScriptRoll), kScriptRollBytes, sizeof(kScriptRollBytes)) == 0)
             g_scriptRandom = reinterpret_cast<std::uint32_t*>(ExeBase() + kScriptRandom);
     }
@@ -1867,8 +2131,54 @@ void GummiFlightInit() {
                           HookFunction(kShipsMade, kShipsMadeBytes, sizeof(kShipsMadeBytes), reinterpret_cast<void*>(HookShipsMade),
                                        reinterpret_cast<void**>(&g_realShipsMade), "Gummi flight ships made");
         Log("gummi flight: the other player's ships %s (forced failure case %d)", made ? "on" : "off (a hook failed): not shown", ExtraFail());
+        // Their guns (TODO 5.2e) need the ships; without this hook they fire their lasers only.
+        const bool guns = made && HookFunction(kShipGuns, kShipGunsBytes, sizeof(kShipGunsBytes), reinterpret_cast<void*>(HookShipGuns),
+                                               reinterpret_cast<void**>(&g_realShipGuns), "Gummi flight ship guns");
+        Log("gummi flight: the other player's guns %s", guns ? "on" : "off");
     }
     Log("gummi flight: %s", g_on ? "on: both players' flights start, pause and end together" : "off (a hook failed)");
+}
+
+// TODO 5.2g: the treasure this save took in the flight that just ended (carriers' items and the clear's rewards), by row bit
+// and item, so both games' logs can be compared.
+// At each flight's tips (a Retry's too: it doesn't fill the blueprints again, F1355): what this save has, this mission's
+// treasure rows, and no treasure spawned yet. The table is read only while its owner pointer still holds it.
+void TreasureStart() {
+    g_spawnedCount = g_missionRowCount = 0;
+    g_treasureStartReady = true;
+    for (int w = 0; w < kTreasureWords; ++w) g_treasureStartReady &= ReadAny(ExeBase() + kTreasureBits + w * sizeof(std::uint32_t), &g_treasureStart[w]);
+    std::int32_t route = 0, mission = 0, rows = 0;
+    std::uintptr_t table = 0, owner = 0;
+    if (!GummiMenuRouteMission(&route, &mission) || !ReadAny(ExeBase() + kTreasureTable, &table) || !ReadAny(ExeBase() + kTreasureOwner, &owner) ||
+        !table || table != owner || !ReadAny(table + 4, &rows) || rows <= 0 || rows > kMaxTreasureRows)
+        return;
+    for (std::int32_t r = 0; r < rows && g_missionRowCount < kMaxSpawned; ++r) {
+        const std::uintptr_t row = table + kTreasureRows + r * kRowBytes;
+        std::uint32_t where = 0;
+        MissionRow m {};
+        if (!ReadAny(row + kRowWhere, &where) || !ReadAny(row, &m.bit) || !ReadAny(row + kRowItem, &m.item)) return;
+        if ((where & 0xFF) != static_cast<std::uint32_t>(route) || (where >> 8 & 0xFF) != static_cast<std::uint32_t>(mission)) continue;
+        m.carrier = static_cast<std::uint8_t>(where >> 16);
+        g_missionRows[g_missionRowCount++] = m;
+    }
+}
+
+void LogTreasureTaken() {
+    g_treasureStartReady = false;
+    char text[kMaxTreasureLogs * 24 + 1] = {};
+    int count = 0, used = 0;
+    for (int w = 0; w < kTreasureWords; ++w) {
+        std::uint32_t now = 0;
+        if (!ReadAny(ExeBase() + kTreasureBits + w * sizeof(std::uint32_t), &now)) return;
+        for (std::uint32_t got = now & ~g_treasureStart[w]; got; got &= got - 1) {
+            const std::uint32_t bit = w * 32 + static_cast<std::uint32_t>(std::countr_zero(got));
+            const MissionRow* const m = std::find_if(g_missionRows, g_missionRows + g_missionRowCount, [bit](const MissionRow& r) { return r.bit == bit; });
+            const bool known = m != g_missionRows + g_missionRowCount;
+            if (count++ < kMaxTreasureLogs)
+                used += std::snprintf(text + used, sizeof(text) - used, " %u/%X/%u", bit, known ? m->item : 0u, known ? m->carrier : 0u);
+        }
+    }
+    Log("gummi flight: treasure this flight: %d new (bit/item/carrier:%s; this mission's rows %d)", count, count ? text : " none", g_missionRowCount);
 }
 
 bool GummiFlightFlying() {
@@ -1894,7 +2204,10 @@ void GummiFlightFrame() {
     if (now != g_mine) {
         Log("gummi flight: we are %s (the other player: %s)", kPhaseName[now], kPhaseName[g_peer]);
         g_note = nullptr;
+        if ((now == kOutside || now == kTips) && g_mine != kOutside && g_treasureStartReady) LogTreasureTaken();
     }
+    if (now == kOutside && g_mine != kOutside) ForgetFlight();  // any other way out of a flight
+    if (now == kTips && g_mine != kTips && g_mine != kTipsPressed) TreasureStart();
     if (now != kTips && now != kTipsPressed) {
         g_tipsPressed = false;
         g_tipsFrames = 0;

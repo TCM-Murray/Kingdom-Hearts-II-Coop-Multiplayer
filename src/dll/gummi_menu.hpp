@@ -15,5 +15,6 @@ bool GummiMenuPartnerThere(std::int32_t route);
 bool GummiMenuLinked();              // the other game is on the link right now
 std::uint64_t* GummiMenuPressed();   // the pad's pressed bits this frame, nullptr while the module is off
 void GummiMenuCountClear();          // the other player cleared the mission we're on: our save counts it too
+bool GummiMenuRouteMission(std::int32_t* route, std::int32_t* mission);  // the route and mission being flown; false while off
 
 }  // namespace kh2coop
