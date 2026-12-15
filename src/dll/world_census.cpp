@@ -598,7 +598,8 @@ void Called(int k, std::uint64_t* args) {
         if (stickOf) PuppetAfterGetMovement(stickOf);
         if (secondStart) MotionMirrorSendSecondStart(secondMotion);
         if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
-        if (whoAsks) StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args);
+        if (whoAsks)
+            StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args), PuppetHookedPlayer(whoAsks, args);
         if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
         if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
         if (cbThread) NoteCallbackThread(args[0]);
@@ -626,7 +627,8 @@ void Called(int k, std::uint64_t* args) {
     if (stickOf) PuppetAfterGetMovement(stickOf);
     if (secondStart) MotionMirrorSendSecondStart(secondMotion);
     if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
-    if (whoAsks) StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args);
+    if (whoAsks)
+        StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args), PuppetHookedPlayer(whoAsks, args);
     if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
     if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
     if (cbThread) NoteCallbackThread(args[0]);

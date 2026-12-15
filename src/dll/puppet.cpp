@@ -716,6 +716,8 @@ constexpr std::uint64_t kMaxHeldFrames = 3600;
 std::uint64_t g_heldSince = 0;  // frame the hold on the copy started (0 = not held)
 bool g_jumpPlaced = false;       // this hold is a jump both make and the copy took the peer's newest place (below)
 std::uint32_t g_holds = 0;
+std::uint32_t g_hookedPlayerLogs = 0;     // PuppetHookedPlayer lines
+std::uintptr_t g_hookedPlayerThread = 0;  // the hook its last line named: compared only, never read through
 
 bool CopyHeldByScript(std::uintptr_t actor) {
     if (!actor || actor != g_clone) return false;
@@ -848,6 +850,23 @@ void PuppetAfterPadRead(std::uintptr_t thread, bool pressed, int bit, std::uint6
     if (host != now && g_padLogs++ < 40)
         Log("puppet: a script on the Sora copy read button %d %s: the friend's %u, not the host's %u", bit,
             pressed ? "pressed" : "held", now, host);
+}
+
+void PuppetHookedPlayer(std::uintptr_t asker, std::uint64_t* answer) {
+    // Same proof as PuppetAfterPadRead: the thread running now is the copy's hook. Field objects only: bosses keep
+    // aggro.cpp's player (your pick 2026-12-15).
+    std::uintptr_t hook = 0;
+    if (!AvatarLinkIsHost() || !g_clone || !asker || !ReadAny(g_clone + kActorHook, &hook) || !hook ||
+        hook != WorldCensusScriptThread())
+        return;
+    const char* model = ModelOf(asker);
+    const std::uint32_t h = HandleOf(g_clone);
+    if (model[0] != 'F' || model[1] != '_' || !h || static_cast<std::uint32_t>(*answer) == h) return;
+    *answer = (*answer & 0xFFFFFFFF00000000ull) | h;  // the answer's type tag kept
+    if (hook != g_hookedPlayerThread && g_hookedPlayerLogs++ < 20)
+        Log("puppet: %s's script hooked on the Sora copy asked for the player: told the copy, its user (TODO 1.408)",
+            model);
+    g_hookedPlayerThread = hook;
 }
 
 namespace {

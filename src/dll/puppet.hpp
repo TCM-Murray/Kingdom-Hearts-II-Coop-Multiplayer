@@ -116,6 +116,9 @@ void PuppetAfterGetMovement(std::uintptr_t actor);
 // Host, after the game's 0/80 (held) or 0/81 (pressed) for `bit` of pad 0: when `thread` (the script running now) is
 // the one hooked on the copy, *answer becomes the friend's button (a ride's jump out, TODO 1.126).
 void PuppetAfterPadRead(std::uintptr_t thread, bool pressed, int bit, std::uint64_t* answer);
+// Host, after a trap_sysobj_player (1/3) asked by `asker`: a field object's thread hooked on the copy is told the
+// copy, its user, as one player's hooked thread is told the player (F1362, TODO 1.408).
+void PuppetHookedPlayer(std::uintptr_t asker, std::uint64_t* answer);
 // The copy while it is still in this room but not updated for a few frames (a menu or a pause), else 0: not gone,
 // only not to be touched now (PuppetCloneActor is 0 meanwhile).
 std::uintptr_t PuppetCopyPaused();
