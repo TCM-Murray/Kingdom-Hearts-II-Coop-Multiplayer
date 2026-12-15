@@ -752,12 +752,79 @@ def run_repick(copies):
     extras_made(host, m, expect(host, friend), "made B's ship again")
 
 
+LOCKON, LOCKON_BYTES, SIGHT_BYTES = 0xB90, 0x720, 0x38  # gb::LOCKON in gb::PLAYER: 32 sights from +8, state +0x708, count +0x71C
+SIGHT_PLACE, SIGHT_TARGET, SIGHT_GROUP, SIGHT_STATE = 0x08, 0x18, 0x30, 0x34
+ENEMY_NEAR, ENEMY_FLAGS = 0x468, 0x358  # what the target picker sorts by (f32) and the flags whose bit 1 it needs (L2377)
+
+
+def sights(c):
+    """The lock-on's state and its busy sights: (index, state, target, group, place)."""
+    p = ship(c)
+    if not p:
+        return None, ()
+    raw = peek.read(c.game.h, p + LOCKON, LOCKON_BYTES)
+    n = max(0, min(32, struct.unpack_from("<i", raw, 0x71C)[0]))
+    busy = []
+    for i in range(n):
+        o = 8 + i * SIGHT_BYTES
+        st = struct.unpack_from("<i", raw, o + SIGHT_STATE)[0]
+        if st:
+            busy.append((i, st, struct.unpack_from("<Q", raw, o + SIGHT_TARGET)[0], struct.unpack_from("<i", raw, o + SIGHT_GROUP)[0],
+                         struct.unpack_from("<3f", raw, o + SIGHT_PLACE)))
+    return struct.unpack_from("<i", raw, 0x708)[0], tuple(busy)
+
+
+def run_lasers_start(copies):
+    """Measuring run (your report 2026-12-15): what B's lock-on holds around one 100 ms Cross tap 3 s into the flight."""
+    host, friend = copies
+    flight_start(copies)
+    seen, timeline, stop = {}, [], threading.Event()
+    t0 = time.time()
+
+    def poll():
+        last = None
+        while not stop.is_set():
+            try:  # a sample whose read fails (a target freed meanwhile) is skipped, not the whole run
+                st, busy = sights(friend)
+                key = (st, tuple((i, s, t) for i, s, t, _, _ in busy))
+                if key != last:
+                    timeline.append((time.time(), st, busy))
+                    last = key
+                for _, _, t, g, place in busy:
+                    if t and t not in seen:
+                        near = struct.unpack("<f", peek.read(friend.game.h, t + ENEMY_NEAR, 4))[0]
+                        seen[t] = (time.time(), g, place, near, i32(friend, t + ENEMY_FLAGS), vec(friend, t + OBJ_PLACE),
+                                   vec(friend, ship(friend) + OBJ_PLACE))
+            except Exception:
+                pass
+            time.sleep(0.002)
+    poller = threading.Thread(target=poll)
+    poller.start()
+    try:
+        time.sleep(3)
+        tap_at = time.time()
+        print(f"--- copy B taps Cross once (100 ms) at epoch {tap_at:.3f}", flush=True)
+        friend.game.pad.run(["tap", "cross"])
+        time.sleep(3)
+    finally:
+        stop.set()
+        poller.join()
+    for t, st, busy in timeline:
+        print(f"  (info) {t - tap_at:+.3f} s lock-on state {st}: " + (", ".join(f"sight {i} state {s} target {g:X}" for i, s, g, _, _ in busy) or "no busy sight"))
+    for g, (t, group, place, near, flags, own, ours) in seen.items():
+        print(f"  (info) target {g:X} first held {t - tap_at:+.3f} s, group {group}, sight place {place[0]:.0f} {place[1]:.0f} {place[2]:.0f}, "
+              f"+0x468 {near:.1f}, +0x358 bit 1 {flags >> 1 & 1}, its +0x08 {own[0]:.0f} {own[1]:.0f} {own[2]:.0f}, our ship's {ours[0]:.0f} {ours[1]:.0f} {ours[2]:.0f}")
+    check(any(st for _, st, _ in timeline), f"copy B's lock-on was read ({len(timeline)} changes, {len(seen)} targets)")
+    check(all(state(c) == FLYING for c in copies), f"both fly on ({row(host)}; {row(friend)})")
+
+
 LABELS = {"extras_fail1": "[FORCED FAILURE CASE: copy A has no memory for B's ship; B's Teeny Ships still show]",
           "extras_fail2": "[FORCED FAILURE CASE: their Teeny Ships' data missing; only their ship shows]",
           "down": "[TEST SETTING: ships can be shot down, HP set to 1]",
           "treasure": "[TEST SETTING: treasure bits wiped in memory]",
           "treasure_fail": "[FORCED FAILURE CASE: copy A never matches B's carriers; their treasure flies to A's ship]",
-          "repick": "[TEST SETTING: ships can be shot down, HP set to 1]"}
+          "repick": "[TEST SETTING: ships can be shot down, HP set to 1]",
+          "lasers_start": "[TEST SETTING: measuring run, B taps Cross once 3 s into the flight]"}
 
 
 RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (run_lost, []),
@@ -769,7 +836,8 @@ RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (
         "weapons": (run_weapons, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "treasure": (run_treasure, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "treasure_fail": (lambda c: run_treasure(c, forced=True), ["KH2COOP_GUMMI_SHIP_TEST=1", "A:KH2COOP_GUMMI_TREASURE_FAIL=1"]),
-        "repick": (run_repick, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GOD=0"])}
+        "repick": (run_repick, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GOD=0"]),
+        "lasers_start": (run_lasers_start, [])}  # ships on only with GUMMI_SHIP_TEST=1; without, each flies alone (the baseline)
 
 
 def main():
