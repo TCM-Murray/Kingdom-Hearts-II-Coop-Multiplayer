@@ -11448,9 +11448,14 @@ def talk_events(copies, a, out):
                90, copies)
     time.sleep(10)  # the room's start scene
     marks = {c.name: c.mark() for c in copies}
+    import peek
+    span = 13 * 0x114  # the 13 character records: what a pick changed in each game (TODO 1.410)
+    recs = {c.name: peek.read(c.game.h, c.game.base + RECORDS, span) for c in copies}
     first = host if a.by == "A" else friend
-    for me in [first] + ([friend if first is host else host] if a.both else []):
-        examine_spots(copies, a, out, me, marks, w)
+    second = friend if first is host else host
+    for me in [first] + ([second] if a.both else []):
+        # --at-b: the second player's own spots (TODO 1.410: two different weapon picks); else the same spots
+        examine_spots(copies, a, out, me, marks, w, a.at_b if me is second and a.at_b else a.at)
         time.sleep(3)
     time.sleep(6)
     for c in copies:
@@ -11460,12 +11465,23 @@ def talk_events(copies, a, out):
                 or "scene sync:" in l or "CRASH" in l]
         out.append(f"{c.name} ({'host' if c is host else 'friend'}), room now {c.room()}: {len(keep)} lines")
         out.extend("  " + l for l in keep[:80])
-    return all(c.alive() and not c.crash for c in copies)
+        now = peek.read(c.game.h, c.game.base + RECORDS, span)
+        diffs = [f"record {i // 0x114 + 1} +{i % 0x114:#x}: {recs[c.name][i]} -> {now[i]}"
+                 for i in range(span) if now[i] != recs[c.name][i]]
+        out.append(f"  {c.name}'s character records changed: {len(diffs)} bytes")
+        out.extend("    " + d for d in diffs[:40])
+    ok = all(c.alive() and not c.crash for c in copies)
+    if a.at_b:  # two different picks of one kOwnPicks row: each game must run its own
+        own = (find(host.since(marks["A"]), "each game runs its own pick"),
+               find(friend.since(marks["B"]), "running our own pick"))
+        out.append(f"own picks: host's line {len(own[0])}, friend's line {len(own[1])}")
+        ok = ok and all(own)
+    return ok
 
 
-def examine_spots(copies, a, out, me, marks, w):
+def examine_spots(copies, a, out, me, marks, w, spots):
     dirs = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
-    for n, spot in enumerate(s for s in a.at.split(";") if s):
+    for n, spot in enumerate(s for s in spots.split(";") if s):
         x, y, z = (float(v) for v in spot.split(","))
         before = len(find(me.since(marks[me.name]), "(type 0x1E)") + find(me.since(marks[me.name]), "(type 0x1F)"))
         hit = None
@@ -20986,6 +21002,7 @@ def main():
     ap.add_argument("--spawn-count", type=int, default=1)  # room_smoke: how many --spawn (Magnet Burst needs 2+ near, TODO 1.363)
     ap.add_argument("--tri", choices=("both", "host", "friend"), default="both")  # room_smoke: who presses triangle
     ap.add_argument("--at", default="")  # talk_events: the Examine spots, 'X,Y,Z;X,Y,Z'
+    ap.add_argument("--at-b", default="")  # talk_events --both: the second player's own spots (TODO 1.410)
     ap.add_argument("--rc-shots", default="")  # room_smoke: commands (612,619) to screenshot both games through, once
     ap.add_argument("--fade", action="store_true")  # zero_rate: phase 2 holds the enemy's +0x120 bit 3 (TODO 1.389)
     ap.add_argument("--settle", type=float, default=10)  # room_smoke: seconds after the warp before anyone presses

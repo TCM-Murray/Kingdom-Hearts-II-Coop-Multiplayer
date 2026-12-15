@@ -790,6 +790,33 @@ bool SameEvent(const Wait& a, const Wait& b) {
     return a.settings == b.settings && a.arg == b.arg && SamePlace(a.where, b.where);
 }
 
+// Picks each player makes for their own Sora (DECISIONS 'Twilight Town's two weapon picks', TODO 1.410): any of a row's
+// sibling settings agrees with any other, and each game plays its own. Keyed by world, room and evt program.
+struct OwnPick {
+    std::uint8_t world, room;
+    std::uint16_t evt;
+    std::uint32_t first, last;
+};
+constexpr OwnPick kOwnPicks[] = {
+    {0x02, 0x04, 76, 9, 11},  // the Struggle weapons (L2380): matching picks would give both the host's stat bonus
+    {0x02, 0x20, 1, 9, 11},   // the Dream Weapons (F1361): matching picks would give both the host's ability path
+};
+
+const OwnPick* OwnPickOf(const Wait& w) {
+    for (const OwnPick& r : kOwnPicks)
+        if (w.where.world == r.world && w.where.room == r.room && w.where.programs[2] == r.evt &&
+            w.settings >= r.first && w.settings <= r.last)
+            return &r;
+    return nullptr;
+}
+
+// Both players accepted this event: the same one, or two picks of one kOwnPicks row.
+bool Agree(const Wait& a, const Wait& b) {
+    if (SameEvent(a, b)) return true;
+    const OwnPick* r = OwnPickOf(a);
+    return r && r == OwnPickOf(b) && a.arg == b.arg && SamePlace(a.where, b.where);
+}
+
 void CancelMine(const char* why, bool show) {
     if (!g_mine.valid) return;
     g_mine.valid = false;
@@ -841,7 +868,7 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
     g_lastWant = g_frame;
     ++g_eventHolds;
     SendWait(kWant, g_mine, 0);
-    bool theyWait = g_theirs.valid && SameEvent(g_theirs, g_mine);
+    bool theyWait = g_theirs.valid && Agree(g_theirs, g_mine);
     if (theyWait) {
     } else if (inMenuClose) {
         g_lastInfo = g_frame;  // KeepInfo shows it 30 frames on, once the menu is gone for good (F666)
@@ -984,13 +1011,17 @@ void EventsFrame() {
         g_theirs.valid = false;
         Log("scene sync: the other player's wait for settings %u is over (no word from it)", g_theirs.settings);
     }
-    if (g_host && g_mine.valid && g_theirs.valid && SameEvent(g_mine, g_theirs)) {
+    if (g_host && g_mine.valid && g_theirs.valid && Agree(g_mine, g_theirs)) {
         g_goSent = g_mine;
         ++g_goSeq;
         SendWait(kGo, g_goSent, g_goSeq);
         g_run = {g_mine.settings, g_mine.arg, true};
         g_mine.valid = g_theirs.valid = false;
-        Log("scene sync: both players accepted settings %u: it runs in both games", g_goSent.settings);
+        if (g_goSent.settings != g_theirs.settings)
+            Log("scene sync: both players picked (ours settings %u, theirs %u): each game runs its own pick",
+                g_goSent.settings, g_theirs.settings);
+        else
+            Log("scene sync: both players accepted settings %u: it runs in both games", g_goSent.settings);
     }
     if (loading) g_run.valid = false;
     // A Proceed runs from here: the map's player has no Sora tick. Not while a World menu is open: the game's own
@@ -1018,7 +1049,7 @@ void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
         Log("scene sync: the other player accepted settings %u in 0x%02X/0x%02X programs %u/%u/%u%s", p.settings,
             where.world, where.room, where.programs[0], where.programs[1], where.programs[2],
             here ? "" : " (not where we are)");
-        if (here && !(g_mine.valid && SameEvent(g_mine, w))) Info(WaitText(w, false));
+        if (here && !(g_mine.valid && Agree(g_mine, w))) Info(WaitText(w, false));
     } else if (kind == kCancel) {
         if (g_theirs.valid && SameEvent(g_theirs, w)) {
             g_theirs.valid = false;
@@ -1028,12 +1059,22 @@ void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
         if (g_sawGo && p.seq == g_lastGoSeq) return;
         g_sawGo = true;
         g_lastGoSeq = p.seq;
+        const Wait mine = g_mine;
         g_mine.valid = g_theirs.valid = false;
         if (!SamePlace(where, Here())) {
             Log("scene sync: the host's game runs settings %u in 0x%02X/0x%02X; we're elsewhere: not run here",
                 p.settings, where.world, where.room);
             return;
         }
+        if (mine.valid && OwnPickOf(mine) && Agree(mine, w)) {  // each player's own pick (TODO 1.410)
+            g_run = {mine.settings, mine.arg, true};
+            Log("scene sync: the host's game runs its pick, settings %u: running our own pick, settings %u, here",
+                p.settings, mine.settings);
+            return;
+        }
+        if (OwnPickOf(w))  // our pick was gone when the go came: the host's, as before 1.410
+            Log("scene sync: the host's pick, settings %u, comes with no pick of ours held: the host's runs here",
+                p.settings);
         g_run = {p.settings, static_cast<std::int16_t>(p.group), true};
         Log("scene sync: the host's game runs settings %u: running it here too", p.settings);
     }
