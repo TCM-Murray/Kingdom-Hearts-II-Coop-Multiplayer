@@ -35,7 +35,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 1 | 0 |
 | P1 (needed to play well) | 202 | 61 | 70 |
-| P2 (polish) | 45 | 15 | 69 |
+| P2 (polish) | 47 | 16 | 69 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -175,6 +175,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Luxord, story and Data: his desperation move's arena change, with its cards and attacks, will play its camera in both games, as Pete's does (to be made).
 - Xigbar, story and Data: his sniper phase (cameras, scope view and overlay) plays in both games, so both players see where he aims.
 - Xaldin, story and Data: each player earns and spends their own Jumps with their own Learns (the game keeps one count, for one player); one Jump at a time.
+- Twilight Town (the prologue), the Struggle weapons and the Dream Weapons: each player keeps their own pick, so the two Soras can follow different ability paths (built, not yet tried on two PCs).
 
 ## Videos
 **Steam connection and gameplay** (October 11, 2026). Two PCs, host on the left, client on the right; the client joins through the Steam overlay. Combat and the downed/revive animation ([higher quality](https://www.youtube.com/watch?v=IJ1MecbHULk)).

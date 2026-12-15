@@ -622,6 +622,7 @@ Only the rows that were keyed by a field are here. Field facts stated inside oth
 | `actor+4` = the actor's own handle | On every actor in the active list, the u32 at `+4` decodes to the actor itself (`trap_obj_hide` `exe+0x42B640` decodes the argument, then `+4`, then `+0` = the class) | data | Bench pairs 2026-10-12 (session 29, `tools/test_census.py` with `KH2COOP_CENSUS=1 KH2COOP_TRAP_LOG=1`, src/dll/world_census.cpp): census column 'self4' = 1 on… | 2026-10-12 |
 | `actor+8` | Actor handle; GetCharId exe+0x3B5B20 resolves it via exe+0x4AD270. 0 on a removed actor | u32 | Crash reading 0x4C at exe+0x3B5B2C with the stale copy (handle 0) during a room change | 2026-10-05 |
 | `actor+0x10` | A player's movement: the world direction (x, 0, z) from its stick through its camera, `+0x1C` the speed; the stick at rest: its facing as the direction, speed 0 (`exe+0x3A8FA0`). A ride steers its rider by it (1/111) | 4 floats | two-copy bench claymore (F788) | 2026-11-22 |
+| `actor+0x3C` (`kActorScaleW`) | The scale vector's w: scales the whole body, its world matrix's rotation rows (F1364). 1 on most actors; a Bee Careful! swarm (`F_PO090_TT`) runs 0.1 to 1. Copied from the host's for a bound enemy (world sync v9) | f32 | two-copy bench byte diff, Bee Careful! | 2026-12-15 |
 | `actor+0x80` | Effect holder inside the actor (0x30 bytes, L283): +0 the PAX of its set's `.a.us`, from which its motion triggers, its landed hits and `exe+0x3B6670` make effects by id. Ended and filled again in place, at a look change, it keeps working (form_look.cpp) | holder | Two-copy bench `fx_sync1` (F493) | 2026-11-11 |
 | `actor+0x160` | The hooked motion set: a nested set of the actor's own motion file, set by `trap_obj_motion_hook` (1/75) and cleared by `_unhook` (1/76) (F1028) | ptr | host trap log, Data Saïx's Berserk; Ghidra | 2026-11-30 |
 | `actor+0x170` | The motion pointer: the motion being played (the motion controller's +0x18). 0 while a motion number is set = no animation: the model is drawn in its rest pose or its last one (F873) | ptr | Bench `storm_rider --what tpose`: 0 in every T-posed dump, set in every normal one | 2026-11-24 |
@@ -864,6 +865,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1193 | A footstep's sound id is the footstep table row x 1000 + the step id (step 0 plus the turn 0-3 kept at `+0x9BC`) + the floor type x 16, played at the actor's `+0x670` by `exe+0x1DE150`: in one bench run Sora's run played 705016-705019 and its stop 705024. | step and sound trace, two-copy bench steps | 2026-12-07 |
 | F1198 | Setting the Sora copy's speed `+0x1C` to its own walk or run speed (`+0x128` in motion 1, `+0x12C` in 2) after its update's stick write (`exe+0x3D7280`) stops F1191's stop scuff: in one bench run each the copy stepped every 315-335 ms running, 516-535 ms walking. Our DLL does it (TODO 1.246). | two-copy bench steps (run, --tilt 0.6) | 2026-12-07 |
 | F1303 | SetMotion `exe+0x3C86A0`'s fourth argument starts the motion mid-way: Sora's 253 set with start 119 and blend 8 ran on from 119 to its end with no reset. In one bench run the clock `actor+0x19C` read 2 during the blend, then 121. | getup bench, the clock read each frame | 2026-12-12 |
+| F1364 | `actor+0x3C` (the scale vector's w) scales the whole body. A Bee Careful! swarm (`F_PO090_TT`) writes 0.1 there at spawn, and its act L3374 adds 0.03 a frame up to 1; its 8 bees are effects bound to it, so at 0.1 they bunch in one spot. | two-copy bench byte diff, script read with Bdxio | 2026-12-15 |
 
 ### Spawning, targeting and enemy removal
 
@@ -965,6 +967,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1103 | 12/1C's elevator `F_EH110` runs 1/154 `trap_status_secure_mode_start` as it starts (pc 618) and 1/264 `trap_status_secure_mode_end` at the ride's end (pc 2385). In one two-PC run the friend's, bound to the host's 14 ms in, never ran 1/264; our DLL sends neither call. | two-PC run, both logs | 2026-12-04 |
 | F1106 | 1/154 `trap_status_secure_mode_start` sets bit 1 (0x2) of the status word `exe+0x2A11400`; 1/264 clears it. In one bench run the friend copy's 12/1C elevator never ran 1/264: its word stayed 0x18406 and it made none of the host's four `F_EH050`. | two-copy bench `elevator --buildings` | 2026-12-04 |
 | F1111 | A boss's attack starts as one burst of act starts (1/8) by the boss on itself in a single frame: a mode act from its main thread, a chooser act, then the move. The next start from its main thread begins the next attack; no call marks an attack's end. | trap logs of ten Organization bosses | 2026-12-04 |
+| F1362 | The poster spot's Post handlers (`F_TT060`, full decode) capture the user's motion (252; 253 for a chain's third) and place its poster with `trap_bg_show(unit arg 1)` on the motion's trigger 1. The third's loop checks `trap_sysobj_player()`'s capture, not the user's. | host log, script read with Bdxio (-r -b) | 2026-12-15 |
+| F1363 | In one two-PC run, for the client's third Post the host's finisher loop got the host's Roxas from `trap_sysobj_player()` and quit in its first frame (`trap_sysobj_motion_push` at pc 533), so no `trap_bg_show`; the first two Posts placed theirs. | two-PC run, host log | 2026-12-15 |
 - **The texture fade a script starts:** (L2027): Confirmed: see F812.
 - **What a magic thread start returns:** (L2158): trap 2/20 (`exe+0x432CD0`) returns the handle of a 0x10 record whose first word is the new script thread's handle (`exe+0x3C5EC0`, `exe+0x3C4E90`); the thread's actor is at +0x60. Our rule B tag relies on it. Source: Ghidra 2026-11-29. To verify: a tagged object made inside such a thread, not in the callback itself.
 
@@ -1349,6 +1353,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1271 | Sephiroth's fight (04/01, program 75) runs as a mission: `game::kMission`'s flags at +4 read with 0x14 clear during it (a down there took our mission rule). | two-copy bench, our log | 2026-12-11 |
 | F1272 | Sephiroth's combo hook (pc 770, set on the caught Sora at pc 345) pushes motion 0 at pc 806, then a whiteout and whitein at pc 811 and 821, on that Sora's hook thread (`+0xD48`, F798). His block's flash is at pc 10630 and 10692. | two-copy bench, trap log | 2026-12-11 |
 | F1273 | `exe+0x740A88` / `exe+0x740A98` (F869) are not the live camera: through Sephiroth's 664, which has no shot of its own, they held one stale value for 120 frames while the Sora moved. The live camera is `exe+0x718C60 +0x18`. | two-copy bench, two runs | 2026-12-11 |
+| F1358 | In one two-PC run (Twilight Town 02/07, the poster job), the client's Post chain was 448 on one `F_TT060`, then 449 on two neighbours. The host's game ran each callback; the client's Sora played motion 252, 252, then 253. `F_TT060` has a script and collision, no model. | two-PC run, client log, script read with Bdxio | 2026-12-15 |
 
 ### Party, companions and Limits
 
@@ -1612,6 +1617,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1241 | The save menu sets the effect mode `exe+0xB63628` to 3 (another scene's): in two bench runs the friend's game read 1 -> 3 within 30 ms of carrying out Save (command 0x37) at 04/06's save point. Replays of ours that need mode 1 wait or are skipped then. | two-copy bench, mode log, 2 runs | 2026-12-10 |
 | F1242 | A motion started on an actor while the effect mode is 3 faults: its trigger's effect start `exe+0x2C6BD0` reads owner+0x30 as another scene's model (`exe+0x2C5F70`, `exe+0x2FF110`) and faults at `exe+0x1A7B05`. Our capture replay on the copy did so during the friend's save menu (fixed in our DLL). | two-copy bench, 3 faults, 2 runs held | 2026-12-10 |
 | F1243 | In one bench run at Data Luxord (12/12), his three grab hits on the host's Sora (kind 4, reaction 4, its motion 252) started no hit effect in the host's game, so the host had nothing to send (TODO 1.402). | two-copy bench, host's effect hook | 2026-12-10 |
+| F1359 | In the run of F1358, each Post motion 252 in the client's game made the player's motion effects entry 0, then entry 2 (`P_EX110`). The finishing motion 253 made only entry 1, and that third Post put no poster on the client's screen. | two-PC run, client log, your look | 2026-12-15 |
+| F1360 | A Bee Careful! swarm (`F_PO090_TT`) hides its own model when it starts (`trap_obj_hide`) and binds 8 effects (entries 3 to 10), one per bee. In one two-PC run and a two-copy bench the client's bees looked missing: bunched in one spot (F1364), though they could be hit. | two-PC run, two-copy bench, your look | 2026-12-15 |
 
 ### World sync and one brain
 
@@ -1952,6 +1959,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1154 | In one bench run a same-room debug warp freed every listed actor through `exe+0x3B4E80` and most were listed again at their old addresses within a second, as was the one listed actor at a cup retry's load; after the room changes of four runs none were. | bench-only DLL, forms and room changes | 2026-12-06 |
 | F1274 | In five Bailey bench runs (04/08, `HB08_MS102`; saves 8 and 59, spawn hand-off on or off) the friend's game's gauge 0 fell from 100 to 0 in one frame about 4.3 s in, with no pickup. The script sets it every frame (4/8 at pc 178, the trap log folds repeats); with god mode off the host's fell in steps of 2.69 / 1.08. | two-copy benches, six runs | 2026-12-11 |
 | F1275 | `exe+0x3DC650(prize, amount, gauge)` is the prize pickup into a mission gauge: prize in rcx, amount a float in xmm1, gauge in r8d. It calls the add `exe+0x3FB3A0` for the game's own player only. | hook on this build, bench gauge_share | 2026-12-11 |
+| F1361 | In the Station of Serenity (02/20, program 1), the Dream Weapon pick is three sibling settings, 9, 10 and 11, playing scenes 311a, 311b and 311c; settings 76 then sets story flag 0x848. In one two-PC run, the Shield started 10 and the staff 11. | two-PC run logs, room catalog (OpenKH) | 2026-12-15 |
 
 ### Menus, HUD and controller input
 
@@ -2581,6 +2589,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Sephiroth's opening strike 1353:** (L2330): trigger 10 of his motion 204 (collision group 2, clock 49 to 57; he turns to his target from 0 to 57); group 2 is two radius-500 spheres at local z 115 and 596 (about 1100 ahead, 500 aside); atkp 1353 is type 1, combo group 23 like 1354. AQ90's capture motions 252 / 253 turn the Sora's hitbox off (trigger 27); its Keyblade attack 1719 is type 2 (guard). Source: OpenKH files and Ghidra (an agent), 2026-12-10. To verify: his spheres read during motion 204.
 - **Why the far presser is touched (F1252):** (L2331): likely its hit spheres sat near the room's origin, not at its drawn place: in both friend-first runs his dash crossed (0, 0, 0) and the touch came a frame later; in both host-first runs it veered away (places interpolated). Source: Ghidra and logs (an agent), 2026-12-10. To verify: a friend-first `--apart` round logging each Sora's sphere centres and his place each frame.
 - **Sephiroth's combo 1354 follows the player answer:** (L2333): Confirmed: see F1267.
+- **The Post chain's counter:** (L2378): Confirmed: the third Post captures motion 253, see F1362. Lead: only `F_TT060`'s script answers Post (448, 449) (full-decode scan of all 967 object scripts; three others only add 448 to a number); 448 zeroes a counter all spots share (`trap_teamwork_alloc(33, 8)`), each Post adds 1. Source: OpenKH Bdxio, 2026-12-15. To verify: read the block in a bench during a chain.
 
 ### Party, companions and Limits
 
@@ -2747,6 +2756,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The copy's update stops for a few frames at a clash:** (L2295): in the friend's game, when the host's Sora deflects the Large Body's attack, the game skipped its copy's update for over 2 frames (our stamp from `HookPerEntityUpdate`), so `PuppetCloneActor()` read 0 while the copy stood in the room. That it is a hit pause is a guess. Source: bench logs 2026-12-10 (S3, 13 skips). To verify: log the copy's update frames around a clash.
 - **Effect mode 3, and our replays skipped outside mode 1:** (L2296): Confirmed: see F1241.
 - **Who sets the effect mode:** (L2297): `exe+0x2C4440(mode)` keeps the old mode at `exe+0xB6362C` and sets `kEffectMode` (`exe+0xB63628`); `exe+0x2C4420` puts the kept one back. Mode 3 comes from the task scene begins `exe+0x29B590` / `exe+0x29B600` and from `exe+0x1512B0`. Source: Ghidra, 2026-12-10. To verify: a hook on `exe+0x2C4440` logging its caller as the save menu opens (F1241).
+- **What draws the bees:** (L2379): Confirmed: see F1360 and F1364.
 
 ### World sync and one brain
 
@@ -2857,6 +2867,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Spawn descriptors come from the room's ard:** (L2262): `exe+0x3A2030` decodes a spawn group's descriptors from the room's ard file, likely in the file heap. Source: Ghidra, 2026-12-05. To verify: log a descriptor's address in a room with enemies.
 - **A same-room reload's file drop:** (L2273): A same-room reload likely makes the room's own file drop from group 0, as a room change does (F347 covers room changes only). Source: a note in puppet.cpp, 2026-12-06. To verify: the file census at a same-room reload.
 - **What empties the friend's Bailey gauge:** (L2334): Bailey's script sets gauge 0 every frame (4/8 at pc 178), likely to the gates' HP rate (it reads `trap_sheet_hp_rate`). On the friend those calls are held, yet its gauge fell to 0 about 4.3 s in (F1274), by a writer not found (the setter `exe+0x3FA310` is also called through a vtable). Source: logs, 2026-12-11. To verify: log the setter's caller on the friend at the drop.
+- **The Struggle weapon pick:** (L2380): the Sandlot (02/04, program 76) offers it as sibling settings 9, 10 and 11 (scenes 110a, 110b, 110c), each setting story flag 0x821. It and the Dream Weapons (F1361) are the game's only rooms with three sibling settings to pick from. Source: room catalog (OpenKH), 2026-12-15. To verify: a run that picks there, with the settings in the log.
 
 ### Menus, HUD and controller input
 
@@ -3060,6 +3071,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The save CRC table:** (L2098): `exe+0x325E20` builds F119's table with 255 shifts per entry (poly 0x04C11DB7), as OpenKH's SaveDataFactory.cs does; with it all 98 records of both co-op files check offline, so a record copied between files can be re-signed. Source: Ghidra, OpenKH, offline check, 2026-11-25. To verify: load a re-signed file on a bench.
 - **The container's per-account block:** (L2099): file bytes 0x60-0x15F of a co-op save file differ in every byte between the two players' files and stay the same across one account's saves; our co-op loader refuses a file whose header isn't this account's (coop_save.cpp). Source: byte diff of the two co-op files, 2026-11-25. To verify: load the other account's file on a bench.
 - **The chest open reads a shared 8.0:** (L2277): the chest open `exe+0x4025C0` reads the f32 at `exe+0x623BAC` (8.0) twice, and 106 other references read it too: likely a shared constant, not a chest setting. Whether the game's open passes it as the blend is not checked. Source: Ghidra, 2026-12-07. To verify: SetMotion's blend argument traced during a chest open.
+- **The Dream Weapon pick in the record:** (L2381): likely record +0xE (OpenKH `Unk0e`; Sora's at save+0x24FE): the level-up `exe+0x3ECF30` passes it to `exe+0x3ED7D0`, which grants the level row's ability at +8 + pick*2 (0 Sword, 1 Shield, 2 Staff). Which record holds Roxas's pick isn't known. Source: Ghidra, 2026-12-15. To verify: read +0xE before and after a pick in a bench.
 
 ### Gummi Ship and World Map
 

@@ -52,6 +52,7 @@ every use, or the pointer is only compared.
 | :1756 g_quietHit | hit record | ptr + frame | R8+R5 | PuppetQuietHitReaction :3419 | ages out | N |
 | :169 g_debugDoneActors[] | scene Soras (debug command) | ptr | R8 | - | :3245 | N |
 | :2395 g_copyHookSeen, g_ownHookSeen, :2520 g_bodyWatch, statics at :2750, :2761, :3399 | thread or actor (log dedupe) | ptr | R8 | - | never | N |
+| :720 g_hookedPlayerThread | script thread (the copy's last hook, TODO 1.408) | ptr | R8: only compared with `copy+0xD48` read again at each ask | - | never (a reused address only skips one log line) | N |
 
 **Small files**
 | name | kind | holds | rule | check | cleared | Try |
