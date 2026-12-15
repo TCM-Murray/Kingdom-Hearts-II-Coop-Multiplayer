@@ -25,7 +25,9 @@
 // no host match are parked far below the room and removed the same way once the
 // host has none left.
 // A bound enemy also copies the host's height scale (actor+0x34): a Shadow squashes to ~0.1 as it sinks and
-// grows back as it rises, in its own code; without the copy the friend's Shadows stayed flat (TODO 1.2).
+// grows back as it rises, in its own code; without the copy the friend's Shadows stayed flat (TODO 1.2). And its
+// whole-body scale (actor+0x3C): a Bee Careful! swarm starts at 0.1 and its act grows it to 1, so in the friend's
+// game, where the host runs its brain, its 8 bees stayed bunched in one spot (TODO 1.409).
 // Hits from local enemies on our own Sora are dropped (the host's enemies hit
 // our copy in the host's game; those hits are forwarded, see puppet.cpp).
 //
@@ -78,8 +80,9 @@ constexpr std::uintptr_t kActorStats = 0x5C0;       // -> stat channels; HP = fi
 constexpr std::uintptr_t kActorTeam = 0x4DC;        // 1 party, 2 enemies
 constexpr std::uintptr_t kActorObjRow = 0x918;      // -> object table row (u32 id, ..., model @+8)
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
-// Scale vector {x, y, z, 1} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
-constexpr std::uintptr_t kActorScaleY = 0x34;
+// Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
+// w scales the whole body (F1364).
+constexpr std::uintptr_t kActorScaleY = 0x34, kActorScaleW = 0x3C;
 // The motion clock (frames into the motion, +1 a frame; what trap_obj_motion_get_time reads, VERIFIED_OFFSETS).
 constexpr std::uintptr_t kActorMotionClock = 0x19C;
 constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many frames off the host's = set to the host's
@@ -91,7 +94,7 @@ constexpr std::uintptr_t kActorFade = 0xA08;
 constexpr std::uint32_t kFadeRemoveBit = 0x10;
 
 constexpr std::uint32_t kMagic = 0x5732484B;  // "KH2W"
-constexpr std::uint16_t kVersion = 8;  // v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
+constexpr std::uint16_t kVersion = 9;  // v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
 // One frame's packet in parts of at most this many bytes. A whole one was up to ~2,100 bytes and the receiver takes
 // 1,500: in the Land of Dragons' first morale fight (35 enemies and objects) every one was lost and the friend's game
 // showed no enemies (TODO 1.74, two-PC run 2026-10-16). 1,200 also stays under a VPN's MTU (no IP fragments).
@@ -146,10 +149,11 @@ struct EnemySpawn {  // sent after the entries: where each enemy first appeared 
     // friend's game, so Xemnas's platform on its head was up to ~1,000 units from the host's (you + bench,
     // 2026-10-14 22:18).
     float clock;
+    std::uint16_t scaleW;  // its whole-body scale now (actor+0x3C) x 4096; 0 = not known
 };
 #pragma pack(pop)
 static_assert(sizeof(Entry) == 32, "entry layout");
-static_assert(sizeof(EnemySpawn) == 20, "spawn layout");
+static_assert(sizeof(EnemySpawn) == 22, "spawn layout");
 
 bool g_on = false, g_host = false;
 std::uint64_t g_frame = 0;
@@ -318,9 +322,9 @@ void TellHpBar(std::uintptr_t actor, int before, int after, int channel = 0) {
     }
 }
 
-// The actor's height scale for the packet (x 4096, at least 1; 0 = unreadable).
-std::uint16_t ScaleBits(std::uintptr_t actor) {
-    float y = ReadAt<float>(actor + kActorScaleY);
+// The actor's scale at `at` (kActorScaleY or kActorScaleW) for the packet (x 4096, at least 1; 0 = unreadable).
+std::uint16_t ScaleBits(std::uintptr_t actor, std::uintptr_t at) {
+    float y = ReadAt<float>(actor + at);
     if (!std::isfinite(y) || y <= 0.0f) return 0;
     return static_cast<std::uint16_t>((std::min)(65535.0f, (std::max)(1.0f, y * 4096.0f + 0.5f)));
 }
@@ -348,7 +352,8 @@ struct LocalEnemy {
     std::uint8_t traceCollision;
     Entry cached;          // host: state read right after the game's update (actor known valid then)
     bool cachedOk;
-    std::uint16_t cachedScale;  // host: its height scale then, as sent (EnemySpawn::scaleY)
+    std::uint16_t cachedScale;   // host: its height scale then, as sent (EnemySpawn::scaleY)
+    std::uint16_t cachedScaleW;  // host: its whole-body scale then (EnemySpawn::scaleW)
     float cachedClock;          // host: its motion clock then (EnemySpawn::clock)
     std::uint64_t attachedAlone;  // friend: frame since ours is attached and the host's (in our samples) isn't, or 0
     std::uint8_t hostTarget;      // friend: whom the host's enemy goes for (WorldSyncHostTargetOf)
@@ -420,7 +425,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
             le.lastFrame = g_frame;
             le.cached = now;
             le.cachedOk = nowOk;
-            le.cachedScale = ScaleBits(actor);
+            le.cachedScale = ScaleBits(actor, kActorScaleY), le.cachedScaleW = ScaleBits(actor, kActorScaleW);
             le.cachedClock = ReadAt<float>(actor + kActorMotionClock);
             return;
         }
@@ -432,7 +437,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
          false, 0, false, 0, -1, -1, -1, 0xFF, {}, false};
     std::memcpy(e.spawn, reinterpret_cast<const void*>(actor + kActorEntity + kEntityPos), sizeof(e.spawn));
     e.cachedOk = FillEntry(e.cached, actor, e.objId, e.netId, kKindEnemy);
-    e.cachedScale = ScaleBits(actor);
+    e.cachedScale = ScaleBits(actor, kActorScaleY), e.cachedScaleW = ScaleBits(actor, kActorScaleW);
     e.cachedClock = ReadAt<float>(actor + kActorMotionClock);
 }
 
@@ -453,6 +458,7 @@ struct Sample {
     Entry e;
     std::uint16_t scaleY;  // enemies: EnemySpawn::scaleY (0 = not known)
     float clock;           // enemies: EnemySpawn::clock
+    std::uint16_t scaleW;  // enemies: EnemySpawn::scaleW (0 = not known)
 };
 struct Remote {
     std::uint8_t kind;
@@ -556,10 +562,6 @@ const Sample* SampleAt(const Remote& r, std::uint32_t target) {
     for (int i = r.count - 1; i >= 0; --i)
         if (static_cast<std::int32_t>(target - r.hist[i].senderMs) >= 0) return &r.hist[i];
     return r.count ? &r.hist[0] : nullptr;
-}
-std::uint16_t ScaleAt(const Remote& r, std::uint32_t target) {
-    const Sample* s = SampleAt(r, target);
-    return s ? s->scaleY : 0;
 }
 std::uint32_t g_clockFixes = 0;
 // shortcut: our copy attached while the host's says 'not attached' is held 30 frames for the host's attach to arrive
@@ -1316,8 +1318,10 @@ void ApplyEnemy(LocalEnemy& le) {
             target == 2 ? "our Sora" : target == 1 ? "the host's copy" : "neither player");
     }
     le.hostTarget = target;
-    if (std::uint16_t scale = ScaleAt(*r, playback))
-        *reinterpret_cast<float*>(le.actor + kActorScaleY) = scale / 4096.0f;
+    if (const Sample* s = SampleAt(*r, playback)) {
+        if (s->scaleY) *reinterpret_cast<float*>(le.actor + kActorScaleY) = s->scaleY / 4096.0f;
+        if (s->scaleW) *reinterpret_cast<float*>(le.actor + kActorScaleW) = s->scaleW / 4096.0f;
+    }
     // Attached in both games (e.g. grab sync's grab on our Sora): our attachment draws it from its parent's bone,
     // so writing the host's place and facing only bends it (you, 2026-10-14: Data Roxas turned to the right in the
     // clash). Attached only here: written as usual, so a copy left attached isn't stuck there, but not in its first
@@ -1633,7 +1637,7 @@ void SendWorld() {
             if (le.boostKill) entries[c + k].flags |= kFlagBoostKill;  // TODO 3.21
             std::memcpy(spawns[k].pos, le.spawn, sizeof(spawns[k].pos));
             spawns[k].serial = le.serial;
-            spawns[k].scaleY = le.cachedScale;
+            spawns[k].scaleY = le.cachedScale, spawns[k].scaleW = le.cachedScaleW;
             spawns[k].clock = le.cachedClock;
         }
         next += e;
@@ -2118,7 +2122,8 @@ void KeepLate(const Header& h, const Entry* entries, const EnemySpawn* spawns, i
         }
         bool enemy = e.kind == kKindEnemy && i >= companions;
         r->hist[at] = {h.senderMs, e, enemy ? spawns[i - companions].scaleY : std::uint16_t{0},
-                       enemy ? spawns[i - companions].clock : 0.0f};
+                       enemy ? spawns[i - companions].clock : 0.0f,
+                       enemy ? spawns[i - companions].scaleW : std::uint16_t{0}};
         if ((at > 0 && static_cast<std::int32_t>(r->hist[at].senderMs - r->hist[at - 1].senderMs) <= 0) ||
             (at + 1 < r->count && static_cast<std::int32_t>(r->hist[at + 1].senderMs - r->hist[at].senderMs) <= 0))
             Log("world: BUG late sample out of time order (netId %u, slot %d of %d)", e.netId, at, r->count);
@@ -2206,9 +2211,10 @@ void WorldSyncOnPacket(const char* buf, int n) {
         if (r->count && h.seq <= r->lastSeq && h.seq + 600 > r->lastSeq) continue;  // late: newest only
         constexpr int kHist = static_cast<int>(sizeof(r->hist) / sizeof(Sample));
         if (r->count == kHist) std::memmove(&r->hist[0], &r->hist[1], (kHist - 1) * sizeof(Sample)), --r->count;
-        std::uint16_t scale = e.kind == kKindEnemy && i >= companions ? spawns[i - companions].scaleY : 0;
-        float clock = e.kind == kKindEnemy && i >= companions ? spawns[i - companions].clock : 0.0f;
-        r->hist[r->count++] = {h.senderMs, e, scale, clock};
+        const bool enemy = e.kind == kKindEnemy && i >= companions;
+        r->hist[r->count++] = {h.senderMs, e, enemy ? spawns[i - companions].scaleY : std::uint16_t{0},
+                               enemy ? spawns[i - companions].clock : 0.0f,
+                               enemy ? spawns[i - companions].scaleW : std::uint16_t{0}};
         r->lastSeq = h.seq;
         r->missed = 0;
     }
