@@ -5262,4 +5262,11 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - **Bench (`test_census.py room --slot 57 --seconds 15`, Monitor 2, DLL 1dc83d3bbc07), PASS:** both logs: `| sora 60/60 slot1 41/41 slot2 70/70`; no forced-failure run (a label check).
 - **Commit (your OK to bench it; not pushed):** 167a0e1, then this docs commit.
 - **Where it stops:** 1dc83d3bbc07 installed on this PC, not the friend's b10b6525bab9 (repack before the next two-PC run); no game copy left running.
-- **Docs touched:** TODO 8.3 (done).
+- **Docs touched (first part):** TODO 8.3 (done).
+- **Your ask: one `shortcut:` from the debt, `game_over.cpp:65` and `:120`, with the benches they need.**
+- **:65 (the friend's press of the host's choice waited 60 frames after its menu showed):** the press now waits for the menu to read its list (`exe+0x2F9440`, gummi_flight.cpp's hook, `g_listSeen` at this menu, this frame or the last). Not-there branch: if the list is never seen, the 20 s give-up now gives the friend its buttons back (before, they stayed blocked). Test setting `KH2COOP_TEST_GO_NO_LIST=1` hides the list read. Bench `xcontinue` gained `--early` (the host presses Continue from its menu's first frame) and the forced case's check.
+- **Benches (DLL f123b16cea71, Monitor 1, your word today: benches on Monitor 1 until further notice), PASS all three:** `xcontinue --early` [normal run]: both menus read their list 7 frames after they showed, the friend's Continue taken at the first press, both back in the field, Xemnas bound again. `xcontinue --early --env KH2COOP_TEST_GO_NO_LIST=1` [FORCED FAILURE CASE]: the friend's 'couldn't be pressed in 20 s', its buttons back, its own Continue, both back in the field. `cup_retry` [normal run]: Retry and Quit held until both picked the same, then ran in both games; 7 frames in all four menus (F1365).
+- **:120 (the host holds its pick 3 s for the other game's menu):** not changed. The comment's 'send the Game Over object' alone would be worse under lag: the host's menu can be up before the friend's 'my Game Over started' arrives, so the host would read 'not at Game Over' and run its pick alone at once. Asked you how to go on.
+- **Commit (not pushed):** 8738a10, then this docs commit.
+- **Debt counts:** `shortcut:` 77 -> 76; `__try`, hooks, addresses and `Read` helpers unchanged (`g_listSeen` is a frame number, no object kept).
+- **Docs touched (this part):** VERIFIED_OFFSETS F1365 (new).

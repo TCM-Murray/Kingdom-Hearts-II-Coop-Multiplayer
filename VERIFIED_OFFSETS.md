@@ -2108,6 +2108,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1162 | Mickey's last-HP exit `exe+0x416030`, run for the loser's Mickey, clears the kept Sora `exe+0x2A11268` too: in one bench run it read 0 right after, with the player pointer `exe+0x2A105D0` back on the lying Sora. | two-copy bench mickey_real, the loser's log | 2026-12-06 |
 | F1302 | Motion 253 (Sora's get-up, the Mickey rescue's, 288 frames) holds the lying pose from frame 0 to about 120, has him pushing up by 135 and on his feet by 150, standing and stretching to about 225; the Keyblade comes back at 238 (its trigger). | bench contact sheet, every 15 frames | 2026-12-12 |
 | F1304 | Motion 253 doesn't wrap: Sora stays on its last frame (clock 288) until another motion is set. | getup bench, the clock read each frame | 2026-12-12 |
+| F1365 | The Game Over menu reads its list through `exe+0x2F9440` from 7 frames after the Game Over object `exe+0x2AE8050` reaches its menu state (+0x10 = 6), both the Continue / Load menu and a mission's Retry / Quit one; a press injected then is taken the first time. | xcontinue --early and cup_retry benches | 2026-12-16 |
 
 ### Cutscenes and cameras
 
