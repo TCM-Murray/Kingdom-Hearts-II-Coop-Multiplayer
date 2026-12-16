@@ -235,6 +235,10 @@ Kind KindOf(int table, int index) {
         return kRoom;
     } else if (table == 8 && index == 2) {  // trap_obj_set_xyzrot (exe+0x3B65F0: actor+0x680, +0x9B8 bit 3 on)
         return kState;
+    } else if (table == 5 && index == 32) {
+        // trap_eh22_path_play (dragon, stage, flag): the ship fight's dragon moves the room's path, which carries Sora
+        // (L2389). Unsent, the friend's Sora stayed at the rail's start (TODO 1.50, F1099; your pick 2026-12-04).
+        return kActor;
     }
     return kNone;
 }
@@ -1060,6 +1064,34 @@ void EndOwnTwin(const Event& e) {
             g_mirrorFrame - was.frame, run, static_cast<unsigned long long>(was.fx), flags, maker);
 }
 
+// TODO 1.50: the host's stage call 5/32 runs on our bound dragon, but the call writes into the current minigame with no
+// check (L2224, L2386): only while it is the ship fight's and running. Flag 0 plays a stage backward (F1373).
+constexpr std::uintptr_t kMiniGameActive = 0x54, kPathState = 0x120;  // u8, s32 (L2387)
+bool g_testStageMiss = false;  // KH2COOP_TEST_STAGE_MISS=1 (bench only): each one refused, the not-there branch
+std::uint32_t g_stagesRun = 0;
+bool StageCallTakes(const Event& e) {
+    const std::uintptr_t exe = ExeBase();
+    std::uintptr_t mg = 0, vtable = 0;
+    std::uint8_t active = 0;
+    const char* why = g_testStageMiss ? "TEST (KH2COOP_TEST_STAGE_MISS)"
+                      : !ReadAny(exe + game::kMiniGame, &mg) || !mg ? "no minigame runs here"
+                      : !ReadAny(mg, &vtable) || vtable != exe + game::kSidecarVtable ? "the minigame here isn't the ship fight's"
+                      : !ReadAny(mg + kMiniGameActive, &active) || !active ? "the ship fight's path isn't running yet"
+                            : nullptr;
+    const int stage = static_cast<int>(static_cast<std::uint32_t>(e.args[0])), flag = static_cast<int>(static_cast<std::uint32_t>(e.args[1]));
+    if (why) {
+        Log("world mirror: the host's stage call 5/32 (stage %d, flag %d) not run: %s", stage, flag, why);
+        return false;
+    }
+    std::int32_t state = 0;
+    ReadAny(mg + kPathState, &state);
+    // shortcut: one call at a time, as the game takes them: one made while our path still moves is dropped by the game
+    // (L2388); the played runs leave 655+ frames between a stage's end and the next call. A queue if a run loses one.
+    Log("world mirror: the host's stage call 5/32 (stage %d, flag %d) runs here%s (%u so far)", stage, flag,
+        state ? ": our path still moves, the game may drop it" : "", ++g_stagesRun);
+    return true;
+}
+
 // TODO 1.390 (your pick 2026-12-10, L2325): the host's 1/353 (start_mpdrive) on its copy of our Sora, run on our Sora.
 // The call reads our sheet (+0x5C0) and the MP Charge time through +0x148 with no checks: each is checked first.
 std::uint32_t g_mpDrivesSent = 0, g_mpDrivesRun = 0, g_mpDrivesDropped = 0;
@@ -1269,6 +1301,7 @@ void Run(const Event& e) {
         }
         args[2] = kTagAddr | h;
     }
+    if (e.table == 5 && e.index == 32 && !StageCallTakes(e)) return;
     bool direct = kind == kEffectStartPos || kind == kPrizeAt || kind == kSheetRate;  // a game function, not the call
     auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(e.table, index));
     if (!fn && !direct) {
@@ -1781,6 +1814,8 @@ void WorldMirrorInit(bool host) {
     g_twinEnd = EnvInt("KH2COOP_TWIN_END", 1) != 0;
     g_testFxMiss = EnvInt("KH2COOP_TEST_FX_MISS", 0);
     g_testMpDriveMiss = EnvInt("KH2COOP_TEST_MPDRIVE_MISS", 0) == 1;
+    g_testStageMiss = EnvInt("KH2COOP_TEST_STAGE_MISS", 0) == 1;
+    if (g_testStageMiss) Log("world mirror: TEST (KH2COOP_TEST_STAGE_MISS): the host's ship fight stage calls are refused");
     if (g_testMpDriveMiss) Log("world mirror: TEST (KH2COOP_TEST_MPDRIVE_MISS): the host's MP drains on our Sora are dropped");
     if (g_testFxMiss > 0)
         Log("world mirror: TEST (KH2COOP_TEST_FX_MISS=%d): a fake event at every %d-th effect of ours we hold, so the "

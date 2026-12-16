@@ -347,4 +347,9 @@ constexpr std::uintptr_t kGameOver = 0x2AE8050;     // the Game Over object whil
 constexpr std::uintptr_t kCrowdAreas = 0x2AF8410;
 constexpr std::uintptr_t kCrowdAreaCount = 0x2AF8AA0;  // s32
 
+// The current minigame, a Ti::MiniGame (0 none; L2387). In the ship fight (12/16) a Ti::MG_EHSidecar: +0x54 set while
+// it runs, +0x120 its path's state (0 still, 1 forward, 2 back); 5/32 writes its request with no check (L2224, L2388).
+constexpr std::uintptr_t kMiniGame = 0x2B59840;
+constexpr std::uintptr_t kSidecarVtable = 0x603F78;  // Ti::MG_EHSidecar's vtable
+
 }  // namespace kh2coop::game
