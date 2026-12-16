@@ -1043,7 +1043,8 @@ extern "C" __declspec(dllexport) void OnFrame() {
     std::memcpy(status + 3 + sizeof(hp), maxHp, sizeof(maxHp));
     if (std::memcmp(status, g_lastStatus, sizeof(status)) == 0) return;
     std::memcpy(g_lastStatus, status, sizeof(status));
-    Log("frame %llu world 0x%02X room 0x%02X door 0x%02X | sora %u/%u donald %u/%u goofy %u/%u",
+    // slot1/slot2: whoever holds the party slot below Sora (a boss in some fights), not always Donald and Goofy
+    Log("frame %llu world 0x%02X room 0x%02X door 0x%02X | sora %u/%u slot1 %u/%u slot2 %u/%u",
         static_cast<unsigned long long>(g_frame - 1), world, room, door,
         hp[0], maxHp[0], hp[1], maxHp[1], hp[2], maxHp[2]);
 }
