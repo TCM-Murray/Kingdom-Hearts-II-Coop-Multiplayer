@@ -102,7 +102,7 @@ struct PlayedHit {
     float revengeBefore, revengeAfter;
 };
 bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const HitShape& shape, const std::uint8_t* attackData,
-                   float revengeMult = 1.0f, PlayedHit* out = nullptr);
+                   float revengeMult = 1.0f, PlayedHit* out = nullptr, bool quiet = false);  // quiet: no reaction (1.397)
 // Tells an actor's scripts of a hit whose damage we applied ourselves (the friend's claim on a boss part, TODO
 // 1.277), as the game's hit handler does after its own damage. `stat` = the HP channel that was hit.
 bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat);

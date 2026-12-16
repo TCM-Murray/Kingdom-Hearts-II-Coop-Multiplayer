@@ -1823,20 +1823,26 @@ bool ClaimEnemyHit(std::uintptr_t v, std::uintptr_t h) {
 // trap_damage_is_reaction for it answers 0 (world_census.cpp asks PuppetQuietHitReaction after the call; the state
 // reaction may rewrite +0x26 first, L1607). The hit record is rebuilt per victim (+0x18 is 2 right after the apply).
 // Alone nobody can hit a boss that holds you: the reaction cut Data Luxord's penalty on the copy (bench 2026-11-20).
-std::uintptr_t g_quietHit = 0;
+// TODO 1.397 (your picks 2026-12-09): the friend's hit PuppetPlayHit plays on an enemy holding our Sora is cut the same
+// way: its record while it plays (world_sync.cpp PlayEnemyHit asks), compared only.
+std::uintptr_t g_quietHit = 0, g_quietPlayed = 0;
 std::uint64_t g_quietHitFrame = 0;
 std::uint32_t g_quietHits = 0, g_quietAnswers = 0;
 void QuietHeldCopyHit(std::uintptr_t v, std::uintptr_t h) {
     __try {
-        std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
-        if (!sora || HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != sora) return;
-        if (GrabSyncHolding(v) != 2) return;
+        const bool played = h == g_quietPlayed;
+        if (!played) {
+            std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
+            if (!sora || HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != sora) return;
+            if (GrabSyncHolding(v) != 2) return;
+        }
         *reinterpret_cast<std::uint32_t*>(h + 0x18) |= 1;
         g_quietHit = h;
         g_quietHitFrame = g_frame;
         if (g_quietHits++ < 40)
-            Log("held copy hit: our Sora's hit on our %s while it holds the copy: its damage %d kept, no reaction (no "
-                "flinch, its script's is_reaction 0)", ModelOf(v), *reinterpret_cast<const std::int32_t*>(h + 0x28));
+            Log("held copy hit: %s on our %s while it holds %s: its damage %d kept, no reaction (no flinch, its script's "
+                "is_reaction 0)", played ? "the friend's hit" : "our Sora's hit", ModelOf(v),
+                played ? "our Sora" : "the copy", *reinterpret_cast<const std::int32_t*>(h + 0x28));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -1958,7 +1964,8 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     g_ownMoveHit = false;
     if (whole) WorldSyncClaimHitDone();
     else ScaleOwnRevenge(v, h);
-    if (v && AvatarLinkIsHost() && GrabSyncLastHooked(v) == 2) QuietHeldCopyHit(v, h);  // TODO 1.257 case B
+    if (v && AvatarLinkIsHost() && (h == g_quietPlayed || GrabSyncLastHooked(v) == 2))
+        QuietHeldCopyHit(v, h);  // TODO 1.257 case B, 1.397
     if (boundNet) {
         int hpAfter = -1;
         __try {
@@ -3459,7 +3466,7 @@ static bool CopyHeld(const char* use) {
 }
 
 bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const HitShape& shape, const std::uint8_t* attackData,
-                   float revengeMult, PlayedHit* out) {
+                   float revengeMult, PlayedHit* out, bool quiet) {
     if (out) *out = {};
     if (!(info & kHitInfoValid) || !g_clone || !CopyHeld("the friend's hit")) return false;
     bool ok = false, built = false;
@@ -3494,6 +3501,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
             std::uint32_t told = g_tells[kTellMain];
             g_replayShape = &shape;
             g_replayHit = g_playHit;
+            g_quietPlayed = quiet ? reinterpret_cast<std::uintptr_t>(g_playHit) : 0;
             reinterpret_cast<PFN_PlayerReaction>(fn)(reinterpret_cast<void*>(cls), actor, g_playHit);
             ok = true;
             if (out) *out = {static_cast<int>(g_tells[kTellMain] - told), false, revenge, valueBefore, value ? *value : 0.0f};
@@ -3508,6 +3516,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
     }
     g_replayShape = nullptr;
     g_replayHit = nullptr;
+    g_quietPlayed = 0;
     // Also after a fault later in the handler: the game's hit apply marks the record once it took the HP.
     if (out) out->applied = built && (*reinterpret_cast<const std::uint32_t*>(g_playHit + 0x18) & 2) != 0;
     return ok;

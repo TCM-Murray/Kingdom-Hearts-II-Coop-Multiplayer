@@ -10530,10 +10530,13 @@ def luxord_cards(copies, a, out):
     until the host's Sora leaves the
     penalty and its die / card are over and it is P_EX100 again (45 s at most; the friend swings all along), sampling
     the player slot's model, motion and +0x18C bit 14 (the capture). A host loss is tested only
-    if the copy's swings were stopped on him ('no hit (no reaction') after it, else NOT TESTED. Tested, it passes with
+    if a friend hit was played whole on him in his hold (TODO 1.397), else NOT TESTED. Tested, it passes with
     Luxord's own die / card call in the host's trap log (`trap_player_dice` / `trap_player_capture_form` trap lines),
-    none sent to the friend for its Sora meanwhile (the wrong Sora), no `trap_mission_failed`, its Sora out of 254, and
-    each `func_obj_control_off` of his followed by his `control_on` (F753: a hit after the die cut it).
+    none sent to the friend for its Sora meanwhile (the wrong Sora), no `trap_mission_failed`, its Sora out of 254,
+    each `func_obj_control_off` of his followed by his `control_on` (F753: a hit after the die cut it), each played
+    hit quiet and no `trap_damage_is_reaction` = 1 by him before his last control_on. --spare N: at the host's loss his
+    HP is set to N (bosshp) so a friend hit in the hold would kill; at his control_off the friend stops swinging and his
+    HP goes back to its max; also passes only with a kill spared in the hold ('while it holds our Sora') and none at 0.
     A friend's loss is reported only. Up to --pick tries (default 6); stops after 2 tested host losses."""
     if a.race:
         return luxord_race(copies, a, out)
@@ -10554,7 +10557,7 @@ def luxord_cards(copies, a, out):
         except bench.Failed as e:
             out.append(f"SETUP FAILURE (try {n}): {e}")
             return False
-        stop, go = threading.Event(), threading.Event()
+        stop, go, calm = threading.Event(), threading.Event(), threading.Event()
 
         def mash(c, combo):
             slot = lambda b: ["hold", b, "35", "wait", "35"]
@@ -10563,6 +10566,9 @@ def luxord_cards(copies, a, out):
             while combo and not go.is_set() and not stop.is_set():
                 c.game.pad.run(["tap", "triangle", "wait", "8"])  # ~4 a second until the host's loss
             while not stop.is_set():
+                if combo and calm.is_set():  # --spare: no friend swing after his control_off (his HP is low)
+                    time.sleep(0.05)
+                    continue
                 c.game.pad.run(seq)
 
         def put_near(c, d):
@@ -10599,7 +10605,15 @@ def luxord_cards(copies, a, out):
             if result and result[:2] == ("host", "lost"):
                 end, formed = time.time() + 45, False
                 go.set()
+                if a.spare:
+                    bench.debug("A", 13, a.spare)  # bosshp: a friend hit in his hold would now kill him
                 while time.time() < end:  # the friend swings until the host's Sora is back from the die / card
+                    if a.spare and not calm.is_set():  # his control_off: the hold's last part; no friend hit after it
+                        new = host.since(seen)
+                        seen += len(new)
+                        if any(" trap 1/42 func_obj_control_off" in l and "B_EX150_LV99" in l for l in new):
+                            calm.set()
+                            bench.debug("A", 13, 99999)  # back to his max
                     if time.time() - put >= 2.0:
                         put = time.time()
                         put_near(friend, 120.0)
@@ -10618,7 +10632,7 @@ def luxord_cards(copies, a, out):
                         back = True
                         time.sleep(2)
                         break
-                    time.sleep(0.25)
+                    time.sleep(0.02 if a.spare and not calm.is_set() else 0.25)
         except bench.Failed as e:
             stop.set()
             out.append(f"FAIL (try {n}): {e}")
@@ -10648,18 +10662,33 @@ def luxord_cards(copies, a, out):
         # 2026-11-24: 4.2 s after it, with its own trap_obj_hook on the copy).
         wrong = [l for l in after[:on_at] if "sent to the friend for its Sora" in l and "B_EX150_LV99" in l]
         early = [l for l in after[:on_at] if "hit: B_EX150_LV99" in l and "attacker the Sora copy" in l]
+        # TODO 1.397: the friend's hits in his hold play whole (its sound, his script told) with no reaction: each one
+        # 'held copy hit: the friend's hit', none of his is_reaction = 1 before his last control_on (luxord_mirror's).
+        ons = [i for i, l in enumerate(after) if " trap 1/43 func_obj_control_on" in l and "B_EX150_LV99" in l]
+        hold = after[:ons[-1] if ons else len(after)]
+        whole = [l for l in hold if "friend hit our#" in l and "B_EX150_LV99" in l and "played whole" in l]
+        quiet = [l for l in hold if "held copy hit: the friend's hit on our B_EX150_LV99" in l]
+        react = [l for l in hold if "trap_damage_is_reaction" in l and "= 1 by B_EX150_LV99" in l]
+        spared = [l for l in hold if "world: friend hit our#" in l and "B_EX150_LV99" in l and "while it holds our Sora: " in l]
+        killed = [l for l in whole if "-> 0;" in l]
+        if a.spare:
+            out.append(f"  --spare {a.spare}: kill spared in his hold {len(spared)}, hits that took him to 0 {len(killed)}")
+            out.extend("    " + l[13:200] for l in (spared[:3] + killed[:2]))
         changes = samples
         out.append(f"  own die / card calls {len(own)}, sent to the friend meanwhile {len(wrong)}, Game Over "
                    f"{len(failed)}, swings stopped {len(nohit)}, 'by its capture' lines {len(bycap)}, back to P_EX100 {left}, "
                    f"his control off {coff} / on {con} (F753: on must follow), the copy's hits on him before his "
-                   f"control_on {len(early)}")
+                   f"control_on {len(early)}; in his hold the friend's hits played whole {len(whole)}, quiet "
+                   f"{len(quiet)}, his is_reaction = 1 {len(react)}")
         out.append(f"  host's player (s, model, motion, capture bit) changes: {changes[:14]}")
         out.extend("    " + l[:200] for l in (own + wrong + failed)[:6])
-        if not nohit:
+        out.extend("    " + l[13:220] for l in (whole[:4] + quiet[:2] + react[:4]))
+        if not whole:
             untested += 1
-            out.append("  NOT TESTED: no swing of the copy stopped on him after the loss")
+            out.append("  NOT TESTED: no friend hit played whole in his hold")
             continue
-        tested.append(bool(own) and not wrong and not failed and left and con >= coff and not early)
+        tested.append(bool(own) and not wrong and not failed and left and con >= coff and len(quiet) >= len(whole)
+                      and not react and (not a.spare or (bool(spared) and not killed)))
         if len(tested) >= 2:
             break
     out.append(f"host losses tested: {tested}, untested {untested}")
@@ -21122,6 +21151,7 @@ def main():
     ap.add_argument("--warp", default="")  # apart: W,R,P1,P2,P3 in hex instead of the 1000 Heartless; ended_loop: W,R,P
     ap.add_argument("--triangle", action="store_true")  # apart: tap triangle too (reaction commands, TODO 1.144)
     ap.add_argument("--race", action="store_true")  # rodeo: Rodeo pressed late (TODO 1.255); luxord_cards: both press at once
+    ap.add_argument("--spare", type=int, default=0)  # luxord_cards: his HP at the host's loss, so a friend hit in the hold would kill (TODO 1.397)
     ap.add_argument("--fx-census", action="store_true")  # xemnas: live effects and their particles every 1 s
     ap.add_argument("--winner", choices=("A", "B"), default="A")  # mickey_coop: who wins the roll (test setting)
     ap.add_argument("--end", choices=("rescue", "over", "nobody"), default="rescue")  # mickey_coop: how it ends
@@ -21280,7 +21310,8 @@ def main():
              "KH2COOP_TEST_ONE_HIT": "one hit kills an enemy", "KH2COOP_TEST_BLADE_DELAY_MS": "the copy's Keyblade built late",
              "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
              "KH2COOP_NET_SIM": "simulated lag and loss",
-             "KH2COOP_TEST_GEAR_EPOCH_HOLD_MS": "the friend's game takes the host's new gear set late"}
+             "KH2COOP_TEST_GEAR_EPOCH_HOLD_MS": "the friend's game takes the host's new gear set late",
+             "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction"}
     tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if v not in ("", "0") and
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
@@ -21299,6 +21330,8 @@ def main():
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
             ["KH2COOP_TEST_GO_NO_LIST=1 (the friend's Game Over menu never seen reading its list)"]
             if a.scenario == "xcontinue" and any("GO_NO_LIST=1" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_LOUD_HELD_HIT=1 (the friend's hits in a hold keep their reaction)"]
+            if any("LOUD_HELD_HIT=1" in e for e in a.env) else []) + (
             ["--over-ap (the host's Donald at his max AP)"] if getattr(a, "over_ap", False) else []) + (
             ["--zero-tags (the host's Donald tags read all its own)"] if getattr(a, "zero_tags", False) else []) + (
             [{"99": "the host's bag at 99 of the friend's gift",
@@ -21308,6 +21341,8 @@ def main():
               "late": "the friend's party entry dropped 3 s after its strip"}[a.strip].join((f"--strip {a.strip} (", ")"))]
             if getattr(a, "strip", "") in ("99", "reload", "load", "alone", "late") and not (
                 a.strip == "load" and getattr(a, "companion", 0)) else [])
+        if getattr(a, "spare", 0):
+            tests = tests + [f"Luxord's HP set to {a.spare} at the host's loss, back to max at his control_off"]
         title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env) or '(default settings)'}"
                  + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "  [normal run]")
                  + (f"  [TEST SETTING: {', '.join(tests)}]" if tests else ""))

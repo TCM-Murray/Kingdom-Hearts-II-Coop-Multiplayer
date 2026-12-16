@@ -1416,6 +1416,7 @@ std::uint32_t g_hitClaimsSent = 0, g_hitClaimsPlayed = 0;
 // the host whole, as its hits on objects with no stat block do, and is run there through the game's own hit handler
 // (PlayEnemyHit); the copy's swing lands none on such an enemy. KH2COOP_PLAY_FRIEND_HITS=0: as before (both PCs).
 bool g_playHits = true;
+bool g_testLoudHeld = false;       // KH2COOP_TEST_LOUD_HELD_HIT=1 (bench only): 1.397's played hits keep their reaction
 bool g_playingHit = false;         // host: such a hit is running: its HP change is not the copy's own swing's
 // Friend: the enemy whose running hit goes whole, and the hit, sent once the game's hit apply returned
 // (WorldSyncClaimHitDone): compared only, and cleared there.
@@ -2043,6 +2044,8 @@ void WorldSyncInit(bool host) {
     g_hitClaims = EnvInt("KH2COOP_HIT_CLAIMS", 1) == 1;
     g_ownHitsOnly = g_on && EnvInt("KH2COOP_OWN_HITS_ONLY", 1) == 1;
     g_playHits = EnvInt("KH2COOP_PLAY_FRIEND_HITS", 1) == 1;
+    g_testLoudHeld = EnvInt("KH2COOP_TEST_LOUD_HELD_HIT", 0) == 1;
+    if (g_testLoudHeld) Log("world: TEST (KH2COOP_TEST_LOUD_HELD_HIT=1): a friend's hit during a hold of our Sora keeps its reaction");
     char mult[32];
     if (EnvStr("KH2COOP_REVENGE_MULT", mult, sizeof(mult))) {
         for (char* p = mult; *p; ++p)
@@ -2313,7 +2316,7 @@ void WorldSyncOnParts(const char* buf, int n) {
 // class hit entry, as the game runs our own hits: its sound, the attacker, HP by the game's own rules from the raw
 // damage, the reaction, the scripts' damage callbacks (once), the class's flinch. Your ruling 2026-11-24: the friend's
 // view counts, so every hit that landed there is played, however late. False = it takes HP only, kept as an HP claim
-// for the enemy's next update (ApplyClaims): while the enemy's script holds a player (TODO 1.257, 'damage, no
+// for the enemy's next update (ApplyClaims): while the enemy's script holds the copy (TODO 1.257, 'damage, no
 // reaction'; a kill is held back there), with no copy to stand in as its attacker, or when the game's handler left
 // before the damage (L2046): the friend's damage still counts (TODO 1.40).
 // The game's hit builder (exe+0x3CE740, L2278) gives a hit no damage and no reaction when the victim's sheet rate for
@@ -2353,7 +2356,10 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
                 gone ? gone : "nothing left to take");
         return true;
     }
-    if (GrabSyncHoldsPlayer(actor)) return false;
+    // While its script holds the copy, HP only (TODO 1.257). While it holds our Sora it plays whole as our Sora's hit on
+    // one holding the copy does (TODO 1.397, your picks 2026-12-09): no reaction (PuppetPlayHit's quiet), no kill below.
+    const int holds = GrabSyncHolding(actor);
+    if (holds == 2) return false;
     // Your pick 2026-12-07 (TODO 1.385): where the host's game would give the hit no damage and no flinch (a zero rate,
     // set by the enemy's script for a move), the friend's hit takes HP only: the move plays out as in the host's game.
     if (ZeroRateFor(actor, c.attack)) {
@@ -2372,6 +2378,12 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
         return false;
     }
     int damage = c.damage;
+    // A hold can't end in a kill (ApplyClaims' spare, your rule 2026-10-14); the game's apply takes at most this (L2382).
+    if (holds == 1 && !stat && damage >= before) {
+        damage = before - 1;
+        Log("world: friend hit our#%u %s for %d while it holds our Sora: %s", netId, model, c.damage,
+            damage > 0 ? "HP kept at 1" : "no damage (at 1 HP)");
+    }
     // The game's rule: Mickey's hits leave a boss at 1 HP at least (TODO 1.109, as ApplyClaims).
     if (!stat && damage >= before && model && model[0] == 'B' && model[1] == '_' && MickeyTheirsOut()) {
         damage = before - 1;
@@ -2380,7 +2392,7 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
     }
     PlayedHit out {};
     g_playingHit = g_recordingClaim = true;  // the handler records the copy as its attacker: not a hit of this frame's own
-    bool played = PuppetPlayHit(actor, damage, c.info, c.shape, c.attack, c.revenge, &out);
+    bool played = PuppetPlayHit(actor, damage, c.info, c.shape, c.attack, c.revenge, &out, holds == 1 && !g_testLoudHeld);
     g_playingHit = g_recordingClaim = false;
     if (!out.applied) {
         if (g_hitsHpOnly < 60)
