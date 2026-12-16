@@ -2682,7 +2682,10 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
         if (r.objId & 0xF0000000u) continue;  // event actors and other special ids
         // Scenery each game makes for itself (the Light Cycle track's walls): never made here for the host's (TODO
         // 1.274: 60 walls made twice in one bench, and a fault in the factory on one of them, F852).
-        if (OwnScenery(r.objId)) continue;
+        // Rides too (skateboards, the tornado, carpets): each game spawns its own from its own record and never tracks
+        // the host's, so one made here never counted as taken and another was made every 5 s (two PCs 2026-12-16,
+        // 02/05: 24 boards for the host's serial 247).
+        if (OwnScenery(r.objId) || IsCarrier(r.objId, r.serial)) continue;
         // TODO 1.192 (your pick A, F540): an NPC whose serial we can't find yet is never made: our room's own comes
         // (F541, by serial), and a made one has no spawn group (L309; the friend's crash, F542). The serial-less make
         // (the BC wardrobe) stays.
