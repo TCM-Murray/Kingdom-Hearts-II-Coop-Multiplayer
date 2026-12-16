@@ -342,8 +342,11 @@ struct SimPacket {
     int len;
     char data[1400];
 };
-SimPacket g_simQueue[512];
-int g_simCount = 0;
+// The wire: a ring of packets in send order, made when the simulator is on. 8192 hold 5 s of a busy host's sends
+// (about 600 a second in an Underdrome round; 512 held under 1 s: the late-friend bench, TODO 8.11).
+std::vector<SimPacket> g_simQueue;
+int g_simHead = 0, g_simCount = 0;
+SimPacket& SimAt(int i) { return g_simQueue[(g_simHead + i) % g_simQueue.size()]; }
 int g_simLatency = 0, g_simJitter = 0;
 float g_simLoss = 0.0f;  // percent
 bool g_sim = false, g_simReorder = false;
@@ -373,15 +376,15 @@ void SimWire(const void* data, int len) {  // the simulated wire: loss, then lat
         ++g_simDropped;
         return;
     }
-    if (g_simCount == 512 || len > static_cast<int>(sizeof(SimPacket::data))) {
+    if (g_simCount == static_cast<int>(g_simQueue.size()) || len > static_cast<int>(sizeof(SimPacket::data))) {
         ++g_simFull;
         return;
     }
     int jitter = g_simJitter ? std::rand() % (2 * g_simJitter + 1) - g_simJitter : 0;
     std::uint32_t due = NowMs() + static_cast<std::uint32_t>((std::max)(0, g_simLatency + jitter));
-    if (!g_simReorder && g_simCount && static_cast<std::int32_t>(due - g_simQueue[g_simCount - 1].due) < 0)
-        due = g_simQueue[g_simCount - 1].due;  // in order: not before the packet sent ahead of it
-    SimPacket& p = g_simQueue[g_simCount++];
+    if (!g_simReorder && g_simCount && static_cast<std::int32_t>(due - SimAt(g_simCount - 1).due) < 0)
+        due = SimAt(g_simCount - 1).due;  // in order: not before the packet sent ahead of it
+    SimPacket& p = SimAt(g_simCount++);
     p.due = due;
     p.len = len;
     std::memcpy(p.data, data, len);
@@ -420,12 +423,19 @@ void FlushSim() {
             g_simRateHead = 0;
         }
     }
+    if (!g_simReorder) {  // in send order, the due ones at the front
+        for (; g_simCount && static_cast<std::int32_t>(now - SimAt(0).due) >= 0; --g_simCount) {
+            SendNow(SimAt(0).data, SimAt(0).len);
+            g_simHead = (g_simHead + 1) % static_cast<int>(g_simQueue.size());
+        }
+        return;
+    }
     int kept = 0;  // the queue stays in send order: the due ones go in it, the rest close up
     for (int i = 0; i < g_simCount; ++i) {
-        if (static_cast<std::int32_t>(now - g_simQueue[i].due) >= 0) {
-            SendNow(g_simQueue[i].data, g_simQueue[i].len);
+        if (static_cast<std::int32_t>(now - SimAt(i).due) >= 0) {
+            SendNow(SimAt(i).data, SimAt(i).len);
         } else {
-            if (kept != i) g_simQueue[kept] = g_simQueue[i];
+            if (kept != i) SimAt(kept) = SimAt(i);
             ++kept;
         }
     }
@@ -1229,6 +1239,7 @@ void AvatarLinkInit() {
         if (c) g_simRate = static_cast<std::uint32_t>((std::max)(0, std::atoi(c + 1))) * 1024;
         g_sim = g_simLatency > 0 || g_simJitter > 0 || g_simLoss > 0 || g_simRate > 0;
         g_simReorder = EnvInt("KH2COOP_NET_SIM_REORDER", 0) == 1;
+        if (g_sim) g_simQueue.resize(8192);
         std::srand(GetCurrentProcessId());
     }
     g_interpMs = EnvInt("KH2COOP_INTERP_MS", 100);
