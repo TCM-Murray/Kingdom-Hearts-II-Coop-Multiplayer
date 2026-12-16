@@ -1356,6 +1356,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1273 | `exe+0x740A88` / `exe+0x740A98` (F869) are not the live camera: through Sephiroth's 664, which has no shot of its own, they held one stale value for 120 frames while the Sora moved. The live camera is `exe+0x718C60 +0x18`. | two-copy bench, two runs | 2026-12-11 |
 | F1358 | In one two-PC run (Twilight Town 02/07, the poster job), the client's Post chain was 448 on one `F_TT060`, then 449 on two neighbours. The host's game ran each callback; the client's Sora played motion 252, 252, then 253. `F_TT060` has a script and collision, no model. | two-PC run, client log, script read with Bdxio | 2026-12-15 |
 | F1368 | Data Luxord's penalty on the held host's Sora ran to his die and control_on while the friend's hits, played through his class hit entry `exe+0x3F8CE0`, carried F759's cut. Without the cut his `trap_damage_is_reaction` (pc 3341) answered 1 and no die came. | two-copy bench luxord_cards, a forced run without the cut | 2026-12-16 |
+| F1381 | In one two-PC run (Twilight Town 02/0C) the moving sack `F_TT110` offered Jump on 507 with `trap_command_override` (1/165) only to the host's Sora, which pressed it; our DLL sent the friend no offer. The trashcan `F_TT100` offered Jump 508 for the sack the same way. | two-PC run 2026-12-16, host trap log | 2026-12-17 |
 
 ### Party, companions and Limits
 
@@ -1880,6 +1881,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1378 | The host's 5/32 run in the friend's game on its bound dragon moves the friend's Sora along its own path with the host's: after three calls both Soras were at z about -66,585, the friend's x its own. Fixed in our DLL (TODO 1.50). | two-copy bench ship_stage, both logs | 2026-12-16 |
 | F1379 | In one bench run with the friend's ride still bound to the host's (F1098) and the stages run, the friend's game drew its bike at the host's spot with no Riku on it, and its own Sora standing beside it, off any bike. | two-copy bench ship_stage, the friend's screenshot | 2026-12-16 |
 | F1380 | In 12/16 the current minigame `*(exe+0x2B59840)` was set, its vtable `exe+0x603F78` (Ti::MG_EHSidecar) and its +0x54 non-zero each time the host's stage call reached the friend's game. | two-copy bench ship_stage, our guard passed 3 of 3 | 2026-12-16 |
+| F1382 | In one two-PC run (Axel, 02/14) the host's hit 1.1 s into Axel's motion 242 (Clear Light 443, his capture holding the friend's copy) started his hit act, motion 11. Our DLL logged no reaction cut for it (TODO 1.257). | two-PC run 2026-12-16, host trap log | 2026-12-17 |
 
 ### Rooms, loading and missions
 
@@ -2608,6 +2610,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Why the far presser is touched (F1252):** (L2331): likely its hit spheres sat near the room's origin, not at its drawn place: in both friend-first runs his dash crossed (0, 0, 0) and the touch came a frame later; in both host-first runs it veered away (places interpolated). Source: Ghidra and logs (an agent), 2026-12-10. To verify: a friend-first `--apart` round logging each Sora's sphere centres and his place each frame.
 - **Sephiroth's combo 1354 follows the player answer:** (L2333): Confirmed: see F1267.
 - **The Post chain's counter:** (L2378): Confirmed: the third Post captures motion 253, see F1362. Lead: only `F_TT060`'s script answers Post (448, 449) (full-decode scan of all 967 object scripts; three others only add 448 to a number); 448 zeroes a counter all spots share (`trap_teamwork_alloc(33, 8)`), each Post adds 1. Source: OpenKH Bdxio, 2026-12-15. To verify: read the block in a bench during a chain.
+- **The moving sack's Jump on:** (L2390): Confirmed: the 1/165 offer of 507 to the host's Sora, see F1381. Lead: `F_TT110` has no REACTION collision; it offers 507 while `trap_sysobj_player` is within 300 units and not captured, and adds 0.05 a frame to mission gauge 0 (-0.2 while that player is captured in motion 2). Its callback answers 507 and 508 (Jump). Source: OpenKH Bdxio, 2026-12-17. To verify: gauge 0 read while each player rides.
 
 ### Party, companions and Limits
 
@@ -2841,6 +2844,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The current minigame object:** (L2387): Confirmed: the pointer, the vtable and +0x54 in 12/16, see F1380. Lead: `*(exe+0x2B59840)` is the game's one Ti::MiniGame (set by `exe+0x549390`, cleared by `exe+0x549320`, `exe+0x549470`, `exe+0x5494A0`). In 12/16 it is a Ti::MG_EHSidecar: vtable `exe+0x603F78`, made by `exe+0x554690`, kind +0x4C 5, active +0x54. Layout: +0x80 previous and +0xC0 current path matrix, +0x110 stage, +0x114 time, +0x118 point, +0x120 state (0 still, 1 forward, 2 back), +0x124 / +0x128 the pending stage and flag. Source: Ghidra, 2026-12-16. To verify: read it live in 12/16.
 - **The ship fight's path tasks:** (L2388): `exe+0x5538D0` takes the pending request each frame while no event runs, through `exe+0x5546C0`, which does nothing while +0x120 != 0, then clears it: a 5/32 that comes while a stage still plays is lost. `exe+0x553AB0` moves the time forward or back to the stage's end. Source: Ghidra, 2026-12-16. To verify: two 5/32 calls a few frames apart in one game.
 - **What moves the ship fight's riders:** (L2389): Confirmed: the ride sits on its Sora and a 5/32 moves the friend's, see F1374, F1378. Lead: the minigame gives the player `*(exe+0x2A105D0)` action 0x35 (`exe+0x557390`: moved with the path matrix, local z pinned at 1000.0 `exe+0x789848`) and the first listed 0x841 action 0x36 (`exe+0x557580`: placed on the player). Source: Ghidra, 2026-12-16. To verify: log the player's action in 12/16.
+- **Axel's Clear Light 443:** (L2391): `B_EX110`'s handler captures its user in motion 255 and starts an act at code 10229 (motion 242, then `W4560` = 0, a flag only his act choices read); thread L303 only flashes white. His fire thread L12313 keeps its own phase (1 burns, taking HP at pc 12864; 2 fades its effects); what sets 2 isn't found. Source: OpenKH Bdxio, host log, 2026-12-17. To verify: the phase read after a Clear Light alone.
 
 ### Rooms, loading and missions
 
