@@ -626,7 +626,7 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 ## Track 8: housekeeping
 - [x] ~~**8.1** `AGGRO_LOG=1` off in `start_host.bat` and the friend's ini for play sessions.~~ Superseded by 7.3 (e5220e9): `AGGRO_LOG` left both files and follows `DEV_LOGS`; play mode is `DEV_LOGS=0`.
 - [ ] **8.2** Trim the research logging.
-- [ ] **8.3** The HP log line shows the boss in the "goofy" slot (cosmetic).
+- [x] **8.3** The HP log line shows the boss in the "goofy" slot (cosmetic). **Done** (167a0e1): the line names the two party slots `slot1` and `slot2`; bench `room` (save 57) shows them in both logs.
 - [x] **8.4** Version control: on GitHub, public, GPL-3.0-or-later.
 - [ ] **8.5** Cosmetic: Cure's effect drawn on the copy's Keyblade.
 - [x] **8.6** The link build ID didn't change with every build, so two different DLLs could talk without the warning. **Done on two PCs 2026-11-11/12:** the ID is the DLL's own SHA-256 (first 4 bytes); a different package was refused, and the F3 panel shows both builds (d48cecd, your OK).

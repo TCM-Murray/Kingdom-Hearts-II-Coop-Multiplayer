@@ -5253,3 +5253,13 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - **Your word: commit what's left and push:** 9767f39 the weapon picks (not tried in-game: the bench can't reach the pedestals), then this docs commit; all pushed to origin.
 - **Where it stops:** b10b6525bab9 installed on this PC (hash checked), the picks built in; no game copy or bench left running.
 - **Docs touched (this part):** TODO 1.408 and 1.409 (built), 1.410 (built); README's P2 row 45 / 18 / 69 and the picks line; DECISIONS: the picks row's status, a new row 'A field object's script hooked on the other player's Sora'; VERIFIED_OFFSETS F1360 (corrected), F1361, F1362, F1363, F1364 (new), keyed row `actor+0x3C`, L2378 (corrected), L2379 (confirmed), L2380, L2381 (new); LIVENESS_INVENTORY puppet.cpp row.
+
+## Session 107 (2026-12-16): the HP log line's slot labels (TODO 8.3)
+- **Your ask:** something small for the last 3% of the week's usage; your pick: 8.3.
+- **Change (`kh2coop.cpp`, the HP line every 30 frames):** the two party slots below Sora (`kSoraSlot` minus `0x278` each) are labelled `slot1` and `slot2`, not `donald` and `goofy`: whoever holds the slot shows there (Cerberus in one fight, line 620's note). No tool in `tools/` reads the line.
+- **Build:** `deploy.py` exit 0; DLL 1dc83d3bbc07, the installed copy the same hash, the new label in it. It replaces the friend-matching b10b6525bab9 on this PC: the friend's package needs a repack before the next two-PC run.
+- **Debt counts:** unchanged from session 106 (the diff adds one comment line and changes one string; no `__try`, `shortcut:`, hook, address or `Read`).
+- **Bench (`test_census.py room --slot 57 --seconds 15`, Monitor 2, DLL 1dc83d3bbc07), PASS:** both logs: `| sora 60/60 slot1 41/41 slot2 70/70`; no forced-failure run (a label check).
+- **Commit (your OK to bench it; not pushed):** 167a0e1, then this docs commit.
+- **Where it stops:** 1dc83d3bbc07 installed on this PC, not the friend's b10b6525bab9 (repack before the next two-PC run); no game copy left running.
+- **Docs touched:** TODO 8.3 (done).
