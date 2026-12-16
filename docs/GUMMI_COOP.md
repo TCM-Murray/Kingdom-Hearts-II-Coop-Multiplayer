@@ -113,8 +113,9 @@ Asked 2026-11-07. Answers are filled in as you give them.
 12. **One Abort, one Start at launch:** **Abort wins**: both go back where vanilla's Abort goes, with
     'Host/Client aborted'.
 13. **Pause in flight:** **both pause**, as in the field; only the one who paused uses the pause menu. **Changed
-    2026-12-14 (not built, TODO 5.2c):** both stay paused until both are out of their pause menu, each using their own
-    (its options are each player's own); see DECISIONS.
+    2026-12-14 (built and benched 2026-12-16, TODO 5.2c):** both stay paused until both are out of their pause menu,
+    each using their own (its options are each player's own); the first to leave waits locked, its Continue row reading
+    'Waiting for the Host.' / '... Client.', and a quit waits the same way; see DECISIONS.
 14. **Both ships down, or Retry from the flight's pause menu:** a Retry from the pause **restarts the route for
     both** (vanilla Retry). Both ships down (changed 2026-11-08): **the Host picks for both** on the Game Over list:
     Retry, Gummi Menu or World Map.
