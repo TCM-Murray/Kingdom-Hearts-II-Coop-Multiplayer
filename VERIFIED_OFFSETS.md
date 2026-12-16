@@ -1060,6 +1060,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1261 | On a save point (save 59's room 04/06) the MP recharge left fell about 12 times faster (3000 gone in about 1.6 s) and HP rose by 1 a frame. | two-copy bench, save 59 | 2026-12-10 |
 | F1262 | The friend's Magnega pull hits are attack 658 (reaction 5); in one bench run (save 45, three Soldiers) each took 14 HP; each Soldier's HP on the host fell by the friend's HP-only claims alone (100 to 0), the copy's own 658 hits dropped by our DLL. | two-copy bench, enemy god off | 2026-12-10 |
 | F1264 | In one two-PC run the friend's Reflega (command 0xB3) made barrier attack 573, whose script read its reflect count each frame; burst attack 574 came only after a barrier that counted above 0 (1 cast of 5). Sephiroth's spheres (object 0x912) raised no count in the friend's game. | two-PC run, client trap log | 2026-12-10 |
+| F1367 | The hit apply `exe+0x3D3BA0` takes no more than the hit's `+0x28`. In one bench run a friend hit played on Data Luxord at 3 HP with `+0x28` cut to 2 left him at 1, and two with `+0x28` 0 left him at 1. | Ghidra; two-copy bench luxord_cards --spare 3 | 2026-12-16 |
 
 ### RCs and grabs
 
@@ -1354,6 +1355,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1272 | Sephiroth's combo hook (pc 770, set on the caught Sora at pc 345) pushes motion 0 at pc 806, then a whiteout and whitein at pc 811 and 821, on that Sora's hook thread (`+0xD48`, F798). His block's flash is at pc 10630 and 10692. | two-copy bench, trap log | 2026-12-11 |
 | F1273 | `exe+0x740A88` / `exe+0x740A98` (F869) are not the live camera: through Sephiroth's 664, which has no shot of its own, they held one stale value for 120 frames while the Sora moved. The live camera is `exe+0x718C60 +0x18`. | two-copy bench, two runs | 2026-12-11 |
 | F1358 | In one two-PC run (Twilight Town 02/07, the poster job), the client's Post chain was 448 on one `F_TT060`, then 449 on two neighbours. The host's game ran each callback; the client's Sora played motion 252, 252, then 253. `F_TT060` has a script and collision, no model. | two-PC run, client log, script read with Bdxio | 2026-12-15 |
+| F1368 | Data Luxord's penalty on the held host's Sora ran to his die and control_on while the friend's hits, played through his class hit entry `exe+0x3F8CE0`, carried F759's cut. Without the cut his `trap_damage_is_reaction` (pc 3341) answered 1 and no die came. | two-copy bench luxord_cards, a forced run without the cut | 2026-12-16 |
 
 ### Party, companions and Limits
 
@@ -2501,6 +2503,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **An actor's hit spheres:** (L2328): `exe+0x40B140` fills the list at `*(actor+0x640)` only while `+0x9B8` bit 10 is set; each centre is a bone matrix times `+0x808` times its offset (`exe+0x3C9C00`, `exe+0x3B50F0`), at list+0x30+40 per sphere, so zero bone matrices put it at (0, 0, 0). Source: Ghidra (an agent), 2026-12-10. To verify: a Sora's centres read each frame against its place.
 - **Motion-trigger attacks and clashes:** (L2329): a motion trigger's attack has vtable `exe+0x5CE6C0`, constructor `exe+0x40F1C0`, sweep `exe+0x40F610`. Attack-against-attack clashes run `exe+0x3D08E0` then `exe+0x3D10C0` / `exe+0x3D2140`, each noting the other attack in its owner's `+0xC98` (the once-per-actor bits, `exe+0x3CF7D0`). Source: Ghidra (an agent), 2026-12-10. To verify: a hook on `exe+0x3D10C0` during a block.
 - **Knockback by hit kind:** (L2332): `exe+0x3CED30(hit)` maps the kind `hit+0x27` to a class: 3, 6, 8, 10, 13, 16, 18 give 3; 4, 7, 9, 11, 15, 17 give 4; 1 and 12 give 1. Class 4: `exe+0x3CEAB0` and `exe+0x3CEA00` read the record's +0xC / +0xE unless both are 0; others: `exe+0x3CEAB0` reads +0xC unless 0x7FFF, `exe+0x3CEA00` takes defaults (`*(exe+0x2AE5760)+0x24`). Source: Ghidra, 2026-12-10. To verify: a hit at kind 3 and at 4, its push read.
+- **The hit apply never takes more than the hit's damage:** (L2382): Confirmed: no more than `hit+0x28`, see F1367. It lowers it to the channel's floor when the class check +0xA8 agrees, or to 1 under the victim's bit 15 states; the boss entry `exe+0x3F8CE0` (via `exe+0x3DBB90`) writes no `hit+0x28` first. Source: Ghidra, 2026-12-16. To verify: a hit on an enemy at its channel's floor.
 
 ### RCs and grabs
 
