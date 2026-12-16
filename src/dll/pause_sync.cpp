@@ -13,8 +13,9 @@
 // player made (not ones we caused by injecting Start). When the peer's epoch
 // moves on and its state differs from ours, we press Start once: to pause only
 // if we're in a fight with no menu open, to unpause only from the combat pause;
-// the press is retried if it doesn't take. The Gummi flight's pause (menu 0x0B) is shared the same way; it closes
-// through its list (gummi_flight.cpp), so only the one who paused uses it and a Retry reaches both.
+// the press is retried if it doesn't take. The Gummi flight's pause (menu 0x0B) opens the same way; each player uses
+// their own list, and leaving it waits until the other leaves theirs (gummi_flight.cpp, TODO 5.2c). A close of theirs
+// closes ours through the list (a safety net: it comes only once ours may go), and a Retry reaches both.
 //
 // The other player's fight pause our Start press can't follow (we're out of a fight, a cutscene or a flight): our game
 // shows the wait screen (link_menu.cpp, screen 3) with who paused, until they close it (TODO 1.286, 2026-11-25).
@@ -83,7 +84,6 @@ bool g_pressFor = false;
 // shortcut: frame counts for a press to work (45) and for the pad to read as let go after one that did (6).
 // Real state: the pad's pressed bits and the menu's own open / close steps. TODO 8.11.
 constexpr std::uint64_t kPressFrames = 45, kReleaseFrames = 6;
-bool g_following = false;              // this pause was opened by the other player
 bool g_closeRetry = false;             // our player picked Retry in the flight's pause
 bool g_peerRetry = false;              // the other player's last close was a Retry
 int g_close = 0;                       // for the flight's pause list: 1 close it, 2 pick Retry
@@ -389,8 +389,6 @@ int PauseSyncScreen(const char** line) {
 
 std::uint8_t PauseSyncOpenMenu() { return ReadExe<std::uint8_t>(game::kOpenMenu); }
 
-bool PauseSyncFollowing() { return g_following; }
-
 bool PauseSyncHowToUp() { return g_on && g_howToUp; }
 
 bool PauseSyncMatching() { return g_on && g_pressFor && g_frame <= g_expectUntil; }
@@ -428,7 +426,6 @@ void PauseSyncFrame() {
             g_expectUntil = 0;
             g_nextPress = g_frame + kReleaseFrames;  // it worked: no need to wait out the rest
         }
-        g_following = paused && ours;
         g_close = 0;
         if (paused) g_closeRetry = false;
         if (ours) {

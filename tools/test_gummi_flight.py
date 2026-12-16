@@ -3,10 +3,21 @@
 Usage: py tools/test_gummi_flight.py [main] [down] [lost]     (default: all three; each starts its own pair)
 
   main  ships locked at full HP. The tips window waits for both, in each order, and the two flights start together; a pause
-        by either pauses both, the other's list is inert, closing reaches both; a Retry from the pause restarts both; the
-        first at the results list waits; then only the Host's list responds: Retry restarts both, World Map takes both back.
+        by either pauses both (pause scenes below); a Retry from the pause restarts both; the first at the results list
+        waits; then only the Host's list responds: Retry restarts both, World Map takes both back.
+  pause  TODO 5.2c (your picks 2026-12-16), the flight's pause shared like the field's: a pause by either opens both; each
+        player's own list works (an option row flips only their own options block); the first to leave (Start) waits, the
+        game paused in both and the rail still, its options still work; the other's Start lets both go; both leaving at
+        once; a Retry while the other waits restarts both.
+        Then the waiting player's own Retry; a quick tap (copy B frozen under 2.5 s so its pause comes late: A's second Start
+        waits 'about to pause', B's pause still opens and B's Start lets both go); B in the Advice Log (menu still 0B) while
+        A waits, A's Retry restarts B only once B is back in its list.
+  pause_net  as pause on the usual link simulated (KH2COOP_NET_SIM=30,20,0.3,256).
+  pause_nohold  [FORCED FAILURE CASE] the pause scene with KH2COOP_TEST_NO_FLIGHT_HOLD=1: the first to leave doesn't wait.
+  pause_lost  the other game closes while one waits in its pause: the one left flies on alone.
   down  mortal ships (KH2COOP_GOD=0) set to HP 1 at the start, nobody steering. Both shot down: the Host picks Retry for both. Then the Host's ship is
-        kept alive from outside and the Client quits through the pause: that counts as shot down, it waits on the Game
+        kept alive from outside and the Client quits through the pause while the Host is in its own (the quit waits until
+        the Host leaves it, TODO 5.2c): that counts as shot down, it waits on the Game
         Over list until the Host has finished, the Host's clear counts in the Client's save (its record is wiped first, in
         memory only), and the Host picks Gummi Menu for both.
   lost  the Host's game closes while the Client is held at the tips: the Client's flight starts alone.
@@ -40,6 +51,7 @@ Usage: py tools/test_gummi_flight.py [main] [down] [lost]     (default: all thre
 
 Everything is read from the logs and memory. Exit code 0 = every check passed. The real saves are never written (bench.py).
 """
+import ctypes
 import os
 import re
 import struct
@@ -64,6 +76,9 @@ OPEN_MENU, NO_MENU, PAUSE, GAME_OVER, RESULTS = 0x7435D0, 0xFF, 0x0B, 0x0C, 0x0D
 PROGRESS = 0x729740 + 0x14            # f32: the flight's rail progress
 RETRY, GUMMI_MENU, WORLD_MAP = 0, 1, 2  # the items of the Game Over and results lists
 PAUSE_GUMMI_MENU = 7                  # that item's place in the pause list
+PAUSE_OPTION = 3                      # the pause list's first option row: left / right flips byte +0 of the options block (L2383)
+OPTIONS = 0x9A8790                    # -> the flight's settings and result block (L225)
+PAUSE_SHOTS = os.path.join(bench.ROOT, "build", "bench", "s108_5.2c")
 RECORDS, RECORD_SIZE, REC_CLEARED, REC_OPEN = 0x9B9990, 0x40, 0x1D, 0x1E  # the save's mission records; route 0 Mission 1 first
 SAVE = 93  # World Map 0F/00 door 09 since the 2026-11-29 refresh of the bench saves (96 is now 0E/08); the ship flies to the key hole
 FLIGHT_S, TALLY_S, OPEN_S = 260, 80, 2  # a mission to its goal; the tally until it takes a Cross; a menu's opening
@@ -128,26 +143,193 @@ def scene_tips(first, second, copies):
         check(gap <= START_GAP_S, f"the two flights started {gap:.2f} s apart")
 
 
-def scene_pause(owner, follower, copies):
-    print(f"--- copy {owner.name} pauses: both pause, only it uses the list", flush=True)
+def options(c):
+    return peek.read(c.game.h, q(c, OPTIONS), 3)
+
+
+def flip_option(c):
+    """Down to the first option row, right (flips it), then back up to Continue."""
+    for _ in range(PAUSE_OPTION):
+        tap(c, "down", 0.4)
+    tap(c, "right", 0.6)
+    for _ in range(PAUSE_OPTION):
+        tap(c, "up", 0.4)
+
+
+def open_both(opener, other, copies):
     m = marks(copies)
-    tap(owner, "start", 0.5)
+    tap(opener, "start", 0.5)
     both_menu(copies, PAUSE, "both paused")
-    until(follower, m, "opened our combat pause to match", copies)
-    check(True, "one pause paused both")
+    until(other, m, "opened our combat pause to match", copies)
     time.sleep(OPEN_S)
-    before = [progress(c) for c in copies]
-    for button in ("cross", "circle", "start"):
-        tap(follower, button, 1)
-    check(menu(follower) == PAUSE, f"the follower's buttons don't close its pause ({row(follower)})")
-    check(before == [progress(c) for c in copies], "the rail stands still in both games")
+
+
+def scene_pause(first, second, copies, forced=False):
+    """TODO 5.2c: each uses their own list; the first to leave waits; the second's leaving lets both go."""
+    print(f"--- copy {first.name} pauses, copy {second.name}'s pause opens too; each uses their own list", flush=True)
+    open_both(first, second, copies)
+    mine, theirs = options(second), options(first)
+    flip_option(second)
+    check(options(second)[0] == mine[0] ^ 1 and options(first) == theirs,
+          f"copy {second.name}'s option row flipped its own options only ({options(second).hex()} was {mine.hex()}; "
+          f"copy {first.name} {options(first).hex()} was {theirs.hex()})")
+    flip_option(second)  # back as it was
+    print(f"--- copy {first.name} leaves first: it waits, both stay paused", flush=True)
     m = marks(copies)
-    tap(owner, "start", 0.5)  # Circle isn't bound in this list
+    tap(first, "start", 0.5)
+    if forced:  # the line can't come: the menus say it
+        time.sleep(2)
+        check(all(menu(c) == PAUSE for c in copies), f"both still paused ({row(first)}; {row(second)})")
+        return
+    until(first, m, "our Continue waits: the other player is still in their pause", copies)
+    before = [progress(c) for c in copies]
+    time.sleep(2)
+    check(all(menu(c) == PAUSE for c in copies), f"both still paused ({row(first)}; {row(second)})")
+    check(before == [progress(c) for c in copies], "the rail stands still in both games")
+    for c in copies:  # what each player sees while one waits (the waiting line: your look)
+        bench.screenshot(c.hwnd, os.path.join(PAUSE_SHOTS, f"waits_{first.name}_{c.name}.png"))
+    mine = options(first)
+    flip_option(first)
+    check(options(first)[0] == mine[0] ^ 1, f"copy {first.name}'s options still work while it waits")
+    flip_option(first)
+    tap(first, "cross", 0.5)  # Continue again: still held
+    check(menu(first) == PAUSE, f"copy {first.name}'s Continue is still held ({row(first)})")
+    print(f"--- copy {second.name} leaves: both fly on", flush=True)
+    tap(second, "start", 0.5)
     both_menu(copies, NO_MENU, "both unpaused")
-    until(follower, m, "closed our combat pause to match", copies)
-    check(True, "the close reached both")
+    until(first, m, "our Continue goes ahead", copies)
+    check(True, f"copy {first.name} went on once copy {second.name} left")
+    until(first, m, "the Continue row has its label back", copies)
+    check(logged(first, m[first.name], "the Continue row reads our waiting line"), f"copy {first.name} showed the waiting line, then its label came back")
     time.sleep(2)
     check(all(state(c) == FLYING for c in copies), "both fly on")
+
+
+def scene_leave_both(opener, other, copies):
+    print(f"--- copy {opener.name} pauses; both press Start at once", flush=True)
+    open_both(opener, other, copies)
+    threads = [threading.Thread(target=tap, args=(c, "start", 0.1)) for c in copies]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    both_menu(copies, NO_MENU, "both unpaused after leaving at once")
+    time.sleep(2)
+    check(all(state(c) == FLYING for c in copies), "both fly on after leaving at once")
+
+
+def scene_retry_waiting(waiter, retrier, copies):
+    print(f"--- copy {waiter.name} waits in its pause; copy {retrier.name} picks Retry: both restart", flush=True)
+    open_both(retrier, waiter, copies)
+    m = marks(copies)
+    tap(waiter, "start", 0.5)
+    until(waiter, m, "our Continue waits", copies)
+    tap(retrier, "down", 0.6)
+    tap(retrier, "cross", 0.3)
+    until(retrier, m, "our Retry from the pause", copies)
+    restarted(copies, "a Retry while the other waited restarted both")
+
+
+def scene_own_retry(waiter, other, copies):
+    print(f"--- copy {waiter.name} waits in its pause, then picks Retry itself: both restart", flush=True)
+    open_both(other, waiter, copies)
+    m = marks(copies)
+    tap(waiter, "start", 0.5)
+    until(waiter, m, "our Continue waits", copies)
+    tap(waiter, "down", 0.6)
+    tap(waiter, "cross", 0.3)
+    until(waiter, m, "our Retry from the pause", copies)
+    restarted(copies, "the waiting player's own Retry restarted both")
+    check(logged(waiter, m[waiter.name], "the Continue row has its label back"), f"copy {waiter.name}'s Continue label came back at its Retry")
+
+
+def scene_quick_tap(opener, late, copies):
+    """The other's pause comes late (its game frozen under 2.5 s): the opener's second Start waits for it all the same."""
+    print(f"--- copy {opener.name} taps Start twice while copy {late.name}'s game is frozen: it waits for {late.name}'s pause", flush=True)
+    k32, nt = ctypes.windll.kernel32, ctypes.windll.ntdll
+    k32.OpenProcess.restype = ctypes.c_void_p
+    h = k32.OpenProcess(0x0800, False, late.proc.pid)  # PROCESS_SUSPEND_RESUME
+    check(bool(h), f"copy {late.name} can be frozen")
+    if not h:
+        return
+    m = marks(copies)
+    nt.NtSuspendProcess(ctypes.c_void_p(h))
+    waits = "our Continue waits: the other player is about to pause"
+    try:  # frozen under 2.5 s: the link calls a game gone after 3 s, which would let the opener go
+        end = time.time() + 1.8
+        tap(opener, "start", 0.6)
+        while not logged(opener, m[opener.name], waits) and time.time() < end and menu(opener) == PAUSE:
+            tap(opener, "start", 0.3)  # the list may not take a press while it opens; never one that would open it again
+    finally:
+        nt.NtResumeProcess(ctypes.c_void_p(h))
+        k32.CloseHandle(ctypes.c_void_p(h))
+    check(logged(opener, m[opener.name], waits), f"copy {opener.name}'s second Start waited for the late pause")
+    until(late, m, "opened our combat pause to match", copies)
+    time.sleep(1.5)
+    check(all(menu(c) == PAUSE for c in copies) and not logged(opener, m[opener.name], "our Continue goes ahead"),
+          f"the late pause opened and copy {opener.name} still waits ({row(opener)}; {row(late)})")
+    tap(late, "start", 0.5)
+    both_menu(copies, NO_MENU, "both unpaused after the late pause")
+    until(opener, m, "our Continue goes ahead", copies)
+    check(True, f"copy {late.name}'s Start let both go")
+
+
+def scene_advice_log(reader, retrier, copies):
+    print(f"--- copy {reader.name} reads the Advice Log while copy {retrier.name} waits, then picks Retry", flush=True)
+    open_both(retrier, reader, copies)
+    for _ in range(2):
+        tap(reader, "down", 0.4)
+    tap(reader, "cross", 1.5)
+    check(menu(reader) == PAUSE, f"copy {reader.name}'s menu byte still reads the pause in the Advice Log ({row(reader)})")
+    bench.screenshot(reader.hwnd, os.path.join(PAUSE_SHOTS, f"advice_{reader.name}.png"))
+    m = marks(copies)
+    tap(retrier, "start", 0.5)
+    until(retrier, m, "our Continue waits: the other player is still in their pause", copies)
+    tap(retrier, "down", 0.6)
+    tap(retrier, "cross", 0.3)
+    until(retrier, m, "our Retry from the pause", copies)
+    time.sleep(2)
+    check(menu(reader) == PAUSE and state(retrier) == STARTING,
+          f"copy {reader.name} still reads, copy {retrier.name} at the tips ({row(reader)}; {row(retrier)})")
+    tap(reader, "circle", 1)  # the Advice Log closes on cancel
+    restarted(copies, f"the Retry reached copy {reader.name} once it was back in its list")
+
+
+def run_pause(copies, forced=False):
+    host, friend = copies
+    gummi.enter(copies)
+    gummi.scene_launch(host, friend, copies)
+    scene_tips(host, friend, copies)
+    if forced:
+        check(all(logged(c, 0, "TEST (KH2COOP_TEST_NO_FLIGHT_HOLD=1)") for c in copies), "[FORCED FAILURE CASE] its setting took")
+        scene_pause(host, friend, copies, forced)
+        return
+    scene_pause(host, friend, copies)
+    scene_pause(friend, host, copies)
+    scene_leave_both(host, friend, copies)
+    scene_retry_waiting(host, friend, copies)
+    scene_tips(host, friend, copies)
+    scene_own_retry(friend, host, copies)
+    scene_tips(friend, host, copies)
+    scene_quick_tap(host, friend, copies)
+    scene_advice_log(friend, host, copies)
+
+
+def run_pause_lost(copies):
+    host, friend = copies
+    gummi.enter(copies)
+    gummi.scene_launch(host, friend, copies)
+    scene_tips(host, friend, copies)
+    print("--- the Host's game closes while the Client waits in its pause: the Client flies on alone", flush=True)
+    open_both(friend, host, copies)
+    m = marks(copies)
+    tap(friend, "start", 0.5)
+    until(friend, m, "our Continue waits", copies)
+    host.proc.kill()
+    wait("the Client's pause to let it go", lambda: menu(friend) == NO_MENU, LINK_GONE_S + 10, [friend], step=0.2)
+    until(friend, m, "our Continue goes ahead", [friend])
+    time.sleep(2)
+    check(state(friend) == FLYING, f"the Client flies on alone ({row(friend)})")
 
 
 def restarted(copies, why):
@@ -205,7 +387,6 @@ def run_main(copies):
     gummi.scene_launch(host, friend, copies)
     scene_tips(host, friend, copies)
     scene_pause(host, friend, copies)
-    scene_pause(friend, host, copies)
     scene_pause_retry(friend, host, copies)
     scene_tips(friend, host, copies)
     scene_goal(friend, host, copies)
@@ -253,8 +434,12 @@ def scene_quit(quitter, other, copies):
     for _ in range(PAUSE_GUMMI_MENU):
         tap(quitter, "down", 0.4)
     tap(quitter, "cross", 0.3)
-    until(quitter, m, "our quit from the pause counts as shot down", copies)
+    until(quitter, m, "our quit waits: the other player is still in their pause", copies)
+    time.sleep(1)
+    check(state(quitter) != SHOT_DOWN and all(menu(c) == PAUSE for c in copies), f"the quit waits, both paused ({row(quitter)})")
+    tap(other, "start", 0.5)
     both_menu(copies, NO_MENU, "both unpaused")
+    until(quitter, m, "our quit goes ahead", copies)
     wait("the quitter's ship to go down", lambda: state(quitter) == SHOT_DOWN, 10, copies, step=0.1)
     check(True, "the quit took the ship down")
     check(state(other) == FLYING, f"the other flies on ({row(other)})")
@@ -284,6 +469,7 @@ def run_down(copies):
     m = marks(copies)
     scene_quit(friend, host, copies)
     keep_alive(host, lambda: menu(friend) == GAME_OVER, "the Client's Game Over list", copies)
+    bench.screenshot(friend.hwnd, os.path.join(PAUSE_SHOTS, f"gameover_{friend.name}.png"))  # built from the pool after a label swap
     keep_alive(host, lambda: logged(friend, m[friend.name], "held until the other player is there too"), "the Client's hold", copies, 10)
     tap(friend, "cross", 2)
     check(menu(friend) == GAME_OVER, f"the Client waits on its list ({row(friend)})")
@@ -824,7 +1010,10 @@ LABELS = {"extras_fail1": "[FORCED FAILURE CASE: copy A has no memory for B's sh
           "treasure": "[TEST SETTING: treasure bits wiped in memory]",
           "treasure_fail": "[FORCED FAILURE CASE: copy A never matches B's carriers; their treasure flies to A's ship]",
           "repick": "[TEST SETTING: ships can be shot down, HP set to 1]",
-          "lasers_start": "[TEST SETTING: measuring run, B taps Cross once 3 s into the flight]"}
+          "lasers_start": "[TEST SETTING: measuring run, B taps Cross once 3 s into the flight]",
+          "pause_nohold": "[FORCED FAILURE CASE: KH2COOP_TEST_NO_FLIGHT_HOLD=1, leaving the pause never waits]",
+          "pause_net": "[normal run]  [TEST SETTING: the usual link simulated, KH2COOP_NET_SIM=30,20,0.3,256]",
+          "pause_lost": "[normal run]  [TEST SETTING: the Host's game is closed while the Client waits]"}
 
 
 RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (run_lost, []),
@@ -837,7 +1026,9 @@ RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (
         "treasure": (run_treasure, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "treasure_fail": (lambda c: run_treasure(c, forced=True), ["KH2COOP_GUMMI_SHIP_TEST=1", "A:KH2COOP_GUMMI_TREASURE_FAIL=1"]),
         "repick": (run_repick, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GOD=0"]),
-        "lasers_start": (run_lasers_start, [])}  # ships on only with GUMMI_SHIP_TEST=1; without, each flies alone (the baseline)
+        "lasers_start": (run_lasers_start, []),
+        "pause": (run_pause, []), "pause_lost": (run_pause_lost, []), "pause_net": (run_pause, ["KH2COOP_NET_SIM=30,20,0.3,256"]),
+        "pause_nohold": (lambda c: run_pause(c, forced=True), ["KH2COOP_TEST_NO_FLIGHT_HOLD=1"])}  # ships on only with GUMMI_SHIP_TEST=1; without, each flies alone (the baseline)
 
 
 def main():

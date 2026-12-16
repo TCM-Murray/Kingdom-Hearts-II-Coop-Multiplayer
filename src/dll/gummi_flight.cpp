@@ -1,8 +1,8 @@
 // The Gummi flight in co-op (TODO 5.2 stage 1 items 5-6, docs/GUMMI_COOP.md). Each player flies their own copy; this keeps
 // the moments around the flight together:
 //   - the 'Gummi Battle Tips' window: the first to press waits for the other, so both flights start together;
-//   - the pause (pause_sync.cpp opens and closes it in both games): only the one who paused uses its list; a Retry from
-//     it restarts both;
+//   - the pause (pause_sync.cpp opens it in both games): each player uses their own list; leaving it (Continue or a quit)
+//     waits until the other has left theirs, the Continue row saying so (TODO 5.2c); a Retry from it restarts both;
 //   - the Game Over and results lists: the first there waits until both are; then only the Host's list responds and the
 //     Client's game takes the Host's pick;
 //   - quitting through the pause counts as shot down: that player waits on the Game Over list;
@@ -50,6 +50,7 @@
 #include "game_over.hpp"
 #include "gear_share.hpp"
 #include "gummi_menu.hpp"
+#include "link_menu.hpp"
 #include "pause_sync.hpp"
 #include "spawn_sync.hpp"
 
@@ -71,6 +72,13 @@ constexpr std::uintptr_t kListInput = 0x2F9440;  // (list): the item confirmed, 
 constexpr std::uint8_t kListInputBytes[] = {0x40, 0x55, 0x53, 0x48, 0x8D, 0x6C, 0x24, 0xB1, 0x48, 0x81, 0xEC, 0x98,
                                             0x00, 0x00, 0x00, 0x48, 0x8B, 0x05, 0xA2, 0xFD, 0x45, 0x00, 0x48, 0x33};
 constexpr std::int32_t kNoPress = -1, kCancel = -2, kPauseRetry = 1, kPauseGummiMenu = 7, kPauseWorldMap = 8;
+// The pause input's other answers (L2383): item 0 and -4 (Start) close it as Continue like -2; -12 and -13 step an option.
+constexpr std::int32_t kPauseContinue = 0, kStartClose = -4, kOptionStep1 = -13, kOptionStep2 = -12;
+// shortcut: a frame count for the other's pause to open (pause_sync's 3 Start presses of 45 frames); upgrade: pause_sync
+// telling us its match took or gave up.
+constexpr int kFollowFrames = 150;
+constexpr std::uintptr_t kListRows = 0x28, kRowText = 0x1F8;  // the list's row windows; a row's label, drawn from here (L2385)
+constexpr int kMsgContinue = 0x36FB;                          // row 0's label
 constexpr std::int32_t kEndRetry = 0, kLastListItem = 2;  // the Game Over and results lists: 0 Retry, 1 Gummi Menu, 2 World Map
 
 constexpr std::uintptr_t kStartEvent = 0x20FF40;  // (event): gb::START_EVENT's update, the tips window and the count-in
@@ -315,12 +323,14 @@ constexpr int kStatusEvery = 10;         // frames
 constexpr int kLoadGraceFrames = 1800;   // the tips wait this long for a game that hasn't reached its flight
 
 constexpr std::uint32_t kMagic = 0x6632484B;  // "KH2f"
-constexpr std::uint8_t kVersion = 3;  // 2: Teeny Ships in the ship and pose packets (TODO 5.2h); 3: their fire and view, a kill's treasure (5.2e, 5.2f)
+constexpr std::uint8_t kVersion = 4;  // 2: Teeny Ships in the ship and pose packets (TODO 5.2h); 3: their fire and view, a kill's treasure (5.2e, 5.2f); 4: kWaiting (5.2c)
 
-enum Phase : std::uint8_t { kOutside, kTips, kTipsPressed, kFlying, kPaused, kDown, kBusy, kAtList, kPhaseCount };
+enum Phase : std::uint8_t { kOutside, kTips, kTipsPressed, kFlying, kPaused, kDown, kBusy, kAtList, kWaiting, kPhaseCount };
 const char* const kPhaseName[kPhaseCount] = {"outside a flight", "at the tips",       "at the tips, pressed",
                                              "flying",           "paused",            "shot down",
-                                             "at the goal",      "at the end list"};
+                                             "at the goal",      "at the end list",   "paused, waiting for the other player"};
+bool InPause(std::uint8_t phase) { return phase == kPaused || phase == kWaiting; }
+bool ShipOut(std::uint8_t phase) { return phase == kTips || phase == kTipsPressed || phase == kFlying; }
 enum Kind : std::uint8_t { kStatus, kPick, kRestart, kCleared, kShipChunk, kShipPose, kKill, kScoreAdd, kShipGauge, kShipVolley, kHit, kStrong };
 
 #pragma pack(push, 1)
@@ -577,6 +587,12 @@ int g_tipsFrames = 0;            // frames at the tips window while the other ga
 int g_pick = -1;                 // the Client: the Host's pick, kept until the list closes
 bool g_restart = false;          // the other player's Retry from their pause, for when we're not in the pause
 bool g_quit = false;             // our player quit through the pause: the ship goes down once the pause has closed
+// TODO 5.2c (your picks 2026-12-16): our player's Continue or quit waits while the other player is still in their pause.
+enum Held : std::uint8_t { kHeldNone, kHeldContinue, kHeldQuit };
+Held g_held = kHeldNone;
+bool g_peerSeenPaused = false;   // since our pause opened
+int g_pauseFrames = 0;           // frames our pause has been open
+bool g_testNoHold = false;       // KH2COOP_TEST_NO_FLIGHT_HOLD=1 (bench only): leaving never waits
 bool g_clearSent = false, g_peerCleared = false;  // this flight's clear: ours told; theirs waiting for our end list
 int g_frame = 0;
 const char* g_note = nullptr;
@@ -609,29 +625,99 @@ Phase Mine() {
     if (!ship) return kOutside;
     const std::uint8_t menu = PauseSyncOpenMenu();
     if (menu == kMenuGameOver || menu == kMenuResults) return kAtList;
-    if (menu == kMenuPause) return kPaused;
+    if (menu == kMenuPause) return g_held ? kWaiting : kPaused;
     const std::int32_t state = ShipState(ship);
     if (state == kStarting) return g_tipsPressed ? kTipsPressed : kTips;
     if (state == kFlyingState) return kFlying;
     return state == kShotDown ? kDown : kBusy;
 }
 
+// The other player is still in their pause, or their pause is on its way: our leaving waits (TODO 5.2c). Out of it (they
+// left, or can't pause: shot down, at the tips or a list, gone) or waiting too, it doesn't.
+bool OtherStillPaused() {
+    if (g_testNoHold || !GummiMenuLinked()) return false;
+    if (g_peer == kPaused) return true;
+    // Shown at the tips while we fly is their 'flying' still on its way: the two flights start together (answer 24).
+    return ShipOut(g_peer) && !g_peerSeenPaused && g_pauseFrames < kFollowFrames;
+}
+
+// While our pick waits, the Continue row reads 'Waiting for the Client.' / '... Host.' (your pick 2026-12-16). The row is
+// found again from the list on each call (only from PauseInput, so the list is the live one) and given back its label
+// before the pause can close: no window is kept, and none of the pool's windows is left pointing at our text.
+void WaitLine(std::uintptr_t list, bool on) {
+    static std::uint8_t text[64];
+    std::uintptr_t rows = 0, row = 0, now = 0;
+    if (!ReadAny(list + kListRows, &rows) || !rows || !ReadAny(rows, &row) || !row || !ReadAny(row + kRowText, &now)) return;
+    const auto ours = reinterpret_cast<std::uintptr_t>(text);
+    if (on == (now == ours)) return;
+    if (on) LinkMenuEncode(AvatarLinkIsHost() ? "Waiting for the Client." : "Waiting for the Host.", text, sizeof(text));
+    const std::uintptr_t label = on ? ours : reinterpret_cast<std::uintptr_t>(
+        reinterpret_cast<const std::uint8_t*(__fastcall*)(int)>(ExeBase() + game::kMessage)(kMsgContinue));
+    if (!label) return;
+    *reinterpret_cast<std::uintptr_t*>(row + kRowText) = label;
+    Log("gummi flight: the Continue row %s", on ? "reads our waiting line" : "has its label back");
+}
+
+// Our held pick goes ahead: a quit counts as shot down (GUMMI_COOP answer 15); either closes the pause as Continue.
+std::int32_t Release(std::uintptr_t list, const char* why) {
+    WaitLine(list, false);
+    Log("gummi flight: our %s goes ahead: %s", g_held == kHeldQuit ? "quit" : "Continue", why);
+    if (g_held == kHeldQuit) g_quit = true;
+    g_held = kHeldNone;
+    return kCancel;
+}
+
+void OurRetry(std::uintptr_t list) {
+    Note("our Retry from the pause: both restart");
+    WaitLine(list, false);
+    g_held = kHeldNone;
+    PauseSyncRetryOnClose();
+    if (GummiMenuLinked()) Send(kRestart, 0);
+}
+
+// Each player uses their own pause list (TODO 5.2c, your word 2026-12-14): the game stays paused until both have left it.
 std::int32_t PauseInput(std::uintptr_t list) {
     const int close = PauseSyncTakeClose();
-    if (close) return close == 2 ? kPauseRetry : kCancel;
-    if (GummiMenuLinked() && PauseSyncFollowing()) return kNoPress;  // the other player's pause: they use the list
+    if (close == 2) {
+        WaitLine(list, false);
+        g_held = kHeldNone;
+        return kPauseRetry;  // their Retry restarts both (answer 14)
+    }
+    // Their close: they left while we waited, or our pause came after they had (a safety net: both run then).
+    if (close) return g_held ? Release(list, "the other player left their pause") : kCancel;
+    if (g_held) {
+        if (!OtherStillPaused())
+            return Release(list, g_peer == kWaiting ? "the other player left too" : "the other player is out of their pause");
+        WaitLine(list, true);
+        // Locked (your pick): the options and Retry still work, nothing else.
+        const std::int32_t r = g_realListInput(list);
+        if (r == kOptionStep1 || r == kOptionStep2) return r;
+        if (r == kPauseRetry) {
+            OurRetry(list);
+            return r;
+        }
+        return kNoPress;
+    }
     const std::int32_t r = g_realListInput(list);
     if (r >= 0) Log("gummi flight: our pause list: item %d", r);
     if (r == kPauseRetry) {
-        Note("our Retry from the pause: both restart");
-        PauseSyncRetryOnClose();
-        if (GummiMenuLinked()) Send(kRestart, 0);
-    } else if ((r == kPauseGummiMenu || r == kPauseWorldMap) && GummiMenuLinked() && g_peer != kOutside) {
-        Note("our quit from the pause counts as shot down");
-        g_quit = true;
-        return kCancel;  // closes the pause as Continue
+        OurRetry(list);
+        return r;
     }
-    return r;
+    const bool quit = r == kPauseGummiMenu || r == kPauseWorldMap;
+    if (!(quit || r == kPauseContinue || r == kCancel || r == kStartClose) || !GummiMenuLinked() || g_peer == kOutside)
+        return r;
+    if (OtherStillPaused()) {
+        g_held = quit ? kHeldQuit : kHeldContinue;
+        Log("gummi flight: our %s waits: the other player is %s", quit ? "quit" : "Continue",
+            g_peer == kPaused ? "still in their pause" : "about to pause");
+        WaitLine(list, true);
+        return kNoPress;
+    }
+    if (!quit) return r;
+    Note("our quit from the pause counts as shot down");
+    g_quit = true;
+    return kCancel;  // closes the pause as Continue
 }
 
 // Never answers anything but -1 or a real item: the game indexes its table with whatever isn't -1.
@@ -835,7 +921,6 @@ void __fastcall HookShipStats(std::uintptr_t gumiship, std::uintptr_t state) {
 }
 
 // shortcut: uses the newest pose with no smoothing; add it if the two-PC run looks jittery.
-bool ShipOut(std::uint8_t phase) { return phase == kTips || phase == kTipsPressed || phase == kFlying; }
 
 std::uintptr_t StandSight(int i) { return reinterpret_cast<std::uintptr_t>(g_standLockon) + (kSights - kLockon) + i * kSightBytes; }
 std::int32_t& SightState(std::uintptr_t sight) { return *reinterpret_cast<std::int32_t*>(sight + kSightState); }
@@ -905,7 +990,7 @@ void __fastcall HookFriendMatrix(std::uintptr_t table, std::uintptr_t ship) {
     if (pose && flying) {
         for (int i = 0; i < kVectors; ++i) std::memcpy(reinterpret_cast<void*>(ship + kObjVectors[i]), pose + i * 3, 3 * sizeof(float));
         g_extraSeen[k] = true;
-    } else if (flying || !g_extraSeen[k] || (g_peer != kPaused && g_peer != kBusy)) {
+    } else if (flying || !g_extraSeen[k] || (!InPause(g_peer) && g_peer != kBusy)) {
         *reinterpret_cast<float*>(ship + kObjVectors[0] + sizeof(float)) = kHiddenY;
     }
     g_realFriendMatrix(table, ship);
@@ -1983,7 +2068,7 @@ void SharedFrame(Phase now) {
     for (int i = g_ownCount - 1; i >= 0; --i)
         if (--g_own[i].frames <= 0) g_own[i] = g_own[--g_ownCount];
     for (int i = g_killCount - 1; i >= 0; --i)
-        if (now != kPaused && --g_kills[i].frames <= 0) {  // no enemy steps in a pause: the kill waits for them
+        if (!InPause(now) && --g_kills[i].frames <= 0) {  // no enemy steps in a pause: the kill waits for them
             static int logged = 0;
             if (logged < kMaxLostKillLogs && ++logged) {  // one run lost 39 kills and nothing has shown why: -1 = this game never had it, 90 or more = gone before the message came
                 int since = -1;
@@ -2041,6 +2126,8 @@ void GummiFlightInit() {
                         reinterpret_cast<void**>(&g_realListInput), "Gummi flight menu list input") &&
            HookFunction(kStartEvent, kStartEventBytes, sizeof(kStartEventBytes), reinterpret_cast<void*>(HookStartEvent),
                         reinterpret_cast<void**>(&g_realStartEvent), "Gummi flight start event");
+    g_testNoHold = EnvInt("KH2COOP_TEST_NO_FLIGHT_HOLD", 0) == 1;
+    if (g_testNoHold) Log("gummi flight: TEST (KH2COOP_TEST_NO_FLIGHT_HOLD=1): leaving the pause never waits for the other player");
     if (g_on && std::memcmp(reinterpret_cast<const void*>(ExeBase() + kLoadBlueprint), kLoadBlueprintBytes, sizeof(kLoadBlueprintBytes)) == 0 &&
         std::memcmp(reinterpret_cast<const void*>(ExeBase() + kNewPlayerState), kNewPlayerStateBytes, sizeof(kNewPlayerStateBytes)) == 0) {
         g_loadBlueprint = reinterpret_cast<PFN_LoadBlueprint>(ExeBase() + kLoadBlueprint);
@@ -2213,6 +2300,13 @@ void GummiFlightFrame() {
         g_tipsFrames = 0;
     }
     if (now != kAtList) g_pick = -1;
+    if (!InPause(now)) {
+        g_held = kHeldNone;
+    } else {
+        if (!InPause(g_mine)) g_peerSeenPaused = false, g_pauseFrames = 0;  // our pause just opened
+        ++g_pauseFrames;
+        if (InPause(g_peer)) g_peerSeenPaused = true;
+    }
     if (now == kAtList && PauseSyncOpenMenu() == kMenuResults && !g_clearSent && GummiMenuLinked()) {
         g_clearSent = true;
         Send(kCleared, 0);
