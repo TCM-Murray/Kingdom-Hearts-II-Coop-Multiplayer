@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player controls Sora in their own game, and the other player appears as a second Sora in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status:** Story completed, tested over Steam and Radmin VPN. Polishing bugs before starting a second run to re-verify changes.
+**Status:** Story completed, tested over Steam and Radmin VPN. Polishing bugs before starting a second run to re-verify fixes hold.
 There is no installer yet; see [Playing a session](#playing-a-session).
 
 ## What works
@@ -17,14 +17,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Most RCs (reaction commands) work for both players. An RC that grabs a player is for one player at a time, and its camera shows only on that player's screen.
 - HP, MP, and drive orbs drop for both players, once each, and each player picks up their own. 
 - Abilities like Second Chance and Once More, including other level-up mechanics like the Drive Form level-ups.
-- Donald's and Goofy's weapons, armor, and accessories are one set shared by both players: either player equips them from their own bag in the Start menu, one player at a time, and a piece taken off goes back to its owner's bag (tested with two game copies on one PC so far).
-- Donald's and Goofy's equipped abilities and Customize settings are shared too: one player edits a companion at a time (the other's menu dims his name, names who is editing him and buzzes), and turning on an ability past the lower of the two games' free AP is refused (tested on two PCs).
-
+- Donald's, Goofy's and world companions' weapons, armor, accessories, equipped abilities and customization settings are one set shared by both players: either player equips them from their own Start menu, one player at a time, and a piece taken off goes back to its owner's bag.
+  
 ## What doesn't yet
 - Gummi Ship missions: an experimental switch is built and several missions were completed on two PCs, but not enjoyable to play with yet.
 - Atlantica: its songs aren't synced yet, and a pause or Retry inside a song can split the two games and crash the host's game. The plan is in [`docs/ATLANTICA_COOP.md`](docs/ATLANTICA_COOP.md).
 - Some bosses' and scenes' special parts differ on the second player's side: see [Exceptions to general rules](#exceptions-to-general-rules).
-- Some particles are still missing in the second player's game (a few Limits' effects, Anti Form's own effects).
+- Some particles are still missing in the second player's game (a few Limits' effects).
 - Many more untested world events.
 - Open [`TODO.md`](TODO.md) stuff.
 
@@ -43,6 +42,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | # | Part | First story run | Second story run |
 |---|---|---|---|
 | | **Start** | | |
+| 0 | Prologue (Roxas) | ⬜ not tried | 🟡 Ongoing: Soras now may select their own Struggle weapon and Dream weapon |
 | 1 | Twilight Town (Sora wakes) | ✅ story played | ⬜ not tried |
 | 2 | Mysterious Tower (Yen Sid) | ✅ story played | ⬜ not tried |
 | 3 | Hollow Bastion 1 (the Bailey) | ✅ story played | ⬜ not tried |
@@ -66,32 +66,32 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | 18 | Beast's Castle 2 (Xaldin) | ✅ story played | ⬜ not tried |
 | 19 | Port Royal 2 (Grim Reaper) | ✅ story played | ⬜ not tried |
 | 20 | Olympus Coliseum 2 (Hades) | ✅ story played | ⬜ not tried |
-| 21 | Agrabah 2 (Genie Jafar) | ✅ story played | ⬜ not tried|
-| 22 | Halloween Town 2 (the Experiment) | ✅ story played | ⬜ not tried|
-| 23 | Pride Lands 2 (Groundshaker) | ✅ story played | ⬜ not tried|
-| 24 | Space Paranoids 2 (Sark and the MCP) | ✅ story played | ⬜ not tried|
+| 21 | Agrabah 2 (Genie Jafar) | ✅ story played | ⬜ not tried |
+| 22 | Halloween Town 2 (the Experiment) | ✅ story played | ⬜ not tried |
+| 23 | Pride Lands 2 (Groundshaker) | ✅ story played | ⬜ not tried |
+| 24 | Space Paranoids 2 (Sark and the MCP) | ✅ story played | ⬜ not tried |
 | | **The end** | | |
 | 25 | Twilight Town 3 (the Mansion's Nobodies) | ✅ story played | ⬜ not tried |
-| 26 | Betwixt and Between (Axel) | ✅ story played | ⬜ not tried|
-| 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | ✅ story played | ⬜ not tried|
-| 28 | Final fights | ✅ story played; minor issues still on | ⬜ not tried|
+| 26 | Betwixt and Between (Axel) | ✅ story played | ⬜ not tried |
+| 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | ✅ story played | ⬜ not tried |
+| 28 | Final fights | ✅ story played | ⬜ not tried |
 | | **Optional** | | |
 | — | Atlantica (songs) | 🟡 not synced yet (5.27, 5.28) | ⬜ not tried |
-| — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain, single player unless the test switch is on (5.2) | ⬜ not tried |
+| — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain single-player unless the test switch is on (5.2) | ⬜ not tried |
 | | **Data Organization (Final Mix, optional)** | | |
-| — | Data Xemnas | 🟡 played; open: a crash in the second player's game, fix built (1.113) | ⬜ not tried |
+| — | Data Xemnas | ✅ played | ⬜ not tried |
 | — | Data Xigbar | ✅ played | ⬜ not tried |
 | — | Data Xaldin | ✅ played | ⬜ not tried |
-| — | Data Vexen | ⬜ not tried | ⬜ not tried |
-| — | Data Lexaeus | 🟡 played; open: he fell off the arena once and the fight couldn't end (1.134) | ⬜ not tried |
-| — | Data Zexion | ⬜ not tried; on one PC the second player's book menu doesn't work (1.382) | ⬜ not tried |
+| — | Data Vexen | ✅ played | ⬜ not tried |
+| — | Data Lexaeus | ✅ played | ⬜ not tried |
+| — | Data Zexion | 🟡 played; on one PC the second player's book menu doesn't work (1.382) | ⬜ not tried |
 | — | Data Saïx | ✅ played | ⬜ not tried |
-| — | Data Axel | ⬜ not tried | ⬜ not tried |
-| — | Data Demyx | 🟡 played; Some rounds may skip previous ones | ⬜ not tried |
-| — | Data Luxord | 🟡 played; open: he died early once, with no desperation move (1.92) | ⬜ not tried |
-| — | Data Marluxia | ⬜ not tried; in his Absent Silhouette fight the opening counter goes to one Sora only (1.287) | ⬜ not tried |
-| — | Data Larxene | ✅ played; open: her RC throws an invisible clone for the second player (1.383) | ⬜ not tried |
-| — | Data Roxas | 🟡 played; open: his stolen Keyblades act for both Soras (1.374), the friend's RC prompt in the take-back (1.376), a wrong label on the friend's Attack slot (1.377); his light pillars (1.341) and the friend's grab camera (1.375) work on two PCs | ⬜ not tried |
+| — | Data Axel | ✅ played | ⬜ not tried |
+| — | Data Demyx | ✅ played | ⬜ not tried |
+| — | Data Luxord | ✅ played | ⬜ not tried |
+| — | Data Marluxia | 🟡 played; in his Absent Silhouette fight the opening counter goes to one Sora only (1.287) | ⬜ not tried |
+| — | Data Larxene | ✅ played | ⬜ not tried |
+| — | Data Roxas | ✅ played; | ⬜ not tried |
 
 ## Saves
 The title screen gets a **LOAD (CO-OP)** row under LOAD.
@@ -161,18 +161,16 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Timeless River, Pete's last fight: his camera at each scenery change plays in both games, not only for the player it aims at.
 - Timeless River, the scaffold: it launches whichever player rides it, and both players can Air Slash at once instead of the first press winning.
 - The Land of Dragons' tornado and Twilight Town's skateboards: each runs in its rider's own game instead of the host's, and a skateboard takes one rider at a time.
-- The five rooms with an enemy crowd (the Summit, the Great Maw, Pride Lands' Peak, Disney Castle's Audience Chamber, the Underdrome): the crowd ignores the room's enemy limit (up to about 60 enemies).
 - Port Royal, the burning barrels: the second player's throw runs in the host's game, not in the thrower's own.
-- Port Royal, the Grim Reaper's fight: a fourth medal counter shows the second player's medals below the host's.
 - Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape, or return, which only a second player's jump can reach.
-- The Land of Dragons, Storm Rider: Hang On will work for both players at once (to be made).
+- The Land of Dragons, Storm Rider: Hang On will work for both players at once.
 - Pride Lands, Groundshaker: both players will go through its opening grab together and can climb onto its back at once (to be made).
 - The World That Never Was, Armored Xemnas II's buildings: the shield-breaking RC goes to the player the building carried, not the nearer one.
-- Final Xemnas and Data Xemnas: he always goes for the host's Sora, not the nearer player: his grab hands the player's part to Riku, so the host plays Riku while the other player fights on.
+- Final Xemnas and Data Xemnas: he always goes for the host's Sora, not the nearer player; his grab hands the player's part to Riku, so the host plays Riku while the other player fights on.
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
 - Final Xemnas's cylinders: both players make each cylinder's jump together, not only the one who pressed.
-- Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it (Riku still can).
-- Luxord, story and Data: his desperation move's arena change, with its cards and attacks, will play its camera in both games, as Pete's does (to be made).
+- Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it.
+- Luxord, story and Data: his desperation move's arena change, with its cards and attacks, will play its camera in both games.
 - Xigbar, story and Data: his sniper phase (cameras, scope view and overlay) plays in both games, so both players see where he aims.
 - Xaldin, story and Data: each player earns and spends their own Jumps with their own Learns (the game keeps one count, for one player); one Jump at a time.
 - Twilight Town (the prologue), the Struggle weapons and the Dream Weapons: each player keeps their own pick, so the two Soras can follow different ability paths (built, not yet tried on two PCs).
