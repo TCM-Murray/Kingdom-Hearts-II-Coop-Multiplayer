@@ -62,9 +62,6 @@ constexpr std::uintptr_t kChoice = 0x3FCBE0;     // (option): the Game Over menu
 constexpr std::uint8_t kChoiceBytes[] = {0x48, 0x83, 0xEC, 0x58, 0x66, 0xC7, 0x44, 0x24, 0x30, 0xFF, 0xFF};
 constexpr std::uint8_t kMissionChoiceBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x50};
 constexpr std::uint16_t kCross = 0x4000, kDown = 0x0040;
-// shortcut: the menu is guessed ready 60 frames after it shows (local). Real state: the Game Over menu's own state
-// (not found yet). TODO 8.11.
-constexpr int kMenuReadyFrames = 60;  // the menu fades in; presses before that may be lost
 constexpr std::uint32_t kHostGoneMs = 3000;  // the host sends every 10 frames
 
 constexpr std::uint32_t kMagic = 0x4732484B;  // "KH2G"
@@ -120,6 +117,14 @@ constexpr std::uint64_t kReleaseFrames = 10;
 // shortcut: 3 s guessed for the other game's menu to come up (local frames). Real state: its Game Over object,
 // sent in the packet. TODO 8.11.
 constexpr std::uint64_t kPeerMenuGraceFrames = 180;
+bool g_testNoList = false;           // KH2COOP_TEST_GO_NO_LIST=1 (bench only): the list read is never seen, as with no hook
+std::uint64_t g_readyLogged = 0;     // the menu (its g_menuSince) whose first list read was logged
+
+// The menu takes presses once it reads its list (exe+0x2F9440, gummi_flight.cpp's hook) at this menu, this frame or
+// the last: in its fade-in before that, a press may be lost (replaces a 60-frame guess, TODO 8.11).
+bool MenuReadsList() {
+    return !g_testNoList && g_menuSince && g_listSeen >= g_menuSince && g_frame - g_listSeen <= 2;
+}
 
 // The Continue / Load menu: state 6 on the normal branch; on Mickey's branch after 'It's all over' the white
 // screen's callback opens the same menu and sets state 8 (exe+0x3FCD0D), where the object stays while it is up.
@@ -223,6 +228,8 @@ void GameOverSyncInit(bool host) {
         return;
     g_inject = InputInjectEnable();
     g_on = host || g_inject;
+    g_testNoList = EnvInt("KH2COOP_TEST_GO_NO_LIST", 0) == 1;
+    if (g_testNoList) Log("game over sync: TEST (KH2COOP_TEST_GO_NO_LIST=1): our menu's list read is never seen");
     if (g_on)  // the friend's too: it calls the function for the host's pause choice
         HookFunction(game::kMissionMenuChoice, kMissionChoiceBytes, sizeof(kMissionChoiceBytes),
                      reinterpret_cast<void*>(HookMissionChoice), reinterpret_cast<void**>(&g_realMissionChoice),
@@ -306,6 +313,11 @@ void GameOverSyncFrame() {
     }
     g_atMenu = atMenu;
     g_menuSince = atMenu ? (g_menuSince ? g_menuSince : g_frame) : 0;
+    if (atMenu && g_readyLogged != g_menuSince && MenuReadsList()) {
+        g_readyLogged = g_menuSince;
+        Log("game over: our menu reads its list, %llu frames after it showed",
+            static_cast<unsigned long long>(g_frame - g_menuSince));
+    }
     bool peerAtMenu = g_peerAtMenu && AvatarLinkNowMs() - g_peerMs < 1000;
     bool hostHere = g_peerMs && AvatarLinkNowMs() - g_peerMs < kHostGoneMs;  // for the host: the other game
     // Both pick at a mission's Retry / Quit Game Over once both menus are up (TODO 1.228); the host also holds its
@@ -356,8 +368,15 @@ void GameOverSyncFrame() {
     if (g_pending && atMenu && (g_pendingOption == kOptionRetry || g_pendingOption == kOptionQuit))
         g_go = g_pendingOption;  // the host's word: this row's press passes the hold
     if (g_pending && g_frame - g_pendingSince > 20 * 60) {
-        Log("game over: the host's choice wasn't used (we weren't at the Game Over menu)");
         g_pending = false;
+        if (atMenu && g_blocking) {  // our menu never read its list (no hook?): no press of ours can work
+            Log("game over: the host's choice (%s) couldn't be pressed in 20 s (our menu never read its list)",
+                OptionName(g_pendingOption & ~kFromPause));
+            Unblock("our player chooses");
+            g_step = 2;  // not blocked again at this menu
+        } else {
+            Log("game over: the host's choice wasn't used (we weren't at the Game Over menu)");
+        }
     }
     if (g_pending && (g_pendingOption & kFromPause)) {
         if (atMenu) {
@@ -390,7 +409,7 @@ void GameOverSyncFrame() {
         Unblock(g_vote ? "both players pick at this Game Over" : "the host is gone: our player chooses");
         return;
     }
-    if (!g_pending || g_frame - g_menuSince < kMenuReadyFrames || g_frame - g_stepFrame < 20 ||
+    if (!g_pending || !MenuReadsList() || g_frame - g_stepFrame < 20 ||
         g_frame - g_blockFrame < kReleaseFrames)
         return;
     int downs = DownsTo(g_pendingOption);

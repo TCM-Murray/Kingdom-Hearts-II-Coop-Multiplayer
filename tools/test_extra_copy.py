@@ -3214,7 +3214,9 @@ def xcontinue(copies, a, out):
         return menu_up(host)
     bench.wait("the host's Game Over menu", both_down, 60, copies, step=1)
     out.append(f"Game Over menu: host {menu_up(host)}, friend {menu_up(friend)}")
-    time.sleep(2)  # the menu fades in
+    forced = any("KH2COOP_TEST_GO_NO_LIST=1" in e for e in a.env)
+    if not a.early:
+        time.sleep(2)  # the menu fades in
     field = {c.name: [] for c in copies}
     stop = []
 
@@ -3231,7 +3233,21 @@ def xcontinue(copies, a, out):
     t = threading.Thread(target=sample, daemon=True)
     t.start()
     cont = {c.name: c.mark() for c in copies}
-    host.game.pad.run(["tap", "cross", "wait", "300"])  # Continue (the default cursor)
+    if a.early:
+        # --early (TODO 8.11): Cross every 100 ms from the menu's first frame until the host's game takes it, so the
+        # friend's press of the host's Continue comes as soon as its own menu reads its list
+        def host_took():
+            host.game.pad.run(["tap", "cross"])
+            return any("our player chose option 2" in l for l in host.since(cont["A"]))
+        bench.wait("the host's Continue taken", host_took, 15, copies, step=0.1)
+    else:
+        host.game.pad.run(["tap", "cross", "wait", "300"])  # Continue (the default cursor)
+    if forced:
+        # [FORCED FAILURE CASE] KH2COOP_TEST_GO_NO_LIST=1: the friend's menu never reads its list, so the host's Continue
+        # isn't pressed there; 20 s later its buttons come back and its player (the bench) picks Continue itself
+        bench.wait("the friend's buttons back", lambda: any("couldn't be pressed in 20 s" in l
+                                                             for l in friend.since(cont["B"])), 40, copies)
+        friend.game.pad.run(["tap", "cross", "wait", "300"])
     bench.wait("both back in the field", lambda: all(len(field[c.name]) >= 3 and field[c.name][-1] == 1
                                                          for c in copies), 60, copies)
     time.sleep(12)
@@ -3250,7 +3266,16 @@ def xcontinue(copies, a, out):
         ok &= 0 in field[c.name] and field[c.name][-1] == 1 and made >= 1 and c.alive() and not c.crash
     fl = friend.since(cont["B"])
     ok &= any("bound to ours" in l for l in fl)
-    return ok
+    # TODO 8.11: the friend presses the host's choice once its menu reads its list (no 60-frame guess)
+    ready = {c.name: [l[13:100] for l in c.since(marks[c.name]) if "reads its list" in l] for c in copies}
+    lb = friend.since(marks["B"])
+    again = sum("wasn't taken; once more" in l for l in lb)
+    out.append(f"TODO 8.11: menus read their list: {ready}; the friend's presses not taken {again}")
+    if forced:
+        gave_up = any("couldn't be pressed in 20 s" in l for l in lb)
+        out.append(f"forced case: the friend gave up on the host's Continue and its player chose: {gave_up}")
+        return ok and gave_up and not ready["B"]
+    return ok and bool(ready["B"]) and not again and any("chose Continue like the host" in l for l in lb)
 
 
 def go_state(c):
@@ -20908,6 +20933,7 @@ def main():
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP
+    ap.add_argument("--early", action="store_true")  # xcontinue: the host presses Continue from its menu's first frame (TODO 8.11)
     ap.add_argument("--control", action="store_true")  # title_sends: the run labelled as the old DLL's (FORCED FAILURE CASE)
     ap.add_argument("--title", action="store_true")  # gear_share: FORCED FAILURE CASE, the host to the title and back
     ap.add_argument("--zero-tags", action="store_true")  # gear_share: FORCED FAILURE CASE (implies --title)
@@ -21204,6 +21230,8 @@ def main():
             ["--kit-loop (the friend's game keeps undoing the host's battle style)"] if a.scenario == "kit_share" and getattr(a, "kit_loop", False) else []) + (
             ["KH2COOP_TEST_AP_UNKNOWN=1 (the friend's free AP sent unknown)"] if a.scenario == "kit_share" and any("AP_UNKNOWN=1" in e for e in a.env) else []) + (
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
+            ["KH2COOP_TEST_GO_NO_LIST=1 (the friend's Game Over menu never seen reading its list)"]
+            if a.scenario == "xcontinue" and any("GO_NO_LIST=1" in e for e in a.env) else []) + (
             ["--over-ap (the host's Donald at his max AP)"] if getattr(a, "over_ap", False) else []) + (
             ["--zero-tags (the host's Donald tags read all its own)"] if getattr(a, "zero_tags", False) else []) + (
             [{"99": "the host's bag at 99 of the friend's gift",
