@@ -3304,6 +3304,8 @@ def cup_retry(copies, a, out):
     except bench.Failed as e:
         out.append(f"SETUP FAILURE: {e} (save {a.slot} to 06/09 programs 189)")
         return False
+    if a.late_friend:
+        return cup_retry_late(copies, a, out)
     ok = True
     for want, name in ((3, "Retry"), (4, "Quit")):
         time.sleep(10)  # the round's start
@@ -3402,6 +3404,68 @@ def cup_retry(copies, a, out):
         if not ok:
             return False
     return ok
+
+
+def cup_retry_late(copies, a, out):
+    """cup_retry --late-friend (TODO 8.11): the host's packets go 5 s late (A:KH2COOP_NET_SIM), so the friend's Game Over
+    comes about 5 s after the host's, past the old 3 s hold. The host picks Retry 3.5 s into its menu, before the
+    friend's is up. PASS = the host's Retry held until the friend's menu came and the friend picked Retry too, then Retry
+    ran in both games, both in 06/09, no crash. On the DLL before the fix the host's Retry runs alone (FAIL)."""
+    host, friend = copies
+    time.sleep(10)  # the round's start
+    marks = {c.name: c.mark() for c in copies}
+
+    def host_menu():
+        if not all(go_state(c) for c in copies):  # as cup_retry: the friend down first, then the host
+            state = [l for l in friend.since(marks["B"])
+                     if "downed: our Sora took a lethal hit" in l or "downed: getting up" in l]
+            bench.debug("A", 0 if state and "took a lethal hit" in state[-1] else 3, 9999)
+        return (go_state(host) or (0, 0))[1] == 6
+
+    def press(c, kind):
+        kinds, cur = menu_rows(c)
+        c.game.pad.run(["tap", "down", "wait", "300"] * ((kinds.index(kind) - cur) % len(kinds)) +
+                       ["tap", "cross", "wait", "300"])
+    try:
+        bench.wait("the host's Game Over menu", host_menu, 60, copies, step=0.25)
+    except bench.Failed as e:
+        out.append(f"SETUP FAILURE: {e}; Game Over (kind, state): " + ", ".join(f"{c.name} {go_state(c)}" for c in copies))
+        return False
+    time.sleep(3.5)  # past the old hold (180 frames)
+    early = go_state(friend)
+    out.append(f"3.5 s into the host's menu: the friend's Game Over (kind, state) {early}, the host's rows {menu_rows(host)}")
+    if (early or (0, 0))[1] == 6:
+        out.append("SETUP FAILURE: the friend's menu was up already (the lag didn't hold it back)")
+        return False
+    if 3 not in menu_rows(host)[0]:
+        out.append("SETUP FAILURE: the host's menu has no Retry")
+        return False
+    press(host, 3)
+    time.sleep(1.5)
+    held = (go_state(host) or (0, 0))[1] == 6
+    out.append(f"the host's Retry held for the friend's menu: {'ok' if held else 'WRONG (it ran alone)'}")
+    for c in copies:
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"cup_retry_late_{c.name}_held.png"))
+    try:
+        bench.wait("the friend's Game Over menu", lambda: (go_state(friend) or (0, 0))[1] == 6, 30, copies)
+        time.sleep(1)
+        if held:
+            press(friend, 3)
+        bench.wait("both Game Overs gone", lambda: all(go_state(c) is None for c in copies), 40, copies)
+        gone = True
+    except bench.Failed as e:
+        out.append(f"not ended: {e}")
+        gone = False
+    time.sleep(8)
+    ok = gone and held
+    for c in copies:
+        lines = c.since(marks[c.name])
+        out.append(f"{c.name} room {c.room()}, Game Over {go_state(c)}, alive {c.alive()}, crash {c.crash or '-'}, "
+                   f"lines {[l[13:105] for l in lines if 'game over:' in l or 'simulator dropped' in l]}")
+        ok &= c.alive() and not c.crash
+    return (ok and host.room() == friend.room() == (0x06, 0x09)
+            and bool(find(host.since(marks["A"]), "both players picked Retry"))
+            and bool(find(friend.since(marks["B"]), "chose Retry like the host")))
 
 
 def pete_curtain(copies, a, out):
@@ -20933,6 +20997,7 @@ def main():
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP
+    ap.add_argument("--late-friend", action="store_true")  # cup_retry: the host's packets 5 s late, its pick before the friend's menu (TODO 8.11)
     ap.add_argument("--early", action="store_true")  # xcontinue: the host presses Continue from its menu's first frame (TODO 8.11)
     ap.add_argument("--control", action="store_true")  # title_sends: the run labelled as the old DLL's (FORCED FAILURE CASE)
     ap.add_argument("--title", action="store_true")  # gear_share: FORCED FAILURE CASE, the host to the title and back
@@ -21186,6 +21251,8 @@ def main():
         ["KH2COOP_STEP_TRACE=1"] if a.scenario == "steps" else []) + (
         ["KH2COOP_HIT_FX_TRACE=1"] if a.scenario == "hit_fx" else []) + (
         ["KH2COOP_PUPPET=0"] if a.scenario in ONE_COPY else []) + a.env
+    if getattr(a, "late_friend", False):
+        env = env + ["A:KH2COOP_NET_SIM=5000,0,0"]  # cup_retry --late-friend: the host's packets 5 s late (TODO 8.11)
     started = time.time()
     out = [f"{a.scenario} {time.strftime('%Y-%m-%d %H:%M:%S')} slot {a.slot} by {a.by} pick {a.pick} env {' '.join(env)}"]
     if a.scenario == "ally_probe":  # the probe's lines; --tags saves into a copy of the bench file, never the bench's

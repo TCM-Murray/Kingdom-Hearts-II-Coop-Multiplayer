@@ -41,6 +41,7 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "downed.hpp"
 #include "follow.hpp"
 #include "game.hpp"
 #include "game_over.hpp"
@@ -65,7 +66,7 @@ constexpr std::uint16_t kCross = 0x4000, kDown = 0x0040;
 constexpr std::uint32_t kHostGoneMs = 3000;  // the host sends every 10 frames
 
 constexpr std::uint32_t kMagic = 0x4732484B;  // "KH2G"
-constexpr std::uint16_t kVersion = 2;  // 2: both games send; pick
+constexpr std::uint16_t kVersion = 3;  // 2: both games send; pick. 3: coming
 #pragma pack(push, 1)
 struct Packet {
     std::uint32_t magic;
@@ -76,6 +77,7 @@ struct Packet {
     std::int32_t option;     // the newest one (the callback's argument)
     std::uint8_t pick;       // the sender's own Retry / Quit pick at a mission's Game Over, 0 = none; bit 7
                              // (kCanVote): its open menu is such a Game Over, so it can pick
+    std::uint8_t coming;     // the sender's Game Over menu is on its way (LocalMenuComing)
 };
 #pragma pack(pop)
 
@@ -105,6 +107,7 @@ bool g_inject = false;               // the input hook is in: we can press a row
 constexpr std::uint8_t kCanVote = 0x80;
 bool g_canVote = false;              // our open menu is a Retry / Quit Game Over and we can hold and press a row
 bool g_peerCanVote = false;          // the other game's word for its own menu (two-PC states can differ)
+bool g_coming = false, g_peerComing = false;  // our / the other game's Game Over menu is on its way
 bool g_vote = false;                 // both pick at the open menu: a Retry / Quit press is held
 int g_pressTries = 0;                // our own presses of a row that weren't taken, at this menu
 std::int32_t g_myPick = 0, g_peerPick = 0;
@@ -114,9 +117,6 @@ std::uint64_t g_blockFrame = 0;      // when our buttons were last blocked
 // shortcut: 10 frames guessed for a held Cross to read as let go before ours counts as a press. Real state: the
 // pad's pressed bits. TODO 8.11.
 constexpr std::uint64_t kReleaseFrames = 10;
-// shortcut: 3 s guessed for the other game's menu to come up (local frames). Real state: its Game Over object,
-// sent in the packet. TODO 8.11.
-constexpr std::uint64_t kPeerMenuGraceFrames = 180;
 bool g_testNoList = false;           // KH2COOP_TEST_GO_NO_LIST=1 (bench only): the list read is never seen, as with no hook
 std::uint64_t g_readyLogged = 0;     // the menu (its g_menuSince) whose first list read was logged
 
@@ -136,9 +136,22 @@ bool LocalAtMenu() {
     return mickey ? state == kStateMickeyMenu : state == kStateMenu;
 }
 
+// Our Game Over menu is on its way: our Game Over object is before its menu (not Mickey's branch), or there is none yet
+// and our Sora lies down (the other player's down then makes our Game Over) or is at 0 HP (both down: the game's death
+// before its object; HP 0 of max 0 is a room load). The host holds its pick while the other game says so (replaces a
+// 3 s guess, TODO 8.11): the host's Game Over needs our down, whose news came with this.
+bool LocalMenuComing() {
+    std::uintptr_t go = ReadExe<std::uintptr_t>(game::kGameOver);
+    if (!go)
+        return DownedIsLying() || (static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot)) <= 0 &&
+                                   ReadExe<std::uint32_t>(game::kSoraSlot + 4) > 0);
+    std::int32_t state = *reinterpret_cast<const volatile std::int32_t*>(go + kGoState);
+    return *reinterpret_cast<const volatile std::uint8_t*>(go + kGoMickey) == 0 && state < kStateMenu;
+}
+
 void Send(bool atMenu) {
     Packet p {kMagic, kVersion, AvatarLinkBuild(), static_cast<std::uint8_t>(atMenu), g_epoch, g_option,
-              static_cast<std::uint8_t>(g_myPick | (g_canVote ? kCanVote : 0))};
+              static_cast<std::uint8_t>(g_myPick | (g_canVote ? kCanVote : 0)), static_cast<std::uint8_t>(g_coming)};
     AvatarLinkSendRaw(&p, sizeof(p));
 }
 
@@ -249,6 +262,7 @@ void GameOverSyncOnPacket(const char* buf, int n) {
     const std::int32_t pick = p.pick & ~kCanVote;
     g_peerPick = pick == kOptionRetry || pick == kOptionQuit ? pick : 0;
     g_peerCanVote = (p.pick & kCanVote) != 0;
+    g_peerComing = p.coming != 0;
     if (g_host) return;  // choices are the host's
     if (p.epoch > g_seenEpoch) {
         bool fresh = g_seenEpoch != 0 || p.epoch == 1;  // we just started: don't replay an old choice
@@ -267,6 +281,7 @@ void GameOverSyncOnPeerRestart() {
     g_seenEpoch = 0;  // else every later choice of the restarted host's would be dropped as old
     g_peerPick = 0;
     g_peerCanVote = false;
+    g_peerComing = false;
 }
 
 bool GameOverSyncBothPick() {
@@ -306,13 +321,15 @@ void GameOverSyncFrame() {
     }
     if (!g_on) return;
     ++g_frame;
-    bool atMenu = false;
+    bool atMenu = false, coming = false;
     __try {
         atMenu = LocalAtMenu();
+        coming = !atMenu && LocalMenuComing();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     g_atMenu = atMenu;
     g_menuSince = atMenu ? (g_menuSince ? g_menuSince : g_frame) : 0;
+    g_coming = coming || (atMenu && g_listSeen < g_menuSince);  // a menu not reading its list yet can't pick yet
     if (atMenu && g_readyLogged != g_menuSince && MenuReadsList()) {
         g_readyLogged = g_menuSince;
         Log("game over: our menu reads its list, %llu frames after it showed",
@@ -321,7 +338,7 @@ void GameOverSyncFrame() {
     bool peerAtMenu = g_peerAtMenu && AvatarLinkNowMs() - g_peerMs < 1000;
     bool hostHere = g_peerMs && AvatarLinkNowMs() - g_peerMs < kHostGoneMs;  // for the host: the other game
     // Both pick at a mission's Retry / Quit Game Over once both menus are up (TODO 1.228); the host also holds its
-    // pick for the first seconds of its own menu, while the other game's is still coming up. Only when the menu's
+    // pick while the other game says its menu is on its way (LocalMenuComing there). Only when the menu's
     // list input comes through our hook and we can press a row ourselves.
     // The other game says itself whether its menu is such a Game Over: with another menu there (the two games'
     // missions can differ) nobody is held, and the host's choice goes as before.
@@ -330,7 +347,7 @@ void GameOverSyncFrame() {
                 DownsTo(kOptionQuit) >= 0;
     const bool peerVotes = g_peerCanVote && hostHere;
     if (!peerVotes) g_peerPick = 0;
-    g_vote = g_canVote && (peerVotes || (g_host && hostHere && g_frame - g_menuSince < kPeerMenuGraceFrames));
+    g_vote = g_canVote && (peerVotes || (g_host && hostHere && g_peerComing));
     VoteLine();
     // Our own press of a row wasn't taken (the menu is still up 2 s later): once more, then the buttons come back.
     if (atMenu && g_blocking && g_step == 2 && !g_pending && g_frame - g_stepFrame > 120) {
