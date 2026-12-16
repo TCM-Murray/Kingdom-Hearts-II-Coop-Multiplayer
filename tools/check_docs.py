@@ -92,7 +92,7 @@ def todo_counts(text):
 
 def check_readme(counts, pct):
     text = read("README.md")
-    for pri, label in (("P0", "P0 (blocks"), ("P1", "P1 (needed"), ("P2", "P2 (polish")):
+    for pri, label in (("P0", "P0 (blocks"), ("P1", "P1 (changes"), ("P2", "P2 (looks")):
         m = re.search(r"^\| " + re.escape(label) + r"[^|]*\| *(\d+) *\| *(\d+) *\| *(\d+) *\|", text, re.M)
         if not m:
             errors.append("README.md: no progress-table row starting with '%s'" % label); continue
