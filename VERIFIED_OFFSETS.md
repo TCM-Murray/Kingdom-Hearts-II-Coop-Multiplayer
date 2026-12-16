@@ -1879,6 +1879,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1377 | In the ship fight the dragon's script times (3,1) and (4,1) from the call before, with no part break, the same in three played runs; each of the other five 5/32 calls follows a part's break. | host logs, three played runs | 2026-12-16 |
 | F1378 | The host's 5/32 run in the friend's game on its bound dragon moves the friend's Sora along its own path with the host's: after three calls both Soras were at z about -66,585, the friend's x its own. Fixed in our DLL (TODO 1.50). | two-copy bench ship_stage, both logs | 2026-12-16 |
 | F1379 | In one bench run with the friend's ride still bound to the host's (F1098) and the stages run, the friend's game drew its bike at the host's spot with no Riku on it, and its own Sora standing beside it, off any bike. | two-copy bench ship_stage, the friend's screenshot | 2026-12-16 |
+| F1380 | In 12/16 the current minigame `*(exe+0x2B59840)` was set, its vtable `exe+0x603F78` (Ti::MG_EHSidecar) and its +0x54 non-zero each time the host's stage call reached the friend's game. | two-copy bench ship_stage, our guard passed 3 of 3 | 2026-12-16 |
 
 ### Rooms, loading and missions
 
@@ -2837,7 +2838,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Sephiroth's `N_HB590_BTL`:** (L2241): its script only fills an act table (btl_*, rvg_*, rst_* acts), with no effect bind, HP or RC call. His fight runs `N_HB630` instead (F1200), whose script makes effect, fade and fly calls (F1201), so how Heartless Angel picks its Sora is not known. Source: OpenKH Bdxio decode of `N_HB590_BTL.mdlx`, 2026-12-04; two-PC logs, 2026-12-07. To verify: Heartless Angel's calls in a trap log of `N_HB630`.
 - **Data Demyx's later form rounds:** (L2255): when his round counter reaches 0 he runs a lone 13-round; once his own value at +24 is 2 (likely his later phase), the same shuffled table gives 25 and 50 (shuffled), then 13, then 99. Source: Bdxio of `B_EX120_HB_LV99` and your account, 2026-12-05. To verify: a log of a fight past the opening rounds.
 - **Why the copy gets no player tick in Marluxia's room:** (L2299): seen in 04/26 only. Not a load scene alone: hooks on the copy cleared in seconds in 12/0E, 10/03 and 04/01 after a scene. Our DLL isn't ruled out; the tick `exe+0x404A40` is reached only through class tables. Source: bench logs, 2026-12-10 (F1249). To verify: the same counts on the host's own Sora in 04/26, and on the copy in another Absent Silhouette room.
-- **The current minigame object:** (L2387): `*(exe+0x2B59840)` is the game's one Ti::MiniGame (set by `exe+0x549390`, cleared by `exe+0x549320`, `exe+0x549470`, `exe+0x5494A0`). In 12/16 it is a Ti::MG_EHSidecar: vtable `exe+0x603F78`, made by `exe+0x554690`, kind +0x4C 5, active +0x54. Layout: +0x80 previous and +0xC0 current path matrix, +0x110 stage, +0x114 time, +0x118 point, +0x120 state (0 still, 1 forward, 2 back), +0x124 / +0x128 the pending stage and flag. Source: Ghidra, 2026-12-16. To verify: read it live in 12/16.
+- **The current minigame object:** (L2387): Confirmed: the pointer, the vtable and +0x54 in 12/16, see F1380. Lead: `*(exe+0x2B59840)` is the game's one Ti::MiniGame (set by `exe+0x549390`, cleared by `exe+0x549320`, `exe+0x549470`, `exe+0x5494A0`). In 12/16 it is a Ti::MG_EHSidecar: vtable `exe+0x603F78`, made by `exe+0x554690`, kind +0x4C 5, active +0x54. Layout: +0x80 previous and +0xC0 current path matrix, +0x110 stage, +0x114 time, +0x118 point, +0x120 state (0 still, 1 forward, 2 back), +0x124 / +0x128 the pending stage and flag. Source: Ghidra, 2026-12-16. To verify: read it live in 12/16.
 - **The ship fight's path tasks:** (L2388): `exe+0x5538D0` takes the pending request each frame while no event runs, through `exe+0x5546C0`, which does nothing while +0x120 != 0, then clears it: a 5/32 that comes while a stage still plays is lost. `exe+0x553AB0` moves the time forward or back to the stage's end. Source: Ghidra, 2026-12-16. To verify: two 5/32 calls a few frames apart in one game.
 - **What moves the ship fight's riders:** (L2389): Confirmed: the ride sits on its Sora and a 5/32 moves the friend's, see F1374, F1378. Lead: the minigame gives the player `*(exe+0x2A105D0)` action 0x35 (`exe+0x557390`: moved with the path matrix, local z pinned at 1000.0 `exe+0x789848`) and the first listed 0x841 action 0x36 (`exe+0x557580`: placed on the player). Source: Ghidra, 2026-12-16. To verify: log the player's action in 12/16.
 
@@ -3538,6 +3539,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x579000` | `kTextEnd` |  | F1145 |
 | `exe+0x5B5CE0` | `kHomingVtable` |  | L253 |
 | `exe+0x5C4248` | `kCountVtable` | section 2 | F925, L2104 |
+| `exe+0x603F78` | `kSidecarVtable` |  | F1380, L2387 |
 | `exe+0x623BAC` | `kBlend` | section 2 | L2277 |
 | `exe+0x623BC0` | `kDriveFade` |  | F42 |
 | `exe+0x716884` | `kFieldScene` | section 2 | F937, F938, F939, L2117 |
@@ -3709,6 +3711,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2AF8AA0` | `kCrowdAreaCount` |  | L168 |
 | `exe+0x2B0D720` | `kBaseTable` |  | F3, F49, F66, F96, F243, L55, L67, L97, L125, L173, L259 |
 | `exe+0x2B0EC08` | `kEffectPoolPtr` | section 2 | L55 |
+| `exe+0x2B59840` | `kMiniGame` |  | F1380, L2224, L2387 |
 
 ## Gaps (what's left of the restructuring)
 - Fold the field facts into section 3, one table per structure, one row per field, only fields confirmed live (a Ghidra-only field stays in its lead). The about 150 findings and leads written as compact field lists are the first candidates.
