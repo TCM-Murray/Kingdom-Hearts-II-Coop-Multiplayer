@@ -180,6 +180,11 @@ def check_save_guard(c, timeout=30):
         raise SystemExit(f"copy {c.name}: the save guard is not on ({line.strip() if line else 'no line'}): stopped")
 
 
+# Your usual link without its loss (your rule 2026-12-17: every bench runs with simulated lag, so timing bugs show
+# up on this PC): 30 ms each way, 20 ms jitter, no loss, Steam's rate cap (KB/s).
+NET_SIM = "KH2COOP_NET_SIM=30,20,0,256"
+
+
 def launch(extra=(), names=("A", "B"), keep_running=False):
     """Starts the copies and waits until their pads answer and their save guards are on. A KH2 this run did not start
     stops it (it may be your game, with unsaved progress); ours still open are closed first unless keep_running."""
@@ -191,6 +196,8 @@ def launch(extra=(), names=("A", "B"), keep_running=False):
             subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
         time.sleep(3)
     settings = package_settings() + ["KH2COOP_DEBUG=1", "KH2COOP_GOD=1", "KH2COOP_DISPLAY_MODE=2"] + list(extra)
+    if not any("KH2COOP_NET_SIM=" in s for s in settings):  # a run's own (also "A:" / "B:") replaces it; =0 turns it off
+        settings.append(NET_SIM)
     copies = []
     for name in names:
         cfg, i = COPIES[name], list(COPIES).index(name)

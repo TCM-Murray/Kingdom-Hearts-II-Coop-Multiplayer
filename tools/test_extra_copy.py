@@ -20542,14 +20542,18 @@ def facedown(copies, a, out):
         if not bound() or "onto our Sora" in bound():
             out.append("the mark isn't on the friend's copy: no result for the friend's camera")
             return False
-    grabbed, end = None, time.time() + min(a.seconds, 180)  # in play the RC came 22 s after the room's load
+    mine = a.human == by.name  # --human: you press, the script sends that copy nothing (no pad, no teleport)
+    grabbed, end = None, time.time() + (a.seconds if mine else min(a.seconds, 180))  # in play: 22 s after the load
     while time.time() < end and not grabbed:
         if any(c.crash or not c.alive() for c in copies):
             break
         s = by.game.sora()
-        if s and math.hypot(s[0] - spot[0], s[2] - spot[2]) > 600:  # wandered off: back to the spot
-            bench.debug(by.name, 15, *spot, fmt="<Iifff")
-        by.game.pad.run(MASH_X_TRIANGLE)  # ~1 s of cross and triangle
+        if mine:
+            time.sleep(0.5)
+        else:
+            if s and math.hypot(s[0] - spot[0], s[2] - spot[2]) > 600:  # wandered off: back to the spot
+                bench.debug(by.name, 15, *spot, fmt="<Iifff")
+            by.game.pad.run(MASH_X_TRIANGLE)  # ~1 s of cross and triangle
         grabbed = next((l for l in by.since(marks[by.name]) if "rc camera: command 561" in l), None)
     rise = []
     if grabbed:  # does the grabbed Sora rise with the camera (y up is negative)?
@@ -20559,6 +20563,8 @@ def facedown(copies, a, out):
             if s:
                 rise.append((round(time.time() - t0, 1), round(s[1])))
             time.sleep(0.5)
+    while mine and grabbed and time.time() < end and all(c.alive() and not c.crash for c in copies):
+        time.sleep(1)  # yours: the rest of the hold (Break Through, TODO 1.418) until --seconds or your "done"
     for c in copies:
         lines = c.since(marks[c.name])
         cam = [l[:12] + " " + l.split("rc camera: ")[1][:260] for l in lines
