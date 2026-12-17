@@ -1359,7 +1359,6 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1381 | In one two-PC run (Twilight Town 02/0C) the moving sack `F_TT110` offered Jump on 507 with `trap_command_override` (1/165) only to the host's Sora, which pressed it; our DLL sent the friend no offer. The trashcan `F_TT100` offered Jump 508 for the sack the same way. | two-PC run 2026-12-16, host trap log | 2026-12-17 |
 | F1392 | Data Lexaeus's attach (1/18, part 16386) leaves the held Sora's place `+0x670` at (0, 0, 0) in the host's game; during an attach it is the offset from his bone. Our client's held stream wrote the pre-grab place there while waiting for the first sample: body drawn 238 and ~510 off (our DLL). | two-copy bench, guard on/off runs | 2026-12-17 |
 | F1393 | In the kept host logs' grab traces (17 grabbers), a held copy drawn away from its place `+0x670` always had that place at (0, 0, 0), its attach offset, except `B_LK120`'s at (70, 0, 0); no offset changed within a hold. | host log survey, grab traces | 2026-12-17 |
-| F1394 | Break Through's 're_b_ex170-20' replayed in the friend's game one frame after the host's call took a base shifted by (-200, 2200, -2800) and showed only sky. Replayed in the call's frame, its base stayed identity and its eye matched the good co-op run's. Fixed in our DLL. | forced two-copy bench pair, Story Xemnas | 2026-12-17 |
 
 ### Party, companions and Limits
 
@@ -2188,6 +2187,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1389 | In one bench run (Story Xemnas's Facedown '-00', the host's own Sora held) the scene's base equalled the player's draw matrix `+0x808` from frame 1 to 300, near identity while its `+0x40` place was (-145, -410, 3258); the event's link (`exe+0x2A11478` +0x50) read mode 0, actor `P_EX100`. | two-copy bench facedown | 2026-12-17 |
 | F1390 | Data Lexaeus's grab scenes link their base (`+0x58`) to Lexaeus `N_CM020_BTL`, the camera start's third argument there (Xemnas's 563 passes the held Sora). In one bench run the '-10' base was his place and facing at frame 1. So the base follows the linked actor, not always the player. | two-copy bench, client log | 2026-12-17 |
 | F1391 | In one bench run (Break Through 563) the host's copy's draw matrix `+0x808` held minus its place when the camera call went out and was identity two frames later. In one two-PC run the client's base, taken a frame after the attach, was minus the held Sora's place. | two-copy bench; two-PC client log | 2026-12-17 |
+| F1394 | Break Through's 're_b_ex170-20' replayed in the friend's game one frame after the host's call took a base shifted by (-200, 2200, -2800) and showed only sky. Replayed in the call's frame, its base stayed identity and its eye matched the good co-op run's. Fixed in our DLL. | forced two-copy bench pair, Story Xemnas | 2026-12-17 |
 
 ### Title, saves and story progress
 
