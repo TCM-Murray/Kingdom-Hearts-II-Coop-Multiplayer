@@ -1887,7 +1887,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1382 | In one two-PC run (Axel, 02/14) the host's hit 1.1 s into Axel's motion 242 (Clear Light 443, his capture holding the friend's copy) started his hit act, motion 11. Our DLL logged no reaction cut for it (TODO 1.257). | two-PC run 2026-12-16, host trap log | 2026-12-17 |
 | F1383 | Data Luxord's death (`B_EX150_LV99`): in one two-PC run, at his kill his script plays voice 35 (1/262), starts motion 131 (1/11, pc 8333), runs 1/58 and later sets his motion speed to 0.05 (1/107, pc 8358); the host's game also plays the shot 're_deadboss-0a', then the scene 're_deadboss2-0a'. | Two-PC run, both games' trap logs | 2026-12-17 |
 | F1395 | The Grim Reaper's (`B_CA050`) damage callback reads the hit's element (2/85, pc 986) and scatters medallions (1/267 `trap_obj_scatter_medal(actor, 50)`, his count `+0xD1C` down by 50). In one bench run a companion's Thunder did this while his sheet gave elements 0-3 a zero rate. | host trap log, two-copy bench, Port Royal | 2026-12-18 |
-| F1397 | In the Grim Reaper's first fight his damage callback branches on 2/85: Thunder (3) scatters 50 medallions at pc 1084, but some of the game's own Thunder hits skip it; Blizzard (2) scatters 20 at pc 1034; Fire (1) starts an act at pc 1012 with no scatter. | host trap log, two-copy benches, Port Royal | 2026-12-18 |
+| F1397 | In the 12-18 bench runs in 10/01 (mission `CA01_MS204`), the Grim Reaper's damage callback branched on 2/85: Thunder (3) scattered 50 medallions at pc 1084, though some companion Thunder hits skipped it; Blizzard (2) scattered 20 at pc 1034. | host trap log, two-copy benches, Port Royal | 2026-12-18 |
 
 ### Rooms, loading and missions
 

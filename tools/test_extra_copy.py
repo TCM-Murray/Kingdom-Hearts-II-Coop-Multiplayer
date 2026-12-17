@@ -7159,8 +7159,8 @@ def reaper_scatters(lines):
 
 
 def reaper_magic(copies, a, out):
-    """TODO 1.417 (your pick 2026-12-18: a friend's zero-rate hit tells the boss's scripts): the Grim Reaper's first
-    fight (save 67, Port Royal 10/01, programs 0x36), where his sheet gives every element a zero rate. Each Sora in turn,
+    """TODO 1.417 (your pick 2026-12-18: a friend's zero-rate hit tells the boss's scripts): the Grim Reaper's medallion
+    fight (save 67, Port Royal 10/01, mission CA01_MS204, programs 0x36), where his sheet gives every element a zero rate. Each Sora in turn,
     the friend's first (his pool +0xD1C full), is put 250 from him (in its own game), locks on (R1) and casts its Fire
     spell (49, 119, 120) once, then its Thunder spell (50, 123, 124; Thunder made him scatter medallions, F1395) up to 5
     times until one scatters (the friend: a told hit in the frame of a scatter; the host: a scatter), then one Keyblade
@@ -21429,7 +21429,7 @@ def main():
                       "limit_watch", "hud_hits", "form_cast", "live_weapons", "second_blade", "thunder_aim") and a.slot == 52:
         a.slot = 59  # all Drive Forms but Anti
     if a.scenario == "reaper_magic" and a.slot == 52:
-        a.slot = 67  # Port Royal, before the Grim Reaper's first fight (2026-12-17's co-op runs)
+        a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
     if a.scenario in ("steps", "hit_fx") and a.slot == 52:
