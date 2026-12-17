@@ -53,6 +53,7 @@ every use, or the pointer is only compared.
 | :169 g_debugDoneActors[] | scene Soras (debug command) | ptr | R8 | - | :3245 | N |
 | :2395 g_copyHookSeen, g_ownHookSeen, :2520 g_bodyWatch, statics at :2750, :2761, :3399 | thread or actor (log dedupe) | ptr | R8 | - | never | N |
 | :720 g_hookedPlayerThread | script thread (the copy's last hook, TODO 1.408) | ptr | R8: only compared with `copy+0xD48` read again at each ask | - | never (a reused address only skips one log line) | N |
+| g_probeThread (TODO 1.288 research; 1.414, 2026-12-17) | script thread (the copy's hook) | ptr + call count | R8; its owner +0x60 read with R9 before the held step, never after it (the step can end the thread, L2392) | HeldStepProbe: compared with that frame's hook | at another thread | N |
 
 **Small files**
 | name | kind | holds | rule | check | cleared | Try |

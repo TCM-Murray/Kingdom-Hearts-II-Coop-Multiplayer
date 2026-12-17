@@ -2468,12 +2468,9 @@ using PFN_FormChange = void(__fastcall*)(std::uintptr_t actor, int form);
 PFN_FormChange g_realFormChange = nullptr;
 
 const char* ModelOf(std::uintptr_t actor) {
-    __try {
-        std::uintptr_t row = actor ? *reinterpret_cast<const std::uintptr_t*>(actor + 0x918) : 0;
-        return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return "?";
-    }
+    std::uintptr_t row = 0;  // ReadAny, not a try block: clr.dll's handler can die on the fault first (F335, TODO 1.414)
+    return actor && ReadAny(actor + 0x918, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
+               ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
 void __fastcall HookFormChange(std::uintptr_t actor, int form) {
@@ -2589,13 +2586,14 @@ std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args,
 std::uintptr_t g_probeThread = 0;
 std::uint32_t g_probeCalls = 0, g_probeSkips = 0, g_probeLogs = 0;
 
-void HeldStepProbe(std::uintptr_t actor, std::uintptr_t thread, std::uint32_t flags, std::uint8_t result) {
+// `owner` is read before the held step: the step can end the hook, and the thread's +0x60 is then no actor (L2392).
+void HeldStepProbe(std::uintptr_t actor, std::uintptr_t thread, std::uintptr_t owner, std::uint32_t flags,
+                   std::uint8_t result) {
     if (thread != g_probeThread) g_probeThread = thread, g_probeCalls = g_probeSkips = 0;
     ++g_probeCalls;
     if (flags >> 18 & 1) ++g_probeSkips;
-    std::uintptr_t after = 0, owner = 0;
+    std::uintptr_t after = 0;
     ReadAny(actor + kActorHook, &after);
-    ReadAny(thread + kThreadOwner, &owner);
     if (g_probeLogs >= 60 || (g_probeCalls != 1 && g_probeCalls % 60 && after == thread)) return;
     ++g_probeLogs;
     Log("puppet: held step on the copy (TODO 1.288): thread %llX of %.32s, call %u, +0x18C %08X (bit 18 set on %u "
@@ -2606,6 +2604,7 @@ void HeldStepProbe(std::uintptr_t actor, std::uintptr_t thread, std::uint32_t fl
 std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
     bool trace = false;
     std::uintptr_t probe = 0;  // host: the hook's thread on the copy (HeldStepProbe)
+    std::uintptr_t probeOwner = 0;  // read while `probe` is still the copy's hook
     std::uint32_t probeFlags = 0;
     float hostStick = 0.0f;  // the held copy's speed as our update left it (our stick, through the gate)
     __try {
@@ -2628,6 +2627,7 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
         if (thread && copy && AvatarLinkIsHost()) {
             probe = thread;
             probeFlags = *reinterpret_cast<const std::uint32_t*>(actor + game::kActorMotionFlags);
+            ReadAny(thread + kThreadOwner, &probeOwner);
         }
         if (thread && !AvatarLinkIsHost()) {
             std::uintptr_t owner = *reinterpret_cast<const std::uintptr_t*>(thread + kThreadOwner);
@@ -2654,7 +2654,7 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
     }
     CountCopyStep(actor, 2);
     std::uint8_t result = g_realHeldStep(actor);
-    if (probe) HeldStepProbe(actor, probe, probeFlags, result);
+    if (probe) HeldStepProbe(actor, probe, probeOwner, probeFlags, result);
     if (trace) GrabSyncRideTrace(actor, hostStick);
     return result;
 }

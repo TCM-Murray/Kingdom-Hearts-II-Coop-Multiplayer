@@ -319,12 +319,9 @@ std::uint32_t ObjId(std::uintptr_t a) {
 }
 
 const char* ModelOf(std::uintptr_t a) {
-    __try {
-        std::uintptr_t row = a ? *reinterpret_cast<const volatile std::uintptr_t*>(a + kObjRow) : 0;
-        return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return "?";
-    }
+    std::uintptr_t row = 0;  // ReadAny, not a try block: clr.dll's handler can die on the fault first (F335, TODO 1.414)
+    return a && ReadAny(a + kObjRow, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
+               ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
 // Loser: the camera on our own lying Sora, not on the stand-in Mickey.
