@@ -20489,7 +20489,9 @@ def facedown(copies, a, out):
     the fix off). PASS = the grab came on --by's Sora, no crash; --by B also (TODO 1.367): the friend's held trace 0
     corrects under 50, its stream goes on from the capture's anchor (within 50 of (-145, -410, 3258)), the shot's
     base is kept and within 50 of (0, 0, 0), and its 561 camera at frames 10, 30 and 60 is at most 650 from its
-    Sora and 20 deg off the view's centre (the host's own: 351 / 478 / 513). --no-climb (TODO 1.370): nobody presses or climbs;
+    Sora and 20 deg off the view's centre (the host's own: 351 / 478 / 513). Scripted presses then take Break Through
+    (563, TODO 1.418): triangle only while it is offered; --by B also: its shot 're_b_ex170-20' starts on base identity
+    and its eye at frame 10 is within 60 of (336, -4964, 3690), as the good co-op run 2026-12-17 and one player. --no-climb (TODO 1.370): nobody presses or climbs;
     both Soras are kept at their spawn (teleport back past 400) for --seconds after his mark (effect 29, F1114) and
     the host's trap lines after it are reported (acts, drain ticks, the mark's end, zone checks, 561); PASS = a mark
     came, no crash. --mark-hold (TODO 1.370's hold): after his mark, the other Sora stands at the press spot pressing
@@ -20556,13 +20558,28 @@ def facedown(copies, a, out):
             by.game.pad.run(MASH_X_TRIANGLE)  # ~1 s of cross and triangle
         grabbed = next((l for l in by.since(marks[by.name]) if "rc camera: command 561" in l), None)
     rise = []
+    bt = not mine  # pressed only at Break Through's offer (563; Clash 562 comes first, each ~0.5 s, F1101)
+    bt_cam, bt_presses = None, 0
     if grabbed:  # does the grabbed Sora rise with the camera (y up is negative)?
-        t0 = time.time()
-        while time.time() - t0 < 15:
-            s = by.game.sora()
-            if s:
-                rise.append((round(time.time() - t0, 1), round(s[1])))
-            time.sleep(0.5)
+        t0, sampled, end_bt = time.time(), -1.0, None
+        while time.time() - t0 < (40 if bt else 15) and (not end_bt or time.time() < end_bt):
+            if time.time() - sampled >= 0.5:
+                sampled = time.time()
+                s = by.game.sora()
+                if s:
+                    rise.append((round(time.time() - t0, 1), round(s[1])))
+            if bt and not bt_cam:
+                lines = by.since(marks[by.name])
+                bt_cam = next((l for l in lines if "rc camera: command 563" in l), None)
+                offer = [l for l in lines if "rc trace: our Sora" in l and "chain +0x638 563" in l]
+                if bt_cam:
+                    end_bt = time.time() + 4  # the shot's frames 1-60 logged
+                elif offer and "trigger offer (bit 17) 1" in offer[-1] and bt_presses < 12:
+                    by.game.pad.run(["tap", "triangle", "wait", "120"])
+                    bt_presses += 1
+            if any(c.crash or not c.alive() for c in copies):
+                break
+            time.sleep(0.05)
     while mine and grabbed and time.time() < end and all(c.alive() and not c.crash for c in copies):
         time.sleep(1)  # yours: the rest of the hold (Break Through, TODO 1.418) until --seconds or your "done"
     for c in copies:
@@ -20597,6 +20614,18 @@ def facedown(copies, a, out):
         out.append(f"judge (TODO 1.367): held trace 0 correction {corr:.0f} (<50), anchor line {reb_ok}, base kept at "
                    f"(0, 0, 0) {base_ok}, camera frames {[(f, frames.get(f)) for f in (10, 30, 60, 120)]} (<=650, <=20 deg) "
                    f"-> {'PASS' if judged else 'FAIL'}")
+        if bt:  # TODO 1.418: Break Through's shot framed as in one player (its base identity, F1391)
+            shot = lambda f: next((l for l in fl if f"shot research: 're_b_ex170-20' frame {f}:" in l), "")
+            f1, f10 = shot(1), shot(10)
+            base = f1.split("base ", 1)[1] if "base " in f1 else ""
+            bt_base = (0.0, 0.0, 0.0) if base.startswith("identity") else (
+                num(base.split(" at (", 1)[1])[:3] if " at (" in base else None)
+            eye = num(f10.split("eye (", 1)[1])[:3] if "eye (" in f10 else None
+            bt_ok = bool(bt_base) and near(bt_base, (0, 0, 0)) and bool(eye) and math.dist(eye, (336, -4964, 3690)) <= 60
+            out.append(f"judge (TODO 1.418): Break Through pressed {bt_presses} times, its camera {bt_cam[:12] if bt_cam else 'none'}; "
+                       f"'-20' base at frame 1 {bt_base} (within 50 of (0, 0, 0)), eye at frame 10 {eye} (within 60 of "
+                       f"one player's (336, -4964, 3690)) -> {'PASS' if bt_ok else 'FAIL'}")
+            judged = judged and bt_ok
     return bool(grabbed) and judged and all(c.alive() and not c.crash for c in copies)
 
 
@@ -21389,6 +21418,8 @@ def main():
             if any("ATTACH_GUARD=0" in e for e in a.env) else []) + (
             ["KH2COOP_HELD_OFFSET=0 (the host's attach offset not used)"]
             if any("HELD_OFFSET=0" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_SHOT_WAIT (the friend's scene camera starts late on purpose, TODO 1.418)"]
+            if any("TEST_SHOT_WAIT=" in e and not e.endswith("=0") for e in a.env) else []) + (
             [{"99": "the host's bag at 99 of the friend's gift",
               "reload": "the host's save reloaded with the gift's count raised",
               "load": "the host's strip lands during a room load",
