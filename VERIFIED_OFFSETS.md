@@ -1882,7 +1882,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1379 | In one bench run with the friend's ride still bound to the host's (F1098) and the stages run, the friend's game drew its bike at the host's spot with no Riku on it, and its own Sora standing beside it, off any bike. | two-copy bench ship_stage, the friend's screenshot | 2026-12-16 |
 | F1380 | In 12/16 the current minigame `*(exe+0x2B59840)` was set, its vtable `exe+0x603F78` (Ti::MG_EHSidecar) and its +0x54 non-zero each time the host's stage call reached the friend's game. | two-copy bench ship_stage, our guard passed 3 of 3 | 2026-12-16 |
 | F1382 | In one two-PC run (Axel, 02/14) the host's hit 1.1 s into Axel's motion 242 (Clear Light 443, his capture holding the friend's copy) started his hit act, motion 11. Our DLL logged no reaction cut for it (TODO 1.257). | two-PC run 2026-12-16, host trap log | 2026-12-17 |
-| F1383 | Data Luxord's death (`B_EX150_LV99`): at his kill his script plays voice 35 (1/262), starts motion 131 (1/11, pc 8333), runs 1/58 and later sets his motion speed to 0.05 (1/107, pc 8358); the host's game also plays the shot 're_deadboss-0a', then the scene 're_deadboss2-0a'. | Two-PC run, both games' trap logs | 2026-12-17 |
+| F1383 | Data Luxord's death (`B_EX150_LV99`): in one two-PC run, at his kill his script plays voice 35 (1/262), starts motion 131 (1/11, pc 8333), runs 1/58 and later sets his motion speed to 0.05 (1/107, pc 8358); the host's game also plays the shot 're_deadboss-0a', then the scene 're_deadboss2-0a'. | Two-PC run, both games' trap logs | 2026-12-17 |
 
 ### Rooms, loading and missions
 
