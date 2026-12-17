@@ -1416,6 +1416,7 @@ std::uint32_t g_hitClaimsSent = 0, g_hitClaimsPlayed = 0;
 // the host whole, as its hits on objects with no stat block do, and is run there through the game's own hit handler
 // (PlayEnemyHit); the copy's swing lands none on such an enemy. KH2COOP_PLAY_FRIEND_HITS=0: as before (both PCs).
 bool g_playHits = true;
+bool g_zeroRateTell = true;  // KH2COOP_ZERO_RATE_TELL (TODO 1.417)
 bool g_testLoudHeld = false;       // KH2COOP_TEST_LOUD_HELD_HIT=1 (bench only): 1.397's played hits keep their reaction
 bool g_playingHit = false;         // host: such a hit is running: its HP change is not the copy's own swing's
 // Friend: the enemy whose running hit goes whole, and the hit, sent once the game's hit apply returned
@@ -2044,6 +2045,10 @@ void WorldSyncInit(bool host) {
     g_hitClaims = EnvInt("KH2COOP_HIT_CLAIMS", 1) == 1;
     g_ownHitsOnly = g_on && EnvInt("KH2COOP_OWN_HITS_ONLY", 1) == 1;
     g_playHits = EnvInt("KH2COOP_PLAY_FRIEND_HITS", 1) == 1;
+    g_zeroRateTell = EnvInt("KH2COOP_ZERO_RATE_TELL", 1) == 1;
+    if (host && !g_zeroRateTell)
+        Log("world: TEST setting KH2COOP_ZERO_RATE_TELL=0: a friend's zero-rate hit isn't told to the boss's scripts "
+            "(TODO 1.417's forced case)");
     g_testLoudHeld = EnvInt("KH2COOP_TEST_LOUD_HELD_HIT", 0) == 1;
     if (g_testLoudHeld) Log("world: TEST (KH2COOP_TEST_LOUD_HELD_HIT=1): a friend's hit during a hold of our Sora keeps its reaction");
     char mult[32];
@@ -2362,11 +2367,25 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
     if (holds == 2) return false;
     // Your pick 2026-12-07 (TODO 1.385): where the host's game would give the hit no damage and no flinch (a zero rate,
     // set by the enemy's script for a move), the friend's hit takes HP only: the move plays out as in the host's game.
+    // Your pick 2026-12-18 (TODO 1.417): its scripts still hear of it, as the game's own zero-rate hit runs them (the
+    // Grim Reaper scatters medallions there, F1395): told once with its attack record, no damage, no reaction, the copy
+    // recorded as its attacker; the class handler isn't run, so no flinch. A part hit that takes HP is told by
+    // ApplyPartClaim instead. The tell can free the enemy: only locals are read after it. KH2COOP_ZERO_RATE_TELL=0: off.
     if (ZeroRateFor(actor, c.attack)) {
+        bool told = false;
+        if (g_zeroRateTell && (!stat || c.taken <= 0)) {
+            if (std::uintptr_t copy = PuppetCloneActor()) {
+                g_recordingClaim = true;
+                reinterpret_cast<PFN_RecordAttacker>(ExeBase() + game::kRecordAttacker)(actor, copy);
+                g_recordingClaim = false;
+            }
+            told = PuppetTellScriptHit(actor, 0, stat, c.attack, &c.shape, c.info & ~0xFF00u);
+        }
         if (g_hitsHpOnly < 60)
             Log("world: friend hit our#%u %s for %d: takes HP only, %d (its sheet gives element %u a zero rate here: the "
-                "game's hit builder would give it no damage and no flinch)", netId, model, c.damage, c.taken,
-                static_cast<unsigned>(c.attack[game::kAttackElement]));
+                "game's hit builder would give it no damage and no flinch); its scripts %s", netId, model, c.damage,
+                c.taken, static_cast<unsigned>(c.attack[game::kAttackElement]),
+                told ? "told with the hit (TODO 1.417)" : g_zeroRateTell ? "not told here" : "not told (ZERO_RATE_TELL=0)");
         return false;
     }
     // Where the host's game can't hit it at all, HP only too (TODO 1.389, F1205: 2 frames into Sephiroth's teleport

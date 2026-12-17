@@ -3528,7 +3528,11 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
 // never saw a part the friend's claim emptied. The hit is a stand-in as PuppetPlayHit's: the copy as its attacker,
 // an empty attack record, its damage already taken (+0x18 bit 1, as exe+0x3D3BA0 marks it).
 
-bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat) {
+// With attackData: the hit as it landed in the friend's game (its zero-rate hit, TODO 1.417), its attack record, shape
+// and info (the caller clears the reaction), marked as the game's hit builder marks a zero-rate hit (+0x18 bit 2,
+// L2278), so a script that asks its element or attack (the Grim Reaper's, F1395) reads the friend's.
+bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData, const HitShape* shape,
+                         std::uint32_t info) {
     if (!g_clone || stat < 0 || stat > 0xFF || !CopyHeld("the script's hit tell")) return false;
     bool ok = false;
     __try {
@@ -3537,13 +3541,15 @@ bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat) {
             auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
             std::uint32_t copy = handle(g_clone);
             const HitShape none{};
-            BuildHit(g_playHit, actor, damage, kHitInfoValid | static_cast<std::uint32_t>(stat), none);
+            BuildHit(g_playHit, actor, damage,
+                     kHitInfoValid | (attackData ? info : static_cast<std::uint32_t>(stat)), shape ? *shape : none);
             std::memset(g_playAttack, 0, sizeof(g_playAttack));
             std::memset(g_playAttackData, 0, sizeof(g_playAttackData));
+            if (attackData) std::memcpy(g_playAttackData, attackData, 0x30);
             *reinterpret_cast<std::uint32_t*>(g_playAttack + 0xC) = copy;
             *reinterpret_cast<std::uint32_t*>(g_playAttack + 0x10) = copy;
             *reinterpret_cast<std::uint32_t*>(g_playHit + 0x10) = copy;
-            *reinterpret_cast<std::uint32_t*>(g_playHit + 0x18) |= 2;
+            *reinterpret_cast<std::uint32_t*>(g_playHit + 0x18) |= attackData ? 2u | 4u : 2u;
             *reinterpret_cast<std::uint32_t*>(g_playHit + 0x1C) = handle(reinterpret_cast<std::uintptr_t>(g_playAttack));
             *reinterpret_cast<std::uint32_t*>(g_playHit + 0x20) = handle(reinterpret_cast<std::uintptr_t>(g_playAttackData));
             reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uint8_t*)>(ExeBase() + kActScriptHit)(

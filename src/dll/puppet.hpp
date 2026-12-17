@@ -105,7 +105,8 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
                    float revengeMult = 1.0f, PlayedHit* out = nullptr, bool quiet = false);  // quiet: no reaction (1.397)
 // Tells an actor's scripts of a hit whose damage we applied ourselves (the friend's claim on a boss part, TODO
 // 1.277), as the game's hit handler does after its own damage. `stat` = the HP channel that was hit.
-bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat);
+bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData = nullptr,
+                         const HitShape* shape = nullptr, std::uint32_t info = 0);  // attackData: TODO 1.417
 void PuppetClearMovement(std::uintptr_t actor);  // its velocity, carried and acceleration terms zeroed
 std::uintptr_t PuppetCloneActor();
 // The copy as its last update stamped it (TODO 8.15), {} with no copy: check it with live::Same before a read or write.

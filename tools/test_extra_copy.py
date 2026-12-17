@@ -7136,8 +7136,98 @@ def thunder_aim(copies, a, out):
         time.sleep(3)
     return ok
 
-# Limit Form's own Limit commands (OpenKH docs/kh2/dictionary/commands.md).
-LIMIT_SPECIALS = {0x2AB: "Ragnarok", 0x2BA: "Sonic Blade", 0x2BD: "Ars Arcanum", 0x2C0: "Strike Raid"}
+
+def reaper_scatters(lines):
+    """The Grim Reaper's medallion scatters (1/267) in a host log slice, each with who hit him in its frame: the friend
+    when our copy was recorded as his attacker ('hit by Sora copy'; our 'friend hit' line follows the tell, maybe a
+    millisecond later), a companion, else the host's Sora. The trap log folds repeated calls, so 2/85 may be missing."""
+    import re
+    scat = []
+    for k, l in enumerate(lines):
+        if "trap 1/267 trap_obj_scatter_medal(B_CA050" not in l:
+            continue
+        ts = l[:12]
+        before = " ".join(b for b in lines[max(0, k - 40):k] if b[:12] == ts)
+        fh = next((b for b in lines[k + 1:k + 15] if "world: friend hit" in b and "B_CA050" in b), "")
+        by = ("friend" if "hit by Sora copy" in before else "companion" if "hit by companion" in before else
+              "host's Sora" if "damage callback: run" in before else "no hit")
+        ans = {q.split("_", 2)[2]: mm.group(1) for q in ("trap_damage_element", "trap_damage_is_reaction",
+               "trap_damage_is_finish", "trap_damage_get_hitback") for mm in [re.search(q + r"\([^)]*\) = (-?\d+)", before)] if mm}
+        el = re.search(r"gives element (\d+)", fh) if by == "friend" else None
+        scat.append((ts, by, by == "friend" and "told with the hit" in fh, ans, el.group(1) if el else "-"))
+    return scat
+
+
+def reaper_magic(copies, a, out):
+    """TODO 1.417 (your pick 2026-12-18: a friend's zero-rate hit tells the boss's scripts): the Grim Reaper's first
+    fight (save 67, Port Royal 10/01, programs 0x36), where his sheet gives every element a zero rate. Each Sora in turn,
+    the friend's first (his pool +0xD1C full), is put 250 from him (in its own game), locks on (R1) and casts its Fire
+    spell (49, 119, 120) once, then its Thunder spell (50, 123, 124; Thunder made him scatter medallions, F1395) up to 5
+    times until one scatters (the friend: a told hit in the frame of a scatter; the host: a scatter), then one Keyblade
+    combo. His script skips the scatter after some element-3 hits, the game's own included (bench 2026-12-18). From the host's trap log: his medallion scatters (1/267) tied to the hit lines of
+    their frame (before or after: the friend's 'friend hit' line is written after its tell), with his damage callback's
+    answers (2/85 element, 2/8, 2/92, 2/86). PASS = a friend hit told with the hit made a scatter after 2/85 answered its
+    element 3, no crash; the game's own scatters (the host's Sora, companions) are listed as the baseline.
+    --env A:KH2COOP_ZERO_RATE_TELL=0 is the forced case (the friend's hits not told: none of its scatters)."""
+    import re
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    bench.debug("A", 12, 0x10, 0x01, 0, 0, 0x36, 0x36, 0x36, 0, fmt="<IiBBBBHHHH")
+    bench.wait("both in 10/01", lambda: all(c.room() == (0x10, 0x01) and c.game.sora() for c in copies), 90, copies)
+    bench.wait("B_CA050 in both", lambda: all(bench.actor_by_model(c, "B_CA050") for c in copies), 90, copies)
+    time.sleep(8)
+    fam = {"Fire": (49, 119, 120), "Thunder": (50, 123, 124)}
+    mark = host.mark()
+
+    def cast(who, ids):
+        slots = []
+        for i in range(6):
+            data = read_u(who, who.game.base + 0x2A23A80 + 0x50 * i + 0x48, 8)
+            slots.append(struct.unpack("<H", peek.read(who.game.h, data + 0x26, 2))[0] if data else 0)
+        spell = next((s for s in slots if s in ids), 0)
+        reaper = bench.actor_by_model(who, "B_CA050")
+        if not spell or not reaper:
+            return 0
+        x, y, z = struct.unpack("<3f", peek.read(who.game.h, reaper + 0x670, 12))
+        bench.debug(who.name, 15, x + 250, y, z, fmt="<Iifff")
+        time.sleep(0.8)
+        who.game.pad.run(["tap", "r1", "wait", "300"])
+        bench.debug(who.name, 14, slots.index(spell))
+        time.sleep(4)
+        return spell
+
+    done = {}
+    for who in (friend, host):
+        m = host.mark()
+        got = [f"Fire 0x{cast(who, fam['Fire']):X}"]
+        for k in range(5):
+            mk = host.mark()
+            got.append(f"Thunder 0x{cast(who, fam['Thunder']):X}")
+            new = host.since(mk)
+            if any(s[1] == ("friend" if who is friend else "host's Sora") and (who is host or s[4] == "3")
+                   for s in reaper_scatters(new)):
+                break
+        who.game.pad.run(["tap", "cross", "wait", "250"] * 3)
+        time.sleep(3)
+        done[who.name] = (m, got)
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"reaper_magic_{who.name}_{c.name}.png"))
+            if c.crash or not c.alive():
+                out.append(f"   FAIL: {c.name} {'crashed' if c.crash else 'closed'}")
+                return False
+    lines = host.since(mark)
+    scat = reaper_scatters(lines)
+    friend_hits = [l[13:120] + (" TOLD" if "told with the hit" in l else " not told") for l in lines
+                   if "world: friend hit" in l and "B_CA050" in l]
+    for name, (m, got) in done.items():
+        out.append(f"{name}'s casts: {got}")
+    out.append(f"scatters (time, by, told, his answers before, the friend hit's element): {[s for s in scat if s[1] != 'no hit']}")
+    out.append(f"friend hits on him: {len(friend_hits)} {friend_hits[:8]}")
+    ok = any(s[1] == "friend" and s[2] and s[4] == "3" for s in scat)
+    base = [s for s in scat if s[1] in ("companion", "host's Sora")]
+    out.append(f"judge (TODO 1.417): a told friend Thunder hit scattered {ok}; the game's own scatters (baseline) {len(base)} "
+               f"-> {'PASS' if ok else 'FAIL'}")
+    return ok
 
 
 def special_cursor(who, cmd):
@@ -21154,7 +21244,7 @@ def hit_fx(copies, a, out):
 
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -21338,6 +21428,8 @@ def main():
                       "blade_drive_storm", "blade_menu_move", "larxene_mem", "fx_sync1", "limit_back",
                       "limit_watch", "hud_hits", "form_cast", "live_weapons", "second_blade", "thunder_aim") and a.slot == 52:
         a.slot = 59  # all Drive Forms but Anti
+    if a.scenario == "reaper_magic" and a.slot == 52:
+        a.slot = 67  # Port Royal, before the Grim Reaper's first fight (2026-12-17's co-op runs)
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
     if a.scenario in ("steps", "hit_fx") and a.slot == 52:
@@ -21398,7 +21490,7 @@ def main():
         ["KH2COOP_TEST_ONE_HIT=1", "KH2COOP_CLAIM_LOG=1"] if a.scenario == "exp_boost" else []) + (
         ["KH2COOP_LIMIT_FX_MOVES=1"] if a.moves else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario == "form_cast" else []) + (
-        ["KH2COOP_TRAP_LOG=1", "KH2COOP_CLAIM_LOG=1"] if a.scenario == "thunder_aim" else []) + (
+        ["KH2COOP_TRAP_LOG=1", "KH2COOP_CLAIM_LOG=1"] if a.scenario in ("thunder_aim", "reaper_magic") else []) + (
         ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("hydra", "cerberus", "ended_loop", "storm_rider", "poster") else []) + (  # hydra: F532's poll and free
         ["KH2COOP_HELD_TRACE=2000"] if a.trace_grab or a.scenario == "cerberus" else []) + (
         ["KH2COOP_PARITY=1", "KH2COOP_TEST_ONE_HIT=1"] if a.scenario == "apart" else []) + (
@@ -21477,6 +21569,8 @@ def main():
             if any("ATTACH_GUARD=0" in e for e in a.env) else []) + (
             ["KH2COOP_HELD_OFFSET=0 (the host's attach offset not used)"]
             if any("HELD_OFFSET=0" in e for e in a.env) else []) + (
+            ["KH2COOP_ZERO_RATE_TELL=0 (the friend's zero-rate hits not told to the boss's scripts, TODO 1.417)"]
+            if any("ZERO_RATE_TELL=0" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_SHOT_WAIT (the friend's scene camera starts late on purpose, TODO 1.418)"]
             if any("TEST_SHOT_WAIT=" in e and not e.endswith("=0") for e in a.env) else []) + (
             [{"99": "the host's bag at 99 of the friend's gift",
