@@ -146,7 +146,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
-constexpr std::uint16_t kVersion = 16;  // v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
+constexpr std::uint16_t kVersion = 17;  // v17: held place b = 1 attached, args[0..2] its offset; v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
 constexpr std::uintptr_t kTeam = 0x4DC, kObjRow = 0x918;
 constexpr std::uintptr_t kHook = 0xD48, kFlags18C = 0x18C;  // +0x18C bit 14: grab motion
 constexpr std::uint32_t kCaptured = 1u << 14;
@@ -349,7 +349,15 @@ int g_inboxCount = 0;
 struct HeldPlace {  // the host's held copy at a moment of its clock
     std::uint32_t ms;
     float pos[3], angle;
+    bool attached;     // the copy had a parent: offset is its place there, the offset from that parent (F1392)
+    float offset[3];
 };
+// Friend (TODO 1.418): the host's clock of the attach our Sora last got from the host (0 = none or a follower's own side
+// offset), the parent handle it gave and that parent's object row: the host's offsets are written only while our Sora
+// still holds that handle and the actor there has that row (the same attach; a freed handle reused fails the row).
+std::uint32_t g_attachMs = 0, g_attachParent = 0;
+std::uintptr_t g_attachRow = 0;
+bool g_heldOffset = true;  // KH2COOP_HELD_OFFSET
 HeldPlace g_places[16];  // oldest first
 int g_placeCount = 0;
 std::uint32_t g_letGoMs = 0;  // the host's clock at its last let go
@@ -363,6 +371,7 @@ std::uint32_t g_callsWaitMs = 0;  // this frame: the host's clock of a grab call
 constexpr std::uint32_t kStepMs = 4;  // calls this close on the host's clock are one script step (frames are ~16)
 struct StreamStats {
     std::uint32_t writes, attached, waiting, placed;  // placed: frames held at a script's place (g_cutMs)
+    std::uint32_t offsets;   // frames our attached Sora's offset was set to the host copy's (TODO 1.418)
     std::uint32_t usedMs;    // the newest held place our last write used (the host's clock)
     float sum, max;  // how far our own update had moved our Sora from the host's (the correction)
     float turnSum, turnMax;  // and turned it (degrees)
@@ -1126,13 +1135,19 @@ void LogRcCamera(std::uint64_t n) {
 
 void SendHeldPlace(std::uintptr_t copy) {
     Event e{};
-    __try {
-        const float* m = reinterpret_cast<const float*>(copy + 0x40);
-        std::memcpy(e.v, m + 12, sizeof(e.v));
-        float angle = DrawnAngle(m);
-        std::memcpy(&e.a, &angle, sizeof(angle));
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return;
+    float m[16];
+    for (int i = 0; i < 16; ++i)
+        if (!ReadAny(copy + 0x40 + 4 * i, &m[i])) return;
+    std::memcpy(e.v, m + 12, sizeof(e.v));
+    float angle = DrawnAngle(m);
+    std::memcpy(&e.a, &angle, sizeof(angle));
+    // v17 (TODO 1.418): on a parent, the copy's place is its offset from it; the friend's attached Sora keeps it
+    std::uint32_t parent = 0;
+    float off[3];
+    if (ReadAny(copy + game::kActorParent, &parent) && DecodeHandle(parent) && ReadAny(copy + game::kActorPlace, &off[0]) &&
+        ReadAny(copy + game::kActorPlace + 4, &off[1]) && ReadAny(copy + game::kActorPlace + 8, &off[2])) {
+        e.b = 1;
+        std::memcpy(e.args, off, sizeof(off));
     }
     e.op = kOpHeldPlace;
     e.ms = AvatarLinkNowMs();
@@ -1151,15 +1166,18 @@ void AddHeldPlace(const Event& e) {
     p.ms = e.ms;
     std::memcpy(p.pos, e.v, sizeof(p.pos));
     std::memcpy(&p.angle, &e.a, sizeof(p.angle));
+    p.attached = e.b == 1;
+    std::memcpy(p.offset, e.args, sizeof(p.offset));
 }
 
 void EndStream(const char* why) {
     if (g_stream.writes || g_stream.attached || g_stream.waiting || g_stream.placed)
         Log("grab sync: held stream ended (%s): %u writes, our own update off by %.1f on average, %.0f at most, turned "
-            "%.1f deg on average, %.0f at most; %u frames attached (left to the parent), %u waiting for the first place, "
-            "%u held at a script's place", why, g_stream.writes, g_stream.writes ? g_stream.sum / g_stream.writes : 0.0f,
-            g_stream.max, g_stream.writes ? g_stream.turnSum / g_stream.writes : 0.0f, g_stream.turnMax,
-            g_stream.attached, g_stream.waiting, g_stream.placed);
+            "%.1f deg on average, %.0f at most; %u frames attached (left to the parent, %u of them set to the host's "
+            "offset), %u waiting for the first place, %u held at a script's place", why, g_stream.writes,
+            g_stream.writes ? g_stream.sum / g_stream.writes : 0.0f, g_stream.max,
+            g_stream.writes ? g_stream.turnSum / g_stream.writes : 0.0f, g_stream.turnMax, g_stream.attached,
+            g_stream.offsets, g_stream.waiting, g_stream.placed);
     g_stream = {};
     g_placeCount = 0;
     g_cutMs = 0;
@@ -1194,12 +1212,33 @@ float Gap(const float* a, const float* b) {
 
 bool g_attachGuard = true;  // KH2COOP_ATTACH_GUARD
 
-// Friend: our held Sora on a parent is left to it (true); false when it has none.
-bool FollowAttached(std::uintptr_t sora) {
-    std::uintptr_t parent = DecodeHandle(ReadAt<std::uint32_t>(sora + game::kActorParent));
+// Friend: our held Sora on a parent is left to it (true); false when it has none. Its offset from the parent becomes
+// the host copy's (TODO 1.418): the newest held place due by the playback time, if the copy was on a parent then and
+// it was sampled after the attach we ran; while the attach we ran holds (same parent handle). Else the attach's own.
+bool FollowAttached(std::uintptr_t sora, std::uint32_t target) {
+    std::uint32_t handle = ReadAt<std::uint32_t>(sora + game::kActorParent);
+    std::uintptr_t parent = DecodeHandle(handle);
     if (!parent) return false;
     ++g_stream.attached;
     g_stream.rebase = true;  // its place is an offset from the parent now (F610)
+    std::uintptr_t row = 0;
+    if (g_heldOffset && g_attachMs && handle == g_attachParent && ReadAny(parent + kObjRow, &row) && row == g_attachRow) {
+        const HeldPlace* due = nullptr;
+        for (int i = 0; i < g_placeCount; ++i)
+            if (static_cast<std::int32_t>(target - g_places[i].ms) >= 0) due = &g_places[i];
+        if (due && due->attached && static_cast<std::int32_t>(due->ms - g_attachMs) >= 0) {
+            auto* place = reinterpret_cast<float*>(sora + game::kActorPlace);
+            float gap = Gap(place, due->offset);
+            if (gap > 0.5f) {
+                if (Logs() && g_stream.offsets < 5)
+                    Log("grab sync: our Sora's offset on our %s set to the host copy's (%.0f, %.0f, %.0f), was (%.0f, "
+                        "%.0f, %.0f): %.0f apart (TODO 1.418)", Model(parent), due->offset[0], due->offset[1],
+                        due->offset[2], place[0], place[1], place[2], gap);
+                std::memcpy(place, due->offset, sizeof(due->offset));
+                ++g_stream.offsets;
+            }
+        }
+    }
     // What our attached Sora plays, at each change (your look at the steamboat's hook, 2026-11-15).
     static std::int32_t last = -2;
     static std::uint32_t logs = 0;
@@ -1252,7 +1291,7 @@ void FollowHeldStream(std::uintptr_t sora) {
     // Attached first (TODO 1.418, F1392): its place is then its offset from the parent, which the attach set as in the
     // host's game; the waiting write below put our Sora's pre-grab spot there, and Data Lexaeus's throw drew its body
     // that far (238, 517) from his bone for the whole hold. KH2COOP_ATTACH_GUARD=0: the old order (forced-failure runs).
-    if (g_attachGuard && FollowAttached(sora)) return;
+    if (g_attachGuard && FollowAttached(sora, target)) return;
     if (!g_cutMs && static_cast<std::int32_t>(target - g_places[0].ms) < 0) {
         ++g_stream.waiting;
         // kept where the capture was put back, or (the playback clock stepped back) at our last write, not on the
@@ -1261,7 +1300,7 @@ void FollowHeldStream(std::uintptr_t sora) {
             std::memcpy(reinterpret_cast<float*>(sora + 0x640 + 0x30), g_stream.wrote, sizeof(g_stream.wrote));
         return;
     }
-    if (!g_attachGuard && FollowAttached(sora)) return;
+    if (!g_attachGuard && FollowAttached(sora, target)) return;
     bool justCut = false;  // this write is the first after a script place
     if (g_cutMs) {
         // Held at the script's place until a place sampled after it is due, then only those: one blended across the
@@ -1917,7 +1956,12 @@ void Apply(const Event& e) {
             case kOpAttach: {
                 if (e.raw == 1) {  // our Sora on our grabber's bone: its parent moves it from here (HeldFollow leaves it)
                     reinterpret_cast<PFN_Attach>(exe + kAttach)(sora, by, e.a, e.b);
-                    if (e.v[0] || e.v[1] || e.v[2]) {  // beside the host's Sora on the same parent (FollowerAttach)
+                    bool side = e.v[0] || e.v[1] || e.v[2];  // a follower's own offset: the host's offsets left out
+                    g_attachMs = side ? 0 : (e.ms ? e.ms : 1);
+                    g_attachParent = side ? 0 : ReadAt<std::uint32_t>(sora + game::kActorParent);
+                    g_attachRow = 0;
+                    if (std::uintptr_t on = DecodeHandle(g_attachParent)) ReadAny(on + kObjRow, &g_attachRow);
+                    if (side) {  // beside the host's Sora on the same parent (FollowerAttach)
                         std::memcpy(reinterpret_cast<float*>(sora + game::kActorPlace), e.v, sizeof(float) * 3);
                         if (Logs()) Log("grab sync: our Sora goes on our %s %.0f to the side of the host's", Model(by), e.v[0]);
                     }
@@ -1936,7 +1980,10 @@ void Apply(const Event& e) {
             }
             case kOpDetach:
             case kOpRelease:
-                if (e.op == kOpRelease || e.b == 0) g_carryWait = {};  // our Sora off: its flag never put back
+                if (e.op == kOpRelease || e.b == 0) {  // our Sora off: its flag never put back, no host offsets
+                    g_carryWait = {};
+                    g_attachMs = 0;
+                }
                 if (e.op == kOpDetach && e.b == 1) {  // the grabber took itself off the copy: ours off our Sora (F489)
                     if (by && DecodeHandle(ReadAt<std::uint32_t>(by + game::kActorParent)) == sora)
                         reinterpret_cast<PFN_Actor>(exe + kDetach)(by);
@@ -2288,6 +2335,7 @@ void GrabSyncInit(bool host) {
     g_holdCamera = EnvInt("KH2COOP_GRAB_HOLD_CAMERA", 1) == 1;
     g_heldTrace = EnvInt("KH2COOP_HELD_TRACE", 240);
     g_attachGuard = EnvInt("KH2COOP_ATTACH_GUARD", 1) == 1;
+    g_heldOffset = EnvInt("KH2COOP_HELD_OFFSET", 1) == 1;
     g_releaseNoBlend = EnvInt("KH2COOP_RELEASE_NOBLEND", 1) == 1;
     g_scriptGrabGuard = EnvInt("KH2COOP_SCRIPT_GRAB_GUARD", 1) == 1;
     g_scriptGrabEnd = EnvInt("KH2COOP_SCRIPT_GRAB_END", 1) == 1;

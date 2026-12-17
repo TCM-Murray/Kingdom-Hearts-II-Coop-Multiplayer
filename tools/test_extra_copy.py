@@ -21385,6 +21385,10 @@ def main():
             if any("LOUD_HELD_HIT=1" in e for e in a.env) else []) + (
             ["--over-ap (the host's Donald at his max AP)"] if getattr(a, "over_ap", False) else []) + (
             ["--zero-tags (the host's Donald tags read all its own)"] if getattr(a, "zero_tags", False) else []) + (
+            ["KH2COOP_ATTACH_GUARD=0 (the friend's held stream writes into the attach offset again, TODO 1.418)"]
+            if any("ATTACH_GUARD=0" in e for e in a.env) else []) + (
+            ["KH2COOP_HELD_OFFSET=0 (the host's attach offset not used)"]
+            if any("HELD_OFFSET=0" in e for e in a.env) else []) + (
             [{"99": "the host's bag at 99 of the friend's gift",
               "reload": "the host's save reloaded with the gift's count raised",
               "load": "the host's strip lands during a room load",
