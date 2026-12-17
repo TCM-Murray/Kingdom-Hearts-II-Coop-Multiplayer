@@ -1036,12 +1036,12 @@ bool DrawnView(float* eye, float* look, std::int32_t* mode) {
     return true;
 }
 
-// How far `a`'s body is from the eye and how many degrees off the view's centre line; -1 when unknown. The body is
-// drawn from the draw matrix (+0x808), which in a grab can differ from the actor's own (+0x40, F561).
+// How far `a` is from the eye and how many degrees off the view's centre line; -1 when unknown. From its own matrix
+// (+0x40), as facedown's judge expects: its draw matrix (+0x808) is identity through a scene (F1389).
 void Aim(const float* eye, const float* look, std::uintptr_t a, float* dist, float* off) {
     float at[3];
     *dist = *off = -1.0f;
-    const std::uintptr_t place = a + game::kActorDrawn + 0x30;  // its row 3
+    const std::uintptr_t place = a + 0x70;  // +0x40's row 3
     if (!a || !ReadAny(place, &at[0]) || !ReadAny(place + 4, &at[1]) || !ReadAny(place + 8, &at[2])) return;
     float v[3] = {at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]};
     float d[3] = {look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]};
