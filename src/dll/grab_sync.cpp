@@ -1036,11 +1036,13 @@ bool DrawnView(float* eye, float* look, std::int32_t* mode) {
     return true;
 }
 
-// How far `a`'s drawn place is from the eye and how many degrees off the view's centre line; -1 when unknown.
+// How far `a`'s body is from the eye and how many degrees off the view's centre line; -1 when unknown. The body is
+// drawn from the draw matrix (+0x808), which in a grab can differ from the actor's own (+0x40, F561).
 void Aim(const float* eye, const float* look, std::uintptr_t a, float* dist, float* off) {
     float at[3];
     *dist = *off = -1.0f;
-    if (!a || !ReadAny(a + 0x70, &at[0]) || !ReadAny(a + 0x74, &at[1]) || !ReadAny(a + 0x78, &at[2])) return;
+    const std::uintptr_t place = a + game::kActorDrawn + 0x30;  // its row 3
+    if (!a || !ReadAny(place, &at[0]) || !ReadAny(place + 4, &at[1]) || !ReadAny(place + 8, &at[2])) return;
     float v[3] = {at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]};
     float d[3] = {look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]};
     float lv = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), ld = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
@@ -1052,6 +1054,18 @@ void Aim(const float* eye, const float* look, std::uintptr_t a, float* dist, flo
 }
 
 // Returns the view mode, so the caller can stop when the shot no longer drives the view.
+// Host (TODO 1.418, L2395): a scene sent to the friend for the copy runs only in the friend's game, where its base is
+// the friend's Sora's draw matrix one frame in. The copy's here, at the call and the next two frames, to compare.
+std::uint64_t g_copyDrawFrame = 0;  // the call's frame; 0 = none
+
+void LogCopyDraw(std::uint64_t n) {
+    std::uintptr_t copy = PuppetCloneActor();  // looked up again each time
+    char m[128] = "none";
+    if (copy) Matrix(m, sizeof(m), copy + game::kActorDrawn);
+    Log("shot research: the copy's draw matrix %llu frames after a scene camera sent for it: %s",
+        static_cast<unsigned long long>(n), m);
+}
+
 std::int32_t LogShotFrame(std::uint64_t n) {
     std::uintptr_t exe = ExeBase();
     const float* eye = reinterpret_cast<const float*>(exe + kShotEye);
@@ -1064,6 +1078,14 @@ std::int32_t LogShotFrame(std::uint64_t n) {
     char m[128] = "another shot's or none", who[96], view[160] = "unreadable";
     if (base && base == g_shotBase) Matrix(m, sizeof(m), base);
     Pose(who, sizeof(who), held);
+    // L2395: the base is the player's draw matrix, copied by the event's link (mode 2 once, 3 / 7 following)
+    char drawn[128] = "none", link[64] = "none";
+    if (player) Matrix(drawn, sizeof(drawn), player + game::kActorDrawn);
+    std::uintptr_t event = 0, linked = 0;
+    std::int32_t linkMode = -1;
+    if (ReadAny(exe + game::kCurrentEvent, &event) && event && ReadAny(event + 0x50, &linkMode) &&
+        ReadAny(event + 0x58, &linked))
+        std::snprintf(link, sizeof(link), "mode %d, %s", linkMode, linked ? Model(linked) : "no actor");
     float de[3], dl[3], dist, off;
     std::int32_t mode = -1;
     if (DrawnView(de, dl, &mode)) {
@@ -1072,8 +1094,9 @@ std::int32_t LogShotFrame(std::uint64_t n) {
                       "from the eye, %.0f deg off its centre", de[0], de[1], de[2], dl[0], dl[1], dl[2], mode, dist, off);
     }
     Log("shot research: '%s' frame %llu: eye (%.0f, %.0f, %.0f), look-at (%.0f, %.0f, %.0f), base %s; the %s %s; "
-        "drawn view %s", g_shotName, static_cast<unsigned long long>(n), eye[0], eye[1], eye[2], look[0], look[1],
-        look[2], m, held == player ? "player" : "held copy", who, view);
+        "drawn view %s; the player's draw matrix %s; the event's link %s", g_shotName, static_cast<unsigned long long>(n),
+        eye[0], eye[1], eye[2], look[0], look[1], look[2], m, held == player ? "player" : "held copy", who, view, drawn,
+        link);
     return mode;
 }
 
@@ -4215,6 +4238,10 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
             if (grabber) std::memcpy(e.v, reinterpret_cast<const void*>(grabber + 0x70), 12);
             if (grabber) e.v[3] = DrawnAngle(reinterpret_cast<const float*>(grabber + 0x40));  // research: its facing
             hold = g_holdCamera && !both;
+            if (!both && g_copyDrawFrame + 3 <= g_frame) {  // research (TODO 1.418): not again within its 2 frames
+                g_copyDrawFrame = g_frame;
+                LogCopyDraw(0);
+            }
             g_cameraBy = grabber;
             g_bothBy = both ? grabber : 0;
             SendParkedFlashes(by);  // its flash came first (Cerberus)
@@ -4702,6 +4729,7 @@ void GrabSyncFrame() {
     if (!g_on) return;
     ++g_frame;
     if (!g_host) BaseFixFrame();  // before the research line below, which then reads the base as set
+    if (g_host && g_copyDrawFrame && g_frame - g_copyDrawFrame <= 2) LogCopyDraw(g_frame - g_copyDrawFrame);
     if (g_shotRunning) {  // research: the running shot's camera (GrabSyncOnScene), until the view is no longer its
         std::uint64_t n = g_frame - g_shotFrame;
         std::int32_t mode = -1;

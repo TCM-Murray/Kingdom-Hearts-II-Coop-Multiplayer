@@ -332,6 +332,9 @@ constexpr std::uintptr_t kCameraTarget = 0x718CB0;
 constexpr std::uintptr_t kCameraViews = 0xAC1020;
 constexpr std::uintptr_t kCameraViewIndex = 0xAC1838;
 constexpr std::uintptr_t kViewMode = 0xAC1528;
+// u64: the event (scene) playing now (L65); its anchor link at +0x50 (s32 mode) and +0x58 (actor), its base matrix at
+// +0x60. Ghidra only (L2395).
+constexpr std::uintptr_t kCurrentEvent = 0x2A11478;
 
 // The scripts' target pool: 144 slots of 0x14 bytes, right after it the free list (144 x s32 slot numbers), then the
 // list's count. trap_target_dup (1/131, exe+0x3BDA80) pops a slot and trap_target_free (1/132, exe+0x3BDBA0)
