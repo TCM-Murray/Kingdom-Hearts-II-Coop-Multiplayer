@@ -637,7 +637,10 @@ def vanilla_rc(copies, a, out):
                 q = min(near, key=lambda n: sum((n[i] - me[i]) ** 2 for i in range(3)))
                 bench.debug("A", 15, q[0] + 60.0, q[1], q[2], fmt="<Iifff")
                 placed = True
-        one.game.pad.run(steps)
+        if a.human == one.name:  # yours: send nothing (a 'wait' step sends neutral packets, the pad never hands over)
+            time.sleep(0.5)
+        else:
+            one.game.pad.run(steps)
         one.lines()
         if a.apart and time.time() - t0 < 8:  # --apart: Sora's and that actor's places, ~every 70 ms (does he come to her?)
             model = a.apart.split(":")[1]
