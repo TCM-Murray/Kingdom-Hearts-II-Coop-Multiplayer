@@ -1192,6 +1192,27 @@ float Gap(const float* a, const float* b) {
     return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
+bool g_attachGuard = true;  // KH2COOP_ATTACH_GUARD
+
+// Friend: our held Sora on a parent is left to it (true); false when it has none.
+bool FollowAttached(std::uintptr_t sora) {
+    std::uintptr_t parent = DecodeHandle(ReadAt<std::uint32_t>(sora + game::kActorParent));
+    if (!parent) return false;
+    ++g_stream.attached;
+    g_stream.rebase = true;  // its place is an offset from the parent now (F610)
+    // What our attached Sora plays, at each change (your look at the steamboat's hook, 2026-11-15).
+    static std::int32_t last = -2;
+    static std::uint32_t logs = 0;
+    std::int32_t motion = ReadAt<std::int32_t>(sora + 0x180);
+    if (motion != last && logs < 300) {
+        ++logs;
+        Log("grab sync: our Sora on our %s: motion %d -> %d, grab motion %d, hook %d", Model(parent), last, motion,
+            (ReadAt<std::uint32_t>(sora + kFlags18C) & kCaptured) ? 1 : 0, ReadAt<std::uintptr_t>(sora + kHook) ? 1 : 0);
+    }
+    last = motion;
+    return true;
+}
+
 // Friend, after our Sora's own update: its place and facing become the host copy's at the playback time.
 void FollowHeldStream(std::uintptr_t sora) {
     std::uint32_t target = AvatarLinkPlaybackSenderMs();
@@ -1228,6 +1249,10 @@ void FollowHeldStream(std::uintptr_t sora) {
     if (g_cutMs && g_cutScript && g_stream.anchored && g_stream.anchorCutMs == g_cutMs && first < g_placeCount &&
         g_places[first].ms - g_cutMs <= kHostFrameMs && Gap(g_places[first].pos, g_cutPos) < 1.0f)
         ++first;
+    // Attached first (TODO 1.418, F1392): its place is then its offset from the parent, which the attach set as in the
+    // host's game; the waiting write below put our Sora's pre-grab spot there, and Data Lexaeus's throw drew its body
+    // that far (238, 517) from his bone for the whole hold. KH2COOP_ATTACH_GUARD=0: the old order (forced-failure runs).
+    if (g_attachGuard && FollowAttached(sora)) return;
     if (!g_cutMs && static_cast<std::int32_t>(target - g_places[0].ms) < 0) {
         ++g_stream.waiting;
         // kept where the capture was put back, or (the playback clock stepped back) at our last write, not on the
@@ -1236,21 +1261,7 @@ void FollowHeldStream(std::uintptr_t sora) {
             std::memcpy(reinterpret_cast<float*>(sora + 0x640 + 0x30), g_stream.wrote, sizeof(g_stream.wrote));
         return;
     }
-    if (std::uintptr_t parent = DecodeHandle(ReadAt<std::uint32_t>(sora + game::kActorParent))) {
-        ++g_stream.attached;
-        g_stream.rebase = true;  // its place is an offset from the parent now (F610)
-        // What our attached Sora plays, at each change (your look at the steamboat's hook, 2026-11-15).
-        static std::int32_t last = -2;
-        static std::uint32_t logs = 0;
-        std::int32_t motion = ReadAt<std::int32_t>(sora + 0x180);
-        if (motion != last && logs < 300) {
-            ++logs;
-            Log("grab sync: our Sora on our %s: motion %d -> %d, grab motion %d, hook %d", Model(parent), last, motion,
-                (ReadAt<std::uint32_t>(sora + kFlags18C) & kCaptured) ? 1 : 0, ReadAt<std::uintptr_t>(sora + kHook) ? 1 : 0);
-        }
-        last = motion;
-        return;
-    }
+    if (!g_attachGuard && FollowAttached(sora)) return;
     bool justCut = false;  // this write is the first after a script place
     if (g_cutMs) {
         // Held at the script's place until a place sampled after it is due, then only those: one blended across the
@@ -2276,6 +2287,7 @@ void GrabSyncInit(bool host) {
     g_trace = g_on && EnvInt("KH2COOP_GRAB_TRACE", 0) == 1;  // the friend's: its jump trace only
     g_holdCamera = EnvInt("KH2COOP_GRAB_HOLD_CAMERA", 1) == 1;
     g_heldTrace = EnvInt("KH2COOP_HELD_TRACE", 240);
+    g_attachGuard = EnvInt("KH2COOP_ATTACH_GUARD", 1) == 1;
     g_releaseNoBlend = EnvInt("KH2COOP_RELEASE_NOBLEND", 1) == 1;
     g_scriptGrabGuard = EnvInt("KH2COOP_SCRIPT_GRAB_GUARD", 1) == 1;
     g_scriptGrabEnd = EnvInt("KH2COOP_SCRIPT_GRAB_END", 1) == 1;
