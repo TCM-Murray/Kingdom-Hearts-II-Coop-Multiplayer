@@ -87,6 +87,7 @@ every use, or the pointer is only compared.
 | :977 g_shotBase | scene camera base matrix | ptr | R8+R4+R5 | LogShotFrame :1001 | :3979 | N |
 | :1278 g_flownOn | actor (our Sora) | ptr | R8+R7 | :1869 | never (only its flag) | N |
 | :1415 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1433 | same function | N |
+| :357 g_attachParent, g_attachRow (TODO 1.418) | our Sora's parent at the host's attach | handle + row | R3+R6 | FollowAttached (our Sora's handle and the actor's row equal the stored ones) | kOpDetach / kOpRelease of our Sora, the next attach | N |
 | :1464 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + load epoch | R2+R6+R7a | ScopeStillThere :1498 (`live::Listed`, `live::RoomEpoch`) | EndScope :1489, free hook | N |
 | :1989 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :2018 | same function | N |
 | :2114 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2192 | same function | N |
