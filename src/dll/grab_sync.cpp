@@ -462,12 +462,9 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 }
 
 const char* Model(std::uintptr_t a) {
-    __try {
-        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
-        return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return "?";
-    }
+    std::uintptr_t row = 0;  // ReadAny, not a try block: clr.dll's handler can die on the fault first (F335, TODO 1.414)
+    return a && ReadAny(a + kObjRow, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
+               ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
 // A row names the story boss; its Data version (the same name + "_LV99") runs the same cameras (TODO 1.356).
@@ -990,24 +987,32 @@ void EndStuckGrab() {
 std::uint32_t g_placesSent = 0;
 float DrawnAngle(const float* m) { return std::atan2(-m[8], -m[10]); }  // row 2 = (-sin, 0, -cos) of the facing
 
-// Research (TODO 1.179, L269 / L282): does an in-fight shot ('re_...') follow its actors or play a fixed view? At its
-// start its base matrix and where its owner and the player stand, then its camera 1, 10, 30 and 60 frames in.
+// Research (TODO 1.179, L269 / L282; TODO 1.418): does an in-fight shot ('re_...') follow its actors or play a fixed
+// view, and is its player in view? At its start its base matrix and where its owner and the player stand, then its
+// camera 1, 10 and 30 frames in and every 30 frames while the view is the shot's (view mode 1), at most 600 frames.
 std::uintptr_t g_shotBase = 0;  // only compared with the game's own pointer, read again each frame
 std::uint64_t g_shotFrame = 0;
 std::uint32_t g_shotLogs = 0;
+bool g_shotRunning = false;
 char g_shotName[24] = {};
 
 void Pose(char* out, std::size_t size, std::uintptr_t a) {
-    if (!a) {
-        std::snprintf(out, size, "none");
-        return;
-    }
-    const float* m = reinterpret_cast<const float*>(a + 0x40);
+    float m[16] = {};
+    for (int i : {8, 10, 12, 13, 14})  // ReadAny, not a try block: `a` is not always an actor (F335, TODO 1.414)
+        if (!a || !ReadAny(a + 0x40 + 4 * i, &m[i])) {
+            std::snprintf(out, size, a ? "unreadable" : "none");
+            return;
+        }
     std::snprintf(out, size, "%s (%.0f, %.0f, %.0f) %.0f deg", Model(a), m[12], m[13], m[14], DrawnAngle(m) * 57.29578f);
 }
 
 void Matrix(char* out, std::size_t size, std::uintptr_t p) {
-    const float* f = reinterpret_cast<const float*>(p);
+    float f[16];
+    for (int i = 0; i < 16; ++i)
+        if (!ReadAny(p + 4 * i, &f[i])) {
+            std::snprintf(out, size, "unreadable");
+            return;
+        }
     bool identity = true;
     for (int i = 0; i < 16; ++i) identity = identity && std::fabs(f[i] - (i % 5 == 0 ? 1.0f : 0.0f)) < 1e-4f;
     if (identity) std::snprintf(out, size, "identity");
@@ -1016,16 +1021,60 @@ void Matrix(char* out, std::size_t size, std::uintptr_t p) {
                       f[8], f[9], f[10], f[12], f[13], f[14]);
 }
 
-void LogShotFrame(std::uint64_t n) {
+// The drawn view, which the field camera and a scene shot both write (L2394, F1384), not the shot block kShotEye:
+// that one keeps the last shot's values between shots (F1273, TODO 1.418). `mode` 1: a shot drives it.
+bool DrawnView(float* eye, float* look, std::int32_t* mode) {
+    std::uintptr_t exe = ExeBase();
+    std::int32_t index = -1;
+    *mode = -1;
+    // 10 records fit before kViewMode
+    if (!ReadAny(exe + game::kCameraViewIndex, &index) || index < 0 || index > 9) return false;
+    ReadAny(exe + game::kViewMode, mode);
+    std::uintptr_t view = exe + game::kCameraViews + 0x80 * static_cast<std::uintptr_t>(index);
+    for (int i = 0; i < 3; ++i)  // ReadAny takes 1, 2, 4 or 8 bytes
+        if (!ReadAny(view + 0x48 + 4 * i, &eye[i]) || !ReadAny(view + 0x58 + 4 * i, &look[i])) return false;
+    return true;
+}
+
+// How far `a`'s drawn place is from the eye and how many degrees off the view's centre line; -1 when unknown.
+void Aim(const float* eye, const float* look, std::uintptr_t a, float* dist, float* off) {
+    float at[3];
+    *dist = *off = -1.0f;
+    if (!a || !ReadAny(a + 0x70, &at[0]) || !ReadAny(a + 0x74, &at[1]) || !ReadAny(a + 0x78, &at[2])) return;
+    float v[3] = {at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]};
+    float d[3] = {look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]};
+    float lv = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), ld = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    *dist = lv;
+    if (lv > 1.0f && ld > 1.0f) {
+        float c = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / (lv * ld);
+        *off = std::acos(c > 1.0f ? 1.0f : c < -1.0f ? -1.0f : c) * 57.29578f;
+    }
+}
+
+// Returns the view mode, so the caller can stop when the shot no longer drives the view.
+std::int32_t LogShotFrame(std::uint64_t n) {
     std::uintptr_t exe = ExeBase();
     const float* eye = reinterpret_cast<const float*>(exe + kShotEye);
     const float* look = reinterpret_cast<const float*>(exe + kShotLook);
-    std::uintptr_t base = ReadAt<std::uintptr_t>(exe + kShotBase);
-    char m[128] = "another shot's or none", player[96];
+    std::uintptr_t base = 0, player = 0;
+    ReadAny(exe + kShotBase, &base);
+    ReadAny(exe + game::kPlayerPtr, &player);
+    // the Sora the shot is about: in the host's game the copy while held, else our own
+    std::uintptr_t held = g_host && GrabSyncCopyHeld() ? PuppetCloneActor() : player;
+    char m[128] = "another shot's or none", who[96], view[160] = "unreadable";
     if (base && base == g_shotBase) Matrix(m, sizeof(m), base);
-    Pose(player, sizeof(player), ReadAt<std::uintptr_t>(exe + game::kPlayerPtr));
-    Log("shot research: '%s' frame %llu: eye (%.0f, %.0f, %.0f), look-at (%.0f, %.0f, %.0f), base %s; the player %s",
-        g_shotName, static_cast<unsigned long long>(n), eye[0], eye[1], eye[2], look[0], look[1], look[2], m, player);
+    Pose(who, sizeof(who), held);
+    float de[3], dl[3], dist, off;
+    std::int32_t mode = -1;
+    if (DrawnView(de, dl, &mode)) {
+        Aim(de, dl, held, &dist, &off);
+        std::snprintf(view, sizeof(view), "eye (%.0f, %.0f, %.0f), look-at (%.0f, %.0f, %.0f), mode %d; the Sora %.0f "
+                      "from the eye, %.0f deg off its centre", de[0], de[1], de[2], dl[0], dl[1], dl[2], mode, dist, off);
+    }
+    Log("shot research: '%s' frame %llu: eye (%.0f, %.0f, %.0f), look-at (%.0f, %.0f, %.0f), base %s; the %s %s; "
+        "drawn view %s", g_shotName, static_cast<unsigned long long>(n), eye[0], eye[1], eye[2], look[0], look[1],
+        look[2], m, held == player ? "player" : "held copy", who, view);
+    return mode;
 }
 
 // The camera at an RC's use and through its first second (your ask 2026-11-23, TODO 1.279: is the RC's user in
@@ -1037,31 +1086,19 @@ bool g_rcCamOurs = false;
 char g_rcCamTarget[24] = {};
 
 void LogRcCamera(std::uint64_t n) {
-    std::uintptr_t exe = ExeBase();
-    float eye[3], look[3];
+    float eye[3], look[3], dist, off;
+    std::int32_t mode = -1;
+    if (!DrawnView(eye, look, &mode)) return;
     std::uintptr_t user = 0;
-    for (int i = 0; i < 3; ++i)  // ReadAny takes 1, 2, 4 or 8 bytes
-        if (!ReadAny(exe + kShotEye + 4 * i, &eye[i]) || !ReadAny(exe + kShotLook + 4 * i, &look[i])) return;
-    if (g_rcCamOurs) ReadAny(exe + game::kListHead, &user);
+    if (g_rcCamOurs) ReadAny(ExeBase() + game::kListHead, &user);
     else user = PuppetCloneActor();
     char who[96] = "gone";
-    float at[3] = {}, dist = -1.0f, off = -1.0f;
-    // its drawn matrix's place, as Pose reads it
-    if (user && ReadAny(user + 0x70, &at[0]) && ReadAny(user + 0x74, &at[1]) && ReadAny(user + 0x78, &at[2])) {
-        Pose(who, sizeof(who), user);
-        float v[3] = {at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]};
-        float d[3] = {look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]};
-        float lv = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), ld = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-        dist = lv;
-        if (lv > 1.0f && ld > 1.0f) {
-            float c = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / (lv * ld);
-            off = std::acos(c > 1.0f ? 1.0f : c < -1.0f ? -1.0f : c) * 57.29578f;
-        }
-    }
+    Aim(eye, look, user, &dist, &off);
+    if (dist >= 0.0f) Pose(who, sizeof(who), user);
     Log("rc camera: command %u on %s, frame %llu: eye (%.0f, %.0f, %.0f), look-at (%.0f, %.0f, %.0f); its user (%s) %s: "
-        "%.0f from the eye, %.0f deg off the view's centre", g_rcCamCommand, g_rcCamTarget,
+        "%.0f from the eye, %.0f deg off the view's centre; view mode %d (1: a shot's)", g_rcCamCommand, g_rcCamTarget,
         static_cast<unsigned long long>(n), eye[0], eye[1], eye[2], look[0], look[1], look[2],
-        g_rcCamOurs ? "our Sora" : "the Sora copy", who, dist, off);
+        g_rcCamOurs ? "our Sora" : "the Sora copy", who, dist, off, mode);
 }
 
 void SendHeldPlace(std::uintptr_t copy) {
@@ -4652,6 +4689,7 @@ void GrabSyncOnScene(std::uintptr_t script, std::uintptr_t base, std::uintptr_t 
     std::snprintf(g_shotName, sizeof(g_shotName), "%.20s", name);
     g_shotBase = base;
     g_shotFrame = g_frame;
+    g_shotRunning = true;
     char m[128] = "none", owner[96], player[96];
     if (base) Matrix(m, sizeof(m), base);
     Pose(owner, sizeof(owner), owner80 ? owner80 - 0x80 : 0);
@@ -4664,10 +4702,16 @@ void GrabSyncFrame() {
     if (!g_on) return;
     ++g_frame;
     if (!g_host) BaseFixFrame();  // before the research line below, which then reads the base as set
-    if (g_shotBase) {  // research: the running shot's camera (GrabSyncOnScene)
+    if (g_shotRunning) {  // research: the running shot's camera (GrabSyncOnScene), until the view is no longer its
         std::uint64_t n = g_frame - g_shotFrame;
-        if (n == 1 || n == 10 || n == 30 || n == 60) LogShotFrame(n);
-        if (n >= 60) g_shotBase = 0;
+        std::int32_t mode = -1;
+        if (!(n == 1 || n == 10 || n % 30 == 0)) ReadAny(ExeBase() + game::kViewMode, &mode);
+        else mode = LogShotFrame(n);
+        if (n >= 600 || (n >= 60 && mode != 1)) {
+            if (n % 30 != 0 && n != 10) LogShotFrame(n);  // the frame it ended
+            g_shotRunning = false;
+            g_shotBase = 0;
+        }
     }
     if (g_rcCamFrame) {
         std::uint64_t n = g_frame - g_rcCamFrame;

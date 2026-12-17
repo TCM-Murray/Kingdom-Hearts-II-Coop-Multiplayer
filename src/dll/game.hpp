@@ -326,6 +326,12 @@ constexpr std::uintptr_t kCameraMode = 0x718CA8;
 constexpr std::uintptr_t kScopeActor = 0xABE5D0;
 // u64: the actor the camera follows; exe+0x164C60(actor, mode) sets it and restarts the follow (F34).
 constexpr std::uintptr_t kCameraTarget = 0x718CB0;
+// The drawn view: records of 0x80 bytes (eye +0x48, look-at +0x58, roll +0x78), the one in use at s32 index
+// kCameraViewIndex. The field camera (exe+0x165700) and a scene shot (exe+0x1780D0) both write it through
+// exe+0x19CE40(1); kViewMode (s32) is 1 while a shot drives it. Ghidra only (L2394).
+constexpr std::uintptr_t kCameraViews = 0xAC1020;
+constexpr std::uintptr_t kCameraViewIndex = 0xAC1838;
+constexpr std::uintptr_t kViewMode = 0xAC1528;
 
 // The scripts' target pool: 144 slots of 0x14 bytes, right after it the free list (144 x s32 slot numbers), then the
 // list's count. trap_target_dup (1/131, exe+0x3BDA80) pops a slot and trap_target_free (1/132, exe+0x3BDBA0)
