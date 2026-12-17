@@ -1506,7 +1506,35 @@ bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args) {
 alignas(16) std::uint32_t g_copySelf[4];
 std::uint32_t g_selfAsks = 0;
 
+// Research (TODO 1.416): what a Sora's target slot (+0xBF8, the answer 2/23 gives, L2220) holds at its cast and when
+// its spell asks, with our lock-on and (host) the friend's last: does the caster's game fill it before the cast is
+// sent? Read only.
+void ReactionSyncLogAim(const char* when, std::uintptr_t actor) {
+    static std::uint32_t logs = 0;
+    if (!actor || logs >= 60 || !CoopActive()) return;
+    std::uint32_t handle = 0, point = 0, mode = 0, lock = 0;
+    if (!ReadAny(actor + kUserTarget, &handle) || !ReadAny(actor + kUserTarget + 4, &point) ||
+        !ReadAny(actor + kUserTarget + 0xC, &mode))
+        return;
+    ReadAny(ExeBase() + game::kPlayerLockOn + 4, &lock);
+    const std::uintptr_t target = handle ? DecodeHandle(handle) : 0, locked = lock ? DecodeHandle(lock) : 0;
+    const std::uintptr_t peer = g_host && g_peerLock.netId ? WorldSyncHostActor(g_peerLock.netId, g_peerLock.instance) : 0;
+    ++logs;
+    Log("aim research (TODO 1.416): %s, frame %llu: %s's target slot holds %s%s (point %u, mode %u); our lock-on %s; "
+        "the friend's last lock-on %s (%llu frames old)", when, static_cast<unsigned long long>(g_frame), Model(actor),
+        target ? Model(target) : "nothing", target && target == actor ? " (itself)" : "", point, mode,
+        locked ? Model(locked) : "none", peer ? Model(peer) : "none",
+        static_cast<unsigned long long>(g_peerLock.netId ? g_frame - g_peerLock.frame : 0));
+}
+
 bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args) {
+    if (table == 2 && index == 23 && CoopActive()) {
+        const std::uintptr_t asked = ActorArg(args[0]);
+        if (asked && asked == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead))
+            ReactionSyncLogAim("our spell asks 2/23", asked);
+        else if (asked && asked == PuppetCloneActor() && MotionMirrorCopySpellRunning())
+            ReactionSyncLogAim("the copy's spell asks 2/23 (answered with the copy)", asked);
+    }
     if (table != 2 || index != 23 || !CoopActive() || !MotionMirrorCopySpellRunning()) return false;
     const std::uintptr_t copy = PuppetCloneActor();
     if (!copy || ActorArg(args[0]) != copy) return false;  // about another actor: the game's own answer

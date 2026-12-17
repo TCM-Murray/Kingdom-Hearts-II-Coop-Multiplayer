@@ -60,6 +60,7 @@
 #include "mickey_sync.hpp"
 #include "liveness.hpp"
 #include "puppet.hpp"
+#include "reaction_sync.hpp"
 #include "shared_move.hpp"
 #include "stand_in.hpp"
 #include "reliable.hpp"
@@ -1322,6 +1323,7 @@ std::uintptr_t __fastcall HookCast(std::uintptr_t actor, std::uint32_t spell, st
                 e.form = static_cast<std::uint8_t>(form);
             Queue(e, actor, kRoleSora);
             ++g_spellsSent;
+            ReactionSyncLogAim("our cast, just sent", actor);  // research, TODO 1.416
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
