@@ -358,6 +358,7 @@ struct HeldPlace {  // the host's held copy at a moment of its clock
 std::uint32_t g_attachMs = 0, g_attachParent = 0;
 std::uintptr_t g_attachRow = 0;
 bool g_heldOffset = true;  // KH2COOP_HELD_OFFSET
+int g_testShotWait = 0;     // KH2COOP_TEST_SHOT_WAIT (test only)
 HeldPlace g_places[16];  // oldest first
 int g_placeCount = 0;
 std::uint32_t g_letGoMs = 0;  // the host's clock at its last let go
@@ -2202,6 +2203,15 @@ void BaseFixFrame() {
 // only the event is kept across frames.
 bool ShotReady(Inbound& in) {
     if (!in.due) in.due = g_frame;
+    // KH2COOP_TEST_SHOT_WAIT=n (forced-failure runs, TODO 1.418): the shot held n frames first, as the two-PC Break
+    // Through that waited 1 frame for its owner and took a shifted base (F1391)
+    if (g_testShotWait > 0) {
+        auto held = g_frame - in.due;
+        if (held < static_cast<std::uint64_t>(g_testShotWait)) return false;
+        if (held == static_cast<std::uint64_t>(g_testShotWait))
+            Log("grab sync: test: the host's scene camera '%.4s' held %d frames on purpose (KH2COOP_TEST_SHOT_WAIT)",
+                in.e.name, g_testShotWait);
+    }
     std::uintptr_t by = in.e.netId ? WorldSyncBoundActor(in.e.netId, in.e.instance) : 0;
     if (!by) return true;  // Apply leaves it and says why
     if (in.rode) {
@@ -2232,6 +2242,10 @@ bool ShotReady(Inbound& in) {
             static_cast<unsigned long long>(g_frame), g_stream.writes, g_stream.placed);
         return true;
     }
+    // A scene the host linked to the held Sora (b = 1) takes its base from our Sora's draw matrix, not from our owner
+    // (F1390): waiting for our owner only let our Sora's first update after the capture change that matrix, and Break
+    // Through's shot took a base shifted by (-200, 2200, -2800) (F1391, TODO 1.418). It starts now, as the host's did.
+    if (in.e.b == 1) return true;
     float owner = Gap(reinterpret_cast<const float*>(by + 0x70), in.e.v);
     // ... or by its place at the end of the host's frame, against ours (TODO 1.346)
     float place = -1.0f;
@@ -2336,6 +2350,7 @@ void GrabSyncInit(bool host) {
     g_heldTrace = EnvInt("KH2COOP_HELD_TRACE", 240);
     g_attachGuard = EnvInt("KH2COOP_ATTACH_GUARD", 1) == 1;
     g_heldOffset = EnvInt("KH2COOP_HELD_OFFSET", 1) == 1;
+    g_testShotWait = EnvInt("KH2COOP_TEST_SHOT_WAIT", 0);
     g_releaseNoBlend = EnvInt("KH2COOP_RELEASE_NOBLEND", 1) == 1;
     g_scriptGrabGuard = EnvInt("KH2COOP_SCRIPT_GRAB_GUARD", 1) == 1;
     g_scriptGrabEnd = EnvInt("KH2COOP_SCRIPT_GRAB_END", 1) == 1;
