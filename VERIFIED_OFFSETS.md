@@ -1359,6 +1359,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1381 | In one two-PC run (Twilight Town 02/0C) the moving sack `F_TT110` offered Jump on 507 with `trap_command_override` (1/165) only to the host's Sora, which pressed it; our DLL sent the friend no offer. The trashcan `F_TT100` offered Jump 508 for the sack the same way. | two-PC run 2026-12-16, host trap log | 2026-12-17 |
 | F1392 | Data Lexaeus's attach (1/18, part 16386) leaves the held Sora's place `+0x670` at (0, 0, 0) in the host's game; during an attach it is the offset from his bone. Our client's held stream wrote the pre-grab place there while waiting for the first sample: body drawn 238 and ~510 off (our DLL). | two-copy bench, guard on/off runs | 2026-12-17 |
 | F1393 | In the kept host logs' grab traces (17 grabbers), a held copy drawn away from its place `+0x670` always had that place at (0, 0, 0), its attach offset, except `B_LK120`'s at (70, 0, 0); no offset changed within a hold. | host log survey, grab traces | 2026-12-17 |
+| F1394 | Break Through's 're_b_ex170-20' replayed in the friend's game one frame after the host's call took a base shifted by (-200, 2200, -2800) and showed only sky. Replayed in the call's frame, its base stayed identity and its eye matched the good co-op run's. Fixed in our DLL. | forced two-copy bench pair, Story Xemnas | 2026-12-17 |
 
 ### Party, companions and Limits
 
