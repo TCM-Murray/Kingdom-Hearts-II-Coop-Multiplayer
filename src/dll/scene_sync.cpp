@@ -971,6 +971,7 @@ bool TalkIsOurs() {
 
 std::uint64_t __fastcall HookRunSettings(std::int32_t settings, std::int32_t arg) {
     std::uintptr_t ret = reinterpret_cast<std::uintptr_t>(_ReturnAddress()), from = ret - ExeBase();
+    MissionSyncSignal(settings, from);  // signal 17: a medal pickup (TODO 1.292)
     bool choice = from == kChoiceReturn, menu = from == kMenuCloseReturn;
     bool talk = from == kTalkSignalReturn && TalkIsOurs();  // the talk task's actor isn't cleared after (F695)
     LogSettingsCall(settings, arg, choice || menu || from == kTalkSignalReturn);

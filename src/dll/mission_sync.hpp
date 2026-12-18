@@ -11,6 +11,9 @@ void MissionSyncFrame();                           // from WorldSyncFrame (game 
 void MissionSyncOnPacket(const char* buf, int n);  // a "KH2N" packet from the host (friend side)
 // Friend: the host's game runs the same mission in our room and its packets are fresh: its values count here.
 bool MissionSyncHostOwnsHere();
+// Both, from scene_sync.cpp's signal hook (exe+0x3AABE0) before the signal runs on: signal 17 is a medal pickup, the
+// friend's own goes to the host's game (TODO 1.292). `from` is the call's return address less the exe's base.
+void MissionSyncSignal(std::int32_t signal, std::uintptr_t from);
 // Friend, from the script call thunks (world_census.cpp): true = one of our scripts' mission value calls (set / add
 // count or gauge) that is left out, because the host's values count here.
 bool MissionSyncHolds(int table, int index, const std::uint64_t* args);
