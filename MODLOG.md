@@ -5649,7 +5649,7 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - **Bench fix:** `CURES` began with 51 (Blizzard in OpenKH's dictionary/commands.md); Cure is 52; `BLIZZARDS = (51, 121, 122)` added.
 - **Debt counts:** `__try` 391, `shortcut:` 77, private `Read` 0, no hook added; lines 57,882 -> 57,900.
 - **Cause read in the client's log (advisor's done check):** 14100 is one process (19:37:54 to 21:05:58, one start); it ran the host's endings at 20:04:42.962 (#1 of 17992), 20:23:23 and 20:28:12 (#2, #3 of 26312) and none at 20:15 (#1 of 26312).
-- **Same pattern elsewhere (one grep):** `scene_sync.cpp:1065`, the walk-in go order (`kGo`, its own `g_goSeq` from 1 in each host run): the same drop after a host restart, put to you. Weaker: `crowd_sync.cpp:340`, `mission_sync.cpp:1065` and the `world_sync.cpp` late checks skip "older" frame packets for a while after a restart (most within 600 numbers).
+- **Same pattern elsewhere (one grep):** `scene_sync.cpp:1065`, the walk-in go order (`kGo`, its own `g_goSeq` from 1 in each host run): the same drop after a host restart; your pick: TODO 1.420 for later. Weaker: `crowd_sync.cpp:340`, `mission_sync.cpp:1065` and the `world_sync.cpp` late checks skip "older" frame packets for a while after a restart (most within 600 numbers).
 - **Two-PC to do:** restart the host's game once, then beat a boss (the restart was only simulated here).
 - **Committed** 46ea0aa. Installed: bf0655c325e0.
 - **Records:** VERIFIED_OFFSETS F1413 (new, then marked fixed), L2393 (confirmed); TODO 1.415 (closed), 1.419 (new), the header; README P1 and P2 counts.
