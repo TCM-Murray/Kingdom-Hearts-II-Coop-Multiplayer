@@ -1822,7 +1822,8 @@ bool ClaimEnemyHit(std::uintptr_t v, std::uintptr_t h) {
 // the flinch exe+0x3D2FE0 skips it, row 530; Data Luxord's class reaction is that flinch, L1608), and its script's
 // trap_damage_is_reaction for it answers 0 (world_census.cpp asks PuppetQuietHitReaction after the call; the state
 // reaction may rewrite +0x26 first, L1607). The hit record is rebuilt per victim (+0x18 is 2 right after the apply).
-// Alone nobody can hit a boss that holds you: the reaction cut Data Luxord's penalty on the copy (bench 2026-11-20).
+// Alone nobody can hit a boss that holds you: the reaction cut Data Luxord's penalty on the copy (bench 2026-11-20) and
+// Axel's Clear Light before its slam, whose flash ends his fire (TODO 1.413: a hold with no hook counts too).
 // TODO 1.397 (your picks 2026-12-09): the friend's hit PuppetPlayHit plays on an enemy holding our Sora is cut the same
 // way: its record while it plays (world_sync.cpp PlayEnemyHit asks), compared only.
 std::uintptr_t g_quietHit = 0, g_quietPlayed = 0;
@@ -1834,7 +1835,8 @@ void QuietHeldCopyHit(std::uintptr_t v, std::uintptr_t h) {
         if (!played) {
             std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
             if (!sora || HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != sora) return;
-            if (GrabSyncHolding(v) != 2) return;
+            // Held with no hook counts too (Axel's Overtaker and Clear Light never hook the copy, TODO 1.413).
+            if (GrabSyncHolding(v) != 2 && !GrabSyncCopyHeldBy(v)) return;
         }
         *reinterpret_cast<std::uint32_t*>(h + 0x18) |= 1;
         g_quietHit = h;
@@ -1964,7 +1966,14 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     g_ownMoveHit = false;
     if (whole) WorldSyncClaimHitDone();
     else ScaleOwnRevenge(v, h);
-    if (v && AvatarLinkIsHost() && (h == g_quietPlayed || GrabSyncLastHooked(v) == 2))
+    // Research (TODO 1.413): what each hold check answers for a hit while a grab holds the copy. Capped.
+    static std::uint32_t heldHitChecks = 0;
+    if (v && AvatarLinkIsHost() && heldHitChecks < 20 && GrabSyncCopyHeld() && ++heldHitChecks)
+        Log("held copy hit check: a hit on %s while a grab holds the copy: hooked %d, holding %d, held by it %d, "
+            "captures %d", ModelOf(v), GrabSyncLastHooked(v), GrabSyncHolding(v), GrabSyncCopyHeldBy(v),
+            GrabSyncCapturesCopy(v));
+    // A hold with no hook too: Axel's Overtaker and Clear Light never hook the copy (TODO 1.413).
+    if (v && AvatarLinkIsHost() && (h == g_quietPlayed || GrabSyncLastHooked(v) == 2 || GrabSyncCopyHeldBy(v)))
         QuietHeldCopyHit(v, h);  // TODO 1.257 case B, 1.397
     if (boundNet) {
         int hpAfter = -1;
