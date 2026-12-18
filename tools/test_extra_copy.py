@@ -7366,7 +7366,7 @@ def medallion(copies, a, out, host_first=False):
             item = base | (h & 0x1FFFFFF) if base and base != 0xFFFFFFFFFFFFFFFF else 0
         return res
 
-    for t in range(8):  # where the medals go after the drop (TODO 1.292: they sat high above the floor)
+    for t in range(8):  # where the medals settle after the drop (the floor line's place is the drop's)
         out.append(f"  {t * 0.5:.1f} s: host {pool(host)} | friend {pool(friend)} | Soras {host.game.sora()} {friend.game.sora()}")
         time.sleep(0.5)
     fa, fb = floor(host), floor(friend)
@@ -7379,7 +7379,7 @@ def medallion(copies, a, out, host_first=False):
         return False
     start = counter()
 
-    def step_on(c, at=None):  # onto its own medal where it hovers now (the Gambler dies in the air), a few tries
+    def step_on(c, at=None):  # onto its own medal where it lies now (the warp leaves the Soras a level lower), a few tries
         for k in range(6):
             left = [m for m in pool(c) if m[4] & 1 and m[5] == "0x0"]
             if not left:
