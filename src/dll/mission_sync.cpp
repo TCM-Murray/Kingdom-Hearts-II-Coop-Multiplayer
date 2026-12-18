@@ -34,6 +34,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -544,11 +545,19 @@ struct Pickup {
 constexpr Pickup kPickups[kKinds] = {{"medal", 0x11, 0xD1C}, {"present", 0x51, 0xD20}};
 constexpr int kMaxItems = 256;
 std::uintptr_t g_medalHead = 0;  // both: our player body at the last frame's end, and its counts then
-std::int32_t g_seen[kKinds] = {-1, -1};
+// Both: the most our body has held since the last reset (another body, mission or room, or a frame out of the field:
+// a load, a retry). Only a count above it is ours to send: a hit in our own game drops items our Sora takes back, and
+// those the host's game already counted (your pick 'the host's game decides' 2026-12-18; its copy drops on its own hits).
+std::int32_t g_seen[kKinds] = {-1, -1}, g_countThen[kKinds] = {-1, -1};  // g_countThen: at the last frame's end
+std::uint32_t g_seenMission = 0;
+std::uint64_t g_seenFrame = 0;
 int g_floorShown[kKinds] = {-1, -1}, g_floorLogs[kKinds] = {}, g_signalLogs = 0, g_medalLogs = 0;
 std::uint16_t g_floorRoom = 0xFFFF;
 std::uint32_t g_medalsSent = 0, g_medalsGiven = 0;
 bool g_testMedal = false;  // friend, TEST setting KH2COOP_TEST_MEDAL=1: our pickups aren't sent (the forced failure)
+bool g_testTakenBack = false;  // friend, TEST setting KH2COOP_TEST_MEDAL=2: pickups taken back are sent too (forced)
+constexpr std::uintptr_t kDropPresents = 0x3F8310;  // (actor, u32 n): drops up to n presents where it stands, signal 80
+std::atomic<int> g_debugDrop {0};  // test: presents our body drops at our next frame (debug command drop)
 // Host: the friend's pickups not given yet (they come with the link's packets and wait for our frame code), with the
 // mission, room and place they were taken in. Numbers only: nothing of the game's is kept.
 int g_friendMedals[kKinds] = {};
@@ -631,7 +640,7 @@ void PickupSignal(int kind, std::uintptr_t from) {
     const std::uintptr_t copy = PuppetCloneActor();
     if (copy) ReadAny(copy + k.count, &copyNow);
     if (g_signalLogs++ < 60)
-        Log("mission sync: signal %d (a %s taken) from exe+0x%llX: our Sora's %ss %d (last frame %d), the copy's %d; "
+        Log("mission sync: signal %d (a %s taken) from exe+0x%llX: our Sora's %ss %d (the most held %d), the copy's %d; "
             "%ss on our floor %d", k.signal, k.name, static_cast<unsigned long long>(from), k.name, now, g_seen[kind],
             copyNow, k.name, FloorItems(kind, nullptr, 0));
 }
@@ -697,15 +706,36 @@ void MedalFrame() {
     const std::uint16_t room = static_cast<std::uint16_t>((here.world << 8) | here.room);
     const bool newRoom = room != g_floorRoom;
     g_floorRoom = room;
+    const std::uintptr_t m = Mission();
+    const std::uint32_t mission = m ? NameHash(m) : 0;
+    const bool reset = newRoom || body != head || mission != g_seenMission || g_frame != g_seenFrame + 1;
+    g_seenMission = mission;
+    g_seenFrame = g_frame;
+    if (const int drop = g_debugDrop.exchange(0); drop > 0 && body) {
+        std::int32_t before = -1, after = -1;
+        ReadAny(body + kPickups[kPresent].count, &before);
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(ExeBase() + kDropPresents)(body, drop);
+        ReadAny(body + kPickups[kPresent].count, &after);
+        Log("mission sync: debug drop: our Sora dropped presents (%d asked): its presents %d -> %d", drop, before, after);
+    }
     for (int kind = 0; kind < kKinds; ++kind) {
-        // Ours when a take's signal came since the last frame's end and our same body's count rose; the other
-        // Sora's copy's takes leave ours.
+        // Ours when a take's signal came since the last frame's end and our count went above the most it held; the
+        // other Sora's copy's takes leave ours.
         std::int32_t now = -1;
         if (body) ReadAny(body + kPickups[kind].count, &now);
-        const int rise =
-            g_signalled[kind] && body && body == head && g_seen[kind] >= 0 && now > g_seen[kind] ? now - g_seen[kind] : 0;
+        const int rise = !reset && g_signalled[kind] && g_seen[kind] >= 0 && now > g_seen[kind] ? now - g_seen[kind] : 0;
+        const int back =
+            !reset && g_signalled[kind] && g_countThen[kind] >= 0 && now > g_countThen[kind] ? now - g_countThen[kind] - rise : 0;
+        if (back > 0 && !g_host && HostOwnsHere()) {
+            if (g_medalLogs++ < 40)
+                Log("mission sync: our Sora took %d %s(s) back (now %d, the most held %d): %s (TODO 1.292)", back,
+                    kPickups[kind].name, now, g_seen[kind],
+                    g_testTakenBack ? "sent anyway (TEST setting KH2COOP_TEST_MEDAL=2)" : "not sent, the host's game counted them before");
+            if (g_testTakenBack) SendOwnMedal(kind, back, body);
+        }
         g_signalled[kind] = false;
-        g_seen[kind] = now;
+        g_countThen[kind] = now;
+        if (reset || now > g_seen[kind]) g_seen[kind] = now;
         if (rise > 0 && !g_host && HostOwnsHere()) SendOwnMedal(kind, rise, body);
         if (newRoom) g_floorShown[kind] = -1, g_floorLogs[kind] = 0;
         if (kind == kPresent && !Mission()) continue;  // the floor line only: presents count in a mission alone
@@ -943,6 +973,8 @@ void MissionSyncInit(bool host) {
                               "prize pickup into a mission gauge (the friend's pickups, TODO 1.405)"))
         Log("mission sync: the friend's gauge pickups won't reach the host (no hook)");
     g_testMedal = g_on && !host && EnvInt("KH2COOP_TEST_MEDAL", 0) == 1;
+    g_testTakenBack = g_on && !host && EnvInt("KH2COOP_TEST_MEDAL", 0) == 2;
+    if (g_testTakenBack) Log("mission sync: TEST setting KH2COOP_TEST_MEDAL=2: pickups our Sora takes back are sent too");
     if (g_testMedal) Log("mission sync: TEST setting KH2COOP_TEST_MEDAL=1: our Sora's medal pickups aren't sent to the host");
 }
 
@@ -1014,6 +1046,8 @@ void MissionSyncOnPacket(const char* buf, int n) {
 }
 
 bool MissionSyncHostOwnsHere() { return HostOwnsHere(); }
+
+void MissionSyncDebugDrop(int count) { g_debugDrop = count; }
 
 void MissionSyncSignal(std::int32_t signal, std::uintptr_t from) {
     for (int kind = 0; g_on && kind < kKinds; ++kind)  // its reads all go through ReadAny

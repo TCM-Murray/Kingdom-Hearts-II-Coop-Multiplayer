@@ -14,6 +14,8 @@ bool MissionSyncHostOwnsHere();
 // Both, from scene_sync.cpp's signal hook (exe+0x3AABE0) before the signal runs on: signal 17 is a medal pickup, the
 // friend's own goes to the host's game (TODO 1.292). `from` is the call's return address less the exe's base.
 void MissionSyncSignal(std::int32_t signal, std::uintptr_t from);
+// Test (debug command drop, any thread): our Sora drops that many presents at our next frame in the field.
+void MissionSyncDebugDrop(int count);
 // Friend, from the script call thunks (world_census.cpp): true = one of our scripts' mission value calls (set / add
 // count or gauge) that is left out, because the host's values count here.
 bool MissionSyncHolds(int table, int index, const std::uint64_t* args);

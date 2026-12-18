@@ -1063,6 +1063,11 @@ void DrainReceive() {
                 FollowDebugDoubleRequest();
                 continue;
             }
+            if (who == 34) {  // drop <n>: our Sora drops n presents through the game's drop (mission_sync.cpp, TODO 1.292)
+                Log("debug command: drop %d presents", amount);
+                MissionSyncDebugDrop(amount);
+                continue;
+            }
             if (who == 14) {  // cast <slot>: our Sora casts the spell in that slot (motion_mirror.cpp)
                 Log("debug command: cast slot %d", amount);
                 MotionMirrorDebugCast(amount);

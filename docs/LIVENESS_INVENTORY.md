@@ -196,7 +196,7 @@ every use, or the pointer is only compared.
 | gummi_menu.cpp:182 g_ours | menu window | ptr + marks | R1 (the game's window check) + R6 | StillOurs :268, every frame | :296, :301 | N |
 | mission_sync.cpp:118 g_loggedMission, :131 g_ownedMission | mission | ptr + name | R8+R6 | LogMissionChange :377, FriendFrame :620 | never / :629 | N |
 | mission_sync.cpp:235 g_extra (+ its widget and SEQD ptr) | ours, in the game's mission list; HUD widget; file data | ptr | R2 (+R7 widget; R9 SEQD) | Listed :280, RelabelExtra :254 | widget :315 | N |
-| mission_sync.cpp:546 g_medalHead (with g_seen, both kinds) | actor (our player body) | ptr + its medal and present counts | R8 | MedalFrame :691 compares it with the list head read again; the medals and presents walked fresh each time (R2+R9, FloorItems :560; a present box also passes the game's own pickup check), never kept | every frame, MedalFrame | N |
+| mission_sync.cpp:547 g_medalHead (with g_seen, the most held, and g_countThen; both kinds) | actor (our player body) | ptr + its medal and present counts | R8 | MedalFrame :700 compares it with the list head read again (another body resets the counts); the medals and presents walked fresh each time (R2+R9, FloorItems :569; a present box also passes the game's own pickup check), never kept | every frame, MedalFrame | N |
 | summon_sync.cpp:79 g_ours (.actor, .slot) | actor (the other player's summon) / party slot | ptr + objId + load epoch; index | R8 / R6+R9; slot R4 | Live :131 (OwnLoad :124) | free hook SummonSyncOnActorFree :429 (:434); :140 | N |
 | summon_sync.cpp:87 g_groupObj (with g_group, g_groupEpoch) | file group | index + objId + epoch | R6 | Build :201 | never | N |
 
