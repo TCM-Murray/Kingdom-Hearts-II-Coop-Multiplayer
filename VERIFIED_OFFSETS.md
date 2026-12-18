@@ -1994,7 +1994,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1404 | `exe+0x3F8770(box, taker)` takes a present: given to the friend's copy in the presents bench, it added 1 to the copy's `actor+0xD20` and `NM00_MS202` counted it. Its signal 81 comes before that add. There each Wight Knight began carrying one present and took dropped ones. | presents bench, both games read | 2026-12-18 |
 | F1405 | In one bench run the friend's copy holding a present in the host's game lost it beside Wight Knights (a hit, inferred: no hit line read): `NM00_MS202`'s counter took 1 off (pc 41), and a Heartless `M_EX790_HALLOWEEN_NM` took the box (its `actor+0xD20` 2). | presents_hits bench, host log | 2026-12-18 |
 | F1406 | `exe+0x3F8310(actor, n)` drops presents: called on the friend's Sora in the presents_back bench, it lowered `actor+0xD20` 1 -> 0 and dropped a box the Sora took back 0.7 s later; `NM00_MS202`'s script ran its -1 in the same frame. | presents_back bench, friend log | 2026-12-18 |
-| F1407 | The friend's copy doesn't take a host present by walking: in one bench run it stood on a dropped host box for 4 s with no signal 81 and its `actor+0xD20` stayed 0; a Wight Knight took the box. | presents_walk bench, host log | 2026-12-18 |
+| F1407 | In one bench run the friend's copy didn't take a host present by walking: it stood on a dropped host box for 4 s with no signal 81 and its `actor+0xD20` stayed 0; a Wight Knight took the box. | presents_walk bench, host log | 2026-12-18 |
+| F1408 | A host hit on the friend's copy, forwarded by our DLL, can drop the friend's present in its game too: in the 2026-11-29 two-PC run 3 of the friend's 4 drops came within 0.07 s of a host hit on the copy (`add_count(0, 0)` at pc 41). In one bench run 0.09 s apart. | two-PC logs, presents bench | 2026-12-18 |
 
 ### Menus, HUD and controller input
 
