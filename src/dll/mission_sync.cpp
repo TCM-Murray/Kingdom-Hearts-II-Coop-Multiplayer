@@ -130,8 +130,9 @@ bool g_prevValid = false;
 int g_changeLines = 0;
 std::uintptr_t g_loggedMission = 0;
 // Host: presents found none left for (our game counted them already: 'count nothing', TODO 1.292), never asked for
-// again until the mission starts, restarts or ends (LogMissionChange) or the friend's packets name another.
-int g_friendShort = 0;
+// again until the mission starts, restarts or ends (LogMissionChange) or the friend's packets name another. A present
+// ask still waiting then (g_friendHolds) is dropped too, or it would land in the new mission as a shortfall.
+int g_friendShort = 0, g_friendHolds = -1;
 // Host: the friend's pickups not added yet (they come with the link's packets and wait for our frame code), with the
 // mission and room they were picked up in. Numbers only: nothing of the game's is kept.
 float g_friendAdds[3] {};
@@ -397,6 +398,9 @@ void LogMissionChange(std::uintptr_t m) {
     g_loggedMission = m;
     g_loggedName = name;
     g_friendShort = 0;
+    if (g_friendHolds >= 0)
+        Log("mission sync: the friend's present pickup (its Sora holds %d) dropped: the mission changed here", g_friendHolds);
+    g_friendHolds = -1;
     if (!m) return;
     char text[33];
     MissionName(m, text);
@@ -559,11 +563,11 @@ constexpr std::uintptr_t kDropPresents = 0x3F8310;  // (actor, u32 n): drops up 
 std::atomic<int> g_debugDrop {0};  // test: presents dropped at our next frame (debug command drop): > 0 our Sora, < 0 the copy
 // Host: the friend's pickups not given yet (they come with the link's packets and wait for our frame code), with the
 // mission, room and place they were taken in. Numbers only: nothing of the game's is kept.
-// Presents: how many the friend's Sora holds after its last pickup (-1: none waiting); the copy is given presents only
-// until it holds as many (your pick 'copy follows friend' 2026-12-18): a hit there on the copy drops one (F1405) and the
-// friend's Sora, hit too, takes its own back (F1407: the copy can't), so the next pickup makes the copy whole again,
-// while a drop and take-back in the friend's game alone gives nothing; less g_friendShort.
-int g_friendMedals[kKinds] = {}, g_friendHolds = -1;
+// Presents (g_friendHolds, above): what the friend's Sora holds after its last pickup (-1: none waiting); the copy is
+// given presents only until it holds as many, less g_friendShort (your pick 'copy follows friend' 2026-12-18): a hit
+// on the copy drops one (F1405) and the friend's Sora, hit too, takes its own back (F1407: the copy can't), so the
+// next pickup makes the copy whole again, while a drop and take-back in the friend's game alone gives nothing.
+int g_friendMedals[kKinds] = {};
 std::uint32_t g_friendMedalsName = 0, g_friendMedalsPlace = 0;
 float g_friendMedalAt[kKinds][3] {};
 
