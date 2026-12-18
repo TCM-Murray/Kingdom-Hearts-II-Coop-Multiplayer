@@ -194,6 +194,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x4025C0(chest, user)` | `kOpenChest` | A chest object's open, from the reaction command 'Open' (0x20, dispatcher `exe+0x3A8B10`): chest motion 0x99, user motion 0xFC, the chest take, `exe+0x40A500(chest+0x540, 0x20, -1)`, bit 0x20 set in `chest+0x120`, then the item window; first bytes `48 83 EC 48 80 B9 F8 0B 00 00 00 0F 57 DB` | fn | MinHook (story sync, both games); called through the `openchest` test command: chest 304/305 opened, item and window, chest bit set (bench_chest (two copies, session 43)) | 2026-10-25 |
 | `exe+0x404A40` | `kPlayerTick` | Player-class per-frame method (vtable entry; self, actor): calls `exe+0x3A89A0(actor)`, then the form/summon checks: with a summon out (`exe+0x3DE250()` = u32 `exe+0x2A24EDC` == 2) and the actor's stat object (`actor+0x5C0`) +0x1B4 <= 0 it checks command 0x13C and calls `exe+0x3DE010`, which starts… | fn | Bench 2026-10-12 (session 28, extra copy, save 52 HB, Chicken Little): the game runs it on the Sora copy too, which dismissed the summon 48 ms after it… | 2026-10-12 |
 | `exe+0x405440` | `kPlayerCommand` | A player actor carries out a picked command (actor, command {u16 id, u16 type}): type 0x51/0x2C3 = start a Limit with id *(actor+0xDD0)+0xA via exe+0x3D8B40; also 4, 5, 0x48, 0x49, 0x13C; else exe+0x3A8B10 | fn | MinHook: one Bushido press started the Limit twice (Sora + copy); skipping the copy fixed the soft lock (user retest 22:54) | 2026-10-06 |
+| `exe+0x40B670(actor, medal)` | `kGiveMedal` | Gives a medal of the medal pool to that actor: `exe+0x413650(medal, actor, 0)` (it flies there), `actor+0xD1C` + 1, signal 17 through `exe+0x3AABE0` (F1402). mission_sync.cpp gives the friend's pickups to its copy | fn | medallion bench: the copy's medals 0 -> 1, the mission counted | 2026-12-18 |
 | `exe+0x410AF0(enemy)` | `kKillGrant` | The kill grant: the enemy's "dead" label, EXP through `exe+0x3ECF30` (No Experience through the player pointer, F905), the bonus level, drops `exe+0x3B6170`, then `+0x9B8` bit 2 (F904) | fn | Hook on this build: two-copy bench rc_vendor | 2026-11-25 |
 | `exe+0x40D7A0` | `kMotionEntryData` | (motion set, entry) → the entry's motion data, 0 if none: the existence check of each candidate in FindMotion and in the motion set | fn | Ghidra; the copy's forced entries played (entry read back at controller +0x2C, bench `variants`) | 2026-11-27 |
 | `exe+0x40DD70` | `kEffectCallback` | The motion-trigger dispatch (F70); its body runs to `exe+0x40E42A` (`kEffectCallbackEnd`). An effect start called from inside it (`exe+0x40DF01`, F394) is one a motion trigger made, which no script holds (F1127) | fn | Ghidra; bench `roxas_pillars` | 2026-12-04 |
@@ -610,6 +611,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x2AE5970` |  | The battle level the last room load worked out (`exe+0x3EE1D0`, which sets 1 for 0: Ghidra); enemies' HP and EXP follow it (F902) | u32 | Two-copy bench gusts, save 59: 35 in Land of Dragons, 10 with `save+0x3724` bit 4 cleared | 2026-11-25 |
 | `exe+0x2AE75D0` / `exe+0x2AE7650` | `kTeamRows` / `kTeamCount` | Script team table: 8 rows of 16 bytes {s32 id, +8 block pointer}, then the s32 count; a script's `trap_teamwork_alloc` block is found by its id (F721, F1217) | rows / s32 | oogie_break bench; Data Xaldin bench (team 1) | 2026-12-08 |
 | `exe+0x2AE97D8` | `kTalkActor` | The actor an Examine / Talk task runs for: our Sora at our own Examine's settings calls, not cleared after (F695) | u64 pointer | Two-copy bench talk_events | 2026-11-18 |
+| `exe+0x2AE9E80` | `kMedalManager` | u64: the medal manager; its item pool at +0xBF8: first item at +0x10, next = the handle at item +0x24; item +0x00 place, +0x28 bit 0 can be picked up, +0x48 the actor it flies to (0 on the floor) (F1401) | ptr | medallion bench: the medals walked from the DLL and from Python | 2026-12-18 |
 | `exe+0x2B0EC08` | `kEffectPoolPtr` | Effect pool (u64 pointer to its struct; allocator exe+0x4AF240 returns null when full, exe+0x4AFF20 then writes through null = crash exe+0x4B00DA): struct +0x18 u32 = bytes in use; in use + free = 521008 B | ptr / u32 | Bench (tools/pool_stat.py): +0x18 rose by each allocation and fell back; ~3-6 KB at rest, 375 KB during the old get-up | 2026-10-07 |
 
 ## 3. Structures
@@ -1981,6 +1983,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1274 | In five Bailey bench runs (04/08, `HB08_MS102`; saves 8 and 59, spawn hand-off on or off) the friend's game's gauge 0 fell from 100 to 0 in one frame about 4.3 s in, with no pickup. The script sets it every frame (4/8 at pc 178, the trap log folds repeats); with god mode off the host's fell in steps of 2.69 / 1.08. | two-copy benches, six runs | 2026-12-11 |
 | F1275 | `exe+0x3DC650(prize, amount, gauge)` is the prize pickup into a mission gauge: prize in rcx, amount a float in xmm1, gauge in r8d. It calls the add `exe+0x3FB3A0` for the game's own player only. | hook on this build, bench gauge_share | 2026-12-11 |
 | F1361 | In the Station of Serenity (02/20, program 1), the Dream Weapon pick is three sibling settings, 9, 10 and 11, playing scenes 311a, 311b and 311c; settings 76 then sets story flag 0x848. In one two-PC run, the Shield started 10 and the staff 11. | two-PC run logs, room catalog (OpenKH) | 2026-12-15 |
+| F1400 | Port Royal 2's medallion missions count on signal 17: `CA14_MEDAL`'s script (`ca_medal`) runs `mission_increment_count(0)` in its signal callback for 17, then shows text 15191 or 15192. In one two-PC run `CA15_MEDAL` and `CA09_MEDAL` counted at the same pc 38. | decoded script (Bdxio), host trap log pcs 38, 79, 95 | 2026-12-18 |
+| F1401 | Medals lie in the medal pool at `*(exe+0x2AE9E80)`+0xBF8, walked like the prize list (F408). In the medallion bench runs (10/0E) each game's medal landed in its own place, up to 629 apart on the ground, and hovered where the flying Gambler died, about 700 above the floor. | medallion bench, both games' pools read | 2026-12-18 |
+| F1402 | A medal pickup adds 1 to the taker's `actor+0xD1C` and sends signal 17. The walk pickup `exe+0x40B420` (signal return `exe+0x40B4F9`) gave one to our Sora; `exe+0x40B670(actor, medal)` gives one to the actor named. The room's mission counted both. | medallion benches: host's own pickup, our give to the copy | 2026-12-18 |
 
 ### Menus, HUD and controller input
 
@@ -2914,6 +2919,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A same-room reload's file drop:** (L2273): A same-room reload likely makes the room's own file drop from group 0, as a room change does (F347 covers room changes only). Source: a note in puppet.cpp, 2026-12-06. To verify: the file census at a same-room reload.
 - **What empties the friend's Bailey gauge:** (L2334): Bailey's script sets gauge 0 every frame (4/8 at pc 178), likely to the gates' HP rate (it reads `trap_sheet_hp_rate`). On the friend those calls are held, yet its gauge fell to 0 about 4.3 s in (F1274), by a writer not found (the setter `exe+0x3FA310` is also called through a vtable). Source: logs, 2026-12-11. To verify: log the setter's caller on the friend at the drop.
 - **The Struggle weapon pick:** (L2380): the Sandlot (02/04, program 76) offers it as sibling settings 9, 10 and 11 (scenes 110a, 110b, 110c), each setting story flag 0x821. It and the Dream Weapons (F1361) are the game's only rooms with three sibling settings to pick from. Source: room catalog (OpenKH), 2026-12-15. To verify: a run that picks there, with the settings in the log.
+- **Medal pool and scatter:** (L2397): Confirmed: see F1401.
+- **Medal pickups send signal 17:** (L2398): Confirmed: `exe+0x40B420` and `exe+0x40B670`, see F1402. `exe+0x40BEA0` runs the same walk for another prize kind. Source: Ghidra 2026-12-18. To verify: a pickup through it in a run.
 
 ### Menus, HUD and controller input
 
@@ -3538,6 +3545,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x405190` | `kFormObject` |  | F311, L11, L61, L158 |
 | `exe+0x405440` | `kPlayerCommand` | section 1 | F173, F427 |
 | `exe+0x40A500` | `kChestState` |  | L135 |
+| `exe+0x40B670` | `kGiveMedal` | section 1 | F1402, L2398 |
 | `exe+0x40CE60` | `kFormChange` |  | F42, F173, F221, F241, L11, L27 |
 | `exe+0x40D7A0` | `kMotionEntryData` | section 1 | F964, L1595 |
 | `exe+0x40DD70` | `kEffectCallback` | section 1 | F70, F394, F1127 |
@@ -3734,6 +3742,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2AE9788` | `kList` |  | F43, L19, L46 |
 | `exe+0x2AE9790` | `kListCount` |  | F43, L19, L46 |
 | `exe+0x2AE97D8` | `kTalkActor` | section 2 | F695, L1548 |
+| `exe+0x2AE9E80` | `kMedalManager` | section 2 | F1401, L2397 |
 | `exe+0x2AF8410` | `kCrowdAreas` |  | L168 |
 | `exe+0x2AF8AA0` | `kCrowdAreaCount` |  | L168 |
 | `exe+0x2B0D720` | `kBaseTable` |  | F3, F49, F66, F96, F243, L55, L67, L97, L125, L173, L259 |
