@@ -7101,6 +7101,8 @@ def thunder_aim(copies, a, out):
 
     def setup():
         for c in copies:
+            ab = struct.unpack("<80H", peek.read(c.game.h, c.game.base + RECORDS + 0x54, 160))
+            had = next((hex(v) for v in ab if v & 0x7FFF == 403), "not in Sora's list")
             on = equip_limits(c, (1,), {403})
             cuts = list(struct.unpack("<4H", peek.read(c.game.h, c.game.base + SHORTCUTS, 8)))
             spells = []
@@ -7112,7 +7114,7 @@ def thunder_aim(copies, a, out):
                 if have and not any((x & 0x7FFF) in fam for x in cuts):
                     cuts[k] = have
             write_mem(c, c.game.base + SHORTCUTS, struct.pack("<4H", *cuts))
-            out.append(f"{c.name}: Magic Lock-On switched on {on}; shortcuts (circle, triangle, square, cross) "
+            out.append(f"{c.name}: Magic Lock-On (403) in the record: {had}, switched on {on}; shortcuts (circle, triangle, square, cross) "
                        f"{[hex(x) for x in cuts]}; magic slots {[hex(s) for s in spells]}")
     fx_room(copies, a, out, before_warp=setup)
     host, friend = copies

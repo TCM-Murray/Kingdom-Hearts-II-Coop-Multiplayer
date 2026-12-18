@@ -3040,6 +3040,7 @@ void MotionMirrorFrame() {
     std::uint32_t playback = AvatarLinkPlaybackSenderMs();
     std::uint64_t now = GetTickCount64();
     int kept = 0;
+    bool spellPlayed = false;
     for (int i = 0; i < g_pendingCount; ++i) {
         Pending& p = g_pending[i];
         bool late = now - p.arrived > kLateMs;
@@ -3054,10 +3055,15 @@ void MotionMirrorFrame() {
             p.modeHeld = true;
             due = false;  // TODO 1.403: until our effects are the field's again
         }
-        if (due)
+        // One spell a frame (TODO 1.416): a spell's aim waits for its 2/23 (Cure asks in its cast's frame, Thunder ~23
+        // frames on), so a second spell played in the same frame would hand its aim to the first one's asks.
+        if (due && p.e.kind == kKindSpell && spellPlayed) due = false;
+        if (due) {
+            spellPlayed |= p.e.kind == kKindSpell;
             Play(p.e);
-        else
+        } else {
             g_pending[kept++] = p;
+        }
     }
     g_pendingCount = kept;
     if (g_formShots || g_limitFxMoves) ShotStatesAndTimeouts();  // after the starts above

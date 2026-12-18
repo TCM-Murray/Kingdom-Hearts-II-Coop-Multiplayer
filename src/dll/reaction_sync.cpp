@@ -1509,7 +1509,8 @@ std::uint32_t g_selfAsks = 0;
 // TODO 1.416 (your pick 2026-12-18, 'Caster's aim'): the copy's spell aimed at the copy, so in the other game a
 // player's Thunder fell on its own Sora. A player's slot holds its target when the cast returns, R1 or Magic Lock-On
 // alike, and Cure holds the caster itself (F1396): the cast event carries the enemy by world sync's number, and the
-// copy's 2/23 answers with it while it is alive here, looked up at each ask (Thunder asks again as its bolts fall).
+// copy's 2/23 answers with it while it is alive here, looked up at each ask (Thunder's three come ~23 frames after
+// its cast, a Cure's in its cast's frame; motion mirror plays one spell a frame so an aim isn't handed on).
 // Only ids are kept: the actor comes from world sync's live list each time. KH2COOP_TEST_AIM=1: no aim sent (the old
 // self-aim, the forced case); =2: an enemy number no game has (the not-there case).
 struct CopyAim {
