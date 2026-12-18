@@ -5593,3 +5593,15 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - **Debt counts:** `__try` 391, `shortcut:` 77, private `Read` 0, no hook added; lines 57,860 -> 57,864.
 - **Records:** F1408 hedged (inferred hits); DECISIONS' pickup row (none left never asked again); TODO 1.292.
 - **Committed** b4df620.
+
+### Session 110, part 7 (2026-12-18): TODO 1.292, the cap removed, the shortfall reset with the mission
+
+- **Advisor's fifth done check:** not done: b4df620's cap (`g_friendShort` never above `holds - has`) pays the gap back when the friend's Sora loses two in its own game and retakes them one by one; the shortfall outlives a restart of the same mission in the same room (packets carry the same name and place). Also asked: read the medal diff before claiming it unchanged.
+- **Medal diff (`git diff ebc8cb6 HEAD -- src/dll/mission_sync.cpp`):** the medal branch's `rise` and `+=` are as in ebc8cb6; only comments and the present branch changed: no Reaper rerun.
+- **Restarts happen:** the 2026-11-29 host log (25456) logs `NM00_MS202` starting at 18:52:37.206 and again at 18:55:21.054; its Start-menu pauses log no new mission line, so `LogMissionChange` (every frame, in the field or not) sees starts, restarts and ends but not pauses.
+- **Built (e1076634c518, then 0f019ad686ce from the same source):** the cap removed; `g_friendShort` moved up and cleared in `LogMissionChange`.
+- **Bench changes:** `presents_debt` adds the two-step loss (write the friend's Sora 1, take-back; write 2, a host box down, take-back); `presents_restart` new (a none left, the start warp again, the friend's Sora 1 and the copy 0 written, a host box down, a take-back: 'given' and +1 wanted). Two bench bugs found on the way: `counter()` reads the log lines read so far, and `before, mb = counter(), host.mark()` read it before the refresh (one FAIL, 27132/18084: the rule's answers were right, 'before' was stale); the first restart warped to `a.room` (0E/08), not the bench's start (0E/00 programs 3C), and timed out (18724/2340, 14500/14008). Both fixed.
+- **Benches:** `presents_debt` on bbde026962a9 (`--control`, 25292/23672) FAIL as meant: the copy 1 -> 2, counter +1; on 0f019ad686ce (25260/26896) PASS ('nothing given' to every take-back). `presents_restart` on a rebuild of b4df620 (ccd3aac1c3ee, `--control`, 14684/17420) FAIL as meant ('1 none left before: nothing given' after the restart); on 0f019ad686ce (26540/27000) PASS (given, counter 0 -> 1). On e1076634c518: `presents_paired` (26032/2584), `presents_back` (3696/5304), `presents` (7236/21708, 3 pickups answered, none above the friend's count) PASS.
+- **Debt counts:** `__try` 391, `shortcut:` 77, private `Read` 0, no hook added; lines 57,864 -> 57,866.
+- **Records:** DECISIONS' pickup row (the shortfall starts over with the mission); TODO 1.292.
+- **Committed** 1fa3700. Installed: 0f019ad686ce.
