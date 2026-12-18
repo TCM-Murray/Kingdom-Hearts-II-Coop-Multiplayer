@@ -5605,3 +5605,14 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - **Debt counts:** `__try` 391, `shortcut:` 77, private `Read` 0, no hook added; lines 57,864 -> 57,866.
 - **Records:** DECISIONS' pickup row (the shortfall starts over with the mission); TODO 1.292.
 - **Committed** 1fa3700. Installed: 0f019ad686ce.
+
+### Session 110, part 8 (2026-12-18): TODO 1.292, a waiting ask dropped at a mission change
+
+- **Advisor's sixth done check:** not done by one line: a friend present ask that lands while the host's game is out of the field waits through a restart, and on the first frame back finds none left (the Wight Knights hold the boxes) and makes a new shortfall; clear `g_friendHolds` with the shortfall in `LogMissionChange`. Also: `presents_taken` on the final build; the LIVENESS row's line numbers.
+- **Built (185f35931e05):** `g_friendHolds` moved up beside `g_friendShort`; `LogMissionChange` drops a waiting ask, with a line ('the friend's present pickup (its Sora holds N) dropped: the mission changed here').
+- **`presents_cross` (new):** `presents_restart` with the friend's take-back 0.3 s before the start warp and its packets 1.5 s late (`--env B:KH2COOP_NET_SIM=1500,0,0,256`: the simulator delays the sender's packets); no verdict unless the ask crossed (dropped at the change, or answered after the new mission line). On 0f019ad686ce (1fa3700, `--control`, 26908/22192) FAIL as meant: answered 'none left' at 22:01:48.467 after the new mission, then 'nothing given'. On 185f35931e05 (27644/27276) PASS: dropped at 22:03:40.325, then given, counter +1. The ask crossed on the first try.
+- **Others on 185f35931e05:** `presents_restart` (9360/26660) PASS. `presents_debt` (2256/13876) FAIL on layout: the friend's Sora walked into two other boxes near the quiet spot in its game (holds 2, then 3); the rule answered each right (3 - 1 - 1: one given); rerun (26892/14600) PASS. `presents_taken` FAIL twice (2548/23884, 23656/16100) the same way: the friend's Sora took its box (in the second run both, two knights died) before the host's Sora took its own; each pickup answered by the rule (given, counted once), so its host-first verdict had nothing to judge; its `host_first` flow is unchanged since its last PASS (on 2425dc891ac5, 749b0d1).
+- **Debt counts:** `__try` 391, `shortcut:` 77, private `Read` 0, no hook added; lines 57,866 -> 57,870.
+- **Records:** DECISIONS' pickup row; LIVENESS_INVENTORY's row (lines 555, 727, 576); TODO 1.292.
+- **Committed** 22ddcbf. Installed: 185f35931e05.
+
