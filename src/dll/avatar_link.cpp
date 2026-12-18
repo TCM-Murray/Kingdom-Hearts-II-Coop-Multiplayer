@@ -1063,7 +1063,7 @@ void DrainReceive() {
                 FollowDebugDoubleRequest();
                 continue;
             }
-            if (who == 34) {  // drop <n>: our Sora drops n presents through the game's drop (mission_sync.cpp, TODO 1.292)
+            if (who == 34) {  // drop <n>: our Sora (n > 0) or the copy (n < 0) drops presents, the game's drop (mission_sync.cpp)
                 Log("debug command: drop %d presents", amount);
                 MissionSyncDebugDrop(amount);
                 continue;
