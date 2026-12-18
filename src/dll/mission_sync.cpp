@@ -49,7 +49,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4E32484B;  // "KH2N"
-constexpr std::uint16_t kVersion = 3;  // v2: the other player's counter (TODO 1.291); v3: the friend's medals (1.292)
+constexpr std::uint16_t kVersion = 4;  // v2: the other player's counter (TODO 1.291); v3: the friend's medals (1.292); v4: presents
 constexpr std::uintptr_t kMissionFlags = 4;     // bit 2: the setters are off (exe+0x3A39F0); 0x14: ended or failed
 constexpr std::uint32_t kSettersOff = 4, kEnded = 0x14;
 constexpr std::uintptr_t kMissionName = 0x40;   // its file's name, e.g. "B_EX150_LV99"
@@ -102,13 +102,13 @@ struct OwnGauge {
     std::uint8_t world, room, gauge;
     float delta;
 };
-// Friend -> host, reliable: our own Sora took medals from our floor (TODO 1.292), where it stood.
+// Friend -> host, reliable: our own Sora took medals or presents from our floor (TODO 1.292), where it stood.
 struct OwnMedal {
     std::uint32_t magic;
     std::uint16_t version;
     std::uint32_t build;
     std::uint32_t name;  // the mission's name hash
-    std::uint8_t world, room, count;
+    std::uint8_t world, room, count, kind;  // kind: 0 medals, 1 presents
     float x, y, z;
 };
 #pragma pack(pop)
@@ -515,42 +515,69 @@ void SendOwnGauge(int i, float delta) {
         Log("mission sync: our Sora's pickup changed gauge %d by %+.3f: sent to the host's game to add", i, delta);
 }
 
-// ---- medals (TODO 1.292) ----
-// A medal (Port Royal's gold, F918) is an item in the medal manager's pool. Each game's medals land in their own
-// places (F1401; the medal scatter exe+0x40B5A0 gives each a random speed, L2397). The pickup
-// (exe+0x40B420 / exe+0x40BEA0: the first player actor touching it) adds 1 to the taker's +0xD1C and sends signal 17,
-// which the medallion missions count (F1400). The friend's own pickup takes its own game's medal, and the host's twin
-// lies elsewhere. So the friend's game sends each of its Sora's pickups, and the host's gives the medal nearest that
-// place on its floor to the friend's copy through the game's own give (exe+0x40B670): its own signal 17 counts it once
-// and the medal leaves the host's floor. None left there: the host's game counted that medal already.
+// ---- medals and presents (TODO 1.292) ----
+// Two mission pickups, one rule. A medal (Port Royal's gold, F918) is an item in the medal manager's pool; each game's
+// medals land in their own places (F1401, L2397). Its pickup (exe+0x40B420 / exe+0x40BEA0: the first player actor
+// touching it) adds 1 to the taker's +0xD1C and sends signal 17, which the medallion missions count (F1400). A present
+// (Halloween Town Square, F1013) is a PRIZE_BOX_NM object (0x883) a Heartless carrying one drops where it dies; the walk
+// pickup exe+0x3F8400 (the player, or any fighter: a Heartless takes it too) runs the take exe+0x3F8770(box, taker):
+// +1 on the taker's +0xD20, signal 81 for a Sora (F1403, L2399; the copy has +0x6C8 bit 7). The friend's own pickup
+// takes its own game's item, and the host's twin lies elsewhere. So the friend's game sends each of its Sora's pickups,
+// and the host's gives the one nearest that place on its floor to the friend's copy through the game's own give: its
+// own signal counts it once and the item leaves the host's floor. None left there (your pick 2026-12-18 for presents):
+// the host's game counted it already, or one of its Heartless holds it; nothing is counted.
 constexpr std::uintptr_t kMedalManager = 0x2AE9E80;  // u64: the medal manager; its item pool at +0xBF8
 constexpr std::uintptr_t kItemPool = 0xBF8, kPoolFirst = 0x10, kItemNext = 0x24;  // first item; next item's handle (F408)
 constexpr std::uintptr_t kItemFlags = 0x28, kItemTaker = 0x48;  // bit 0: can be picked up; who it flies to (0: on the floor)
-constexpr std::uintptr_t kMedals = 0xD1C;                       // an actor's medal count (F918)
 constexpr std::uintptr_t kGiveMedal = 0x40B670;                 // (actor, medal): flies to it, +0xD1C + 1, signal 17
-using PFN_GiveMedal = void(__fastcall*)(std::uintptr_t actor, std::uintptr_t medal);
-constexpr std::int32_t kMedalSignal = 0x11;
-constexpr int kMaxMedals = 256;
-std::uintptr_t g_medalHead = 0;  // both: our player body at the last frame's end, and its medal count then
-std::int32_t g_medalsSeen = -1;
-int g_floorShown = -1, g_floorLogs = 0, g_signalLogs = 0, g_medalLogs = 0;
+constexpr std::uintptr_t kTakeBox = 0x3F8770;                   // (box, taker): flies to it; a present: +0xD20 + 1, signal 81
+constexpr std::uintptr_t kBoxPickable = 0x3BA970;               // (box) -> bool: the walk pickup's own check
+constexpr std::uintptr_t kBoxFlags = 0xBD0;                     // bit 2: taken (the walk pickup skips it)
+constexpr std::uint32_t kPresentObj = 0x883;                    // PRIZE_BOX_NM
+using PFN_Give = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
+enum Kind : std::uint8_t { kMedal, kPresent, kKinds };
+struct Pickup {
+    const char* name;      // for the log: "medal", "present"
+    std::int32_t signal;   // the take's signal (exe+0x3AABE0)
+    std::uintptr_t count;  // the taker's count of them
+};
+constexpr Pickup kPickups[kKinds] = {{"medal", 0x11, 0xD1C}, {"present", 0x51, 0xD20}};
+constexpr int kMaxItems = 256;
+std::uintptr_t g_medalHead = 0;  // both: our player body at the last frame's end, and its counts then
+std::int32_t g_seen[kKinds] = {-1, -1};
+int g_floorShown[kKinds] = {-1, -1}, g_floorLogs[kKinds] = {}, g_signalLogs = 0, g_medalLogs = 0;
 std::uint16_t g_floorRoom = 0xFFFF;
 std::uint32_t g_medalsSent = 0, g_medalsGiven = 0;
 bool g_testMedal = false;  // friend, TEST setting KH2COOP_TEST_MEDAL=1: our pickups aren't sent (the forced failure)
 // Host: the friend's pickups not given yet (they come with the link's packets and wait for our frame code), with the
 // mission, room and place they were taken in. Numbers only: nothing of the game's is kept.
-int g_friendMedals = 0;
+int g_friendMedals[kKinds] = {};
 std::uint32_t g_friendMedalsName = 0, g_friendMedalsPlace = 0;
-float g_friendMedalAt[3] {};
+float g_friendMedalAt[kKinds][3] {};
 
-// The medals on our floor (can be picked up, no taker yet), walked fresh: up to `max` into `out`; their count.
-int FloorMedals(std::uintptr_t* out, int max) {
+// The items of that kind on our floor (can be picked up, no taker yet), walked fresh: up to `max` into `out`; their
+// count. Medals: the medal pool. Presents: the actor list's PRIZE_BOX_NM not taken that the walk pickup would take.
+int FloorItems(int kind, std::uintptr_t* out, int max) {
+    int n = 0;
+    if (kind == kPresent) {
+        std::uintptr_t a = 0, row = 0;
+        std::uint32_t next = 0, id = 0, flags = 0;
+        ReadAny(ExeBase() + game::kListHead, &a);
+        for (int guard = 0; a && guard < 512; ++guard, a = ReadAny(a + game::kNextActor, &next) ? DecodeHandle(next) : 0) {
+            if (!ReadAny(a + game::kObjRow, &row) || !row || !ReadAny(row, &id) || id != kPresentObj) continue;
+            if (!ReadAny(a + kBoxFlags, &flags) || (flags & 4) ||
+                !reinterpret_cast<bool(__fastcall*)(std::uintptr_t)>(ExeBase() + kBoxPickable)(a))
+                continue;
+            if (n < max) out[n] = a;
+            ++n;
+        }
+        return n;
+    }
     std::uintptr_t manager = 0, pool = 0, item = 0;
     if (!ReadAny(ExeBase() + kMedalManager, &manager) || !manager || !ReadAny(manager + kItemPool, &pool) || !pool ||
         !ReadAny(pool + kPoolFirst, &item))
         return 0;
-    int n = 0;
-    for (int guard = 0; item && guard < kMaxMedals; ++guard) {
+    for (int guard = 0; item && guard < kMaxItems; ++guard) {
         std::uint32_t flags = 0, next = 0;
         std::uintptr_t taker = 1;
         if (!ReadAny(item + kItemFlags, &flags) || !ReadAny(item + kItemTaker, &taker) || !ReadAny(item + kItemNext, &next))
@@ -568,114 +595,137 @@ bool ReadPlace(std::uintptr_t at, float (&p)[3]) {
     return ReadAny(at, &p[0]) && ReadAny(at + 4, &p[1]) && ReadAny(at + 8, &p[2]);
 }
 
+bool ItemPlace(int kind, std::uintptr_t item, float (&p)[3]) {
+    return ReadPlace(kind == kPresent ? item + game::kActorPlace : item, p);
+}
+
 // Friend: see above.
-void SendOwnMedal(int count, std::uintptr_t body) {
+void SendOwnMedal(int kind, int count, std::uintptr_t body) {
+    const char* name = kPickups[kind].name;
     if (g_testMedal) {
         if (g_medalLogs++ < 40)
-            Log("mission sync: our Sora took %d medal(s): not sent (TEST setting KH2COOP_TEST_MEDAL=1)", count);
+            Log("mission sync: our Sora took %d %s(s): not sent (TEST setting KH2COOP_TEST_MEDAL=1)", count, name);
         return;
     }
     float at[3] {};
     ReadPlace(body + game::kActorEntity + game::kEntityPos, at);
     Place here = Here();
     OwnMedal p {kMagic, kVersion, AvatarLinkBuild(), g_ownedName, here.world, here.room,
-                static_cast<std::uint8_t>(count > 255 ? 255 : count), at[0], at[1], at[2]};
+                static_cast<std::uint8_t>(count > 255 ? 255 : count), static_cast<std::uint8_t>(kind), at[0], at[1], at[2]};
     AvatarLinkSendReliable(&p, sizeof(p));
     g_medalsSent += static_cast<std::uint32_t>(count);
     if (g_medalLogs++ < 40)
-        Log("mission sync: our Sora took %d medal(s) at (%.0f, %.0f, %.0f): sent to the host's game, its copy of our Sora "
-            "takes the nearest of its own (TODO 1.292)", count, at[0], at[1], at[2]);
+        Log("mission sync: our Sora took %d %s(s) at (%.0f, %.0f, %.0f): sent to the host's game, its copy of our Sora "
+            "takes the nearest of its own (TODO 1.292)", count, name, at[0], at[1], at[2]);
 }
 
-// Both games, from the signal hook (scene_sync.cpp) on signal 17: a medal was taken. Ours when our body's count rose
-// since the last frame's end (the pickups add 1 just before the signal); the other Sora's copy's pickups leave ours.
-void MedalSignal(std::uintptr_t from) {
+// Both games, from the signal hook (scene_sync.cpp) on a pickup's signal: one was taken, by someone. Marked here and
+// counted at our frame's end (MedalFrame): the present take signals before it adds 1, the medal give after (L2399).
+bool g_signalled[kKinds] = {};
+void PickupSignal(int kind, std::uintptr_t from) {
+    const Pickup& k = kPickups[kind];
+    g_signalled[kind] = true;
     std::uintptr_t body = 0;
     std::int32_t now = -1, copyNow = -1;
-    if (ReadAny(ExeBase() + game::kListHead, &body) && body) ReadAny(body + kMedals, &now);
+    if (ReadAny(ExeBase() + game::kListHead, &body) && body) ReadAny(body + k.count, &now);
     const std::uintptr_t copy = PuppetCloneActor();
-    if (copy) ReadAny(copy + kMedals, &copyNow);
-    const int rise = body && body == g_medalHead && g_medalsSeen >= 0 && now > g_medalsSeen ? now - g_medalsSeen : 0;
+    if (copy) ReadAny(copy + k.count, &copyNow);
     if (g_signalLogs++ < 60)
-        Log("mission sync: signal 17 (a medal taken) from exe+0x%llX: our Sora's medals %d -> %d, the copy's %d; medals "
-            "on our floor %d", static_cast<unsigned long long>(from), g_medalsSeen, now, copyNow, FloorMedals(nullptr, 0));
-    if (rise <= 0) return;
-    g_medalsSeen = now;
-    if (!g_host && HostOwnsHere()) SendOwnMedal(rise, body);
+        Log("mission sync: signal %d (a %s taken) from exe+0x%llX: our Sora's %ss %d (last frame %d), the copy's %d; "
+            "%ss on our floor %d", k.signal, k.name, static_cast<unsigned long long>(from), k.name, now, g_seen[kind],
+            copyNow, k.name, FloorItems(kind, nullptr, 0));
 }
 
-// Host, in our frame code: see above. Each pickup takes the medal nearest the friend's place on the ground (x, z).
+// Host, in our frame code: see above. Each pickup takes the item nearest the friend's place on the ground (x, z).
 void GiveFriendMedals() {
-    if (g_friendMedals <= 0) return;
-    const int count = g_friendMedals;
-    g_friendMedals = 0;
     const std::uintptr_t m = ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? Mission() : 0;
     const Place here = Here();
     const bool same = m && NameHash(m) == g_friendMedalsName &&
                       ((static_cast<std::uint32_t>(here.world) << 8) | here.room) == g_friendMedalsPlace;
     const std::uintptr_t copy = same ? PuppetCloneActor() : 0;
-    static std::uintptr_t medals[kMaxMedals];
-    for (int k = 0; k < count; ++k) {
-        if (!copy) {
+    static std::uintptr_t items[kMaxItems];
+    for (int kind = 0; kind < kKinds; ++kind) {
+        const int count = g_friendMedals[kind];
+        const char* name = kPickups[kind].name;
+        const float* from = g_friendMedalAt[kind];
+        g_friendMedals[kind] = 0;
+        for (int k = 0; k < count; ++k) {
+            if (!copy) {
+                if (g_medalLogs++ < 40)
+                    Log("mission sync: the friend's %d %s pickup(s) dropped: %s", count - k, name,
+                        !same ? "that mission isn't running here (ended, or another room)" : "its Sora's copy isn't here");
+                break;
+            }
+            const int n = FloorItems(kind, items, kMaxItems);
+            std::uintptr_t best = 0;
+            float bestD = 0.0f, bestAt[3] {};
+            for (int i = 0; i < n && i < kMaxItems; ++i) {
+                float at[3];
+                if (!ItemPlace(kind, items[i], at)) continue;
+                const float dx = at[0] - from[0], dz = at[2] - from[2], d = std::sqrt(dx * dx + dz * dz);
+                if (!best || d < bestD) best = items[i], bestD = d, std::memcpy(bestAt, at, sizeof(at));
+            }
+            if (!best) {
+                if (g_medalLogs++ < 40)
+                    Log("mission sync: the friend's %s (taken at (%.0f, %.0f, %.0f) in its game): none left on our floor, "
+                        "our game counted that %s already or one of ours holds it", name, from[0], from[1], from[2], name);
+                break;
+            }
+            std::int32_t before = -1, after = -1;
+            ReadAny(copy + kPickups[kind].count, &before);
+            if (kind == kPresent) reinterpret_cast<PFN_Give>(ExeBase() + kTakeBox)(best, copy);
+            else reinterpret_cast<PFN_Give>(ExeBase() + kGiveMedal)(copy, best);
+            ReadAny(copy + kPickups[kind].count, &after);
+            ++g_medalsGiven;
             if (g_medalLogs++ < 40)
-                Log("mission sync: the friend's %d medal pickup(s) dropped: %s", count - k,
-                    !same ? "that mission isn't running here (ended, or another room)" : "its Sora's copy isn't here");
-            return;
+                Log("mission sync: the friend's %s (taken at (%.0f, %.0f, %.0f) in its game): our %s at (%.0f, %.0f, "
+                    "%.0f), %.0f away on the ground, given to its copy: the copy's %ss %d -> %d (%u so far, TODO 1.292)",
+                    name, from[0], from[1], from[2], name, bestAt[0], bestAt[1], bestAt[2], bestD, name, before, after,
+                    g_medalsGiven);
         }
-        const int n = FloorMedals(medals, kMaxMedals);
-        std::uintptr_t best = 0;
-        float bestD = 0.0f, bestAt[3] {};
-        for (int i = 0; i < n && i < kMaxMedals; ++i) {
-            float at[3];
-            if (!ReadPlace(medals[i], at)) continue;
-            const float dx = at[0] - g_friendMedalAt[0], dz = at[2] - g_friendMedalAt[2], d = std::sqrt(dx * dx + dz * dz);
-            if (!best || d < bestD) best = medals[i], bestD = d, std::memcpy(bestAt, at, sizeof(at));
-        }
-        if (!best) {
-            if (g_medalLogs++ < 40)
-                Log("mission sync: the friend's medal (taken at (%.0f, %.0f, %.0f) in its game): none left on our floor, "
-                    "our game counted that medal already", g_friendMedalAt[0], g_friendMedalAt[1], g_friendMedalAt[2]);
-            return;
-        }
-        std::int32_t before = -1, after = -1;
-        ReadAny(copy + kMedals, &before);
-        reinterpret_cast<PFN_GiveMedal>(ExeBase() + kGiveMedal)(copy, best);
-        ReadAny(copy + kMedals, &after);
-        ++g_medalsGiven;
-        if (g_medalLogs++ < 40)
-            Log("mission sync: the friend's medal (taken at (%.0f, %.0f, %.0f) in its game): our medal at (%.0f, %.0f, "
-                "%.0f), %.0f away on the ground, given to its copy: the copy's medals %d -> %d (%u so far, TODO 1.292)",
-                g_friendMedalAt[0], g_friendMedalAt[1], g_friendMedalAt[2], bestAt[0], bestAt[1], bestAt[2], bestD, before,
-                after, g_medalsGiven);
     }
 }
 
-// Both games, each frame in the field: our body's count at the frame's end, and a line when our floor's medals change
-// (where they lie, to compare the two games).
+// Both games, each frame in the field: our own takes since the last frame's end (sent by the friend), our body's counts
+// now, and a line when our floor's items change (where they lie, to compare the two games).
 void MedalFrame() {
     std::uintptr_t body = 0;
-    std::int32_t count = -1;
-    if (ReadAny(ExeBase() + game::kListHead, &body) && body) ReadAny(body + kMedals, &count);
+    ReadAny(ExeBase() + game::kListHead, &body);
+    const std::uintptr_t head = g_medalHead;
     g_medalHead = body;
-    g_medalsSeen = count;
     const Place here = Here();
     const std::uint16_t room = static_cast<std::uint16_t>((here.world << 8) | here.room);
-    if (room != g_floorRoom) g_floorRoom = room, g_floorShown = -1, g_floorLogs = 0;
-    std::uintptr_t medals[6];
-    const int n = FloorMedals(medals, 6);
-    if (n == g_floorShown || g_floorLogs >= 40) return;
-    g_floorShown = n;
-    ++g_floorLogs;
-    char list[240];
-    int used = 0;
-    list[0] = 0;
-    for (int i = 0; i < n && i < 6 && used < static_cast<int>(sizeof(list)) - 40; ++i) {
-        float at[3];
-        if (ReadPlace(medals[i], at))
-            used += std::snprintf(list + used, sizeof(list) - used, " (%.0f, %.0f, %.0f)", at[0], at[1], at[2]);
+    const bool newRoom = room != g_floorRoom;
+    g_floorRoom = room;
+    for (int kind = 0; kind < kKinds; ++kind) {
+        // Ours when a take's signal came since the last frame's end and our same body's count rose; the other
+        // Sora's copy's takes leave ours.
+        std::int32_t now = -1;
+        if (body) ReadAny(body + kPickups[kind].count, &now);
+        const int rise =
+            g_signalled[kind] && body && body == head && g_seen[kind] >= 0 && now > g_seen[kind] ? now - g_seen[kind] : 0;
+        g_signalled[kind] = false;
+        g_seen[kind] = now;
+        if (rise > 0 && !g_host && HostOwnsHere()) SendOwnMedal(kind, rise, body);
+        if (newRoom) g_floorShown[kind] = -1, g_floorLogs[kind] = 0;
+        if (kind == kPresent && !Mission()) continue;  // the floor line only: presents count in a mission alone
+        std::uintptr_t items[6];
+        const int n = FloorItems(kind, items, 6);
+        if (n == g_floorShown[kind] || g_floorLogs[kind] >= 40 || (kind == kPresent && n == 0 && g_floorShown[kind] < 0))
+            continue;  // presents: no line until a room has had one
+        g_floorShown[kind] = n;
+        ++g_floorLogs[kind];
+        char list[240];
+        int used = 0;
+        list[0] = 0;
+        for (int i = 0; i < n && i < 6 && used < static_cast<int>(sizeof(list)) - 40; ++i) {
+            float at[3];
+            if (ItemPlace(kind, items[i], at))
+                used += std::snprintf(list + used, sizeof(list) - used, " (%.0f, %.0f, %.0f)", at[0], at[1], at[2]);
+        }
+        Log("mission sync: %ss on our floor %d in 0x%02X/0x%02X:%s%s", kPickups[kind].name, n, here.world, here.room, list,
+            n > 6 ? " ..." : "");
     }
-    Log("mission sync: medals on our floor %d in 0x%02X/0x%02X:%s%s", n, here.world, here.room, list,
-        n > 6 ? " ..." : "");
 }
 
 // Host: the friend's pickups, through the game's own setter under the conditions of its own set (exe+0x3FBCB0: setters
@@ -941,13 +991,15 @@ void MissionSyncOnPacket(const char* buf, int n) {
     if (g_on && g_host && n == static_cast<int>(sizeof(OwnMedal))) {  // the friend's medals: given in our frame code
         OwnMedal o;
         std::memcpy(&o, buf, sizeof(o));
-        if (o.version != kVersion || o.build != AvatarLinkBuild() || !o.count || !(o.x == o.x) || !(o.z == o.z)) return;
+        if (o.version != kVersion || o.build != AvatarLinkBuild() || !o.count || o.kind >= kKinds || !(o.x == o.x) ||
+            !(o.z == o.z))
+            return;
         const std::uint32_t place = (static_cast<std::uint32_t>(o.world) << 8) | o.room;
-        if (o.name != g_friendMedalsName || place != g_friendMedalsPlace) g_friendMedals = 0;
+        if (o.name != g_friendMedalsName || place != g_friendMedalsPlace) std::memset(g_friendMedals, 0, sizeof(g_friendMedals));
         g_friendMedalsName = o.name;
         g_friendMedalsPlace = place;
-        g_friendMedals += o.count;
-        g_friendMedalAt[0] = o.x, g_friendMedalAt[1] = o.y, g_friendMedalAt[2] = o.z;
+        g_friendMedals[o.kind] += o.count;
+        g_friendMedalAt[o.kind][0] = o.x, g_friendMedalAt[o.kind][1] = o.y, g_friendMedalAt[o.kind][2] = o.z;
         return;
     }
     if (!g_on || g_host || n != static_cast<int>(sizeof(Packet))) return;
@@ -964,7 +1016,8 @@ void MissionSyncOnPacket(const char* buf, int n) {
 bool MissionSyncHostOwnsHere() { return HostOwnsHere(); }
 
 void MissionSyncSignal(std::int32_t signal, std::uintptr_t from) {
-    if (g_on && signal == kMedalSignal) MedalSignal(from);  // its reads all go through ReadAny
+    for (int kind = 0; g_on && kind < kKinds; ++kind)  // its reads all go through ReadAny
+        if (signal == kPickups[kind].signal) PickupSignal(kind, from);
 }
 
 bool MissionSyncHolds(int table, int index, const std::uint64_t* args) {
