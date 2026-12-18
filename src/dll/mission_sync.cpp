@@ -558,8 +558,9 @@ std::atomic<int> g_debugDrop {0};  // test: presents dropped at our next frame (
 // Presents: how many the friend's Sora holds after its last pickup (-1: none waiting); the copy is given presents only
 // until it holds as many (your pick 'copy follows friend' 2026-12-18): a hit there on the copy drops one (F1405) and the
 // friend's Sora, hit too, takes its own back (F1407: the copy can't), so the next pickup makes the copy whole again,
-// while a drop and take-back in the friend's game alone gives nothing.
-int g_friendMedals[kKinds] = {}, g_friendHolds = -1;
+// while a drop and take-back in the friend's game alone gives nothing. g_friendShort: presents found none left for (our
+// game counted them already: 'count nothing'), never asked again.
+int g_friendMedals[kKinds] = {}, g_friendHolds = -1, g_friendShort = 0;
 std::uint32_t g_friendMedalsName = 0, g_friendMedalsPlace = 0;
 float g_friendMedalAt[kKinds][3] {};
 
@@ -668,11 +669,12 @@ void GiveFriendMedals() {
             if (holds < 0) continue;
             std::int32_t has = 0;
             if (copy) ReadAny(copy + kPickups[kPresent].count, &has);
-            count = g_testOnePerPickup ? 1 : holds - has;
+            if (g_friendShort > holds - has) g_friendShort = holds - has > 0 ? holds - has : 0;  // it lost some alone
+            count = g_testOnePerPickup ? 1 : holds - has - g_friendShort;
             if (count <= 0) {
                 if (g_medalLogs++ < 40)
-                    Log("mission sync: the friend's Sora took a present and holds %d, its copy holds %d here: nothing "
-                        "given (TODO 1.292)", holds, has);
+                    Log("mission sync: the friend's Sora took a present and holds %d, its copy holds %d here (%d none "
+                        "left before): nothing given (TODO 1.292)", holds, has, g_friendShort);
                 continue;
             }
         }
@@ -696,6 +698,7 @@ void GiveFriendMedals() {
                 if (g_medalLogs++ < 40)
                     Log("mission sync: the friend's %s (taken at (%.0f, %.0f, %.0f) in its game): none left on our floor, "
                         "our game counted that %s already or one of ours holds it", name, from[0], from[1], from[2], name);
+                if (kind == kPresent) g_friendShort += count - k;
                 break;
             }
             std::int32_t before = -1, after = -1;
@@ -1040,6 +1043,7 @@ void MissionSyncOnPacket(const char* buf, int n) {
         if (o.name != g_friendMedalsName || place != g_friendMedalsPlace) {
             std::memset(g_friendMedals, 0, sizeof(g_friendMedals));
             g_friendHolds = -1;
+            g_friendShort = 0;
         }
         g_friendMedalsName = o.name;
         g_friendMedalsPlace = place;
