@@ -15,10 +15,14 @@ void ReactionSyncNoteHit(std::uintptr_t victim, std::uintptr_t hit);
 // Host: answers a script's lock-on target call for the friend's copy with the friend's own lock-on (TODO 1.199);
 // true = answered in args[0], the game's call isn't made.
 bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args);
-// Both games: the copy's own spell asking for its caster's target (2/23) gets the copy (TODO 1.365); true =
-// answered in args[0], the game's call isn't made.
+// Both games: the copy's own spell asking for its caster's target (2/23) gets the caster's aim, the enemy in its slot
+// (TODO 1.416), or else the copy (TODO 1.365); true = answered in args[0], the game's call isn't made.
 bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args);
-void ReactionSyncLogAim(const char* when, std::uintptr_t actor);  // research, TODO 1.416
+// Our cast: the enemy our Sora's slot holds, by world sync's number (0 = none, itself or not an enemy both games know).
+void ReactionSyncSpellAim(std::uintptr_t caster, std::uint16_t* netId, std::uint16_t* instance, std::uint32_t* point,
+                          std::uint32_t* mode);
+// The other player's cast, before its spell is cast on the copy: its aim, zeros included (TODO 1.416).
+void ReactionSyncCopyAim(std::uint16_t netId, std::uint16_t instance, std::uint32_t point, std::uint32_t mode);
 bool ReactionSyncBusy(std::uintptr_t boss);       // host: this boss offered a reaction command in the last second
 // Host: whose this source's script is now, by the offers' rule: 1 our Sora, 2 the friend's copy, 0 neither.
 int ReactionSyncPlayerOf(std::uintptr_t source);

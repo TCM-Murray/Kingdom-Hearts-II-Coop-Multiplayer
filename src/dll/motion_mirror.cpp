@@ -72,7 +72,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4D32484B;  // "KH2M"
-constexpr std::uint16_t kVersion = 10;  // v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
+constexpr std::uint16_t kVersion = 11;  // v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
 constexpr std::uintptr_t kFileMotion = 0x3C63E0;
 constexpr std::uint8_t kFileMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48,
                                              0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56,
@@ -176,7 +176,9 @@ struct Event {
     std::uint8_t form;                // kKindSpell: the caster's form for the spell's variant, 0 = none
     std::uint32_t targetObj;          // the target's object id
     std::uint32_t source, sourceObj;  // kKindCapture: the source (exe offset for kRoleSameAddress) and its object id;
-                                      // kKindSpell: source = in the air (the cast's flag)
+                                      // kKindSpell: source = in the air (the cast's flag); its aim (TODO 1.416):
+                                      // sourceNet / sourceInstance the enemy by world sync's number, hitA its part,
+                                      // hitB the caster's slot mode
     std::int32_t motion;              // kKindSpell: the spell id
     float blend;
     std::uint32_t file, fileCount;  // the motion file (exe offset; for a capture only logged) and its entry count
@@ -1321,9 +1323,12 @@ std::uintptr_t __fastcall HookCast(std::uintptr_t actor, std::uint32_t spell, st
             std::uint32_t flags = 0, form = 0;  // what the cast just read for the variant (exe+0x3C5170, F513)
             if (ReadAny(actor + kActorFlags6C8, &flags) && (flags & 0x80) && ReadAny(actor + kActorForm, &form))
                 e.form = static_cast<std::uint8_t>(form);
+            std::uint16_t aimNet = 0, aimInstance = 0;  // TODO 1.416 (locals: Event is packed)
+            std::uint32_t aimPoint = 0, aimMode = 0;
+            ReactionSyncSpellAim(actor, &aimNet, &aimInstance, &aimPoint, &aimMode);
+            e.sourceNet = aimNet, e.sourceInstance = aimInstance, e.hitA = aimPoint, e.hitB = aimMode;
             Queue(e, actor, kRoleSora);
             ++g_spellsSent;
-            ReactionSyncLogAim("our cast, just sent", actor);  // research, TODO 1.416
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -2153,6 +2158,7 @@ void PlaySpell(const Event& e) {
         *reinterpret_cast<std::uint32_t*>(copy + kActorForm) = e.form;
         *reinterpret_cast<std::uint32_t*>(copy + kActorFlags6C8) = flags | 0x80;
     }
+    ReactionSyncCopyAim(e.sourceNet, e.sourceInstance, e.hitA, e.hitB);  // before the cast: its 2/23 (TODO 1.416)
     std::uintptr_t entry = 0;
     bool ok = true;
     g_replaying = true;

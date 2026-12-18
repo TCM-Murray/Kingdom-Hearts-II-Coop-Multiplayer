@@ -2088,15 +2088,17 @@ def limit_out(copies, a, out):
     return ended and all(c.alive() and not c.crash for c in copies)
 
 
-def equip_limits(c, chars=(1, 2, 3)):
-    """Equips every Limit ability the character records hold, in memory only (save 59 has them all off; the stat
-    sheet's ability bits come from these records at the next room load). Returns how many it switched on."""
+def equip_limits(c, chars=(1, 2, 3), ids=None):
+    """Equips every Limit ability (or every ability in `ids`) the character records hold, in memory only (save 59 has
+    them all off; the stat sheet's ability bits come from these records at the next room load). Returns how many it
+    switched on."""
+    ids = ids or LIMIT_ABILITIES
     n = 0
     for cid in chars:
         at = c.game.base + RECORDS + 0x114 * (cid - 1) + 0x54
         ab = list(struct.unpack("<80H", peek.read(c.game.h, at, 160)))
         for i, v in enumerate(ab):
-            if (v & 0x7FFF) in LIMIT_ABILITIES and not v & 0x8000:
+            if (v & 0x7FFF) in ids and not v & 0x8000:
                 ab[i] = v | 0x8000
                 n += 1
         write_mem(c, at, struct.pack("<80H", *ab))
@@ -6666,12 +6668,14 @@ ANTI_POINTS = 0x9ACCC0  # save+0x3410, i32 (F173): set to 0 before each bench Dr
 FORM_NAMES = {1: "Valor", 2: "Wisdom", 3: "Limit Form", 4: "Master", 5: "Final"}
 
 
-def fx_room(copies, a, out, equip=None):
+def fx_room(copies, a, out, equip=None, before_warp=None):
     """fx_sync1's room: save 59 (all forms but Anti, Donald + Goofy) with its Limit abilities equipped in memory (only
     in the `equip` copies' games when given), back in HB Borough 04/06, --pick Dusks (default 4) made by the host, the
     battle state forced in both games."""
     load_both(copies, a.slot, a.room)
     out.append(f"Limit abilities equipped (memory only): {[equip_limits(c) for c in equip or copies]}")
+    if before_warp:
+        before_warp()
     # The save's own room (HB Borough 04/06): the Underdrome put Hercules in Donald's place, and with a world ally there
     # Wisdom, Master and Final aren't offered (F44; run 1 2026-11-10). The room reload builds the equipped Limits.
     bench.warp(0x04, 0x06)
@@ -7079,62 +7083,118 @@ def form_cast(copies, a, out):
 
 
 
+SHORTCUTS = 0x9A98B0 + 0x36F8  # the save's four shortcuts (OpenKH SaveDataFinalMix): circle, triangle, square, cross
+THUNDERS, CURES = (50, 123, 124), (51, 125, 126)  # OpenKH's commands: Thunder, Thundara, Thundaga; Cure, Cura, Curaga
+
+
 def thunder_aim(copies, a, out):
-    """TODO 1.416 (research): in fx_room (save 59, HB Borough), each player in turn stands beside the host's spot, 6
-    Dusks are made in front of the host's Sora 2.5 s before, it locks on (R1) and casts Thunder (the magic slot holding Thunder 50, Thundara 123
-    or Thundaga 124, OpenKH's commands; save 59 has Thundaga) with the
-    command's own cast (test command 14). Reports both games' aim research lines (the caster's target slot at its cast
-    and when its spell asks 2/23; the copy's 2/23 in the other game, with the friend's lock-on), the other game's
-    replay line, and the enemies' HP in both games before and 4 s after. PASS = each cast replayed in the other game,
-    no crash (research: the HP and aim lines are read, not judged)."""
-    fx_room(copies, a, out)
+    """TODO 1.416 (the caster's aim, your pick 2026-12-18): in fx_room (save 59, HB Borough), each player in turn stands
+    beside the host's spot and, 6 fresh Dusks made 2.5 s before each, casts from the pad as you do (hold L1, the
+    shortcut's button): Thunder locked on (R1), Thunder with no lock-on (Magic Lock-On, ability 403, equipped in memory
+    before the room reload), Cure locked on (TODO 1.365's case). Thunder and Cure are put on the circle and triangle
+    shortcuts if no shortcut holds them. Judged by where the spells aim (1/120's vector in the trap log, P_EX100's
+    lines: the caster's in its game, the copy's in the other): Thunder, the copy's first aim within 100 on the ground
+    of the aimed enemy's place in that game (reaction sync's answer line) and nearer it than the caster's spot; Cure, the copy given (reaction sync's line) and no enemy aimed.
+    PASS = every arm so, each cast replayed, no crash. --env A:KH2COOP_TEST_AIM=1 (and B:) is the forced case (no aim
+    sent: the copy aims at itself); =2 the not-there case (an enemy no game has: the copy given, 'isn't here')."""
+    import re
+
+    def setup():
+        for c in copies:
+            on = equip_limits(c, (1,), {403})
+            cuts = list(struct.unpack("<4H", peek.read(c.game.h, c.game.base + SHORTCUTS, 8)))
+            spells = []
+            for i in range(6):
+                data = read_u(c, c.game.base + 0x2A23A80 + 0x50 * i + 0x48, 8)
+                spells.append(struct.unpack("<H", peek.read(c.game.h, data + 0x26, 2))[0] if data else 0)
+            for k, fam in ((0, THUNDERS), (1, CURES)):
+                have = next((s for s in spells if s in fam), 0)
+                if have and not any((x & 0x7FFF) in fam for x in cuts):
+                    cuts[k] = have
+            write_mem(c, c.game.base + SHORTCUTS, struct.pack("<4H", *cuts))
+            out.append(f"{c.name}: Magic Lock-On switched on {on}; shortcuts (circle, triangle, square, cross) "
+                       f"{[hex(x) for x in cuts]}; magic slots {[hex(s) for s in spells]}")
+    fx_room(copies, a, out, before_warp=setup)
     host, friend = copies
     spot = host.game.sora()
     enemies = lambda c: [x for x, n in bench.actors(c) if n.startswith("M_")]
     hp = lambda c: sum(actor_hp(c, x) or 0 for x in enemies(c))
-    ok = True
+    lock_now = lambda c: read_u(c, c.game.base + 0x2A11208 + 4, 4)
+    faces = ("circle", "triangle", "square", "cross")
+    ok, verdicts = True, []
     for who, other in ((host, friend), (friend, host)):
-        slots = []
-        for i in range(6):
-            data = read_u(who, who.game.base + 0x2A23A80 + 0x50 * i + 0x48, 8)
-            slots.append(struct.unpack("<H", peek.read(who.game.h, data + 0x26, 2))[0] if data else 0)
-        spell = next((s for s in slots if s in (50, 123, 124)), 0)
-        if not spell:
-            out.append(f"{who.name}: no Thunder (50, 123, 124) in its magic slots {[hex(s) for s in slots]}")
-            return False
+        cuts = struct.unpack("<4H", peek.read(who.game.h, who.game.base + SHORTCUTS, 8))
         if who is friend and spot:
             bench.debug(who.name, 15, spot[0] + 150, spot[1], spot[2], fmt="<Iifff")
             time.sleep(1.5)
-        # fresh Dusks just before the cast: the party killed fx_room's within 5 s (run 1, 2026-12-18)
-        bench.debug("A", 19, 0x13E | 6 << 16)
-        time.sleep(2.5)
-        lock = 0
-        for _ in range(3):
-            who.game.pad.run(["tap", "r1", "wait", "300"])
-            lock = read_u(who, who.game.base + 0x2A11208 + 4, 4)
-            if lock:
-                break
-        before = {c.name: (len(enemies(c)), hp(c)) for c in copies}
-        marks = {c.name: c.mark() for c in copies}
-        bench.debug(who.name, 14, slots.index(spell))
-        time.sleep(4)
-        after = {c.name: (len(enemies(c)), hp(c)) for c in copies}
-        aim = {c.name: [l[13:260] for l in c.since(marks[c.name]) if "aim research" in l] for c in copies}
-        replay = [l[13:140] for l in other.since(marks[other.name]) if f"spell 0x{spell:X}" in l]
-        claims = [l[13:160] for l in friend.since(marks[friend.name]) if "claim" in l.lower()]
-        out.append(f"{who.name} casts Thunder 0x{spell:X} (slot {slots.index(spell)}), locked on {'yes' if lock else 'NO'}; "
-                   f"enemies (count, HP) before {before}, after {after}")
-        for c in copies:
-            out.append(f"   {c.name}'s aim lines: {aim[c.name][:4]}")
-        out.append(f"   {other.name}'s replay: {replay[:2]}; the friend's claim lines: {len(claims)} {claims[:2]}")
-        ok = ok and bool(replay)
-        for c in copies:
-            bench.screenshot(c.hwnd, os.path.join(OUT, f"thunder_aim_{who.name}_{c.name}.png"))
-            if c.crash or not c.alive():
-                out.append(f"   FAIL: {c.name} {'crashed' if c.crash else 'closed'}")
-                return False
-        time.sleep(3)
-    return ok
+        for arm, fam, locked in (("Thunder, R1", THUNDERS, True), ("Thunder, Magic Lock-On only", THUNDERS, False),
+                                 ("Cure, R1", CURES, True)):
+            k = next((k for k, x in enumerate(cuts) if (x & 0x7FFF) in fam), -1)
+            if k < 0:
+                out.append(f"{who.name} {arm}: no shortcut holds it {[hex(x) for x in cuts]}")
+                ok = False
+                continue
+            bench.debug("A", 19, 0x13E | 6 << 16)  # fresh Dusks: the party kills them within 5 s (run 2, 2026-12-18)
+            time.sleep(2.5)
+            for _ in range(4):
+                if bool(lock_now(who)) == locked:
+                    break
+                who.game.pad.run(["tap", "r1", "wait", "300"])
+            before = {c.name: (len(enemies(c)), hp(c)) for c in copies}
+            marks = {c.name: c.mark() for c in copies}
+            spot_at = who.game.sora()
+            st = read_u(who, read_u(who, who.game.base + 0x2A171C8, 8) + 0x5C0, 8)  # MP full, no MP charge (sora_mp)
+            if st:
+                write_mem(who, st + 0x180, struct.pack("<I", read_u(who, st + 0x184)))
+                write_mem(who, st + 0x1C0, struct.pack("<f", 0.0))
+            for _ in range(3):  # a press in a hit reaction is lost: again until the other game replays it
+                who.game.pad.run(["hold", "l1", "400", "tap", "l1+" + faces[k], "150", "wait", "1200"])
+                end = time.time() + 2.5
+                while time.time() < end and not any("spell 0x" in l and "motion mirror" in l
+                                                    for l in other.since(marks[other.name])):
+                    time.sleep(0.25)
+                if time.time() < end:
+                    break
+            time.sleep(2)
+            after = {c.name: (len(enemies(c)), hp(c)) for c in copies}
+            lines = {c.name: c.since(marks[c.name]) for c in copies}
+            pos = {c.name: [tuple(float(v) for v in m.groups()) for l in lines[c.name] if "trap 1/120 " in l and " by P_EX100" in l
+                            for m in [re.search(r"\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\) by P_EX100", l)] if m] for c in copies}
+            sent = [l[13:200] for l in lines[who.name] if "our cast aims at" in l]
+            given = [l[13:230] for l in lines[other.name] if "the copy's spell asked for its caster's target" in l]
+            replay = [l[13:140] for l in lines[other.name] if "spell 0x" in l and "motion mirror" in l]
+            mine, theirs = pos[who.name], pos[other.name]
+            d = lambda p, q: ((p[0] - q[0]) ** 2 + (p[2] - q[2]) ** 2) ** 0.5  # on the ground: 1/120 is the body's point
+            if fam is CURES:
+                good = bool(given) and all("the copy given" in g for g in given) and not sent
+                why = f"copy given {len(given)}, aims sent {len(sent)}"
+            else:
+                at = [tuple(float(v) for v in m.groups()) for g in given
+                      for m in [re.search(r"at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)", g)] if m]
+                near = d(theirs[0], at[0]) if at and theirs else None
+                self_d = d(theirs[0], spot_at) if theirs and spot_at else None
+                good = near is not None and near < 100 and (self_d is None or near < self_d)
+                why = (f"the copy's first aim {theirs[0] if theirs else None} is {near if near is None else round(near)} "
+                       f"from the aimed enemy's place there {at[0] if at else None} and "
+                       f"{self_d if self_d is None else round(self_d)} from the caster's spot; the caster's own aim "
+                       f"{mine[0] if mine else None}")
+            verdicts.append((who.name, arm, good))
+            out.append(f"{who.name} {arm} (shortcut {faces[k]} 0x{cuts[k]:X}): {'ok' if good else 'WRONG'} ({why}); "
+                       f"enemies (count, HP) before {before}, after {after}")
+            out.append(f"   sent: {sent[:1]}; {other.name} answered: {given[:2]}")
+            out.append(f"   {other.name}'s replay: {replay[:1]}")
+            ok = ok and bool(replay)
+            for c in copies:
+                if c.crash or not c.alive():
+                    out.append(f"   FAIL: {c.name} {'crashed' if c.crash else 'closed'}")
+                    return False
+            time.sleep(2)
+        if who is host and lock_now(host):
+            host.game.pad.run(["tap", "r1", "wait", "300"])
+    right = all(v[2] for v in verdicts) and len(verdicts) == 6
+    out.append(f"judge (TODO 1.416): {sum(v[2] for v in verdicts)} of {len(verdicts)} arms aimed right "
+               f"{[(v[0], v[1]) for v in verdicts if not v[2]]} -> {'PASS' if ok and right else 'FAIL'}")
+    return ok and right
 
 
 def reaper_scatters(lines):
@@ -21569,6 +21629,10 @@ def main():
             if any("ATTACH_GUARD=0" in e for e in a.env) else []) + (
             ["KH2COOP_HELD_OFFSET=0 (the host's attach offset not used)"]
             if any("HELD_OFFSET=0" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_AIM=1 (no spell aim sent: the copy aims at itself, TODO 1.416)"]
+            if any("TEST_AIM=1" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_AIM=2 (the spell aim names an enemy no game has, TODO 1.416)"]
+            if any("TEST_AIM=2" in e for e in a.env) else []) + (
             ["KH2COOP_ZERO_RATE_TELL=0 (the friend's zero-rate hits not told to the boss's scripts, TODO 1.417)"]
             if any("ZERO_RATE_TELL=0" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_SHOT_WAIT (the friend's scene camera starts late on purpose, TODO 1.418)"]

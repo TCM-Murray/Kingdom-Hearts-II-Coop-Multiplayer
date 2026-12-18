@@ -1506,50 +1506,76 @@ bool ReactionSyncCopyLockOn(int table, int index, std::uint64_t* args) {
 alignas(16) std::uint32_t g_copySelf[4];
 std::uint32_t g_selfAsks = 0;
 
-// Research (TODO 1.416): what a Sora's target slot (+0xBF8, the answer 2/23 gives, L2220) holds at its cast and when
-// its spell asks, with our lock-on and (host) the friend's last: does the caster's game fill it before the cast is
-// sent? Read only.
-void ReactionSyncLogAim(const char* when, std::uintptr_t actor) {
-    static std::uint32_t logs = 0;
-    if (!actor || logs >= 60 || !CoopActive()) return;
-    std::uint32_t handle = 0, point = 0, mode = 0, lock = 0;
-    if (!ReadAny(actor + kUserTarget, &handle) || !ReadAny(actor + kUserTarget + 4, &point) ||
-        !ReadAny(actor + kUserTarget + 0xC, &mode))
-        return;
-    ReadAny(ExeBase() + game::kPlayerLockOn + 4, &lock);
-    const std::uintptr_t target = handle ? DecodeHandle(handle) : 0, locked = lock ? DecodeHandle(lock) : 0;
-    const std::uintptr_t peer = g_host && g_peerLock.netId ? WorldSyncHostActor(g_peerLock.netId, g_peerLock.instance) : 0;
-    ++logs;
-    Log("aim research (TODO 1.416): %s, frame %llu: %s's target slot holds %s%s (point %u, mode %u); our lock-on %s; "
-        "the friend's last lock-on %s (%llu frames old)", when, static_cast<unsigned long long>(g_frame), Model(actor),
-        target ? Model(target) : "nothing", target && target == actor ? " (itself)" : "", point, mode,
-        locked ? Model(locked) : "none", peer ? Model(peer) : "none",
-        static_cast<unsigned long long>(g_peerLock.netId ? g_frame - g_peerLock.frame : 0));
+// TODO 1.416 (your pick 2026-12-18, 'Caster's aim'): the copy's spell aimed at the copy, so in the other game a
+// player's Thunder fell on its own Sora. A player's slot holds its target when the cast returns, R1 or Magic Lock-On
+// alike, and Cure holds the caster itself (F1396): the cast event carries the enemy by world sync's number, and the
+// copy's 2/23 answers with it while it is alive here, looked up at each ask (Thunder asks again as its bolts fall).
+// Only ids are kept: the actor comes from world sync's live list each time. KH2COOP_TEST_AIM=1: no aim sent (the old
+// self-aim, the forced case); =2: an enemy number no game has (the not-there case).
+struct CopyAim {
+    std::uint16_t netId, instance;
+    std::uint32_t point, mode;
+};
+CopyAim g_copyAim{};
+int g_testAim = -1;
+std::uint32_t g_aimLogs = 0;
+
+void ReactionSyncSpellAim(std::uintptr_t caster, std::uint16_t* netId, std::uint16_t* instance, std::uint32_t* point,
+                          std::uint32_t* mode) {
+    *netId = 0, *instance = 0, *point = 0, *mode = 0;
+    if (g_testAim < 0) {
+        g_testAim = EnvInt("KH2COOP_TEST_AIM", 0);
+        if (g_testAim) Log("reaction sync: TEST setting KH2COOP_TEST_AIM=%d: %s", g_testAim,
+                           g_testAim == 1 ? "our casts send no aim (TODO 1.416's forced case)"
+                                          : "our casts name an enemy no game has (TODO 1.416's not-there case)");
+    }
+    std::uint32_t handle = 0;
+    if (g_testAim == 1 || !CoopActive() || !ReadAny(caster + kUserTarget, &handle) || !handle) return;
+    const std::uintptr_t target = DecodeHandle(handle);
+    std::uint16_t inst = 0;
+    const std::uint16_t id = !target || target == caster ? 0 : g_host ? WorldSyncNetIdOf(target, &inst) : WorldSyncBoundTo(target, &inst);
+    if (!id) return;
+    *netId = g_testAim == 2 ? 0xFFFF : id, *instance = inst;
+    ReadAny(caster + kUserTarget + 4, point);
+    ReadAny(caster + kUserTarget + 0xC, mode);
+    if (g_aimLogs++ < 30)
+        Log("reaction sync: our cast aims at %s (%s#%u, part %u, mode %u): sent with it", Model(target),
+            g_host ? "our" : "host", id, *point, *mode);
+}
+
+void ReactionSyncCopyAim(std::uint16_t netId, std::uint16_t instance, std::uint32_t point, std::uint32_t mode) {
+    g_copyAim = {netId, instance, point, mode};
 }
 
 bool ReactionSyncCopySpellTarget(int table, int index, std::uint64_t* args) {
-    if (table == 2 && index == 23 && CoopActive()) {
-        const std::uintptr_t asked = ActorArg(args[0]);
-        if (asked && asked == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead))
-            ReactionSyncLogAim("our spell asks 2/23", asked);
-        else if (asked && asked == PuppetCloneActor() && MotionMirrorCopySpellRunning())
-            ReactionSyncLogAim("the copy's spell asks 2/23 (answered with the copy)", asked);
-    }
     if (table != 2 || index != 23 || !CoopActive() || !MotionMirrorCopySpellRunning()) return false;
     const std::uintptr_t copy = PuppetCloneActor();
     if (!copy || ActorArg(args[0]) != copy) return false;  // about another actor: the game's own answer
+    const CopyAim aim = g_copyAim;
+    const std::uintptr_t enemy = !aim.netId ? 0 : g_host ? WorldSyncHostActor(aim.netId, aim.instance)
+                                                         : WorldSyncBoundActor(aim.netId, aim.instance);
     __try {
         reinterpret_cast<PFN_TargetInit>(ExeBase() + game::kTargetInit)(g_copySelf);
-        reinterpret_cast<PFN_TargetSet>(ExeBase() + game::kTargetSet)(g_copySelf, copy, 0);
-        g_copySelf[3] = 2;  // the mode SetTarget gives a player's own slot
+        reinterpret_cast<PFN_TargetSet>(ExeBase() + game::kTargetSet)(g_copySelf, enemy ? enemy : copy, enemy ? aim.point : 0);
+        g_copySelf[3] = enemy ? aim.mode : 2;  // the caster's mode; 2: the one SetTarget gives a player's own slot
         args[0] = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(
                                  reinterpret_cast<std::uintptr_t>(g_copySelf));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;  // the game's own answer
     }
-    if (g_selfAsks++ < 40)
-        Log("reaction sync: the copy's spell asked for its caster's target (2/23): the copy given, as a player's own "
-            "game gives its player (#%u)", g_selfAsks);
+    if (g_selfAsks++ < 40) {
+        float at[3] = {};
+        if (enemy) {
+            for (int i = 0; i < 3; ++i) ReadAny(enemy + game::kActorPlace + 4 * i, &at[i]);
+            Log("reaction sync: the copy's spell asked for its caster's target (2/23): the caster's aim given, %s "
+                "(%s#%u, part %u, mode %u) at (%.0f, %.0f, %.0f) (#%u)", Model(enemy), g_host ? "our" : "host",
+                aim.netId, aim.point, aim.mode, at[0], at[1], at[2], g_selfAsks);
+        } else {
+            Log("reaction sync: the copy's spell asked for its caster's target (2/23): the copy given (%s) (#%u)",
+                aim.netId ? "its aim isn't here: killed, gone or unknown" : "no enemy aimed: none, itself or Cure",
+                g_selfAsks);
+        }
+    }
     return true;
 }
 

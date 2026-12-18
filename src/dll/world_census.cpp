@@ -513,6 +513,11 @@ void Called(int k, std::uint64_t* args) {
     int argc = static_cast<int>(name.flags & 0xFFFF);
     if (argc > 16) argc = 16;
     bool log = g_trapLog && !t.quiet && t.logged < (returns && !t.makes ? kLogQueries : kLogActions);
+    // A Sora's 1/120 (its spell's aim, TODO 1.416's bench) past the query cap, which an enemy's own 1/120 fills.
+    if (g_trapLog && !log && !t.quiet && name.table == 1 && name.index == 120 && t.logged < kLogActions) {
+        const std::uintptr_t by = ScriptActor();
+        log = by && (by == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) || by == PuppetCloneActor());
+    }
     bool mirror = WorldMirrorWants(name.table, name.index);
     bool limitFx = MotionMirrorWantsTrap(name.table, name.index);  // the Limit script's effects, either game
     SharedMoveOnCall(name.table, name.index, args);  // watches only (a boss's move both players play)
@@ -642,6 +647,17 @@ void Called(int k, std::uint64_t* args) {
     for (int i = 0; i <= argc; ++i) {
         hash = (hash ^ (i < argc ? in[i] : returns ? args[0] : 0)) * 1099511628211ull;
     }
+    // 1/120 trap_target_pos answers a vector the game reuses (exe+0x756B48): its contents, so a spell's aim can be
+    // read and two different aims aren't folded as one (TODO 1.416's bench).
+    float pos[3] = {};
+    const std::uintptr_t posAt = returns && name.table == 1 && name.index == 120 && (args[0] >> 32) == kTagAddr
+                                     ? DecodeHandle(static_cast<std::uint32_t>(args[0])) : 0;
+    const bool hasPos = posAt && ReadAny(posAt, &pos[0]) && ReadAny(posAt + 4, &pos[1]) && ReadAny(posAt + 8, &pos[2]);
+    if (hasPos) {
+        std::uint32_t bits[3];
+        std::memcpy(bits, pos, sizeof(bits));
+        for (std::uint32_t b : bits) hash = (hash ^ b) * 1099511628211ull;
+    }
     if (hash == t.last && !diff[0]) {
         ++t.repeats;
         return;
@@ -661,7 +677,9 @@ void Called(int k, std::uint64_t* args) {
     char result[64] = "";
     if (returns) {
         std::memcpy(result, " = ", 4);
-        FormatArg(args[0], result + 3, static_cast<int>(sizeof(result)) - 3);
+        int m = 3 + FormatArg(args[0], result + 3, static_cast<int>(sizeof(result)) - 3);
+        if (hasPos && m < static_cast<int>(sizeof(result)))
+            std::snprintf(result + m, sizeof(result) - m, " (%.0f, %.0f, %.0f)", pos[0], pos[1], pos[2]);
     }
     char who[48];
     Name(owner, who, sizeof(who));
