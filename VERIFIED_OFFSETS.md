@@ -189,6 +189,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x3F22E0(menu)` | `kConfirm` | Confirms the chosen row of command page 4, non-zero once its command is queued; a hook there that puts an actor in `menu+0xB80[row]` picks the row's target (F551); likely reads that slot with no bound (L320, Ghidra only) | fn | Hook on this build (target_row.cpp), two-copy bench copy_row | 2026-11-13 |
 | `exe+0x3F6790` / `actor+0xDA8` | `kItemTrigger` | Item trigger (actor): reads the actor's pending item (+0xDA8 u16 item id, +0xDAA, +0xDAC target) and builds the item-use record; only caller exe+0x40DFEA | fn / u16 | MinHook: skipped on the copy and mirrored companions; the friend's crash at exe+0x3F6C94 (null item row) came from a mirrored Auron's stale pending item | 2026-10-06 |
 | `exe+0x3F6D00` item use | `kItemApply` | Called when an item's effect lands (record): +4 item id (0 = done), +8 user actor, +0x14 target character (0 = whole party) | fn | MinHook: logged every item use; setting +4 = 0 cancels it (items on the copy now heal the other player instead) | 2026-10-06 |
+| `exe+0x3F8310(actor, n)` | `kDropPresents` | Drops up to n of the actor's presents where it stands, lowers its `actor+0xD20`, signal 80 for a Sora (F1406). mission_sync.cpp's test command drop calls it | fn | presents_back bench: count 1 -> 0, the box taken back | 2026-12-18 |
 | `exe+0x3F8770(box, taker)` | `kTakeBox` | Takes a prize box for the taker (+0xBD8 = taker, it flies there); a present (0x883): signal 81 for a Sora, then the taker's `actor+0xD20` + 1 (F1403, F1404). mission_sync.cpp gives the friend's pickups to its copy | fn | presents bench: the copy's presents 0 -> 1, the mission counted | 2026-12-18 |
 | `exe+0x3F8CE0(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_BB120`, `B_EX140_LV99` and `B_EX150_LV99`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
 | `exe+0x3FB2B0(amount, counter)` | `kMissionCount` | Adds to a mission counter (also called by ~20 engine functions); a crowd knock calls it with (1, 0) | fn | Ghidra (the counter setter's callers); called 61 times on the host by crowd_sync.cpp (two PCs, no fault); the shown count not read | 2026-10-31 |
@@ -1992,6 +1993,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1403 | A present (`PRIZE_BOX_NM`, object 0x883) taken by a Sora sends signal 81 from return `exe+0x3F87B1`. In the presents bench each +1 of `NM00_MS202` came in that frame; signal 75 from `exe+0x419D2D` came as each Wight Knight died. | presents bench, signal log on this build | 2026-12-18 |
 | F1404 | `exe+0x3F8770(box, taker)` takes a present: given to the friend's copy in the presents bench, it added 1 to the copy's `actor+0xD20` and `NM00_MS202` counted it. Its signal 81 comes before that add. There each Wight Knight began carrying one present and took dropped ones. | presents bench, both games read | 2026-12-18 |
 | F1405 | In one bench run a hit in the host's game on the friend's copy carrying a present dropped it: `NM00_MS202`'s counter took 1 off (pc 41), and a Heartless `M_EX790_HALLOWEEN_NM` took the box (its `actor+0xD20` 2). The game treats the copy like a Sora there. | presents_hits bench, host log | 2026-12-18 |
+| F1406 | `exe+0x3F8310(actor, n)` drops presents: called on the friend's Sora in the presents_back bench, it lowered `actor+0xD20` 1 -> 0 and dropped a box the Sora took back 0.7 s later; `NM00_MS202`'s script ran its -1 in the same frame. | presents_back bench, friend log | 2026-12-18 |
 
 ### Menus, HUD and controller input
 
@@ -2927,7 +2929,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The Struggle weapon pick:** (L2380): the Sandlot (02/04, program 76) offers it as sibling settings 9, 10 and 11 (scenes 110a, 110b, 110c), each setting story flag 0x821. It and the Dream Weapons (F1361) are the game's only rooms with three sibling settings to pick from. Source: room catalog (OpenKH), 2026-12-15. To verify: a run that picks there, with the settings in the log.
 - **Medal pool and scatter:** (L2397): Confirmed: the pool and that each game's medals land apart, see F1401. The scatter `exe+0x40B5A0` (trap 1/267) gives each medal a random speed through `exe+0x3DC950`; what makes the Gambler's medallion isn't known (the rooms' two-PC logs show no 1/267 call). Source: Ghidra 2026-12-18. To verify: a hook on the medal pool's maker in 10/0E.
 - **Medal pickups send signal 17:** (L2398): Confirmed: `exe+0x40B420` and `exe+0x40B670`, see F1402. `exe+0x40BEA0` runs the same walk (its prize kind not checked). Source: Ghidra 2026-12-18. To verify: a pickup through it in a run.
-- **The present take and drop:** (L2399): Confirmed: the take `exe+0x3F8770`, see F1404. The rest: `exe+0x3F8310(actor, n)` drops up to n presents (`exe+0x3DF930(0x883, ...)`) off `+0xD20`, signal 80 for a Sora; box `+0xBD0` bit 2 = taken; the walk pickup `exe+0x3F8400`'s check `exe+0x3BA970` wants `+0x120` bit 1 and `+0x9B8` bit 12 clear, `*(+0xA00)` > 0. Source: Ghidra 2026-12-18. To verify: a hook on the drop during a hit.
+- **The present take and drop:** (L2399): Confirmed: the take and the drop, see F1404, F1406. The rest: box `+0xBD0` bit 2 = taken; the walk pickup `exe+0x3F8400`'s check `exe+0x3BA970` wants `+0x120` bit 1 and `+0x9B8` bit 12 clear, `*(+0xA00)` > 0. Source: Ghidra 2026-12-18. To verify: those bits read on a box before and after a take.
 
 ### Menus, HUD and controller input
 
@@ -3530,6 +3532,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3F4860` | `kMissionTask` |  | F107, L81 |
 | `exe+0x3F6790` | `kItemTrigger` | section 1 | F70, F71 |
 | `exe+0x3F6D00` | `kItemApply` | section 1 | F182 |
+| `exe+0x3F8310` | `kDropPresents` | section 1 | F1406, L2399 |
 | `exe+0x3F8770` | `kTakeBox` | section 1 | F1403, F1404, L2399 |
 | `exe+0x3F8CE0` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
 | `exe+0x3FA230` | `kCounterSet` |  | F270 |
