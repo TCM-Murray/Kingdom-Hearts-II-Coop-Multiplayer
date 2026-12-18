@@ -2363,7 +2363,10 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
     }
     // While its script holds the copy, HP only (TODO 1.257). While it holds our Sora it plays whole as our Sora's hit on
     // one holding the copy does (TODO 1.397, your picks 2026-12-09): no reaction (PuppetPlayHit's quiet), no kill below.
-    const int holds = GrabSyncHolding(actor);
+    int holds = GrabSyncHolding(actor);
+    // TODO 1.413, not benched (your pick 2026-12-18: kept commented out): a hold with no hook would count as well, the
+    // copy held by grab sync's grabber or our Sora captured (Axel's Overtaker and Clear Light). Host's half: puppet.cpp.
+    // if (!holds) holds = GrabSyncCopyHeldBy(actor) ? 2 : GrabSyncCapturing(actor, false) ? 1 : 0;
     if (holds == 2) return false;
     // Your pick 2026-12-07 (TODO 1.385): where the host's game would give the hit no damage and no flinch (a zero rate,
     // set by the enemy's script for a move), the friend's hit takes HP only: the move plays out as in the host's game.

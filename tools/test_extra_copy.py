@@ -665,7 +665,9 @@ def axel_light(copies, a, out):
     Ends 15 s after the Clear Light (or at --seconds). From both logs: the RCs used, Axel's fire thread 12313 and its
     burns (pc 12864) on either Sora after the Clear Light; B screenshots every 2 s for 12 s. PASS = no crash, a Clear
     Light seen (the lists are the finding). Data Axel (your pick 2026-12-18): --slot 45 --warp 2,14,D5,D5,D5 (Sora,
-    B_EX110_LV99, mission TT20_MS603_RE)."""
+    B_EX110_LV99, mission TT20_MS603_RE). --host-form 5 (your pick 2026-12-18, Data Axel): the host drives into Final
+    Form at READY, kept on (its countdown +0x1B4 refilled from +0x1B8, F1053), and attacks from 0.3 s to ~3 s: many
+    hits, in the air too. Not in Data fights: no party there, so no Drive (your note 2026-12-18)."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
     w = [int(x, 16) for x in a.warp.split(",")] if a.warp else [0x02, 0x14, 0x89, 0x89, 0x89]
@@ -674,15 +676,34 @@ def axel_light(copies, a, out):
                90, copies)
     marks = {c.name: c.mark() for c in copies}
     out.append(f"  yours: copy B. Fight Axel, take Overtaker, then Clear Light; host hit after it: {bool(a.host_hit)}")
+    import threading
+    stop = threading.Event()
+    if a.host_form:
+        end = time.time() + 40
+        while time.time() < end and not drive_form(host, [a.host_form]):
+            time.sleep(1.0)
+        form = read_u(host, host.game.base + 0x9ACDD4, 1)
+        out.append(f"  the host's form: {FORM_NAMES.get(form, form)} (asked {FORM_NAMES.get(a.host_form)}), kept on")
+        def keep_form():  # its countdown back to full every 0.5 s while it's in a form
+            while not stop.is_set():
+                try:
+                    if read_u(host, host.game.base + 0x9ACDD4, 1):
+                        sheet = read_u(host, read_u(host, host.game.base + 0x2A171C8, 8) + 0x5C0, 8)
+                        write_mem(host, sheet + 0x1B4, struct.pack("<I", read_u(host, sheet + 0x1B8)))
+                except Exception:
+                    pass
+                time.sleep(0.5)
+        threading.Thread(target=keep_form, daemon=True).start()
     print("READY: copy B is yours (fight Axel, Overtaker, then Clear Light)", flush=True)
     def host_hit(light):  # its own thread: beside Axel at once, the Attack presses from 0.9 s (the two-PC host's 0.94 s)
         # in Clear Light (motion 242) Axel stands at the arena's center, (0, 0, 0), prologue and Data (both trace logs)
         bench.debug("A", 15, 80.0, 0.0, 0.0, fmt="<Iifff")
-        time.sleep(max(0.0, light + 0.78 - time.time()))  # R1 at 0.78 s: the first Attack at 0.9 s
+        start, presses = (0.18, ["tap", "cross", "wait", "200"] * 14) if a.host_form else \
+            (0.78, ["tap", "cross", "wait", "250"] * 6)  # R1 first: the first Attack 0.12 s later
+        time.sleep(max(0.0, light + start - time.time()))
         out.append(f"  the host locks on and attacks from {time.time() - light:.2f} s after it, put at (80, 0, 0) beside Axel")
-        host.game.pad.run(["tap", "r1", "wait", "120"] + ["tap", "cross", "wait", "250"] * 6)  # locked on (your pick)
+        host.game.pad.run(["tap", "r1", "wait", "120"] + presses)  # locked on (your pick)
 
-    import threading
     t0, light, hit_done, shots = time.time(), None, False, 0
     while time.time() - t0 < a.seconds:
         la = host.since(marks["A"])
@@ -709,6 +730,12 @@ def axel_light(copies, a, out):
         out.append(f"  {c.name}: fire thread {[l[:12] + l[l.find('trap_magic'):l.find('trap_magic') + 60] for l in find(lc, 'start_thread(12313')]}")
         burns = [l for l in find(lc, "pc 12864") if "trap_obj_add_hp" in l]
         out.append(f"  {c.name}: burns (pc 12864) {len(burns)}: {[l[:12] + ' ' + l[l.find('trap_obj_add_hp'):l.find('trap_obj_add_hp') + 45] for l in burns][-8:]}")
+    stop.set()
+    for c in copies:
+        lc = c.since(marks[c.name])
+        if c is host:
+            out.append(f"  A: held copy hits {[l[:12] + ' ' + l[13:120] for l in find(lc, 'held copy hit')][:8]}")
+        out.append(f"  {c.name}: Axel's motions {[l[:12] + l[l.find(' motion '):l.find(', collision')] for l in find(lc, 'motion 242 ->')]}")
     crashed = any(c.crash or not c.alive() for c in copies)
     out.append(f"judge (TODO 1.413, research): Clear Light seen {light is not None}, crash {crashed} -> "
                f"{'PASS' if light and not crashed else 'FAIL'} (the lists are the finding)")
@@ -21930,6 +21957,7 @@ def main():
     ap.add_argument("--other-tries", action="store_true")  # limit: the other player tries a Limit meanwhile
     ap.add_argument("--what", choices=("form", "summon", "probe", "spikes", "rc", "bombs", "tpose", "warp", "fake", "faketake", "refused", "potion"), default="form")  # storm_rider: its step
     ap.add_argument("--host-hit", type=int, default=0)  # axel_light: the host attacks Axel 0.9 s after the friend's Clear Light
+    ap.add_argument("--host-form", type=int, default=0)  # axel_light: the host in this form (5 Final), kept on
     ap.add_argument("--human", choices=("", "A", "B"), default="")  # an interactive bench: that copy takes your controller
     ap.add_argument("--human-pad", type=int, default=0)  # ... its XInput slot
     ap.add_argument("--rounds", type=int, default=2)  # storm_rider --what rc: fresh fights, one combo each; bombs: runs
