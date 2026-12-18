@@ -5616,3 +5616,10 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - **Records:** DECISIONS' pickup row; LIVENESS_INVENTORY's row (lines 555, 727, 576); TODO 1.292.
 - **Committed** 22ddcbf. Installed: 185f35931e05.
 
+### Session 110, part 9 (2026-12-18): TODO 1.292 closed
+
+- **Advisor's seventh done check:** `presents_taken` doesn't block (neither run reached its scenario; the path it guards passed in `presents_debt` and `presents_restart`); check that the 2026-11-29 duplicates were restarts, not pauses (part 7's awk filter compared the hour alone and hid the 18:xx lines; its 19:05 and 19:07 pauses proved nothing without a running mission); tell you the cost of removing the cap.
+- **The duplicates were Game Over restarts:** host 25456: Game Over 18:45:09.360, the host's choice option 2 at 18:45:14.397, the copy gone (room changed) 18:45:21.592, `NM10_MS201` again 18:45:26.460; Game Over (both down) 18:53:07.040, option 2 at 18:53:11.895, room changed 18:55:17.255, `NM00_MS202` again 18:55:21.054. No Start-menu line between 18:43:30 and 18:56.
+- **Pauses don't re-log a mission:** every kept host and client log scanned: no Start-menu close followed by a mission line within 3 s (6 hits were a midnight wrap); 3 closes with a counter moving in the 60 s before: 15780 23:54:50 and 9996 23:25:56 with no mission line after, and 18732 (2) 14:51:13, whose `HB04_MS403` line at 14:51:23 follows a Game Over Retry (option 2 at 14:50:32) and its reload (14:51:17), the counter reset 40 -> 10.
+- **The cap's cost (told to you, in DECISIONS):** within a mission a shortfall is never forgiven: if the friend's Sora loses presents to Heartless in its own game after a 'none left' and takes new ones, the host can count up to that many fewer; a cap would count a plain take-back twice, and the host can't tell the two apart.
+- **1.292 closed** at 22ddcbf, no more present variants.
