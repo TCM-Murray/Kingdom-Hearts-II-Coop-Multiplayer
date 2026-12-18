@@ -5583,3 +5583,13 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - **Debt counts:** `__try` 391, `shortcut:` 77, private `Read` 0, no hook added; lines 57,845 -> 57,860.
 - **Records:** F1407 reworded ('In one bench run'), F1408 new; DECISIONS' pickup row (the hit rule, medals as 109, KH2N v5); LIVENESS_INVENTORY's row; TODO 1.292.
 - **Committed** 749b0d1 (replaces 47658fa's guard).
+
+### Session 110, part 6 (2026-12-18): TODO 1.292, presents found none left
+
+- **Advisor's fourth done check:** not done: 749b0d1 gives `holds - has` with no memory of a 'none left', so the gap carries over and a later pickup (even a take-back) pulls another host box, against your 'count nothing'; the smallest fix keeps both picks: remember it and subtract it (one int). Also: F1408's `add_count(0, 0)` lines are inferred hits on the copy (one could be the host's Sora's); judge `presents` at each give, not at the run's end; no Reaper rerun (the medal branch unchanged since ebc8cb6).
+- **The gap confirmed on 2425dc891ac5** (`presents_debt`, A/B 12312/24572; the window says `--control`, a label only: it was 749b0d1's DLL, the build before this fix): the friend's Sora 2 and the copy 1 written, a take-back found none left, then a host box on the floor and another take-back: the copy 1 -> 2.
+- **Built (bbde026962a9):** `g_friendShort` counts the presents found none left; each ask is `holds - has - short`, the short capped at `holds - has` (the friend's Sora lost some alone), reset with the mission or room.
+- **Benches on it:** `presents_debt` (22280/25944): 'nothing given' to the take-back, but the bench's retake loop then walked the friend's Sora onto another box (a real new pickup, holds 3: given one, correct) and the judge counted it: the loop now takes only the friend's own box; rerun (9344/3900) PASS, 'nothing given' twice, counter 0 -> 0. `presents_paired` (6156/26416), `presents_back` (25096/26444), `presents` with the per-give judge (5592/16036, 2 pickups answered, none above the friend's count) PASS.
+- **Debt counts:** `__try` 391, `shortcut:` 77, private `Read` 0, no hook added; lines 57,860 -> 57,864.
+- **Records:** F1408 hedged (inferred hits); DECISIONS' pickup row (none left never asked again); TODO 1.292.
+- **Committed** b4df620.
