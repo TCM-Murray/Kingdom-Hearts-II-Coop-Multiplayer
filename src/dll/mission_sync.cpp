@@ -516,8 +516,8 @@ void SendOwnGauge(int i, float delta) {
 }
 
 // ---- medals (TODO 1.292) ----
-// A medal (Port Royal's gold, F918) is an item in the medal manager's pool. The medal scatter (exe+0x40B5A0, trap
-// 1/267) gives each one a random speed, so each game's medals land in their own places (L2397). The pickup
+// A medal (Port Royal's gold, F918) is an item in the medal manager's pool. Each game's medals land in their own
+// places (F1401; the medal scatter exe+0x40B5A0 gives each a random speed, L2397). The pickup
 // (exe+0x40B420 / exe+0x40BEA0: the first player actor touching it) adds 1 to the taker's +0xD1C and sends signal 17,
 // which the medallion missions count (F1400). The friend's own pickup takes its own game's medal, and the host's twin
 // lies elsewhere. So the friend's game sends each of its Sora's pickups, and the host's gives the medal nearest that

@@ -2919,8 +2919,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A same-room reload's file drop:** (L2273): A same-room reload likely makes the room's own file drop from group 0, as a room change does (F347 covers room changes only). Source: a note in puppet.cpp, 2026-12-06. To verify: the file census at a same-room reload.
 - **What empties the friend's Bailey gauge:** (L2334): Bailey's script sets gauge 0 every frame (4/8 at pc 178), likely to the gates' HP rate (it reads `trap_sheet_hp_rate`). On the friend those calls are held, yet its gauge fell to 0 about 4.3 s in (F1274), by a writer not found (the setter `exe+0x3FA310` is also called through a vtable). Source: logs, 2026-12-11. To verify: log the setter's caller on the friend at the drop.
 - **The Struggle weapon pick:** (L2380): the Sandlot (02/04, program 76) offers it as sibling settings 9, 10 and 11 (scenes 110a, 110b, 110c), each setting story flag 0x821. It and the Dream Weapons (F1361) are the game's only rooms with three sibling settings to pick from. Source: room catalog (OpenKH), 2026-12-15. To verify: a run that picks there, with the settings in the log.
-- **Medal pool and scatter:** (L2397): Confirmed: see F1401.
-- **Medal pickups send signal 17:** (L2398): Confirmed: `exe+0x40B420` and `exe+0x40B670`, see F1402. `exe+0x40BEA0` runs the same walk for another prize kind. Source: Ghidra 2026-12-18. To verify: a pickup through it in a run.
+- **Medal pool and scatter:** (L2397): Confirmed: the pool and that each game's medals land apart, see F1401. The scatter `exe+0x40B5A0` (trap 1/267) gives each medal a random speed through `exe+0x3DC950`; what makes the Gambler's medallion isn't known (the rooms' two-PC logs show no 1/267 call). Source: Ghidra 2026-12-18. To verify: a hook on the medal pool's maker in 10/0E.
+- **Medal pickups send signal 17:** (L2398): Confirmed: `exe+0x40B420` and `exe+0x40B670`, see F1402. `exe+0x40BEA0` runs the same walk (its prize kind not checked). Source: Ghidra 2026-12-18. To verify: a pickup through it in a run.
 
 ### Menus, HUD and controller input
 
