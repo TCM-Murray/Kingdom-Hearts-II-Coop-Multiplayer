@@ -257,8 +257,13 @@ struct SentEnd {
     std::uint16_t seq;
     bool valid;
 } g_sentEnd {};
+// Friend: the host's last ending seen. A repeat has its number and the host game's run (AvatarLinkPeerRun): a
+// restarted host numbers from 1 again, and its first ending was dropped as a repeat (TODO 1.415, F1413).
 std::uint16_t g_lastEndSeq = 0;
+std::uint32_t g_lastEndRun = 0;  // 0: none, or an earlier run (a real run is never 0: reliable.hpp sends none with 0)
 bool g_sawEnd = false;
+bool g_endRunCheck = true;       // KH2COOP_END_RUN_CHECK=0: the number alone, as before (the forced failure)
+std::uint32_t g_endRepeats = 0;
 bool g_runningOrder = false;  // our own call of a held/ordered ending: the wrapper lets it through
 // Friend: the place where we left out our own mission failure; our mission lock is kept clear there (F505).
 Place g_failDroppedAt {};
@@ -1137,6 +1142,13 @@ void SceneSyncInit(bool host) {
         return;
     }
     g_host = host;
+    // Test (TODO 1.415): the friend starts as if it saw the host's ending #N in an earlier host run (a restart since).
+    if (const int seen = host ? 0 : EnvInt("KH2COOP_TEST_END_SEEN", 0)) {
+        g_sawEnd = true;
+        g_lastEndSeq = static_cast<std::uint16_t>(seen);
+        Log("scene sync: test: the host's ending #%d taken as seen in an earlier host run", seen);
+    }
+    g_endRunCheck = EnvInt("KH2COOP_END_RUN_CHECK", 1) != 0;
     g_on = HookFunction(game::kGroupTrigger, kGroupTriggerBytes, sizeof(kGroupTriggerBytes),
                         reinterpret_cast<void*>(HookGroupTrigger), reinterpret_cast<void**>(&g_realTrigger),
                         "GroupTrigger (scene sync)") &&
@@ -1279,9 +1291,15 @@ void SceneSyncOnPacket(const char* buf, int n) {
             return;
         }
         if (!g_host && p.kind == kEnd) {
-            if (g_sawEnd && p.seq == g_lastEndSeq) return;
+            const std::uint32_t run = AvatarLinkPeerRun();  // this message's run
+            if (g_sawEnd && p.seq == g_lastEndSeq && (run == g_lastEndRun || !g_endRunCheck)) {
+                if (g_endRepeats++ < 20)
+                    Log("scene sync: the host's ending #%u (its run %08X) again: a repeat, already taken", p.seq, run);
+                return;
+            }
             g_sawEnd = true;
             g_lastEndSeq = p.seq;
+            g_lastEndRun = run;
             if (!SamePlace(where, here) || (g_endedValid && SamePlace(g_endedAt, here))) {
                 Log("scene sync: the host's fight ended (%s) in 0x%02X/0x%02X programs %u/%u/%u; %s",
                     kEnds[p.group].name, p.world, p.room, p.programs[0], p.programs[1], p.programs[2],
