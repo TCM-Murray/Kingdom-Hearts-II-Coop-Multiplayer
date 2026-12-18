@@ -7426,7 +7426,8 @@ def medallion(copies, a, out, host_first=False):
     return ok
 
 
-def presents(copies, a, out, host_first=False, probe=False, back=False, walk=False, paired=False, debt=False):
+def presents(copies, a, out, host_first=False, probe=False, back=False, walk=False, paired=False, debt=False,
+             restart=False):
     """TODO 1.292: Halloween Town Square's present mission NM00_MS202 (save 94, warp 0E/00 programs 3C). A present is
     a PRIZE_BOX_NM (0x883) object; a Heartless carrying one drops it where it dies; a pickup adds 1 to the taker's +0xD20
     and sends signal 81, which the mission counts (F1013, F1403, L2399). The Wight Knight farthest from the host's Sora
@@ -7537,8 +7538,9 @@ def presents(copies, a, out, host_first=False, probe=False, back=False, walk=Fal
             time.sleep(0.8)
         time.sleep(2)
 
-    if debt:  # a shortfall (none left) must not be paid later with another host box (your pick 'count nothing')
+    if debt or restart:  # a shortfall (none left) must not be paid later with another host box ('count nothing')
         q, cp, hs = quiet_spot(), copy_of(host), read_u(host, host.game.base + 0x2A171C8, 8)
+        fs = read_u(friend, friend.game.base + 0x2A171C8, 8)
         if not cp:
             out.append("   FAIL: no copy of the friend's Sora in the host's game")
             return False
@@ -7550,6 +7552,26 @@ def presents(copies, a, out, host_first=False, probe=False, back=False, walk=Fal
         ma = host.mark()
         friend_retake(friend.mark())  # holds 2, the copy 1, the host's floor empty: none left
         first = find(host.since(ma), "none left") + find(host.since(ma), "nothing given") + find(host.since(ma), "given to its copy")
+        if restart:  # the mission again in the same room: the shortfall starts over, the friend's next pickup counts
+            mr = host.mark()
+            bench.debug("A", 12, 0x0E, 0x00, 0, 0, 0x3C, 0x3C, 0x3C, 0, fmt="<IiBBBBHHHH")  # as at the start
+            bench.wait("the mission restarted", lambda: find(host.since(mr), "mission sync: mission 'msn/us/NM00_MS202"), 40, [host])
+            time.sleep(8)
+            q, cp, hs, fs = (quiet_spot(), copy_of(host), read_u(host, host.game.base + 0x2A171C8, 8),
+                             read_u(friend, friend.game.base + 0x2A171C8, 8))
+            if not cp:
+                out.append("   FAIL: no copy after the restart")
+                return False
+            bench.debug("B", 15, float(q[0]), float(q[1]) - 30.0, float(q[2]), fmt="<Iifff")
+            time.sleep(1.5)
+            write_mem(friend, fs + 0xD20, struct.pack("<i", 1))  # it drops and retakes this one: holds 1, the copy 0
+            write_mem(host, cp + 0xD20, struct.pack("<i", 0))
+        else:  # the friend's Sora loses both in its game alone and takes them back one at a time: still none to give
+            write_mem(friend, fs + 0xD20, struct.pack("<i", 1))
+            mc = host.mark()
+            friend_retake(friend.mark())
+            first += find(host.since(mc), "nothing given") + find(host.since(mc), "given to its copy")
+            write_mem(friend, fs + 0xD20, struct.pack("<i", 2))
         here = actor_pos(host, hs)
         write_mem(host, hs + 0xD20, struct.pack("<i", 1))
         bench.debug("A", 15, float(q[0]) + 200.0, float(q[1]) - 30.0, float(q[2]), fmt="<Iifff")
@@ -7558,15 +7580,22 @@ def presents(copies, a, out, host_first=False, probe=False, back=False, walk=Fal
         time.sleep(0.25)
         bench.debug("A", 15, here[0] + 900.0, here[1], here[2] + 900.0, fmt="<Iifff")
         time.sleep(1.0)
-        before, mb2 = counter(), host.mark()
+        mb2 = host.mark()
+        before = counter()  # after mark(): the log lines read so far
         friend_retake(friend.mark())  # again: holds 2, the copy 1, the shortfall 1: nothing to give
         la2 = host.since(mb2)
         after, has = counter(), read_u(host, cp + 0xD20)
         out.append(f"  debt: first answer {[l[13:150] for l in first]}")
         out.append(f"  debt: second answer {[l[13:170] for l in find(la2, 'nothing given') + find(la2, 'given to its copy') + find(la2, 'none left')]}")
-        ok_d = bool(find(first, "none left")) and bool(find(la2, "nothing given")) and not find(la2, "given to its copy") \
-            and has == 1 and after == before
-        out.append(f"judge (TODO 1.292 a shortfall stays uncounted): first none left {bool(find(first, 'none left'))}, then nothing "
+        if restart:
+            ok_d = bool(find(first, "none left")) and bool(find(la2, "given to its copy")) and has == 1 and after == before + 1
+            out.append(f"judge (TODO 1.292 the shortfall starts over at a mission restart): none left before {bool(find(first, 'none left'))}, "
+                       f"given after {bool(find(la2, 'given to its copy'))}, the copy holds {has} (1 wanted), the host's counter "
+                       f"{before} -> {after} (+1 wanted) -> {'PASS' if ok_d else 'FAIL'}")
+            return ok_d and not any(c.crash or not c.alive() for c in copies)
+        ok_d = bool(find(first, "none left")) and not find(first, "given to its copy") and bool(find(la2, "nothing given")) \
+            and not find(la2, "given to its copy") and has == 1 and after == before
+        out.append(f"judge (TODO 1.292 a shortfall stays uncounted, also when the friend's Sora loses some alone): first none left {bool(find(first, 'none left'))}, then nothing "
                    f"given {bool(find(la2, 'nothing given'))}, the copy holds {has} (1 wanted), the host's counter {before} -> {after} "
                    f"-> {'PASS' if ok_d else 'FAIL'}")
         return ok_d and not any(c.crash or not c.alive() for c in copies)
@@ -7582,7 +7611,8 @@ def presents(copies, a, out, host_first=False, probe=False, back=False, walk=Fal
         write_mem(friend, read_u(friend, friend.game.base + 0x2A171C8, 8) + 0xD20, struct.pack("<i", 1))
         write_mem(host, cp + 0xD20, struct.pack("<i", 1))
         time.sleep(0.3)
-        before, ma, mb = counter(), host.mark(), friend.mark()
+        ma, mb = host.mark(), friend.mark()
+        before = counter()
         bench.debug("A", 34, -1)
         bench.debug("B", 34, 1)
         time.sleep(1.5)
@@ -7624,7 +7654,8 @@ def presents(copies, a, out, host_first=False, probe=False, back=False, walk=Fal
         time.sleep(0.25)
         bench.debug("A", 15, here[0] + 900.0, here[1], here[2] + 900.0, fmt="<Iifff")
         time.sleep(1.5)
-        before, ma, mb = counter(), host.mark(), friend.mark()
+        ma, mb = host.mark(), friend.mark()
+        before = counter()
         out.append(f"  back: the host's floor {[b for b in state(host)[0] if not b[1] & 4]}, the copy holds {read_u(host, cp + 0xD20)}")
         bench.debug("B", 34, 1)
         time.sleep(1.5)
@@ -21754,7 +21785,7 @@ def hit_fx(copies, a, out):
 
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
@@ -21940,7 +21971,7 @@ def main():
         a.slot = 59  # all Drive Forms but Anti
     if a.scenario in ("medallion", "medallion_taken") and a.slot == 52:
         a.slot = 67  # Port Royal 2 (the Gambler's medallion room 10/0E is warped to)
-    if a.scenario in ("presents", "presents_taken", "presents_hits", "presents_back", "presents_walk", "presents_paired", "presents_debt") and a.slot == 52:
+    if a.scenario in ("presents", "presents_taken", "presents_hits", "presents_back", "presents_walk", "presents_paired", "presents_debt", "presents_restart") and a.slot == 52:
         a.slot = 94  # Halloween Town, before Square's present mission (0E/00 is warped to)
     if a.scenario == "reaper_magic" and a.slot == 52:
         a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
@@ -22005,7 +22036,7 @@ def main():
         ["KH2COOP_LIMIT_FX_MOVES=1"] if a.moves else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario == "form_cast" else []) + (
         ["KH2COOP_TRAP_LOG=1", "KH2COOP_CLAIM_LOG=1"] if a.scenario in ("thunder_aim", "reaper_magic") else []) + (
-        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("medallion", "medallion_taken", "presents", "presents_taken", "presents_hits", "presents_back", "presents_walk", "presents_paired", "presents_debt") else []) + (
+        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("medallion", "medallion_taken", "presents", "presents_taken", "presents_hits", "presents_back", "presents_walk", "presents_paired", "presents_debt", "presents_restart") else []) + (
         ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("hydra", "cerberus", "ended_loop", "storm_rider", "poster") else []) + (  # hydra: F532's poll and free
         ["KH2COOP_HELD_TRACE=2000"] if a.trace_grab or a.scenario == "cerberus" else []) + (
         ["KH2COOP_PARITY=1", "KH2COOP_TEST_ONE_HIT=1"] if a.scenario == "apart" else []) + (

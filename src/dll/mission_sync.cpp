@@ -129,6 +129,9 @@ Packet g_prevSent {};
 bool g_prevValid = false;
 int g_changeLines = 0;
 std::uintptr_t g_loggedMission = 0;
+// Host: presents found none left for (our game counted them already: 'count nothing', TODO 1.292), never asked for
+// again until the mission starts, restarts or ends (LogMissionChange) or the friend's packets name another.
+int g_friendShort = 0;
 // Host: the friend's pickups not added yet (they come with the link's packets and wait for our frame code), with the
 // mission and room they were picked up in. Numbers only: nothing of the game's is kept.
 float g_friendAdds[3] {};
@@ -393,6 +396,7 @@ void LogMissionChange(std::uintptr_t m) {
     if (m == g_loggedMission && name == g_loggedName) return;
     g_loggedMission = m;
     g_loggedName = name;
+    g_friendShort = 0;
     if (!m) return;
     char text[33];
     MissionName(m, text);
@@ -558,9 +562,8 @@ std::atomic<int> g_debugDrop {0};  // test: presents dropped at our next frame (
 // Presents: how many the friend's Sora holds after its last pickup (-1: none waiting); the copy is given presents only
 // until it holds as many (your pick 'copy follows friend' 2026-12-18): a hit there on the copy drops one (F1405) and the
 // friend's Sora, hit too, takes its own back (F1407: the copy can't), so the next pickup makes the copy whole again,
-// while a drop and take-back in the friend's game alone gives nothing. g_friendShort: presents found none left for (our
-// game counted them already: 'count nothing'), never asked again.
-int g_friendMedals[kKinds] = {}, g_friendHolds = -1, g_friendShort = 0;
+// while a drop and take-back in the friend's game alone gives nothing; less g_friendShort.
+int g_friendMedals[kKinds] = {}, g_friendHolds = -1;
 std::uint32_t g_friendMedalsName = 0, g_friendMedalsPlace = 0;
 float g_friendMedalAt[kKinds][3] {};
 
@@ -669,7 +672,6 @@ void GiveFriendMedals() {
             if (holds < 0) continue;
             std::int32_t has = 0;
             if (copy) ReadAny(copy + kPickups[kPresent].count, &has);
-            if (g_friendShort > holds - has) g_friendShort = holds - has > 0 ? holds - has : 0;  // it lost some alone
             count = g_testOnePerPickup ? 1 : holds - has - g_friendShort;
             if (count <= 0) {
                 if (g_medalLogs++ < 40)
