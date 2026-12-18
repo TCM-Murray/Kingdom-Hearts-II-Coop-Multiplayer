@@ -1901,6 +1901,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1410 | In one bench run (Data Axel) the friend's 444 hooked the copy before Overtaker and Clear Light, so the host's hit 1.47 s into Clear Light got 1.257's held-copy cut: damage kept, `trap_damage_is_reaction` 0, and Clear Light ran to its end (motion 242 -> 191). | interactive bench, host log | 2026-12-18 |
 | F1411 | Axel's Overtaker (490) and Clear Light (443) hold the friend's copy in the host's game with no hook: his `trap_obj_motion_capture` of it answers -2 (254) and -3 (255), and 1.4 s into Clear Light the copy still read as captured by him. Only his 444 hooks it. | research log line, interactive benches | 2026-12-18 |
 | F1412 | In one bench run (prologue Axel) the host's hit in Clear Light applied with no reaction, then his damage event 6 started his hit act (`trap_obj_unit_arg` 1 = 0 at pc 3245, `trap_obj_act_start` at pc 3293): 242 -> 11, no slam, the fire stayed. With `trap_damage_is_reaction` at 0 he went to 191. | interactive benches, host trap log | 2026-12-18 |
+| F1413 | Our DLL dropped Data Luxord's ending in the client's game: the host's first ending after its restart carried the same number (1) as the last one the client saw, and the client's repeat check read the number alone (fixed in our DLL: number and host run). Later endings played. | both logs, two-PC run 2026-12-17; bench 12-19 | 2026-12-19 |
 
 ### Rooms, loading and missions
 
@@ -2827,7 +2828,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Own collision calls before the bind:** (L1587): in one two-PC run `M_EX790_CHRISTMAS_NM` and `M_EX120_NM` made their own 1/53 calls in their first frame, 13 to 15 ms before the bind, on ATTACK-only groups. A copy made for a host object is brain-off from birth (`BornWaits`); the host's init call can't reach it unbound. Source: friend log of the 2026-11-18 run, mdlx decode, code, 2026-11-19. To verify: a bind-time census in a bench.
 - **A friend's hit of kind 5 that takes no HP:** (L2080): `ClaimEnemyHit` (puppet.cpp) sends a hit of kind 5 (hit +0x27) by its HP change, not whole, so one that takes no HP in the friend's game reaches nothing on the host. In our benches only Donald's attack 1188 made a 0-damage hit (reaction 5). Source: our code and the `guard` benches, 2026-11-25. To verify: whether a Sora hit can be kind 5 with no damage.
 - **Luxord's card and die end with their Drive Gauge:** (L2186): a card or die lasts while its own Drive Gauge has some left; each card and die has its own gauge level, and the player's hits on Luxord lower it, as in a Drive Form. In the real game he likely waits for Sora to leave a card or die before his desperation move starts. Source: your word 2026-12-01, from play. To verify: a bench with a Sora made a card, its gauge and its end.
-- **Data Luxord's death shot on the client:** (L2393): in one two-PC run the client's game started neither 're_deadboss-0a' nor 're_deadboss2-0a' at Data Luxord's kill (its mission end held for the host at pc 298), while it started both itself at three other boss kills that session (pc 117). Cause not known. Source: both logs, 2026-12-17. To verify: a bench kill of Data Luxord with both logs.
+- **Data Luxord's death shot on the client:** (L2393): Confirmed: see F1413.
 
 ### Boss fights
 
