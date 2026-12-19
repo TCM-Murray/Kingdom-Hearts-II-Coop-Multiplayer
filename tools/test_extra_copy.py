@@ -363,6 +363,15 @@ Scenarios:
            P_EX100_RX.mdlx at our size, both games' own P_EX100.mdlx at the game's size, no crash. [normal run].
            FORCED FAILURE CASES: --look-case no-row (no table: no object entry), no-model (no model file: the look
            gives up, plain Sora), --env KH2COOP_NEG_BUDGET_KB=0 (the look over the budget: declined, plain Sora).
+  twin_area Roxas branch, the copy's twin files with the player's, two copies, scripted, --slot 59: the look files
+           loose as roxas_look; the DLL asks the twin's model and .a.us (P_EX100_RX) into the player's group when the room
+           asks the player's, and grows the player file area (exe+0x29FB430) by their size (RL13, RL15). The copy is still
+           spawned as Sora. Stages: loaded, the friend walks (the host's copy follows), the host in Valor and back, in Limit
+           Form and back, a pause-menu Keyblade change, a warp to 04/09. Each stage, both games: the twin files listed in
+           the player model's group and loaded, the area's placed files within its size, the copy found. PASS = every
+           stage, the copy followed, each game logged the ask, no crash. Forced: --look-case no-model (the twin model not
+           installed: nothing asked, FAIL expected), KH2COOP_TWIN=2 (asked, area not grown: the files overflow it, FAIL
+           expected, no crash wanted).
   roxas_client Roxas branch, the client's own Roxas, one copy, scripted, --slot 59: the look files go loose with the
            client's table (tools/make_roxas: each Sora body's model name swapped with its Roxas twin's), so the game
            itself should load Roxas for the player: loaded, Valor, Wisdom, Limit, Master, Final (each then Revert) and
@@ -6524,6 +6533,78 @@ def roxas_client(copies, a, out):
 
 PLAYER_AREA_SIZE = 0x29FB430  # L141 (Ghidra): the player file area's size (groups 0x8FC-0x95F)
 OBJ_TABLES = 0x2A25030  # RL10 (Ghidra): up to 3 object tables' pointers (count +4, 0x60-byte rows from +8)
+
+
+def area_report(c):
+    """The player file area (groups 0x8FC-0x95F, L141) in this game: its size, the span its placed files take, and
+    its files (name, group, state, size)."""
+    area = [e for e in file_list(c) if 0x8FC <= e[3] <= 0x95F]
+    placed = [e for e in area if e[4]]
+    size = read_u(c, c.game.base + PLAYER_AREA_SIZE, 4)
+    span = max(e[4] + e[5] for e in placed) - min(e[4] for e in placed) if placed else 0
+    return size, span, [(e[1], e[3], e[2], e[5]) for e in area]
+
+
+def twin_area(copies, a, out):
+    """See the docstring at the top (twin_area)."""
+    host, friend = copies
+    twin = {f"obj/{LOOK_NAME}.mdlx".lower(), f"obj/{LOOK_NAME}.a.us".lower()}
+    forced = a.look_case != "normal" or "KH2COOP_TWIN=2" in a.env
+    load_both(copies, a.slot, a.room)
+
+    def stage(name):
+        time.sleep(2.5)  # a Drive's, Revert's or menu's file pass
+        good = True
+        for c in copies:
+            c.lines()
+            size, span, files = area_report(c)
+            sora = next((f[1] for f in files if f[0].lower() == "obj/p_ex100.mdlx"), None)
+            tw = [f for f in files if f[0].lower() in twin]
+            loaded = len(tw) == 2 and all(f[1] == sora and f[2] == 3 for f in tw)
+            p = sora_copy_at(c)
+            ok = loaded and 0 < span <= size and p is not None and c.alive() and not c.crash
+            out.append(f"{name} {c.name}: area {size:#x}, placed span {span:#x} (fits {span <= size}); Sora's model group "
+                       f"{sora if sora is None else hex(sora)}; twin files {[(n, hex(g), st, sz) for n, g, st, sz in tw]}; "
+                       f"copy at {tuple(round(v) for v in p) if p else None} -> {'ok' if ok else 'NOT OK'}")
+            good &= ok
+        return good
+
+    ok = [stage("loaded")]
+    before = sora_copy_at(host)
+    friend.game.pad.run(["stick", "0", "1", "1200", "wait", "300"])  # the friend walks: its copy follows in the host's game
+    time.sleep(1)
+    after = sora_copy_at(host)
+    moved = round(math.dist(before, after)) if before and after else None
+    out.append(f"the friend walked: its copy in the host's game moved {moved}")
+    ok.append(bool(moved and moved > 100))
+    for f, label in ((1, "valor"), (3, "limit")):
+        got = drive_form(host, [f])
+        out.append(f"host Drive {label}: form {got}")
+        ok.append(got == f and stage(f"host_{label}"))
+        if got:
+            revert_to_sora(host)
+            end = time.time() + 10
+            while time.time() < end and read_u(host, host.game.base + 0x9ACDD4, 1):
+                time.sleep(0.3)
+        ok.append(stage(f"host_{label}_revert"))
+    # the pause menu's Keyblade change frees one group (exe+0x39D010, RL15); the menu is shared, both must close it
+    menu_swap(copies, host, menu_weapon(1, 800), "the host's Keyblade change")
+    ok.append(stage("host_keyblade_change"))
+    bench.warp(0x04, 0x09)
+    bench.wait("both in 04/09", lambda: all(c.room() == (0x04, 0x09) for c in copies), 60, copies)
+    time.sleep(8)
+    ok.append(stage("warped"))
+    asked = True
+    for c in copies:
+        lines = [l[13:260] for l in c.all if "copy twin:" in l]
+        out.append(f"{c.name} copy twin lines ({len(lines)}):")
+        out.extend(f"    {l}" for l in lines[:12])
+        asked &= any("copy twin: asked" in l and "entries listed, listed" in l for l in lines)
+    alive = all(c.alive() and not c.crash for c in copies)
+    good = all(ok) and asked and alive
+    out.append(f"stages {sum(ok)}/{len(ok)}, ask logged in both {asked}, no crash {alive} -> {'PASS' if good else 'FAIL'}"
+               + (" (FORCED FAILURE CASE: FAIL expected, no crash wanted)" if forced else ""))
+    return good
 
 
 def objtable_probe(copies, a, out):
@@ -22423,6 +22504,7 @@ ONE_COPY.add("roxas_client")
 ONE_COPY.add("objtable_probe")
 SCENARIOS["objtable_probe"] = objtable_probe
 SCENARIOS["roxas_client"] = roxas_client
+SCENARIOS["twin_area"] = twin_area
 
 
 def main():
@@ -22617,9 +22699,9 @@ def main():
         a.slot = 94  # Halloween Town, before Square's present mission (0E/00 is warped to)
     if a.scenario == "reaper_magic" and a.slot == 52:
         a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
-    if a.scenario in ("model_swap", "roxas_look", "roxas_client") and a.keep:
+    if a.scenario in ("model_swap", "roxas_look", "roxas_client", "twin_area") and a.keep:
         ap.error(f"{a.scenario}: no --keep (the model must come out after the game closes)")
-    if a.scenario in ("model_swap", "roxas_look", "roxas_client", "objtable_probe") and a.slot == 52:
+    if a.scenario in ("model_swap", "roxas_look", "roxas_client", "objtable_probe", "twin_area") and a.slot == 52:
         a.slot = 59  # HB 04/06, no enemies, Sora's base outfit
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
@@ -22728,7 +22810,7 @@ def main():
         bench.HUMAN[a.human] = a.human_pad
     if a.scenario == "model_swap":
         model_place(a, out)  # before launch; taken out at exit
-    if a.scenario in ("roxas_look", "roxas_client") or (a.scenario == "objtable_probe" and a.probe_look):
+    if a.scenario in ("roxas_look", "roxas_client", "twin_area") or (a.scenario == "objtable_probe" and a.probe_look):
         look_place(a, out)
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
@@ -22748,12 +22830,15 @@ def main():
         tests = tests + ["the host's copy wears Roxas (look row 0x5A5A)"]
     if a.scenario == "roxas_client":
         tests = tests + ["the player's every body swapped to Roxas (the client's table)"]
+    if a.scenario == "twin_area":
+        tests = tests + ["the copy's Roxas files loaded with the player's (the copy itself still Sora)"]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
             ["--model none (nothing placed: the game's own Sora)"] if a.scenario == "model_swap" and a.model == "none" else []) + (
-            [f"--look-case {a.look_case}"] if a.scenario in ("roxas_look", "roxas_client") and a.look_case != "normal" else []) + (
+            [f"--look-case {a.look_case}"] if a.scenario in ("roxas_look", "roxas_client", "twin_area") and a.look_case != "normal" else []) + (
+            ["KH2COOP_TWIN=2 (the player area not grown)"] if a.scenario == "twin_area" and "KH2COOP_TWIN=2" in a.env else []) + (
             [e for e in a.env if e.startswith("KH2COOP_NEG_BUDGET_KB=")] if a.scenario == "roxas_look" else []) + (
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
             [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [

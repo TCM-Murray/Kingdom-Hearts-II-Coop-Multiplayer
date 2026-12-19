@@ -31,6 +31,9 @@ constexpr std::uintptr_t kSystemFx = 0x2AE7508;  // the holder of 00effect.bar's
 // The file list.
 constexpr std::uintptr_t kAskFile = 0x39DF10;   // (path, group, u16 kind, size; 0 = the file's own): one file asked into a
                                                 // group, as the Limit preload asks a Limit's BAR with (path, 5000, 7) (L307)
+constexpr std::uintptr_t kFileSize = 0x3A09B0;  // (path) -> s64: the file's size, 0 if it isn't there (RL15)
+// u32: the player file area's size (groups 0x8FC-0x95F), set per world from the member table memt (RL13, RF35)
+constexpr std::uintptr_t kPlayerAreaSize = 0x29FB430;
 constexpr std::uintptr_t kFindOrAdd = 0x39E000;  // (name, group, size; 0 = the file's own): a file's entry, listed or new (L138)
 constexpr std::uintptr_t kLanguage = 0x8EC5D0;  // the language folder's name as the Limit paths use it (L307)
 constexpr std::uintptr_t kResHead = 0x29F33C8;   // the file list's head; next = kDecodeHandle(entry +0x70)

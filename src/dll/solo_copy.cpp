@@ -18,12 +18,20 @@
 // copy is made from that body's own record and object, before ours, as for 0x236 (off by default: F211, a second
 // sidecar rider crashed; for now the carpet's two only, see DirectBody). Each such body's ride, the battle-NPC or minigame object in its spawn group, is that
 // player's own (TODO 1.302): world sync leaves it out (SoloCopyOwnRide).
+//
+// Roxas branch (DECISIONS row 107): each Sora body row has a twin row (tools/make_roxas's table), the same row with
+// its own model and .a.us (Roxas, the prologue face) and Sora's motions. The room asks the twin's two files with the
+// player's, into the player's group: an actor's group is its model's listed group (F352), and the Keyblade, motions
+// and effects it shares with our Sora sit in that group and the next (F378, L138). The player file area has about
+// 82 KB free (RF35), so it grows by the two files' sizes in the rooms that ask them (your pick 2026-12-19; the size
+// is a reservation, RL13, RL15). This step asks and grows only; the copy is still spawned as character 0's object.
 
 #include "solo_copy.hpp"
 
 #include <windows.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "common.hpp"
@@ -57,9 +65,12 @@ constexpr std::uintptr_t kRecordSerial = 0x1E;
 constexpr std::uint8_t kTypePlayer = 0, kTypeBattleNpc = 9, kTypeMinigame = 16;
 constexpr std::uint16_t kSoraStatus = 1;
 
+std::uintptr_t ObjRow(std::uint32_t objId) {  // its 0x60-byte row, 0 = none
+    return reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(ExeBase() + game::kObjectEntry)(objId);
+}
+
 bool ObjectKind(std::uint32_t objId, std::uint8_t* type, std::uint16_t* status) {
-    auto entry = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(ExeBase() + game::kObjectEntry);
-    std::uintptr_t row = entry(objId);
+    std::uintptr_t row = ObjRow(objId);
     return row && ReadAny(row + 4, type) && ReadAny(row + 0x4C, status);
 }
 
@@ -91,6 +102,16 @@ struct Ride {
 };
 Ride g_rides[16] = {};
 int g_rideCount = 0;
+// The twin rows: (Sora body, its twin). A twin is used only when its row is in the table.
+constexpr std::uint32_t kTwins[][2] = {{0x54, 0x5A5A}, {0x55, 0x5A5B}, {0x56, 0x5A5C}, {0x57, 0x5A5D},
+                                       {0x58, 0x5A5E}, {0x59, 0x5A5F}, {0x95D, 0x5A60}};
+constexpr int kPlayerGroupFirst = 0x8FC, kPlayerGroupLast = 0x95F;  // the player file area's groups (L141)
+constexpr std::uint16_t kPlayerFileKind = 4;  // the kind the room asks the player's .a.us with (RL14)
+int g_twinMode = 1;  // KH2COOP_TWIN: 1 ask the twin's files and grow the area, 0 off, 2 ask without growing (bench)
+std::uint32_t g_areaBase = 0, g_areaWritten = 0;  // the member table's player area size, and the one we wrote
+using PFN_ObjectPreload = void(__fastcall*)(std::uint64_t, std::uint64_t, int);
+PFN_ObjectPreload g_realPreload = nullptr;
+
 // The pass's last records: a ride may come before its rider in the group (07/0E's e_50, b_61, b_70).
 struct SeenRecord {
     std::uintptr_t group;  // compared only, never read
@@ -154,6 +175,94 @@ std::uintptr_t AddExtraCopy(const std::uint32_t* playerRecord, std::uintptr_t gr
     return actor;
 }
 
+std::uint32_t TwinOf(std::uint32_t objId) {  // its twin row when the table has it, else objId
+    for (const auto& t : kTwins)
+        if (t[0] == objId) return ObjRow(t[1]) ? t[1] : objId;
+    return objId;
+}
+
+// The first listed entry in the player file area named `name` (or starting with it when prefix); 0 if none.
+std::uintptr_t PlayerAreaFile(const char* name, bool prefix) {
+    std::size_t n = std::strlen(name);
+    auto decode = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(ExeBase() + game::kDecodeHandle);
+    for (std::uintptr_t r = ReadAt<std::uintptr_t>(ExeBase() + game::kResHead); r; r = decode(ReadAt<std::uint32_t>(r + 0x70))) {
+        int group = ReadAt<int>(r + 0x48);
+        const char* listed = reinterpret_cast<const char*>(r + 4);
+        if (group >= kPlayerGroupFirst && group <= kPlayerGroupLast &&
+            (prefix ? _strnicmp(listed, name, n) : _stricmp(listed, name)) == 0)
+            return r;
+    }
+    return 0;
+}
+
+// The player file area: the member table's size plus extra; returns the size before. A size we didn't write is the
+// member table's new one (a world change, RL13).
+// shortcut: a new member table size equal to the one we wrote is taken as ours (that world loses the grow: the files
+// overflow the area and move, no crash, RL15); remember the world instead if it ever shows.
+std::uint32_t SetPlayerArea(std::uint32_t extra) {
+    auto* at = reinterpret_cast<volatile std::uint32_t*>(ExeBase() + game::kPlayerAreaSize);
+    std::uint32_t now = *at;
+    if (now != g_areaWritten) g_areaBase = now;
+    std::uint32_t want = g_areaBase + extra;
+    if (want != now) *at = want;
+    g_areaWritten = want;
+    return now;
+}
+
+// After the room asked the player's files: the twin's model and .a.us into the player's group, by the names its row
+// holds now, as the game asked ours (exe+0x3E0660: find-or-add, then the .a.us with the player's kind, RL14).
+void AskTwinFiles() {
+    std::uint32_t own = ReadExe<std::uint16_t>(kCharObjects), twin = TwinOf(own);
+    std::uintptr_t ownRow = ObjRow(own), twinRow = twin != own ? ObjRow(twin) : 0;
+    if (!ownRow || !twinRow) {
+        SetPlayerArea(0);  // no twin row (no table file, a costume world): as before
+        return;
+    }
+    char ownModel[48], ownAus[48], twinModel[48], twinAus[56];
+    std::snprintf(ownModel, sizeof(ownModel), "obj/%.32s.mdlx", reinterpret_cast<const char*>(ownRow + 8));
+    std::snprintf(ownAus, sizeof(ownAus), "obj/%.32s.a.", reinterpret_cast<const char*>(ownRow + 8));
+    std::uintptr_t mdl = PlayerAreaFile(ownModel, false), aus = PlayerAreaFile(ownAus, true);
+    std::uint32_t was = SetPlayerArea(0);
+    if (!mdl || !aus) {  // the room asked another body (exe+0x3E0460's override): no twin
+        Log("copy twin: %s or its .a. file not in the player area: the twin's files not asked", ownModel);
+        return;
+    }
+    int group = ReadAt<int>(mdl + 0x48);
+    const char* lang = reinterpret_cast<const char*>(aus + 4) + std::strlen(ownAus);  // the game's pick: us, fm, ...
+    std::snprintf(twinModel, sizeof(twinModel), "obj/%.32s.mdlx", reinterpret_cast<const char*>(twinRow + 8));
+    std::snprintf(twinAus, sizeof(twinAus), "obj/%.32s.a.%.4s", reinterpret_cast<const char*>(twinRow + 8), lang);
+    std::uintptr_t exe = ExeBase();
+    auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(exe + game::kFileSize);
+    std::int64_t modelSize = size(twinModel), ausSize = size(twinAus);
+    if (modelSize <= 0 || ausSize <= 0) {  // an entry for a missing file never loads (F360): ask neither
+        Log("copy twin: %s (%lld bytes) or %s (%lld bytes) not installed: neither asked, the area as the game sets it",
+            twinModel, modelSize, twinAus, ausSize);
+        return;
+    }
+    reinterpret_cast<std::uintptr_t(__fastcall*)(const char*, int, std::uint64_t)>(exe + game::kFindOrAdd)(twinModel, group, 0);
+    reinterpret_cast<void(__fastcall*)(const char*, int, std::uint16_t, std::uint64_t)>(exe + game::kAskFile)(
+        twinAus, group, kPlayerFileKind, 0);
+    std::uintptr_t m = PlayerAreaFile(twinModel, false), a = PlayerAreaFile(twinAus, false);
+    std::uint64_t extra = (m ? ReadAt<std::uint64_t>(m + 0x50) : 0) + (a ? ReadAt<std::uint64_t>(a + 0x50) : 0);
+    SetPlayerArea(g_twinMode == 1 ? static_cast<std::uint32_t>(extra) : 0);
+    Log("copy twin: asked %s and %s into group 0x%X with the player's (entries %s, %s; 0x%llX bytes); player area 0x%X "
+        "-> 0x%X%s", twinModel, twinAus, group, m ? "listed" : "MISSING", a ? "listed" : "MISSING",
+        static_cast<unsigned long long>(extra), was, g_areaWritten, g_twinMode == 1 ? "" : " (KH2COOP_TWIN=2: not grown)");
+}
+
+void __fastcall HookObjectPreload(std::uint64_t objId, std::uint64_t group, int kind) {
+    g_realPreload(objId, group, kind);
+    if (static_cast<std::uint32_t>(objId) != kObjPlayer) return;
+    __try {
+        if (PuppetEnabled() && !PuppetSolo())
+            AskTwinFiles();
+        else
+            SetPlayerArea(0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("copy twin: asking the twin's files failed (exception)");
+    }
+}
+
 void CheckOurSoraLast(std::uintptr_t sora, std::uintptr_t copy) {
     std::uintptr_t exe = ExeBase();
     auto read = [exe](std::uintptr_t rva) { return *reinterpret_cast<const std::uintptr_t*>(exe + rva); };
@@ -203,6 +312,14 @@ void SoloCopyInit() {
     Log("extra copy: %s; rooms that spawn the player's body directly: %s", on
         ? "on (every room that spawns our Sora also spawns the other player's Sora)" : "OFF: the hook failed (no Sora copy)",
         g_directCopy ? "a copy of that body (KH2COOP_DIRECT_COPY=1)" : "no copy (KH2COOP_DIRECT_COPY=0)");
+    g_twinMode = EnvInt("KH2COOP_TWIN", 1);
+    // After WorldSyncInit (avatar_link.cpp): spawn sync checks these bytes before we hook them.
+    bool twin = g_twinMode && HookFunction(game::kObjectPreload, game::kObjectPreloadBytes, sizeof(game::kObjectPreloadBytes),
+                                           reinterpret_cast<void*>(HookObjectPreload),
+                                           reinterpret_cast<void**>(&g_realPreload), "object preload");
+    Log("copy twin: %s", twin ? (g_twinMode == 1 ? "the twin's files asked with the player's, the player area grown "
+                                                    "(KH2COOP_TWIN=1)" : "asked, the area NOT grown (KH2COOP_TWIN=2)")
+                               : g_twinMode ? "OFF: the hook failed" : "off (KH2COOP_TWIN=0)");
 }
 
 bool SoloCopyRideObject(std::uint32_t objId) {
