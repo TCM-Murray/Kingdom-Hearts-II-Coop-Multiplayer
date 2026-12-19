@@ -41,6 +41,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 | Area | Commits | Bench on this PC | What to see on two PCs |
 |---|---|---|---|
+| The chip's face at Sora's spot (`party_hud.cpp` ScaledFace) | (uncommitted) | `roxas_look`, chip screenshot | The friend's chip in your game: Roxas's face where Sora's sits; Sora's own faces unchanged |
 | Test command 18 takes an object id (the copy's Roxas look) | 3280db9 | `roxas_look` PASS + 3 forced runs | Nothing: a test command only (dev tools need no two-PC check) |
 
 ## Findings (RF)
@@ -78,6 +79,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF29 | All 43 rows whose model starts `P_EX100` (base, Drive Forms, Anti, costumes and their forms, carpet, light cycle) use Sora's 228-bone skeleton: same parents, same rest pose. Each form's `.a.us` differs from the base one. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF30 | With each Sora body row's model name swapped with its Roxas twin's (base 0x54, forms 0x55-0x59 and 0x95D; twins 0x5A5A-0x5A60), the game loads Roxas for the player at load, in Valor, Wisdom, Limit, Master and Final, after Revert and after a warp, and no Sora body file. | one-copy bench `roxas_client` (forced run: Sora) | 2026-12-19 |
 | RF31 | The HUD portrait is the `face` pair (BAR types 0x18, 0x19) in the body's `.a.us`, its HD the folder's last texture (1024x512); every Sora body has its own. With the prologue Roxas's (`P_EX110.a.us`) the player's portrait shows him in every form, and the host's chip for the copy too. | benches `roxas_client`, `roxas_look`, screenshots | 2026-12-19 |
+| RF32 | The prologue Roxas's face layout moves every face animation 6 units down (`TranslateY`, animation +0x18/+0x1C); Sora's bodies move 0 (Space Paranoids and Timeless River: 1). At half size in our chip that sank Roxas into the ring; the chip's copy now leaves the moves out. | file read, bench `roxas_look` screenshots | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -272,3 +274,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   code): PASS 12/12 (RF30); forced run with the unswapped table: Sora, FAIL as expected. `roxas_look` again with the
   branch DLL: PASS, the friend's chip shows Roxas (RF31). The friend's DLL is back; mod folder clean.
 - Not reached: Anti Form (not on the menu); costume worlds (no twins yet: 28 more bodies, each its own `.a.us`).
+- Your look: bodies and portrait right; the friend's chip sat too low (RF32: his face layout's built-in 6-unit move,
+  made for the big gauge, kept at full size in our half-size chip). Fix (uncommitted, waiting for your look):
+  `ScaledFace` leaves every face animation's move out of the chip's copy. `roxas_look` PASS; his eyes now level with
+  Sora's, his jacket ends above the ring's bottom. Built fcb314e2c152; the friend's DLL is back. Debt counts: the
+  `src` diff adds no `__try`, hook, `shortcut:`, address or read helper.
