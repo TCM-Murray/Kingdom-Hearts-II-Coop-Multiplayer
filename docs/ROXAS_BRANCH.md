@@ -30,8 +30,8 @@ plain file swap in one bench copy, no DLL code. Blender is likely not needed: a 
 do the bind (session R1); headless Blender weight transfer stays the fallback if the weights look bad. Plan: Sora's own
 file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups with their headers, his own weights
 moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Script written (`tools/make_roxas`, uncommitted until a bench shows it
-in game): its self-check and the Roxas build pass, and four forced failures are caught. Bench 1 PASS (RF8, with its forced
-failure). Next step: bench 2, Roxas, which you watch.
+in game): its self-check and the Roxas build pass, and four forced failures are caught. Bench 1 PASS (RF8). Bench 2 done (RF10):
+elbows pinch, shoulders off, mouth open. Next: the arm map's twins (RF11) and the crown slots (RL7), one build, one look.
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -53,6 +53,11 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF6 | Of the 112 bones Roxas's mesh is weighted to, 72 sit within 1 unit of a weighted Sora bone at rest (median 0.00). 25 are over 3 units away, the farthest 13.6, near hip height. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF7 | The game's file list (`exe+0x29F33C8`, size at entry +0x50) holds a loaded file's size rounded up to 2 KB (0x800): the loose `P_EX100.mset` 2,703,924 bytes shows 2,705,408, the game's `P_EX100.mdlx` 437,008 shows 438,272. | bench model_swap, one copy | 2026-12-19 |
 | RF8 | Sora's model rebuilt by OpenKH's packer (no triangle strips, no 16-byte pad after the shadow), loose in OpenKH's `mod/kh2/obj` with his HD set in `remastered/obj/P_EX100.mdlx/`, loads and plays (walk, jump, combo) with no crash. In screenshots he looks the same as the game's own. | bench model_swap, check vs none screenshots | 2026-12-19 |
+| RF9 | Roxas from `P_EX110.mdlx`, rebuilt on Sora's skeleton by `tools/make_roxas`, loads loose as `obj/P_EX100.mdlx` with his 4 HD textures and plays in Sora's place (walk, jump, combo) with no crash. In a screenshot he holds the Keyblade in Sora's idle pose, nothing stretched. | bench model_swap --model roxas | 2026-12-19 |
+| RF10 | In bench 2 (your look) Roxas's elbows pinch in bent poses (running, swings, a potion, the Keyblade raised); standing looks right, the shoulders look off too. Blinking works; the mouth stays open, teeth showing. | bench model_swap --model roxas --human A | 2026-12-19 |
+| RF11 | Roxas's arms match Sora's bone for bone (41 per side: Roxas's index + 23 on the left, + 6 on the right). The nearest-bone map put his upper-arm elbow bones 87 and 196 on Sora's forearms 79 and 171, and his hands 62 and 171 on Sora's wrist bones 82 and 174. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF12 | The crown slots (0x9A-0x9C, 0xA4, F121) reach Roxas's face tables: 0x9C (gold) points to his mouth animation 18 (sprite 12, open, teeth), 0x9B (silver) to his eye animation 27, 0x9A and 0xA4 nothing. On Sora they reach only his crown block. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF13 | Sora's motion set names face slots by range trigger 23 only (slots 0 to 90, no frame trigger 4 or 5). On Roxas's tables slots 0-30 point to the same animations, 76 to a closed mouth as on Sora, 41, 42, 68, 78, 87, 88, 90 to nothing, 66 to an open mouth, 73 to a talk loop. | OpenKH reader on this PC's game files | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -64,10 +69,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   it needs triangles, UVs and a weight on every vertex. It zeroes the group attribute bits, builds a texture entry
   with no face animations and drops the shadow unless told to keep it. Source: OpenKH source (`Kh2MdlxAssimp.cs`, `VifProcessor.cs`), 2026-12-19. To verify: rebuild
   `P_EX100` from its own mesh and compare.
-- **The face is texture animation:** (RL3): eyes and mouth are texture animations (TEXA) in the model's texture entry.
-  Motions (range trigger 23, frame triggers 4 and 5), cutscenes and AI calls
-  start them by slot number. Source: OpenKH docs (`raw-texture.md`, `anb.md`) and `MotionTrigger.cs`, 2026-12-19.
-  To verify: compare the TEXA slot tables of `P_EX100` and `P_EX110`; scan `P_EX100.mset` for those triggers.
+- **The face is texture animation:** (RL3): Confirmed: the tables and the motion set's slots, see RF13. Eyes and
+  mouth are texture animations (TEXA) in the model's texture entry; motions (range trigger 23), cutscenes and AI
+  calls start them by slot number. Source: OpenKH docs (`raw-texture.md`, `anb.md`), 2026-12-19. To verify: a live
+  read of the mouth's animation work (F122) while a motion runs.
 - **Bone numbers inside a model file:** (RL4): the model header's part bones (HEAD, NECK, FOOT, WEAPON_L / _R,
   SPECIAL0-3, an IK bias), the shadow model and the collision entry (bone at +6, 16384 = none) all hold bone numbers
   of that model's skeleton. Source: OpenKH `ModelCommon.cs`, `objectcollision.md`, 2026-12-19. To verify: list
@@ -81,6 +86,14 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   skeleton and moves. Source: OpenKH `ApdxService.cs`, `Pax.cs`, `anb.md`, 2026-12-19. To verify: Sora's `.a.us`
   with the swapped model puts effects on the right bones.
 
+- **The open mouth is the crown's slot:** (RL7): Roxas's mouth stayed open (RF10) because the gold crown slot 0x9C,
+  set at each room load (F121), starts his mouth animation 18 (RF12), which loops on an open sprite. Source: OpenKH
+  reader and bench 2's screenshots, 2026-12-19. To verify: Roxas's table entries for slots 154-164 emptied, mouth
+  closed in a bench.
+- **Roxas's collar follows one Sora bone:** (RL8): Roxas's collar bones 100 and 209 (neck sides, X ±2.8) and 219
+  (front) map to Sora's midline bone 165 under his chest, 3 to 4.9 units away, so his collar moves with it. Not the
+  shoulders, which sit at X ±5. Source: OpenKH reader, 2026-12-19. To verify: your look after the arm fix (RF11);
+  if the shoulders still look off, look elsewhere.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -143,3 +156,14 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - Scenario reworked on the advisor's points: registered on its own lines after `SCENARIOS` / `ONE_COPY` (no merge
   clash with main's new scenarios), `--human A` holds until you close the window, the title names the model. Rerun:
   PASS, files gone. The `--human` path hasn't run yet.
+- Bench 2, automatic part (`model_swap --model roxas`): PASS (list size 452,608 for the 452,348-byte file), no
+  crash, model files gone after. Screenshot `model_swap_roxas_front`: Roxas in Sora's place, idle pose, Keyblade in
+  hand, no stretched parts (RF9). Next: your look (`--human A`), started when you're at the pad.
+- Bench 2, your look (`--human A`, 265 s, no crash, files gone after): looks good overall; elbows pinch, shoulders
+  off, mouth open, blinking fine (RF10); your screenshots of a run, a swing, a potion and the Keyblade raised.
+- Mouth, ruled out: the textures (SD and HD base mouth and Sora's idle slot 76's sprite on Roxas, sprite 3, are
+  closed; HD sheets in SD order: `-2` eyes, `-3` mouth, 4x). Found: the crown slot (RF12, RL7); our `crown.cpp`
+  and the game's pick both set it.
+- Arms: RF11 (structural twins exist; the nearest-bone rule picked the forearm for the elbow bones). Shoulders: RL8.
+- Shoulders: RL8 first said bones 100, 209, 219 were the shoulders; their rest places say collar (X ±2.8 and front,
+  Sora's shoulders at X ±5), so RL8 now says collar. Slot comparison and trigger scan written as RF13 (RL3's check).
