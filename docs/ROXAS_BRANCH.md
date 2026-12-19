@@ -281,3 +281,11 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   `ScaledFace` leaves every face animation's move out of the chip's copy. `roxas_look` PASS; his eyes now level with
   Sora's, his jacket ends above the ring's bottom. Built fcb314e2c152; the friend's DLL is back. Debt counts: the
   `src` diff adds no `__try`, hook, `shortcut:`, address or read helper.
+- DLL step, research (two code-reading agents, the table probe, Ghidra, one skeptic): the twin rows stay in the table
+  file as benched, not built by the DLL in slot 1 (RL12): about 28 of our checks trust the copy's row only inside the
+  exe (`puppet.cpp:272`, `stand_in.cpp:166`, ...), so a row in our memory would make the copy count as dead. One map
+  twin <-> Sora body for `FormOf`, `FormLookCopyHolder`, `stand_in.cpp:540` and the Drive preload; the client's swap
+  at the title only, reversible, with the cutscene twins' Sora check by id 84 (`cutscene_twin.cpp:182`). Open: the
+  copy's base body, spawned as the twin (route A, needs the room's player file request, Ghidra) or worn as a look
+  (route B: about 4 MB a room and a wrong-character moment at each room entry). No packet change either way.
+
