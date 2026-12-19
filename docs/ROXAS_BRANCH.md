@@ -22,8 +22,10 @@ Rules:
 
 ## Status
 
-Goal: the client player shows Roxas's model. Status: branch set up from `main` at b3cf78b, no work yet. Next step:
-research, prior art first (MODDING_PLAN.md section 3, Volpestyle, OpenKH).
+Goal: the client player shows Roxas's model, built by us from the game's own files (the community model authors
+declined, 2026-12-19). Status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
+Sora's bone weights, by weight transfer (RF2). Next step: one research pass on tools (RL1, Blender), then your answers
+on how the file is built on each PC and the first scope. Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
 
@@ -36,8 +38,16 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 | Id | Finding | How verified | Date |
 |---|---|---|---|
+| RF1 | The game's Roxas `P_EX110.mdlx` has 229 bones in a different tree from Sora's `P_EX100.mdlx` (228). No single bone dropped makes the parents match (93 of 228 still differ). Only bones 0-3 match in index, parent and rest place. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF2 | At rest the two bodies nearly line up: 147 of Sora's 228 bones have a Roxas bone within 1 unit, all within 15, and the highest bone sits at 160 (Sora) and 162 (Roxas). Roxas's mesh has 4512 vertices in 24 groups, Sora's 4341 in 4. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF3 | The game has three Roxas bodies: `P_EX110`, `P_EX110_BTLF` (dual-wield) and `P_EX110_NPC_PAJAMAS`. Sora's Drive Form and world costume models (`P_EX100_*`) have no Roxas counterpart. | File list of this PC's extraction | 2026-12-19 |
 
 ## Leads (RL)
+
+- **Mesh onto an existing skeleton:** (RL1): OpenKH's MDLX editor (installed in the OpenKH `Apps` folder) imports an
+  FBX/DAE mesh through Assimp into the open model and, with `KEEP_ORIGINAL_SKELETON` on by default, keeps that model's
+  bones and rebuilds the vertices against them. Source: OpenKH source, `MdlxEditorImporter.replaceMeshModelSkeletal`,
+  2026-12-19. To verify: import a mesh into a copy of `P_EX100.mdlx`, then see it load and move in game.
 
 ## Sessions (R)
 
@@ -45,3 +55,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 - Branch `roxas-client-model` made from `main` at b3cf78b, local only. A local pre-push hook refuses any push that
   names the branch or contains its first commit, dc3d091 (four cases tested by feeding the hook ref lines).
+- Your news: the authors of Sora-replacement models you contacted declined, so we build Roxas from the game's own files.
+- Skeleton check (throwaway .NET program in the scratchpad on OpenKH's `OpenKh.Kh2.dll`, `P_EX100` vs `P_EX110`):
+  index by index 96 of 228 parents differ; dropping each Roxas bone in turn, the best still leaves 93; matching by
+  nearest rest place gives only 98 distinct Roxas bones for Sora's 228, 61 with consistent parents; bones per depth
+  differ (Sora 1 2 2 2 8 8 24 28..., Roxas 1 2 2 2 13 13 5 5 24 24...); leaves 59 vs 68. So not "one extra bone":
+  a different tree on nearly the same body (RF1, RF2). Of Sora's 110 weighted bones, 79 have a Roxas bone within 2 units.
+- The "Sora's 228 + 1 extra at the end" in `docs/Roxas_Model.md` was the community model's file, not the game's Roxas.
