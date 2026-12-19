@@ -8,8 +8,9 @@
 // Self-check first: Sora rebuilt from his own mesh through the same code must decode back the same.
 // Run from the repo root: dotnet run --project tools/make_roxas [-- <data\kh2> <out dir>]
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, <out>_check/ with
-// Sora rebuilt and his own HD set (for a no-change bench), and <out>_look/ with the look row (00objentry.bin plus the
-// files it names, step 3 below). Exit code 1 if a check fails.
+// Sora rebuilt and his own HD set (for a no-change bench), <out>_closeup/ with Roxas's close-up under Sora's close-up
+// name (step 2b, for a first look), and <out>_look/ with the look row (00objentry.bin plus the files it names, step 3
+// below). Exit code 1 if a check fails.
 using System.Numerics;
 using OpenKh.Kh2;
 using OpenKh.Kh2.Models;
@@ -43,63 +44,8 @@ soraBar = ReadBar(Obj("P_EX100.mdlx")); // fresh: the self-check's write replace
 var sora = ReadModel(soraBar);
 var roxBar = ReadBar(Obj("P_EX110.mdlx"));
 var rox = ReadModel(roxBar);
-var rm = ModelCommon.GetBoneMatrices(rox.Bones);
-var sm = ModelCommon.GetBoneMatrices(sora.Bones);
-var soraWeighted = Weighted(sora).Order().ToList();
-int Skinned(int s) { while (s >= 0 && !soraWeighted.Contains(s)) s = sora.Bones[s].ParentIndex; return s; }
-int Nearest(int r) => soraWeighted.MinBy(s => Vector3.Distance(rm[r].Translation, sm[s].Translation));
-var twins = Twins(rox, sora, rm, sm);
-foreach (var side in new[] { 16, 17 }) // the left and right collar: every bone of both arms has its twin (RF11)
-{
-    var arm = Under(rox, rox.BoneData.BoneReferences[side]);
-    Check(arm.All(twins.ContainsKey), $"arm {side}: {arm.Count(b => !twins.ContainsKey(b))} of {arm.Count} bones without a twin");
-}
-foreach (var (r, s) in twins) // a twin's parent is the parent's twin
-    if (twins.TryGetValue(rox.Bones[r].ParentIndex, out var tp)) Check(sora.Bones[s].ParentIndex == tp, $"twin {r}->{s}: parents differ");
+var map = BodyMap(sora, rox);
 if (failures > 0) return 1;
-var map = Weighted(rox).ToDictionary(r => r, r => twins.TryGetValue(r, out var t) ? t : Nearest(r));
-var head = Under(rox, rox.BoneData.BoneReferences[0]);
-bool Middle(float x) => MathF.Abs(x) < 0.5f;
-bool Body(int r) => !twins.ContainsKey(r) && !head.Contains(r) && Middle(rm[r].Translation.X);
-var pinned = map.Keys.Where(r => Body(r) && !Middle(sm[map[r]].Translation.X)).Order().ToList();
-foreach (var r in pinned)
-{
-    var a = (int)rox.Bones[r].ParentIndex;
-    while (a >= 0 && Same(a) < 0) a = rox.Bones[a].ParentIndex;
-    Check(a >= 0, $"bone {r}: no parent Sora has at the same place");
-    if (a >= 0) map[r] = Skinned(Same(a));
-}
-Console.WriteLine($"{pinned.Count} middle bones on a one-sided Sora bone, moved to their first parent Sora has and skins: " +
-                  string.Join(", ", pinned.Select(r => $"{r}->{map[r]}")));
-foreach (var r in map.Keys.Where(Body)) Check(Middle(sm[map[r]].Translation.X), $"middle bone {r} still on Sora's one-sided bone {map[r]}");
-// Roxas's pieces under the pelvis (the Sora bone both thighs hang from) with no twin and all their vertices below the
-// hip joints ride the first bone above the pelvis that Sora's own mesh rides, alone, one bone per vertex as his whole
-// mesh does (RL9, RF21; your pick 2026-12-19). The waistband pieces above the hip joints (18, 33) keep their map.
-int femurL = sora.BoneData.BoneReferences[32], femurR = sora.BoneData.BoneReferences[33];
-var pelvis = Enumerable.Range(0, sora.Bones.Count)
-    .Single(s => Kids(sora, s).Count(k => Under(sora, k).Contains(femurL) || Under(sora, k).Contains(femurR)) == 2);
-var hips = Skinned(pelvis);
-int Matched(int r) { var a = (int)rox.Bones[r].ParentIndex; while (a >= 0 && Same(a) < 0) a = rox.Bones[a].ParentIndex; return a < 0 ? -1 : Same(a); }
-var roxVerts = rox.Groups.SelectMany(g => g.Mesh.Vertices).ToList();
-var family = map.Keys.Where(r => !twins.ContainsKey(r) && Matched(r) == pelvis
-    && roxVerts.Where(v => v.BPositions.Any(b => b.BoneIndex == r)).All(v => v.Position.Y < sm[femurL].Translation.Y)).Order().ToArray();
-foreach (var r in family) map[r] = hips;
-Console.WriteLine($"pieces under the pelvis {pelvis}: {string.Join(", ", family)}, all on {hips}");
-foreach (var (r, s) in map) // every weight lands on a bone Sora's own mesh rides (RF21)
-    Check(soraWeighted.Contains(s), $"Roxas bone {r} goes to Sora bone {s}, which none of his own vertices ride");
-if (failures > 0) return 1;
-var moved = map.Where(p => p.Value != Nearest(p.Key)).OrderBy(p => p.Key).ToList();
-Console.WriteLine($"{twins.Count} twins; {moved.Count} weighted bones moved from the nearest rule: " +
-                  string.Join(", ", moved.Select(p => $"{p.Key}: {Nearest(p.Key)}->{p.Value}")));
-var far = map.Where(p => Vector3.Distance(rm[p.Key].Translation, sm[p.Value].Translation) > 3).OrderBy(p => p.Key).ToList();
-Console.WriteLine($"{map.Count} Roxas bones -> {map.Values.Distinct().Count()} Sora bones; {far.Count} over 3 units: " +
-                  string.Join(", ", far.Select(p => $"{p.Key}->{p.Value}")));
-var ties = map.Keys.Where(r => !twins.ContainsKey(r) && !pinned.Contains(r)).Where(r =>
-{
-    var d = soraWeighted.Select(s => Vector3.Distance(rm[r].Translation, sm[s].Translation)).Order().Take(2).ToArray();
-    return d[1] - d[0] < 0.01f;
-}).Order().ToList();
-Console.WriteLine($"{ties.Count} ties (two Sora bones as near, lowest index taken): " + string.Join(", ", ties.Select(r => $"{r}->{map[r]}")));
 var crown = ModelTexture.Read(new MemoryStream(Bytes(soraBar, Bar.EntryType.ModelTexture))).TextureFooterData.TextureAnimationList[2];
 Check(crown.BaseSlotIndex == 0x9A && crown.MaximumSlotIndex == 0xA4, "Sora's third face block isn't the crown (F121, F122)");
 var roxTexture = NoSlots(Bytes(roxBar, Bar.EntryType.ModelTexture), crown.BaseSlotIndex, crown.MaximumSlotIndex);
@@ -112,6 +58,36 @@ Kept("Roxas on Sora's skeleton", roxFile, roxTexture);
 if (failures > 0) return 1;
 Save(outDir, roxFile);
 CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept, so his HD set fits under Sora's name (RL5)
+
+// 2b. Roxas's close-up (H_EX510) on Sora's (H_EX500). Both repeat their field skeleton's first bones (RF43), so the body
+// takes step 2's rules on the close-up pair. Their faces move by bones, not texture animation (RF45): each head bone
+// goes to the Sora head bone in the same part (the jaw and what hangs on it, the rest of the face, the hair) whose
+// carried vertices' centre sits nearest to its own, so his chin (Sora has none) rides the jaw and his teeth Sora's.
+// Self-check first, as in step 1. Writes <out>_closeup/ with it under Sora's close-up name, for a first look.
+var hSoraBar = ReadBar(Obj("H_EX500.mdlx"));
+var hCheck = WriteMdlx(hSoraBar, Rebind(ReadModel(hSoraBar), ReadModel(ReadBar(Obj("H_EX500.mdlx"))), i => i), null);
+var hSoraSrc = ReadModel(ReadBar(Obj("H_EX500.mdlx")));
+Console.WriteLine($"Sora's close-up: {Extras(hSoraSrc)}");
+Verify("Sora's close-up rebuilt (self-check)", hCheck, hSoraSrc, sameWeights: true);
+Kept("Sora's close-up rebuilt (self-check)", hCheck, Bytes(hSoraBar, Bar.EntryType.ModelTexture), "H_EX500.mdlx");
+if (failures > 0) return 1;
+hSoraBar = ReadBar(Obj("H_EX500.mdlx"));
+var hSora = ReadModel(hSoraBar);
+var hRoxBar = ReadBar(Obj("H_EX510.mdlx"));
+var hRox = ReadModel(hRoxBar);
+var hMap = BodyMap(hSora, hRox);
+if (failures > 0) return 1;
+FaceMap(hSora, hRox, hMap, (130, 142), (132, 158));
+if (failures > 0) return 1;
+var hTexture = Bytes(hRoxBar, Bar.EntryType.ModelTexture);
+var hFile = WriteMdlx(hSoraBar, Rebind(hSora, hRox, i => hMap[i]), new MemoryStream(hTexture));
+var hRoxSrc = ReadModel(ReadBar(Obj("H_EX510.mdlx")));
+Console.WriteLine($"Roxas's close-up: {Extras(hRoxSrc)}");
+Verify("Roxas's close-up on Sora's", hFile, hRoxSrc, sameWeights: false);
+Kept("Roxas's close-up on Sora's", hFile, hTexture, "H_EX500.mdlx");
+if (failures > 0) return 1;
+Save(outDir + "_closeup", hFile, "H_EX500.mdlx");
+CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
 
 // 3. The look row: Sora's row with its own model name, as his world costumes have (RF25), so the copy can wear Roxas
 // while every Sora stays Sora. Its id sits far above the game's highest (other mods add theirs right after it) and
@@ -251,13 +227,140 @@ Dictionary<int, int> Twins(ModelSkeletal r, ModelSkeletal s, Matrix4x4[] rMat, M
     return twins;
 }
 
-// Roxas bone a's twin, or the one Sora bone at its place whose parent sits where a's parent does; -1 if none.
-int Same(int a)
+// Step 2b's head rule, on top of BodyMap: each weighted head bone of Roxas's goes to the weighted Sora head bone in the
+// same part (under the jaw; the rest of the face; the hair and the head itself) whose carried vertices' weighted centre
+// sits nearest to its own, a Sora bone resting at its very place first; one resting at the head's own place (the eyelid
+// roots, whose pieces sit behind the eyes) rides the head. The face and jaw must come out mirrored: a bone's mirror goes
+// to its target's mirror. face and jaw: each model's face root (at the head's place) and jaw bone (same place in both).
+void FaceMap(ModelSkeletal sora, ModelSkeletal rox, Dictionary<int, int> map, (int Rox, int Sora) face, (int Rox, int Sora) jaw)
 {
-    if (twins.TryGetValue(a, out var t)) return t;
-    bool At(int x, int y) => x < 0 || y < 0 ? x == y : Vector3.Distance(rm[x].Translation, sm[y].Translation) < 0.01f;
-    var found = Enumerable.Range(0, sora.Bones.Count).Where(s => At(a, s) && At(rox.Bones[a].ParentIndex, sora.Bones[s].ParentIndex)).ToList();
-    return found.Count == 1 ? found[0] : -1;
+    int headR = rox.BoneData.BoneReferences[0], headS = sora.BoneData.BoneReferences[0];
+    var (rm, sm) = (ModelCommon.GetBoneMatrices(rox.Bones), ModelCommon.GetBoneMatrices(sora.Bones));
+    bool At(Matrix4x4 a, Matrix4x4 b) => Vector3.Distance(a.Translation, b.Translation) < 0.01f;
+    Check(At(rm[headR], sm[headS]) && At(rm[face.Rox], rm[headR]) && At(sm[face.Sora], sm[headS]) && At(rm[jaw.Rox], sm[jaw.Sora])
+          && Under(rox, headR).Contains(face.Rox) && Under(rox, face.Rox).Contains(jaw.Rox)
+          && Under(sora, headS).Contains(face.Sora) && Under(sora, face.Sora).Contains(jaw.Sora),
+        "the close-ups' head, face root and jaw aren't where RF45 has them");
+    if (failures > 0) return;
+    int Part(ModelSkeletal m, int b, int f, int j) => Under(m, j).Contains(b) ? 2 : Under(m, f).Contains(b) ? 1 : 0;
+    var (cr, cs) = (Carried(rox), Carried(sora));
+    var soraHead = Under(sora, headS).Where(cs.ContainsKey).ToList();
+    var parts = new[] { "hair and head", "face", "jaw" };
+    var lines = new List<string>[3] { new(), new(), new() };
+    foreach (var r in Under(rox, headR).Where(map.ContainsKey).Order())
+    {
+        var part = Part(rox, r, face.Rox, jaw.Rox);
+        var same = soraHead.Where(s => Part(sora, s, face.Sora, jaw.Sora) == part).ToList();
+        if (same.Any(s => At(sm[s], rm[r]))) same = same.Where(s => At(sm[s], rm[r])).ToList();
+        map[r] = At(rm[r], rm[headR]) ? headS : same.MinBy(s => Vector3.Distance(cr[r], cs[s]));
+        Check(map[r] == headS || Part(sora, map[r], face.Sora, jaw.Sora) == part, $"head bone {r} left its part");
+        lines[part].Add($"{r}->{map[r]}({Vector3.Distance(cr[r], cs[map[r]]):0.0})");
+    }
+    for (var i = 0; i < 3; i++) Console.WriteLine($"close-up {parts[i]}: {string.Join(" ", lines[i])}");
+    int Depth(ModelSkeletal m, int b) => b < 0 ? 0 : 1 + Depth(m, m.Bones[b].ParentIndex);
+    // the bone resting at b's place mirrored left to right, as deep in the tree (a parent and child can rest at one place), or -1
+    int Mirror(ModelSkeletal m, Matrix4x4[] mats, IEnumerable<int> bones, int b)
+    {
+        var at = mats[b].Translation * new Vector3(-1, 1, 1);
+        var found = bones.Where(x => Vector3.Distance(mats[x].Translation, at) < 0.05f && Depth(m, x) == Depth(m, b)).ToList();
+        return found.Count == 1 ? found[0] : -1;
+    }
+    var mirrored = 0;
+    foreach (var r in Under(rox, face.Rox).Where(map.ContainsKey).Where(r => map[r] != headS))
+    {
+        var mr = Mirror(rox, rm, Under(rox, face.Rox).Where(map.ContainsKey), r);
+        if (mr < 0 || mr == r) continue;
+        mirrored++;
+        Check(map[mr] == Mirror(sora, sm, soraHead, map[r]), $"face bone {r}->{map[r]}, but its mirror {mr}->{map[mr]}");
+    }
+    Console.WriteLine($"{mirrored} face bones with a mirror, each mapped to its target's mirror");
+    Console.WriteLine("Sora head bones none of Roxas's ride (their moves go unused): " +
+                      string.Join(" ", soraHead.Except(map.Values).Order()));
+}
+
+// Each weighted bone's carried vertices: their weighted centre at rest.
+Dictionary<int, Vector3> Carried(ModelSkeletal m)
+{
+    var sum = new Dictionary<int, (Vector3 P, float W)>();
+    foreach (var v in m.Groups.SelectMany(g => g.Mesh.Vertices))
+        foreach (var b in v.BPositions)
+        {
+            var (p, w) = sum.GetValueOrDefault(b.BoneIndex);
+            sum[b.BoneIndex] = (p + v.Position * b.Position.W, w + b.Position.W);
+        }
+    return sum.ToDictionary(e => e.Key, e => e.Value.P / e.Value.W);
+}
+
+// Roxas bone -> Sora bone for one skeleton pair, by step 2's rules (the close-up's body takes them too: RF43).
+Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
+{
+    var rm = ModelCommon.GetBoneMatrices(rox.Bones);
+    var sm = ModelCommon.GetBoneMatrices(sora.Bones);
+    var soraWeighted = Weighted(sora).Order().ToList();
+    int Skinned(int s) { while (s >= 0 && !soraWeighted.Contains(s)) s = sora.Bones[s].ParentIndex; return s; }
+    int Nearest(int r) => soraWeighted.MinBy(s => Vector3.Distance(rm[r].Translation, sm[s].Translation));
+    var twins = Twins(rox, sora, rm, sm);
+    foreach (var side in new[] { 16, 17 }) // the left and right collar: every bone of both arms has its twin (RF11)
+    {
+        var arm = Under(rox, rox.BoneData.BoneReferences[side]);
+        Check(arm.All(twins.ContainsKey), $"arm {side}: {arm.Count(b => !twins.ContainsKey(b))} of {arm.Count} bones without a twin");
+    }
+    foreach (var (r, s) in twins) // a twin's parent is the parent's twin
+        if (twins.TryGetValue(rox.Bones[r].ParentIndex, out var tp)) Check(sora.Bones[s].ParentIndex == tp, $"twin {r}->{s}: parents differ");
+    if (failures > 0) return new();
+    var map = Weighted(rox).ToDictionary(r => r, r => twins.TryGetValue(r, out var t) ? t : Nearest(r));
+    var head = Under(rox, rox.BoneData.BoneReferences[0]);
+    bool Middle(float x) => MathF.Abs(x) < 0.5f;
+    bool Body(int r) => !twins.ContainsKey(r) && !head.Contains(r) && Middle(rm[r].Translation.X);
+    var pinned = map.Keys.Where(r => Body(r) && !Middle(sm[map[r]].Translation.X)).Order().ToList();
+    foreach (var r in pinned)
+    {
+        var a = (int)rox.Bones[r].ParentIndex;
+        while (a >= 0 && Same(a) < 0) a = rox.Bones[a].ParentIndex;
+        Check(a >= 0, $"bone {r}: no parent Sora has at the same place");
+        if (a >= 0) map[r] = Skinned(Same(a));
+    }
+    Console.WriteLine($"{pinned.Count} middle bones on a one-sided Sora bone, moved to their first parent Sora has and skins: " +
+                      string.Join(", ", pinned.Select(r => $"{r}->{map[r]}")));
+    foreach (var r in map.Keys.Where(Body)) Check(Middle(sm[map[r]].Translation.X), $"middle bone {r} still on Sora's one-sided bone {map[r]}");
+    // Roxas's pieces under the pelvis (the Sora bone both thighs hang from) with no twin and all their vertices below the
+    // hip joints ride the first bone above the pelvis that Sora's own mesh rides, alone, one bone per vertex as his whole
+    // mesh does (RL9, RF21; your pick 2026-12-19). The waistband pieces above the hip joints (18, 33) keep their map.
+    int femurL = sora.BoneData.BoneReferences[32], femurR = sora.BoneData.BoneReferences[33];
+    var pelvis = Enumerable.Range(0, sora.Bones.Count)
+        .Single(s => Kids(sora, s).Count(k => Under(sora, k).Contains(femurL) || Under(sora, k).Contains(femurR)) == 2);
+    var hips = Skinned(pelvis);
+    int Matched(int r) { var a = (int)rox.Bones[r].ParentIndex; while (a >= 0 && Same(a) < 0) a = rox.Bones[a].ParentIndex; return a < 0 ? -1 : Same(a); }
+    var roxVerts = rox.Groups.SelectMany(g => g.Mesh.Vertices).ToList();
+    var family = map.Keys.Where(r => !twins.ContainsKey(r) && Matched(r) == pelvis
+        && roxVerts.Where(v => v.BPositions.Any(b => b.BoneIndex == r)).All(v => v.Position.Y < sm[femurL].Translation.Y)).Order().ToArray();
+    foreach (var r in family) map[r] = hips;
+    Console.WriteLine($"pieces under the pelvis {pelvis}: {string.Join(", ", family)}, all on {hips}");
+    foreach (var (r, s) in map) // every weight lands on a bone Sora's own mesh rides (RF21)
+        Check(soraWeighted.Contains(s), $"Roxas bone {r} goes to Sora bone {s}, which none of his own vertices ride");
+    if (failures > 0) return new();
+    var moved = map.Where(p => p.Value != Nearest(p.Key)).OrderBy(p => p.Key).ToList();
+    Console.WriteLine($"{twins.Count} twins; {moved.Count} weighted bones moved from the nearest rule: " +
+                      string.Join(", ", moved.Select(p => $"{p.Key}: {Nearest(p.Key)}->{p.Value}")));
+    var far = map.Where(p => Vector3.Distance(rm[p.Key].Translation, sm[p.Value].Translation) > 3).OrderBy(p => p.Key).ToList();
+    Console.WriteLine($"{map.Count} Roxas bones -> {map.Values.Distinct().Count()} Sora bones; {far.Count} over 3 units: " +
+                      string.Join(", ", far.Select(p => $"{p.Key}->{p.Value}")));
+    var ties = map.Keys.Where(r => !twins.ContainsKey(r) && !pinned.Contains(r)).Where(r =>
+    {
+        var d = soraWeighted.Select(s => Vector3.Distance(rm[r].Translation, sm[s].Translation)).Order().Take(2).ToArray();
+        return d[1] - d[0] < 0.01f;
+    }).Order().ToList();
+    Console.WriteLine($"{ties.Count} ties (two Sora bones as near, lowest index taken): " + string.Join(", ", ties.Select(r => $"{r}->{map[r]}")));
+    return map;
+
+    // Roxas bone a's twin, or the one Sora bone at its place whose parent sits where a's parent does; -1 if none.
+    int Same(int a)
+    {
+        if (twins.TryGetValue(a, out var t)) return t;
+        bool At(int x, int y) => x < 0 || y < 0 ? x == y : Vector3.Distance(rm[x].Translation, sm[y].Translation) < 0.01f;
+        var found = Enumerable.Range(0, sora.Bones.Count).Where(s => At(a, s) && At(rox.Bones[a].ParentIndex, sora.Bones[s].ParentIndex)).ToList();
+        return found.Count == 1 ? found[0] : -1;
+    }
 }
 
 List<int> Kids(ModelSkeletal m, int b) => Enumerable.Range(0, m.Bones.Count).Where(i => m.Bones[i].ParentIndex == b).ToList();
@@ -414,9 +517,9 @@ bool SameWeights(ModelCommon.UVBVertex x, ModelCommon.UVBVertex y) => x.BPositio
 
 // What the build keeps from the game's files must come out byte for byte: the reserved head, bone data, bones, shadow
 // and collision from Sora's file, and the texture entry as built (its source's, crown slots emptied for Roxas).
-void Kept(string name, byte[] file, byte[] texture)
+void Kept(string name, byte[] file, byte[] texture, string baseFile = "P_EX100.mdlx")
 {
-    var (back, game) = (Bar.Read(new MemoryStream(file)), ReadBar(Obj("P_EX100.mdlx")));
+    var (back, game) = (Bar.Read(new MemoryStream(file)), ReadBar(Obj(baseFile)));
     Check(Bytes(back, Bar.EntryType.ModelCollision).SequenceEqual(Bytes(game, Bar.EntryType.ModelCollision)), $"{name}: collision changed");
     Check(Bytes(back, Bar.EntryType.ModelTexture).SequenceEqual(texture), $"{name}: texture entry changed");
     var (m1, m2) = (Bytes(game, Bar.EntryType.Model), Bytes(back, Bar.EntryType.Model));
@@ -461,9 +564,9 @@ void Check(bool ok, string what)
     if (!ok && failures++ < 20) Console.WriteLine("FAIL: " + what);
 }
 
-void Save(string dir, byte[] file)
+void Save(string dir, byte[] file, string asName = "P_EX100.mdlx")
 {
-    var path = Path.Combine(dir, "obj", "P_EX100.mdlx");
+    var path = Path.Combine(dir, "obj", asName);
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllBytes(path, file);
     Console.WriteLine("wrote " + path);

@@ -6359,6 +6359,24 @@ def model_place(a, out):
     out.append(f"model: {a.model} placed, {os.path.getsize(targets[0])} bytes, {len(os.listdir(targets[1]))} HD textures")
 
 
+CLOSEUP_FILES = (os.path.join("obj", "H_EX500.mdlx"), os.path.join("remastered", "obj", "H_EX500.mdlx"))
+CLOSEUP_SRC = os.path.join(bench.ROOT, "build", "mod_assets", "roxas_closeup")  # tools/make_roxas's step 2b
+
+
+def closeup_place(a, out):
+    """--closeup: tools/make_roxas's Roxas close-up and its HD set loose in mod/kh2 under Sora's own close-up name, for
+    this run only (a first look: every base-form Sora close-up shows Roxas, in both games), as model_place: refuses if
+    either is there already, taken out at exit."""
+    targets = [os.path.join(MOD_KH2, f) for f in CLOSEUP_FILES]
+    there = [t for t in targets if os.path.exists(t)]
+    if there:
+        raise SystemExit(f"--closeup: {there} already there: not touching it")
+    atexit.register(model_remove, targets, "closeup")
+    shutil.copyfile(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[0]), targets[0])
+    shutil.copytree(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[1]), targets[1])
+    out.append(f"close-up placed: {os.path.getsize(targets[0])} bytes, {len(os.listdir(targets[1]))} HD textures")
+
+
 def model_remove(targets, who="model_swap"):
     for t in targets:
         try:
@@ -19405,7 +19423,8 @@ def twin_form(copies, a, out):
     the scene's own Sora wears the host's form at the scene's start and the twin the friend's, no crash. A case whose
     two forms are the same at the scene's start (a revert at the scene's start) is NOT TESTED.
     Roxas branch, --look: the friend's body is Roxas's twin in both games (its model name + _RX); --record N: both
-    windows recorded N s from the scene's start (twin_form_<copy>_<host form><friend form>.mp4).
+    windows recorded N s from the scene's start (twin_form_<copy>_<host form><friend form>.mp4); --closeup: Roxas's
+    close-up loose as Sora's (every base-form close-up), and each game's file list must show H_EX500.mdlx at its size.
     Screenshots: twin_form_<copy>_<case>.png."""
     host, friend = copies
     scene_name, where = "eh_event_116", (0x12, 0x0B, 0, 0, 1)
@@ -19474,6 +19493,12 @@ def twin_form(copies, a, out):
             bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, 3)
             path = os.path.join(OUT, f"twin_form_{name}_{hf}{ff}.mp4")
             out.append(f"  {name}: clip {path} {os.path.getsize(path) if os.path.exists(path) else 0} bytes")
+        if a.closeup:  # the game loaded our close-up: its list's size is the file's, rounded up to 2 KB (RF7)
+            ours = (os.path.getsize(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[0])) + 0x7FF) & ~0x7FF
+            for c in copies:
+                sizes = [sz for _, n, _, _, _, sz, _ in file_list(c) if os.path.basename(n).lower() == "h_ex500.mdlx"]
+                out.append(f"  {c.name}: H_EX500.mdlx listed at {sizes} (ours {ours}): {'ok' if ours in sizes else 'NOT LOADED'}")
+                ok = ok and ours in sizes
         if start["A"] == start["B"]:
             out.append(f"  NOT TESTED: both form bytes {start['A']} at the scene's start")
         else:
@@ -22629,6 +22654,7 @@ def main():
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
     ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
+    ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
     ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
@@ -22815,7 +22841,7 @@ def main():
         a.slot = 94  # Halloween Town, before Square's present mission (0E/00 is warped to)
     if a.scenario == "reaper_magic" and a.slot == 52:
         a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
-    if (a.scenario in ("model_swap", "roxas_look", "roxas_client", "twin_area", "look_back") or a.look) and a.keep:
+    if (a.scenario in ("model_swap", "roxas_look", "roxas_client", "twin_area", "look_back") or a.look or a.closeup) and a.keep:
         ap.error(f"{a.scenario}: no --keep (the model must come out after the game closes)")
     if a.scenario in ("model_swap", "roxas_look", "roxas_client", "objtable_probe", "twin_area", "look_back") and a.slot == 52:
         a.slot = 59  # HB 04/06, no enemies, Sora's base outfit
@@ -22928,6 +22954,8 @@ def main():
         model_place(a, out)  # before launch; taken out at exit
     if a.scenario in ("roxas_look", "roxas_client", "twin_area", "look_back") or a.look or (a.scenario == "objtable_probe" and a.probe_look):
         look_place(a, out)
+    if a.closeup:
+        closeup_place(a, out)  # before launch; taken out at exit
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
     # Test switches that change what you see, in plain words, the scenario's own included (your request 2026-12-06,
@@ -22950,6 +22978,8 @@ def main():
         tests = tests + ["the copy spawned as Roxas's twin row (its files loaded with the player's)"]
     if a.scenario == "look_back":
         tests = tests + ["the client's Roxas, then a plain LOAD (co-op off): Sora's names back"]
+    if a.closeup:
+        tests = tests + ["Roxas's close-up as Sora's (--closeup): every base-form Sora close-up shows Roxas"]
     if a.look and a.scenario != "twin_area":
         tests = tests + ["Roxas's twin rows and files installed (--look): the copy spawns as Roxas"]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings

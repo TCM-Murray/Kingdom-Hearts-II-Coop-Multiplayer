@@ -50,7 +50,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | The copy spawns as Roxas's twin row; FormOf, the form shots' holder and the capture compare through the twin map (`solo_copy.cpp`, `form_look.cpp`, `stand_in.cpp`) | a547dd7 | `twin_area` PASS 10/10 + forced no-model; `apart --look`, `larxene_mem --look` PASS | The friend's copy in your game is Roxas from the room's load (no change on the friend's screen yet: their game shows you as Roxas too until the swap); in a form it is Sora's form body until the twin forms step |
 | The copy's Drive Form looks are the forms' twins, Sora's form rows when a twin's files are missing (`solo_copy.cpp`, `form_look.cpp`) | 841183f | `twin_area` PASS 10/10 + forced no-form-model; `second_blade --look`, `larxene_mem --look` PASS | In your game the friend's copy stays Roxas in Valor, Wisdom, Limit, Master and Final (Valor and Master with two Keyblades); Anti not checked yet |
 | The client plays Roxas: its game swaps each pair's model names at the title while co-op is on, back at a plain LOAD or NEW GAME; the twins used in its game only with the swap on; the scene twins find Sora's base body by id (`solo_copy.cpp`, `kh2coop.cpp`, `cutscene_twin.cpp`) | 25d06cc, 00c5004 | `twin_area` PASS 10/10 (four cells) + forced no-model, no-form-model; `apart --look`, `larxene_mem --look`, `second_blade --look` PASS; `twin_form --look` case 1 | On the friend's PC: Roxas in the field and every form, Roxas's HUD face, your chip as Sora, you as Sora; on yours: the friend as Roxas. In scenes the other player still shows the wrong character (next step) |
-| Scenes: the other player's body is its twin row, so each game shows the host as Sora and the client as Roxas (`cutscene_twin.cpp` PeerFormObject, `solo_copy.cpp`) | (this commit, R2) | `twin_form --look` PASS for the host in Limit Form and for the friend in Limit Form, both recorded; forced no-model (the old look, no crash); `twin_area` PASS | In a scene, the friend as Roxas and you as Sora on both PCs, in the form each of you is in; close-ups of the friend still Sora's face |
+| Scenes: the other player's body is its twin row, so each game shows the host as Sora and the client as Roxas (`cutscene_twin.cpp` PeerFormObject, `solo_copy.cpp`) | 704a0b7 | `twin_form --look` PASS for the host in Limit Form and for the friend in Limit Form, both recorded; forced no-model (the old look, no crash); `twin_area` PASS | In a scene, the friend as Roxas and you as Sora on both PCs, in the form each of you is in; close-ups of the friend still Sora's face |
 
 ## Findings (RF)
 
@@ -100,6 +100,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF42 | Roxas's prologue close-ups `H_EX510` and `H_EX510_PAJAMAS` (HD sets too) have 299 bones; every Sora close-up (`H_EX500`, its forms and its Halloween Town, Space Paranoids and Christmas Town versions) shares one 284-bone skeleton. 141 parents differ, so Roxas's close-up won't fit Sora's close-up motions as is. | our bone reader on the game's files | 2026-12-19 |
 | RF43 | Sora's close-up skeleton (`H_EX500`) repeats his field skeleton's bones 0-141 (`P_EX100`) and differs from bone 142 on; Roxas's (`H_EX510`) repeats `P_EX110`'s bones 0-129. | our bone reader on the game's files | 2026-12-19 |
 | RF44 | In one scene (eh_event_116) the other player's close-up twin shows beside the story Sora in its close-ups and in a wide shot (the hug), so the friend appears there as Sora's close-up model, the whole body. | two-copy bench `twin_form --look`, recorded | 2026-12-19 |
+| RF45 | Close-up faces move by bones, not texture animation: `H_EX500` and `H_EX510` have no texture animation blocks; 54 (Sora) and 78 (Roxas) weighted bones under the head, 1188 and 1154 vertices on two or more bones. Both head bones rest at the same place. | OpenKH library probe on the game's files | 2026-12-19 |
+| RF46 | Sora's close-up rows: base `0x108` (`H_EX500`), Valor `0xC8`, Wisdom `0x5F9`, Master `0x5FA`, Final `0x5FB`, Limit `0x97F` (`H_EX500_<form>`). Each is type 2 with row `+0x48` bit 0 set (OpenKH's NoApdx: likely no `.a.` file asked). | table read with our script | 2026-12-19 |
+| RF47 | Roxas's close-up (`H_EX510`) rebound on Sora's close-up skeleton (`make_roxas` step 2b) plays Sora's close-up motions in one scene (eh_event_116): in the frames looked at, his eyes close, his mouth opens with the teeth in place, and his body follows the hug. | two-copy bench `twin_form --closeup`, recorded, stills checked | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -341,4 +344,19 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
     but on its own skeleton (RF42, RF43); in the recorded scene the friend's close-up twin is Sora's whole model in
     close-ups and the hug shot (RF44). Options put to you: a Roxas close-up built like the field one, the field twin in
     the close-up slot, or hiding the friend's close-up twin.
-  - Next: Anti (test command 18), a costume world, close-ups, packaging.
+  - Close-ups, option 1 (your pick 2026-12-19): faces move by bones only (RF45); Sora's close-up rows (RF46). The
+    advisor's order: self-check, the body map on the close-up pair, the head mapped by part, a plain file swap first.
+    `make_roxas` step 2b (new): step 2's map moved into `BodyMap` (the field output hashed the same before and after,
+    105 files); Sora's close-up rebuilt with his own bones PASS; Roxas's on Sora's: the body by step 2's rules (97
+    twins), each head bone to Sora's head bone in the same part (jaw, rest of the face, hair) whose carried vertices'
+    centre is nearest, a Sora bone at the very same place first: brows, eyes, eyelids, lips 0.0-1.6 apart, his chin on
+    the jaw, teeth on teeth; the eyelid roots' pieces behind the eyes (on bones at the head's place) on the head, not the
+    eyeballs. Hair 1.7-9.3 apart (no counterparts). The same-place rule came from the advisor's catch after the first
+    run: eyelid bone 182 had gone to 181 by centre while its mirror went to its twin. A mirror check now holds (44 face
+    bones, each to its target's mirror; tree depth breaks the tie where a parent and child rest at one place). Bench `twin_form --closeup` (new switch: the close-up loose as Sora's `H_EX500.mdlx`), case 0,3,
+    recorded 40 s: PASS, both games list our file at its size, no crash (RF47); grids, four full-size close-up frames
+    and both clips sent to you. After the eyelid fix: rerun PASS the same way. Your look at the first build's clips: his
+    right eye's outer lid didn't close (bone 182's wrong ride); eye crops of both builds at the same moments show the
+    fixed build closing both lids alike, sent to you with its clips. Not looked at: other scenes, form close-ups (`H_EX500_<form>`), costume worlds. Waiting for your look
+    before the twin rows and the DLL; nothing committed yet.
+  - Next: the close-up twins (rows, DLL), Anti (test command 18), a costume world, packaging.
