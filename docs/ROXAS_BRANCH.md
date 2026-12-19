@@ -52,7 +52,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF5 | Roxas's mesh has 4 main groups and 20 small see-through ones that differ only in draw priority (1 to 20). The HD sets hold one file per texture plus one per face animation: Roxas 4, Sora 6. | OpenKH reader; `remastered/obj` file list | 2026-12-19 |
 | RF6 | Of the 112 bones Roxas's mesh is weighted to, 72 sit within 1 unit of a weighted Sora bone at rest (median 0.00). 25 are over 3 units away, the farthest 13.6, near hip height. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF7 | The game's file list (`exe+0x29F33C8`, size at entry +0x50) holds a loaded file's size rounded up to 2 KB (0x800): the loose `P_EX100.mset` 2,703,924 bytes shows 2,705,408, the game's `P_EX100.mdlx` 437,008 shows 438,272. | bench model_swap, one copy | 2026-12-19 |
-| RF8 | Sora's model rebuilt by OpenKH's packer (no triangle strips, no 16-byte pad after the shadow), loose in OpenKH's `mod/kh2/obj` with his own HD set in `remastered/obj/P_EX100.mdlx/`, loads and plays (walk, jump, combo) with no crash and no visible change. | bench model_swap --model check, screenshots | 2026-12-19 |
+| RF8 | Sora's model rebuilt by OpenKH's packer (no triangle strips, no 16-byte pad after the shadow), loose in OpenKH's `mod/kh2/obj` with his HD set in `remastered/obj/P_EX100.mdlx/`, loads and plays (walk, jump, combo) with no crash. In screenshots he looks the same as the game's own. | bench model_swap, check vs none screenshots | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -72,10 +72,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   SPECIAL0-3, an IK bias), the shadow model and the collision entry (bone at +6, 16384 = none) all hold bone numbers
   of that model's skeleton. Source: OpenKH `ModelCommon.cs`, `objectcollision.md`, 2026-12-19. To verify: list
   `P_EX100.mdlx`'s entries and read those tables.
-- **PC HD textures go by order:** (RL5): Confirmed: a loose model with its own HD set beside it shows HD, see RF8.
+- **PC HD textures go by order:** (RL5): Partly: a loose model with its HD set beside it looks like the game's, see RF8.
   `remastered/<file>/-N.dds` pair with the SD textures by order: one per texture, plus one per texture animation
-  right after its base texture (counts in RF5); a changed count pads or cuts the list. Source: OpenKH `EgsTools.cs`,
-  `Panacea.cpp`, 2026-12-19. To verify: Roxas's 4 under Sora's file name show HD in game.
+  after its base texture (counts in RF5); a changed count pads or cuts the list. Source: OpenKH `EgsTools.cs`,
+  `Panacea.cpp`, 2026-12-19. To verify: HD up close (a run with no HD set), Roxas's 4 under Sora's name.
 - **What `.a.us` holds:** (RL6): a BAR with particle effects (PAX, each element tied to a bone), sound banks, `face`
   and `comd` images and sequences; motion triggers start its effects and sounds by number, so it goes with Sora's
   skeleton and moves. Source: OpenKH `ApdxService.cs`, `Pax.cs`, `anb.md`, 2026-12-19. To verify: Sora's `.a.us`
@@ -138,4 +138,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   crash: my check wanted the exact size, but the list rounds up to 2 KB (RF7); the `.mset` control showed it
   (2,703,924 -> 2,705,408) and our model's 480,908 showed as 481,280, not the game's 438,272. With the rounding:
   PASS (65 s). `--model none` (FORCED FAILURE CASE): the list showed 438,272, FAIL as expected. After each run the
-  model files were gone from `mod/kh2`. Screenshots `model_swap_check_loaded` / `_front`: Sora as usual, HD.
+  model files were gone from `mod/kh2`. Sora cropped from `model_swap_check_front` beside `model_swap_none_front`
+  (the game's own): no difference seen, but at a 1264x720 window a screenshot can't tell HD from the PS2 textures.
+- Scenario reworked on the advisor's points: registered on its own lines after `SCENARIOS` / `ONE_COPY` (no merge
+  clash with main's new scenarios), `--human A` holds until you close the window, the title names the model. Rerun:
+  PASS, files gone. The `--human` path hasn't run yet.
