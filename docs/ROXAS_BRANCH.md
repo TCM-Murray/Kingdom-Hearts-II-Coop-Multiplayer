@@ -76,6 +76,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF27 | When the Roxas look can't be worn the copy stays Sora, no crash: no row logs 'no object entry'; no model file leaves an empty list entry and gives up after 15 s; over the budget it's declined. | `roxas_look` forced runs (3) | 2026-12-19 |
 | RF28 | The Roxas look asks 6 files (4130 KB) into our group: its model and `.a.us`, plus second copies of Sora's `P_EX100.mset` and his Keyblade's `W_EX010_N0.mdlx`, `.a.us` and `W_EX010.mset`, which the game already holds in groups 2300 and 2301. | host log, bench `roxas_look` | 2026-12-19 |
 | RF29 | All 46 rows whose model starts `P_EX100` (base, Drive Forms, Anti, costumes and their forms, carpet, light cycle) use Sora's 228-bone skeleton: same parents, same rest pose. Each form's `.a.us` differs from the base one. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF30 | With each Sora body row's model name swapped with its Roxas twin's (base 0x54, forms 0x55-0x59 and 0x95D; twins 0x5A5A-0x5A60), the game loads Roxas for the player at load, in Valor, Wisdom, Limit, Master and Final, after Revert and after a warp, and no Sora body file. | one-copy bench `roxas_client` (forced run: Sora) | 2026-12-19 |
+| RF31 | The HUD portrait is the `face` pair (BAR types 0x18, 0x19) in the body's `.a.us`, its HD the folder's last texture (1024x512); every Sora body has its own. With the prologue Roxas's (`P_EX110.a.us`) the player's portrait shows him in every form, and the host's chip for the copy too. | benches `roxas_client`, `roxas_look`, screenshots | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -260,3 +262,12 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   he looked fine in the host's game (RF26); in Drive Forms he should keep Roxas's model if easy (your ask; today a
   form swaps him back to Sora's form model, Revert back to Roxas). Read: every Sora body shares one skeleton (RF29),
   so his model fits every form's motions; each form's own effects file means one model name per form.
+- Your picks: Roxas's model with his HD set in every form, Anti included (about 61 MB zip, accepted); recolours per
+  form and per costume world later; costume worlds get his model too; the HUD portrait is the prologue Roxas's.
+- Built (uncommitted, waiting for your look): `tools/make_roxas` writes 7 twin rows (each body's row with model
+  `<name>_RX`: Roxas, that body's motions, its `.a.us` with the prologue Roxas's face, both HD sets; checks: the game's
+  rows unchanged, each twin differs by id and name only, the face patch touches only the face; forced copies FAIL), and
+  a client table with the pairs' names swapped. Bench `roxas_client` (one copy, the game's own body choice, no DLL
+  code): PASS 12/12 (RF30); forced run with the unswapped table: Sora, FAIL as expected. `roxas_look` again with the
+  branch DLL: PASS, the friend's chip shows Roxas (RF31). The friend's DLL is back; mod folder clean.
+- Not reached: Anti Form (not on the menu); costume worlds (no twins yet: 28 more bodies, each its own `.a.us`).
