@@ -2155,10 +2155,11 @@ void FormLookFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
         g_peerMotion = pose ? pose->motion : 0;
         if (pose && pose->hasActor && !pose->captured) {
             int form = FormOf(pose->body);
-            if (form >= 1 && form <= kLastFollowedForm) want = pose->body;
+            if (form >= 1 && form <= kLastFollowedForm) want = SoloCopyTwinOf(pose->body);  // Roxas branch: its twin
             // TODO 1.308: their form byte is set at the Drive's start (F42), ~0.7 s before their body swap: the
             // form's files are asked now, so the copy can change body as theirs does.
-            std::uint32_t next = form == 0 && pose->form >= 1 && pose->form <= kLastFollowedForm ? FormObject(pose->form) : 0;
+            std::uint32_t next = form == 0 && pose->form >= 1 && pose->form <= kLastFollowedForm
+                                 ? SoloCopyTwinOf(FormObject(pose->form)) : 0;
             if (next && next != g_wearing && next != g_preload && !LookOf(next)) {
                 g_preload = next;
                 Log("form look: the peer Drives (form byte %u): object %#x's files asked before their body swap",

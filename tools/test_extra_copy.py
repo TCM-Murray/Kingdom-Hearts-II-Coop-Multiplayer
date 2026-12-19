@@ -369,10 +369,11 @@ Scenarios:
            (0x5A5A) once both are loaded. Stages: loaded, the friend walks (the host's copy follows), the host in Valor and
            back, in Limit Form and back, the friend in Valor and back, a pause-menu Keyblade change, a warp to 04/09. Each
            stage, both games: the twin files in the player model's group and loaded, the area's placed files within its
-           size, the copy found wearing 0x5A5A, or Sora's form row while its player is in a form (twin forms: a later
-           step). PASS = every stage, the copy followed, each game logged the ask and the copy made as 0x5A5A, no crash.
-           Forced: --look-case no-model (the twin model not installed: nothing asked, the copy spawns as 0x54, FAIL
-           expected), KH2COOP_TWIN=2 (asked, area not grown: the files overflow it, FAIL expected; crashed once, RF37).
+           size, the copy found wearing 0x5A5A, or the form's twin (Valor 0x5A5B, Limit Form 0x5A60) while its player
+           is in a form. PASS = every stage, the copy followed, each game logged the ask and the copy made as 0x5A5A, no
+           crash. Forced: --look-case no-model (the twin model not installed: nothing asked, the copy spawns as 0x54, FAIL
+           expected); --look-case no-form-model (Valor's twin model left out: the copy wears Sora's Valor 0x55 there,
+           FAIL expected); KH2COOP_TWIN=2 (asked, area not grown: the files overflow it, FAIL expected; crashed once, RF37).
   roxas_client Roxas branch, the client's own Roxas, one copy, scripted, --slot 59: the look files go loose with the
            client's table (tools/make_roxas: each Sora body's model name swapped with its Roxas twin's), so the game
            itself should load Roxas for the player: loaded, Valor, Wisdom, Limit, Master, Final (each then Revert) and
@@ -6435,7 +6436,8 @@ def look_place(a, out):
         raise SystemExit(f"roxas_look: {there} already there: not touching it")
     atexit.register(model_remove, targets, a.scenario)
     base = (os.path.join("obj", LOOK_NAME + ".mdlx"), os.path.join("remastered", "obj", LOOK_NAME + ".mdlx"))
-    skip = {"no-row": {files[0]}, "no-model": set(base)}.get(a.look_case, set())
+    valor = (os.path.join("obj", "P_EX100_BTLF_RX.mdlx"), os.path.join("remastered", "obj", "P_EX100_BTLF_RX.mdlx"))
+    skip = {"no-row": {files[0]}, "no-model": set(base), "no-form-model": set(valor)}.get(a.look_case, set())
     table = os.path.join("client", files[0]) if a.scenario == "roxas_client" and a.look_case != "game-table" else files[0]
     for f, t in zip(files, targets):
         if f not in skip:
@@ -6568,6 +6570,7 @@ def twin_area(copies, a, out):
             c.lines()
             want = (forms or {}).get(c.name, LOOK_ID)
             obj = copy_object(c)
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_area_{a.look_case}_{name}_{c.name}.png"))
             size, span, files = area_report(c)
             sora = next((f[1] for f in files if f[0].lower() == "obj/p_ex100.mdlx"), None)
             tw = [f for f in files if f[0].lower() in twin]
@@ -6589,7 +6592,7 @@ def twin_area(copies, a, out):
     moved = round(math.dist(before, after)) if before and after else None
     out.append(f"the friend walked: its copy in the host's game moved {moved}")
     ok.append(bool(moved and moved > 100))
-    rows = {1: 0x55, 3: 0x95D}  # Sora's Valor and Limit Form rows (normal worlds)
+    rows = {1: 0x5A5B, 3: 0x5A60}  # the twins of Sora's Valor and Limit Form rows (normal worlds)
     for who, other, f, label in ((host, friend, 1, "host_valor"), (host, friend, 3, "host_limit"),
                                  (friend, host, 1, "friend_valor")):
         got = drive_form(who, [f])
@@ -22531,7 +22534,7 @@ def main():
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
-    ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
+    ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP

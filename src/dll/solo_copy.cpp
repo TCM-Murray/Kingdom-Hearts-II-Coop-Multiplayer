@@ -109,6 +109,9 @@ constexpr int kPlayerGroupFirst = 0x8FC, kPlayerGroupLast = 0x95F;  // the playe
 constexpr std::uint16_t kPlayerFileKind = 4;  // the kind the room asks the player's .a.us with (RL14)
 int g_twinMode = 1;  // KH2COOP_TWIN: 1 ask the twin's files and grow the area, 0 off, 2 ask without growing (bench)
 std::uint32_t g_areaBase = 0, g_areaWritten = 0;  // the member table's player area size, and the one we wrote
+bool g_copyTwin = false;  // the copy of this room was spawned as a twin row
+char g_lang[8] = "";      // the .a.<lang> the game picked for the player's .a. file (from AskTwinFiles)
+std::int8_t g_twinFiles[7] = {};  // per twin row: its model and .a. file installed (1), not (-1), not checked (0)
 using PFN_ObjectPreload = void(__fastcall*)(std::uint64_t, std::uint64_t, int);
 PFN_ObjectPreload g_realPreload = nullptr;
 
@@ -217,6 +220,7 @@ void AskTwinFiles() {
     }
     int group = ReadAt<int>(mdl + 0x48);
     const char* lang = reinterpret_cast<const char*>(aus + 4) + std::strlen(ownAus);  // the game's pick: us, fm, ...
+    std::snprintf(g_lang, sizeof(g_lang), "%.4s", lang);
     std::snprintf(twinModel, sizeof(twinModel), "obj/%.32s.mdlx", reinterpret_cast<const char*>(twinRow + 8));
     std::snprintf(twinAus, sizeof(twinAus), "obj/%.32s.a.%.4s", reinterpret_cast<const char*>(twinRow + 8), lang);
     std::uintptr_t exe = ExeBase();
@@ -277,6 +281,7 @@ std::uintptr_t AddExtraCopy(const std::uint32_t* playerRecord, std::uintptr_t gr
     auto* rec = reinterpret_cast<std::uint32_t*>(g_extraRecord);
     std::uint32_t object = sameObject ? rec[0] & 0xFFFFFFF : CopyBody(ReadExe<std::uint16_t>(kCharObjects));
     rec[0] = (rec[0] & 0xF0000000u) | object;
+    g_copyTwin = !sameObject && SoraOf(object) != object;
     std::uintptr_t actor = g_real(rec, group);
     ++g_extraSpawned;
     const auto* pos = reinterpret_cast<const float*>(g_extraRecord + 4);
@@ -348,7 +353,26 @@ void SoloCopyInit() {
                                : g_twinMode ? "OFF: the hook failed" : "off (KH2COOP_TWIN=0)");
 }
 
-std::uint32_t SoloCopyTwinOf(std::uint32_t objId) { return TwinOf(objId); }
+// A look's twin: only while this room's copy is a twin itself (so a costume world or missing base files keep Sora's
+// forms too) and once the twin's two files are found installed (checked once a session, as the room checks the base
+// twin's: a look asked from a missing file would wait 15 s on an entry that never loads, F360).
+std::uint32_t SoloCopyTwinOf(std::uint32_t objId) {
+    std::uint32_t twin = TwinOf(objId);
+    if (twin == objId || !g_copyTwin || !g_lang[0]) return objId;
+    int k = 0;
+    while (kTwins[k][1] != twin) ++k;
+    if (!g_twinFiles[k]) {
+        const char* name = reinterpret_cast<const char*>(ObjRow(twin) + 8);
+        char model[48], aus[56];
+        std::snprintf(model, sizeof(model), "obj/%.32s.mdlx", name);
+        std::snprintf(aus, sizeof(aus), "obj/%.32s.a.%s", name, g_lang);
+        auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(ExeBase() + game::kFileSize);
+        g_twinFiles[k] = size(model) > 0 && size(aus) > 0 ? 1 : -1;
+        Log("copy twin: %s and its .a.%s %s: its form look is %s", model, g_lang, g_twinFiles[k] > 0 ? "installed"
+            : "NOT installed", g_twinFiles[k] > 0 ? "the twin" : "Sora's own");
+    }
+    return g_twinFiles[k] > 0 ? twin : objId;
+}
 std::uint32_t SoloCopySoraOf(std::uint32_t objId) { return SoraOf(objId); }
 
 bool SoloCopyRideObject(std::uint32_t objId) {
