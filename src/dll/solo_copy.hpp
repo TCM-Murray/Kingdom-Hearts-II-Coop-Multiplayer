@@ -14,5 +14,8 @@ bool SoloCopyRideObject(std::uint32_t objId);  // this room has a ride of that o
 std::uint32_t SoloCopyTwinOf(std::uint32_t objId);
 // The Sora body row a twin row stands for, else objId: compare bodies through it (form, capture, a form's shots).
 std::uint32_t SoloCopySoraOf(std::uint32_t objId);
+// Roxas branch, from OnFrame also with co-op off: the client's own bodies are Roxas's while co-op is on (each pair's
+// model names swapped at the title), Sora's otherwise.
+void SoloCopyClientLookFrame();
 
 }  // namespace kh2coop

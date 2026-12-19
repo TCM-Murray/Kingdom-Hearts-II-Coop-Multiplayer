@@ -100,6 +100,7 @@ bool g_fxOn = false;      // the SeqEffect guard is installed, so effects may be
 // object in their SetActor, and a ReadActor for it in each ReadAssets block that reads the original's (L1988).
 constexpr std::int16_t kSoraWeapon = 573;    // SORA_WEAPON_R (F100)
 constexpr std::uint32_t kObjPlayer = 0x236;  // the player placeholder object (solo_copy.cpp)
+constexpr std::uint32_t kSoraBody = 0x54;     // P_EX100, Sora's base body
 constexpr int kPutIds = 96;                  // CacheClear: a byte per actor id from +6 (OpenKH Event.cs)
 std::uint32_t g_peerBlade = 0;  // the other player's Keyblade object in this scene, 0 = the game's pick for both
 // TODO 5.35 (your pick 2026-12-02: same as crowns): the body and close-up stand-ins too, which each game resolves by its
@@ -416,11 +417,13 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
             ++actors;
             if (id > maxId) maxId = id;
             const char* name = ObjName(obj);
-            if (IsSora(name) && soraCount < kMaxTwins) soras[soraCount++] = id;
+            // Roxas branch: by id too, the client's 0x54 is named P_EX100_RX (solo_copy.cpp's client look)
+            bool soraObj = obj == kSoraBody || IsSora(name);
+            if (soraObj && soraCount < kMaxTwins) soras[soraCount++] = id;
             if (IsCarpet(name) && carpetCount < kMaxTwins) carpets[carpetCount++] = id;
-            if (IsSora(name) || IsKeyblade(name)) {
+            if (soraObj || IsKeyblade(name)) {
                 if (g_twinCount == kMaxTwins) return why = "too many Sora actors", false;
-                sora = sora || IsSora(name);
+                sora = sora || soraObj;
                 g_twins[g_twinCount++] = {static_cast<std::int16_t>(id), 0};
                 std::uint32_t peer = obj == kSoraWeapon ? g_peerBlade : obj == kActorSora ? g_peerBody
                                    : obj == kActorSoraH ? g_peerCloseUp : 0;

@@ -363,17 +363,19 @@ Scenarios:
            P_EX100_RX.mdlx at our size, both games' own P_EX100.mdlx at the game's size, no crash. [normal run].
            FORCED FAILURE CASES: --look-case no-row (no table: no object entry), no-model (no model file: the look
            gives up, plain Sora), --env KH2COOP_NEG_BUDGET_KB=0 (the look over the budget: declined, plain Sora).
-  twin_area Roxas branch, the copy as Roxas's twin row, two copies, scripted, --slot 59: the look files loose as
-           roxas_look; the DLL asks the twin's model and .a.us (P_EX100_RX) into the player's group when the room asks the
-           player's, grows the player file area (exe+0x29FB430) by their size (RL13, RL15) and spawns the copy as the twin
-           (0x5A5A) once both are loaded. Stages: loaded, the friend walks (the host's copy follows), the host in Valor and
-           back, in Limit Form and back, the friend in Valor and back, a pause-menu Keyblade change, a warp to 04/09. Each
-           stage, both games: the twin files in the player model's group and loaded, the area's placed files within its
-           size, the copy found wearing 0x5A5A, or the form's twin (Valor 0x5A5B, Limit Form 0x5A60) while its player
-           is in a form. PASS = every stage, the copy followed, each game logged the ask and the copy made as 0x5A5A, no
-           crash. Forced: --look-case no-model (the twin model not installed: nothing asked, the copy spawns as 0x54, FAIL
-           expected); --look-case no-form-model (Valor's twin model left out: the copy wears Sora's Valor 0x55 there,
-           FAIL expected); KH2COOP_TWIN=2 (asked, area not grown: the files overflow it, FAIL expected; crashed once, RF37).
+  twin_area Roxas branch, the host Sora and the client Roxas in both games, two copies, scripted, --slot 59: the look
+           files loose as roxas_look; the client's game swaps each pair's model names at the title (co-op on), the DLL
+           asks the twin's model and .a.us into the player's group with the player's, grows the player file area
+           (exe+0x29FB430, RL13, RL15) and spawns the copy as the twin (0x5A5A) once both are loaded. Stages: loaded, the
+           friend walks (the host's copy follows), the host in Valor and back, in Limit Form and back, the friend in Valor
+           and back, a pause-menu Keyblade change, a warp to 04/09. Each stage, both games: the twin files in the player
+           model's group and loaded, the area's placed files within its size, the copy found wearing 0x5A5A or the form's
+           twin (Valor 0x5A5B, Limit Form 0x5A60), and four cells by the worn rows' names: the host's player and the
+           client's copy Sora's, the client's player and the host's copy _RX. PASS = every stage, the copy followed, the
+           client alone logged its swap, each game logged the ask and the copy made as 0x5A5A, no crash. Forced (FAIL
+           expected, no crash): --look-case no-model (Roxas's base model missing: the client stays Sora, both copies
+           0x54); --look-case no-form-model (Valor's twin missing: the client all Sora, the host's copy Roxas but Sora's
+           Valor); KH2COOP_TWIN=2 (asked, area not grown: the files overflow it; crashed once, RF37).
   roxas_client Roxas branch, the client's own Roxas, one copy, scripted, --slot 59: the look files go loose with the
            client's table (tools/make_roxas: each Sora body's model name swapped with its Roxas twin's), so the game
            itself should load Roxas for the player: loaded, Valor, Wisdom, Limit, Master, Final (each then Revert) and
@@ -6556,12 +6558,15 @@ def twin_area(copies, a, out):
     forced = a.look_case != "normal" or "KH2COOP_TWIN=2" in a.env
     load_both(copies, a.slot, a.room)
 
-    def copy_object(c):  # the row the copy wears (+0x918 -> row +0 id), 0 if not found
+    def copy_actor(c):  # the copy's actor, 0 if not found
         made = [m for m in (re.search(r"Sora copy .* made \(actor exe\+0x([0-9A-Fa-f]+)", l) for l in c.all) if m]
         x = c.game.base + int(made[-1].group(1), 16) if made else 0
-        if not x or x not in (y for y, _ in bench.actors(c)):
-            return 0
-        return read_u(c, read_u(c, x + 0x918, 8), 4)
+        return x if x and x in (y for y, _ in bench.actors(c)) else 0
+
+    def worn(c, x):  # (row id, model name) of the row an actor wears (+0x918), (0, "") without one
+        import peek
+        row = read_u(c, x + 0x918, 8) if x else 0
+        return (read_u(c, row, 4), peek.read(c.game.h, row + 8, 32).split(b"\0")[0].decode()) if row else (0, "")
 
     def stage(name, forms=None):  # forms: copy name -> the other player's form row (its copy wears it), else the twin
         time.sleep(2.5)  # a Drive's, Revert's or menu's file pass
@@ -6569,15 +6574,20 @@ def twin_area(copies, a, out):
         for c in copies:
             c.lines()
             want = (forms or {}).get(c.name, LOOK_ID)
-            obj = copy_object(c)
+            obj, copy_name = worn(c, copy_actor(c))
+            _, own_name = worn(c, read_u(c, c.game.base + 0x2A171C8, 8))  # the player: the actor list's head
+            roxas = c is friend  # the client plays Roxas: its own bodies and the host's copy in the host's game
+            looks = own_name.endswith("_RX") == roxas and copy_name.endswith("_RX") != roxas
             bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_area_{a.look_case}_{name}_{c.name}.png"))
             size, span, files = area_report(c)
             sora = next((f[1] for f in files if f[0].lower() == "obj/p_ex100.mdlx"), None)
             tw = [f for f in files if f[0].lower() in twin]
             loaded = len(tw) == 2 and all(f[1] == sora and f[2] == 3 for f in tw)
             p = sora_copy_at(c)
-            ok = loaded and 0 < span <= size and p is not None and obj == want and c.alive() and not c.crash
-            out.append(f"{name} {c.name}: copy wears {obj:#x} (want {want:#x}); area {size:#x}, placed span {span:#x} "
+            ok = loaded and 0 < span <= size and p is not None and obj == want and looks and c.alive() and not c.crash
+            out.append(f"{name} {c.name}: player {own_name}, copy {obj:#x} {copy_name} (want {want:#x}, the "
+                       f"{'friend' if c is host else 'host'} as {'Roxas' if c is host else 'Sora'}: {looks}); "
+                       f"area {size:#x}, placed span {span:#x} "
                        f"(fits {span <= size}); Sora's model group "
                        f"{sora if sora is None else hex(sora)}; twin files {[(n, hex(g), st, sz) for n, g, st, sz in tw]}; "
                        f"copy at {tuple(round(v) for v in p) if p else None} -> {'ok' if ok else 'NOT OK'}")
@@ -6613,6 +6623,9 @@ def twin_area(copies, a, out):
     ok.append(stage("warped"))
     asked = True
     for c in copies:
+        look = [l[13:200] for l in c.all if "client look:" in l]
+        out.append(f"{c.name} client look lines: {look[:4]}")
+        asked &= any("client look: Roxas" in l for l in look) == (c is friend)
         lines = [l[13:260] for l in c.all if "copy twin:" in l]
         out.append(f"{c.name} copy twin lines ({len(lines)}):")
         out.extend(f"    {l}" for l in lines[:12])

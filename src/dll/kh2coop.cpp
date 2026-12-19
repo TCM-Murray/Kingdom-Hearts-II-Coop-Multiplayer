@@ -44,6 +44,7 @@
 #include <share.h>
 
 #include "avatar_link.hpp"
+#include "solo_copy.hpp"
 #include "common.hpp"
 #include "game.hpp"
 #include "liveness.hpp"
@@ -975,6 +976,7 @@ extern "C" __declspec(dllexport) void OnFrame() {
     ApplyCoopSwitch();
     live::Frame();     // the room epoch, before any frame code checks a held object; also sees co-op go off
     AutoLimitFrame();  // also while co-op is off: it sees the save pick, then checks co-op itself
+    SoloCopyClientLookFrame();  // also while co-op is off: the client's Roxas names go back to Sora's
     if (CoopActive()) {
         AvatarLinkFrame();
         LinkWatchFrame();

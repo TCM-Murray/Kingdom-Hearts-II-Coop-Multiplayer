@@ -45,7 +45,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | Test command 18 takes an object id (the copy's Roxas look) | 3280db9 | `roxas_look` PASS + 3 forced runs | Nothing: a test command only (dev tools need no two-PC check) |
 | The copy's twin files asked with the player's, the player area grown (`solo_copy.cpp`) | 33f0829 | `twin_area` PASS 8/8 + 2 forced runs | Nothing new on screen (the copy is still Sora); both games load rooms, Drive, Revert and change Keyblade with no crash |
 | The copy spawns as Roxas's twin row; FormOf, the form shots' holder and the capture compare through the twin map (`solo_copy.cpp`, `form_look.cpp`, `stand_in.cpp`) | a547dd7 | `twin_area` PASS 10/10 + forced no-model; `apart --look`, `larxene_mem --look` PASS | The friend's copy in your game is Roxas from the room's load (no change on the friend's screen yet: their game shows you as Roxas too until the swap); in a form it is Sora's form body until the twin forms step |
-| The copy's Drive Form looks are the forms' twins, Sora's form rows when a twin's files are missing (`solo_copy.cpp`, `form_look.cpp`) | (this commit, R2) | `twin_area` PASS 10/10 + forced no-form-model; `second_blade --look`, `larxene_mem --look` PASS | In your game the friend's copy stays Roxas in Valor, Wisdom, Limit, Master and Final (Valor and Master with two Keyblades); Anti not checked yet |
+| The copy's Drive Form looks are the forms' twins, Sora's form rows when a twin's files are missing (`solo_copy.cpp`, `form_look.cpp`) | 841183f | `twin_area` PASS 10/10 + forced no-form-model; `second_blade --look`, `larxene_mem --look` PASS | In your game the friend's copy stays Roxas in Valor, Wisdom, Limit, Master and Final (Valor and Master with two Keyblades); Anti not checked yet |
+| The client plays Roxas: its game swaps each pair's model names at the title while co-op is on, back at a plain LOAD or NEW GAME; the twins used in its game only with the swap on; the scene twins find Sora's base body by id (`solo_copy.cpp`, `kh2coop.cpp`, `cutscene_twin.cpp`) | (this commit, R2) | `twin_area` PASS 10/10 (four cells) + forced no-model, no-form-model; `apart --look`, `larxene_mem --look`, `second_blade --look` PASS; `twin_form --look` case 1 | On the friend's PC: Roxas in the field and every form, Roxas's HUD face, your chip as Sora, you as Sora; on yours: the friend as Roxas. In scenes the other player still shows the wrong character (next step) |
 
 ## Findings (RF)
 
@@ -89,7 +90,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF36 | Our DLL puts the twin's model and `.a.us` in the player's group 0x8FC when the room asks the player's files (after `exe+0x3E0460`), and grows the player area by their sizes (0x419A00 to 0x50D200). They stay loaded through the host's Valor and Limit Form with their Reverts, a pause-menu Keyblade change and a warp. | two-copy bench `twin_area` | 2026-12-19 |
 | RF37 | With the twin's files asked and the player area not grown, its files overflow it (span 0x4F8800 vs 0x419A00). In one bench run the host's game then crashed at `exe+0x3B68E0` (a read of address 2) as the pause menu closed after a Keyblade change. | two-copy bench `twin_area`, KH2COOP_TWIN=2 | 2026-12-19 |
 | RF38 | The copy spawned as twin row 0x5A5A (its model and `.a.us` loaded in 0x8FC) is a working player copy in both games: it follows its player, wears Sora's form rows through Drives and Reverts and returns to 0x5A5A, and came through the 1000 Heartless and Data Larxene with nothing declined. | two-copy benches `twin_area`, `apart --look`, `larxene_mem --look` | 2026-12-19 |
-| RF39 | The copy's form looks work as twin rows: 0x5A5B-0x5A5E and 0x5A60 load through form_look's own buffer like Sora's form rows (about 12 KB more each) and draw as Roxas, the second Keyblade included. | two-copy benches `twin_area`, `larxene_mem --look`, `second_blade --look` | 2026-12-19 |
+| RF39 | The copy's form looks work as twin rows: 0x5A5B-0x5A5E and 0x5A60 load through form_look's own buffer like Sora's form rows (2 to 14 KB more each) and draw as Roxas, the second Keyblade included. | two-copy benches `twin_area`, `larxene_mem --look`, `second_blade --look` | 2026-12-19 |
+| RF40 | With co-op on in the client's game, swapping the 7 pairs' model names (row +8) on the frame after the title's LOAD (CO-OP) pick, with no file yet listed in the player area, makes the game load Roxas for the client's every body and HUD face and Sora's files for the twins. | two-copy bench `twin_area`, four cells, screenshots | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -300,4 +302,19 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   at the title only, reversible, with the cutscene twins' Sora check by id 84 (`cutscene_twin.cpp:182`). The copy's
   base body: spawned as the twin (route A, picked, after a Ghidra pass on the room's player file request) or worn as a look
   (route B, the fallback: about 4 MB a room and a wrong-character moment at each room entry). No packet change either way.
-
+- DLL step, built and benched in four commits (debt counts each time: no new `__try`, hook, `shortcut:`, address or
+  read helper after 33f0829's one of each):
+  - a547dd7: the copy spawns as twin 0x5A5A once its two files are loaded, else 0x54 with a log line (RF38).
+  - 841183f: the copy's form looks are the forms' twins; a twin whose files are missing falls back to Sora's form
+    row, form by form (RF39).
+  - The client's swap: every pair or none, checked once a session (model and `.a.<language>`, else `.a.fm`, as the
+    game picks); nothing changes in the field. `twin_area` checks four cells: the host's player and the client's copy
+    Sora's rows, the client's player and the host's copy `_RX` (RF40). Forced: Roxas's base model missing, the client
+    stays Sora and both copies fall back to 0x54; Valor's twin missing, the client's game all Sora, the host's copy
+    Roxas except in Valor. No crash in any.
+  - `twin_form --look` case 1: in the client's game the scene's own Sora is Roxas in Limit Form and the host's twin
+    wears `P_EX100_RX` (Roxas): the scene twin's other-player body (`PeerFormObject`) still maps to the base row. Case
+    2 timed out at the title after the scene, the bench's known one-case-per-run limit.
+  - Known limit: a client whose Roxas files are missing plays Sora, but the host's game still shows it as Roxas (no
+    packet says so); the package ships both games the same files.
+  - Next: scenes (`PeerFormObject` returns the twin), Anti (test command 18), a costume world, packaging.

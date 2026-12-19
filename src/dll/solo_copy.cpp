@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
 #include "puppet.hpp"
@@ -112,6 +113,8 @@ std::uint32_t g_areaBase = 0, g_areaWritten = 0;  // the member table's player a
 bool g_copyTwin = false;  // the copy of this room was spawned as a twin row
 char g_lang[8] = "";      // the .a.<lang> the game picked for the player's .a. file (from AskTwinFiles)
 std::int8_t g_twinFiles[7] = {};  // per twin row: its model and .a. file installed (1), not (-1), not checked (0)
+std::int8_t g_lookFiles = 0;      // the client's Roxas files: all installed (1), one missing (-1), not checked (0)
+int g_lookNote = 0;               // the client look's last logged reason, so each is logged once
 using PFN_ObjectPreload = void(__fastcall*)(std::uint64_t, std::uint64_t, int);
 PFN_ObjectPreload g_realPreload = nullptr;
 
@@ -160,7 +163,21 @@ void NoteRecord(const std::uint32_t* record, std::uintptr_t group, std::uint32_t
 // (exe+0x3BFBC0 sorts by actor+0xB91), so the Sora built last is the player. Built after ours, the copy took the
 // list head and the HUD's player entry (bench 03:13:48 and 03:16:56).
 // sameObject: a directly spawned body's copy keeps its record's object (the carpet rider's body and motions).
+// x is y + "_RX" (32-byte name fields).
+bool RoxasName(const char* x, const char* y) {
+    std::size_t n = strnlen(y, 32);
+    return strnlen(x, 32) == n + 3 && std::strncmp(x, y, n) == 0 && std::strncmp(x + n, "_RX", 3) == 0;
+}
+
+// The client's look is on: Sora's base row holds the Roxas name (SoloCopyClientLookFrame).
+bool ClientLookOn() {
+    std::uintptr_t a = ObjRow(kTwins[0][0]), b = ObjRow(kTwins[0][1]);
+    return a && b && RoxasName(reinterpret_cast<const char*>(a + 8), reinterpret_cast<const char*>(b + 8));
+}
+
 std::uint32_t TwinOf(std::uint32_t objId) {  // its twin row when the table has it, else objId
+    // the client's game uses the twins (Sora's names there) only with its own look on, else both players stay Sora
+    if (!AvatarLinkIsHost() && !ClientLookOn()) return objId;
     for (const auto& t : kTwins)
         if (t[0] == objId) return ObjRow(t[1]) ? t[1] : objId;
     return objId;
@@ -353,6 +370,15 @@ void SoloCopyInit() {
                                : g_twinMode ? "OFF: the hook failed" : "off (KH2COOP_TWIN=0)");
 }
 
+// obj/<name>.mdlx and obj/<name>.a.<lang> are installed (the size call gives 0 for a missing file, RL15).
+bool BodyFilesInstalled(const char* name, const char* lang) {
+    auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(ExeBase() + game::kFileSize);
+    char model[48], aus[56];
+    std::snprintf(model, sizeof(model), "obj/%.32s.mdlx", name);
+    std::snprintf(aus, sizeof(aus), "obj/%.32s.a.%s", name, lang);
+    return size(model) > 0 && size(aus) > 0;
+}
+
 // A look's twin: only while this room's copy is a twin itself (so a costume world or missing base files keep Sora's
 // forms too) and once the twin's two files are found installed (checked once a session, as the room checks the base
 // twin's: a look asked from a missing file would wait 15 s on an entry that never loads, F360).
@@ -363,17 +389,85 @@ std::uint32_t SoloCopyTwinOf(std::uint32_t objId) {
     while (kTwins[k][1] != twin) ++k;
     if (!g_twinFiles[k]) {
         const char* name = reinterpret_cast<const char*>(ObjRow(twin) + 8);
-        char model[48], aus[56];
-        std::snprintf(model, sizeof(model), "obj/%.32s.mdlx", name);
-        std::snprintf(aus, sizeof(aus), "obj/%.32s.a.%s", name, g_lang);
-        auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(ExeBase() + game::kFileSize);
-        g_twinFiles[k] = size(model) > 0 && size(aus) > 0 ? 1 : -1;
-        Log("copy twin: %s and its .a.%s %s: its form look is %s", model, g_lang, g_twinFiles[k] > 0 ? "installed"
-            : "NOT installed", g_twinFiles[k] > 0 ? "the twin" : "Sora's own");
+        g_twinFiles[k] = BodyFilesInstalled(name, g_lang) ? 1 : -1;
+        Log("copy twin: obj/%.32s.mdlx and its .a.%s %s: its form look is %s", name, g_lang,
+            g_twinFiles[k] > 0 ? "installed" : "NOT installed", g_twinFiles[k] > 0 ? "the twin" : "Sora's own");
     }
     return g_twinFiles[k] > 0 ? twin : objId;
 }
 std::uint32_t SoloCopySoraOf(std::uint32_t objId) { return SoraOf(objId); }
+
+void LookNote(int reason, const char* text) {
+    if (g_lookNote != reason) Log("client look: %s", text);
+    g_lookNote = reason;
+}
+
+// Roxas branch: the client's own Roxas (your pick 2026-12-19: the client always plays Roxas, the host Sora). With co-op
+// on in the client's game, each pair's model names (row +8) are swapped: the game itself then loads Roxas's files for
+// the player's every body, his HUD face included (RF30, RF31), and the twins, which the host's copy wears, hold Sora's.
+// Decided by the names read, so co-op going off (a plain LOAD, NEW GAME) puts Sora's back. Changed only while no file
+// is listed in the player file area (the title, before a save's room asks the player's, F347): files asked by one name
+// under a body built by the other would mix (F352). Every pair or none: a missing Roxas file keeps the client Sora.
+void SoloCopyClientLookFrame() {
+    if (ReadExe<std::uint8_t>(game::kInField)) return;  // co-op turns on or off only at the title (title_menu.cpp)
+    bool want = g_twinMode != 0 && CoopActive() && !AvatarLinkIsHost();
+    std::uintptr_t rows[7][2];
+    bool crossed[7];
+    int count = 0;
+    for (int k = 0; k < 7; ++k) {
+        rows[k][0] = ObjRow(kTwins[k][0]);
+        rows[k][1] = ObjRow(kTwins[k][1]);
+        if (!rows[k][0] || !rows[k][1]) {  // no table file, or at boot not filled yet (the lookup skips empty slots)
+            if (want) LookNote(1, "no twin rows in the object table: the client plays Sora");
+            return;
+        }
+        const char* a = reinterpret_cast<const char*>(rows[k][0] + 8);
+        const char* b = reinterpret_cast<const char*>(rows[k][1] + 8);
+        crossed[k] = RoxasName(a, b);
+        if (!crossed[k] && !RoxasName(b, a)) {
+            if (want) LookNote(2, "a twin row's name doesn't pair with its Sora row's: the client plays Sora");
+            return;
+        }
+        count += crossed[k];
+    }
+    if (count == (want ? 7 : 0)) return;
+    if (want && !g_lookFiles) {
+        std::uintptr_t p = 0;
+        std::uint32_t word = 0;
+        char lang[4] = {};
+        // the game formats "obj/%s.a.%s" with the name at *(exe+kLanguage) (exe+0x3E0660), else obj/<name>.a.fm
+        if (ReadAny(ExeBase() + game::kLanguage, &p) && p > 0x10000 && ReadAny(p, &word)) std::memcpy(lang, &word, 3);
+        bool letters = std::strlen(lang) >= 2;
+        for (char c : lang) letters &= !c || (c >= 'a' && c <= 'z');
+        g_lookFiles = letters ? 1 : -1;
+        for (int k = 0; k < 7 && g_lookFiles > 0; ++k) {
+            const char* roxas = reinterpret_cast<const char*>(rows[k][crossed[k] ? 0 : 1] + 8);
+            if (!BodyFilesInstalled(roxas, lang) && !BodyFilesInstalled(roxas, "fm")) {
+                Log("client look: obj/%.32s.mdlx or its .a.%s file is NOT installed: the client plays Sora", roxas, lang);
+                g_lookFiles = -1;
+            }
+        }
+        if (!letters) Log("client look: the game's language name is unreadable: the client plays Sora");
+        if (g_lookFiles > 0) Log("client look: the Roxas files for all 7 bodies are installed (.a.%s)", lang);
+    }
+    if (want && g_lookFiles < 0) return;
+    if (PlayerAreaFile("", true)) {  // any file listed: a save's room is loading
+        LookNote(3, "player files are listed: the names change at the title");
+        return;
+    }
+    for (int k = 0; k < 7; ++k) {
+        if (crossed[k] == want) continue;
+        char held[32];
+        std::memcpy(held, reinterpret_cast<void*>(rows[k][0] + 8), 32);
+        std::memcpy(reinterpret_cast<void*>(rows[k][0] + 8), reinterpret_cast<void*>(rows[k][1] + 8), 32);
+        std::memcpy(reinterpret_cast<void*>(rows[k][1] + 8), held, 32);
+    }
+    std::memset(g_twinFiles, 0, sizeof(g_twinFiles));  // the twins' names changed
+    g_lookNote = 0;
+    Log("client look: %s: object 0x54 is now %.32s, 0x5A5A %.32s", want ? "Roxas (co-op on, the client)"
+        : "Sora's names back (co-op off)", reinterpret_cast<const char*>(rows[0][0] + 8),
+        reinterpret_cast<const char*>(rows[0][1] + 8));
+}
 
 bool SoloCopyRideObject(std::uint32_t objId) {
     if (!objId || !g_rideCount) return false;
