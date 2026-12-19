@@ -41,7 +41,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 | Area | Commits | Bench on this PC | What to see on two PCs |
 |---|---|---|---|
-| Test command 18 takes an object id (the copy's Roxas look) | (this commit, R2) | `roxas_look` PASS + 3 forced runs | Nothing: a test command only (dev tools need no two-PC check) |
+| Test command 18 takes an object id (the copy's Roxas look) | 3280db9 | `roxas_look` PASS + 3 forced runs | Nothing: a test command only (dev tools need no two-PC check) |
 
 ## Findings (RF)
 
@@ -72,8 +72,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF23 | With Roxas's pieces under the pelvis (5, 20, 35, 37, 39) on Sora's bone 2 alone, the front and back of his hips look right standing and hanging. Walking, his legs look like stiff sticks that don't blend into the hips. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF24 | Sora's left leg: 3 pelvis, 10, 11 hip (Y 88), 12 knee (Y 58), 13-15 ankle (Y 15), 16 toes; his thigh skin rides 24, on a side branch (23, 24) from 11 at Y 73. Roxas's leg has the same shape (6, 7 hip, 8 knee, 9-11, 12); his thigh skin rides 16, which our build sends to Sora's 24. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF25 | Sora's world costume rows (`P_EX100_NM`, `_TR`, `_WI`, `_XM`) have their own model but Sora's `P_EX100.mset`. A row's `.a.us` goes by its model name: all 571 rows whose two names differ have `obj/<model>.a.us`, none `<animation>.a.us`. Highest object id: 0xA01. | OpenKH reader on this PC's game files | 2026-12-19 |
-| RF26 | A new object row 0x5A5A (Sora's row with model `P_EX100_RX`, Sora's `P_EX100.mset`) in a loose `00objentry.bin` is found by id. The copy wears it through `form_look`: our Roxas walks and attacks with Sora's motions and Keyblade, both players stay Sora. Its files: 6, 4130 KB. | two-copy bench `roxas_look`, your look | 2026-12-19 |
+| RF26 | A new object row 0x5A5A (Sora's row with model `P_EX100_RX`, Sora's `P_EX100.mset`) in a loose `00objentry.bin` is found by id. The copy wears it through `form_look`: our Roxas walks and attacks with Sora's motions and Keyblade, both players stay Sora. | two-copy bench `roxas_look`, screenshots | 2026-12-19 |
 | RF27 | When the Roxas look can't be worn the copy stays Sora, no crash: no row logs 'no object entry'; no model file leaves an empty list entry and gives up after 15 s; over the budget it's declined. | `roxas_look` forced runs (3) | 2026-12-19 |
+| RF28 | The Roxas look asks 6 files (4130 KB) into our group: its model and `.a.us`, plus second copies of Sora's `P_EX100.mset` and his Keyblade's `W_EX010_N0.mdlx`, `.a.us` and `W_EX010.mset`, which the game already holds in groups 2300 and 2301. | host log, bench `roxas_look` | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -108,7 +109,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   shoulders, which sit at X ±5; they look right after the arm fix (RF14). Source: OpenKH reader, 2026-12-19. To
   verify: only if the collar looks wrong in a later look; it showed nothing in yours.
 - **The crotch follows Sora's left belt chain:** (RL9): Confirmed: see RF16 and RF23.
-- **How the game finds an object row:** (RL10): `exe+0x3DFEB0(objId)` keeps the id's low 28 bits, swaps party place ids (0x236-0x240, 0x2C0, 0x319, 0x31A, 0x3EE, 0x62A, 0x62B) for a member's, then `exe+0x3E0F10` binary-searches up to three id-sorted tables (pointers at `exe+0x2A25030`; count at +4, 0x60-byte rows from +8). Source: Ghidra, 2026-12-19. To verify: a new row at an unused id found in game (the copy wears it). Confirmed: see RF26.
+- **How the game finds an object row:** (RL10): Confirmed: a new row at an unused id is found, see RF26. `exe+0x3DFEB0(objId)` keeps the id's low 28 bits, swaps party place ids (0x236-0x240, 0x2C0, 0x319, 0x31A, 0x3EE, 0x62A, 0x62B) for a member's, then `exe+0x3E0F10` binary-searches up to three id-sorted tables (pointers at `exe+0x2A25030`; count at +4, 0x60-byte rows from +8). Source: Ghidra, 2026-12-19. To verify: the id swaps by a breakpoint on `exe+0x3DFEB0` (Ghidra only).
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -249,3 +250,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   hook lines 186, `shortcut:` 77 in `src`, as on `main`).
 - Still open, your picks: who plays Roxas (always the client, or a pick); in the client's game, may the host's copy
   show as Roxas at first (route A, files only) or must it stay Sora (route B: the row on the client's own player).
+- After the advisor's done check: the swirl by Donald in the host's shots is the room's (also in the no-row run, copy
+  Sora). The 4130 KB is mostly second copies (RF28): sharing them is step 3's design question. Roxas's HD look under
+  the new name is unseen (he's a few pixels tall in every shot). `roxas_look` needs the branch DLL: on the friend's
+  DLL command 18 takes 0x5A5A as a form number and the run fails like a model fault; check the installed hash first.
+  The friend's DLL (bd5fc71a6867) is back in both install places; the mod folder is clean.
