@@ -1180,7 +1180,7 @@ bool Apply(std::uint32_t obj, bool again = false) {
 // whole room and are let go at the room's own drop (L148: a negative group becomes 30000). The cutscene's work block
 // no longer moves the heap's end (event_block.cpp). Test command 24 'negfiles <form>' asks a look the same way.
 constexpr int kNegFirst = -100, kNegMax = 96, kNegLetGo = 30000;
-constexpr std::uintptr_t kFindOrAdd = 0x39E000;     // (name, group, size): a file's entry, listed or new (L138)
+using game::kFindOrAdd;                             // (name, group, size): a file's entry, listed or new (L138)
 constexpr std::uint8_t kFindOrAddBytes[] = {0x40, 0x55, 0x56, 0x57, 0x48, 0x81, 0xEC, 0x30, 0x01, 0x00, 0x00};
 constexpr std::uintptr_t kRoomReadyByte = 0x7177B8; // u8, non-zero once the room is ready
 constexpr std::uintptr_t kUnlinkFile = 0x39E2A0;    // (entry): out of the file list (head +0x29F33C8, tail +0x29F33D0)

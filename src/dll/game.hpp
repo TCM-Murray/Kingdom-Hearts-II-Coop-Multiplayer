@@ -31,6 +31,7 @@ constexpr std::uintptr_t kSystemFx = 0x2AE7508;  // the holder of 00effect.bar's
 // The file list.
 constexpr std::uintptr_t kAskFile = 0x39DF10;   // (path, group, u16 kind, size; 0 = the file's own): one file asked into a
                                                 // group, as the Limit preload asks a Limit's BAR with (path, 5000, 7) (L307)
+constexpr std::uintptr_t kFindOrAdd = 0x39E000;  // (name, group, size; 0 = the file's own): a file's entry, listed or new (L138)
 constexpr std::uintptr_t kLanguage = 0x8EC5D0;  // the language folder's name as the Limit paths use it (L307)
 constexpr std::uintptr_t kResHead = 0x29F33C8;   // the file list's head; next = kDecodeHandle(entry +0x70)
 constexpr std::uintptr_t kFilePass = 0x39D460;   // (task or 0): lays the queued files out in the heap, starts their reads
@@ -144,6 +145,10 @@ constexpr std::uint32_t kFlagTurnEuler = 0x8;
 constexpr std::uintptr_t kObjectEntry = 0x3DFEB0;  // (object id) -> its 0x60-byte row (+0x54 u8 its Capacity weight), 0 = none
 // (object id, its row or 0) -> every file of the object is loaded (a scene object: id | 0x40000000, its .mdlx only)
 constexpr std::uintptr_t kObjectLoaded = 0x3E6100;
+// (object id, group or -1 = by its type, kind): queues a spawn entry's files (a summon's preload, spawn_sync)
+constexpr std::uintptr_t kObjectPreload = 0x3E0460;
+constexpr std::uint8_t kObjectPreloadBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
+                                                0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
 // Its header (00objentry): u32 version, u32 count, then the 0x60-byte rows, the model name at +8.
 constexpr std::uintptr_t kObjTable = 0x2A254D0;
 constexpr std::uintptr_t kFactory = 0x3DF930;      // (object id, float pos[4], yaw) -> a new actor, or 0
