@@ -63,6 +63,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF16 | Off Sora's bone 27, Roxas's crotch no longer stretches to his left. With the weights of Sora's nearest vertex instead (each follows one thigh, 24 or 53, the two middle ones tied), the middle splits open in wide stances. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF17 | With Roxas's crotch bones 37 and 39 on Sora's bone 3 (his hips, where his legs hang), the middle no longer opens, but the crotch pulls to Roxas's right and the back of his hips looks off. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF18 | Sora's bones 9, 38, 5 and 36 under his hips each carry 2 or 3 of his vertices, some on the other side of his body: small hanging pieces. Roxas's seat (5), back sides (20, 35) and front belt (224, 226, 228) map onto them. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF19 | With middle bones kept on middle Sora bones (5, 37, 39 on his hips, 228 on his spine) and the crotch panel half on the hips, a quarter on each thigh, the front looks right. From behind the butt looks flat and notched, and in a hanging pose a piece near his left hip sinks in. | bench model_swap --model roxas, your look | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -96,10 +97,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   (front) map to Sora's midline bone 165 under his chest, 3 to 4.9 units away, so his collar moves with it. Not the
   shoulders, which sit at X ±5; they look right after the arm fix (RF14). Source: OpenKH reader, 2026-12-19. To
   verify: only if the collar looks wrong in a later look; it showed nothing in yours.
-- **The crotch follows Sora's left belt chain:** (RL9): Confirmed in part: the pull to his left came from bone 27,
-  see RF16; on Sora's 3 the middle holds (RF17). Left: the seat's middle bone 5 rides Sora's right piece 38 (RF18;
-  the mirror 9 is 0.02 units farther) beside the panel, whose other neighbours follow the thighs. Source: OpenKH
-  reader, 2026-12-19. To verify: 5 on Sora's 3 and the panel shared with the thighs, no pull in a look.
+- **The crotch follows Sora's left belt chain:** (RL9): Confirmed in part: bone 27 pulled it left (RF16); the front
+  is right (RF19). Left: the back. Roxas's pieces under the pelvis with no twin and vertices below the hip joints
+  (5, 20, 35, 37, 39): 20 and 35 ride Sora's swinging 9 and 38, 5 sits rigid on the hips. Source: OpenKH reader,
+  2026-12-19. To verify: half on the hips, the rest on their side's thigh, the back right in a look.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -185,3 +186,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   run: FAIL). Automatic bench PASS; your look (224 s, no crash, files gone after): the middle holds, but a pull to
   his right and the back of the hips off (RF17). Reads: the panel's neighbours are the thighs (16, 31 on Sora's 24,
   53, mirrored), the pelvis and bone 5 on Sora's 38 (RF18). Pin kept uncommitted.
+- Hips, third try (uncommitted): middle stays middle (5, 37, 39 to Sora's 3, 228 to his spine 66; forced run FAIL)
+  and the panel half on the hips, a quarter on thighs 24 and 53 (forced run FAIL). Automatic bench PASS; your look
+  (307 s, no crash, files gone after): front right, back flat and notched, a piece near his left hip sinks in a
+  hanging pose (RF19). Reads: the seat's neighbours are the thighs and 20, 35 (on Sora's 9, 38); the family under
+  the pelvis is 5, 18, 20, 33, 35, 37, 39, and 18, 33 sit at the waistband (height 90-91, above the hip joints).
