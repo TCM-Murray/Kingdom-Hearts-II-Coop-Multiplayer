@@ -60,6 +60,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF13 | Sora's motion set names face slots by range trigger 23 only (slots 0 to 90, no frame trigger 4 or 5). On Roxas's tables slots 0-30 point to the same animations, 76 to a closed mouth as on Sora, 41, 42, 68, 78, 87, 88, 90 to nothing, 66 to an open mouth, 73 to a talk loop. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF14 | With each bone given its twin where the skeletons match (RF11), Roxas's elbows, hands and shoulders bend right in play: running, swings, a potion, the Keyblade raised. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF15 | With Roxas's face table entries for slots 0x9A-0xA4 emptied (8 entries), his mouth stays closed in the field and blinking still works: the open mouth came from the crown's slot. | bench model_swap --model roxas, your look | 2026-12-19 |
+| RF16 | Off Sora's bone 27, Roxas's crotch no longer stretches to his left. With the weights of Sora's nearest vertex instead (each follows one thigh, 24 or 53, the two middle ones tied), the middle splits open in wide stances. | bench model_swap --model roxas, your look | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -93,10 +94,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   (front) map to Sora's midline bone 165 under his chest, 3 to 4.9 units away, so his collar moves with it. Not the
   shoulders, which sit at X ±5; they look right after the arm fix (RF14). Source: OpenKH reader, 2026-12-19. To
   verify: only if the collar looks wrong in a later look; it showed nothing in yours.
-- **The crotch follows Sora's left belt chain:** (RL9): Roxas's crotch bones 37 and 39 (middle, 11 vertices) map to
-  Sora's bone 27, 12 to 14 units away at X +11.3 (Roxas's left), the end of a chain off his hip; none of their
-  parents has a twin (the hips differ). Likely the stretch to his left in your look. Source: OpenKH reader and your
-  screenshots, 2026-12-19. To verify: those vertices off bone 27, no stretch in a look.
+- **The crotch follows Sora's left belt chain:** (RL9): Confirmed in part: the pull to his left came from bone 27,
+  see RF16. Roxas's crotch bones 37 and 39 hang off 36 and 38 under his bone 3, which sits where Sora's 3 does with
+  the same parent (the pelvis); none of Sora's crotch vertices blends two bones. Source: OpenKH reader, 2026-12-19.
+  To verify: 37 and 39 on Sora's 3, the middle closed in a look.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -174,3 +175,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   crown slots emptied on Roxas's face (8 entries; 371bb9b). Forced runs: a wrong twin, an extra slot, the unpatched
   entry: all FAIL. Bench 3 automatic PASS (452,860 bytes, list 454,656); your look (352 s, no crash, files gone
   after): elbows, shoulders, hands, mouth right (RF14, RF15); a stretch at the crotch to his left (RL9).
+- Crotch, first try: vertices on bones over 10 units from their nearest Sora bone (37, 39; 11 vertices) took Sora's
+  nearest vertex's weights (thighs 24 and 53, up to 4.1 units; forced run: FAIL). Automatic bench PASS; your look
+  (271 s, no crash, files gone after): no pull to the left, but the middle opens wide (RF16). Not committed; the
+  script is back to 371bb9b.
