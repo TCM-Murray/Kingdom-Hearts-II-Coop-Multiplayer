@@ -25,7 +25,9 @@ Rules:
 Goal: the client player shows Roxas's model, built by us from the game's own files (the community model authors
 declined, 2026-12-19). Status (2026-12-19): built on the branch: the copy is the twin row, its forms the forms' twins, and
 the client's game swaps the names at the title, so each game shows the host Sora and the client Roxas in the field, every
-form and the HUD (RF38-RF40). Scenes show the other player as their own character too (RF41), close-ups included (RF47-RF49). Not yet: Anti, costume worlds, packaging.
+form and the HUD (RF38-RF40). Scenes show the other player as their own character too (RF41), close-ups included (RF47-RF49).
+In Valor, Wisdom, Master and Final his jacket and trousers take the form's colour (RF50, RF51). Not yet: Anti, costume
+worlds, packaging.
 Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
@@ -51,6 +53,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | The copy's Drive Form looks are the forms' twins, Sora's form rows when a twin's files are missing (`solo_copy.cpp`, `form_look.cpp`) | 841183f | `twin_area` PASS 10/10 + forced no-form-model; `second_blade --look`, `larxene_mem --look` PASS | In your game the friend's copy stays Roxas in Valor, Wisdom, Limit, Master and Final (Valor and Master with two Keyblades); Anti not checked yet |
 | The client plays Roxas: its game swaps each pair's model names at the title while co-op is on, back at a plain LOAD or NEW GAME; the twins used in its game only with the swap on; the scene twins find Sora's base body by id (`solo_copy.cpp`, `kh2coop.cpp`, `cutscene_twin.cpp`) | 25d06cc, 00c5004 | `twin_area` PASS 10/10 (four cells) + forced no-model, no-form-model; `apart --look`, `larxene_mem --look`, `second_blade --look` PASS; `twin_form --look` case 1 | On the friend's PC: Roxas in the field and every form, Roxas's HUD face, your chip as Sora, you as Sora; on yours: the friend as Roxas. In scenes the other player still shows the wrong character (next step) |
 | Scenes: the other player's body is its twin row, so each game shows the host as Sora and the client as Roxas (`cutscene_twin.cpp` PeerFormObject, `solo_copy.cpp`) | 704a0b7 | `twin_form --look` PASS for the host in Limit Form and for the friend in Limit Form, both recorded; forced no-model (the old look, no crash); `twin_area` PASS | In a scene, the friend as Roxas and you as Sora on both PCs, in the form each of you is in; close-ups of the friend still Sora's face |
+| Drive Form colours: Valor, Wisdom, Master and Final twins' HD clothes texture tinted (`tools/make_roxas` only, no `src`) | (this commit) | `roxas_client --record` PASS 12/12, frames of every form; a Valor-tinted close-up placed loose, `twin_form --closeup --record 40` PASS, frames | In your game the friend's Roxas in Valor red, Wisdom blue, Master yellow, Final white; Limit and the base plain; the friend sees the same on their own Roxas |
 | Close-ups: Sora's six close-up rows get twins; the client's swap covers them (all 13 pairs or none, a close-up needing no `.a.` file), and a scene's other-player close-up is its twin row (`solo_copy.cpp`, `cutscene_twin.cpp` PeerFormObject) | c3000b9 | `twin_form --look` PASS for host Limit / friend base and host base / friend Limit, recorded, file lists checked; forced no-closeup (client all Sora; the friend's close-up Sora in the host's game; no crash); `twin_area` 10/10, `look_back` 3/3 PASS | In a scene's close-ups, the friend as Roxas's close-up model and you as Sora's, on both PCs; nothing else changes |
 
 ## Findings (RF)
@@ -377,9 +380,27 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
     `look_back` 3/3 PASS. Branch DLL `9326ec928934` for the runs, the friend's `bd5fc71a6867` restored after. Debt
     counts unchanged: `__try` 392, hook lines 187, `shortcut:` 78, private `Read` helpers 0.
   - Size: each close-up twin is its own copy, 10.0 MB on disk (model and three HD textures), 3.2 MB zipped; the six
-    add 19.1 MB to the friend package (one shared file at packaging, RL11, would make it about 3 MB). Not loaded in a
-    game yet: the Valor, Wisdom, Master and Final close-up twins (save 45 allows only Limit Form), RF48 their only proof.
+    add 19.1 MB to the friend package (one shared file at packaging, RL11, would make it about 3 MB, plus the four
+    tinted forms' own clothes textures, below). Not loaded in a game yet: the Valor, Wisdom, Master and Final close-up
+    twins (save 45 allows only Limit Form), RF48 their only proof.
   - Known limit (since the scenes step): a scene that names Sora's body or close-up row directly (not the stand-ins,
     a few do: `cutscene_twin.cpp` IsSora) gets no other-player row, so its two Soras show Roxas in the client's game and
     Sora in the host's. Not seen in a run yet.
+  - Drive Form colours (your picks 2026-12-19: Valor red, Wisdom blue, Master yellow, Final white; Limit plain; Anti
+    later; natural but noticeable). Roxas's clothes have a texture of their own (RF50), so face, hair and skin are safe
+    by leaving the other textures alone. Prototype in Python first: each cloth pixel tinted in OKLab (its lightness
+    kept, so folds and shading stay), cloth told apart by colour (light, a little warm-yellow; metal, checks, the black
+    shirt, the red strap and the gutter untouched; the mask was tightened twice after a look at it). Written straight
+    over the look folder's HD copies, `roxas_client --record` (new: films the window, each form held 8 s with a side
+    step): the forms showed tinted with the model files unchanged (RF51). Soft and medium sets benched side by side:
+    medium picked, Master's yellow raised (chroma 0.12 to 0.15). Then `tools/make_roxas` step 3 tints the four form
+    twins' HD clothes texture (field `-0.dds`, close-up `-1.dds`), checking each is plain 32-bit BGRA, is its
+    texture's HD (shrunk, it matches it at 13.5 against 62.9 for the other), and that the folder's other textures are
+    Roxas's own. Its output matches the Python one byte for byte but for 3 bytes off by 1 (rounding); the plain twins'
+    textures are untouched. Master's jacket sits at the edge of what the screen can show (61% of its pixels have blue at
+    0, shading kept in red and green): more yellow needs a warmer hue or a lighter tone, not more chroma. Close-up seen
+    once: the Valor-tinted texture under the loose close-up (`twin_form --form-cases 0,3 --closeup --record 40`, PASS):
+    a red jacket, collar stripes and checks clean. Size: no change against today's build (each twin has its own copy);
+    at packaging the eight tinted textures can't be shared, about 1.2 MB each zipped. The 256-colour texture inside the
+    model stays plain (`shortcut:` in `make_roxas`).
   - Next: Anti (test command 18), a costume world, packaging.

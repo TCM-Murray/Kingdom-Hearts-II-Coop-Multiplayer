@@ -10,7 +10,7 @@
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, <out>_check/ with
 // Sora rebuilt and his own HD set (for a no-change bench), <out>_closeup/ with Roxas's close-up under Sora's close-up
 // name (step 2b, for a first look), and <out>_look/ with the look row (00objentry.bin plus the files it names, step 3
-// below). Exit code 1 if a check fails.
+// below; Valor, Wisdom, Master and Final twins with their clothes tinted). Exit code 1 if a check fails.
 using System.Numerics;
 using OpenKh.Kh2;
 using OpenKh.Kh2.Models;
@@ -99,7 +99,8 @@ CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
 (uint Sora, uint Twin)[] pairs = { (0x54, 0x5A5A), (0x55, 0x5A5B), (0x56, 0x5A5C), (0x57, 0x5A5D), (0x58, 0x5A5E),
                                    (0x59, 0x5A5F), (0x95D, 0x5A60) };
 // Sora's close-ups (base, Valor, Wisdom, Master, Final, Limit: RF46) and their twins: each twin's file is Roxas's
-// close-up from step 2b (his plain look in every form, your pick 2026-12-19); close-up rows load no .a. file.
+// close-up from step 2b (Valor's, Wisdom's, Master's and Final's HD clothes then tinted below); close-up rows load
+// no .a. file.
 (uint Sora, uint Twin)[] closeups = { (0x108, 0x5A61), (0xC8, 0x5A62), (0x5F9, 0x5A63), (0x5FA, 0x5A64), (0x5FB, 0x5A65),
                                       (0x97F, 0x5A66) };
 var all = pairs.Concat(closeups).ToArray();
@@ -184,6 +185,21 @@ foreach (var (soraId, _) in closeups) // the base close-up's build fits each for
     File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), hFile);
     CopyHd("H_EX510.mdlx", lookDir, twin + ".mdlx");
 }
+if (failures > 0) return 1;
+// Drive Form colours (your picks 2026-12-19: the medium set, Master's yellow a bit stronger; Limit and Anti stay plain):
+// each form twin's clothes texture (P_EX110's texture 0, H_EX510's 1: RF50) tinted in its HD copy, the one the PC game
+// draws (RF51). OKLCH hue in degrees, chroma, lightness scale. shortcut: the 256-colour texture inside the model stays
+// plain (a game without the HD textures would show plain clothes); tint its palette too if that's ever needed.
+var tints = new Dictionary<string, (double Hue, double Chroma, double Light)>
+{
+    ["BTLF"] = (27, 0.13, 0.72), ["MAGF"] = (258, 0.11, 0.78), ["TRIF"] = (86, 0.15, 0.93), ["ULTF"] = (250, 0.016, 1.10),
+};
+foreach (var (soraId, _) in all)
+    if (tints.TryGetValue(Name(gameRaw[soraId]).Split('_')[^1], out var tint))
+    {
+        var (src, clothes) = closeups.Any(p => p.Sora == soraId) ? ("H_EX510.mdlx", 1) : ("P_EX110.mdlx", 0);
+        TintClothes(src, clothes, Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx"), tint);
+    }
 if (failures > 0) return 1;
 File.WriteAllLines(Path.Combine(lookDir, "twins.txt"), all.Select(p => $"{p.Sora:X} {p.Twin:X} {Name(gameRaw[p.Sora])} {twinName[p.Sora]}"));
 Console.WriteLine($"{pairs.Length} body twin rows (Roxas with each body's motions and effects) and {closeups.Length} close-up " +
@@ -571,6 +587,88 @@ void CopyHd(string modelName, string dir, string asName = "P_EX100.mdlx")
     foreach (var f in Directory.GetFiles(Path.Combine(data, "remastered", "obj", modelName)))
         File.Copy(f, Path.Combine(hdOut, Path.GetFileName(f)));
     Console.WriteLine($"copied {Directory.GetFiles(hdOut).Length} HD textures ({modelName}) to {hdOut}");
+}
+
+// Writes src's HD texture n with its cloth tinted into hdDir (a copy of src's HD set). Checks first that the file is
+// plain 32-bit BGRA and is texture n's HD (shrunk, it matches texture n best of the model's textures); after, that the
+// folder's other textures are src's own. A pixel that isn't cloth keeps its bytes.
+void TintClothes(string src, int n, string hdDir, (double Hue, double Chroma, double Light) tint)
+{
+    var srcDir = Path.Combine(data, "remastered", "obj", src);
+    var raw = File.ReadAllBytes(Path.Combine(srcDir, $"-{n}.dds"));
+    var (w, h) = (BitConverter.ToInt32(raw, 16), BitConverter.ToInt32(raw, 12));
+    Check(BitConverter.ToInt32(raw, 88) == 32 && BitConverter.ToUInt32(raw, 92) == 0xFF0000 && BitConverter.ToUInt32(raw, 96) == 0xFF00
+          && BitConverter.ToUInt32(raw, 100) == 0xFF && raw.Length == 128 + w * h * 4, $"{src} -{n}.dds isn't plain 32-bit BGRA");
+    if (failures > 0) return;
+    var images = ModelTexture.Read(new MemoryStream(Bytes(ReadBar(Obj(src)), Bar.EntryType.ModelTexture))).Images;
+    double Off(int k) // mean RGB difference between the HD texture shrunk to texture k's size and texture k
+    {
+        var (idx, clut) = (images[k].GetData(), images[k].GetClut());
+        var sw = (int)Math.Sqrt((double)idx.Length * w / h);
+        if (sw * (idx.Length / sw) != idx.Length || w % sw != 0 || w / sw * (idx.Length / sw) != h) return double.MaxValue;
+        var f = w / sw;
+        double sum = 0;
+        for (var i = 0; i < idx.Length; i++)
+            for (var ch = 0; ch < 3; ch++) // HD bytes are B, G, R; the palette's R, G, B
+            {
+                double hd = 0;
+                for (var dy = 0; dy < f; dy++)
+                    for (var dx = 0; dx < f; dx++)
+                        hd += raw[128 + (((i / sw) * f + dy) * w + (i % sw) * f + dx) * 4 + 2 - ch];
+                sum += Math.Abs(hd / (f * f) - clut[idx[i] * 4 + ch]);
+            }
+        return sum / (idx.Length * 3);
+    }
+    var offs = Enumerable.Range(0, images.Count).Select(Off).ToList();
+    Check(offs.IndexOf(offs.Min()) == n, $"{src} -{n}.dds isn't texture {n}'s HD (mean differences {string.Join(", ", offs.Select(o => o.ToString("0.0")))})");
+    var output = (byte[])raw.Clone();
+    var cache = new Dictionary<int, int>();
+    var touched = 0;
+    for (var i = 128; i < raw.Length; i += 4)
+    {
+        var key = raw[i] | raw[i + 1] << 8 | raw[i + 2] << 16;
+        if (!cache.TryGetValue(key, out var bgr)) cache[key] = bgr = Tinted(raw[i + 2], raw[i + 1], raw[i], tint);
+        if (bgr < 0) continue;
+        (output[i], output[i + 1], output[i + 2]) = ((byte)bgr, (byte)(bgr >> 8), (byte)(bgr >> 16));
+        touched++;
+    }
+    File.WriteAllBytes(Path.Combine(hdDir, $"-{n}.dds"), output);
+    var names = Directory.GetFiles(srcDir).Select(Path.GetFileName).Order().ToList();
+    Check(Directory.GetFiles(hdDir).Select(Path.GetFileName).Order().SequenceEqual(names)
+          && names.Where(f => f != $"-{n}.dds").All(f => File.ReadAllBytes(Path.Combine(hdDir, f!)).SequenceEqual(File.ReadAllBytes(Path.Combine(srcDir, f!)))),
+        $"{hdDir}: a texture other than -{n}.dds differs from {src}'s");
+    Console.WriteLine($"{Path.GetFileName(hdDir)}: -{n}.dds tinted (hue {tint.Hue}, chroma {tint.Chroma}, lightness x{tint.Light}), " +
+                      $"{touched} of {w * h} pixels; its match to texture {n}: {offs[n]:0.0} (others {string.Join(", ", offs.Where((_, k) => k != n).Select(o => o.ToString("0.0")))})");
+}
+
+// One colour tinted in OKLab: it keeps its lightness (scaled) and takes the tint's hue and chroma, scaled by its own
+// chroma so the duller trousers stay duller than the jacket. Cloth is light, a little warm-yellow (Roxas's cream jacket
+// and beige trousers), neither near-grey (metal, checks, the black shirt) nor strongly coloured (the red strap, the
+// gutter); the weight eases in at those edges. -1 = not cloth (weight 0). Returns B | G << 8 | R << 16.
+int Tinted(int r, int g, int b, (double Hue, double Chroma, double Light) t)
+{
+    static double Lin(int c) { var x = c / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+    static int Srgb(double x)
+    {
+        x = Math.Clamp(x, 0, 1);
+        return (int)((x <= 0.0031308 ? x * 12.92 : 1.055 * Math.Pow(x, 1 / 2.4) - 0.055) * 255 + 0.5);
+    }
+    static double Smooth(double x, double a, double b) { var u = Math.Clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); }
+    var (lr, lg, lb) = (Lin(r), Lin(g), Lin(b));
+    var l = Math.Cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+    var m = Math.Cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+    var s = Math.Cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+    var (L, A, B) = (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                     0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+    var (C, hue) = (Math.Sqrt(A * A + B * B), (Math.Atan2(B, A) * 180 / Math.PI + 360) % 360);
+    var wt = Smooth(L, 0.36, 0.48) * Smooth(C, 0.020, 0.028) * (1 - Smooth(C, 0.09, 0.12)) * (1 - Smooth(Math.Abs(hue - 92), 28, 42));
+    if (wt <= 0) return -1;
+    var c = t.Chroma * Math.Clamp(C / 0.056, 0.55, 1.15);
+    var (L2, A2, B2) = (L + (L * t.Light - L) * wt, A + (c * Math.Cos(t.Hue * Math.PI / 180) - A) * wt, B + (c * Math.Sin(t.Hue * Math.PI / 180) - B) * wt);
+    var (l3, m3, s3) = (Math.Pow(L2 + 0.3963377774 * A2 + 0.2158037573 * B2, 3), Math.Pow(L2 - 0.1055613458 * A2 - 0.0638541728 * B2, 3),
+                        Math.Pow(L2 - 0.0894841775 * A2 - 1.2914855480 * B2, 3));
+    return Srgb(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3) | Srgb(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3) << 8
+           | Srgb(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3) << 16;
 }
 
 void Check(bool ok, string what)
