@@ -1,0 +1,236 @@
+// Roxas's body on Sora's skeleton (branch roxas-client-model, docs/ROXAS_BRANCH.md), built from this PC's own game
+// files with OpenKH's library. Nothing from the game goes into git (build/ is ignored); the friend package ships it.
+// Keeps Sora's P_EX100.mdlx (bones, part bones, shadow, collision: RL4), puts in Roxas's P_EX110 mesh groups with
+// their headers (RF5) and his texture entry as is (RF4), and moves his own weights to Sora's nearest weighted bone (RF6).
+// Self-check first: Sora rebuilt from his own mesh through the same code must decode back the same.
+// Run from the repo root: dotnet run --project tools/make_roxas [-- <data\kh2> <out dir>]
+// Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, and <out>_check/ with
+// Sora rebuilt and his own HD set (for a no-change bench). Exit code 1 if a check fails.
+using System.Numerics;
+using OpenKh.Kh2;
+using OpenKh.Kh2.Models;
+using OpenKh.Kh2.Models.VIF;
+
+var data = args.Length > 0 ? args[0] : @"D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\data\kh2";
+var outDir = args.Length > 1 ? args[1] : Path.Combine("build", "mod_assets", "roxas");
+var failures = 0;
+
+// 1. Self-check: Sora through the rebuild path, his own bones (identity map).
+var soraBar = ReadBar(Obj("P_EX100.mdlx"));
+var check = WriteMdlx(soraBar, Rebind(ReadModel(soraBar), ReadModel(ReadBar(Obj("P_EX100.mdlx"))), i => i), null);
+var soraSrc = ReadModel(ReadBar(Obj("P_EX100.mdlx")));
+Console.WriteLine($"Sora: {Extras(soraSrc)}");
+Verify("Sora rebuilt (self-check)", check, soraSrc, sameWeights: true);
+Kept("Sora rebuilt (self-check)", check, "P_EX100.mdlx");
+if (failures > 0) return 1;
+Save(outDir + "_check", check);
+CopyHd("P_EX100.mdlx", outDir + "_check");
+
+// 2. Roxas on Sora's skeleton.
+// shortcut: each Roxas bone goes to the nearest weighted Sora bone by rest place; those over 3 units away (RF6) may
+// bend oddly. If the bench shows it, take those vertices' weights from Sora's nearest surface instead.
+soraBar = ReadBar(Obj("P_EX100.mdlx")); // fresh: the self-check's write replaced its model entry
+var sora = ReadModel(soraBar);
+var roxBar = ReadBar(Obj("P_EX110.mdlx"));
+var rox = ReadModel(roxBar);
+var rm = ModelCommon.GetBoneMatrices(rox.Bones);
+var sm = ModelCommon.GetBoneMatrices(sora.Bones);
+var soraWeighted = Weighted(sora).Order().ToList();
+var map = Weighted(rox).ToDictionary(r => r, r => soraWeighted.MinBy(s => Vector3.Distance(rm[r].Translation, sm[s].Translation)));
+var far = map.Where(p => Vector3.Distance(rm[p.Key].Translation, sm[p.Value].Translation) > 3).OrderBy(p => p.Key).ToList();
+Console.WriteLine($"{map.Count} Roxas bones -> {map.Values.Distinct().Count()} Sora bones; {far.Count} over 3 units: " +
+                  string.Join(", ", far.Select(p => $"{p.Key}->{p.Value}")));
+var ties = map.Keys.Where(r =>
+{
+    var d = soraWeighted.Select(s => Vector3.Distance(rm[r].Translation, sm[s].Translation)).Order().Take(2).ToArray();
+    return d[1] - d[0] < 0.01f;
+}).Order().ToList();
+Console.WriteLine($"{ties.Count} ties (two Sora bones as near, lowest index taken): " + string.Join(", ", ties.Select(r => $"{r}->{map[r]}")));
+var roxFile = WriteMdlx(soraBar, Rebind(sora, rox, i => map[i]), Entry(roxBar, Bar.EntryType.ModelTexture).Stream);
+var roxSrc = ReadModel(ReadBar(Obj("P_EX110.mdlx")));
+Console.WriteLine($"Roxas: {Extras(roxSrc)}");
+Verify("Roxas on Sora's skeleton", roxFile, roxSrc, sameWeights: false); // rest places and packing only, not the weights
+Kept("Roxas on Sora's skeleton", roxFile, "P_EX110.mdlx");
+if (failures > 0) return 1;
+Save(outDir, roxFile);
+CopyHd("P_EX110.mdlx", outDir); // Roxas's texture entry is unchanged, so his HD set fits it under Sora's name (RL5)
+return 0;
+
+string Obj(string name) => Path.Combine(data, "obj", name);
+Bar ReadBar(string path) => Bar.Read(new MemoryStream(File.ReadAllBytes(path)));
+Bar.Entry Entry(Bar bar, Bar.EntryType type) => bar.First(e => e.Type == type);
+ModelSkeletal ReadModel(Bar bar) => ModelSkeletal.Read(Entry(bar, Bar.EntryType.Model).Stream);
+HashSet<int> Weighted(ModelSkeletal m) =>
+    m.Groups.SelectMany(g => g.Mesh.Vertices).SelectMany(v => v.BPositions).Select(b => b.BoneIndex).ToHashSet();
+
+// A mesh vertex at its rest place, weighted to Sora's bones (weights merged where two bones map to one).
+VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora)
+{
+    var c = new VifCommon.VifVertex
+    {
+        AbsolutePosition = v.Position, UvCoord = new VifCommon.UVCoord((short)v.U, (short)v.V), Color = v.Color, Normal = v.Normal
+    };
+    foreach (var w in v.BPositions.GroupBy(b => toSora(b.BoneIndex), b => b.Position.W))
+        c.RelativePositions.Add(new VifCommon.BoneRelativePosition
+        {
+            BoneIndex = w.Key, Weight = w.Sum(), Coord = ModelCommon.getRelativePosition(v.Position, bones[w.Key], w.Sum())
+        });
+    return c;
+}
+
+List<DmaVifPacket> Pack(VifMesh mesh)
+{
+    // OpenKH issue #1300: the packer can throw on many multi-weight vertices; a lower MEMORY_LIMIT avoids it.
+    for (var limit = 0xE0; ; limit -= 0x10)
+    {
+        VifProcessor.MEMORY_LIMIT = limit;
+        try { return VifProcessor.vifMeshToDmaVifPackets(mesh); }
+        catch (Exception e) when (limit > 0x40 && e.Message.Contains("size exceeded"))
+        {
+            Console.WriteLine($"  packer retry below 0x{limit:X}");
+        }
+    }
+}
+
+// Sora's model with src's mesh groups, as OpenKH's importer builds one (MdlxEditorImporter.replaceMeshModelSkeletal).
+ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> toSora)
+{
+    var bones = ModelCommon.GetBoneMatrices(soraModel.Bones);
+    var model = new ModelSkeletal
+    {
+        ModelHeader = soraModel.ModelHeader, TextureCount = src.TextureCount, Bones = soraModel.Bones,
+        BoneData = soraModel.BoneData, Shadow = soraModel.Shadow, Groups = new()
+    };
+    var address = VifUtils.calcBaseAddress(soraModel.Bones.Count, src.Groups.Count);
+    VifProcessor.LoadOptions(src.Groups.Select(g =>
+    {
+        bool colors = g.Mesh.Vertices.All(v => v.Color != null), normals = g.Mesh.Vertices.All(v => v.Normal != null);
+        return new VifProcessor.MeshOptions(colors, colors, normals, normals);
+    }).ToList());
+    foreach (var g in src.Groups)
+    {
+        var mesh = new VifMesh();
+        foreach (var t in g.Mesh.Triangles) // one vertex object per corner: VifFace writes its draw flag into the vertex
+            mesh.Faces.Add(new VifCommon.VifFace(Corner(g.Mesh.Vertices[t[0]], bones, toSora),
+                Corner(g.Mesh.Vertices[t[1]], bones, toSora), Corner(g.Mesh.Vertices[t[2]], bones, toSora)));
+        var group = VifProcessor.getSkeletalGroup(Pack(mesh), 0, address);
+        group.Header.AttributesBitfield = g.Header.AttributesBitfield; // the packer leaves these zero (RL2)
+        group.Header.TextureIndex = g.Header.TextureIndex;
+        group.Header.Alternative = g.Header.Alternative;
+        model.Groups.Add(group);
+        address += VifProcessor.getGroupSize(group);
+        VifProcessor.NextMeshOptions();
+    }
+    return model;
+}
+
+// Sora's file with the new model entry (and texture entry, if given); his collision stays.
+byte[] WriteMdlx(Bar bar, ModelSkeletal model, Stream texture)
+{
+    var modelEntry = Entry(bar, Bar.EntryType.Model);
+    var head = new byte[0x90]; // the reserved bytes before the model header, kept as they were
+    modelEntry.Stream.Position = 0;
+    modelEntry.Stream.ReadExactly(head);
+    var ms = new MemoryStream();
+    ms.Write(head);
+    model.Write(ms);
+    modelEntry.Stream = ms;
+    if (texture != null) Entry(bar, Bar.EntryType.ModelTexture).Stream = texture;
+    foreach (var e in bar) e.Stream.Position = 0;
+    var file = new MemoryStream();
+    Bar.Write(file, bar);
+    return file.ToArray();
+}
+
+// Reads the written file back and compares every triangle's corners with the source's: rest place, UVs, and (for the
+// self-check) the weights. Every vertex must weigh 1 in all and point at a real bone.
+void Verify(string name, byte[] file, ModelSkeletal src, bool sameWeights)
+{
+    var back = ReadModel(Bar.Read(new MemoryStream(file)));
+    Check(back.Groups.Count == src.Groups.Count, $"{name}: {back.Groups.Count} groups, want {src.Groups.Count}");
+    for (var gi = 0; gi < Math.Min(back.Groups.Count, src.Groups.Count); gi++)
+    {
+        var a = src.Groups[gi];
+        var b = back.Groups[gi];
+        Check(a.Header.AttributesBitfield == b.Header.AttributesBitfield && a.Header.TextureIndex == b.Header.TextureIndex,
+            $"{name} group {gi}: header bits");
+        Check(a.Mesh.Triangles.Count == b.Mesh.Triangles.Count,
+            $"{name} group {gi}: {b.Mesh.Triangles.Count} triangles, want {a.Mesh.Triangles.Count}");
+        for (var k = 0; k < Math.Min(a.Mesh.Triangles.Count, b.Mesh.Triangles.Count); k++)
+        {
+            var (ta, tb) = (a.Mesh.Triangles[k], b.Mesh.Triangles[k]); // same corners in the same turning order (winding)
+            Check(Enumerable.Range(0, 3).Any(r => Enumerable.Range(0, 3).All(j =>
+                    SameCorner(a.Mesh.Vertices[ta[j]], b.Mesh.Vertices[tb[(j + r) % 3]], sameWeights))),
+                $"{name} group {gi} triangle {k}: corners or winding differ");
+        }
+        foreach (var v in b.Mesh.Vertices)
+            Check(v.BPositions.All(p => p.BoneIndex >= 0 && p.BoneIndex < back.Bones.Count)
+                  && MathF.Abs(v.BPositions.Sum(p => p.Position.W) - 1) < 0.01f, $"{name} group {gi}: a vertex's weights are off");
+    }
+    Console.WriteLine($"{name}: {back.Groups.Count} groups, {back.Groups.Sum(g => g.Mesh.Triangles.Count)} triangles, " +
+                      $"{file.Length} bytes, {(failures == 0 ? "PASS" : "FAIL")}");
+}
+
+bool SameCorner(ModelCommon.UVBVertex x, ModelCommon.UVBVertex y, bool weights) =>
+    Vector3.Distance(x.Position, y.Position) < 0.01f && x.U == y.U && x.V == y.V && (!weights || SameWeights(x, y));
+
+bool SameWeights(ModelCommon.UVBVertex x, ModelCommon.UVBVertex y) => x.BPositions.Count == y.BPositions.Count &&
+    x.BPositions.All(p => y.BPositions.Any(q => q.BoneIndex == p.BoneIndex && MathF.Abs(q.Position.W - p.Position.W) < 0.001f));
+
+// What the build keeps from the game's files must come out byte for byte: the reserved head, bone data, bones, shadow
+// and collision from Sora's file, and the texture entry from its source.
+void Kept(string name, byte[] file, string textureSource)
+{
+    var (back, game) = (Bar.Read(new MemoryStream(file)), ReadBar(Obj("P_EX100.mdlx")));
+    Check(Bytes(back, Bar.EntryType.ModelCollision).SequenceEqual(Bytes(game, Bar.EntryType.ModelCollision)), $"{name}: collision changed");
+    Check(Bytes(back, Bar.EntryType.ModelTexture).SequenceEqual(Bytes(ReadBar(Obj(textureSource)), Bar.EntryType.ModelTexture)),
+        $"{name}: texture entry changed");
+    var (m1, m2) = (Bytes(game, Bar.EntryType.Model), Bytes(back, Bar.EntryType.Model));
+    var (h1, h2) = (ReadModel(game), ReadModel(back));
+    Check(m1.AsSpan(0, 0x90).SequenceEqual(m2.AsSpan(0, 0x90)), $"{name}: reserved head changed");
+    Check(m1.AsSpan(0x90 + (int)h1.BoneDataOffset, 0x120).SequenceEqual(m2.AsSpan(0x90 + (int)h2.BoneDataOffset, 0x120)),
+        $"{name}: bone data (part bones) changed");
+    Check(m1.AsSpan(0x90 + (int)h1.BoneOffset, h1.BoneCount * 64).SequenceEqual(m2.AsSpan(0x90 + (int)h2.BoneOffset, h2.BoneCount * 64)),
+        $"{name}: bones changed");
+    // the game's model entry ends in 16 zero bytes after the shadow; OpenKH's writer doesn't add them
+    var s1 = m1.AsSpan(0x90 + (int)h1.ModelHeader.Size);
+    var s2 = m2.AsSpan(0x90 + (int)h2.ModelHeader.Size);
+    Check(s2.Length <= s1.Length && s1[..s2.Length].SequenceEqual(s2) && !s1[s2.Length..].ContainsAnyExcept((byte)0),
+        $"{name}: shadow changed");
+    Console.WriteLine($"{name}: kept parts {(failures == 0 ? "PASS" : "FAIL")}");
+}
+
+byte[] Bytes(Bar bar, Bar.EntryType type)
+{
+    var s = Entry(bar, type).Stream;
+    var b = new byte[s.Length];
+    s.Position = 0;
+    s.ReadExactly(b);
+    return b;
+}
+
+string Extras(ModelSkeletal m) => $"{m.Groups.Count(g => g.Mesh.Vertices.Any(v => v.Color != null))} groups with vertex colours, " +
+                                   $"{m.Groups.Count(g => g.Mesh.Vertices.Any(v => v.Normal != null))} with normals";
+
+void CopyHd(string modelName, string dir)
+{
+    var hdOut = Path.Combine(dir, "remastered", "obj", "P_EX100.mdlx");
+    Directory.CreateDirectory(hdOut);
+    foreach (var f in Directory.GetFiles(hdOut, "*.dds")) File.Delete(f);
+    foreach (var f in Directory.GetFiles(Path.Combine(data, "remastered", "obj", modelName), "*.dds"))
+        File.Copy(f, Path.Combine(hdOut, Path.GetFileName(f)));
+    Console.WriteLine($"copied {Directory.GetFiles(hdOut).Length} HD textures ({modelName}) to {hdOut}");
+}
+
+void Check(bool ok, string what)
+{
+    if (!ok && failures++ < 20) Console.WriteLine("FAIL: " + what);
+}
+
+void Save(string dir, byte[] file)
+{
+    var path = Path.Combine(dir, "obj", "P_EX100.mdlx");
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllBytes(path, file);
+    Console.WriteLine("wrote " + path);
+}
