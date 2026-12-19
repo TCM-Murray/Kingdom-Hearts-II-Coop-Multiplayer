@@ -30,8 +30,8 @@ plain file swap in one bench copy, no DLL code. Blender is likely not needed: a 
 do the bind (session R1); headless Blender weight transfer stays the fallback if the weights look bad. Plan: Sora's own
 file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups with their headers, his own weights
 moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Script written (`tools/make_roxas`, uncommitted until a bench shows it
-in game): its self-check and the Roxas build pass, and four forced failures are caught. Bench 1 PASS (RF8). Bench 2 done (RF10):
-elbows pinch, shoulders off, mouth open. Next: the arm map's twins (RF11) and the crown slots (RL7), one build, one look.
+in game): its self-check and the Roxas build pass, and four forced failures are caught. Bench 1 PASS (RF8). Elbows, shoulders and
+mouth fixed (RF14, RF15); in your look he can't be told from Prologue Roxas. Left: a stretch at the crotch (RL9).
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -58,6 +58,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF11 | Roxas's arms match Sora's bone for bone (41 per side: Roxas's index + 23 on the left, + 6 on the right). The nearest-bone map put his upper-arm elbow bones 87 and 196 on Sora's forearms 79 and 171, and his hands 62 and 171 on Sora's wrist bones 82 and 174. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF12 | The crown slots (0x9A-0x9C, 0xA4, F121) reach Roxas's face tables: 0x9C (gold) points to his mouth animation 18 (sprite 12, open, teeth), 0x9B (silver) to his eye animation 27, 0x9A and 0xA4 nothing. On Sora they reach only his crown block. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF13 | Sora's motion set names face slots by range trigger 23 only (slots 0 to 90, no frame trigger 4 or 5). On Roxas's tables slots 0-30 point to the same animations, 76 to a closed mouth as on Sora, 41, 42, 68, 78, 87, 88, 90 to nothing, 66 to an open mouth, 73 to a talk loop. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF14 | With each bone given its twin where the skeletons match (RF11), Roxas's elbows, hands and shoulders bend right in play: running, swings, a potion, the Keyblade raised. | bench model_swap --model roxas, your look | 2026-12-19 |
+| RF15 | With Roxas's face table entries for slots 0x9A-0xA4 emptied (8 entries), his mouth stays closed in the field and blinking still works: the open mouth came from the crown's slot. | bench model_swap --model roxas, your look | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -86,14 +88,15 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   skeleton and moves. Source: OpenKH `ApdxService.cs`, `Pax.cs`, `anb.md`, 2026-12-19. To verify: Sora's `.a.us`
   with the swapped model puts effects on the right bones.
 
-- **The open mouth is the crown's slot:** (RL7): Roxas's mouth stayed open (RF10) because the gold crown slot 0x9C,
-  set at each room load (F121), starts his mouth animation 18 (RF12), which loops on an open sprite. Source: OpenKH
-  reader and bench 2's screenshots, 2026-12-19. To verify: Roxas's table entries for slots 154-164 emptied, mouth
-  closed in a bench.
+- **The open mouth is the crown's slot:** (RL7): Confirmed: see RF15.
 - **Roxas's collar follows one Sora bone:** (RL8): Roxas's collar bones 100 and 209 (neck sides, X ±2.8) and 219
   (front) map to Sora's midline bone 165 under his chest, 3 to 4.9 units away, so his collar moves with it. Not the
-  shoulders, which sit at X ±5. Source: OpenKH reader, 2026-12-19. To verify: your look after the arm fix (RF11);
-  if the shoulders still look off, look elsewhere.
+  shoulders, which sit at X ±5; they look right after the arm fix (RF14). Source: OpenKH reader, 2026-12-19. To
+  verify: only if the collar looks wrong in a later look; it showed nothing in yours.
+- **The crotch follows Sora's left belt chain:** (RL9): Roxas's crotch bones 37 and 39 (middle, 11 vertices) map to
+  Sora's bone 27, 12 to 14 units away at X +11.3 (Roxas's left), the end of a chain off his hip; none of their
+  parents has a twin (the hips differ). Likely the stretch to his left in your look. Source: OpenKH reader and your
+  screenshots, 2026-12-19. To verify: those vertices off bone 27, no stretch in a look.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -167,3 +170,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - Arms: RF11 (structural twins exist; the nearest-bone rule picked the forearm for the elbow bones). Shoulders: RL8.
 - Shoulders: RL8 first said bones 100, 209, 219 were the shoulders; their rest places say collar (X ±2.8 and front,
   Sora's shoulders at X ±5), so RL8 now says collar. Slot comparison and trigger scan written as RF13 (RL3's check).
+- Script: twins where the skeletons match (97 twins, 4 weighted bones moved: 62, 87, 171, 196; a6bed0d) and the
+  crown slots emptied on Roxas's face (8 entries; 371bb9b). Forced runs: a wrong twin, an extra slot, the unpatched
+  entry: all FAIL. Bench 3 automatic PASS (452,860 bytes, list 454,656); your look (352 s, no crash, files gone
+  after): elbows, shoulders, hands, mouth right (RF14, RF15); a stretch at the crotch to his left (RL9).
