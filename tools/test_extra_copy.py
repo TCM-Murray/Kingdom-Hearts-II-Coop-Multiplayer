@@ -386,8 +386,10 @@ Scenarios:
            itself should load Roxas for the player: loaded, Valor, Wisdom, Limit, Master, Final (each then Revert) and
            after a warp to 04/09; screenshots roxas_client_<case>_<stage>. PASS = at every stage the game's file list
            holds that body's twin at our size and none of Sora's own body files, every form taken, no crash. Anti
-           isn't reachable from the menu. [normal run]. --look-case game-table: FORCED FAILURE CASE, the look table
-           (nothing swapped): the player stays Sora.
+           isn't reachable from the menu. --record N: the window recorded N s from the load
+           (roxas_client_<case>.mp4), each form held 8 s more with a step to each side, for a look at its colours.
+           [normal run]. --look-case game-table: FORCED FAILURE CASE, the look table (nothing swapped): the player
+           stays Sora.
   objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
            (RL10) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
            and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
@@ -6527,6 +6529,8 @@ def roxas_client(copies, a, out):
     names = {1: "valor", 2: "wisdom", 3: "limit", 4: "master", 5: "final"}
     ours = (os.path.getsize(os.path.join(LOOK_SRC, "obj", LOOK_NAME + ".mdlx")) + 0x7FF) & ~0x7FF  # listed sizes round up to 2 KB
     load_both(copies, a.slot, a.room)
+    clip = os.path.join(OUT, f"roxas_client_{a.look_case}.mp4")
+    rec = record_window(one, clip, a.record) if a.record else None
 
     def stage(name, form):
         time.sleep(2.5)  # the Drive's or Revert's change of body
@@ -6549,6 +6553,9 @@ def roxas_client(copies, a, out):
                 revert_to_sora(one)
             continue
         ok.append(stage(names[f], f))
+        if rec:  # for the clip: the form once its Drive light is gone, then a step to each side (its side views)
+            time.sleep(3)
+            one.game.pad.run(["stick", "1", "0", "450", "wait", "1800", "stick", "-1", "0", "450", "wait", "1800"])
         revert_to_sora(one)
         end = time.time() + 10
         while time.time() < end and read_u(one, one.game.base + 0x9ACDD4, 1):
@@ -6558,6 +6565,10 @@ def roxas_client(copies, a, out):
     bench.wait("in 04/09", lambda: one.room() == (0x04, 0x09), 60, copies)
     time.sleep(8)
     ok.append(stage("warped", 0))
+    if rec:
+        rec.wait(a.record + 30)
+        bench.user32.SetWindowPos(one.hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, 3)
+        out.append(f"clip {clip} {os.path.getsize(clip) if os.path.exists(clip) else 0} bytes")
     alive = one.alive() and not one.crash
     good = all(ok) and alive
     out.append(f"stages {sum(ok)}/{len(ok)} with Roxas's body and no Sora body file, no crash {alive} -> "
@@ -22673,7 +22684,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
-    ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start
+    ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; roxas_client: from the load
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
     ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "no-closeup", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
