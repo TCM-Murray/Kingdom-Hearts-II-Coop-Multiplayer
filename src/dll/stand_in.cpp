@@ -638,7 +638,10 @@ void StandInSpawnStep() {
     // own is bound to the other player's (the ship fight's friend today, F1098) it is made hidden (g_partBound).
     const std::uint32_t partObj = obj == kLightCycle ? kLightCycleBike : obj == kSidecar ? kSidecarBike : 0;
     std::uintptr_t ourPart = 0;
-    const bool bike = partObj && InList(0, partObj, &ourPart), bound = bike && WorldSyncBoundTo(ourPart, nullptr);
+    // Only the ship fight's: world sync binds the friend's Light Cycle bike F_TR140 too (kept logs), and its stand-in
+    // bike shows there as before.
+    const bool bike = partObj && InList(0, partObj, &ourPart),
+               bound = bike && partObj == kSidecarBike && WorldSyncBoundTo(ourPart, nullptr);
     // The Keyblade from our own's object, only while ours is listed (its files are loaded then).
     std::uint32_t bladeObj = 0;
     if (std::uintptr_t ours = obj == kLightCycle ? CopyBladeOurWeapon() : 0; ours && InList(ours)) bladeObj = ObjId(ours);
