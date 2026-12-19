@@ -1,7 +1,8 @@
 // Roxas's body on Sora's skeleton (branch roxas-client-model, docs/ROXAS_BRANCH.md), built from this PC's own game
 // files with OpenKH's library. Nothing from the game goes into git (build/ is ignored); the friend package ships it.
 // Keeps Sora's P_EX100.mdlx (bones, part bones, shadow, collision: RL4), puts in Roxas's P_EX110 mesh groups with
-// their headers (RF5) and his texture entry as is (RF4), and moves his own weights to Sora's nearest weighted bone (RF6).
+// their headers (RF5) and his texture entry as is (RF4), and moves his own weights to each bone's twin where the two
+// skeletons match (RF11), else to Sora's nearest weighted bone (RF6).
 // Self-check first: Sora rebuilt from his own mesh through the same code must decode back the same.
 // Run from the repo root: dotnet run --project tools/make_roxas [-- <data\kh2> <out dir>]
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, and <out>_check/ with
@@ -27,8 +28,10 @@ Save(outDir + "_check", check);
 CopyHd("P_EX100.mdlx", outDir + "_check");
 
 // 2. Roxas on Sora's skeleton.
-// shortcut: each Roxas bone goes to the nearest weighted Sora bone by rest place; those over 3 units away (RF6) may
-// bend oddly. If the bench shows it, take those vertices' weights from Sora's nearest surface instead.
+// Each Roxas bone goes to its twin (same place in the same tree shape, walked down from the shared part bones: both
+// arms, RF11). shortcut: a bone without a twin goes to the nearest weighted Sora bone by rest place; those over 3
+// units away (RF6, hair, collar, hip pieces) may bend oddly. If a look shows it, take their vertices' weights from
+// Sora's nearest surface instead.
 soraBar = ReadBar(Obj("P_EX100.mdlx")); // fresh: the self-check's write replaced its model entry
 var sora = ReadModel(soraBar);
 var roxBar = ReadBar(Obj("P_EX110.mdlx"));
@@ -36,11 +39,24 @@ var rox = ReadModel(roxBar);
 var rm = ModelCommon.GetBoneMatrices(rox.Bones);
 var sm = ModelCommon.GetBoneMatrices(sora.Bones);
 var soraWeighted = Weighted(sora).Order().ToList();
-var map = Weighted(rox).ToDictionary(r => r, r => soraWeighted.MinBy(s => Vector3.Distance(rm[r].Translation, sm[s].Translation)));
+int Nearest(int r) => soraWeighted.MinBy(s => Vector3.Distance(rm[r].Translation, sm[s].Translation));
+var twins = Twins(rox, sora, rm, sm);
+foreach (var side in new[] { 16, 17 }) // the left and right collar: every bone of both arms has its twin (RF11)
+{
+    var arm = Under(rox, rox.BoneData.BoneReferences[side]);
+    Check(arm.All(twins.ContainsKey), $"arm {side}: {arm.Count(b => !twins.ContainsKey(b))} of {arm.Count} bones without a twin");
+}
+foreach (var (r, s) in twins) // a twin's parent is the parent's twin
+    if (twins.TryGetValue(rox.Bones[r].ParentIndex, out var tp)) Check(sora.Bones[s].ParentIndex == tp, $"twin {r}->{s}: parents differ");
+if (failures > 0) return 1;
+var map = Weighted(rox).ToDictionary(r => r, r => twins.TryGetValue(r, out var t) ? t : Nearest(r));
+var moved = map.Where(p => p.Value != Nearest(p.Key)).OrderBy(p => p.Key).ToList();
+Console.WriteLine($"{twins.Count} twins; {moved.Count} weighted bones moved from the nearest rule: " +
+                  string.Join(", ", moved.Select(p => $"{p.Key}: {Nearest(p.Key)}->{p.Value}")));
 var far = map.Where(p => Vector3.Distance(rm[p.Key].Translation, sm[p.Value].Translation) > 3).OrderBy(p => p.Key).ToList();
 Console.WriteLine($"{map.Count} Roxas bones -> {map.Values.Distinct().Count()} Sora bones; {far.Count} over 3 units: " +
                   string.Join(", ", far.Select(p => $"{p.Key}->{p.Value}")));
-var ties = map.Keys.Where(r =>
+var ties = map.Keys.Where(r => !twins.ContainsKey(r)).Where(r =>
 {
     var d = soraWeighted.Select(s => Vector3.Distance(rm[r].Translation, sm[s].Translation)).Order().Take(2).ToArray();
     return d[1] - d[0] < 0.01f;
@@ -62,6 +78,30 @@ Bar.Entry Entry(Bar bar, Bar.EntryType type) => bar.First(e => e.Type == type);
 ModelSkeletal ReadModel(Bar bar) => ModelSkeletal.Read(Entry(bar, Bar.EntryType.Model).Stream);
 HashSet<int> Weighted(ModelSkeletal m) =>
     m.Groups.SelectMany(g => g.Mesh.Vertices).SelectMany(v => v.BPositions).Select(b => b.BoneIndex).ToHashSet();
+
+// Roxas bone -> Sora bone at the same rest place, walked down both trees in step from each shared part bone; below a
+// bone whose children differ in number, or a child whose subtree size differs, nothing is paired.
+Dictionary<int, int> Twins(ModelSkeletal r, ModelSkeletal s, Matrix4x4[] rMat, Matrix4x4[] sMat)
+{
+    var twins = new Dictionary<int, int>();
+    void Walk(int a, int b)
+    {
+        if (Vector3.Distance(rMat[a].Translation, sMat[b].Translation) > 0.01f) return;
+        if (twins.TryGetValue(a, out var had)) { Check(had == b, $"bone {a} has two twins, {had} and {b}"); return; }
+        twins[a] = b;
+        var (ka, kb) = (Kids(r, a), Kids(s, b));
+        if (ka.Count != kb.Count) return;
+        for (var i = 0; i < ka.Count; i++)
+            if (Under(r, ka[i]).Count == Under(s, kb[i]).Count) Walk(ka[i], kb[i]);
+    }
+    for (var k = 0; k < r.BoneData.BoneReferences.Length; k++)
+        if (r.BoneData.BoneReferences[k] >= 0 && s.BoneData.BoneReferences[k] >= 0)
+            Walk(r.BoneData.BoneReferences[k], s.BoneData.BoneReferences[k]);
+    return twins;
+}
+
+List<int> Kids(ModelSkeletal m, int b) => Enumerable.Range(0, m.Bones.Count).Where(i => m.Bones[i].ParentIndex == b).ToList();
+HashSet<int> Under(ModelSkeletal m, int top) => Kids(m, top).SelectMany(k => Under(m, k)).Append(top).ToHashSet();
 
 // A mesh vertex at its rest place, weighted to Sora's bones (weights merged where two bones map to one).
 VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora)
