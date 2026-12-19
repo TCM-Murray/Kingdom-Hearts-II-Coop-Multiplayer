@@ -44,6 +44,7 @@
 #include "solo_copy.hpp"
 #include "spawn_sync.hpp"
 #include "world_census.hpp"
+#include "world_mirror.hpp"
 #include "world_sync.hpp"
 
 namespace kh2coop {
@@ -86,6 +87,10 @@ float g_askYaw = 0.0f;
 // the room's next spawn record and attaches it to its rider, bone 16386, flags 0: F848). Kept by the stand-in's
 // rule: used only while in the game's actor list with the object it was made as; forgotten with the stand-in.
 std::uintptr_t g_part = 0;
+std::uint32_t g_partObj = 0;  // the object it was made as: the Light Cycle's bike or the ship fight's
+// The ship fight's bike is hidden while our own bike is bound to the other player's (F1098: that one shows theirs).
+// Read each frame: world sync bound it 15 ms after the stand-in was made in one bench run (2026-12-19).
+bool g_partBound = false;
 // Its Keyblade, the same way and by the same rule (the game builds one only as a player's weapon 0, at that
 // player's spawn: F854). Made from our own Keyblade's object, whose files are loaded while ours is listed.
 std::uintptr_t g_blade = 0;
@@ -133,6 +138,8 @@ std::uintptr_t g_ourBike = 0;
 constexpr std::uint32_t kLightCycle = 0x5F5;      // P_EX100_TR_LIGHTCYCLE
 constexpr std::uint32_t kLightCycleBike = 0x654;  // F_TR140
 constexpr int kBladeBone = 178;                   // the Keyblade's attach on the cycle's rider (F848)
+constexpr std::uint32_t kSidecar = 0x840;         // P_EX100_SIDECAR, the ship fight's Sora (F211)
+constexpr std::uint32_t kSidecarBike = 0x841;     // B_EX270_SIDECAR, its ride (F1374)
 
 // The copy's ride (TODO 5.36, your picks 2026-11-26): where the copy is made from a directly spawned body
 // (solo_copy.cpp: Agrabah's carpet riders, the Light Cycle, the sidecar), the room's ride record makes only our ride. A
@@ -182,8 +189,8 @@ bool InList(std::uintptr_t x, std::uint32_t object = 0, std::uintptr_t* found = 
 }
 
 // Our own body's object where the room makes no copy of the other player and both ride the same thing, else 0: our ship
-// while we fly the World Map (the list head is the map's ship there, F760), or the Light Cycle (its room spawns the
-// cycle's Sora by its own object, not the PLAYER record the copy is made from, F843).
+// while we fly the World Map (the list head is the map's ship there, F760), the Light Cycle or the ship fight's Sora
+// (their rooms spawn Sora by its own object, not the PLAYER record the copy is made from: F843, F211).
 std::uint32_t OurMapShip() {
     std::uint8_t world = 0, inField = 0;
     std::uintptr_t head = 0;
@@ -191,7 +198,7 @@ std::uint32_t OurMapShip() {
         !ReadAny(ExeBase() + game::kListHead, &head) || !head)
         return 0;
     std::uint32_t object = ObjId(head);
-    return world == game::kWorldMap || object == kLightCycle ? object : 0;
+    return world == game::kWorldMap || object == kLightCycle || object == kSidecar ? object : 0;
 }
 
 // trap_obj_hide (1/133) / trap_obj_show (1/134), the game's own script calls, on an actor.
@@ -235,7 +242,7 @@ bool BladeOurs() {
 
 // The stand-in's part with it (trap_obj_hide on the rider isn't known to hide what is attached to it).
 void ShowPart(bool shown) {
-    if (g_part && InList(g_part) && ObjId(g_part) == kLightCycleBike) SetShown(g_part, shown);
+    if (g_part && InList(g_part) && ObjId(g_part) == g_partObj) SetShown(g_part, shown && !g_partBound);
     // The Keyblade only hides with it: showing it is the motion's business (StandInFrame).
     if (!shown && g_bladeShown && BladeOurs()) {
         SetShown(g_blade, false);
@@ -476,7 +483,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     g_peerCaptureForm = false;
     if (g_on < 0) {
         g_on = EnvInt("KH2COOP_STAND_IN", 1) == 1;
-        Log("stand-in: %s", g_on ? "on (the other player's die or card shows on their copy; their World Map ship and Light Cycle)"
+        Log("stand-in: %s", g_on ? "on (the other player's die or card shows on their copy; their World Map ship, Light Cycle and ship fight rider)"
                                  : "off (STAND_IN=0)");
     }
     ++g_frame;
@@ -499,7 +506,17 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
         g_bodyShown = false;
     }
     // Its parts by the same rule, each frame: StandInAfterUpdate writes to them.
-    if (g_part && (!InList(g_part) || ObjId(g_part) != kLightCycleBike)) g_part = 0;
+    if (g_part && (!InList(g_part) || ObjId(g_part) != g_partObj)) g_part = 0;
+    if (g_part && g_partObj == kSidecarBike) {
+        std::uintptr_t ours = 0;
+        const bool bound = InList(0, kSidecarBike, &ours, g_part) && WorldSyncBoundTo(ours, nullptr);
+        if (bound != g_partBound) {
+            g_partBound = bound;
+            if (g_bodyShown) SetShown(g_part, !bound);
+            Log("stand-in: our own ship fight bike %s the other player's: their stand-in's bike %s", bound ? "is bound to" : "is no longer bound to",
+                bound ? "hidden (ours shows theirs)" : "shown");
+        }
+    }
     if (g_blade && !BladeOurs()) {
         if (g_bladeHeld.at && !live::Unmoved(g_bladeHeld) && g_bladeRefused++ < 5)
             Log("stand-in: our Light Cycle's Keyblade %p forgotten: freed or something made at its address since we made "
@@ -556,14 +573,15 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
             }
         }
         if (!g_body) {
-            if (!g_ask && want != g_failedObj) {
+            // The ship fight's rider waits for its minigame: its bike is made with it (StandInSpawnStep, L2389).
+            if (!g_ask && want != g_failedObj && (want != kSidecar || WorldMirrorShipFightRuns())) {
                 for (int i = 0; i < 3; ++i) g_askAt[i] = at[i];
                 g_askAt[3] = 1.0f;
                 g_askYaw = at[5];
                 g_ask = want;
                 Log(copy ? "stand-in: the other player is captured as object %#x: making it on their copy"
                          : "stand-in: the other player rides as we do where no copy is made (the World Map's ship, the "
-                           "Light Cycle): making theirs (object %#x)", want);
+                           "Light Cycle, the ship fight): making theirs (object %#x)", want);
             }
             return;
         }
@@ -616,8 +634,11 @@ void StandInSpawnStep() {
         Log("stand-in: object %#x not made: the actor factory didn't match at start", obj);
         return;
     }
-    // The bike only while our own is listed: then its files are loaded (the factory faults without them).
-    const bool bike = obj == kLightCycle && InList(0, kLightCycleBike);
+    // The bike only while our own is listed: then its files are loaded (the factory faults without them). Where our
+    // own is bound to the other player's (the ship fight's friend today, F1098) it is made hidden (g_partBound).
+    const std::uint32_t partObj = obj == kLightCycle ? kLightCycleBike : obj == kSidecar ? kSidecarBike : 0;
+    std::uintptr_t ourPart = 0;
+    const bool bike = partObj && InList(0, partObj, &ourPart), bound = bike && WorldSyncBoundTo(ourPart, nullptr);
     // The Keyblade from our own's object, only while ours is listed (its files are loaded then).
     std::uint32_t bladeObj = 0;
     if (std::uintptr_t ours = obj == kLightCycle ? CopyBladeOurWeapon() : 0; ours && InList(ours)) bladeObj = ObjId(ours);
@@ -625,7 +646,7 @@ void StandInSpawnStep() {
     __try {
         made = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, g_askAt, g_askYaw);
         if (made && bike) {
-            part = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(kLightCycleBike | kSceneActor, g_askAt, g_askYaw);
+            part = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(partObj | kSceneActor, g_askAt, g_askYaw);
         }
         if (made && bladeObj) {
             blade = reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(bladeObj | kSceneActor, g_askAt, g_askYaw);
@@ -641,6 +662,9 @@ void StandInSpawnStep() {
     }
     g_body = made;
     g_part = part;
+    g_partObj = part ? partObj : 0;
+    g_partBound = part && bound;
+    if (g_partBound) SetShown(part, false);
     g_blade = blade;
     g_bladeObj = blade ? bladeObj : 0;
     g_bladeHeld = blade ? live::TakeActor(blade) : live::Held{};
@@ -650,9 +674,10 @@ void StandInSpawnStep() {
         Log("stand-in: the other player's Light Cycle: its Keyblade (our own's object %#x) %s at %p (held %s)", bladeObj,
             blade ? "made and attached to its hand" : bladeObj ? "NOT made" : "not made: ours isn't in the actor list",
             reinterpret_cast<void*>(blade), g_bladeHeld.at ? "taken" : "not taken");
-    if (obj == kLightCycle)
-        Log("stand-in: the other player's Light Cycle: its bike (object %#x) %s", kLightCycleBike,
-            part ? "made (placed with it each frame)" : bike ? "NOT made" : "not made: ours isn't in the actor list");
+    if (partObj)
+        Log("stand-in: the other player's %s: its bike (object %#x) %s", obj == kSidecar ? "ship fight rider" : "Light Cycle",
+            partObj, !part ? bike ? "NOT made" : "not made: ours isn't in the actor list"
+                   : bound ? "made, hidden: our own is bound to theirs and shows it" : "made (placed with it each frame)");
     g_bodyShown = true;  // made visible
     ++g_made;
     Log("stand-in: made object %#x as a cutscene actor at exe+0x%llX (%u made; in the game's actor list: %s)", obj,
@@ -715,6 +740,63 @@ void StandInCopyPlaced(std::uintptr_t copy) {
     if (g_rideCopy && g_copyRide && copy == g_rideCopy) PlaceCopyRide();
 }
 
+// The ship fight (TODO 1.50, your pick 2026-12-19: pinned like the game): the other player's rider rides our own path.
+// The game moves its rider each frame in the path's frame with the forward (local z) set to 1000 (L2401). The other
+// player's place, ~100 ms old at up to 300 units a frame, trailed behind on each travel and shook (your look): so its
+// side and up offsets are kept and its forward is ours, as the game does its own. Only while the stand-in has its own
+// bike (not where ours is bound and shows theirs, F1098). Once a frame, so the rider and its bike take one place. Its
+// forward is our own Sora's (it read 1033.7 and 948.4 on a bench, not 1000 exactly), so the two ride level; only while
+// ours reads near 1000 (the matrix's layout checked), else the plain pose.
+std::uint64_t g_pinFrame = ~0ull, g_pinReport = 0;
+float g_pinAt[3] = {};
+bool g_pinOk = false;
+std::uint32_t g_pinRefused = 0, g_pinLogs = 0, g_pinFrames = 0;
+float g_pinMoveMax = 0.0f;
+
+float AlongRow(const float m[16], const float p[3], int row) {  // p's coordinate on the matrix's row axis
+    const float* a = m + 4 * row;
+    const float n = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+    return n > 1e-6f ? ((p[0] - m[12]) * a[0] + (p[1] - m[13]) * a[1] + (p[2] - m[14]) * a[2]) / n : 0.0f;
+}
+
+const float* PlaceOf() {
+    if (g_pinFrame == g_frame) return g_pinOk ? g_pinAt : g_shipAt;
+    g_pinFrame = g_frame;
+    g_pinOk = false;
+    float m[16], own[3];
+    std::uintptr_t ours = 0;
+    if (g_bodyObj != kSidecar || !g_part || g_partBound || !WorldMirrorShipPath(m) ||
+        !ReadAny(ExeBase() + game::kListHead, &ours) || !ours || ObjId(ours) != kSidecar)
+        return g_shipAt;
+    for (int i = 0; i < 3; ++i)
+        if (!ReadAny(ours + kActorEntity + kEntityPos + 4 * i, &own[i])) return g_shipAt;
+    const float ownZ = AlongRow(m, own, 2);
+    if (std::fabs(ownZ - 1000.0f) > 200.0f) {
+        if (g_pinRefused++ < 10)
+            Log("stand-in: the ship fight's rider not pinned to our path: our own Sora reads %.1f forward in it, not "
+                "1000 (%u so far)", ownZ, g_pinRefused);
+        return g_shipAt;
+    }
+    const float side = AlongRow(m, g_shipAt, 0), up = AlongRow(m, g_shipAt, 1);
+    for (int i = 0; i < 3; ++i) g_pinAt[i] = side * m[i] + up * m[4 + i] + ownZ * m[8 + i] + m[12 + i];
+    g_pinOk = true;
+    const float moved = std::sqrt((g_pinAt[0] - g_shipAt[0]) * (g_pinAt[0] - g_shipAt[0]) +
+                                  (g_pinAt[1] - g_shipAt[1]) * (g_pinAt[1] - g_shipAt[1]) +
+                                  (g_pinAt[2] - g_shipAt[2]) * (g_pinAt[2] - g_shipAt[2]));
+    ++g_pinFrames;
+    g_pinMoveMax = std::max(g_pinMoveMax, moved);
+    if (g_pinLogs++ < 3)
+        Log("stand-in: the ship fight's rider pinned to our path (ours reads %.1f forward): side %.0f, up %.0f, "
+            "moved %.0f from their pose", ownZ, side, up, moved);
+    if (g_frame - g_pinReport >= 300) {  // every 5 s: how far behind or ahead their pose was (a travel's lag)
+        g_pinReport = g_frame;
+        Log("stand-in: the ship fight's rider pinned %u frames so far; the most it moved from their pose in the last "
+            "5 s: %.0f", g_pinFrames, g_pinMoveMax);
+        g_pinMoveMax = 0.0f;
+    }
+    return g_pinAt;
+}
+
 void StandInAfterUpdate(std::uintptr_t actor) {
     if (g_rideCopy && g_copyRide && actor && actor == g_copyRide) PlaceCopyRide();  // over its own rebuild
     // The stand-in's bike: placed where its rider is and facing its way, after its own update, as the rider is. The
@@ -724,7 +806,8 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     // The game just updated it, so it lives.
     if (g_shipPlace && actor && actor == g_part) {
         auto* entity = reinterpret_cast<float*>(actor + kActorEntity);
-        for (int i = 0; i < 3; ++i) entity[kEntityPos / 4 + i] = g_shipAt[i];
+        const float* at = PlaceOf();
+        for (int i = 0; i < 3; ++i) entity[kEntityPos / 4 + i] = at[i];
         entity[kEntitySin / 4] = g_shipAt[3];
         entity[kEntityCos / 4] = g_shipAt[4];
         entity[kEntityAngle / 4] = g_shipAt[5];
@@ -748,7 +831,8 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     // The game just updated this actor, so it lives; g_body only names one we made and found in the list.
     if (!g_shipPlace || !actor || actor != g_body) return;
     auto* entity = reinterpret_cast<float*>(actor + kActorEntity);
-    for (int i = 0; i < 3; ++i) entity[kEntityPos / 4 + i] = g_shipAt[i];
+    const float* at = PlaceOf();
+    for (int i = 0; i < 3; ++i) entity[kEntityPos / 4 + i] = at[i];
     entity[kEntitySin / 4] = g_shipAt[3];
     entity[kEntityCos / 4] = g_shipAt[4];
     entity[kEntityAngle / 4] = g_shipAt[5];
@@ -760,7 +844,7 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     std::uintptr_t ours = 0;
     if (!ReadAny(ExeBase() + game::kListHead, &ours) || !ours || ObjId(ours) != g_bodyObj) return;
     PlayFrom(actor, ours, g_shipMotion, g_shipBlend, g_shipFxTried, g_shipFx, g_shipCaptures,
-             g_bodyObj == kLightCycle ? "rider" : "ship");
+             g_bodyObj == kLightCycle || g_bodyObj == kSidecar ? "rider" : "ship");
 }
 
 // The Light Cycle's enemies (the Magnum Loaders) ride beside the player their script asks for each frame

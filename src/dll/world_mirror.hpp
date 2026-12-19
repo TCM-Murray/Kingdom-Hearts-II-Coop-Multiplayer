@@ -33,6 +33,8 @@ void WorldMirrorOnStatePacket(const char* buf, int n);    // a "KH2Y" packet: th
 // The field an effect script call sets (38 trap_effect_set_pos: its place; 41 set_dir: its rotation, set_dir's
 // result), 4 floats, through the game's own getter; null if none. `effect` must be a live effect.
 float* WorldMirrorFxField(int index, std::uintptr_t effect);
+bool WorldMirrorShipFightRuns();  // the ship fight's minigame is the current one and running (TODO 1.50)
+bool WorldMirrorShipPath(float m[16]);  // its current path matrix, while it runs (L2401)
 void WorldMirrorFrame();                                  // from WorldSyncFrame (game thread)
 
 }  // namespace kh2coop

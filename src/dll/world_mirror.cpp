@@ -1069,6 +1069,29 @@ void EndOwnTwin(const Event& e) {
 constexpr std::uintptr_t kMiniGameActive = 0x54, kPathState = 0x120;  // u8, s32 (L2387)
 bool g_testStageMiss = false;  // KH2COOP_TEST_STAGE_MISS=1 (bench only): each one refused, the not-there branch
 std::uint32_t g_stagesRun = 0;
+}  // namespace
+
+// The ship fight's minigame runs here: the current one is Ti::MG_EHSidecar and active. Its constructor seats the first
+// listed 0x841 once (L2389), so a stand-in bike made after this can't be taken for ours (stand_in.cpp, TODO 1.50).
+bool WorldMirrorShipFightRuns() {
+    std::uintptr_t mg = 0, vtable = 0;
+    std::uint8_t active = 0;
+    return ReadAny(ExeBase() + game::kMiniGame, &mg) && mg && ReadAny(mg, &vtable) &&
+           vtable == ExeBase() + game::kSidecarVtable && ReadAny(mg + kMiniGameActive, &active) && active;
+}
+
+// The ship fight's current path matrix (row vectors, the place in row 3: checked by stand_in.cpp each frame), if it runs.
+bool WorldMirrorShipPath(float m[16]) {
+    constexpr std::uintptr_t kPathMatrix = 0xC0;  // the current one; the previous at +0x80 (L2401)
+    std::uintptr_t mg = 0;
+    if (!WorldMirrorShipFightRuns() || !ReadAny(ExeBase() + game::kMiniGame, &mg) || !mg) return false;
+    for (int i = 0; i < 16; ++i)
+        if (!ReadAny(mg + kPathMatrix + 4 * i, &m[i])) return false;
+    return true;
+}
+
+namespace {
+
 bool StageCallTakes(const Event& e) {
     const std::uintptr_t exe = ExeBase();
     std::uintptr_t mg = 0, vtable = 0;

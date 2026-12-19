@@ -889,6 +889,105 @@ def ship(copies, a, out):
     return ok
 
 
+def ship_rider(copies, a, out):
+    """TODO 1.50 piece 1 (your picks 2026-12-19): each game shows the other player's ship fight rider as a stand-in (a
+    cutscene actor of P_EX100_SIDECAR 0x840), on a stand-in bike (B_EX270_SIDECAR 0x841) where its own bike isn't bound
+    to the other's (the friend's still is, F1098: it shows the host's there). Save 45, 12/16 programs 72. --human A: you
+    play the host's window (fly, Laser, past the first attack, where F211's real body crashed, and a stage move or
+    more); it ends when you open the pause (Start) in the host's window, at the fight's end or after 15 minutes. With
+    nobody: bosshp 1 and 40 Lasers a round, three rounds. Every 2 s each game's stand-in (a listed 0x840 that isn't its
+    own Sora) is read, its drawn place (+0x70) against the other game's Sora; both screenshot every 30 s. With
+    --env B:KH2COOP_GOD=0 (your god-off run) the friend's kept hits on its own Sora are read (the Light Cycle's rule,
+    TODO 1.340). PASS = no crash, the stand-in made in both games, the host's bike made, the friend's not (bound), the
+    median gap within 300 (a pose is ~50 ms old and a stage travels fast). --env KH2COOP_STAND_IN=0: no stand-in,
+    the FORCED FAILURE CASE."""
+    import statistics
+    host, friend = copies
+    load_both(copies, 45, (0x12, 0x12))
+    marks = {c.name: c.mark() for c in copies}
+    bench.warp(0x12, 0x16, 72)
+    bench.wait("both in the ship fight", lambda: all(c.room() == (0x12, 0x16) and c.game.sora() for c in copies),
+               90, copies)
+    if a.human == "A":
+        print("READY: copy A is yours (the ship fight: fly, Laser, a stage move or more; Start in A's window ends it)",
+              flush=True)
+    gaps = {c.name: [] for c in copies}
+    near = {c.name: [] for c in copies}  # the stand-in to this game's own Sora: pinned, only the side/up offset
+    found = {c.name: 0 for c in copies}
+    shots, t0 = 0, time.time()
+    end = t0 + (900 if a.human == "A" else 120)
+    rounds = 0
+
+    def standin(c):
+        acts = bench.actors(c)
+        head = acts[0][0] if acts else 0
+        return next((x for x, n in acts if n.startswith("P_EX100_SIDECAR") and x != head), 0)
+
+    while time.time() < end:
+        if any(c.crash or not c.alive() for c in copies):
+            break
+        hl = host.since(marks["A"])
+        if a.human == "A" and any("pause sync: our player opened the combat pause" in l for l in hl):
+            break
+        if any("our mission script ended the fight" in l for l in hl):
+            time.sleep(5)
+            break
+        if a.human != "A" and rounds < 3 and time.time() - t0 > 12 + rounds * 25:
+            bench.debug("A", 13, 1)
+            host.game.pad.run(["tap", "square", "wait", "200"] * 40)
+            rounds += 1
+        for c, other in ((host, friend), (friend, host)):
+            try:
+                x = standin(c)
+                theirs = other.game.sora()
+                if x and theirs:
+                    found[c.name] += 1
+                    p = f3(c, x + 0x70)
+                    gaps[c.name].append(math.dist(p, theirs[:3]))
+                    mine = c.game.sora()
+                    if mine:
+                        near[c.name].append(math.dist(p, mine[:3]))
+            except (OSError, struct.error):
+                pass
+        if time.time() - t0 > shots * 30:
+            for c in copies:
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"ship_rider_{c.name}_{shots}.png"))
+            shots += 1
+        time.sleep(2)
+    forced = any("KH2COOP_STAND_IN=0" in e for e in a.env)
+    ok = True
+    cut = lambda ls: [l[:12] + " " + l[13:190] for l in ls][:4]
+    for c in copies:
+        new = c.since(marks[c.name])
+        made = [l for l in new if "stand-in: made object 0x840" in l]
+        bike = [l for l in new if "ship fight rider: its bike" in l or "our own ship fight bike" in l]
+        g = gaps[c.name]
+        med = statistics.median(g) if g else None
+        nr = near[c.name]
+        pins = [l for l in new if "rider pinned to our path" in l or "rider not pinned" in l]
+        out.append(f"{c.name}: stand-in made {cut(made)}; bike {cut(bike)}; seen in {found[c.name]} samples, gap to the "
+                   f"other's Sora min/median/max {min(g) if g else '-'}/{med}/{max(g) if g else '-'}; to our own Sora "
+                   f"median/max {statistics.median(nr) if nr else '-'}/{max(nr) if nr else '-'}; pin lines {cut(pins)}; "
+                   f"crash {c.crash or '-'}")
+        # the host's shown; the friend's hidden while its own bike is bound (made hidden, or hidden once bound): its last word
+        want_bike = ("made (placed",) if c is host else ("made, hidden", "hidden (ours shows theirs)")
+        good = (c.alive() and not c.crash and bool(made) and bool(bike) and any(w in bike[-1] for w in want_bike) and
+                med is not None and med <= 300)
+        ok &= good
+    kept = [l for l in friend.all if "kept, no copy of us anywhere:" in l]
+    if kept:
+        m = re.search(r"dropped (\d+) \(kept, no copy of us anywhere: (\d+)\)", kept[-1])
+        out.append(f"friend: hits on its own Sora dropped / kept (last count): {m.groups() if m else kept[-1][:160]}")
+    out.append(f"stage calls in the host's game: {sum('trap 5/32' in l for l in host.since(marks['A']))}")
+    if forced:
+        none = all(not any("stand-in: made object 0x840" in l for l in c.since(marks[c.name])) for c in copies)
+        out.append(f"judge (TODO 1.50 piece 1, FORCED FAILURE CASE: STAND_IN=0): no stand-in in either game {none} -> "
+                   f"FAIL{' as meant' if none else ' (not as meant: check)'}")
+        return False
+    out.append(f"judge (TODO 1.50 piece 1): {'PASS' if ok else 'FAIL'} (how it looks is yours)")
+    return ok
+
+
 def ship_stage(copies, a, out):
     host, friend = copies
     forced = any("KH2COOP_TEST_STAGE_MISS=1" in e for e in a.env)
@@ -22010,7 +22109,7 @@ def hit_fx(copies, a, out):
 
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
 
 
 def main():
