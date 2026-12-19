@@ -41,7 +41,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 | Area | Commits | Bench on this PC | What to see on two PCs |
 |---|---|---|---|
-| The chip's face at Sora's spot (`party_hud.cpp` ScaledFace) | (uncommitted) | `roxas_look`, chip screenshot | The friend's chip in your game: Roxas's face where Sora's sits; Sora's own faces unchanged |
+| The chip's face at Sora's spot (`party_hud.cpp` ScaledFace) | (this commit, R2) | `roxas_look`, chip screenshot | The friend's chip in your game: Roxas's face where Sora's sits; Sora's own faces unchanged |
 | Test command 18 takes an object id (the copy's Roxas look) | 3280db9 | `roxas_look` PASS + 3 forced runs | Nothing: a test command only (dev tools need no two-PC check) |
 
 ## Findings (RF)
@@ -275,7 +275,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   branch DLL: PASS, the friend's chip shows Roxas (RF31). The friend's DLL is back; mod folder clean.
 - Not reached: Anti Form (not on the menu); costume worlds (no twins yet: 28 more bodies, each its own `.a.us`).
 - Your look: bodies and portrait right; the friend's chip sat too low (RF32: his face layout's built-in 6-unit move,
-  made for the big gauge, kept at full size in our half-size chip). Fix (uncommitted, waiting for your look):
+  made for the big gauge, kept at full size in our half-size chip). Fix (your OK 2026-12-19: 'as good as it can be'):
   `ScaledFace` leaves every face animation's move out of the chip's copy. `roxas_look` PASS; his eyes now level with
   Sora's, his jacket ends above the ring's bottom. Built fcb314e2c152; the friend's DLL is back. Debt counts: the
   `src` diff adds no `__try`, hook, `shortcut:`, address or read helper.

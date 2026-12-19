@@ -97,6 +97,7 @@ constexpr std::uint32_t kSeqdMagic = 0x44514553;                  // "SEQD"
 // sprite), +0x20 animation count, +0x24 offset (0x90 each), +0x28 animation group count, +0x2C offset
 // (0x24 each, last section: 4 groups end exactly at the file entry size 0x4EC for Sora and Goofy).
 constexpr std::uint32_t kSeqdPart = 0x14, kSeqdAnimGroup = 0x24;
+constexpr std::uint32_t kSeqdAnim = 0x90, kSeqdAnimMove = 0x10;  // an animation's s32 move X start, end, Y start, end
 
 // Third gauge (Ghidra 2026-10-13, session 30; VERIFIED_OFFSETS 'A third party gauge').
 constexpr std::uintptr_t kHudInit = 0x16C3A0;      // builds the HUD's gauges (from exe+0x168B30)
@@ -788,19 +789,24 @@ void ThirdInit() {
 }
 
 // Copies a SEQD layout into g_smallFace with every part's quad scaled by g_faceScale (around the
-// layout's origin, which the widget places in its ring). Null if it doesn't look like one.
+// layout's origin, which the widget places in its ring) and its animations' moves left out, so every face sits where
+// Sora's does (his are 0; the prologue Roxas's 6 down, made for the big gauge, sank him into the ring: RF32). Null if
+// it doesn't look like one.
 void* ScaledFace(const std::uint8_t* src) {
     std::uint32_t h[12];
     std::memcpy(h, src, sizeof(h));
     if (h[0] != kSeqdMagic) return nullptr;
     std::uint64_t size = static_cast<std::uint64_t>(h[11]) + static_cast<std::uint64_t>(h[10]) * kSeqdAnimGroup;
     std::uint64_t partsEnd = static_cast<std::uint64_t>(h[5]) + static_cast<std::uint64_t>(h[4]) * kSeqdPart;
-    if (size > sizeof(g_smallFace) || partsEnd > size) return nullptr;
+    std::uint64_t animsEnd = static_cast<std::uint64_t>(h[9]) + static_cast<std::uint64_t>(h[8]) * kSeqdAnim;
+    if (size > sizeof(g_smallFace) || partsEnd > size || animsEnd > size) return nullptr;
     std::memcpy(g_smallFace, src, static_cast<std::size_t>(size));
     for (std::uint32_t i = 0; i < h[4]; ++i) {
         auto* quad = reinterpret_cast<std::int32_t*>(g_smallFace + h[5] + i * kSeqdPart);
         for (int k = 0; k < 4; ++k) quad[k] = quad[k] * g_faceScale / 100;
     }
+    for (std::uint32_t i = 0; i < h[8]; ++i)
+        std::memset(g_smallFace + h[9] + i * kSeqdAnim + kSeqdAnimMove, 0, 4 * sizeof(std::int32_t));
     return g_smallFace;
 }
 
