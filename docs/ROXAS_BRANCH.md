@@ -61,6 +61,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF14 | With each bone given its twin where the skeletons match (RF11), Roxas's elbows, hands and shoulders bend right in play: running, swings, a potion, the Keyblade raised. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF15 | With Roxas's face table entries for slots 0x9A-0xA4 emptied (8 entries), his mouth stays closed in the field and blinking still works: the open mouth came from the crown's slot. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF16 | Off Sora's bone 27, Roxas's crotch no longer stretches to his left. With the weights of Sora's nearest vertex instead (each follows one thigh, 24 or 53, the two middle ones tied), the middle splits open in wide stances. | bench model_swap --model roxas, your look | 2026-12-19 |
+| RF17 | With Roxas's crotch bones 37 and 39 on Sora's bone 3 (his hips, where his legs hang), the middle no longer opens, but the crotch pulls to Roxas's right and the back of his hips looks off. | bench model_swap --model roxas, your look | 2026-12-19 |
+| RF18 | Sora's bones 9, 38, 5 and 36 under his hips each carry 2 or 3 of his vertices, some on the other side of his body: small hanging pieces. Roxas's seat (5), back sides (20, 35) and front belt (224, 226, 228) map onto them. | OpenKH reader on this PC's game files | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -95,9 +97,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   shoulders, which sit at X ±5; they look right after the arm fix (RF14). Source: OpenKH reader, 2026-12-19. To
   verify: only if the collar looks wrong in a later look; it showed nothing in yours.
 - **The crotch follows Sora's left belt chain:** (RL9): Confirmed in part: the pull to his left came from bone 27,
-  see RF16. Roxas's crotch bones 37 and 39 hang off 36 and 38 under his bone 3, which sits where Sora's 3 does with
-  the same parent (the pelvis); none of Sora's crotch vertices blends two bones. Source: OpenKH reader, 2026-12-19.
-  To verify: 37 and 39 on Sora's 3, the middle closed in a look.
+  see RF16; on Sora's 3 the middle holds (RF17). Left: the seat's middle bone 5 rides Sora's right piece 38 (RF18;
+  the mirror 9 is 0.02 units farther) beside the panel, whose other neighbours follow the thighs. Source: OpenKH
+  reader, 2026-12-19. To verify: 5 on Sora's 3 and the panel shared with the thighs, no pull in a look.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -179,3 +181,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   nearest vertex's weights (thighs 24 and 53, up to 4.1 units; forced run: FAIL). Automatic bench PASS; your look
   (271 s, no crash, files gone after): no pull to the left, but the middle opens wide (RF16). Not committed; the
   script is back to 371bb9b.
+- Crotch, second try: 37 and 39 pinned to their first parent Sora has (bone 3; rule: no twin, over 10 units; forced
+  run: FAIL). Automatic bench PASS; your look (224 s, no crash, files gone after): the middle holds, but a pull to
+  his right and the back of the hips off (RF17). Reads: the panel's neighbours are the thighs (16, 31 on Sora's 24,
+  53, mirrored), the pelvis and bone 5 on Sora's 38 (RF18). Pin kept uncommitted.
