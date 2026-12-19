@@ -2,7 +2,8 @@
 // files with OpenKH's library. Nothing from the game goes into git (build/ is ignored); the friend package ships it.
 // Keeps Sora's P_EX100.mdlx (bones, part bones, shadow, collision: RL4), puts in Roxas's P_EX110 mesh groups with
 // their headers (RF5) and his texture entry with the crown's slots emptied (RF12), and moves his own weights to each
-// bone's twin where the two skeletons match (RF11), else to Sora's nearest weighted bone (RF6).
+// bone's twin where the two skeletons match (RF11), else to Sora's nearest weighted bone (RF6); a body bone on Roxas's
+// middle whose nearest Sora bone is on one side goes to its first parent Sora has at the same place instead (RL9).
 // Self-check first: Sora rebuilt from his own mesh through the same code must decode back the same.
 // Run from the repo root: dotnet run --project tools/make_roxas [-- <data\kh2> <out dir>]
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, and <out>_check/ with
@@ -19,7 +20,7 @@ var failures = 0;
 
 // 1. Self-check: Sora through the rebuild path, his own bones (identity map).
 var soraBar = ReadBar(Obj("P_EX100.mdlx"));
-var check = WriteMdlx(soraBar, Rebind(ReadModel(soraBar), ReadModel(ReadBar(Obj("P_EX100.mdlx"))), i => i), null);
+var check = WriteMdlx(soraBar, Rebind(ReadModel(soraBar), ReadModel(ReadBar(Obj("P_EX100.mdlx"))), i => i, new()), null);
 var soraSrc = ReadModel(ReadBar(Obj("P_EX100.mdlx")));
 Console.WriteLine($"Sora: {Extras(soraSrc)}");
 Verify("Sora rebuilt (self-check)", check, soraSrc, sameWeights: true);
@@ -31,8 +32,10 @@ CopyHd("P_EX100.mdlx", outDir + "_check");
 // 2. Roxas on Sora's skeleton.
 // Each Roxas bone goes to its twin (same place in the same tree shape, walked down from the shared part bones: both
 // arms, RF11). shortcut: a bone without a twin goes to the nearest weighted Sora bone by rest place; those over 3
-// units away (RF6, hair, collar, hip pieces) may bend oddly. If a look shows it, take their vertices' weights from
-// Sora's nearest surface instead.
+// units away (RF6, hair, collar, hip pieces) may bend oddly. Middle stays middle: a body bone on Roxas's middle whose
+// nearest Sora bone is on one side (the crotch and seat took Sora's small hanging pieces, RL9, RF18) goes up its
+// parents to the first one Sora has (same place, parent at the same place), as Roxas's own rig hangs it. The head is
+// left out: the hair looks right. Bones on one side riding those pieces (20, 35, 224, 226) stay until a look says.
 soraBar = ReadBar(Obj("P_EX100.mdlx")); // fresh: the self-check's write replaced its model entry
 var sora = ReadModel(soraBar);
 var roxBar = ReadBar(Obj("P_EX110.mdlx"));
@@ -51,13 +54,41 @@ foreach (var (r, s) in twins) // a twin's parent is the parent's twin
     if (twins.TryGetValue(rox.Bones[r].ParentIndex, out var tp)) Check(sora.Bones[s].ParentIndex == tp, $"twin {r}->{s}: parents differ");
 if (failures > 0) return 1;
 var map = Weighted(rox).ToDictionary(r => r, r => twins.TryGetValue(r, out var t) ? t : Nearest(r));
+var head = Under(rox, rox.BoneData.BoneReferences[0]);
+bool Middle(float x) => MathF.Abs(x) < 0.5f;
+bool Body(int r) => !twins.ContainsKey(r) && !head.Contains(r) && Middle(rm[r].Translation.X);
+var pinned = map.Keys.Where(r => Body(r) && !Middle(sm[map[r]].Translation.X)).Order().ToList();
+foreach (var r in pinned)
+{
+    var a = (int)rox.Bones[r].ParentIndex;
+    while (a >= 0 && Same(a) < 0) a = rox.Bones[a].ParentIndex;
+    Check(a >= 0, $"bone {r}: no parent Sora has at the same place");
+    if (a >= 0) map[r] = Same(a);
+}
+Console.WriteLine($"{pinned.Count} middle bones on a one-sided Sora bone, moved to their first parent Sora has: " +
+                  string.Join(", ", pinned.Select(r => $"{r}->{map[r]}")));
+foreach (var r in map.Keys.Where(Body)) Check(Middle(sm[map[r]].Translation.X), $"middle bone {r} still on Sora's one-sided bone {map[r]}");
+// The crotch panel (37, 39; your pick 2026-12-19, RL9): half on the hips bone it's pinned to, a quarter on each thigh
+// (the Sora bones its neighbouring vertices follow on each side), so it bends a little with wide stances.
+var panel = new[] { 37, 39 };
+var around = rox.Groups.SelectMany(g => g.Mesh.Triangles.Select(t => t.Select(i => g.Mesh.Vertices[i]).ToList()))
+    .Where(c => c.Any(v => v.BPositions.Any(b => panel.Contains(b.BoneIndex))))
+    .SelectMany(c => c).SelectMany(v => v.BPositions).Select(b => b.BoneIndex).Where(b => !panel.Contains(b)).Select(b => map[b])
+    .Where(s => !Middle(sm[s].Translation.X)).ToList();
+int Thigh(int side) => around.Where(s => MathF.Sign(sm[s].Translation.X) == side).GroupBy(s => s).MaxBy(g => g.Count())?.Key ?? -1;
+var (left, right) = (Thigh(1), Thigh(-1));
+Check(left >= 0 && right >= 0 && Vector3.Distance(sm[left].Translation * new Vector3(-1, 1, 1), sm[right].Translation) < 0.01f,
+    $"the crotch panel's thighs {left} and {right} aren't a mirrored pair");
+if (failures > 0) return 1;
+var spread = panel.ToDictionary(r => r, r => new[] { (Bone: map[r], Share: 0.5f), (Bone: left, Share: 0.25f), (Bone: right, Share: 0.25f) });
+Console.WriteLine($"crotch panel {string.Join(", ", panel)}: half on {string.Join("/", panel.Select(r => map[r]).Distinct())}, a quarter each on thighs {left} and {right}");
 var moved = map.Where(p => p.Value != Nearest(p.Key)).OrderBy(p => p.Key).ToList();
 Console.WriteLine($"{twins.Count} twins; {moved.Count} weighted bones moved from the nearest rule: " +
                   string.Join(", ", moved.Select(p => $"{p.Key}: {Nearest(p.Key)}->{p.Value}")));
 var far = map.Where(p => Vector3.Distance(rm[p.Key].Translation, sm[p.Value].Translation) > 3).OrderBy(p => p.Key).ToList();
 Console.WriteLine($"{map.Count} Roxas bones -> {map.Values.Distinct().Count()} Sora bones; {far.Count} over 3 units: " +
                   string.Join(", ", far.Select(p => $"{p.Key}->{p.Value}")));
-var ties = map.Keys.Where(r => !twins.ContainsKey(r)).Where(r =>
+var ties = map.Keys.Where(r => !twins.ContainsKey(r) && !pinned.Contains(r)).Where(r =>
 {
     var d = soraWeighted.Select(s => Vector3.Distance(rm[r].Translation, sm[s].Translation)).Order().Take(2).ToArray();
     return d[1] - d[0] < 0.01f;
@@ -67,7 +98,7 @@ var crown = ModelTexture.Read(new MemoryStream(Bytes(soraBar, Bar.EntryType.Mode
 Check(crown.BaseSlotIndex == 0x9A && crown.MaximumSlotIndex == 0xA4, "Sora's third face block isn't the crown (F121, F122)");
 var roxTexture = NoSlots(Bytes(roxBar, Bar.EntryType.ModelTexture), crown.BaseSlotIndex, crown.MaximumSlotIndex);
 if (failures > 0) return 1;
-var roxFile = WriteMdlx(soraBar, Rebind(sora, rox, i => map[i]), new MemoryStream(roxTexture));
+var roxFile = WriteMdlx(soraBar, Rebind(sora, rox, i => map[i], spread), new MemoryStream(roxTexture));
 var roxSrc = ReadModel(ReadBar(Obj("P_EX110.mdlx")));
 Console.WriteLine($"Roxas: {Extras(roxSrc)}");
 Verify("Roxas on Sora's skeleton", roxFile, roxSrc, sameWeights: false); // rest places and packing only, not the weights
@@ -103,6 +134,15 @@ Dictionary<int, int> Twins(ModelSkeletal r, ModelSkeletal s, Matrix4x4[] rMat, M
         if (r.BoneData.BoneReferences[k] >= 0 && s.BoneData.BoneReferences[k] >= 0)
             Walk(r.BoneData.BoneReferences[k], s.BoneData.BoneReferences[k]);
     return twins;
+}
+
+// Roxas bone a's twin, or the one Sora bone at its place whose parent sits where a's parent does; -1 if none.
+int Same(int a)
+{
+    if (twins.TryGetValue(a, out var t)) return t;
+    bool At(int x, int y) => x < 0 || y < 0 ? x == y : Vector3.Distance(rm[x].Translation, sm[y].Translation) < 0.01f;
+    var found = Enumerable.Range(0, sora.Bones.Count).Where(s => At(a, s) && At(rox.Bones[a].ParentIndex, sora.Bones[s].ParentIndex)).ToList();
+    return found.Count == 1 ? found[0] : -1;
 }
 
 List<int> Kids(ModelSkeletal m, int b) => Enumerable.Range(0, m.Bones.Count).Where(i => m.Bones[i].ParentIndex == b).ToList();
@@ -144,13 +184,16 @@ byte[] NoSlots(byte[] tex, int lo, int hi)
 }
 
 // A mesh vertex at its rest place, weighted to Sora's bones (weights merged where two bones map to one).
-VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora)
+// A bone in spread hands its weight to several Sora bones by share.
+VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora, Dictionary<int, (int Bone, float Share)[]> spread)
 {
     var c = new VifCommon.VifVertex
     {
         AbsolutePosition = v.Position, UvCoord = new VifCommon.UVCoord((short)v.U, (short)v.V), Color = v.Color, Normal = v.Normal
     };
-    foreach (var w in v.BPositions.GroupBy(b => toSora(b.BoneIndex), b => b.Position.W))
+    var weights = v.BPositions.SelectMany(b => spread.TryGetValue(b.BoneIndex, out var sp)
+        ? sp.Select(x => (x.Bone, W: b.Position.W * x.Share)) : [(Bone: toSora(b.BoneIndex), W: b.Position.W)]);
+    foreach (var w in weights.GroupBy(b => b.Bone, b => b.W))
         c.RelativePositions.Add(new VifCommon.BoneRelativePosition
         {
             BoneIndex = w.Key, Weight = w.Sum(), Coord = ModelCommon.getRelativePosition(v.Position, bones[w.Key], w.Sum())
@@ -173,7 +216,7 @@ List<DmaVifPacket> Pack(VifMesh mesh)
 }
 
 // Sora's model with src's mesh groups, as OpenKH's importer builds one (MdlxEditorImporter.replaceMeshModelSkeletal).
-ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> toSora)
+ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> toSora, Dictionary<int, (int Bone, float Share)[]> spread)
 {
     var bones = ModelCommon.GetBoneMatrices(soraModel.Bones);
     var model = new ModelSkeletal
@@ -191,8 +234,8 @@ ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> 
     {
         var mesh = new VifMesh();
         foreach (var t in g.Mesh.Triangles) // one vertex object per corner: VifFace writes its draw flag into the vertex
-            mesh.Faces.Add(new VifCommon.VifFace(Corner(g.Mesh.Vertices[t[0]], bones, toSora),
-                Corner(g.Mesh.Vertices[t[1]], bones, toSora), Corner(g.Mesh.Vertices[t[2]], bones, toSora)));
+            mesh.Faces.Add(new VifCommon.VifFace(Corner(g.Mesh.Vertices[t[0]], bones, toSora, spread),
+                Corner(g.Mesh.Vertices[t[1]], bones, toSora, spread), Corner(g.Mesh.Vertices[t[2]], bones, toSora, spread)));
         var group = VifProcessor.getSkeletalGroup(Pack(mesh), 0, address);
         group.Header.AttributesBitfield = g.Header.AttributesBitfield; // the packer leaves these zero (RL2)
         group.Header.TextureIndex = g.Header.TextureIndex;
