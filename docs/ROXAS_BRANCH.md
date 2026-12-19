@@ -32,7 +32,7 @@ file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups 
 moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Script written (`tools/make_roxas`, uncommitted until a bench shows it
 in game): its self-check and the Roxas build pass, and four forced failures are caught. Bench 1 PASS (RF8). Elbows, shoulders and
 mouth fixed (RF14, RF15); in your look he can't be told from Prologue Roxas. The front and back of his hips look
-right (RF23); left: walking, the hips' weights look a bit off.
+right (RF23); left: walking, his legs look like stiff sticks where they meet the hips (RF23), kept for now (your call).
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -69,6 +69,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF21 | Sora's mesh rides one bone per vertex (all 9072 corners); Roxas's has 211 of 9366 corners on two. Sora's bone 3, where his legs and hip pieces hang, carries none of his vertices; bone 2 above it carries 539 (waist and hips). | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF22 | Sora's root (0) has two chains starting at its place: 1, 2, 3 for the hips and legs, 64 to 67 for the spine. Roxas's 41 starts his spine chain, but our nearest rule's tie (Sora's 2 and 65) sends its 124 corners to Sora's 2, a hip bone. | OpenKH reader on game files and our build | 2026-12-19 |
 | RF23 | With Roxas's pieces under the pelvis (5, 20, 35, 37, 39) on Sora's bone 2 alone, the front and back of his hips look right standing and hanging. Walking, the hips' weights look a bit off. | bench model_swap --model roxas, your look | 2026-12-19 |
+| RF24 | Sora's left leg: 3 pelvis, 10, 11 hip (Y 88), 12 knee (Y 58), 13-15 ankle (Y 15), 16 toes; his thigh skin rides 24, on a side branch (23, 24) from 11 at Y 73. Roxas's leg has the same shape (6, 7 hip, 8 knee, 9-11, 12); his thigh skin rides 16, which our build sends to Sora's 24. | OpenKH reader on this PC's game files | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -217,3 +218,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   no notch seen at the back middle, the front as before. Next: your look (`--human A`), started when you're at the pad.
 - Your look (`--human A`, 165 s, no crash, files gone after): front and back fixed, standing and hanging; walking, the
   weights look a bit off (RF23). Your screenshots: the front, the back, a hang and a walk. RL9 confirmed.
+- Walking, your read: his legs look like stiff rectangular sticks where they meet the hips; kept as is for now, players
+  won't spend the game watching him walk (your call). Read the band where the legs meet the hips (throwaway reader):
+  our build rides the bones Sora's own skin rides there (2, thighs 24 and 53, knees 12 and 41, RF24) and keeps
+  Roxas's own 7 two-bone places per leg (seat edge, knee). An idea for later, not built: give the thigh's top row a
+  small share of bone 2, as Roxas's own seat edge has (0.95 / 0.05).
