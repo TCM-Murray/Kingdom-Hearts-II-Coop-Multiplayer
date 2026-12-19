@@ -31,7 +31,8 @@ do the bind (session R1); headless Blender weight transfer stays the fallback if
 file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups with their headers, his own weights
 moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Script written (`tools/make_roxas`, uncommitted until a bench shows it
 in game): its self-check and the Roxas build pass, and four forced failures are caught. Bench 1 PASS (RF8). Elbows, shoulders and
-mouth fixed (RF14, RF15); in your look he can't be told from Prologue Roxas. Left: a stretch at the crotch (RL9).
+mouth fixed (RF14, RF15); in your look he can't be told from Prologue Roxas. The front and back of his hips look
+right (RF23); left: walking, the hips' weights look a bit off.
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -65,6 +66,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF18 | Sora's bones 9, 38, 5 and 36 under his hips each carry 2 or 3 of his vertices, some on the other side of his body: small hanging pieces. Roxas's seat (5), back sides (20, 35) and front belt (224, 226, 228) map onto them. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF19 | With middle bones kept on middle Sora bones (5, 37, 39 on his hips, 228 on his spine) and the crotch panel half on the hips, a quarter on each thigh, the front looks right. From behind the butt looks flat and notched, and in a hanging pose a piece near his left hip sinks in. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF20 | Putting Roxas's seat and back side pieces (5, 20, 35) half on the hips and half on their thigh left the back as it was: a deep notch at the back middle leaning to his left. The front stays slightly off but acceptable. The pieces near his hips look like his pockets, not a weight fault (your read). | bench model_swap --model roxas, your look | 2026-12-19 |
+| RF21 | Sora's mesh rides one bone per vertex (all 9072 corners); Roxas's has 211 of 9366 corners on two. Sora's bone 3, where his legs and hip pieces hang, carries none of his vertices; bone 2 above it carries 539 (waist and hips). | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF22 | Sora's root (0) has two chains starting at its place: 1, 2, 3 for the hips and legs, 64 to 67 for the spine. Roxas's 41 starts his spine chain, but our nearest rule's tie (Sora's 2 and 65) sends its 124 corners to Sora's 2, a hip bone. | OpenKH reader on game files and our build | 2026-12-19 |
+| RF23 | With Roxas's pieces under the pelvis (5, 20, 35, 37, 39) on Sora's bone 2 alone, the front and back of his hips look right standing and hanging. Walking, the hips' weights look a bit off. | bench model_swap --model roxas, your look | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -98,10 +102,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   (front) map to Sora's midline bone 165 under his chest, 3 to 4.9 units away, so his collar moves with it. Not the
   shoulders, which sit at X ±5; they look right after the arm fix (RF14). Source: OpenKH reader, 2026-12-19. To
   verify: only if the collar looks wrong in a later look; it showed nothing in yours.
-- **The crotch follows Sora's left belt chain:** (RL9): Confirmed in part: bone 27 pulled it left (RF16); the front
-  is acceptable (RF19, RF20). Left: a notch at the back middle leaning to his left, unchanged when 5, 20 and 35
-  moved (RF20), so other bones or vertices make it. Source: your looks, 2026-12-19. To verify: list the vertices at
-  the back middle below the seat and the bones they ride, compared with Sora's at the same spot.
+- **The crotch follows Sora's left belt chain:** (RL9): Confirmed: see RF16 and RF23.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -198,3 +199,21 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   screenshot after the first walk. Automatic bench PASS; your look (274 s, no crash, files gone after): back notch
   unchanged (RF20). Next: read the back middle's vertices (RL9) before another build; keep or drop the fourth try
   then.
+
+### R2 (2026-12-19): the back of the hips
+
+- Read the back of the hips in our fourth-try build with a throwaway OpenKH reader (scratchpad): the back middle rode
+  Sora's bone 3 half and each thigh a quarter. Sora's bone 3 carries none of his own vertices, bone 2 above it 539, and
+  his whole mesh is one bone per vertex (RF21). Roxas's 41 goes to Sora's hip bone 2 by a tie, not his spine's 65
+  (RF22; not the notch, left for later). RL9 rewritten.
+- Hips, fifth try (your pick A, uncommitted): the middle pieces' walk climbs on to the first Sora bone his own mesh
+  rides (3 -> 2), and Roxas's pieces under the pelvis (5, 20, 35, 37, 39) ride bone 2 alone; the thigh shares and their
+  code are gone (the fourth try's). New check: every weight lands on a bone Sora's mesh rides. Forced run (climb off,
+  scratch copy): FAIL on 5, 20, 35, 37, 39, exit 1, no Roxas file written. Build PASS: 452,220 bytes, corners on one
+  bone each except Roxas's own 211 two-bone ones. If the back still looks off: the waistband and belt pieces (18, 33,
+  224, 226) off Sora's small hanging bones (7, 36, 5) onto bone 2 next (your pick, option C).
+- Fifth try, automatic bench (`model_swap --model roxas`, save 59): PASS (65 s), list size 452,608 for the 452,220-byte
+  file, no crash, model files gone after. Screenshots `_back` and `_front` (standing, after the walk): the seat whole,
+  no notch seen at the back middle, the front as before. Next: your look (`--human A`), started when you're at the pad.
+- Your look (`--human A`, 165 s, no crash, files gone after): front and back fixed, standing and hanging; walking, the
+  weights look a bit off (RF23). Your screenshots: the front, the back, a hang and a walk. RL9 confirmed.
