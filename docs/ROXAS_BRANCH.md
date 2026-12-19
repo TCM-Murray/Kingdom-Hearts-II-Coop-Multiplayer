@@ -113,6 +113,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   verify: only if the collar looks wrong in a later look; it showed nothing in yours.
 - **The crotch follows Sora's left belt chain:** (RL9): Confirmed: see RF16 and RF23.
 - **How the game finds an object row:** (RL10): Confirmed: a new row at an unused id is found, see RF26. `exe+0x3DFEB0(objId)` keeps the id's low 28 bits, swaps party place ids (0x236-0x240, 0x2C0, 0x319, 0x31A, 0x3EE, 0x62A, 0x62B) for a member's, then `exe+0x3E0F10` binary-searches up to three id-sorted tables (pointers at `exe+0x2A25030`; count at +4, 0x60-byte rows from +8). Source: Ghidra, 2026-12-19. To verify: the id swaps by a breakpoint on `exe+0x3DFEB0` (Ghidra only).
+- **One file under many names:** (RL11): mod.yml's `multi` list writes one asset under every name it lists, so a package could carry one Roxas model and one HD set for all twins. Source: OpenKH `OpenKh.Patcher/PatcherProcessor.cs` and `docs/tool/GUI.ModsManager/creatingMods.md`, 2026-12-19. To verify: a Mods Manager build writes them under names the game lacks, and they load.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
