@@ -53,6 +53,7 @@
 #include "liveness.hpp"
 #include "party_hud.hpp"
 #include "puppet.hpp"
+#include "solo_copy.hpp"
 #include "world_sync.hpp"
 
 namespace kh2coop {
@@ -202,6 +203,7 @@ std::uint32_t FormObject(int form) {
 }
 
 int FormOf(std::uint32_t obj) {
+    obj = SoloCopySoraOf(obj);  // a twin row (Roxas branch) is its Sora body's form
     for (int f = 1; f <= 10; ++f)
         if (obj && FormObject(f) == obj) return f;
     return 0;
@@ -2106,7 +2108,9 @@ void FormLookDebugLimitGap() {
 
 std::uintptr_t FormLookCopyHolder(std::uint32_t obj, std::uintptr_t* pax) {
     if (pax) *pax = 0;
-    if (!FxOn() || !obj || g_fx.obj != obj || g_wearing != obj || !g_fx.copy || PuppetCloneActor() != g_fx.copy ||
+    // obj is the other game's own body; the copy may wear its twin (Roxas branch)
+    if (!FxOn() || !obj || SoloCopySoraOf(g_fx.obj) != obj || SoloCopySoraOf(g_wearing) != obj || !g_fx.copy ||
+        PuppetCloneActor() != g_fx.copy ||
         !CopyFxLive())
         return 0;
     if (pax) *pax = g_fx.pax;

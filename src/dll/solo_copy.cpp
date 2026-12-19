@@ -24,7 +24,7 @@
 // player's, into the player's group: an actor's group is its model's listed group (F352), and the Keyblade, motions
 // and effects it shares with our Sora sit in that group and the next (F378, L138). The player file area has about
 // 82 KB free (RF35), so it grows by the two files' sizes in the rooms that ask them (your pick 2026-12-19; the size
-// is a reservation, RL13, RL15). This step asks and grows only; the copy is still spawned as character 0's object.
+// is a reservation, RL13, RL15). The copy is then spawned as the twin once both files are loaded, else as before.
 
 #include "solo_copy.hpp"
 
@@ -157,27 +157,15 @@ void NoteRecord(const std::uint32_t* record, std::uintptr_t group, std::uint32_t
 // (exe+0x3BFBC0 sorts by actor+0xB91), so the Sora built last is the player. Built after ours, the copy took the
 // list head and the HUD's player entry (bench 03:13:48 and 03:16:56).
 // sameObject: a directly spawned body's copy keeps its record's object (the carpet rider's body and motions).
-std::uintptr_t AddExtraCopy(const std::uint32_t* playerRecord, std::uintptr_t group, bool sameObject) {
-    std::uintptr_t exe = ExeBase();
-    std::memcpy(g_extraRecord, playerRecord, kRecordSize);
-    auto* rec = reinterpret_cast<std::uint32_t*>(g_extraRecord);
-    std::uint32_t object = sameObject ? rec[0] & 0xFFFFFFF : *reinterpret_cast<const std::uint16_t*>(exe + kCharObjects);
-    rec[0] = (rec[0] & 0xF0000000u) | object;
-    std::uintptr_t actor = g_real(rec, group);
-    ++g_extraSpawned;
-    const auto* pos = reinterpret_cast<const float*>(g_extraRecord + 4);
-    std::uint8_t world = *reinterpret_cast<const volatile std::uint8_t*>(exe + game::kNow);
-    std::uint8_t room = *reinterpret_cast<const volatile std::uint8_t*>(exe + game::kNow + 1);
-    Log("extra copy: 0x%02X/0x%02X: Sora copy (object 0x%X%s) spawned beside the party at (%.0f, %.0f, %.0f), before "
-        "our Sora: %s (actor exe+0x%llX, #%u)", world, room, object, sameObject ? ", the room's own body" : "", pos[0],
-        pos[1], pos[2], actor ? "made" : "the game made nothing",
-        static_cast<unsigned long long>(actor ? actor - exe : 0), g_extraSpawned);
-    return actor;
-}
-
 std::uint32_t TwinOf(std::uint32_t objId) {  // its twin row when the table has it, else objId
     for (const auto& t : kTwins)
         if (t[0] == objId) return ObjRow(t[1]) ? t[1] : objId;
+    return objId;
+}
+
+std::uint32_t SoraOf(std::uint32_t objId) {  // the Sora body a twin row stands for, else objId
+    for (const auto& t : kTwins)
+        if (t[1] == objId) return t[0];
     return objId;
 }
 
@@ -263,6 +251,44 @@ void __fastcall HookObjectPreload(std::uint64_t objId, std::uint64_t group, int 
     }
 }
 
+// The copy's body: the twin of character 0's object once the room loaded both its files in the player's group (the
+// spawn reads them there, L149, F352), else that object as before (no twin row, files missing or not read yet).
+std::uint32_t CopyBody(std::uint32_t own) {
+    std::uint32_t twin = TwinOf(own);
+    std::uintptr_t ownRow = ObjRow(own), twinRow = twin != own ? ObjRow(twin) : 0;
+    if (!ownRow || !twinRow) return own;
+    char ownModel[48], twinModel[48], twinAus[48];
+    std::snprintf(ownModel, sizeof(ownModel), "obj/%.32s.mdlx", reinterpret_cast<const char*>(ownRow + 8));
+    std::snprintf(twinModel, sizeof(twinModel), "obj/%.32s.mdlx", reinterpret_cast<const char*>(twinRow + 8));
+    std::snprintf(twinAus, sizeof(twinAus), "obj/%.32s.a.", reinterpret_cast<const char*>(twinRow + 8));
+    std::uintptr_t o = PlayerAreaFile(ownModel, false), m = PlayerAreaFile(twinModel, false), a = PlayerAreaFile(twinAus, true);
+    int group = o ? ReadAt<int>(o + 0x48) : -1;
+    bool ready = m && a && ReadAt<std::uint8_t>(m + 1) == 3 && ReadAt<std::uint8_t>(a + 1) == 3 &&
+                 ReadAt<int>(m + 0x48) == group && ReadAt<int>(a + 0x48) == group;
+    if (!ready)
+        Log("copy twin: %s not loaded in the player's group (model %s, .a. file %s): the copy spawns as object 0x%X",
+            twinModel, m ? "listed" : "none", a ? "listed" : "none", own);
+    return ready ? twin : own;
+}
+
+std::uintptr_t AddExtraCopy(const std::uint32_t* playerRecord, std::uintptr_t group, bool sameObject) {
+    std::uintptr_t exe = ExeBase();
+    std::memcpy(g_extraRecord, playerRecord, kRecordSize);
+    auto* rec = reinterpret_cast<std::uint32_t*>(g_extraRecord);
+    std::uint32_t object = sameObject ? rec[0] & 0xFFFFFFF : CopyBody(ReadExe<std::uint16_t>(kCharObjects));
+    rec[0] = (rec[0] & 0xF0000000u) | object;
+    std::uintptr_t actor = g_real(rec, group);
+    ++g_extraSpawned;
+    const auto* pos = reinterpret_cast<const float*>(g_extraRecord + 4);
+    std::uint8_t world = *reinterpret_cast<const volatile std::uint8_t*>(exe + game::kNow);
+    std::uint8_t room = *reinterpret_cast<const volatile std::uint8_t*>(exe + game::kNow + 1);
+    Log("extra copy: 0x%02X/0x%02X: Sora copy (object 0x%X%s) spawned beside the party at (%.0f, %.0f, %.0f), before "
+        "our Sora: %s (actor exe+0x%llX, #%u)", world, room, object, sameObject ? ", the room's own body" : "", pos[0],
+        pos[1], pos[2], actor ? "made" : "the game made nothing",
+        static_cast<unsigned long long>(actor ? actor - exe : 0), g_extraSpawned);
+    return actor;
+}
+
 void CheckOurSoraLast(std::uintptr_t sora, std::uintptr_t copy) {
     std::uintptr_t exe = ExeBase();
     auto read = [exe](std::uintptr_t rva) { return *reinterpret_cast<const std::uintptr_t*>(exe + rva); };
@@ -321,6 +347,9 @@ void SoloCopyInit() {
                                                     "(KH2COOP_TWIN=1)" : "asked, the area NOT grown (KH2COOP_TWIN=2)")
                                : g_twinMode ? "OFF: the hook failed" : "off (KH2COOP_TWIN=0)");
 }
+
+std::uint32_t SoloCopyTwinOf(std::uint32_t objId) { return TwinOf(objId); }
+std::uint32_t SoloCopySoraOf(std::uint32_t objId) { return SoraOf(objId); }
 
 bool SoloCopyRideObject(std::uint32_t objId) {
     if (!objId || !g_rideCount) return false;

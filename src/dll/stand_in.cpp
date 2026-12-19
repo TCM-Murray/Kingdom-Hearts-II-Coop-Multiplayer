@@ -537,7 +537,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     std::uint32_t want = 0;
     if (copy && pose && pose->hasActor && pose->captured && pose->body) {
         std::uint32_t own = ObjId(copy);
-        if (own && pose->body != own) want = pose->body;
+        if (own && pose->body != SoloCopySoraOf(own)) want = pose->body;  // the copy may be the body's twin (Roxas branch)
         g_peerCaptureForm = want != 0;
     } else if (ourShip && pose && pose->hasActor && pose->body == ourShip) {
         want = ourShip;  // the other player flies the map too (in Gummi mode their pose has no actor)

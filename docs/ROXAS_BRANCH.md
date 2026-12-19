@@ -43,7 +43,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 |---|---|---|---|
 | The chip's face at Sora's spot (`party_hud.cpp` ScaledFace) | b8e41bb | `roxas_look`, chip screenshot | The friend's chip in your game: Roxas's face where Sora's sits; Sora's own faces unchanged |
 | Test command 18 takes an object id (the copy's Roxas look) | 3280db9 | `roxas_look` PASS + 3 forced runs | Nothing: a test command only (dev tools need no two-PC check) |
-| The copy's twin files asked with the player's, the player area grown (`solo_copy.cpp`) | (this commit, R2) | `twin_area` PASS 8/8 + 2 forced runs | Nothing new on screen (the copy is still Sora); both games load rooms, Drive, Revert and change Keyblade with no crash |
+| The copy's twin files asked with the player's, the player area grown (`solo_copy.cpp`) | 33f0829 | `twin_area` PASS 8/8 + 2 forced runs | Nothing new on screen (the copy is still Sora); both games load rooms, Drive, Revert and change Keyblade with no crash |
+| The copy spawns as Roxas's twin row; FormOf, the form shots' holder and the capture compare through the twin map (`solo_copy.cpp`, `form_look.cpp`, `stand_in.cpp`) | (this commit, R2) | `twin_area` PASS 10/10 + forced no-model; `apart --look`, `larxene_mem --look` PASS | The friend's copy in your game is Roxas from the room's load (no change on the friend's screen yet: their game shows you as Roxas too until the swap); in a form it is Sora's form body until the twin forms step |
 
 ## Findings (RF)
 
@@ -86,6 +87,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF35 | The player file area (groups 0x8FC-0x95F) is 0x419A00 bytes in world 04 (size at `exe+0x29FB430`, a u32). Sora's model, `.a.us` and `.mset` plus the Kingdom Key's three files take 4116 KB of it, leaving about 82 KB. | one-copy probe: load, warp, reload | 2026-12-19 |
 | RF36 | Our DLL puts the twin's model and `.a.us` in the player's group 0x8FC when the room asks the player's files (after `exe+0x3E0460`), and grows the player area by their sizes (0x419A00 to 0x50D200). They stay loaded through the host's Valor and Limit Form with their Reverts, a pause-menu Keyblade change and a warp. | two-copy bench `twin_area` | 2026-12-19 |
 | RF37 | With the twin's files asked and the player area not grown, its files overflow it (span 0x4F8800 vs 0x419A00). In one bench run the host's game then crashed at `exe+0x3B68E0` (a read of address 2) as the pause menu closed after a Keyblade change. | two-copy bench `twin_area`, KH2COOP_TWIN=2 | 2026-12-19 |
+| RF38 | The copy spawned as twin row 0x5A5A (its model and `.a.us` loaded in 0x8FC) is a working player copy in both games: it follows its player, wears Sora's form rows through Drives and Reverts and returns to 0x5A5A, and came through the 1000 Heartless and Data Larxene with nothing declined. | two-copy benches `twin_area`, `apart --look`, `larxene_mem --look` | 2026-12-19 |
 
 ## Leads (RL)
 
