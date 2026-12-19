@@ -81,6 +81,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF31 | The HUD portrait is the `face` pair (BAR types 0x18, 0x19) in the body's `.a.us`, its HD the folder's last texture (1024x512); every Sora body has its own. With the prologue Roxas's (`P_EX110.a.us`) the player's portrait shows him in every form, and the host's chip for the copy too. | benches `roxas_client`, `roxas_look`, screenshots | 2026-12-19 |
 | RF32 | The prologue Roxas's face layout moves every face animation 6 units down (`TranslateY`, animation +0x18/+0x1C); Sora's bodies move 0 (Space Paranoids and Timeless River: 1). At half size in our chip that sank Roxas into the ring; the chip's copy now leaves the moves out. | file read, bench `roxas_look` screenshots | 2026-12-19 |
 | RF33 | The game's object table sits in slot 0 of `exe+0x2A25030` from the title on (1900 rows, id-sorted, read-write memory in the exe image), at the same place through load, warp, back to the title and reload; slots 1 and 2 stay empty. | one-copy bench `objtable_probe` | 2026-12-19 |
+| RF34 | The object table file loads at `exe+0x2A254D0` into a packed area of the exe image: a 1907-row table pushes the next file down by 0x280 bytes, its pointers moved with it, instead of writing over it. The area's far end was not checked. | two one-copy probes, game vs look table | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -117,7 +118,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - **The crotch follows Sora's left belt chain:** (RL9): Confirmed: see RF16 and RF23.
 - **How the game finds an object row:** (RL10): Confirmed: a new row at an unused id is found, see RF26; the table in slot 0, slots 1 and 2 empty, see RF33. `exe+0x3E0F10` searches slots 0, 1, 2 in order, skips empty ones, first match wins. `exe+0x3DFEB0(objId)` keeps the id's low 28 bits, swaps party place ids (0x236-0x240, 0x2C0, 0x319, 0x31A, 0x3EE, 0x62A, 0x62B) for a member's, then `exe+0x3E0F10` binary-searches up to three id-sorted tables (pointers at `exe+0x2A25030`; count at +4, 0x60-byte rows from +8). Source: Ghidra, 2026-12-19. To verify: the id swaps by a breakpoint on `exe+0x3DFEB0` (Ghidra only).
 - **One file under many names:** (RL11): mod.yml's `multi` list writes one asset under every name it lists, so a package could carry one Roxas model and one HD set for all twins. Source: OpenKH `OpenKh.Patcher/PatcherProcessor.cs` and `docs/tool/GUI.ModsManager/creatingMods.md`, 2026-12-19. To verify: a Mods Manager build writes them under names the game lacks, and they load.
-- **Who fills the table slots:** (RL12): only `exe+0x3E0E00` (first empty slot; with all three full it writes to address 0, a crash), called only from `exe+0x3E0440` (`00objentry.bin`) in the one-time init `exe+0x39CAF0`; nothing clears a slot. So a table of ours in slot 1 would be searched and never displaced. Source: Ghidra, 2026-12-19. To verify: the DLL's own twin rows in slot 1 let the copy wear 0x5A5A with no table file.
+- **Who fills the table slots:** (RL12): only `exe+0x3E0E00` (first empty slot; with all three full it writes to address 0, a crash), called only from `exe+0x3E0440` (`00objentry.bin`) in the one-time init `exe+0x39CAF0`; nothing clears a slot. So a table of ours in slot 1 would be searched and never displaced. Source: Ghidra, 2026-12-19. To verify: the DLL's own twin rows in slot 1 let the copy wear 0x5A5A with no table file; that test fails today for our own reason: about 28 of our checks accept an object row only inside `exe..exe+0x3000000` (`puppet.cpp:275`).
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -281,8 +282,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   `ScaledFace` leaves every face animation's move out of the chip's copy. `roxas_look` PASS; his eyes now level with
   Sora's, his jacket ends above the ring's bottom. Built fcb314e2c152; the friend's DLL is back. Debt counts: the
   `src` diff adds no `__try`, hook, `shortcut:`, address or read helper.
-- DLL step, research (two code-reading agents, the table probe, Ghidra, one skeptic): the twin rows stay in the table
-  file as benched, not built by the DLL in slot 1 (RL12): about 28 of our checks trust the copy's row only inside the
+- DLL step, research (two code-reading agents, the table probe, Ghidra, one skeptic): recommended, the user's pick
+  pending: the twin rows in the table file as benched (RF34: no overwrite), not built by the DLL in slot 1 (RL12): about 28 of our checks trust the copy's row only inside the
   exe (`puppet.cpp:272`, `stand_in.cpp:166`, ...), so a row in our memory would make the copy count as dead. One map
   twin <-> Sora body for `FormOf`, `FormLookCopyHolder`, `stand_in.cpp:540` and the Drive preload; the client's swap
   at the title only, reversible, with the cutscene twins' Sora check by id 84 (`cutscene_twin.cpp:182`). Open: the

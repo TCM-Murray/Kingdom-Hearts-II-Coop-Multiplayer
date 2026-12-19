@@ -373,6 +373,8 @@ Scenarios:
   objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
            (RL10) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
            and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
+           --probe-look places the look table (1907 rows) as roxas_look does; each stage dumps 0x800 bytes from the end
+           of the game's 1900 rows to build/bench/extra_copy/objtable_<game|look>_<stage>.bin, to compare the two runs.
   guest_reserve TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah), nothing written: Aladdin (record 7) sent
            to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
            the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
@@ -6539,6 +6541,9 @@ def objtable_probe(copies, a, out):
         base = one.game.base
         slots = [read_u(one, base + OBJ_TABLES + 8 * k, 8) for k in range(3)]
         out.append(f"{stage}: room {one.room()}, slots {[hex(x) for x in slots]}")
+        if slots[0]:  # memory after the game's own 1900 rows (0x60 each, from +8): a bigger table must not land on it
+            with open(os.path.join(OUT, f"objtable_{'look' if a.probe_look else 'game'}_{stage.replace(' ', '_')}.bin"), "wb") as f:
+                f.write(peek.read(one.game.h, slots[0] + 8 + 0x60 * 1900, 0x800))
         for k, t in enumerate(slots):
             if not t:
                 continue
@@ -6552,7 +6557,7 @@ def objtable_probe(copies, a, out):
             name = raw[at * 0x60 + 8: at * 0x60 + 0x28].split(b"\0")[0].decode("latin-1") if at >= 0 else "-"
             out.append(f"    slot {k} at {t:#x} ({'in the exe' if base <= t < base + 0x4000000 else 'heap'}, {protect(t)}): "
                        f"version {ver}, {count} rows, ids {ids[0]:#x}..{ids[-1]:#x}, sorted {ids == sorted(ids)}, "
-                       f"row 0x54 at {t + 8 + at * 0x60:#x} model {name!r}, twins {sum(1 for i in ids if 0x5A5A <= i <= 0x5A60)}")
+                       f"rva {t - base:#x}, row 0x54 at {t + 8 + at * 0x60:#x} model {name!r}, twins {sum(1 for i in ids if 0x5A5A <= i <= 0x5A60)}")
 
     time.sleep(3)
     snap("title")
@@ -22414,6 +22419,7 @@ def main():
     ap.add_argument("scenario", choices=sorted(SCENARIOS))
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
+    ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
     ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
@@ -22711,7 +22717,7 @@ def main():
         bench.HUMAN[a.human] = a.human_pad
     if a.scenario == "model_swap":
         model_place(a, out)  # before launch; taken out at exit
-    if a.scenario in ("roxas_look", "roxas_client"):
+    if a.scenario in ("roxas_look", "roxas_client") or (a.scenario == "objtable_probe" and a.probe_look):
         look_place(a, out)
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
