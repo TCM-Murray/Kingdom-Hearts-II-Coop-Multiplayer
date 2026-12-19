@@ -24,8 +24,11 @@ Rules:
 
 Goal: the client player shows Roxas's model, built by us from the game's own files (the community model authors
 declined, 2026-12-19). Status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
-Sora's bone weights, by weight transfer (RF2). Next step: one research pass on tools (RL1, Blender), then your answers
-on how the file is built on each PC and the first scope. Earlier research: `docs/Roxas_Model.md`.
+Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
+rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
+plain file swap in one bench copy, no DLL code. Research says no Blender is needed: a .NET script on OpenKH's library can do the bind (session R1). Next step: your
+OK on the plan (read-only face check, then the script, then a bench you watch).
+Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
 
@@ -48,6 +51,27 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   FBX/DAE mesh through Assimp into the open model and, with `KEEP_ORIGINAL_SKELETON` on by default, keeps that model's
   bones and rebuilds the vertices against them. Source: OpenKH source, `MdlxEditorImporter.replaceMeshModelSkeletal`,
   2026-12-19. To verify: import a mesh into a copy of `P_EX100.mdlx`, then see it load and move in game.
+- **How OpenKH's import binds a mesh:** (RL2): it takes each weight's bone from its place in the mesh's bone list, not
+  its name, and reads vertices as raw rest-pose positions. It needs triangles, UVs and a weight on every vertex. It
+  zeroes the group attribute bits, builds a new texture entry with no face animations, and drops the shadow unless
+  told to keep it. Source: OpenKH source (`Kh2MdlxAssimp.cs`, `VifProcessor.cs`), 2026-12-19. To verify: rebuild
+  `P_EX100` from its own mesh and compare.
+- **The face is texture animation:** (RL3): eyes and mouth are texture animations (TEXA) in the model's texture entry,
+  pasting frames over part of one texture. Motions (range trigger 23, frame triggers 4 and 5), cutscenes and AI calls
+  start them by slot number. Source: OpenKH docs (`raw-texture.md`, `anb.md`) and `MotionTrigger.cs`, 2026-12-19.
+  To verify: compare the TEXA slot tables of `P_EX100` and `P_EX110`; scan `P_EX100.mset` for those triggers.
+- **Bone numbers inside a model file:** (RL4): the model header's part bones (HEAD, NECK, FOOT, WEAPON_L / _R,
+  SPECIAL0-3, an IK bias), the shadow model and the collision entry (bone at +6, 16384 = none) all hold bone numbers
+  of that model's skeleton. Source: OpenKH `ModelCommon.cs`, `objectcollision.md`, 2026-12-19. To verify: list
+  `P_EX100.mdlx`'s entries and read those tables.
+- **PC HD textures go by order:** (RL5): `remastered/<file>/-N.dds` pair with the SD textures by order: one per
+  texture, plus one per texture animation frame right after its base texture; a changed count pads or cuts the list.
+  Source: OpenKH `EgsTools.cs`, `Panacea.cpp`, 2026-12-19. To verify: Roxas's texture entry under Sora's file name
+  with Roxas's HD set shows HD in game.
+- **What `.a.us` holds:** (RL6): a BAR with particle effects (PAX, each element tied to a bone), sound banks, `face`
+  and `comd` images and sequences; motion triggers start its effects and sounds by number, so it goes with Sora's
+  skeleton and moves. Source: OpenKH `ApdxService.cs`, `Pax.cs`, `anb.md`, 2026-12-19. To verify: Sora's `.a.us`
+  with the swapped model puts effects on the right bones.
 
 ## Sessions (R)
 
@@ -62,3 +86,14 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   differ (Sora 1 2 2 2 8 8 24 28..., Roxas 1 2 2 2 13 13 5 5 24 24...); leaves 59 vs 68. So not "one extra bone":
   a different tree on nearly the same body (RF1, RF2). Of Sora's 110 weighted bones, 79 have a Roxas bone within 2 units.
 - The "Sora's 228 + 1 extra at the end" in `docs/Roxas_Model.md` was the community model's file, not the game's Roxas.
+- Your picks: a script on this PC builds the model, the friend package ships it; first step the base outfit as a plain
+  file swap in one bench copy.
+- Research pass, 3 Opus agents (tools and formats only, no community model files opened):
+  - Blender: no add-on reads or writes KH2 models (web search, not proof); OpenKH (Apache-2.0) is the only writer. The
+    FBX route through Blender is risky because the import binds bones by list place (RL2). Nobody linked to Topaz or
+    GuidingHeart found (the Nexus credits stay unread).
+  - OpenKH code: a .NET 8 program can read both models, weight Roxas's vertices to Sora's bones in code and pack them
+    with OpenKH's own VIF classes, then write the file: no Assimp, no GUI, no Blender. OpenKH issue #1300: packing can
+    throw on meshes with many multi-weight vertices; the workaround is a lower `MEMORY_LIMIT`.
+  - Game data: keep Sora's file and swap only the mesh groups and the texture entry, so the part bones, shadow,
+    collision, `.a.us` and Keyblade bone stay Sora's (RL4, RL6). Open risks: face slots (RL3), group bits, HD order (RL5).
