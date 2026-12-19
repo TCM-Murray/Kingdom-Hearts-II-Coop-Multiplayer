@@ -70,6 +70,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF22 | Sora's root (0) has two chains starting at its place: 1, 2, 3 for the hips and legs, 64 to 67 for the spine. Roxas's 41 starts his spine chain, but our nearest rule's tie (Sora's 2 and 65) sends its 124 corners to Sora's 2, a hip bone. | OpenKH reader on game files and our build | 2026-12-19 |
 | RF23 | With Roxas's pieces under the pelvis (5, 20, 35, 37, 39) on Sora's bone 2 alone, the front and back of his hips look right standing and hanging. Walking, his legs look like stiff sticks that don't blend into the hips. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF24 | Sora's left leg: 3 pelvis, 10, 11 hip (Y 88), 12 knee (Y 58), 13-15 ankle (Y 15), 16 toes; his thigh skin rides 24, on a side branch (23, 24) from 11 at Y 73. Roxas's leg has the same shape (6, 7 hip, 8 knee, 9-11, 12); his thigh skin rides 16, which our build sends to Sora's 24. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF25 | Sora's world costume rows (`P_EX100_NM`, `_TR`, `_WI`, `_XM`) have their own model but Sora's `P_EX100.mset`. A row's `.a.us` goes by its model name: all 571 rows whose two names differ have `obj/<model>.a.us`, none `<animation>.a.us`. Highest object id: 0xA01. | OpenKH reader on this PC's game files | 2026-12-19 |
 
 ## Leads (RL)
 
