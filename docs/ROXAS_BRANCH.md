@@ -30,8 +30,8 @@ plain file swap in one bench copy, no DLL code. Blender is likely not needed: a 
 do the bind (session R1); headless Blender weight transfer stays the fallback if the weights look bad. Plan: Sora's own
 file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups with their headers, his own weights
 moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Script written (`tools/make_roxas`, uncommitted until a bench shows it
-in game): its self-check and the Roxas build pass, and both forced failures are caught. Next step: bench 1 (automatic:
-the rebuilt Sora, no change, no crash), then bench 2 (you watch Roxas).
+in game): its self-check and the Roxas build pass, and four forced failures are caught. Next step: bench 1 (automatic:
+the rebuilt Sora loads, no change, no crash), then bench 2 (you watch Roxas).
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -116,8 +116,19 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   (Roxas -> Sora): 5->38, 20->9, 35->38, 37->27, 39->27, 100->165, 116->163, 118->140, 120->140, 122->163, 125->161,
   127->163, 129->163, 131->143, 135->147, 141->155, 143->149, 155->155, 157->161, 159->161, 209->165, 219->165,
   224->5, 226->36, 228->5.
-- Forced failures (scratch copies): bones shifted by one, and packed places moved 0.1 units: both FAIL, exit 1. A
-  first try moved the unused `AbsolutePosition` field and changed nothing: the packer writes the bone-relative places.
+- Self-check tightened (advisor): each triangle keeps its winding, and the kept parts match the game's files byte for
+  byte (reserved head, bone data, bones, shadow, collision, texture entry). The shadow is identical, but the game's
+  model entry ends in 16 zero bytes after it that OpenKH's writer leaves out. Neither model has vertex colours or
+  normals. The check output gets Sora's own 6 HD textures, Roxas's output his 4.
+- Forced failures (scratch copies, one line changed each): bones shifted by one, packed places moved 0.1 units,
+  triangles flipped, shadow dropped: all FAIL, exit 1. A first try moved the unused `AbsolutePosition` field and
+  changed nothing: the packer writes the bone-relative places.
+- 12 Roxas bones had two Sora bones as near (lowest index taken): 2->2, 37->27, 39->27, 41->2, 56->79, 59->82, 62->82,
+  87->79, 165->171, 168->174, 171->174, 196->171.
+- Bench 1 setup: OpenKH's `mod/kh2` has no `obj/P_EX100.mdlx` or `remastered/obj/P_EX100.mdlx/` today (only our
+  `.mset`), and `bench.py` doesn't run `deploy.py`, so the bench adds the files and removes them after. Proof of load:
+  the game's file list (`file_list` in `tools/test_extra_copy.py`, size at +0x50) shows `obj/P_EX100.mdlx` at
+  480,908 bytes, not the game's 437,008.
 - Sizes: the rebuilt Sora is 480,908 bytes against the game's 437,008 (+10%: OpenKH's packer writes no triangle
   strips); the Roxas file 452,348 against his own 461,408. Output in `build/mod_assets/roxas` and `roxas_check`.
 - The script stays uncommitted until a bench shows its file in game (CLAUDE.md, Git).
