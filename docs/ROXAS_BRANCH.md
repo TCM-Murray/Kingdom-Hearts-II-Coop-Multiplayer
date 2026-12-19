@@ -30,8 +30,8 @@ plain file swap in one bench copy, no DLL code. Blender is likely not needed: a 
 do the bind (session R1); headless Blender weight transfer stays the fallback if the weights look bad. Plan: Sora's own
 file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups with their headers, his own weights
 moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Script written (`tools/make_roxas`, uncommitted until a bench shows it
-in game): its self-check and the Roxas build pass, and four forced failures are caught. Next step: bench 1 (automatic:
-the rebuilt Sora loads, no change, no crash), then bench 2 (you watch Roxas).
+in game): its self-check and the Roxas build pass, and four forced failures are caught. Bench 1 PASS (RF8, with its forced
+failure). Next step: bench 2, Roxas, which you watch.
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -51,13 +51,15 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF4 | `P_EX100.mdlx` and `P_EX110.mdlx` each hold a model with a shadow, a texture entry and a collision entry. Their face animations sit on texture 1 at the same slots (0 and 30) with the same idle ones, but Roxas has fewer (eyes 30 vs 31, mouth 23 vs 28). Sora has a third on texture 2. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF5 | Roxas's mesh has 4 main groups and 20 small see-through ones that differ only in draw priority (1 to 20). The HD sets hold one file per texture plus one per face animation: Roxas 4, Sora 6. | OpenKH reader; `remastered/obj` file list | 2026-12-19 |
 | RF6 | Of the 112 bones Roxas's mesh is weighted to, 72 sit within 1 unit of a weighted Sora bone at rest (median 0.00). 25 are over 3 units away, the farthest 13.6, near hip height. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF7 | The game's file list (`exe+0x29F33C8`, size at entry +0x50) holds a loaded file's size rounded up to 2 KB (0x800): the loose `P_EX100.mset` 2,703,924 bytes shows 2,705,408, the game's `P_EX100.mdlx` 437,008 shows 438,272. | bench model_swap, one copy | 2026-12-19 |
+| RF8 | Sora's model rebuilt by OpenKH's packer (no triangle strips, no 16-byte pad after the shadow), loose in OpenKH's `mod/kh2/obj` with his own HD set in `remastered/obj/P_EX100.mdlx/`, loads and plays (walk, jump, combo) with no crash and no visible change. | bench model_swap --model check, screenshots | 2026-12-19 |
 
 ## Leads (RL)
 
-- **Mesh onto an existing skeleton:** (RL1): OpenKH's MDLX editor imports an
-  FBX/DAE mesh through Assimp into the open model and, with `KEEP_ORIGINAL_SKELETON` on by default, keeps that model's
-  bones and rebuilds the vertices against them. Source: OpenKH source, `MdlxEditorImporter.replaceMeshModelSkeletal`,
-  2026-12-19. To verify: import a mesh into a copy of `P_EX100.mdlx`, then see it load and move in game.
+- **Mesh onto an existing skeleton:** (RL1): Confirmed: a mesh packed by the same OpenKH code loads and moves in game, see
+  RF8. OpenKH's MDLX editor imports an FBX/DAE mesh (Assimp) into the open model; with `KEEP_ORIGINAL_SKELETON` (on
+  by default) it keeps that model's bones. Source: OpenKH source, `MdlxEditorImporter.replaceMeshModelSkeletal`,
+  2026-12-19. To verify: the editor's own import into a copy of `P_EX100.mdlx`, seen in game.
 - **How OpenKH's import binds a mesh:** (RL2): each weight's bone is its place in the mesh's bone list, not its name;
   it needs triangles, UVs and a weight on every vertex. It zeroes the group attribute bits, builds a texture entry
   with no face animations and drops the shadow unless told to keep it. Source: OpenKH source (`Kh2MdlxAssimp.cs`, `VifProcessor.cs`), 2026-12-19. To verify: rebuild
@@ -70,11 +72,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   SPECIAL0-3, an IK bias), the shadow model and the collision entry (bone at +6, 16384 = none) all hold bone numbers
   of that model's skeleton. Source: OpenKH `ModelCommon.cs`, `objectcollision.md`, 2026-12-19. To verify: list
   `P_EX100.mdlx`'s entries and read those tables.
-- **PC HD textures go by order:** (RL5): `remastered/<file>/-N.dds` pair with the SD textures by order: one per
-  texture, plus one per texture animation right after its base texture (the counts match RF5); a changed count pads
-  or cuts the list.
-  Source: OpenKH `EgsTools.cs`, `Panacea.cpp`, 2026-12-19. To verify: Roxas's texture entry under Sora's file name
-  with Roxas's HD set shows HD in game.
+- **PC HD textures go by order:** (RL5): Confirmed: a loose model with its own HD set beside it shows HD, see RF8.
+  `remastered/<file>/-N.dds` pair with the SD textures by order: one per texture, plus one per texture animation
+  right after its base texture (counts in RF5); a changed count pads or cuts the list. Source: OpenKH `EgsTools.cs`,
+  `Panacea.cpp`, 2026-12-19. To verify: Roxas's 4 under Sora's file name show HD in game.
 - **What `.a.us` holds:** (RL6): a BAR with particle effects (PAX, each element tied to a bone), sound banks, `face`
   and `comd` images and sequences; motion triggers start its effects and sounds by number, so it goes with Sora's
   skeleton and moves. Source: OpenKH `ApdxService.cs`, `Pax.cs`, `anb.md`, 2026-12-19. To verify: Sora's `.a.us`
@@ -132,3 +133,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - Sizes: the rebuilt Sora is 480,908 bytes against the game's 437,008 (+10%: OpenKH's packer writes no triangle
   strips); the Roxas file 452,348 against his own 461,408. Output in `build/mod_assets/roxas` and `roxas_check`.
 - The script stays uncommitted until a bench shows its file in game (CLAUDE.md, Git).
+- Committed on your word: `tools/make_roxas` (147f6ab), before bench 1.
+- Bench `model_swap` (`tools/test_extra_copy.py`, one copy, save 59, HB 04/06): the first run said FAIL with no
+  crash: my check wanted the exact size, but the list rounds up to 2 KB (RF7); the `.mset` control showed it
+  (2,703,924 -> 2,705,408) and our model's 480,908 showed as 481,280, not the game's 438,272. With the rounding:
+  PASS (65 s). `--model none` (FORCED FAILURE CASE): the list showed 438,272, FAIL as expected. After each run the
+  model files were gone from `mod/kh2`. Screenshots `model_swap_check_loaded` / `_front`: Sora as usual, HD.
