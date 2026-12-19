@@ -6443,17 +6443,20 @@ def look_twins():
 
 
 def look_files():
-    """The table, then each twin's model, effects file and their HD sets (paths under mod/kh2)."""
+    """The table, then each twin's model, effects file (a body's: close-ups, H_*, have none) and their HD sets (paths
+    under mod/kh2)."""
     hd = os.path.join("remastered", "obj")
     return ["00objentry.bin"] + [os.path.join(d, t[3] + e) for t in look_twins()
-                                 for d, e in (("obj", ".mdlx"), ("obj", ".a.us"), (hd, ".mdlx"), (hd, ".a.us"))]
+                                 for d, e in (("obj", ".mdlx"), ("obj", ".a.us"), (hd, ".mdlx"), (hd, ".a.us"))
+                                 if e == ".mdlx" or not t[2].startswith("H_")]
 GAME_SORA = os.path.join(os.path.dirname(os.path.dirname(MOD_KH2)), "data", "kh2", "obj", "P_EX100.mdlx")
 
 
 def look_place(a, out):
     """roxas_look / roxas_client: the twin rows' table and files loose in mod/kh2 for this run only, as model_place;
     roxas_client takes the client's swapped table; --look-case leaves the table (no-row) or the base model and its HD
-    set (no-model) out, or gives roxas_client the unswapped table (game-table)."""
+    set (no-model), Valor's (no-form-model) or the base close-up's (no-closeup) out, or gives roxas_client the
+    unswapped table (game-table)."""
     files = look_files()
     targets = [os.path.join(MOD_KH2, f) for f in files]
     there = [t for t in targets if os.path.exists(t)]
@@ -6462,7 +6465,9 @@ def look_place(a, out):
     atexit.register(model_remove, targets, a.scenario)
     base = (os.path.join("obj", LOOK_NAME + ".mdlx"), os.path.join("remastered", "obj", LOOK_NAME + ".mdlx"))
     valor = (os.path.join("obj", "P_EX100_BTLF_RX.mdlx"), os.path.join("remastered", "obj", "P_EX100_BTLF_RX.mdlx"))
-    skip = {"no-row": {files[0]}, "no-model": set(base), "no-form-model": set(valor)}.get(a.look_case, set())
+    closeup = (os.path.join("obj", "H_EX500_RX.mdlx"), os.path.join("remastered", "obj", "H_EX500_RX.mdlx"))
+    skip = {"no-row": {files[0]}, "no-model": set(base), "no-form-model": set(valor),
+            "no-closeup": set(closeup)}.get(a.look_case, set())
     table = os.path.join("client", files[0]) if a.scenario == "roxas_client" and a.look_case != "game-table" else files[0]
     for f, t in zip(files, targets):
         if f not in skip:
@@ -19422,7 +19427,9 @@ def twin_form(copies, a, out):
     Once the scene's actors are made, each game's scene actor table gives each Sora body's model. PASS = in both games
     the scene's own Sora wears the host's form at the scene's start and the twin the friend's, no crash. A case whose
     two forms are the same at the scene's start (a revert at the scene's start) is NOT TESTED.
-    Roxas branch, --look: the friend's body is Roxas's twin in both games (its model name + _RX); --record N: both
+    Roxas branch, --look: the friend's body is Roxas's twin in both games (its model name + _RX), and so its close-up:
+    with --record, each game's file list at the case's end must show the host's close-up under Sora's name and the
+    friend's under its _RX name, neither the other way round (the close-ups load about 20 s in); --record N: both
     windows recorded N s from the scene's start (twin_form_<copy>_<host form><friend form>.mp4); --closeup: Roxas's
     close-up loose as Sora's (every base-form close-up), and each game's file list must show H_EX500.mdlx at its size.
     Screenshots: twin_form_<copy>_<case>.png."""
@@ -19493,6 +19500,20 @@ def twin_form(copies, a, out):
             bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, 3)
             path = os.path.join(OUT, f"twin_form_{name}_{hf}{ff}.mp4")
             out.append(f"  {name}: clip {path} {os.path.getsize(path) if os.path.exists(path) else 0} bytes")
+        if a.look and start["A"] != start["B"]:  # Roxas branch: the close-ups follow the bodies
+            cu = lambda f: TWIN_FORM_BODY[f].replace("P_EX100", "H_EX500").lower()
+            good = {cu(start["A"]) + ".mdlx", cu(start["B"]) + "_rx.mdlx"}
+            bad = {cu(start["A"]) + "_rx.mdlx", cu(start["B"]) + ".mdlx"}
+            for c in copies:
+                names = {os.path.basename(n).lower() for _, n, _, _, _, _, _ in file_list(c)}
+                listed = sorted(n for n in names if n.startswith("h_ex500"))
+                if not a.record:
+                    out.append(f"  {c.name}: close-ups listed {listed}: NOT CHECKED (no --record: they load later)")
+                    continue
+                fine = good <= names and not bad & names
+                out.append(f"  {c.name}: close-ups listed {listed} (want {sorted(good)}, never {sorted(bad)}): "
+                           f"{'ok' if fine else 'WRONG'}")
+                ok = ok and fine
         if a.closeup:  # the game loaded our close-up: its list's size is the file's, rounded up to 2 KB (RF7)
             ours = (os.path.getsize(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[0])) + 0x7FF) & ~0x7FF
             for c in copies:
@@ -22655,7 +22676,7 @@ def main():
     ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
-    ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
+    ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "no-closeup", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP

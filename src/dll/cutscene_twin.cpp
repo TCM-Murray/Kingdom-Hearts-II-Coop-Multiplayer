@@ -102,6 +102,7 @@ bool g_fxOn = false;      // the SeqEffect guard is installed, so effects may be
 constexpr std::int16_t kSoraWeapon = 573;    // SORA_WEAPON_R (F100)
 constexpr std::uint32_t kObjPlayer = 0x236;  // the player placeholder object (solo_copy.cpp)
 constexpr std::uint32_t kSoraBody = 0x54;     // P_EX100, Sora's base body
+constexpr std::uint32_t kSoraCloseUp = 0x108; // H_EX500, Sora's base close-up (RF46)
 constexpr int kPutIds = 96;                  // CacheClear: a byte per actor id from +6 (OpenKH Event.cs)
 std::uint32_t g_peerBlade = 0;  // the other player's Keyblade object in this scene, 0 = the game's pick for both
 // TODO 5.35 (your pick 2026-12-02: same as crowns): the body and close-up stand-ins too, which each game resolves by its
@@ -308,7 +309,7 @@ std::uint32_t PeerBladeObject() {
 // 5.35: the other player's object for a body or close-up stand-in in their form (L2193): the form's body (form 0 its
 // base, the resolver's own fallback) or the close-up at kPartyTable +0x26 (+2 per form 1-6). 0 = the stand-in already
 // resolves to it here (each row on its own: Anti's close-up is the base one), or no such object. `form` is checked.
-// Roxas branch: a body is the other player's character, its twin row (solo_copy.cpp), never the same as ours.
+// Roxas branch: a body or close-up is the other player's character, its twin row (solo_copy.cpp), never ours.
 std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
     std::uintptr_t exe = ExeBase();
     auto entryOf = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(exe + game::kObjectEntry);
@@ -317,14 +318,14 @@ std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
         auto bodyOf = reinterpret_cast<std::uint16_t(__fastcall*)(int)>(exe + game::kFormObject);  // no bounds check
         obj = bodyOf(form);
         if (!obj) obj = bodyOf(0);
-        std::uint32_t twin = obj && obj <= 0x7FFF ? SoloCopySceneTwinOf(obj) : obj;
-        if (twin != obj) return twin;
     } else {
         std::uint16_t v = 0;
         if (ReadAny(exe + game::kPartyTable + 0x26 + (form >= 1 ? 2 * form : 0), &v) && !v)
             ReadAny(exe + game::kPartyTable + 0x26, &v);
         obj = v;
     }
+    std::uint32_t twin = obj && obj <= 0x7FFF ? SoloCopySceneTwinOf(obj) : obj;  // the body's or the close-up's
+    if (twin != obj) return twin;
     if (!obj || obj > 0x7FFF) return 0;
     std::uintptr_t theirs = entryOf(obj);
     return theirs && theirs != entryOf(static_cast<std::uint32_t>(standIn)) ? obj : 0;
@@ -421,8 +422,8 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
             ++actors;
             if (id > maxId) maxId = id;
             const char* name = ObjName(obj);
-            // Roxas branch: by id too, the client's 0x54 is named P_EX100_RX (solo_copy.cpp's client look)
-            bool soraObj = obj == kSoraBody || IsSora(name);
+            // Roxas branch: by id too, the client's 0x54 and 0x108 are named ..._RX (solo_copy.cpp's client look)
+            bool soraObj = obj == kSoraBody || obj == kSoraCloseUp || IsSora(name);
             if (soraObj && soraCount < kMaxTwins) soras[soraCount++] = id;
             if (IsCarpet(name) && carpetCount < kMaxTwins) carpets[carpetCount++] = id;
             if (soraObj || IsKeyblade(name)) {

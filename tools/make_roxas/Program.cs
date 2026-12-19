@@ -98,6 +98,11 @@ CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
 // its model name, RF25; every body has its own .a.us, RF29). Ids fixed here: new pairs get new ids, old ones never move.
 (uint Sora, uint Twin)[] pairs = { (0x54, 0x5A5A), (0x55, 0x5A5B), (0x56, 0x5A5C), (0x57, 0x5A5D), (0x58, 0x5A5E),
                                    (0x59, 0x5A5F), (0x95D, 0x5A60) };
+// Sora's close-ups (base, Valor, Wisdom, Master, Final, Limit: RF46) and their twins: each twin's file is Roxas's
+// close-up from step 2b (his plain look in every form, your pick 2026-12-19); close-up rows load no .a. file.
+(uint Sora, uint Twin)[] closeups = { (0x108, 0x5A61), (0xC8, 0x5A62), (0x5F9, 0x5A63), (0x5FA, 0x5A64), (0x5FB, 0x5A65),
+                                      (0x97F, 0x5A66) };
+var all = pairs.Concat(closeups).ToArray();
 var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
 var rows = Objentry.Read(new MemoryStream(gameTable));
 var rowsEnd = 8 + rows.Count * 0x60;
@@ -107,7 +112,7 @@ Check(Table(rows).SequenceEqual(gameTable), "the object table doesn't write back
 Objentry Fresh(uint id) => Objentry.Read(new MemoryStream(gameTable)).Single(r => r.ObjectId == id);
 var twinName = new Dictionary<uint, string>();
 var twinRows = new List<Objentry>();
-foreach (var (soraId, twinId) in pairs)
+foreach (var (soraId, twinId) in all)
 {
     Check(rows.Count(r => r.ObjectId == soraId) == 1 && rows.All(r => r.ObjectId != twinId) && twinId < 0x10000000
           && (twinId < 0x236 || twinId > 0x3EE) && twinId != 0x62A && twinId != 0x62B, $"object id {twinId:X} taken or swapped by the lookup");
@@ -123,20 +128,20 @@ var lookTable = Table(rows.Concat(twinRows).OrderBy(r => r.ObjectId));
 Dictionary<uint, byte[]> RawRows(byte[] t) => Enumerable.Range(0, BitConverter.ToInt32(t, 4))
     .Select(i => t.AsSpan(8 + i * 0x60, 0x60).ToArray()).ToDictionary(r => BitConverter.ToUInt32(r, 0));
 var (gameRaw, lookRaw) = (RawRows(gameTable), RawRows(lookTable));
-Check(lookRaw.Count == gameRaw.Count + pairs.Length && lookTable.Length == gameTable.Length + 0x60 * pairs.Length
+Check(lookRaw.Count == gameRaw.Count + all.Length && lookTable.Length == gameTable.Length + 0x60 * all.Length
       && lookTable.AsSpan(lookTable.Length - tail.Length).SequenceEqual(tail)
       && gameRaw.All(g => lookRaw.TryGetValue(g.Key, out var l) && l.SequenceEqual(g.Value)), "the look table changed more than the new rows");
 bool OnlyName(byte[] a, byte[] b, bool id) => Enumerable.Range(0, 0x60).All(i => (id && i < 4) || (i >= 8 && i < 0x28) || a[i] == b[i]);
 string Name(byte[] r) => System.Text.Encoding.ASCII.GetString(r, 8, 0x20).TrimEnd('\0');
-foreach (var (soraId, twinId) in pairs)
+foreach (var (soraId, twinId) in all)
     Check(OnlyName(lookRaw[twinId], gameRaw[soraId], true) && Name(lookRaw[twinId]) == twinName[soraId]
-          && Objentry.Read(new MemoryStream(lookTable)).Single(r => r.ObjectId == twinId) is { NoApdx: false } back
-          && back.AnimationName == Fresh(soraId).AnimationName,
+          && Objentry.Read(new MemoryStream(lookTable)).Single(r => r.ObjectId == twinId) is var back
+          && back.NoApdx == Fresh(soraId).NoApdx && back.AnimationName == Fresh(soraId).AnimationName,
         $"twin {twinId:X} differs from Sora's row {soraId:X} beyond its id and model name, or lost its motions or effects");
 // The client's table, for the bench only: each pair's model names swapped, so the game itself loads Roxas for the
 // player's every body and a copy wearing the twin rows shows Sora (in the real feature the DLL swaps them at runtime).
 var clientRows = Objentry.Read(new MemoryStream(lookTable));
-foreach (var (soraId, twinId) in pairs)
+foreach (var (soraId, twinId) in all)
 {
     var (a, b) = (clientRows.Single(r => r.ObjectId == soraId), clientRows.Single(r => r.ObjectId == twinId));
     (a.ModelName, b.ModelName) = (b.ModelName, a.ModelName);
@@ -144,8 +149,8 @@ foreach (var (soraId, twinId) in pairs)
 var clientTable = Table(clientRows);
 var clientRaw = RawRows(clientTable);
 Check(clientTable.Length == lookTable.Length && lookRaw.All(l => OnlyName(l.Value, clientRaw[l.Key], false))
-      && pairs.All(p => Name(clientRaw[p.Sora]) == twinName[p.Sora] && Name(clientRaw[p.Twin]) == Name(gameRaw[p.Sora]))
-      && lookRaw.Keys.Except(pairs.SelectMany(p => new[] { p.Sora, p.Twin })).All(k => clientRaw[k].SequenceEqual(lookRaw[k])),
+      && all.All(p => Name(clientRaw[p.Sora]) == twinName[p.Sora] && Name(clientRaw[p.Twin]) == Name(gameRaw[p.Sora]))
+      && lookRaw.Keys.Except(all.SelectMany(p => new[] { p.Sora, p.Twin })).All(k => clientRaw[k].SequenceEqual(lookRaw[k])),
     "the client table differs from the look table beyond the pairs' model names");
 if (failures > 0) return 1;
 var lookDir = outDir + "_look";
@@ -172,8 +177,17 @@ foreach (var (soraId, _) in pairs)
     File.Copy(roxFaceHd, hd[^1], true);
 }
 if (failures > 0) return 1;
-File.WriteAllLines(Path.Combine(lookDir, "twins.txt"), pairs.Select(p => $"{p.Sora:X} {p.Twin:X} {Name(gameRaw[p.Sora])} {twinName[p.Sora]}"));
-Console.WriteLine($"{pairs.Length} twin rows (Roxas with each body's motions and effects) in a table of {lookRaw.Count} rows, " +
+foreach (var (soraId, _) in closeups) // the base close-up's build fits each form's: same bones, shadow and collision
+{
+    var twin = twinName[soraId];
+    Kept(twin, hFile, hTexture, Name(gameRaw[soraId]) + ".mdlx");
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), hFile);
+    CopyHd("H_EX510.mdlx", lookDir, twin + ".mdlx");
+}
+if (failures > 0) return 1;
+File.WriteAllLines(Path.Combine(lookDir, "twins.txt"), all.Select(p => $"{p.Sora:X} {p.Twin:X} {Name(gameRaw[p.Sora])} {twinName[p.Sora]}"));
+Console.WriteLine($"{pairs.Length} body twin rows (Roxas with each body's motions and effects) and {closeups.Length} close-up " +
+                  $"twin rows in a table of {lookRaw.Count} rows, " +
                   $"and the client's swapped table; wrote {lookDir}");
 return 0;
 

@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 #include "avatar_link.hpp"
 #include "common.hpp"
@@ -103,15 +104,19 @@ struct Ride {
 };
 Ride g_rides[16] = {};
 int g_rideCount = 0;
-// The twin rows: (Sora body, its twin). A twin is used only when its row is in the table.
+// The twin rows: (Sora's row, its twin). A twin is used only when its row is in the table. The bodies first (base,
+// Drive Forms), then the close-ups (base, Valor, Wisdom, Master, Final, Limit: RF46), which load no .a. file.
 constexpr std::uint32_t kTwins[][2] = {{0x54, 0x5A5A}, {0x55, 0x5A5B}, {0x56, 0x5A5C}, {0x57, 0x5A5D},
-                                       {0x58, 0x5A5E}, {0x59, 0x5A5F}, {0x95D, 0x5A60}};
+                                       {0x58, 0x5A5E}, {0x59, 0x5A5F}, {0x95D, 0x5A60},
+                                       {0x108, 0x5A61}, {0xC8, 0x5A62}, {0x5F9, 0x5A63}, {0x5FA, 0x5A64},
+                                       {0x5FB, 0x5A65}, {0x97F, 0x5A66}};
+constexpr int kTwinCount = static_cast<int>(std::size(kTwins)), kBodyTwins = 7;  // pairs [kBodyTwins..) are close-ups
 constexpr int kPlayerGroupFirst = 0x8FC, kPlayerGroupLast = 0x95F;  // the player file area's groups (L141)
 constexpr std::uint16_t kPlayerFileKind = 4;  // the kind the room asks the player's .a.us with (RL14)
 int g_twinMode = 1;  // KH2COOP_TWIN: 1 ask the twin's files and grow the area, 0 off, 2 ask without growing (bench)
 std::uint32_t g_areaBase = 0, g_areaWritten = 0;  // the member table's player area size, and the one we wrote
 bool g_copyTwin = false;  // the copy of this room was spawned as a twin row
-std::int8_t g_twinFiles[7] = {};  // per twin row: its model and .a. file installed (1), not (-1), not checked (0)
+std::int8_t g_twinFiles[kTwinCount] = {};  // per twin row: its files installed (1), not (-1), not checked (0)
 std::int8_t g_lookFiles = 0;      // the client's Roxas files: all installed (1), one missing (-1), not checked (0)
 int g_lookNote = 0;               // the client look's last logged reason, so each is logged once
 using PFN_ObjectPreload = void(__fastcall*)(std::uint64_t, std::uint64_t, int);
@@ -368,13 +373,14 @@ void SoloCopyInit() {
                                : g_twinMode ? "OFF: the hook failed" : "off (KH2COOP_TWIN=0)");
 }
 
-// obj/<name>.mdlx and obj/<name>.a.<lang> are installed (the size call gives 0 for a missing file, RL15).
-bool BodyFilesInstalled(const char* name, const char* lang) {
+// obj/<name>.mdlx and, for a body (not a close-up), obj/<name>.a.<lang> are installed (the size call gives 0 for a
+// missing file, RL15).
+bool BodyFilesInstalled(const char* name, const char* lang, bool effects) {
     auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(ExeBase() + game::kFileSize);
     char model[48], aus[56];
     std::snprintf(model, sizeof(model), "obj/%.32s.mdlx", name);
     std::snprintf(aus, sizeof(aus), "obj/%.32s.a.%s", name, lang);
-    return size(model) > 0 && size(aus) > 0;
+    return size(model) > 0 && (!effects || size(aus) > 0);
 }
 
 // The game's language for .a. files: the name at *(exe+kLanguage) (exe+0x3E0660 formats "obj/%s.a.%s" with it).
@@ -389,10 +395,10 @@ bool GameLanguage(char (&lang)[4]) {
     return letters;
 }
 
-// The body's model and the .a. file the game would pick (.a.<language>, else .a.fm) are installed.
-bool BodyInstalled(const char* name) {
+// The body's model and the .a. file the game would pick (.a.<language>, else .a.fm) are installed; a close-up's model.
+bool BodyInstalled(const char* name, bool effects) {
     char lang[4];
-    return GameLanguage(lang) && (BodyFilesInstalled(name, lang) || BodyFilesInstalled(name, "fm"));
+    return GameLanguage(lang) && (BodyFilesInstalled(name, lang, effects) || BodyFilesInstalled(name, "fm", effects));
 }
 
 // A body's twin once the twin's files are found installed (checked once a session per twin, logged: a body asked
@@ -404,8 +410,8 @@ std::uint32_t TwinInstalled(std::uint32_t objId) {
     while (kTwins[k][1] != twin) ++k;
     if (!g_twinFiles[k]) {
         const char* name = reinterpret_cast<const char*>(ObjRow(twin) + 8);
-        g_twinFiles[k] = BodyInstalled(name) ? 1 : -1;
-        Log("copy twin: obj/%.32s.mdlx and its .a. file %s: object 0x%X shows as %s", name,
+        g_twinFiles[k] = BodyInstalled(name, k < kBodyTwins) ? 1 : -1;
+        Log("copy twin: obj/%.32s.mdlx%s %s: object 0x%X shows as %s", name, k < kBodyTwins ? " and its .a. file" : "",
             g_twinFiles[k] > 0 ? "installed" : "NOT installed", objId, g_twinFiles[k] > 0 ? "the twin" : "itself");
     }
     return g_twinFiles[k] > 0 ? twin : objId;
@@ -415,9 +421,10 @@ std::uint32_t TwinInstalled(std::uint32_t objId) {
 // forms too).
 std::uint32_t SoloCopyTwinOf(std::uint32_t objId) { return g_copyTwin ? TwinInstalled(objId) : objId; }
 
-// Roxas branch: a scene's other-player body (cutscene_twin's PeerFormObject): its twin while the base body's twin is
-// installed too, so the other player keeps one character through the scene. No room copy needed: a scene can play
-// before the room's copy is made.
+// Roxas branch: a scene's other-player body or close-up (cutscene_twin's PeerFormObject): its twin while the base body's
+// twin is installed too. One whose own twin file is missing stays Sora's, so in the host's game the other player can
+// then be Roxas in wide shots and Sora in close-ups (RF49; the package ships all the files). No room copy needed: a
+// scene can play before the room's copy is made.
 std::uint32_t SoloCopySceneTwinOf(std::uint32_t objId) {
     return TwinInstalled(kTwins[0][0]) != kTwins[0][0] ? TwinInstalled(objId) : objId;
 }
@@ -437,10 +444,10 @@ void LookNote(int reason, const char* text) {
 void SoloCopyClientLookFrame() {
     if (ReadExe<std::uint8_t>(game::kInField)) return;  // co-op turns on or off only at the title (title_menu.cpp)
     bool want = g_twinMode != 0 && CoopActive() && !AvatarLinkIsHost();
-    std::uintptr_t rows[7][2];
-    bool crossed[7];
+    std::uintptr_t rows[kTwinCount][2];
+    bool crossed[kTwinCount];
     int count = 0;
-    for (int k = 0; k < 7; ++k) {
+    for (int k = 0; k < kTwinCount; ++k) {
         rows[k][0] = ObjRow(kTwins[k][0]);
         rows[k][1] = ObjRow(kTwins[k][1]);
         if (!rows[k][0] || !rows[k][1]) {  // no table file, or at boot not filled yet (the lookup skips empty slots)
@@ -456,27 +463,31 @@ void SoloCopyClientLookFrame() {
         }
         count += crossed[k];
     }
-    if (count == (want ? 7 : 0)) return;
+    if (count == (want ? kTwinCount : 0)) return;
     if (want && !g_lookFiles) {
         char lang[4];
         bool letters = GameLanguage(lang);  // the game asks obj/<name>.a.<language>, else .a.fm (exe+0x3E0660)
         g_lookFiles = letters ? 1 : -1;
-        for (int k = 0; k < 7 && g_lookFiles > 0; ++k) {
+        for (int k = 0; k < kTwinCount && g_lookFiles > 0; ++k) {
             const char* roxas = reinterpret_cast<const char*>(rows[k][crossed[k] ? 0 : 1] + 8);
-            if (!BodyFilesInstalled(roxas, lang) && !BodyFilesInstalled(roxas, "fm")) {
-                Log("client look: obj/%.32s.mdlx or its .a.%s file is NOT installed: the client plays Sora", roxas, lang);
+            bool effects = k < kBodyTwins;  // a close-up loads no .a. file
+            if (!BodyFilesInstalled(roxas, lang, effects) && !BodyFilesInstalled(roxas, "fm", effects)) {
+                Log("client look: obj/%.32s.mdlx%s is NOT installed: the client plays Sora", roxas,
+                    effects ? " or its .a. file" : "");
                 g_lookFiles = -1;
             }
         }
         if (!letters) Log("client look: the game's language name is unreadable: the client plays Sora");
-        if (g_lookFiles > 0) Log("client look: the Roxas files for all 7 bodies are installed (.a.%s)", lang);
+        if (g_lookFiles > 0)
+            Log("client look: the Roxas files for all %d bodies and %d close-ups are installed (.a.%s)", kBodyTwins,
+                kTwinCount - kBodyTwins, lang);
     }
     if (want && g_lookFiles < 0) return;
     if (PlayerAreaFile("", true)) {  // any file listed: a save's room is loading
         LookNote(3, "player files are listed: the names change at the title");
         return;
     }
-    for (int k = 0; k < 7; ++k) {
+    for (int k = 0; k < kTwinCount; ++k) {
         if (crossed[k] == want) continue;
         char held[32];
         std::memcpy(held, reinterpret_cast<void*>(rows[k][0] + 8), 32);
