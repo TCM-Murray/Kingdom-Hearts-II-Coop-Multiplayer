@@ -239,7 +239,7 @@ every use, or the pointer is only compared.
 | cutscene_twin.cpp:95 g_twins, :117 g_blades, :119 g_fx | scene actor rows / effect rows | index (+ objId) | R6+R3 | SceneActor :582, BladeNet :786, BladeFrame :806, FxReady :887 | next scene :407, HookStart :724 | N |
 | cutscene_twin.cpp:569 g_traceAddr[] | addresses inside scene actors (research) | ptr | R7 | - | only disarmed | N |
 | stand_in.cpp:84 g_body | actor (stand-in) | ptr + objId | R11 at :766; otherwise R2+R6 once a frame | InList :173 + ObjId :160 in StandInFrame :473 (:491) | Forget :215 (:488) | none (StandInSharePlayer :760 encodes it with no check) |
-| stand_in.cpp:94 g_part | actor (bike) | ptr + objId | R10 (writes in StandInAfterUpdate, under the caller's `__try`) + R2+R6 | ShowPart :235 | Forget :215 | Y |
+| stand_in.cpp:89 g_part, g_partObj | actor (bike: the Light Cycle's or the ship fight's, TODO 1.50) | ptr + objId (the object it was made as) | R10 (writes in StandInAfterUpdate, under the caller's `__try`) + R2+R6 | ShowPart, and each frame in StandInFrame (the ship fight's shown only while our own bike isn't bound, `g_partBound`) | Forget | Y |
 | stand_in.cpp:97 g_blade, g_bladeHeld | weapon actor | ptr + objId + stamp | R2+R6 at every use, plus R12 (`live::Unmoved`, taken at its make; BladeOurs; your pick 2026-12-07) | InList + ObjId | Forget :215 | N |
 | stand_in.cpp:135 g_ourBike | actor (our bike) | ptr + objId | R9+R2+R6 | once a frame | Forget :215 | N |
 | stand_in.cpp:87 g_copyHidden | actor (copy) | ptr | R8+R7 | compared | :421 | N |
