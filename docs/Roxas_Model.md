@@ -3,8 +3,8 @@
 Your question: how hard would it be to show the friend's Sora as **Roxas**, in the friend's own game and as the Sora
 copy in the host's game, while keeping **Sora's moveset**? Only the look changes.
 
-**Status: parked until after the first public release (your call, 2026-10-21); the open questions below are decided
-then.** Nothing here is built or tested in the game yet. File facts were read from this PC's OpenKH extraction and from the
+**Status: resumed 2026-12-19 on branch `roxas-client-model`, with our own model built from the game's files (the
+community model authors declined); this page's model sources are superseded, see `docs/ROXAS_BRANCH.md`.** Nothing here is built or tested in the game yet. File facts were read from this PC's OpenKH extraction and from the
 community mods' files. Everything else is a lead.
 
 ## Short answer

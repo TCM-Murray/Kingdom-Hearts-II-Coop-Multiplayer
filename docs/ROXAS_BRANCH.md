@@ -26,8 +26,10 @@ Goal: the client player shows Roxas's model, built by us from the game's own fil
 declined, 2026-12-19). Status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
-plain file swap in one bench copy, no DLL code. Research says no Blender is needed: a .NET script on OpenKH's library can do the bind (session R1). Next step: your
-OK on the plan (read-only face check, then the script, then a bench you watch).
+plain file swap in one bench copy, no DLL code. Blender is likely not needed: a .NET script on OpenKH's library can
+do the bind (session R1); headless Blender weight transfer stays the fallback if the weights look bad. Plan: Sora's own
+file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups with their headers, his own weights
+moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Next step: your OK to write the script.
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -44,6 +46,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF1 | The game's Roxas `P_EX110.mdlx` has 229 bones in a different tree from Sora's `P_EX100.mdlx` (228). No single bone dropped makes the parents match (93 of 228 still differ). Only bones 0-3 match in index, parent and rest place. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF2 | At rest the two bodies nearly line up: 147 of Sora's 228 bones have a Roxas bone within 1 unit, all within 15, and the highest bone sits at 160 (Sora) and 162 (Roxas). Roxas's mesh has 4512 vertices in 24 groups, Sora's 4341 in 4. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF3 | The game has three Roxas bodies: `P_EX110`, `P_EX110_BTLF` (dual-wield) and `P_EX110_NPC_PAJAMAS`. Sora's Drive Form and world costume models (`P_EX100_*`) have no Roxas counterpart. | File list of this PC's extraction | 2026-12-19 |
+| RF4 | `P_EX100.mdlx` and `P_EX110.mdlx` each hold a model with a shadow, a texture entry and a collision entry. Their face animations sit on texture 1 at the same slots (0 and 30) with the same idle ones, but Roxas has fewer (eyes 30 vs 31, mouth 23 vs 28). Sora has a third on texture 2. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF5 | Roxas's mesh has 4 main groups and 20 small see-through ones that differ only in draw priority (1 to 20). The HD sets hold one file per texture plus one per face animation: Roxas 4, Sora 6. | OpenKH reader; `remastered/obj` file list | 2026-12-19 |
+| RF6 | Of the 112 bones Roxas's mesh is weighted to, 72 sit within 1 unit of a weighted Sora bone at rest (median 0.00). 25 are over 3 units away, the farthest 13.6, near hip height. | OpenKH reader on this PC's game files | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -64,7 +69,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   of that model's skeleton. Source: OpenKH `ModelCommon.cs`, `objectcollision.md`, 2026-12-19. To verify: list
   `P_EX100.mdlx`'s entries and read those tables.
 - **PC HD textures go by order:** (RL5): `remastered/<file>/-N.dds` pair with the SD textures by order: one per
-  texture, plus one per texture animation frame right after its base texture; a changed count pads or cuts the list.
+  texture, plus one per texture animation right after its base texture (the counts match RF5); a changed count pads
+  or cuts the list.
   Source: OpenKH `EgsTools.cs`, `Panacea.cpp`, 2026-12-19. To verify: Roxas's texture entry under Sora's file name
   with Roxas's HD set shows HD in game.
 - **What `.a.us` holds:** (RL6): a BAR with particle effects (PAX, each element tied to a bone), sound banks, `face`
@@ -96,3 +102,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
     throw on meshes with many multi-weight vertices; the workaround is a lower `MEMORY_LIMIT`.
   - Game data: keep Sora's file and swap only the mesh groups and the texture entry, so the part bones, shadow,
     collision, `.a.us` and Keyblade bone stay Sora's (RL4, RL6). Open risks: face slots (RL3), group bits, HD order (RL5).
+- Second reads (same throwaway program): file entries, face animations, group headers (RF4, RF5); weight sources:
+  remapping Roxas's own weights to Sora's nearest weighted bone (72 of 112 bones within 1 unit, RF6) beats copying
+  from Sora's nearest vertex (median 0.2 to 1.6 units away by group, up to 8.4). Remap first, transfer as the fallback
+  for the far bones. Bench copies and your own game share the OpenKH `mod/kh2` folder: the swapped file goes there for
+  the bench run only (both copies show Roxas) and comes out after.
