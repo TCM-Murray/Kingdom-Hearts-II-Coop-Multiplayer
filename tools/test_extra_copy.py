@@ -363,6 +363,11 @@ Scenarios:
            P_EX100_RX.mdlx at our size, both games' own P_EX100.mdlx at the game's size, no crash. [normal run].
            FORCED FAILURE CASES: --look-case no-row (no table: no object entry), no-model (no model file: the look
            gives up, plain Sora), --env KH2COOP_NEG_BUDGET_KB=0 (the look over the budget: declined, plain Sora).
+  look_back Roxas branch, the client's Roxas undone with co-op, two copies, scripted, --slot 59, look files as
+           roxas_look: the friend loads through LOAD (CO-OP) (its game swaps the pairs' names: Roxas), goes to the title
+           (debug link 4), then loads save 1 through the plain LOAD (co-op off; the Steam save's sandbox copy). PASS = row 0x54 named Roxas's and
+           his model listed after the co-op load, still Roxas's at the title, Sora's name and Sora's model listed after
+           the plain load with no _RX model listed ("client look: Sora's names back" logged), no crash.
   twin_area Roxas branch, the host Sora and the client Roxas in both games, two copies, scripted, --slot 59: the look
            files loose as roxas_look; the client's game swaps each pair's model names at the title (co-op on), the DLL
            asks the twin's model and .a.us into the player's group with the player's, grows the player file area
@@ -6549,6 +6554,55 @@ def area_report(c):
     size = read_u(c, c.game.base + PLAYER_AREA_SIZE, 4)
     span = max(e[4] + e[5] for e in placed) - min(e[4] for e in placed) if placed else 0
     return size, span, [(e[1], e[3], e[2], e[5]) for e in area]
+
+
+def look_back(copies, a, out):
+    """See the docstring at the top (look_back)."""
+    import peek
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+
+    def row54(c):  # row 0x54's model name, from the table in slot 0
+        t = read_u(c, c.game.base + OBJ_TABLES, 8)
+        count = read_u(c, t + 4) if t else 0
+        if not 0 < count < 5000:
+            return "-"
+        raw = peek.read(c.game.h, t + 8, 0x60 * count)
+        ids = [struct.unpack_from("<I", raw, i * 0x60)[0] for i in range(count)]
+        at = ids.index(0x54) if 0x54 in ids else -1
+        return raw[at * 0x60 + 8: at * 0x60 + 0x28].split(b"\0")[0].decode("latin-1") if at >= 0 else "-"
+
+    def check(stage, roxas, files=True):
+        c = friend
+        c.lines()
+        name = row54(c)
+        _, _, area = area_report(c)
+        models = sorted({f[0] for f in area if f[0].lower().startswith("obj/p_ex100") and f[0].lower().endswith(".mdlx")})
+        own = [m for m in models if m.lower() == f"obj/{name.lower()}.mdlx"]
+        rx = [m for m in models if "_rx." in m.lower()]
+        ok = (name.endswith("_RX") == roxas and (bool(own) or not files) and (roxas or not rx) and c.alive()
+              and not c.crash)
+        out.append(f"{stage}: friend's row 0x54 {name!r} (want {'Roxas' if roxas else 'Sora'}), its model listed "
+                   f"{bool(own)}, player-area models {models}, in {c.room()} -> {'ok' if ok else 'NOT OK'}")
+        return ok
+
+    ok = [check("loaded through LOAD (CO-OP)", True)]
+    bench.to_title("B")
+    scene.title_menu(friend.game)
+    time.sleep(2)
+    ok.append(check("at the title (co-op still on)", True, files=False))
+    scene.load_slot(friend.game, 1, None, coop=False)  # plain LOAD lists the Steam save's sandbox copy: its first save
+    bench.wait("the friend in the field", lambda: read_u(friend, friend.game.base + 0x9BA8D0, 1) == 1, 90, [friend])
+    time.sleep(4)
+    ok.append(check("loaded through LOAD (co-op off)", False, files=False))  # save 1 may be a prologue save (P_EX110)
+    look = [l[13:200] for l in friend.all if "client look:" in l or "co-op: " in l]
+    out.append("friend's client look and co-op lines:")
+    out.extend(f"    {l}" for l in look)
+    back = any("client look: Sora's names back" in l for l in look)
+    alive = friend.alive() and not friend.crash
+    good = all(ok) and back and alive
+    out.append(f"stages {sum(ok)}/{len(ok)}, names back logged {back}, no crash {alive} -> {'PASS' if good else 'FAIL'}")
+    return good
 
 
 def twin_area(copies, a, out):
@@ -22538,6 +22592,7 @@ ONE_COPY.add("objtable_probe")
 SCENARIOS["objtable_probe"] = objtable_probe
 SCENARIOS["roxas_client"] = roxas_client
 SCENARIOS["twin_area"] = twin_area
+SCENARIOS["look_back"] = look_back
 
 
 def main():
@@ -22733,9 +22788,9 @@ def main():
         a.slot = 94  # Halloween Town, before Square's present mission (0E/00 is warped to)
     if a.scenario == "reaper_magic" and a.slot == 52:
         a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
-    if (a.scenario in ("model_swap", "roxas_look", "roxas_client", "twin_area") or a.look) and a.keep:
+    if (a.scenario in ("model_swap", "roxas_look", "roxas_client", "twin_area", "look_back") or a.look) and a.keep:
         ap.error(f"{a.scenario}: no --keep (the model must come out after the game closes)")
-    if a.scenario in ("model_swap", "roxas_look", "roxas_client", "objtable_probe", "twin_area") and a.slot == 52:
+    if a.scenario in ("model_swap", "roxas_look", "roxas_client", "objtable_probe", "twin_area", "look_back") and a.slot == 52:
         a.slot = 59  # HB 04/06, no enemies, Sora's base outfit
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
@@ -22844,7 +22899,7 @@ def main():
         bench.HUMAN[a.human] = a.human_pad
     if a.scenario == "model_swap":
         model_place(a, out)  # before launch; taken out at exit
-    if a.scenario in ("roxas_look", "roxas_client", "twin_area") or a.look or (a.scenario == "objtable_probe" and a.probe_look):
+    if a.scenario in ("roxas_look", "roxas_client", "twin_area", "look_back") or a.look or (a.scenario == "objtable_probe" and a.probe_look):
         look_place(a, out)
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
@@ -22866,6 +22921,8 @@ def main():
         tests = tests + ["the player's every body swapped to Roxas (the client's table)"]
     if a.scenario == "twin_area":
         tests = tests + ["the copy spawned as Roxas's twin row (its files loaded with the player's)"]
+    if a.scenario == "look_back":
+        tests = tests + ["the client's Roxas, then a plain LOAD (co-op off): Sora's names back"]
     if a.look and a.scenario != "twin_area":
         tests = tests + ["Roxas's twin rows and files installed (--look): the copy spawns as Roxas"]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings

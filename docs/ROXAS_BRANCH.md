@@ -23,7 +23,9 @@ Rules:
 ## Status
 
 Goal: the client player shows Roxas's model, built by us from the game's own files (the community model authors
-declined, 2026-12-19). Status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
+declined, 2026-12-19). Status (2026-12-19): built on the branch: the copy is the twin row, its forms the forms' twins, and
+the client's game swaps the names at the title, so each game shows the host Sora and the client Roxas in the field, every
+form and the HUD (RF38-RF40). Not yet: the other player's character in scenes, Anti, costume worlds, packaging. Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
 plain file swap in one bench copy, no DLL code. Blender is likely not needed: a .NET script on OpenKH's library can
@@ -317,4 +319,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
     2 timed out at the title after the scene, the bench's known one-case-per-run limit.
   - Known limit: a client whose Roxas files are missing plays Sora, but the host's game still shows it as Roxas (no
     packet says so); the package ships both games the same files.
+  - Bench `look_back` (new): the friend through LOAD (CO-OP) has Roxas's names, still at the title (the player area
+    empty there), and Sora's back when the plain LOAD row is confirmed, before the save list opens; save 1 of the Steam
+    save's sandbox copy (a prologue save) then loads with no `_RX` file. PASS 3/3. The guard's other branch (files still
+    listed when co-op changes) has no forced run: the title had none listed each time.
+  - The scene shots: in both games the two scene characters stand in the same frame of the scene's motion, Roxas's
+    renamed rows included (no bind pose).
   - Next: scenes (`PeerFormObject` returns the twin), Anti (test command 18), a costume world, packaging.
