@@ -6359,7 +6359,9 @@ def model_swap(copies, a, out):
         ok = control and loaded and alive
         out.append(f"control {control}, our model loaded {loaded}, no crash {alive} -> {'PASS' if ok else 'FAIL'} (your look decides the rest)")
         return ok
-    one.game.pad.run(["stick", "0", "1", "1500", "wait", "300", "tap", "circle", "wait", "900", "tap", "cross", "wait", "350",
+    one.game.pad.run(["stick", "0", "1", "1500", "wait", "300"])
+    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_back.png"))  # walked away: his back to the camera
+    one.game.pad.run(["tap", "circle", "wait", "900", "tap", "cross", "wait", "350",
                       "tap", "cross", "wait", "350", "tap", "cross", "wait", "1500", "stick", "0", "-1", "1000", "wait", "400"])
     bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_front.png"))  # walked back: facing the camera
     time.sleep(2)
