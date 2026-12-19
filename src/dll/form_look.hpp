@@ -44,7 +44,7 @@ bool FormLookHolderFill(std::uintptr_t holder, std::uintptr_t pax);
 // the copy wears that look and is the live copy, else 0; `pax` (may be null): the PAX it holds now. Game thread.
 std::uintptr_t FormLookCopyHolder(std::uint32_t obj, std::uintptr_t* pax);
 // Test command 18 'formlook <form>': the copy takes that Drive Form's model, texture and motions (0 = back to Sora),
-// until the peer's body changes.
+// until the peer's body changes. Above 10, the number is an object id (the Roxas branch's look row).
 void FormLookDebug(int form);
 // From OnFrame while co-op is on: the file census (research log, the review's 5.2.6).
 void FormLookFileCensus();

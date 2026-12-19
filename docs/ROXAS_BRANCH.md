@@ -41,6 +41,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 | Area | Commits | Bench on this PC | What to see on two PCs |
 |---|---|---|---|
+| Test command 18 takes an object id (the copy's Roxas look) | (this commit, R2) | `roxas_look` PASS + 3 forced runs | Nothing: a test command only (dev tools need no two-PC check) |
 
 ## Findings (RF)
 
@@ -71,6 +72,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF23 | With Roxas's pieces under the pelvis (5, 20, 35, 37, 39) on Sora's bone 2 alone, the front and back of his hips look right standing and hanging. Walking, his legs look like stiff sticks that don't blend into the hips. | bench model_swap --model roxas, your look | 2026-12-19 |
 | RF24 | Sora's left leg: 3 pelvis, 10, 11 hip (Y 88), 12 knee (Y 58), 13-15 ankle (Y 15), 16 toes; his thigh skin rides 24, on a side branch (23, 24) from 11 at Y 73. Roxas's leg has the same shape (6, 7 hip, 8 knee, 9-11, 12); his thigh skin rides 16, which our build sends to Sora's 24. | OpenKH reader on this PC's game files | 2026-12-19 |
 | RF25 | Sora's world costume rows (`P_EX100_NM`, `_TR`, `_WI`, `_XM`) have their own model but Sora's `P_EX100.mset`. A row's `.a.us` goes by its model name: all 571 rows whose two names differ have `obj/<model>.a.us`, none `<animation>.a.us`. Highest object id: 0xA01. | OpenKH reader on this PC's game files | 2026-12-19 |
+| RF26 | A new object row 0x5A5A (Sora's row with model `P_EX100_RX`, Sora's `P_EX100.mset`) in a loose `00objentry.bin` is found by id. The copy wears it through `form_look`: our Roxas walks and attacks with Sora's motions and Keyblade, both players stay Sora. Its files: 6, 4130 KB. | two-copy bench `roxas_look`, your look | 2026-12-19 |
+| RF27 | When the Roxas look can't be worn the copy stays Sora, no crash: no row logs 'no object entry'; no model file leaves an empty list entry and gives up after 15 s; over the budget it's declined. | `roxas_look` forced runs (3) | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -105,6 +108,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   shoulders, which sit at X ±5; they look right after the arm fix (RF14). Source: OpenKH reader, 2026-12-19. To
   verify: only if the collar looks wrong in a later look; it showed nothing in yours.
 - **The crotch follows Sora's left belt chain:** (RL9): Confirmed: see RF16 and RF23.
+- **How the game finds an object row:** (RL10): `exe+0x3DFEB0(objId)` keeps the id's low 28 bits, swaps party place ids (0x236-0x240, 0x2C0, 0x319, 0x31A, 0x3EE, 0x62A, 0x62B) for a member's, then `exe+0x3E0F10` binary-searches up to three id-sorted tables (pointers at `exe+0x2A25030`; count at +4, 0x60-byte rows from +8). Source: Ghidra, 2026-12-19. To verify: a new row at an unused id found in game (the copy wears it). Confirmed: see RF26.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -224,3 +228,24 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   our build rides the bones Sora's own skin rides there (2, thighs 24 and 53, knees 12 and 41, RF24) and keeps
   Roxas's own 7 two-bone places per leg (seat edge, knee). An idea for later, not built: give the thigh's top row a
   small share of bone 2, as Roxas's own seat edge has (0.95 / 0.05).
+- Next step, your picks: Roxas's HD set ships, the package limit is 30 MB (DECISIONS row 107; cedf843). Prior art:
+  Volpestyle's docs have no per-player body swap. Read: the copy's look path (`form_look.cpp`) wears any object row;
+  a default-form row gets no second Keyblade, and its Keyblade finds `W_EX010.mset` by the body's motions. Sora's
+  world costume rows are the pattern (RF25); the row lookup (RL10, Ghidra).
+- The copy-wears-Roxas proof, built (uncommitted): `tools/make_roxas` also writes `build/mod_assets/roxas_look`: a loose
+  `00objentry.bin` with row 0x5A5A (Sora's 0x54 with model `P_EX100_RX`; the game's table writes back byte for byte,
+  the new one differs by that row only, the row from Sora's by its id and model name; forced run with one more field
+  changed: FAIL, exit 1), `obj/P_EX100_RX.mdlx` (our Roxas), `obj/P_EX100_RX.a.us` (Sora's, by RF25) and both HD
+  sets. Test command 18 `formlook` takes an object id above 10 (`form_look.cpp`, one line); `debug_cmd.py` reads hex.
+  Bench `roxas_look` (two copies, save 59): the host's copy wears the row. Deployed for the bench (60e25895ecd3); the
+  friend's DLL (bd5fc71a6867) is backed up in `dist/` and goes back after.
+- Bench `roxas_look` (two copies, save 59): PASS (74 s). The host's copy wears 0x5A5A: its 6 files (4130 KB) loaded in
+  156 ms into our copy buffer, its Keyblade on `W_EX010.mset`, no second Keyblade; both games' own `P_EX100.mdlx`
+  at the game's size; files gone after. Screenshots: Roxas walking and swinging in the host's game, both players Sora.
+  Your note: Roxas shows in the host's game only, as planned (the client's own player is step 4). RF26.
+- Forced runs, all FAIL as expected, no crash, files gone after: no table (no object entry), no model (given up after
+  15 s; an empty list entry stays for the room), budget 0 (declined, 4130 KB). RF27.
+- Debt counts (DEBT_REVIEW 5): the `src` diff adds no `__try`, hook, `shortcut:`, address or read helper (`__try` 391,
+  hook lines 186, `shortcut:` 77 in `src`, as on `main`).
+- Still open, your picks: who plays Roxas (always the client, or a pick); in the client's game, may the host's copy
+  show as Roxas at first (route A, files only) or must it stay Sora (route B: the row on the client's own player).

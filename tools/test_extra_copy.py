@@ -355,6 +355,14 @@ Scenarios:
            toward the camera; screenshots model_swap_<model>_loaded / _front. --human A: you play it instead, until
            you close its window or --seconds pass (screenshot _end). PASS = control, size, no crash.
            [normal run]. --model none: FORCED FAILURE CASE, nothing placed: the size check fails (the game's own file).
+  roxas_look Roxas branch, the copy wears Roxas (docs/ROXAS_BRANCH.md), two copies, scripted, --slot 59: tools/make_roxas's
+           look row (object 0x5A5A, model P_EX100_RX with Sora's motions, RF25) and its files go loose into mod/kh2
+           before launch and come out at exit (it refuses if any is there). The host's game asks its copy (the friend's
+           Sora) to wear the row (test command 18); the friend walks and attacks; screenshots
+           roxas_look_<case>_walk_<copy> and _combo_A. PASS = the host's log names the look worn, its file list shows
+           P_EX100_RX.mdlx at our size, both games' own P_EX100.mdlx at the game's size, no crash. [normal run].
+           FORCED FAILURE CASES: --look-case no-row (no table: no object entry), no-model (no model file: the look
+           gives up, plain Sora), --env KH2COOP_NEG_BUDGET_KB=0 (the look over the budget: declined, plain Sora).
   guest_reserve TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah), nothing written: Aladdin (record 7) sent
            to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
            the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
@@ -6317,7 +6325,7 @@ def model_place(a, out):
     out.append(f"model: {a.model} placed, {os.path.getsize(targets[0])} bytes, {len(os.listdir(targets[1]))} HD textures")
 
 
-def model_remove(targets):
+def model_remove(targets, who="model_swap"):
     for t in targets:
         try:
             if os.path.isdir(t):
@@ -6325,11 +6333,11 @@ def model_remove(targets):
             elif os.path.exists(t):
                 os.remove(t)
         except OSError as e:
-            print(f"model_swap: could not remove {t}: {e}")
+            print(f"{who}: could not remove {t}: {e}")
     left = [t for t in targets if os.path.exists(t)]
-    line = f"model_swap: STILL THERE, remove by hand before playing: {left}" if left else "model_swap: model files removed"
+    line = f"{who}: STILL THERE, remove by hand before playing: {left}" if left else f"{who}: model files removed"
     print(line)
-    with open(os.path.join(OUT, "model_swap.txt"), "a", encoding="utf-8") as fh:
+    with open(os.path.join(OUT, f"{who}.txt"), "a", encoding="utf-8") as fh:
         fh.write(line + "\n\n")
 
 
@@ -6369,6 +6377,70 @@ def model_swap(copies, a, out):
     alive = one.alive() and not one.crash
     ok = control and loaded and alive
     out.append(f"control (.mset at its loose size) {control}, our model loaded {loaded}, no crash {alive} -> {'PASS' if ok else 'FAIL'}")
+    return ok
+
+
+LOOK_SRC = os.path.join(bench.ROOT, "build", "mod_assets", "roxas_look")  # tools/make_roxas's look row and its files
+LOOK_ID, LOOK_NAME = 0x5A5A, "P_EX100_RX"
+LOOK_FILES = ("00objentry.bin", os.path.join("obj", LOOK_NAME + ".mdlx"), os.path.join("obj", LOOK_NAME + ".a.us"),
+              os.path.join("remastered", "obj", LOOK_NAME + ".mdlx"), os.path.join("remastered", "obj", LOOK_NAME + ".a.us"))
+GAME_SORA = os.path.join(os.path.dirname(os.path.dirname(MOD_KH2)), "data", "kh2", "obj", "P_EX100.mdlx")
+
+
+def look_place(a, out):
+    """roxas_look: the look row's table and files loose in mod/kh2 for this run only, as model_place; --look-case
+    leaves the table (no-row) or the model and its HD set (no-model) out."""
+    targets = [os.path.join(MOD_KH2, f) for f in LOOK_FILES]
+    there = [t for t in targets if os.path.exists(t)]
+    if there:
+        raise SystemExit(f"roxas_look: {there} already there: not touching it")
+    atexit.register(model_remove, targets, "roxas_look")
+    skip = {"no-row": {LOOK_FILES[0]}, "no-model": {LOOK_FILES[1], LOOK_FILES[3]}}.get(a.look_case, set())
+    for f, t in zip(LOOK_FILES, targets):
+        if f not in skip:
+            src = os.path.join(LOOK_SRC, f)
+            (shutil.copytree if os.path.isdir(src) else shutil.copyfile)(src, t)
+    out.append(f"look files placed ({a.look_case}): {[f for f in LOOK_FILES if f not in skip]}"
+               + (f"; left out (FORCED FAILURE CASE): {sorted(skip)}" if skip else ""))
+
+
+def roxas_look(copies, a, out):
+    """See the docstring at the top (roxas_look)."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    time.sleep(2)
+    bench.debug(host.name, 18, LOOK_ID)  # the host's copy (the friend's Sora) wears the look row
+    worn, end = None, time.time() + 15
+    while time.time() < end and not worn:
+        time.sleep(0.5)
+        host.lines()
+        worn = next((l for l in host.since(marks[host.name]) if f"now looks like object {LOOK_ID:#x}" in l), None)
+    friend.game.pad.run(["stick", "0", "1", "1200", "wait", "300"])  # the friend walks: the copy moves in the host's game
+    for c in copies:
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"roxas_look_{a.look_case}_walk_{c.name}.png"))
+    friend.game.pad.run(["tap", "cross", "wait", "350"] * 3 + ["wait", "600"])
+    bench.screenshot(host.hwnd, os.path.join(OUT, f"roxas_look_{a.look_case}_combo_A.png"))
+    time.sleep(2)
+    for c in copies:
+        c.lines()
+    up = lambda n: (n + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (RF7)
+    ours, game = up(os.path.getsize(os.path.join(LOOK_SRC, LOOK_FILES[1]))), up(os.path.getsize(GAME_SORA))
+    lists = {c.name: [(n, sz) for _, n, _, _, _, sz, _ in file_list(c)
+                      if os.path.basename(n).lower() in ("p_ex100.mdlx", LOOK_NAME.lower() + ".mdlx")] for c in copies}
+    out.append(f"file lists: {lists}; look model {ours} listed, the game's Sora {game}")
+    in_host = (f"obj/{LOOK_NAME}.mdlx".lower(), ours) in [(n.lower(), sz) for n, sz in lists[host.name]]
+    sora_kept = all(("obj/p_ex100.mdlx", game) in [(n.lower(), sz) for n, sz in lists[c.name]] for c in copies)
+    for c in copies:
+        lines = [l[13:220] for l in c.since(marks[c.name]) if "form look" in l or "copy files" in l or "CRASH" in l]
+        out.append(f"{c.name} look lines ({len(lines)}):")
+        out.extend(f"    {l}" for l in lines[:20])
+    alive = all(c.alive() and not c.crash for c in copies)
+    ok = bool(worn) and LOOK_NAME in (worn or "") and in_host and sora_kept and alive
+    out.append(f"look worn {bool(worn)}, look model loaded in the host's game {in_host}, both players still Sora "
+               f"{sora_kept}, no crash {alive} -> {'PASS' if ok else 'FAIL'}"
+               + ("" if a.look_case == "normal" and not any(e.startswith("KH2COOP_NEG_BUDGET_KB=") for e in a.env)
+                  else " (FORCED FAILURE CASE: FAIL expected, no crash wanted)"))
     return ok
 
 
@@ -22200,6 +22272,7 @@ SCENARIOS = {
 
 ONE_COPY.add("model_swap")  # Roxas branch: registered apart from the shared lines above
 SCENARIOS["model_swap"] = model_swap
+SCENARIOS["roxas_look"] = roxas_look  # Roxas branch, apart from the shared lines
 
 
 def main():
@@ -22207,6 +22280,7 @@ def main():
     ap.add_argument("scenario", choices=sorted(SCENARIOS))
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
+    ap.add_argument("--look-case", choices=("normal", "no-row", "no-model"), default="normal")  # roxas_look; not normal = FORCED FAILURE CASE
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP
@@ -22392,9 +22466,9 @@ def main():
         a.slot = 94  # Halloween Town, before Square's present mission (0E/00 is warped to)
     if a.scenario == "reaper_magic" and a.slot == 52:
         a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
-    if a.scenario == "model_swap" and a.keep:
-        ap.error("model_swap: no --keep (the model must come out after the game closes)")
-    if a.scenario == "model_swap" and a.slot == 52:
+    if a.scenario in ("model_swap", "roxas_look") and a.keep:
+        ap.error(f"{a.scenario}: no --keep (the model must come out after the game closes)")
+    if a.scenario in ("model_swap", "roxas_look") and a.slot == 52:
         a.slot = 59  # HB 04/06, no enemies, Sora's base outfit
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
@@ -22503,6 +22577,8 @@ def main():
         bench.HUMAN[a.human] = a.human_pad
     if a.scenario == "model_swap":
         model_place(a, out)  # before launch; taken out at exit
+    if a.scenario == "roxas_look":
+        look_place(a, out)
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
     # Test switches that change what you see, in plain words, the scenario's own included (your request 2026-12-06,
@@ -22517,11 +22593,15 @@ def main():
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
     if a.scenario == "model_swap" and a.model != "none":
         tests = tests + [{"check": "Sora rebuilt by our script", "roxas": "Roxas on Sora's skeleton"}[a.model]]
+    if a.scenario == "roxas_look":
+        tests = tests + ["the host's copy wears Roxas (look row 0x5A5A)"]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
             ["--model none (nothing placed: the game's own Sora)"] if a.scenario == "model_swap" and a.model == "none" else []) + (
+            [f"--look-case {a.look_case}"] if a.scenario == "roxas_look" and a.look_case != "normal" else []) + (
+            [e for e in a.env if e.startswith("KH2COOP_NEG_BUDGET_KB=")] if a.scenario == "roxas_look" else []) + (
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
             [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [
             e for e in a.env if "MISS" in e or "REMOVES_COPY" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (

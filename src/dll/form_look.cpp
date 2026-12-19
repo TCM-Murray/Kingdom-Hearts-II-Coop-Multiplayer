@@ -2204,7 +2204,8 @@ void FormLookSpawnStep() {
         __try {
             std::uintptr_t copy = PuppetCloneActor();
             if (copy) KnowCopy(copy);
-            g_ask = form ? FormObject(form) : g_ownObject;
+            // Above the 10 forms the number is an object id: the Roxas branch's look row (docs/ROXAS_BRANCH.md).
+            g_ask = form > 10 ? static_cast<std::uint32_t>(form) : form ? FormObject(form) : g_ownObject;
             g_askLive = true;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }

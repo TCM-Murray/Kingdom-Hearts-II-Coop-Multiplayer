@@ -7,8 +7,9 @@
 // bone above it that his own mesh rides, instead (RL9, RF21).
 // Self-check first: Sora rebuilt from his own mesh through the same code must decode back the same.
 // Run from the repo root: dotnet run --project tools/make_roxas [-- <data\kh2> <out dir>]
-// Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, and <out>_check/ with
-// Sora rebuilt and his own HD set (for a no-change bench). Exit code 1 if a check fails.
+// Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, <out>_check/ with
+// Sora rebuilt and his own HD set (for a no-change bench), and <out>_look/ with the look row (00objentry.bin plus the
+// files it names, step 3 below). Exit code 1 if a check fails.
 using System.Numerics;
 using OpenKh.Kh2;
 using OpenKh.Kh2.Models;
@@ -111,6 +112,45 @@ Kept("Roxas on Sora's skeleton", roxFile, roxTexture);
 if (failures > 0) return 1;
 Save(outDir, roxFile);
 CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept, so his HD set fits under Sora's name (RL5)
+
+// 3. The look row: Sora's row with its own model name, as his world costumes have (RF25), so the copy can wear Roxas
+// while every Sora stays Sora. Its id sits far above the game's highest (other mods add theirs right after it) and
+// clear of the ids the lookup swaps for a party member's (RL10). shortcut: a loose whole table, for the bench only;
+// shipping needs a mod.yml objentry patch, since a whole table would wipe other mods' rows.
+const uint lookId = 0x5A5A, soraId = 0x54;
+const string lookName = "P_EX100_RX";
+var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
+var rows = Objentry.Read(new MemoryStream(gameTable));
+var rowsEnd = 8 + rows.Count * 0x60;
+var tail = gameTable[rowsEnd..]; // the game's file pads the table to 16 bytes with 0xCD
+byte[] Table(IEnumerable<Objentry> r) { var t = new MemoryStream(); Objentry.Write(t, r); t.Write(tail); return t.ToArray(); }
+Check(Table(rows).SequenceEqual(gameTable), "the object table doesn't write back byte for byte");
+Check(rows.Count(r => r.ObjectId == soraId) == 1 && rows.All(r => r.ObjectId != lookId) && lookId < 0x10000000
+      && (lookId < 0x236 || lookId > 0x3EE) && lookId != 0x62A && lookId != 0x62B, $"object id {lookId:X} taken or swapped by the lookup");
+var lookRow = Objentry.Read(new MemoryStream(gameTable)).Single(r => r.ObjectId == soraId); // a fresh copy of Sora's row
+lookRow.ObjectId = lookId;
+lookRow.ModelName = lookName;
+var lookTable = Table(rows.Append(lookRow).OrderBy(r => r.ObjectId));
+var at = 8 + rows.Count(r => r.ObjectId < lookId) * 0x60; // where the new row went
+var soraRow = gameTable.AsSpan(8 + rows.FindIndex(r => r.ObjectId == soraId) * 0x60, 0x60).ToArray();
+var newRow = lookTable.AsSpan(at, 0x60).ToArray();
+Check(BitConverter.ToInt32(lookTable, 4) == rows.Count + 1 && lookTable.Length == gameTable.Length + 0x60
+      && lookTable.AsSpan(8, at - 8).SequenceEqual(gameTable.AsSpan(8, at - 8))
+      && lookTable.AsSpan(at + 0x60).SequenceEqual(gameTable.AsSpan(at)), "the look table changed more than the one row");
+Check(Enumerable.Range(0, 0x60).All(i => i < 4 || (i >= 8 && i < 0x28) || newRow[i] == soraRow[i])
+      && BitConverter.ToUInt32(newRow, 0) == lookId && System.Text.Encoding.ASCII.GetString(newRow, 8, 0x20).TrimEnd('\0') == lookName,
+    "the look row differs from Sora's beyond its id and model name");
+var back = Objentry.Read(new MemoryStream(lookTable)).Single(r => r.ObjectId == lookId);
+Check(back.AnimationName == "P_EX100.mset" && !back.NoApdx, "the look row doesn't play Sora's motions with its own effects file");
+if (failures > 0) return 1;
+var lookDir = outDir + "_look";
+Directory.CreateDirectory(Path.Combine(lookDir, "obj"));
+File.WriteAllBytes(Path.Combine(lookDir, "00objentry.bin"), lookTable);
+File.WriteAllBytes(Path.Combine(lookDir, "obj", lookName + ".mdlx"), roxFile);
+File.Copy(Obj("P_EX100.a.us"), Path.Combine(lookDir, "obj", lookName + ".a.us"), true); // a row's .a.us goes by its model (RF25)
+Console.WriteLine($"look row {lookId:X} ({lookName}, Sora's motions) in a table of {rows.Count + 1} rows; wrote {lookDir}");
+CopyHd("P_EX110.mdlx", lookDir, lookName + ".mdlx");
+CopyHd("P_EX100.a.us", lookDir, lookName + ".a.us");
 return 0;
 
 string Obj(string name) => Path.Combine(data, "obj", name);
@@ -336,9 +376,9 @@ byte[] Bytes(Bar bar, Bar.EntryType type)
 string Extras(ModelSkeletal m) => $"{m.Groups.Count(g => g.Mesh.Vertices.Any(v => v.Color != null))} groups with vertex colours, " +
                                    $"{m.Groups.Count(g => g.Mesh.Vertices.Any(v => v.Normal != null))} with normals";
 
-void CopyHd(string modelName, string dir)
+void CopyHd(string modelName, string dir, string asName = "P_EX100.mdlx")
 {
-    var hdOut = Path.Combine(dir, "remastered", "obj", "P_EX100.mdlx");
+    var hdOut = Path.Combine(dir, "remastered", "obj", asName);
     Directory.CreateDirectory(hdOut);
     foreach (var f in Directory.GetFiles(hdOut, "*.dds")) File.Delete(f);
     foreach (var f in Directory.GetFiles(Path.Combine(data, "remastered", "obj", modelName), "*.dds"))
