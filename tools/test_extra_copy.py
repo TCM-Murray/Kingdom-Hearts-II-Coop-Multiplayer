@@ -346,6 +346,15 @@ Scenarios:
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
            member lists through debug command 32: Donald dimmed (floats and screenshots), our help line on him, the
            game's back unlocked and off him. --env KH2COOP_GEAR_SHARE=0: FORCED FAILURE CASE.
+  model_swap Roxas branch bench 1/2 (docs/ROXAS_BRANCH.md), one copy, scripted, --slot 59 (HB 04/06, no enemies,
+           Sora's base outfit): tools/make_roxas's P_EX100.mdlx and its HD textures go loose into OpenKH's mod/kh2
+           before launch and come out at exit, after the copy closed (it refuses if they're there already). --model
+           check (default): Sora rebuilt by the script, no visible change expected; --model roxas: Roxas on Sora's
+           skeleton, for your look. The game's file list must show obj/P_EX100.mdlx at the placed file's size, with
+           obj/P_EX100.mset at its loose size as the control (sizes rounded up to 2 KB in the list). Then a walk, a jump, a 3-hit combo and a walk back
+           toward the camera; screenshots model_swap_<model>_loaded / _front. --human A: you play it instead, until
+           you close its window or --seconds pass (screenshot _end). PASS = control, size, no crash.
+           [normal run]. --model none: FORCED FAILURE CASE, nothing placed: the size check fails (the game's own file).
   guest_reserve TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah), nothing written: Aladdin (record 7) sent
            to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
            the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
@@ -542,14 +551,6 @@ Scenarios:
            go or at the end, flag 8 on a friend-side Sora 1 s past it, the friend's tower copy making its own catch
            calls (set_flag 8, idle, magic threads), its thread count (+0x5B8) below the setup's at the end, with
            --press mash no capture 254 (not for 8F0, F589).
-  model_swap Roxas branch bench 1/2 (docs/ROXAS_BRANCH.md), one copy, scripted, --slot 59 (HB 04/06, no enemies,
-           Sora's base outfit): tools/make_roxas's P_EX100.mdlx and its HD textures go loose into OpenKH's mod/kh2
-           before launch and come out at exit, after the copy closed (it refuses if they're there already). --model
-           check (default): Sora rebuilt by the script, no visible change expected; --model roxas: Roxas on Sora's
-           skeleton, for your look. The game's file list must show obj/P_EX100.mdlx at the placed file's size, with
-           obj/P_EX100.mset at its loose size as the control (sizes rounded up to 2 KB in the list). Then a walk, a jump, a 3-hit combo and a walk back
-           toward the camera; screenshots model_swap_<model>_loaded / _front. PASS = control, size, no crash.
-           [normal run]. --model none: FORCED FAILURE CASE, nothing placed: the size check fails (the game's own file).
 Results: build/bench/extra_copy/<scenario>.txt and screenshots. PASS/FAIL exit code.
 """
 import argparse
@@ -6292,6 +6293,81 @@ def file_list(c):
         out.append((r, name, raw[1], group, place, size, flags))
         r = bench.decode(c, struct.unpack_from("<I", raw, 0x70)[0])
     return out
+
+
+MODEL_SRC = {"check": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_check"),
+             "roxas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas")}  # tools/make_roxas's output
+MOD_KH2 = os.path.dirname(LOGS)  # OpenKH's mod/kh2: Panacea's loose files, which your own game loads too
+MODEL_FILES = (os.path.join("obj", "P_EX100.mdlx"), os.path.join("remastered", "obj", "P_EX100.mdlx"))
+
+
+def model_place(a, out):
+    """model_swap: puts the model and its HD folder loose in mod/kh2 for this run only. Refuses if either is there
+    already (it may be yours); takes them out at exit, after the copy closed, also when the run fails."""
+    targets = [os.path.join(MOD_KH2, f) for f in MODEL_FILES]
+    there = [t for t in targets if os.path.exists(t)]
+    if there:
+        raise SystemExit(f"model_swap: {there} already there: not touching it")
+    atexit.register(model_remove, targets)
+    if a.model == "none":
+        out.append("model: nothing placed (FORCED FAILURE CASE)")
+        return
+    shutil.copyfile(os.path.join(MODEL_SRC[a.model], MODEL_FILES[0]), targets[0])
+    shutil.copytree(os.path.join(MODEL_SRC[a.model], MODEL_FILES[1]), targets[1])
+    out.append(f"model: {a.model} placed, {os.path.getsize(targets[0])} bytes, {len(os.listdir(targets[1]))} HD textures")
+
+
+def model_remove(targets):
+    for t in targets:
+        try:
+            if os.path.isdir(t):
+                shutil.rmtree(t)
+            elif os.path.exists(t):
+                os.remove(t)
+        except OSError as e:
+            print(f"model_swap: could not remove {t}: {e}")
+    left = [t for t in targets if os.path.exists(t)]
+    line = f"model_swap: STILL THERE, remove by hand before playing: {left}" if left else "model_swap: model files removed"
+    print(line)
+    with open(os.path.join(OUT, "model_swap.txt"), "a", encoding="utf-8") as fh:
+        fh.write(line + "\n\n")
+
+
+def model_swap(copies, a, out):
+    """See the docstring at the top (model_swap)."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    want = os.path.getsize(os.path.join(MODEL_SRC["check" if a.model == "none" else a.model], MODEL_FILES[0]))
+    loose_mset = os.path.getsize(os.path.join(MOD_KH2, "obj", "P_EX100.mset"))
+    listed = [(n, s) for _, n, _, _, _, s, _ in file_list(one) if os.path.basename(n).lower() in ("p_ex100.mdlx", "p_ex100.mset")]
+    out.append(f"file list: {listed}; placed model {want} bytes, loose .mset {loose_mset} bytes")
+    up = lambda s: (s + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (control: the loose .mset)
+    control = up(loose_mset) in [s for n, s in listed if n.lower().endswith(".mset")]
+    loaded = up(want) in [s for n, s in listed if n.lower().endswith(".mdlx")]
+    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_loaded.png"))
+    if a.human:  # you play it: until you close the window or --seconds pass
+        print(f"READY: copy A is yours ({a.model}); close its window when done", flush=True)
+        end = time.time() + a.seconds
+        while time.time() < end and one.alive():
+            time.sleep(1)
+            one.lines()
+            if one.crash:
+                break
+        if one.alive():
+            bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_end.png"))
+        alive = not one.crash
+        ok = control and loaded and alive
+        out.append(f"control {control}, our model loaded {loaded}, no crash {alive} -> {'PASS' if ok else 'FAIL'} (your look decides the rest)")
+        return ok
+    one.game.pad.run(["stick", "0", "1", "1500", "wait", "300", "tap", "circle", "wait", "900", "tap", "cross", "wait", "350",
+                      "tap", "cross", "wait", "350", "tap", "cross", "wait", "1500", "stick", "0", "-1", "1000", "wait", "400"])
+    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_front.png"))  # walked back: facing the camera
+    time.sleep(2)
+    one.lines()
+    alive = one.alive() and not one.crash
+    ok = control and loaded and alive
+    out.append(f"control (.mset at its loose size) {control}, our model loaded {loaded}, no crash {alive} -> {'PASS' if ok else 'FAIL'}")
+    return ok
 
 
 def blade_files(c, w, files):
@@ -22116,70 +22192,12 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
-MODEL_SRC = {"check": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_check"),
-             "roxas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas")}  # tools/make_roxas's output
-MOD_KH2 = os.path.dirname(LOGS)  # OpenKH's mod/kh2: Panacea's loose files, which your own game loads too
-MODEL_FILES = (os.path.join("obj", "P_EX100.mdlx"), os.path.join("remastered", "obj", "P_EX100.mdlx"))
-
-
-def model_place(a, out):
-    """model_swap: puts the model and its HD folder loose in mod/kh2 for this run only. Refuses if either is there
-    already (it may be yours); takes them out at exit, after the copy closed, also when the run fails."""
-    targets = [os.path.join(MOD_KH2, f) for f in MODEL_FILES]
-    there = [t for t in targets if os.path.exists(t)]
-    if there:
-        raise SystemExit(f"model_swap: {there} already there: not touching it")
-    atexit.register(model_remove, targets)
-    if a.model == "none":
-        out.append("model: nothing placed (FORCED FAILURE CASE)")
-        return
-    shutil.copyfile(os.path.join(MODEL_SRC[a.model], MODEL_FILES[0]), targets[0])
-    shutil.copytree(os.path.join(MODEL_SRC[a.model], MODEL_FILES[1]), targets[1])
-    out.append(f"model: {a.model} placed, {os.path.getsize(targets[0])} bytes, {len(os.listdir(targets[1]))} HD textures")
-
-
-def model_remove(targets):
-    for t in targets:
-        try:
-            if os.path.isdir(t):
-                shutil.rmtree(t)
-            elif os.path.exists(t):
-                os.remove(t)
-        except OSError as e:
-            print(f"model_swap: could not remove {t}: {e}")
-    left = [t for t in targets if os.path.exists(t)]
-    line = f"model_swap: STILL THERE, remove by hand before playing: {left}" if left else "model_swap: model files removed"
-    print(line)
-    with open(os.path.join(OUT, "model_swap.txt"), "a", encoding="utf-8") as fh:
-        fh.write(line + "\n\n")
-
-
-def model_swap(copies, a, out):
-    """See the docstring at the top (model_swap)."""
-    (one,) = copies
-    load_both(copies, a.slot, a.room)
-    want = os.path.getsize(os.path.join(MODEL_SRC["check" if a.model == "none" else a.model], MODEL_FILES[0]))
-    loose_mset = os.path.getsize(os.path.join(MOD_KH2, "obj", "P_EX100.mset"))
-    listed = [(n, s) for _, n, _, _, _, s, _ in file_list(one) if os.path.basename(n).lower() in ("p_ex100.mdlx", "p_ex100.mset")]
-    out.append(f"file list: {listed}; placed model {want} bytes, loose .mset {loose_mset} bytes")
-    up = lambda s: (s + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (control: the loose .mset)
-    control = up(loose_mset) in [s for n, s in listed if n.lower().endswith(".mset")]
-    loaded = up(want) in [s for n, s in listed if n.lower().endswith(".mdlx")]
-    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_loaded.png"))
-    one.game.pad.run(["stick", "0", "1", "1500", "wait", "300", "tap", "circle", "wait", "900", "tap", "cross", "wait", "350",
-                      "tap", "cross", "wait", "350", "tap", "cross", "wait", "1500", "stick", "0", "-1", "1000", "wait", "400"])
-    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_front.png"))  # walked back: facing the camera
-    time.sleep(2)
-    one.lines()
-    alive = one.alive() and not one.crash
-    ok = control and loaded and alive
-    out.append(f"control (.mset at its loose size) {control}, our model loaded {loaded}, no crash {alive} -> {'PASS' if ok else 'FAIL'}")
-    return ok
-
-
-ONE_COPY = {"model_swap", "vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
+ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "model_swap": model_swap, "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+
+ONE_COPY.add("model_swap")  # Roxas branch: registered apart from the shared lines above
+SCENARIOS["model_swap"] = model_swap
 
 
 def main():
@@ -22495,6 +22513,8 @@ def main():
              "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction"}
     tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if v not in ("", "0") and
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
+    if a.scenario == "model_swap" and a.model != "none":
+        tests = tests + [{"check": "Sora rebuilt by our script", "roxas": "Roxas on Sora's skeleton"}[a.model]]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
