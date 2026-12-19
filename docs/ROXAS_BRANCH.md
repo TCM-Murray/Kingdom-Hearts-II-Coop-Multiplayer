@@ -47,17 +47,16 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 ## Leads (RL)
 
-- **Mesh onto an existing skeleton:** (RL1): OpenKH's MDLX editor (installed in the OpenKH `Apps` folder) imports an
+- **Mesh onto an existing skeleton:** (RL1): OpenKH's MDLX editor imports an
   FBX/DAE mesh through Assimp into the open model and, with `KEEP_ORIGINAL_SKELETON` on by default, keeps that model's
   bones and rebuilds the vertices against them. Source: OpenKH source, `MdlxEditorImporter.replaceMeshModelSkeletal`,
   2026-12-19. To verify: import a mesh into a copy of `P_EX100.mdlx`, then see it load and move in game.
-- **How OpenKH's import binds a mesh:** (RL2): it takes each weight's bone from its place in the mesh's bone list, not
-  its name, and reads vertices as raw rest-pose positions. It needs triangles, UVs and a weight on every vertex. It
-  zeroes the group attribute bits, builds a new texture entry with no face animations, and drops the shadow unless
-  told to keep it. Source: OpenKH source (`Kh2MdlxAssimp.cs`, `VifProcessor.cs`), 2026-12-19. To verify: rebuild
+- **How OpenKH's import binds a mesh:** (RL2): each weight's bone is its place in the mesh's bone list, not its name;
+  it needs triangles, UVs and a weight on every vertex. It zeroes the group attribute bits, builds a texture entry
+  with no face animations and drops the shadow unless told to keep it. Source: OpenKH source (`Kh2MdlxAssimp.cs`, `VifProcessor.cs`), 2026-12-19. To verify: rebuild
   `P_EX100` from its own mesh and compare.
-- **The face is texture animation:** (RL3): eyes and mouth are texture animations (TEXA) in the model's texture entry,
-  pasting frames over part of one texture. Motions (range trigger 23, frame triggers 4 and 5), cutscenes and AI calls
+- **The face is texture animation:** (RL3): eyes and mouth are texture animations (TEXA) in the model's texture entry.
+  Motions (range trigger 23, frame triggers 4 and 5), cutscenes and AI calls
   start them by slot number. Source: OpenKH docs (`raw-texture.md`, `anb.md`) and `MotionTrigger.cs`, 2026-12-19.
   To verify: compare the TEXA slot tables of `P_EX100` and `P_EX110`; scan `P_EX100.mset` for those triggers.
 - **Bone numbers inside a model file:** (RL4): the model header's part bones (HEAD, NECK, FOOT, WEAPON_L / _R,
