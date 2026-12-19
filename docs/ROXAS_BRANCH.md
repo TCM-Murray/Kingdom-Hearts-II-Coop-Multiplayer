@@ -97,6 +97,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF39 | The copy's form looks work as twin rows: 0x5A5B-0x5A5E and 0x5A60 load through form_look's own buffer like Sora's form rows (2 to 14 KB more each) and draw as Roxas, the second Keyblade included. | two-copy benches `twin_area`, `larxene_mem --look`, `second_blade --look` | 2026-12-19 |
 | RF40 | With co-op on in the client's game, swapping the 7 pairs' model names (row +8) on the frame after the title's LOAD (CO-OP) pick, with no file yet listed in the player area, makes the game load Roxas for the client's every body and HUD face and Sora's files for the twins. | two-copy bench `twin_area`, four cells, screenshots | 2026-12-19 |
 | RF41 | A scene twin's body rewritten to a twin row (0x5A5A, or a form's twin such as 0x5A60) loads and plays the scene's motions like a form body, so the other player keeps their character in scenes in both games. | two-copy bench `twin_form --look`, recorded, both Limit cases | 2026-12-19 |
+| RF42 | Roxas's prologue close-ups `H_EX510` and `H_EX510_PAJAMAS` (HD sets too) have 299 bones; every Sora close-up (`H_EX500`, its forms and its Halloween Town, Space Paranoids and Christmas Town versions) shares one 284-bone skeleton. 141 parents differ, so Roxas's close-up won't fit Sora's close-up motions as is. | our bone reader on the game's files | 2026-12-19 |
+| RF43 | Sora's close-up skeleton (`H_EX500`) repeats his field skeleton's bones 0-141 (`P_EX100`) and differs from bone 142 on; Roxas's (`H_EX510`) repeats `P_EX110`'s bones 0-129. | our bone reader on the game's files | 2026-12-19 |
+| RF44 | In one scene (eh_event_116) the other player's close-up twin shows beside the story Sora in its close-ups and in a wide shot (the hug), so the friend appears there as Sora's close-up model, the whole body. | two-copy bench `twin_form --look`, recorded | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -334,4 +337,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
     under Sora's name, the friend's under `_RX`, in both games) PASS for host Limit and friend Limit, each recorded 30 s
     in both windows (`--record`, new) and sent to you; forced no-model: the old look, FAIL as expected, no crash (RF41).
     Close-ups (H_EX500 and its forms) have no twins: the friend's close-ups stay Sora's face.
+  - Close-ups (your note 2026-12-19: the whole close-up model, not just the face): Roxas's prologue close-up exists
+    but on its own skeleton (RF42, RF43); in the recorded scene the friend's close-up twin is Sora's whole model in
+    close-ups and the hug shot (RF44). Options put to you: a Roxas close-up built like the field one, the field twin in
+    the close-up slot, or hiding the friend's close-up twin.
   - Next: Anti (test command 18), a costume world, close-ups, packaging.
