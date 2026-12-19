@@ -7,12 +7,17 @@ this file holds what would otherwise go to VERIFIED_OFFSETS.md, MODLOG.md and TO
 Rules:
 - Everything in CLAUDE.md applies, except one thing: findings, leads, session notes and status go here, not into
   VERIFIED_OFFSETS.md, MODLOG.md or TODO.md, until the merge.
+- Run `git branch --show-current` before the first edit of a session and before every commit: Roxas work only on
+  this branch, everything else only on `main`. A Roxas commit made on `main` by mistake would go public at the next push.
+- `check_docs.py` warns "no entry for exe+0x..." for a new constant whose entry is still here. That's expected until
+  the merge; any ERROR still gets fixed.
 - Findings and leads use VERIFIED_OFFSETS.md's entry format, with ids RF<n> and RL<n> (next free number, never
   reused). Session notes use MODLOG's form, numbered R<n>. Commit messages cite the R session.
 - The branch merges into the public repo through a PR, so the public-repo rules hold from the first commit: no game or
   model files, no files from other people's mods (check the mod authors' terms first), no IPs, names or paths.
 - At the merge: merge `main` into the branch; give each RF / RL the next free F / L number and each R session the next
-  MODLOG session number; rewrite the cites; move the status into TODO.md; delete this file. To push the branch for its
+  MODLOG session number, keeping "(branch session R<n>)" in its heading so the commit messages' cites still resolve;
+  rewrite the RF / RL cites; move the status into TODO.md; delete this file. To push the branch for its
   PR, delete `.git/hooks/pre-push` (local, not tracked), which refuses to push it.
 
 ## Status
@@ -38,4 +43,5 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 
 ### R1 (2026-12-19): branch set up
 
-- Branch `roxas-client-model` made from `main` at b3cf78b, local only. A local pre-push hook refuses to push it.
+- Branch `roxas-client-model` made from `main` at b3cf78b, local only. A local pre-push hook refuses any push that
+  names the branch or contains its first commit, dc3d091 (four cases tested by feeding the hook ref lines).
