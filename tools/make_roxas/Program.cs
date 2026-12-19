@@ -1,8 +1,8 @@
 // Roxas's body on Sora's skeleton (branch roxas-client-model, docs/ROXAS_BRANCH.md), built from this PC's own game
 // files with OpenKH's library. Nothing from the game goes into git (build/ is ignored); the friend package ships it.
 // Keeps Sora's P_EX100.mdlx (bones, part bones, shadow, collision: RL4), puts in Roxas's P_EX110 mesh groups with
-// their headers (RF5) and his texture entry as is (RF4), and moves his own weights to each bone's twin where the two
-// skeletons match (RF11), else to Sora's nearest weighted bone (RF6).
+// their headers (RF5) and his texture entry with the crown's slots emptied (RF12), and moves his own weights to each
+// bone's twin where the two skeletons match (RF11), else to Sora's nearest weighted bone (RF6).
 // Self-check first: Sora rebuilt from his own mesh through the same code must decode back the same.
 // Run from the repo root: dotnet run --project tools/make_roxas [-- <data\kh2> <out dir>]
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, and <out>_check/ with
@@ -11,6 +11,7 @@ using System.Numerics;
 using OpenKh.Kh2;
 using OpenKh.Kh2.Models;
 using OpenKh.Kh2.Models.VIF;
+using OpenKh.Kh2.TextureFooter;
 
 var data = args.Length > 0 ? args[0] : @"D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\data\kh2";
 var outDir = args.Length > 1 ? args[1] : Path.Combine("build", "mod_assets", "roxas");
@@ -22,7 +23,7 @@ var check = WriteMdlx(soraBar, Rebind(ReadModel(soraBar), ReadModel(ReadBar(Obj(
 var soraSrc = ReadModel(ReadBar(Obj("P_EX100.mdlx")));
 Console.WriteLine($"Sora: {Extras(soraSrc)}");
 Verify("Sora rebuilt (self-check)", check, soraSrc, sameWeights: true);
-Kept("Sora rebuilt (self-check)", check, "P_EX100.mdlx");
+Kept("Sora rebuilt (self-check)", check, Bytes(soraBar, Bar.EntryType.ModelTexture));
 if (failures > 0) return 1;
 Save(outDir + "_check", check);
 CopyHd("P_EX100.mdlx", outDir + "_check");
@@ -62,14 +63,18 @@ var ties = map.Keys.Where(r => !twins.ContainsKey(r)).Where(r =>
     return d[1] - d[0] < 0.01f;
 }).Order().ToList();
 Console.WriteLine($"{ties.Count} ties (two Sora bones as near, lowest index taken): " + string.Join(", ", ties.Select(r => $"{r}->{map[r]}")));
-var roxFile = WriteMdlx(soraBar, Rebind(sora, rox, i => map[i]), Entry(roxBar, Bar.EntryType.ModelTexture).Stream);
+var crown = ModelTexture.Read(new MemoryStream(Bytes(soraBar, Bar.EntryType.ModelTexture))).TextureFooterData.TextureAnimationList[2];
+Check(crown.BaseSlotIndex == 0x9A && crown.MaximumSlotIndex == 0xA4, "Sora's third face block isn't the crown (F121, F122)");
+var roxTexture = NoSlots(Bytes(roxBar, Bar.EntryType.ModelTexture), crown.BaseSlotIndex, crown.MaximumSlotIndex);
+if (failures > 0) return 1;
+var roxFile = WriteMdlx(soraBar, Rebind(sora, rox, i => map[i]), new MemoryStream(roxTexture));
 var roxSrc = ReadModel(ReadBar(Obj("P_EX110.mdlx")));
 Console.WriteLine($"Roxas: {Extras(roxSrc)}");
 Verify("Roxas on Sora's skeleton", roxFile, roxSrc, sameWeights: false); // rest places and packing only, not the weights
-Kept("Roxas on Sora's skeleton", roxFile, "P_EX110.mdlx");
+Kept("Roxas on Sora's skeleton", roxFile, roxTexture);
 if (failures > 0) return 1;
 Save(outDir, roxFile);
-CopyHd("P_EX110.mdlx", outDir); // Roxas's texture entry is unchanged, so his HD set fits it under Sora's name (RL5)
+CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept, so his HD set fits under Sora's name (RL5)
 return 0;
 
 string Obj(string name) => Path.Combine(data, "obj", name);
@@ -102,6 +107,41 @@ Dictionary<int, int> Twins(ModelSkeletal r, ModelSkeletal s, Matrix4x4[] rMat, M
 
 List<int> Kids(ModelSkeletal m, int b) => Enumerable.Range(0, m.Bones.Count).Where(i => m.Bones[i].ParentIndex == b).ToList();
 HashSet<int> Under(ModelSkeletal m, int top) => Kids(m, top).SelectMany(k => Under(m, k)).Append(top).ToHashSet();
+
+// The texture entry with the face blocks' slot table entries for slots lo..hi emptied (byte patch, nothing else moves).
+// Each TEXA tag: +0x10 base slot, +0x12 max slot, +0x20 slot table offset from tag+8, u16 entries (raw-texture.md).
+byte[] NoSlots(byte[] tex, int lo, int hi)
+{
+    var blocks = ModelTexture.Read(new MemoryStream(tex)).TextureFooterData.TextureAnimationList;
+    var tags = Enumerable.Range(0, tex.Length - 0x30).Where(o => tex[o] == 'T' && tex[o + 1] == 'E' && tex[o + 2] == 'X' && tex[o + 3] == 'A'
+        && blocks.Any(a => BitConverter.ToUInt16(tex, o + 10) == a.TextureIndex && BitConverter.ToUInt16(tex, o + 0x10) == a.BaseSlotIndex
+                           && BitConverter.ToUInt16(tex, o + 0x12) == a.MaximumSlotIndex)).ToList();
+    Check(tags.Count == blocks.Count, $"{tags.Count} face block tags found, want {blocks.Count}");
+    var output = (byte[])tex.Clone();
+    var emptied = new List<string>();
+    foreach (var o in tags)
+    {
+        int lowest = BitConverter.ToUInt16(tex, o + 0x10), highest = BitConverter.ToUInt16(tex, o + 0x12);
+        var table = o + 8 + BitConverter.ToInt32(tex, o + 0x20);
+        for (var slot = Math.Max(lo, lowest); slot <= Math.Min(hi, highest); slot++)
+        {
+            var at = table + 2 * (slot - lowest);
+            if (BitConverter.ToUInt16(output, at) == 0) continue;
+            emptied.Add($"block {tags.IndexOf(o)} slot {slot}: animation {BitConverter.ToUInt16(output, at) - 1}");
+            output[at] = output[at + 1] = 0;
+        }
+    }
+    var after = ModelTexture.Read(new MemoryStream(output)).TextureFooterData.TextureAnimationList; // only those entries changed
+    for (var i = 0; i < blocks.Count; i++)
+        for (var j = 0; j < blocks[i].SlotTable.Length; j++)
+        {
+            var slot = blocks[i].BaseSlotIndex + j;
+            Check(after[i].SlotTable[j] == (slot >= lo && slot <= hi ? 0 : blocks[i].SlotTable[j]), $"block {i} slot {slot}: wrong after the patch");
+        }
+    Check(tex.Zip(output).Count(p => p.First != p.Second) <= 2 * emptied.Count, "the patch changed more than the slot entries");
+    Console.WriteLine($"crown slots {lo}-{hi} emptied on Roxas's face: " + (emptied.Count > 0 ? string.Join(", ", emptied) : "none were set"));
+    return output;
+}
 
 // A mesh vertex at its rest place, weighted to Sora's bones (weights merged where two bones map to one).
 VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora)
@@ -218,13 +258,12 @@ bool SameWeights(ModelCommon.UVBVertex x, ModelCommon.UVBVertex y) => x.BPositio
     x.BPositions.All(p => y.BPositions.Any(q => q.BoneIndex == p.BoneIndex && MathF.Abs(q.Position.W - p.Position.W) < 0.001f));
 
 // What the build keeps from the game's files must come out byte for byte: the reserved head, bone data, bones, shadow
-// and collision from Sora's file, and the texture entry from its source.
-void Kept(string name, byte[] file, string textureSource)
+// and collision from Sora's file, and the texture entry as built (its source's, crown slots emptied for Roxas).
+void Kept(string name, byte[] file, byte[] texture)
 {
     var (back, game) = (Bar.Read(new MemoryStream(file)), ReadBar(Obj("P_EX100.mdlx")));
     Check(Bytes(back, Bar.EntryType.ModelCollision).SequenceEqual(Bytes(game, Bar.EntryType.ModelCollision)), $"{name}: collision changed");
-    Check(Bytes(back, Bar.EntryType.ModelTexture).SequenceEqual(Bytes(ReadBar(Obj(textureSource)), Bar.EntryType.ModelTexture)),
-        $"{name}: texture entry changed");
+    Check(Bytes(back, Bar.EntryType.ModelTexture).SequenceEqual(texture), $"{name}: texture entry changed");
     var (m1, m2) = (Bytes(game, Bar.EntryType.Model), Bytes(back, Bar.EntryType.Model));
     var (h1, h2) = (ReadModel(game), ReadModel(back));
     Check(m1.AsSpan(0, 0x90).SequenceEqual(m2.AsSpan(0, 0x90)), $"{name}: reserved head changed");
