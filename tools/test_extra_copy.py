@@ -370,6 +370,9 @@ Scenarios:
            holds that body's twin at our size and none of Sora's own body files, every form taken, no crash. Anti
            isn't reachable from the menu. [normal run]. --look-case game-table: FORCED FAILURE CASE, the look table
            (nothing swapped): the player stays Sora.
+  objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
+           (RL10) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
+           and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
   guest_reserve TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah), nothing written: Aladdin (record 7) sent
            to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
            the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
@@ -570,6 +573,7 @@ Results: build/bench/extra_copy/<scenario>.txt and screenshots. PASS/FAIL exit c
 """
 import argparse
 import atexit
+import ctypes
 import glob
 import os
 import re
@@ -6512,6 +6516,62 @@ def roxas_client(copies, a, out):
     out.append(f"stages {sum(ok)}/{len(ok)} with Roxas's body and no Sora body file, no crash {alive} -> "
                f"{'PASS' if good else 'FAIL'}" + (" (FORCED FAILURE CASE: FAIL expected)" if a.look_case != "normal" else ""))
     return good
+
+
+OBJ_TABLES = 0x2A25030  # RL10 (Ghidra): up to 3 object tables' pointers (count +4, 0x60-byte rows from +8)
+
+
+def objtable_probe(copies, a, out):
+    """See the docstring at the top (objtable_probe)."""
+    (one,) = copies
+
+    class MBI(ctypes.Structure):
+        _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p), ("AllocationProtect", ctypes.c_ulong),
+                    ("PartitionId", ctypes.c_ushort), ("RegionSize", ctypes.c_size_t), ("State", ctypes.c_ulong),
+                    ("Protect", ctypes.c_ulong), ("Type", ctypes.c_ulong)]
+
+    def protect(addr):
+        m = MBI()
+        ok = ctypes.windll.kernel32.VirtualQueryEx(ctypes.c_void_p(one.game.h), ctypes.c_void_p(addr), ctypes.byref(m), ctypes.sizeof(m))
+        return f"protect {m.Protect:#x} type {m.Type:#x}" if ok else "protect ?"
+
+    def snap(stage):
+        base = one.game.base
+        slots = [read_u(one, base + OBJ_TABLES + 8 * k, 8) for k in range(3)]
+        out.append(f"{stage}: room {one.room()}, slots {[hex(x) for x in slots]}")
+        for k, t in enumerate(slots):
+            if not t:
+                continue
+            ver, count = read_u(one, t), read_u(one, t + 4)
+            if not 0 < count < 5000:
+                out.append(f"    slot {k}: header {ver:#x} {count:#x} (not a table?)")
+                continue
+            raw = peek.read(one.game.h, t + 8, 0x60 * count)
+            ids = [struct.unpack_from("<I", raw, i * 0x60)[0] for i in range(count)]
+            at = ids.index(0x54) if 0x54 in ids else -1
+            name = raw[at * 0x60 + 8: at * 0x60 + 0x28].split(b"\0")[0].decode("latin-1") if at >= 0 else "-"
+            out.append(f"    slot {k} at {t:#x} ({'in the exe' if base <= t < base + 0x4000000 else 'heap'}, {protect(t)}): "
+                       f"version {ver}, {count} rows, ids {ids[0]:#x}..{ids[-1]:#x}, sorted {ids == sorted(ids)}, "
+                       f"row 0x54 at {t + 8 + at * 0x60:#x} model {name!r}, twins {sum(1 for i in ids if 0x5A5A <= i <= 0x5A60)}")
+
+    time.sleep(3)
+    snap("title")
+    load_both(copies, a.slot, a.room)
+    snap("loaded")
+    bench.warp(0x04, 0x09)
+    bench.wait("in 04/09", lambda: one.room() == (0x04, 0x09), 60, copies)
+    time.sleep(6)
+    snap("warped")
+    bench.to_title("A")
+    time.sleep(12)
+    snap("title again")
+    scene.load_slot(one.game, a.slot)
+    bench.wait("reloaded", lambda: one.room() == a.room, 60, copies)
+    time.sleep(6)
+    snap("reloaded")
+    alive = one.alive() and not one.crash
+    out.append(f"all stages read, no crash {alive} -> {'PASS' if alive else 'FAIL'}")
+    return alive
 
 
 def blade_files(c, w, files):
@@ -22344,6 +22404,8 @@ ONE_COPY.add("model_swap")  # Roxas branch: registered apart from the shared lin
 SCENARIOS["model_swap"] = model_swap
 SCENARIOS["roxas_look"] = roxas_look  # Roxas branch, apart from the shared lines
 ONE_COPY.add("roxas_client")
+ONE_COPY.add("objtable_probe")
+SCENARIOS["objtable_probe"] = objtable_probe
 SCENARIOS["roxas_client"] = roxas_client
 
 
@@ -22540,7 +22602,7 @@ def main():
         a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
     if a.scenario in ("model_swap", "roxas_look", "roxas_client") and a.keep:
         ap.error(f"{a.scenario}: no --keep (the model must come out after the game closes)")
-    if a.scenario in ("model_swap", "roxas_look", "roxas_client") and a.slot == 52:
+    if a.scenario in ("model_swap", "roxas_look", "roxas_client", "objtable_probe") and a.slot == 52:
         a.slot = 59  # HB 04/06, no enemies, Sora's base outfit
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
