@@ -117,43 +117,113 @@ CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept
 // while every Sora stays Sora. Its id sits far above the game's highest (other mods add theirs right after it) and
 // clear of the ids the lookup swaps for a party member's (RL10). shortcut: a loose whole table, for the bench only;
 // shipping needs a mod.yml objentry patch, since a whole table would wipe other mods' rows.
-const uint lookId = 0x5A5A, soraId = 0x54;
-const string lookName = "P_EX100_RX";
+// Each Sora body (base, Drive Forms 1-6 as the game's form record lists them) and its Roxas twin row: the body's row
+// with its own model name, so the twin keeps that body's motions and its effects file (a row's .a.us and HD sets go by
+// its model name, RF25; every body has its own .a.us, RF29). Ids fixed here: new pairs get new ids, old ones never move.
+(uint Sora, uint Twin)[] pairs = { (0x54, 0x5A5A), (0x55, 0x5A5B), (0x56, 0x5A5C), (0x57, 0x5A5D), (0x58, 0x5A5E),
+                                   (0x59, 0x5A5F), (0x95D, 0x5A60) };
 var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
 var rows = Objentry.Read(new MemoryStream(gameTable));
 var rowsEnd = 8 + rows.Count * 0x60;
 var tail = gameTable[rowsEnd..]; // the game's file pads the table to 16 bytes with 0xCD
 byte[] Table(IEnumerable<Objentry> r) { var t = new MemoryStream(); Objentry.Write(t, r); t.Write(tail); return t.ToArray(); }
 Check(Table(rows).SequenceEqual(gameTable), "the object table doesn't write back byte for byte");
-Check(rows.Count(r => r.ObjectId == soraId) == 1 && rows.All(r => r.ObjectId != lookId) && lookId < 0x10000000
-      && (lookId < 0x236 || lookId > 0x3EE) && lookId != 0x62A && lookId != 0x62B, $"object id {lookId:X} taken or swapped by the lookup");
-var lookRow = Objentry.Read(new MemoryStream(gameTable)).Single(r => r.ObjectId == soraId); // a fresh copy of Sora's row
-lookRow.ObjectId = lookId;
-lookRow.ModelName = lookName;
-var lookTable = Table(rows.Append(lookRow).OrderBy(r => r.ObjectId));
-var at = 8 + rows.Count(r => r.ObjectId < lookId) * 0x60; // where the new row went
-var soraRow = gameTable.AsSpan(8 + rows.FindIndex(r => r.ObjectId == soraId) * 0x60, 0x60).ToArray();
-var newRow = lookTable.AsSpan(at, 0x60).ToArray();
-Check(BitConverter.ToInt32(lookTable, 4) == rows.Count + 1 && lookTable.Length == gameTable.Length + 0x60
-      && lookTable.AsSpan(8, at - 8).SequenceEqual(gameTable.AsSpan(8, at - 8))
-      && lookTable.AsSpan(at + 0x60).SequenceEqual(gameTable.AsSpan(at)), "the look table changed more than the one row");
-Check(Enumerable.Range(0, 0x60).All(i => i < 4 || (i >= 8 && i < 0x28) || newRow[i] == soraRow[i])
-      && BitConverter.ToUInt32(newRow, 0) == lookId && System.Text.Encoding.ASCII.GetString(newRow, 8, 0x20).TrimEnd('\0') == lookName,
-    "the look row differs from Sora's beyond its id and model name");
-var back = Objentry.Read(new MemoryStream(lookTable)).Single(r => r.ObjectId == lookId);
-Check(back.AnimationName == "P_EX100.mset" && !back.NoApdx, "the look row doesn't play Sora's motions with its own effects file");
+Objentry Fresh(uint id) => Objentry.Read(new MemoryStream(gameTable)).Single(r => r.ObjectId == id);
+var twinName = new Dictionary<uint, string>();
+var twinRows = new List<Objentry>();
+foreach (var (soraId, twinId) in pairs)
+{
+    Check(rows.Count(r => r.ObjectId == soraId) == 1 && rows.All(r => r.ObjectId != twinId) && twinId < 0x10000000
+          && (twinId < 0x236 || twinId > 0x3EE) && twinId != 0x62A && twinId != 0x62B, $"object id {twinId:X} taken or swapped by the lookup");
+    var t = Fresh(soraId);
+    twinName[soraId] = t.ModelName + "_RX";
+    t.ObjectId = twinId;
+    t.ModelName = twinName[soraId];
+    twinRows.Add(t);
+}
+if (failures > 0) return 1;
+var lookTable = Table(rows.Concat(twinRows).OrderBy(r => r.ObjectId));
+// Raw rows by id; the new table must be the game's rows, byte for byte, plus one row per pair.
+Dictionary<uint, byte[]> RawRows(byte[] t) => Enumerable.Range(0, BitConverter.ToInt32(t, 4))
+    .Select(i => t.AsSpan(8 + i * 0x60, 0x60).ToArray()).ToDictionary(r => BitConverter.ToUInt32(r, 0));
+var (gameRaw, lookRaw) = (RawRows(gameTable), RawRows(lookTable));
+Check(lookRaw.Count == gameRaw.Count + pairs.Length && lookTable.Length == gameTable.Length + 0x60 * pairs.Length
+      && lookTable.AsSpan(lookTable.Length - tail.Length).SequenceEqual(tail)
+      && gameRaw.All(g => lookRaw.TryGetValue(g.Key, out var l) && l.SequenceEqual(g.Value)), "the look table changed more than the new rows");
+bool OnlyName(byte[] a, byte[] b, bool id) => Enumerable.Range(0, 0x60).All(i => (id && i < 4) || (i >= 8 && i < 0x28) || a[i] == b[i]);
+string Name(byte[] r) => System.Text.Encoding.ASCII.GetString(r, 8, 0x20).TrimEnd('\0');
+foreach (var (soraId, twinId) in pairs)
+    Check(OnlyName(lookRaw[twinId], gameRaw[soraId], true) && Name(lookRaw[twinId]) == twinName[soraId]
+          && Objentry.Read(new MemoryStream(lookTable)).Single(r => r.ObjectId == twinId) is { NoApdx: false } back
+          && back.AnimationName == Fresh(soraId).AnimationName,
+        $"twin {twinId:X} differs from Sora's row {soraId:X} beyond its id and model name, or lost its motions or effects");
+// The client's table, for the bench only: each pair's model names swapped, so the game itself loads Roxas for the
+// player's every body and a copy wearing the twin rows shows Sora (in the real feature the DLL swaps them at runtime).
+var clientRows = Objentry.Read(new MemoryStream(lookTable));
+foreach (var (soraId, twinId) in pairs)
+{
+    var (a, b) = (clientRows.Single(r => r.ObjectId == soraId), clientRows.Single(r => r.ObjectId == twinId));
+    (a.ModelName, b.ModelName) = (b.ModelName, a.ModelName);
+}
+var clientTable = Table(clientRows);
+var clientRaw = RawRows(clientTable);
+Check(clientTable.Length == lookTable.Length && lookRaw.All(l => OnlyName(l.Value, clientRaw[l.Key], false))
+      && pairs.All(p => Name(clientRaw[p.Sora]) == twinName[p.Sora] && Name(clientRaw[p.Twin]) == Name(gameRaw[p.Sora]))
+      && lookRaw.Keys.Except(pairs.SelectMany(p => new[] { p.Sora, p.Twin })).All(k => clientRaw[k].SequenceEqual(lookRaw[k])),
+    "the client table differs from the look table beyond the pairs' model names");
 if (failures > 0) return 1;
 var lookDir = outDir + "_look";
 Directory.CreateDirectory(Path.Combine(lookDir, "obj"));
+Directory.CreateDirectory(Path.Combine(lookDir, "client"));
 File.WriteAllBytes(Path.Combine(lookDir, "00objentry.bin"), lookTable);
-File.WriteAllBytes(Path.Combine(lookDir, "obj", lookName + ".mdlx"), roxFile);
-File.Copy(Obj("P_EX100.a.us"), Path.Combine(lookDir, "obj", lookName + ".a.us"), true); // a row's .a.us goes by its model (RF25)
-Console.WriteLine($"look row {lookId:X} ({lookName}, Sora's motions) in a table of {rows.Count + 1} rows; wrote {lookDir}");
-CopyHd("P_EX110.mdlx", lookDir, lookName + ".mdlx");
-CopyHd("P_EX100.a.us", lookDir, lookName + ".a.us");
+File.WriteAllBytes(Path.Combine(lookDir, "client", "00objentry.bin"), clientTable);
+// The HUD portrait is the "face" pair in the body's .a.us (BAR types 0x18 picture, 0x19 its layout; each Sora body has
+// its own): every twin takes the prologue Roxas's from P_EX110.a.us (your ask 2026-12-19). Same sizes, so it's a byte
+// patch; the face's HD texture is the folder's last one (1024x512), swapped for P_EX110.a.us's only one.
+var roxAus = File.ReadAllBytes(Obj("P_EX110.a.us"));
+var roxFaceHd = Path.Combine(data, "remastered", "obj", "P_EX110.a.us", "-0.dds");
+Check(Directory.GetFiles(Path.GetDirectoryName(roxFaceHd)!).Length == 1 && Dds(roxFaceHd) == (1024, 512), "the prologue Roxas's face HD isn't one 1024x512 texture");
+foreach (var (soraId, _) in pairs)
+{
+    var (body, twin) = (Name(gameRaw[soraId]), twinName[soraId]);
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), roxFile);
+    var aus = File.ReadAllBytes(Obj(body + ".a.us"));
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".a.us"), WithFace(aus, roxAus, body));
+    CopyHd("P_EX110.mdlx", lookDir, twin + ".mdlx");
+    CopyHd(body + ".a.us", lookDir, twin + ".a.us");
+    var hd = Directory.GetFiles(Path.Combine(lookDir, "remastered", "obj", twin + ".a.us")).OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[1..])).ToList();
+    Check(Dds(hd[^1]) == (1024, 512) && hd.Count(f => Dds(f) == (1024, 512)) == 1, $"{body}.a.us: its face HD isn't the one last 1024x512 texture");
+    File.Copy(roxFaceHd, hd[^1], true);
+}
+if (failures > 0) return 1;
+File.WriteAllLines(Path.Combine(lookDir, "twins.txt"), pairs.Select(p => $"{p.Sora:X} {p.Twin:X} {Name(gameRaw[p.Sora])} {twinName[p.Sora]}"));
+Console.WriteLine($"{pairs.Length} twin rows (Roxas with each body's motions and effects) in a table of {lookRaw.Count} rows, " +
+                  $"and the client's swapped table; wrote {lookDir}");
 return 0;
 
 string Obj(string name) => Path.Combine(data, "obj", name);
+
+// A BAR's entries from its header: (type, offset, size); 16-byte header, then 16 bytes an entry (type u16 at +0, offset +8, size +12).
+List<(int Type, int Offset, int Size)> BarEntries(byte[] b) => Enumerable.Range(0, BitConverter.ToInt32(b, 4))
+    .Select(i => ((int)BitConverter.ToUInt16(b, 16 + i * 16), BitConverter.ToInt32(b, 24 + i * 16), BitConverter.ToInt32(b, 28 + i * 16))).ToList();
+
+// aus with its face pair (types 0x18, 0x19) replaced by from's, byte for byte in place; nothing else may change.
+byte[] WithFace(byte[] aus, byte[] from, string name)
+{
+    var output = (byte[])aus.Clone();
+    var (mine, theirs) = (BarEntries(aus).Where(e => e.Type is 0x18 or 0x19).ToList(), BarEntries(from).Where(e => e.Type is 0x18 or 0x19).ToList());
+    Check(mine.Count == 2 && theirs.Count == 2 && mine.Zip(theirs).All(p => p.First.Type == p.Second.Type && p.First.Size == p.Second.Size),
+        $"{name}.a.us: its face pair doesn't match the prologue Roxas's in types and sizes");
+    if (mine.Count != 2 || theirs.Count != 2) return output;
+    foreach (var (m, t) in mine.Zip(theirs)) Array.Copy(from, t.Offset, output, m.Offset, Math.Min(m.Size, t.Size));
+    bool InFace(int i) => mine.Any(e => i >= e.Offset && i < e.Offset + e.Size);
+    Check(output.Length == aus.Length && Enumerable.Range(0, aus.Length).All(i => InFace(i) || output[i] == aus[i])
+          && mine.Zip(theirs).All(p => output.AsSpan(p.First.Offset, p.First.Size).SequenceEqual(from.AsSpan(p.Second.Offset, p.Second.Size))),
+        $"{name}.a.us: the face patch changed more than the face");
+    return output;
+}
+
+(int, int) Dds(string path) { var h = File.ReadAllBytes(path)[..20]; return (BitConverter.ToInt32(h, 16), BitConverter.ToInt32(h, 12)); }
 Bar ReadBar(string path) => Bar.Read(new MemoryStream(File.ReadAllBytes(path)));
 Bar.Entry Entry(Bar bar, Bar.EntryType type) => bar.First(e => e.Type == type);
 ModelSkeletal ReadModel(Bar bar) => ModelSkeletal.Read(Entry(bar, Bar.EntryType.Model).Stream);
@@ -380,8 +450,8 @@ void CopyHd(string modelName, string dir, string asName = "P_EX100.mdlx")
 {
     var hdOut = Path.Combine(dir, "remastered", "obj", asName);
     Directory.CreateDirectory(hdOut);
-    foreach (var f in Directory.GetFiles(hdOut, "*.dds")) File.Delete(f);
-    foreach (var f in Directory.GetFiles(Path.Combine(data, "remastered", "obj", modelName), "*.dds"))
+    foreach (var f in Directory.GetFiles(hdOut)) File.Delete(f);
+    foreach (var f in Directory.GetFiles(Path.Combine(data, "remastered", "obj", modelName)))
         File.Copy(f, Path.Combine(hdOut, Path.GetFileName(f)));
     Console.WriteLine($"copied {Directory.GetFiles(hdOut).Length} HD textures ({modelName}) to {hdOut}");
 }
