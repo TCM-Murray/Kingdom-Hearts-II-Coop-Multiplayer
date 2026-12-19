@@ -19377,6 +19377,20 @@ def chest_pose(copies, a, out):
     good = all(r and len(r[0]) == 1 and len(r[1]) == 1 and not r[2] for r in runs)
     return good and not same and all(c.alive() and not c.crash for c in copies)
 
+def record_window(c, path, seconds):
+    """ffmpeg's desktop grab of a copy's client area (as blend_video), the window topmost meanwhile; returns the
+    process (wait on it, then unpin with SetWindowPos(hwnd, -2, ...))."""
+    import ctypes.wintypes as wt
+    import subprocess
+    r, pt = wt.RECT(), wt.POINT(0, 0)
+    bench.user32.GetClientRect(c.hwnd, ctypes.byref(r))
+    bench.user32.ClientToScreen(c.hwnd, ctypes.byref(pt))
+    bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0, 3)
+    return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "gdigrab", "-framerate", "30", "-offset_x",
+                             str(pt.x), "-offset_y", str(pt.y), "-video_size", f"{r.right & ~1}x{r.bottom & ~1}", "-i",
+                             "desktop", "-t", str(seconds), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24", path])
+
+
 TWIN_FORM_BODY = {0: "P_EX100", 1: "P_EX100_BTLF", 2: "P_EX100_MAGF", 3: "P_EX100_KH1F", 4: "P_EX100_TRIF",
                   5: "P_EX100_ULTF"}  # the form byte's body outside the costume worlds (memt, L2193)
 
@@ -19390,6 +19404,8 @@ def twin_form(copies, a, out):
     Once the scene's actors are made, each game's scene actor table gives each Sora body's model. PASS = in both games
     the scene's own Sora wears the host's form at the scene's start and the twin the friend's, no crash. A case whose
     two forms are the same at the scene's start (a revert at the scene's start) is NOT TESTED.
+    Roxas branch, --look: the friend's body is Roxas's twin in both games (its model name + _RX); --record N: both
+    windows recorded N s from the scene's start (twin_form_<copy>_<host form><friend form>.mp4).
     Screenshots: twin_form_<copy>_<case>.png."""
     host, friend = copies
     scene_name, where = "eh_event_116", (0x12, 0x0B, 0, 0, 1)
@@ -19417,9 +19433,13 @@ def twin_form(copies, a, out):
         twinned = lambda c: next(iter(find(c.since(marks[c.name]), f"cutscene twin: scene '{scene_name}'")), None)
         bench.wait(f"{scene_name} in both", lambda: all(twinned(c) for c in copies), 90, copies)
         start = {c.name: read_u(c, c.game.base + 0x9ACDD4, 1) for c in copies}  # the form bytes the scene start read
+        recs = {c.name: record_window(c, os.path.join(OUT, f"twin_form_{c.name}_{hf}{ff}.mp4"), a.record)
+                for c in copies} if a.record else {}
         time.sleep(4)  # the scene's first plays make its actors
         out.append(f"case {n}: asked host {hf}, friend {ff}; form bytes before the warp {before}, at the scene {start}")
         want = (TWIN_FORM_BODY.get(start["A"]), TWIN_FORM_BODY.get(start["B"]))  # (the scene's own Sora, the twin)
+        if a.look:  # Roxas branch: the friend is Roxas in both games (the twin rows hold the names that show it)
+            want = (want[0], want[1] and want[1] + "_RX")
         for c in copies:
             line = twinned(c)
             if "(ids " not in line:
@@ -19448,6 +19468,12 @@ def twin_form(copies, a, out):
                        f"{twin[0][2] if twin else '-'} (want {want[1]}): {'ok' if good else 'WRONG'}")
             ok = ok and good
             bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_form_{c.name}_{n}.png"))
+        for name, rec in recs.items():
+            rec.wait(a.record + 30)
+            c = host if name == "A" else friend
+            bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, 3)
+            path = os.path.join(OUT, f"twin_form_{name}_{hf}{ff}.mp4")
+            out.append(f"  {name}: clip {path} {os.path.getsize(path) if os.path.exists(path) else 0} bytes")
         if start["A"] == start["B"]:
             out.append(f"  NOT TESTED: both form bytes {start['A']} at the scene's start")
         else:
@@ -22601,6 +22627,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
+    ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
@@ -22930,7 +22957,7 @@ def main():
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
             ["--model none (nothing placed: the game's own Sora)"] if a.scenario == "model_swap" and a.model == "none" else []) + (
-            [f"--look-case {a.look_case}"] if a.scenario in ("roxas_look", "roxas_client", "twin_area") and a.look_case != "normal" else []) + (
+            [f"--look-case {a.look_case}"] if (a.scenario in ("roxas_look", "roxas_client", "twin_area") or a.look) and a.look_case != "normal" else []) + (
             ["KH2COOP_TWIN=2 (the player area not grown)"] if a.scenario == "twin_area" and "KH2COOP_TWIN=2" in a.env else []) + (
             [e for e in a.env if e.startswith("KH2COOP_NEG_BUDGET_KB=")] if a.scenario == "roxas_look" else []) + (
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (

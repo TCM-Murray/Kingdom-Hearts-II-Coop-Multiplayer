@@ -43,6 +43,7 @@
 #include "grab_sync.hpp"
 #include "reaction_sync.hpp"
 #include "shared_move.hpp"
+#include "solo_copy.hpp"
 
 namespace kh2coop {
 namespace {
@@ -307,6 +308,7 @@ std::uint32_t PeerBladeObject() {
 // 5.35: the other player's object for a body or close-up stand-in in their form (L2193): the form's body (form 0 its
 // base, the resolver's own fallback) or the close-up at kPartyTable +0x26 (+2 per form 1-6). 0 = the stand-in already
 // resolves to it here (each row on its own: Anti's close-up is the base one), or no such object. `form` is checked.
+// Roxas branch: a body is the other player's character, its twin row (solo_copy.cpp), never the same as ours.
 std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
     std::uintptr_t exe = ExeBase();
     auto entryOf = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(exe + game::kObjectEntry);
@@ -315,6 +317,8 @@ std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
         auto bodyOf = reinterpret_cast<std::uint16_t(__fastcall*)(int)>(exe + game::kFormObject);  // no bounds check
         obj = bodyOf(form);
         if (!obj) obj = bodyOf(0);
+        std::uint32_t twin = obj && obj <= 0x7FFF ? SoloCopySceneTwinOf(obj) : obj;
+        if (twin != obj) return twin;
     } else {
         std::uint16_t v = 0;
         if (ReadAny(exe + game::kPartyTable + 0x26 + (form >= 1 ? 2 * form : 0), &v) && !v)

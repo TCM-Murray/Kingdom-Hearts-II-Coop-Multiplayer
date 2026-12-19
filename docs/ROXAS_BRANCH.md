@@ -25,7 +25,8 @@ Rules:
 Goal: the client player shows Roxas's model, built by us from the game's own files (the community model authors
 declined, 2026-12-19). Status (2026-12-19): built on the branch: the copy is the twin row, its forms the forms' twins, and
 the client's game swaps the names at the title, so each game shows the host Sora and the client Roxas in the field, every
-form and the HUD (RF38-RF40). Not yet: the other player's character in scenes, Anti, costume worlds, packaging. Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
+form and the HUD (RF38-RF40). Scenes show the other player as their own character too (RF41). Not yet: close-ups, Anti, costume worlds, packaging.
+Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
 plain file swap in one bench copy, no DLL code. Blender is likely not needed: a .NET script on OpenKH's library can
@@ -48,7 +49,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | The copy's twin files asked with the player's, the player area grown (`solo_copy.cpp`) | 33f0829 | `twin_area` PASS 8/8 + 2 forced runs | Nothing new on screen (the copy is still Sora); both games load rooms, Drive, Revert and change Keyblade with no crash |
 | The copy spawns as Roxas's twin row; FormOf, the form shots' holder and the capture compare through the twin map (`solo_copy.cpp`, `form_look.cpp`, `stand_in.cpp`) | a547dd7 | `twin_area` PASS 10/10 + forced no-model; `apart --look`, `larxene_mem --look` PASS | The friend's copy in your game is Roxas from the room's load (no change on the friend's screen yet: their game shows you as Roxas too until the swap); in a form it is Sora's form body until the twin forms step |
 | The copy's Drive Form looks are the forms' twins, Sora's form rows when a twin's files are missing (`solo_copy.cpp`, `form_look.cpp`) | 841183f | `twin_area` PASS 10/10 + forced no-form-model; `second_blade --look`, `larxene_mem --look` PASS | In your game the friend's copy stays Roxas in Valor, Wisdom, Limit, Master and Final (Valor and Master with two Keyblades); Anti not checked yet |
-| The client plays Roxas: its game swaps each pair's model names at the title while co-op is on, back at a plain LOAD or NEW GAME; the twins used in its game only with the swap on; the scene twins find Sora's base body by id (`solo_copy.cpp`, `kh2coop.cpp`, `cutscene_twin.cpp`) | (this commit, R2) | `twin_area` PASS 10/10 (four cells) + forced no-model, no-form-model; `apart --look`, `larxene_mem --look`, `second_blade --look` PASS; `twin_form --look` case 1 | On the friend's PC: Roxas in the field and every form, Roxas's HUD face, your chip as Sora, you as Sora; on yours: the friend as Roxas. In scenes the other player still shows the wrong character (next step) |
+| The client plays Roxas: its game swaps each pair's model names at the title while co-op is on, back at a plain LOAD or NEW GAME; the twins used in its game only with the swap on; the scene twins find Sora's base body by id (`solo_copy.cpp`, `kh2coop.cpp`, `cutscene_twin.cpp`) | 25d06cc, 00c5004 | `twin_area` PASS 10/10 (four cells) + forced no-model, no-form-model; `apart --look`, `larxene_mem --look`, `second_blade --look` PASS; `twin_form --look` case 1 | On the friend's PC: Roxas in the field and every form, Roxas's HUD face, your chip as Sora, you as Sora; on yours: the friend as Roxas. In scenes the other player still shows the wrong character (next step) |
+| Scenes: the other player's body is its twin row, so each game shows the host as Sora and the client as Roxas (`cutscene_twin.cpp` PeerFormObject, `solo_copy.cpp`) | (this commit, R2) | `twin_form --look` PASS for the host in Limit Form and for the friend in Limit Form, both recorded; forced no-model (the old look, no crash); `twin_area` PASS | In a scene, the friend as Roxas and you as Sora on both PCs, in the form each of you is in; close-ups of the friend still Sora's face |
 
 ## Findings (RF)
 
@@ -94,6 +96,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF38 | The copy spawned as twin row 0x5A5A (its model and `.a.us` loaded in 0x8FC) is a working player copy in both games: it follows its player, wears Sora's form rows through Drives and Reverts and returns to 0x5A5A, and came through the 1000 Heartless and Data Larxene with nothing declined. | two-copy benches `twin_area`, `apart --look`, `larxene_mem --look` | 2026-12-19 |
 | RF39 | The copy's form looks work as twin rows: 0x5A5B-0x5A5E and 0x5A60 load through form_look's own buffer like Sora's form rows (2 to 14 KB more each) and draw as Roxas, the second Keyblade included. | two-copy benches `twin_area`, `larxene_mem --look`, `second_blade --look` | 2026-12-19 |
 | RF40 | With co-op on in the client's game, swapping the 7 pairs' model names (row +8) on the frame after the title's LOAD (CO-OP) pick, with no file yet listed in the player area, makes the game load Roxas for the client's every body and HUD face and Sora's files for the twins. | two-copy bench `twin_area`, four cells, screenshots | 2026-12-19 |
+| RF41 | A scene twin's body rewritten to a twin row (0x5A5A, or a form's twin such as 0x5A60) loads and plays the scene's motions like a form body, so the other player keeps their character in scenes in both games. | two-copy bench `twin_form --look`, recorded, both Limit cases | 2026-12-19 |
 
 ## Leads (RL)
 
@@ -325,4 +328,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
     listed when co-op changes) has no forced run: the title had none listed each time.
   - The scene shots: in both games the two scene characters stand in the same frame of the scene's motion, Roxas's
     renamed rows included (no bind pose).
-  - Next: scenes (`PeerFormObject` returns the twin), Anti (test command 18), a costume world, packaging.
+  - Scenes (your go 2026-12-19, 'Start the scenes'): `PeerFormObject` gives the other player's body as its twin row
+    (in both games: the twin rows hold the names that show the other player's character); the form looks' and the
+    scenes' installed check now share one helper on the game's language. `twin_form --look` (wants: the host's form
+    under Sora's name, the friend's under `_RX`, in both games) PASS for host Limit and friend Limit, each recorded 30 s
+    in both windows (`--record`, new) and sent to you; forced no-model: the old look, FAIL as expected, no crash (RF41).
+    Close-ups (H_EX500 and its forms) have no twins: the friend's close-ups stay Sora's face.
+  - Next: Anti (test command 18), a costume world, close-ups, packaging.

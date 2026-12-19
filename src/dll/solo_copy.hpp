@@ -17,5 +17,7 @@ std::uint32_t SoloCopySoraOf(std::uint32_t objId);
 // Roxas branch, from OnFrame also with co-op off: the client's own bodies are Roxas's while co-op is on (each pair's
 // model names swapped at the title), Sora's otherwise.
 void SoloCopyClientLookFrame();
+// Roxas branch: a scene's other-player body shown as its twin (its files installed, the base twin's too), else objId.
+std::uint32_t SoloCopySceneTwinOf(std::uint32_t objId);
 
 }  // namespace kh2coop

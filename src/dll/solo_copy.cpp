@@ -111,7 +111,6 @@ constexpr std::uint16_t kPlayerFileKind = 4;  // the kind the room asks the play
 int g_twinMode = 1;  // KH2COOP_TWIN: 1 ask the twin's files and grow the area, 0 off, 2 ask without growing (bench)
 std::uint32_t g_areaBase = 0, g_areaWritten = 0;  // the member table's player area size, and the one we wrote
 bool g_copyTwin = false;  // the copy of this room was spawned as a twin row
-char g_lang[8] = "";      // the .a.<lang> the game picked for the player's .a. file (from AskTwinFiles)
 std::int8_t g_twinFiles[7] = {};  // per twin row: its model and .a. file installed (1), not (-1), not checked (0)
 std::int8_t g_lookFiles = 0;      // the client's Roxas files: all installed (1), one missing (-1), not checked (0)
 int g_lookNote = 0;               // the client look's last logged reason, so each is logged once
@@ -237,7 +236,6 @@ void AskTwinFiles() {
     }
     int group = ReadAt<int>(mdl + 0x48);
     const char* lang = reinterpret_cast<const char*>(aus + 4) + std::strlen(ownAus);  // the game's pick: us, fm, ...
-    std::snprintf(g_lang, sizeof(g_lang), "%.4s", lang);
     std::snprintf(twinModel, sizeof(twinModel), "obj/%.32s.mdlx", reinterpret_cast<const char*>(twinRow + 8));
     std::snprintf(twinAus, sizeof(twinAus), "obj/%.32s.a.%.4s", reinterpret_cast<const char*>(twinRow + 8), lang);
     std::uintptr_t exe = ExeBase();
@@ -379,21 +377,49 @@ bool BodyFilesInstalled(const char* name, const char* lang) {
     return size(model) > 0 && size(aus) > 0;
 }
 
-// A look's twin: only while this room's copy is a twin itself (so a costume world or missing base files keep Sora's
-// forms too) and once the twin's two files are found installed (checked once a session, as the room checks the base
-// twin's: a look asked from a missing file would wait 15 s on an entry that never loads, F360).
-std::uint32_t SoloCopyTwinOf(std::uint32_t objId) {
+// The game's language for .a. files: the name at *(exe+kLanguage) (exe+0x3E0660 formats "obj/%s.a.%s" with it).
+bool GameLanguage(char (&lang)[4]) {
+    std::uintptr_t p = 0;
+    std::uint32_t word = 0;
+    lang[0] = 0;
+    if (ReadAny(ExeBase() + game::kLanguage, &p) && p > 0x10000 && ReadAny(p, &word)) std::memcpy(lang, &word, 3);
+    lang[3] = 0;
+    bool letters = std::strlen(lang) >= 2;
+    for (char c : lang) letters &= !c || (c >= 'a' && c <= 'z');
+    return letters;
+}
+
+// The body's model and the .a. file the game would pick (.a.<language>, else .a.fm) are installed.
+bool BodyInstalled(const char* name) {
+    char lang[4];
+    return GameLanguage(lang) && (BodyFilesInstalled(name, lang) || BodyFilesInstalled(name, "fm"));
+}
+
+// A body's twin once the twin's files are found installed (checked once a session per twin, logged: a body asked
+// from a missing file would wait on an entry that never loads, F360), else the body itself.
+std::uint32_t TwinInstalled(std::uint32_t objId) {
     std::uint32_t twin = TwinOf(objId);
-    if (twin == objId || !g_copyTwin || !g_lang[0]) return objId;
+    if (twin == objId) return objId;
     int k = 0;
     while (kTwins[k][1] != twin) ++k;
     if (!g_twinFiles[k]) {
         const char* name = reinterpret_cast<const char*>(ObjRow(twin) + 8);
-        g_twinFiles[k] = BodyFilesInstalled(name, g_lang) ? 1 : -1;
-        Log("copy twin: obj/%.32s.mdlx and its .a.%s %s: its form look is %s", name, g_lang,
-            g_twinFiles[k] > 0 ? "installed" : "NOT installed", g_twinFiles[k] > 0 ? "the twin" : "Sora's own");
+        g_twinFiles[k] = BodyInstalled(name) ? 1 : -1;
+        Log("copy twin: obj/%.32s.mdlx and its .a. file %s: object 0x%X shows as %s", name,
+            g_twinFiles[k] > 0 ? "installed" : "NOT installed", objId, g_twinFiles[k] > 0 ? "the twin" : "itself");
     }
     return g_twinFiles[k] > 0 ? twin : objId;
+}
+
+// A look's twin: only while this room's copy is a twin itself (so a costume world or missing base files keep Sora's
+// forms too).
+std::uint32_t SoloCopyTwinOf(std::uint32_t objId) { return g_copyTwin ? TwinInstalled(objId) : objId; }
+
+// Roxas branch: a scene's other-player body (cutscene_twin's PeerFormObject): its twin while the base body's twin is
+// installed too, so the other player keeps one character through the scene. No room copy needed: a scene can play
+// before the room's copy is made.
+std::uint32_t SoloCopySceneTwinOf(std::uint32_t objId) {
+    return TwinInstalled(kTwins[0][0]) != kTwins[0][0] ? TwinInstalled(objId) : objId;
 }
 std::uint32_t SoloCopySoraOf(std::uint32_t objId) { return SoraOf(objId); }
 
@@ -432,13 +458,8 @@ void SoloCopyClientLookFrame() {
     }
     if (count == (want ? 7 : 0)) return;
     if (want && !g_lookFiles) {
-        std::uintptr_t p = 0;
-        std::uint32_t word = 0;
-        char lang[4] = {};
-        // the game formats "obj/%s.a.%s" with the name at *(exe+kLanguage) (exe+0x3E0660), else obj/<name>.a.fm
-        if (ReadAny(ExeBase() + game::kLanguage, &p) && p > 0x10000 && ReadAny(p, &word)) std::memcpy(lang, &word, 3);
-        bool letters = std::strlen(lang) >= 2;
-        for (char c : lang) letters &= !c || (c >= 'a' && c <= 'z');
+        char lang[4];
+        bool letters = GameLanguage(lang);  // the game asks obj/<name>.a.<language>, else .a.fm (exe+0x3E0660)
         g_lookFiles = letters ? 1 : -1;
         for (int k = 0; k < 7 && g_lookFiles > 0; ++k) {
             const char* roxas = reinterpret_cast<const char*>(rows[k][crossed[k] ? 0 : 1] + 8);
