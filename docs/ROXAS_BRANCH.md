@@ -29,7 +29,9 @@ rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`
 plain file swap in one bench copy, no DLL code. Blender is likely not needed: a .NET script on OpenKH's library can
 do the bind (session R1); headless Blender weight transfer stays the fallback if the weights look bad. Plan: Sora's own
 file as the base (bones, part bones, shadow, collision kept), Roxas's 24 groups with their headers, his own weights
-moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Next step: your OK to write the script.
+moved to Sora's nearest bone (RF6), his texture entry as is (RF4). Script written (`tools/make_roxas`, uncommitted until a bench shows it
+in game): its self-check and the Roxas build pass, and both forced failures are caught. Next step: bench 1 (automatic:
+the rebuilt Sora, no change, no crash), then bench 2 (you watch Roxas).
 Earlier research: `docs/Roxas_Model.md`.
 
 ## Two-PC checklist
@@ -107,3 +109,15 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   from Sora's nearest vertex (median 0.2 to 1.6 units away by group, up to 8.4). Remap first, transfer as the fallback
   for the far bones. Bench copies and your own game share the OpenKH `mod/kh2` folder: the swapped file goes there for
   the bench run only (both copies show Roxas) and comes out after.
+- `tools/make_roxas` (.NET 8 on OpenKH's installed DLLs, the `tools/catalog` style; run from the repo root:
+  `dotnet run --project tools/make_roxas`). Self-check, Sora rebuilt from his own mesh: 4 groups, 3024 triangles,
+  every corner decodes back with the same place, UVs and weights. Roxas on Sora's skeleton: 24 groups, 3122
+  triangles, every corner at its rest place, every vertex's weights sum to 1 on real bones. Mapped over 3 units
+  (Roxas -> Sora): 5->38, 20->9, 35->38, 37->27, 39->27, 100->165, 116->163, 118->140, 120->140, 122->163, 125->161,
+  127->163, 129->163, 131->143, 135->147, 141->155, 143->149, 155->155, 157->161, 159->161, 209->165, 219->165,
+  224->5, 226->36, 228->5.
+- Forced failures (scratch copies): bones shifted by one, and packed places moved 0.1 units: both FAIL, exit 1. A
+  first try moved the unused `AbsolutePosition` field and changed nothing: the packer writes the bone-relative places.
+- Sizes: the rebuilt Sora is 480,908 bytes against the game's 437,008 (+10%: OpenKH's packer writes no triangle
+  strips); the Roxas file 452,348 against his own 461,408. Output in `build/mod_assets/roxas` and `roxas_check`.
+- The script stays uncommitted until a bench shows its file in game (CLAUDE.md, Git).
