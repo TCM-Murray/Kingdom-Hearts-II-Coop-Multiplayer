@@ -375,6 +375,8 @@ Scenarios:
            and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
            --probe-look places the look table (1907 rows) as roxas_look does; each stage dumps 0x800 bytes from the end
            of the game's 1900 rows to build/bench/extra_copy/objtable_<game|look>_<stage>.bin, to compare the two runs.
+           Each stage also logs the player file area (groups 0x8FC-0x95F, L141): its size at exe+0x29FB430, the span its
+           listed files take, and each file (route A: room for the copy's twin model and .a.us, about 1 MB?).
   guest_reserve TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah), nothing written: Aladdin (record 7) sent
            to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
            the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
@@ -6520,6 +6522,7 @@ def roxas_client(copies, a, out):
     return good
 
 
+PLAYER_AREA_SIZE = 0x29FB430  # L141 (Ghidra): the player file area's size (groups 0x8FC-0x95F)
 OBJ_TABLES = 0x2A25030  # RL10 (Ghidra): up to 3 object tables' pointers (count +4, 0x60-byte rows from +8)
 
 
@@ -6541,6 +6544,14 @@ def objtable_probe(copies, a, out):
         base = one.game.base
         slots = [read_u(one, base + OBJ_TABLES + 8 * k, 8) for k in range(3)]
         out.append(f"{stage}: room {one.room()}, slots {[hex(x) for x in slots]}")
+        area = [e for e in file_list(one) if 0x8FC <= e[3] <= 0x95F and e[2] != 0]
+        size = read_u(one, base + PLAYER_AREA_SIZE, 8)
+        if area:
+            lo, hi = min(e[4] for e in area), max(e[4] + e[5] for e in area)
+            out.append(f"    player area: size {size:#x} ({size // 1024} KB), files span {hi - lo:#x} ({(hi - lo) // 1024} KB), "
+                       f"free {(size - (hi - lo)) // 1024} KB; " + ", ".join(f"{e[1]} g{e[3]:#x} {e[5] // 1024}K" for e in area))
+        else:
+            out.append(f"    player area: size {size:#x}, no files listed")
         if slots[0]:  # memory after the game's own 1900 rows (0x60 each, from +8): a bigger table must not land on it
             with open(os.path.join(OUT, f"objtable_{'look' if a.probe_look else 'game'}_{stage.replace(' ', '_')}.bin"), "wb") as f:
                 f.write(peek.read(one.game.h, slots[0] + 8 + 0x60 * 1900, 0x800))
