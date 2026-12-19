@@ -107,6 +107,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF48 | Sora's six close-up files (`H_EX500` and its five Drive Form versions) share their bones, bone data, shadow and collision, so one Roxas close-up file serves all six twin rows. | `make_roxas` check on the game's files | 2026-12-19 |
 | RF49 | With twin rows `0x5A61`-`0x5A66` (`H_EX500[_<form>]_RX`, our table), one scene (eh_event_116) loads the host's close-up under Sora's name and the friend's under its `_RX` name in both games, in base and Limit Form. A missing close-up twin file falls back to Sora's close-up, no crash. | two-copy bench `twin_form --look`, both cases, plus a forced run | 2026-12-19 |
 | RF50 | Roxas's clothes sit in one texture of their own: `P_EX110` texture 0 and `H_EX510` texture 1 are used only by body groups; his face and hair are in the others. All are 256x256 8-bit with a 256-colour palette, and their HD versions are uncompressed 32-bit DDS. | OpenKH library probe on the game's files | 2026-12-19 |
+| RF51 | On this PC build the clothes' look comes from the HD texture alone: with only a twin's `-0.dds` tinted (its model file and the 256-colour texture inside it unchanged), Roxas shows the tint in Valor, Wisdom, Master and Final. | one-copy bench `roxas_client --record`, frames | 2026-12-19 |
 
 ## Leads (RL)
 
