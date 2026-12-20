@@ -387,7 +387,7 @@ Scenarios:
   twin_costume Roxas branch, two copies, scripted, --look, --slot 59: Halloween Town, Christmas Town, Space Paranoids
            and Timeless River, each player in a form and back, then Pride Lands (the lion, no Drive): the host Sora and
            the client Roxas (his lion recoloured) there in both games, the area holding, the DLL's twin list without
-           drift. --worlds LK: only some.
+           drift. --worlds LK: only some. --env KH2COOP_PUPPET=0: no copy (Continue Alone's path), own bodies and area.
   twin_voice Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: Roxas's battle voice from bank 3
            (F1483-F1485). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
            and listen.
@@ -6665,8 +6665,10 @@ def twin_costume(copies, a, out):
     the worn rows' model names: the host's player and the client's copy Sora's body of that world (P_EX100_<W>...), the
     client's player and the host's copy the same with _RX; the player area's placed files within its size; screenshots
     twin_costume_<world>_<stage>_<copy>.png. PASS = every stage, each game's twin list check with no drift (0 twin rows
-    the DLL doesn't know), no crash."""
+    the DLL doesn't know), no crash. --env KH2COOP_PUPPET=0: no copy, as after Continue Alone: only each player's own
+    body and the area are checked (the client's Roxas body still fits the area, F1482)."""
     host, friend = copies
+    solo = "KH2COOP_PUPPET=0" in a.env
     load_both(copies, a.slot, a.room)
     worlds = (("NM", "P_EX100_NM", 0x0E, 0x00), ("XM", "P_EX100_XM", 0x0E, 0x06), ("TR", "P_EX100_TR", 0x11, 0x01),
               ("WI", "P_EX100_WI", 0x0D, 0x02), ("LK", "P_LK100", 0x0A, 0x00))
@@ -6677,11 +6679,11 @@ def twin_costume(copies, a, out):
         good = True
         for c in copies:
             c.lines()
-            _, copy_name = worn(c, copy_actor(c))
+            _, copy_name = ("", "-") if solo else worn(c, copy_actor(c))
             _, own_name = worn(c, read_u(c, c.game.base + 0x2A171C8, 8))  # the player: the actor list's head
             roxas = c is friend  # the client plays Roxas: its own bodies and the host's copy in the host's game
-            here = all(n.removesuffix("_RX").startswith(tag) for n in (own_name, copy_name))
-            looks = here and own_name.endswith("_RX") == roxas and copy_name.endswith("_RX") != roxas
+            here = all(n.removesuffix("_RX").startswith(tag) for n in ((own_name,) if solo else (own_name, copy_name)))
+            looks = here and own_name.endswith("_RX") == roxas and (solo or copy_name.endswith("_RX") != roxas)
             size, span, _ = area_report(c)
             ok = looks and 0 < span <= size and c.alive() and not c.crash
             bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_costume_{short}_{label}_{c.name}.png"))
@@ -23376,8 +23378,10 @@ def main():
              "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
              "KH2COOP_NET_SIM": "simulated lag and loss",
              "KH2COOP_TEST_GEAR_EPOCH_HOLD_MS": "the friend's game takes the host's new gear set late",
-             "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction"}
-    tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if v not in ("", "0") and
+             "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction",
+             "KH2COOP_TEST_LANGUAGE": "our file checks read the game as another language",
+             "KH2COOP_PUPPET": "no copy (as after Continue Alone)"}
+    tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if (v not in ("", "0") or k == "KH2COOP_PUPPET") and
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
     if a.scenario == "model_swap" and a.model != "none":
         tests = tests + [{"check": "Sora rebuilt by our script", "roxas": "Roxas on Sora's skeleton"}[a.model]]
@@ -23397,7 +23401,9 @@ def main():
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
             ["--model none (nothing placed: the game's own Sora)"] if a.scenario == "model_swap" and a.model == "none" else []) + (
             [f"--look-case {a.look_case}"] if (a.scenario in ("roxas_look", "twin_area") or a.look) and a.look_case != "normal" else []) + (
-            ["KH2COOP_TWIN=2 (the player area not grown)"] if a.scenario == "twin_area" and "KH2COOP_TWIN=2" in a.env else []) + (
+            ["KH2COOP_TWIN=2 (the player area not grown)"] if a.scenario in ("twin_area", "twin_costume") and "KH2COOP_TWIN=2" in a.env else []) + (
+            [f"{e} (the language unreadable: the client plays Sora)" for e in a.env
+             if e.startswith("KH2COOP_TEST_LANGUAGE=") and len(e.split("=", 1)[1]) != 2]) + (
             [e for e in a.env if e.startswith("KH2COOP_NEG_BUDGET_KB=")] if a.scenario == "roxas_look" else []) + (
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
             [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [
