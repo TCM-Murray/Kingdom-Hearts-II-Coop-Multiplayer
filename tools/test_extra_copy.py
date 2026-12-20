@@ -381,7 +381,8 @@ Scenarios:
            expected, no crash): --look-case no-model (Roxas's base model missing: the client stays Sora, both copies
            0x54); --look-case no-form-model (Valor's twin missing: the client all Sora, the host's copy Roxas but Sora's
            Valor); KH2COOP_TWIN=2 (asked, area not grown: the files overflow it; crashed once, RF37).
-  roxas_client Roxas branch, the client's own Roxas, one copy, scripted, --slot 59: the look files go loose with the
+  roxas_client Roxas branch, the client's own Roxas, one copy, scripted, --slot 59, with main's DLL installed (the
+           branch DLL puts Sora's names back with co-op off, look_back's rule): the look files go loose with the
            client's table (tools/make_roxas: each Sora body's model name swapped with its Roxas twin's), so the game
            itself should load Roxas for the player: loaded, Valor, Wisdom, Limit, Master, Final (each then Revert) and
            after a warp to 04/09; screenshots roxas_client_<case>_<stage>. PASS = at every stage the game's file list
@@ -400,6 +401,10 @@ Scenarios:
   twin_voice Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: Roxas's battle voice from bank 3
            (RF66-RF68). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
            and listen.
+  loose_look Roxas branch, a look at loose files, one copy, scripted: every file under --loose DIR (laid out as mod/kh2)
+           goes loose before launch and comes out at exit (it refuses if any is there). Loads --slot, warps to --warp
+           W,R,P (hex) if given, then a short step and the camera swung round him: screenshots loose_look_<tag>_loaded / _back / _side / _front (--shot-tag, default
+           the folder's name). PASS = in the warp's room, no crash; your look decides the rest. [normal run].
   objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
            (RL10) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
            and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
@@ -6444,6 +6449,61 @@ def model_swap(copies, a, out):
     return ok
 
 
+def loose_place(a, out):
+    """loose_look: every file under --loose (laid out as mod/kh2) goes loose into mod/kh2 for this run only, as
+    model_place: refuses if any is there already; at exit the files and the folders it made come out."""
+    src = os.path.abspath(a.loose)
+    rel = [os.path.relpath(os.path.join(d, f), src) for d, _, fs in os.walk(src) for f in fs]
+    targets = [os.path.join(MOD_KH2, r) for r in rel]
+    there = [t for t in targets if os.path.exists(t)]
+    if not rel or there:
+        raise SystemExit(f"loose_look: {'nothing under ' + src if not rel else str(there) + ' already there'}: not touching it")
+    made = []  # the first folder of each path that isn't there yet: removed whole at exit
+    for t in targets:
+        d, top = os.path.dirname(t), None
+        while not os.path.exists(d):
+            top, d = d, os.path.dirname(d)
+        if top and top not in made:
+            made.append(top)
+    atexit.register(model_remove, targets + made, "loose_look")
+    for r, t in zip(rel, targets):
+        os.makedirs(os.path.dirname(t), exist_ok=True)
+        shutil.copyfile(os.path.join(src, r), t)
+    out.append(f"loose: {len(rel)} files from {src} placed, new folders {[os.path.relpath(m, MOD_KH2) for m in made]}")
+
+
+def loose_look(copies, a, out):
+    """See the docstring at the top (loose_look)."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    tag = a.shot_tag or os.path.basename(os.path.abspath(a.loose))
+    if a.warp:  # W,R,P in hex
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.warp(w[0], w[1], w[2] if len(w) > 2 else 0xFFFF)
+        bench.wait(f"in {w[0]:02X}/{w[1]:02X}", lambda: one.room() == (w[0], w[1]), 90, copies)
+        time.sleep(4)
+    shots = []
+    def shot(name):
+        path = os.path.join(OUT, f"loose_look_{tag}_{name}.png")
+        bench.screenshot(one.hwnd, path)
+        shots.append(path)
+    shot("loaded")
+    one.game.pad.run(["stick", "0", "1", "600", "wait", "500"])
+    shot("back")  # a short step away: his back to the camera
+    one.game.pad.run(["cam", "1", "0", "1100", "wait", "500"])
+    shot("side")  # the camera swung round him (right stick)
+    one.game.pad.run(["cam", "1", "0", "1100", "wait", "500"])
+    shot("front")
+    time.sleep(1)
+    one.lines()
+    alive = one.alive() and not one.crash
+    where = one.room()
+    here = not a.warp or where == tuple(int(x, 16) for x in a.warp.split(",")[:2])
+    out.append(f"room {where[0]:02X}/{where[1]:02X} {'as asked' if here else 'NOT the warp'}, screenshots {len(shots)}, "
+               f"no crash {alive} -> {'PASS' if here and alive else 'FAIL'} (your look decides the rest)")
+    return here and alive
+
+
 LOOK_SRC = os.path.join(bench.ROOT, "build", "mod_assets", "roxas_look")  # tools/make_roxas's look row and its files
 LOOK_ID, LOOK_NAME = 0x5A5A, "P_EX100_RX"
 
@@ -6606,6 +6666,8 @@ def roxas_client(copies, a, out):
     good = all(ok) and alive
     out.append(f"stages {sum(ok)}/{len(ok)} with Roxas's body and no Sora body file, no crash {alive} -> "
                f"{'PASS' if good else 'FAIL'}" + (" (FORCED FAILURE CASE: FAIL expected)" if a.look_case != "normal" else ""))
+    if any("Sora's names back" in l for l in one.all):  # the branch DLL undoes this bench's swapped table (co-op off)
+        out.append("note: this DLL put Sora's names back (co-op off, look_back's rule): run roxas_client with main's DLL")
     return good
 
 
@@ -23036,6 +23098,8 @@ SCENARIOS["roxas_client"] = roxas_client
 SCENARIOS["twin_area"] = twin_area
 SCENARIOS["look_back"] = look_back
 SCENARIOS["twin_voice"] = twin_voice  # Roxas branch: his battle voice (RF66-RF68)
+ONE_COPY.add("loose_look")
+SCENARIOS["loose_look"] = loose_look  # Roxas branch: a look at loose files (the lion's recolours)
 
 
 def main():
@@ -23175,6 +23239,8 @@ def main():
     ap.add_argument("--air", action="store_true")  # belt_capture: put the friend at the belt's height
     ap.add_argument("--breaks", type=int, default=1)  # oogie_break: how many breaks (each after the last one's rise)
     ap.add_argument("--near", default="")  # room_smoke: the friend attacks its nearest actor of this model
+    ap.add_argument("--loose", default="")  # loose_look: a folder laid out as mod/kh2, its files loose for the run
+    ap.add_argument("--shot-tag", default="")  # loose_look: the screenshots' name part (default: the folder's name)
     ap.add_argument("--warp", default="")  # apart: W,R,P1,P2,P3 in hex instead of the 1000 Heartless; ended_loop: W,R,P
     ap.add_argument("--triangle", action="store_true")  # apart: tap triangle too (reaction commands, TODO 1.144)
     ap.add_argument("--race", action="store_true")  # rodeo: Rodeo pressed late (TODO 1.255); luxord_cards: both press at once
@@ -23352,6 +23418,8 @@ def main():
         look_place(a, out)
     if a.closeup:
         closeup_place(a, out)  # before launch; taken out at exit
+    if a.scenario == "loose_look":
+        loose_place(a, out)  # before launch; taken out at exit
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
     # Test switches that change what you see, in plain words, the scenario's own included (your request 2026-12-06,
