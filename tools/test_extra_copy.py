@@ -346,7 +346,7 @@ Scenarios:
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
            member lists through debug command 32: Donald dimmed (floats and screenshots), our help line on him, the
            game's back unlocked and off him. --env KH2COOP_GEAR_SHARE=0: FORCED FAILURE CASE.
-  model_swap Roxas branch bench 1/2 (docs/ROXAS_BRANCH.md), one copy, scripted, --slot 59 (HB 04/06, no enemies,
+  model_swap Roxas branch bench 1/2 (TODO 3.30), one copy, scripted, --slot 59 (HB 04/06, no enemies,
            Sora's base outfit): tools/make_roxas's P_EX100.mdlx and its HD textures go loose into OpenKH's mod/kh2
            before launch and come out at exit, after the copy closed (it refuses if they're there already). --model
            check (default): Sora rebuilt by the script, no visible change expected; --model roxas: Roxas on Sora's
@@ -355,8 +355,8 @@ Scenarios:
            toward the camera; screenshots model_swap_<model>_loaded / _front. --human A: you play it instead, until
            you close its window or --seconds pass (screenshot _end). PASS = control, size, no crash.
            [normal run]. --model none: FORCED FAILURE CASE, nothing placed: the size check fails (the game's own file).
-  roxas_look Roxas branch, the copy wears Roxas (docs/ROXAS_BRANCH.md), two copies, scripted, --slot 59: tools/make_roxas's
-           look row (object 0x5A5A, model P_EX100_RX with Sora's motions, RF25) and its files go loose into mod/kh2
+  roxas_look Roxas branch, the copy wears Roxas (TODO 3.30), two copies, scripted, --slot 59: tools/make_roxas's
+           look row (object 0x5A5A, model P_EX100_RX with Sora's motions, F1442) and its files go loose into mod/kh2
            before launch and come out at exit (it refuses if any is there). The host's game asks its copy (the friend's
            Sora) to wear the row (test command 18); the friend walks and attacks; screenshots
            roxas_look_<case>_walk_<copy> and _combo_A. PASS = the host's log names the look worn, its file list shows
@@ -371,7 +371,7 @@ Scenarios:
   twin_area Roxas branch, the host Sora and the client Roxas in both games, two copies, scripted, --slot 59: the look
            files loose as roxas_look; the client's game swaps each pair's model names at the title (co-op on), the DLL
            asks the twin's model and .a.us into the player's group with the player's, grows the player file area
-           (exe+0x29FB430, RL13, RL15) and spawns the copy as the twin (0x5A5A) once both are loaded. Stages: loaded, the
+           (exe+0x29FB430, L2415, L2417) and spawns the copy as the twin (0x5A5A) once both are loaded. Stages: loaded, the
            friend walks (the host's copy follows), the host in Valor and back, in Limit Form and back, the friend in Valor,
            Master and Final and back, a pause-menu Keyblade change, a warp to 04/09. Each stage, both games: the twin files in the player
            model's group and loaded, the area's placed files within its size, the copy found wearing 0x5A5A or the form's
@@ -380,7 +380,7 @@ Scenarios:
            client alone logged its swap, each game logged the ask and the copy made as 0x5A5A, no crash. Forced (FAIL
            expected, no crash): --look-case no-model (Roxas's base model missing: the client stays Sora, both copies
            0x54); --look-case no-form-model (Valor's twin missing: the client all Sora, the host's copy Roxas but Sora's
-           Valor); KH2COOP_TWIN=2 (asked, area not grown: the files overflow it; crashed once, RF37).
+           Valor); KH2COOP_TWIN=2 (asked, area not grown: the files overflow it; crashed once, F1454).
   roxas_client Roxas branch, the client's own Roxas, one copy, scripted, --slot 59, with main's DLL installed (the
            branch DLL puts Sora's names back with co-op off, look_back's rule): the look files go loose with the
            client's table (tools/make_roxas: each Sora body's model name swapped with its Roxas twin's), so the game
@@ -394,20 +394,20 @@ Scenarios:
            FORCED FAILURE CASE, the look table (nothing swapped): the player stays Sora.
   twin_shots Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: the friend's Roxas in Wisdom, then
            Limit Form, attacks while the host stands; per form its script's shots sent, made and hitting in the host's
-           game (RL25). Screenshots every 2 s.
+           game (L2427). Screenshots every 2 s.
   twin_costume Roxas branch, two copies, scripted, --look, --slot 59: Halloween Town, Christmas Town, Space Paranoids
            and Timeless River, each player in a form and back, then Pride Lands (the lion, no Drive): the host Sora and
            the client Roxas (his lion recoloured) there in both games, the area holding, the DLL's twin list without
            drift. --worlds LK: only some.
   twin_voice Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: Roxas's battle voice from bank 3
-           (RF66-RF68). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
+           (F1483-F1485). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
            and listen.
   loose_look Roxas branch, a look at loose files, one copy, scripted: every file under --loose DIR (laid out as mod/kh2)
            goes loose before launch and comes out at exit (it refuses if any is there). Loads --slot, warps to --warp
            W,R,P (hex) if given, then a short step and the camera swung round him: screenshots loose_look_<tag>_loaded / _back / _side / _front (--shot-tag, default
            the folder's name). PASS = in the warp's room, no crash; your look decides the rest. [normal run].
   objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
-           (RL10) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
+           (L2412) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
            and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
            --probe-look places the look table (1907 rows) as roxas_look does; each stage dumps 0x800 bytes from the end
            of the game's 1900 rows to build/bench/extra_copy/objtable_<game|look>_<stage>.bin, to compare the two runs.
@@ -6570,7 +6570,7 @@ def roxas_look(copies, a, out):
     time.sleep(2)
     for c in copies:
         c.lines()
-    up = lambda n: (n + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (RF7)
+    up = lambda n: (n + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (F1424)
     ours, game = up(os.path.getsize(os.path.join(LOOK_SRC, "obj", LOOK_NAME + ".mdlx"))), up(os.path.getsize(GAME_SORA))
     lists = {c.name: [(n, sz) for _, n, _, _, _, sz, _ in file_list(c)
                       if os.path.basename(n).lower() in ("p_ex100.mdlx", LOOK_NAME.lower() + ".mdlx")] for c in copies}
@@ -6611,7 +6611,7 @@ def roxas_client(copies, a, out):
         bodies = {os.path.basename(e[1]).lower().removesuffix(".mdlx").removesuffix("_rx") for e in file_list(one)}
         world[0] = next((c for c in ("_NM", "_XM", "_TR", "_WI") if f"p_ex100{c.lower()}" in bodies), "")
         out.append(f"warped to {w[0]:02X}/{w[1]:02X}: Sora's body there P_EX100{world[0]}")
-        size, span, _ = area_report(one)  # the room a bigger body file has there (RF35, RF37)
+        size, span, _ = area_report(one)  # the room a bigger body file has there (F1452, F1454)
         out.append(f"player area there: size {size:#x} ({size // 1024} KB), its files span {span:#x} ({span // 1024} KB), "
                    f"room {(size - span) // 1024} KB")
 
@@ -6626,7 +6626,7 @@ def roxas_client(copies, a, out):
         has, sora = (want, ours) in listed, sorted({n for n, _ in listed} & sora_files)
         bench.screenshot(one.hwnd, os.path.join(OUT, f"roxas_client_{tag}_{name}.png"))
         out.append(f"{name}: {want} at our size {has}; Sora's own body files {sora or 'none'}; listed {listed}")
-        if w:  # the room a bigger body has in each stage, and where each body file sits (a form's body too, RF65)
+        if w:  # the room a bigger body has in each stage, and where each body file sits (a form's body too, F1482)
             size, span, _ = area_report(one)
             out.append(f"{name}: player area size {size:#x}, its files span {span:#x}, room {(size - span) // 1024} KB; bodies "
                        + ", ".join(f"{os.path.basename(e[1])} group {e[3]:#x} state {e[2]} at {e[4]:#x}" for e in file_list(one)
@@ -6634,7 +6634,7 @@ def roxas_client(copies, a, out):
         return has and not sora
 
     ok = [stage("loaded", 0)]
-    if rec and w:  # his front: a step toward the camera turns him, shot before the camera swings back (RF64)
+    if rec and w:  # his front: a step toward the camera turns him, shot before the camera swings back (F1481)
         one.game.pad.run(["stick", "0", "-1", "250", "wait", "150"])
         bench.screenshot(one.hwnd, os.path.join(OUT, f"roxas_client_{tag}_front.png"))
     for f in names:
@@ -6673,7 +6673,7 @@ def roxas_client(copies, a, out):
 
 
 PLAYER_AREA_SIZE = 0x29FB430  # L141 (Ghidra): the player file area's size (groups 0x8FC-0x95F)
-OBJ_TABLES = 0x2A25030  # RL10 (Ghidra): up to 3 object tables' pointers (count +4, 0x60-byte rows from +8)
+OBJ_TABLES = 0x2A25030  # L2412 (Ghidra): up to 3 object tables' pointers (count +4, 0x60-byte rows from +8)
 
 
 def area_report(c):
@@ -6751,7 +6751,7 @@ def worn(c, x):
 
 
 def twin_costume(copies, a, out):
-    """Roxas branch (session R3): the costume worlds in both games (RF52; the DLL's twin list holds their 46 pairs).
+    """Roxas branch (session R3): the costume worlds in both games (F1469; the DLL's twin list holds their 46 pairs).
     --slot 59 by default, with --look. The host warps to 0E/00 (Halloween Town), 0E/06 (Christmas Town), 11/01 (Space
     Paranoids) and 0D/02 (Timeless River), programs 1,1,0, both games following; in each, then the host in the first
     form its party allows (Valor, Wisdom, Master, Final) and back, then the friend the same; then Pride Rock 0A/00
@@ -6877,7 +6877,7 @@ def twin_area(copies, a, out):
             while time.time() < end and read_u(who, who.game.base + 0x9ACDD4, 1):
                 time.sleep(0.3)
         ok.append(stage(f"{label}_revert"))
-    # the pause menu's Keyblade change frees one group (exe+0x39D010, RL15); the menu is shared, both must close it
+    # the pause menu's Keyblade change frees one group (exe+0x39D010, L2417); the menu is shared, both must close it
     menu_swap(copies, host, menu_weapon(1, 800), "the host's Keyblade change")
     ok.append(stage("host_keyblade_change"))
     bench.warp(0x04, 0x09)
@@ -19726,7 +19726,7 @@ def twin_form(copies, a, out):
                 out.append(f"  {c.name}: close-ups listed {listed} (want {sorted(good)}, never {sorted(bad)}): "
                            f"{'ok' if fine else 'WRONG'}")
                 ok = ok and fine
-        if a.closeup:  # the game loaded our close-up: its list's size is the file's, rounded up to 2 KB (RF7)
+        if a.closeup:  # the game loaded our close-up: its list's size is the file's, rounded up to 2 KB (F1424)
             ours = (os.path.getsize(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[0])) + 0x7FF) & ~0x7FF
             for c in copies:
                 sizes = [sz for _, n, _, _, _, sz, _ in file_list(c) if os.path.basename(n).lower() == "h_ex500.mdlx"]
@@ -22865,7 +22865,7 @@ def hit_fx(copies, a, out):
 
 
 def twin_voice(copies, a, out):
-    """Roxas branch (session R3; RF66-RF68, RL20-RL26): Roxas's battle voice. Save 20 and --warp 7,3,3B (the Twin Lords,
+    """Roxas branch (session R3; F1483-F1485, L2422-L2428): Roxas's battle voice. Save 20 and --warp 7,3,3B (the Twin Lords,
     god mode) by default, with --look so the friend is Roxas in both games. Each game reads Prologue Roxas's voice into
     bank 3 after the room's own voices, and each line a Roxas body asks is his line for its moment (none: silent).
     Steps: both fight --seconds (default 30) with a guard and the four shortcuts once each, then the friend Drives and
@@ -22981,7 +22981,7 @@ def shots_human(copies, a, out):
 
 
 def twin_shots(copies, a, out):
-    """Roxas branch (session R3, RL25): Roxas's Wisdom and Limit Form fire their shots. Save 20 and --warp 7,3,3B (the
+    """Roxas branch (session R3, L2427): Roxas's Wisdom and Limit Form fire their shots. Save 20 and --warp 7,3,3B (the
     Twin Lords) by default, with --look. The friend Drives into Wisdom, then Limit Form (Anti points 0 first), attacks
     for 12 s while the host stands, and Reverts. Per form, from the logs: the friend's own body (its _RX name), the form
     shots its game sent (motion mirror "sent starts", started only by the form body's own script), the shots and hits
@@ -23139,7 +23139,7 @@ SCENARIOS["objtable_probe"] = objtable_probe
 SCENARIOS["roxas_client"] = roxas_client
 SCENARIOS["twin_area"] = twin_area
 SCENARIOS["look_back"] = look_back
-SCENARIOS["twin_voice"] = twin_voice  # Roxas branch: his battle voice (RF66-RF68)
+SCENARIOS["twin_voice"] = twin_voice  # Roxas branch: his battle voice (F1483-F1485)
 ONE_COPY.add("loose_look")
 SCENARIOS["loose_look"] = loose_look  # Roxas branch: a look at loose files (the lion's recolours)
 

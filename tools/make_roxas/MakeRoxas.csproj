@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Roxas's body on Sora's skeleton, from this PC's OpenKH extraction with OpenKH's own library (docs/ROXAS_BRANCH.md). -->
+  <!-- Roxas's body on Sora's skeleton, from this PC's OpenKH extraction with OpenKH's own library (TODO 3.30, MODLOG sessions 112-114). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

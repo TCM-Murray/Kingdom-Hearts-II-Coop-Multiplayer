@@ -1,10 +1,10 @@
-// Roxas's body on Sora's skeleton (branch roxas-client-model, docs/ROXAS_BRANCH.md), built from this PC's own game
+// Roxas's body on Sora's skeleton (TODO 3.30, MODLOG sessions 112-114), built from this PC's own game
 // files with OpenKH's library. Nothing from the game goes into git (build/ is ignored); the friend package ships it.
-// Keeps Sora's P_EX100.mdlx (bones, part bones, shadow, collision: RL4), puts in Roxas's P_EX110 mesh groups with
-// their headers (RF5) and his texture entry with the crown's slots emptied (RF12), and moves his own weights to each
-// bone's twin where the two skeletons match (RF11), else to Sora's nearest weighted bone (RF6); a body bone on Roxas's
+// Keeps Sora's P_EX100.mdlx (bones, part bones, shadow, collision: L2406), puts in Roxas's P_EX110 mesh groups with
+// their headers (F1422) and his texture entry with the crown's slots emptied (F1429), and moves his own weights to each
+// bone's twin where the two skeletons match (F1428), else to Sora's nearest weighted bone (F1423); a body bone on Roxas's
 // middle whose nearest Sora bone is on one side goes to its first parent Sora has at the same place, or the first
-// bone above it that his own mesh rides, instead (RL9, RF21).
+// bone above it that his own mesh rides, instead (L2411, F1438).
 // Self-check first: Sora rebuilt from his own mesh through the same code must decode back the same.
 // Run from the repo root: dotnet run --project tools/make_roxas [-- <data\kh2> <out dir>]
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, <out>_check/ with
@@ -35,11 +35,11 @@ CopyHd("P_EX100.mdlx", outDir + "_check");
 
 // 2. Roxas on Sora's skeleton.
 // Each Roxas bone goes to its twin (same place in the same tree shape, walked down from the shared part bones: both
-// arms, RF11). shortcut: a bone without a twin goes to the nearest weighted Sora bone by rest place; those over 3
-// units away (RF6, hair, collar, hip pieces) may bend oddly. Middle stays middle: a body bone on Roxas's middle whose
-// nearest Sora bone is on one side (the crotch and seat took Sora's small hanging pieces, RL9, RF18) goes up its
+// arms, F1428). shortcut: a bone without a twin goes to the nearest weighted Sora bone by rest place; those over 3
+// units away (F1423, hair, collar, hip pieces) may bend oddly. Middle stays middle: a body bone on Roxas's middle whose
+// nearest Sora bone is on one side (the crotch and seat took Sora's small hanging pieces, L2411, F1435) goes up its
 // parents to the first one Sora has (same place, parent at the same place), as Roxas's own rig hangs it, then up
-// Sora's parents to the first one his own mesh rides (his bone 3, where the legs hang, carries none: RF21). The head is
+// Sora's parents to the first one his own mesh rides (his bone 3, where the legs hang, carries none: F1438). The head is
 // left out: the hair looks right. Bones on one side riding those pieces (18, 33, 224, 226) stay until a look says.
 soraBar = ReadBar(Obj("P_EX100.mdlx")); // fresh: the self-check's write replaced its model entry
 var sora = ReadModel(soraBar);
@@ -59,10 +59,10 @@ Kept("Roxas on Sora's skeleton", roxFile, roxTexture);
 if (failures > 0) return 1;
 Save(outDir, roxFile);
 Check(InBody(roxFile, "P_EX100").SequenceEqual(roxFile), "the base twin in Sora's own file doesn't write back byte for byte");
-CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept, so his HD set fits under Sora's name (RL5)
+CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept, so his HD set fits under Sora's name (L2407)
 
-// 2b. Roxas's close-up (H_EX510) on Sora's (H_EX500). Both repeat their field skeleton's first bones (RF43), so the body
-// takes step 2's rules on the close-up pair. Their faces move by bones, not texture animation (RF45): each head bone
+// 2b. Roxas's close-up (H_EX510) on Sora's (H_EX500). Both repeat their field skeleton's first bones (F1460), so the body
+// takes step 2's rules on the close-up pair. Their faces move by bones, not texture animation (F1462): each head bone
 // goes to the Sora head bone in the same part (the jaw and what hangs on it, the rest of the face, the hair) whose
 // carried vertices' centre sits nearest to its own, so his chin (Sora has none) rides the jaw and his teeth Sora's.
 // Self-check first, as in step 1. Writes <out>_closeup/ with it under Sora's close-up name, for a first look.
@@ -91,13 +91,13 @@ if (failures > 0) return 1;
 Save(outDir + "_closeup", hFile, "H_EX500.mdlx");
 CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
 
-// 3. The look row: Sora's row with its own model name, as his world costumes have (RF25), so the copy can wear Roxas
+// 3. The look row: Sora's row with its own model name, as his world costumes have (F1442), so the copy can wear Roxas
 // while every Sora stays Sora. Its id sits far above the game's highest (other mods add theirs right after it) and
-// clear of the ids the lookup swaps for a party member's (RL10). shortcut: a loose whole table, for the bench only;
+// clear of the ids the lookup swaps for a party member's (L2412). shortcut: a loose whole table, for the bench only;
 // shipping needs a mod.yml objentry patch, since a whole table would wipe other mods' rows.
 // Each Sora body (base, Drive Forms 1-6 as the game's form record lists them) and its Roxas twin row: the body's row
 // with its own model name, so the twin keeps that body's motions and its effects file (a row's .a.us and HD sets go by
-// its model name, RF25; every body has its own .a.us, RF29). Ids fixed here: new pairs get new ids, old ones never move.
+// its model name, F1442; every body has its own .a.us, F1446). Ids fixed here: new pairs get new ids, old ones never move.
 (uint Sora, uint Twin)[] pairs = { (0x54, 0x5A5A), (0x55, 0x5A5B), (0x56, 0x5A5C), (0x57, 0x5A5D), (0x58, 0x5A5E),
                                    (0x59, 0x5A5F), (0x95D, 0x5A60),
     // World costumes (your pick 2026-12-19: Roxas's own model there too, recoloured per world), each world's base, Valor,
@@ -106,7 +106,7 @@ CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
     (0x656, 0x5A6E), (0x669, 0x5A6F), (0x66B, 0x5A70), (0x66D, 0x5A71), (0x66F, 0x5A72), (0x671, 0x5A73), (0x960, 0x5A74),
     (0x657, 0x5A75), (0x66A, 0x5A76), (0x66C, 0x5A77), (0x66E, 0x5A78), (0x670, 0x5A79), (0x672, 0x5A7A), (0x961, 0x5A7B),
     (0x955, 0x5A7C), (0x956, 0x5A7D), (0x957, 0x5A7E), (0x958, 0x5A7F), (0x959, 0x5A80), (0x95A, 0x5A81), (0x95F, 0x5A82) };
-// Sora's close-ups (base, Valor, Wisdom, Master, Final, Limit: RF46) and their twins: each twin's file is Roxas's
+// Sora's close-ups (base, Valor, Wisdom, Master, Final, Limit: F1463) and their twins: each twin's file is Roxas's
 // close-up from step 2b (Valor's, Wisdom's, Master's and Final's HD clothes then tinted below); close-up rows load
 // no .a. file.
 (uint Sora, uint Twin)[] closeups = { (0x108, 0x5A61), (0xC8, 0x5A62), (0x5F9, 0x5A63), (0x5FA, 0x5A64), (0x5FB, 0x5A65),
@@ -218,8 +218,8 @@ foreach (var (soraId, _) in closeups)
 }
 if (failures > 0) return 1;
 // Drive Form colours (your picks 2026-12-19: the medium set, Master's yellow a bit stronger; Limit and Anti stay plain):
-// each form twin's clothes texture (P_EX110's texture 0, H_EX510's 1: RF50) tinted in its HD copy, the one the PC game
-// draws (RF51). OKLCH hue in degrees, chroma, lightness scale. shortcut: the 256-colour texture inside the model stays
+// each form twin's clothes texture (P_EX110's texture 0, H_EX510's 1: F1467) tinted in its HD copy, the one the PC game
+// draws (F1468). OKLCH hue in degrees, chroma, lightness scale. shortcut: the 256-colour texture inside the model stays
 // plain (a game without the HD textures would show plain clothes); tint its palette too if that's ever needed.
 var tints = new Dictionary<string, (double Hue, double Chroma, double Light)>
 {
@@ -237,7 +237,7 @@ if (failures > 0) return 1;
 // the form's colour. Halloween and Christmas Town dull skin and hair as Sora's (chroma x0.5, lightness x0.95);
 // Space Paranoids turns every colour blue-grey (hue 230, chroma x0.23), Timeless River grey. Jacket and trousers
 // (apart by hue) take the world's tints; Space Paranoids also gives Roxas's whites, reds and every clothes piece's
-// edge Sora's line colour for the form (RF55). Roles: field P_EX110 -0 clothes, -1 face, hair, skin, -2 eyes, -3
+// edge Sora's line colour for the form (F1472). Roles: field P_EX110 -0 clothes, -1 face, hair, skin, -2 eyes, -3
 // mouths; close-up H_EX510 -1 clothes, -0 face, -2 hair and skin (the Drive tints above check both clothes indices).
 // Per world: jacket and trousers tints (OKLCH hue, chroma, lightness scale); Sora's own Space Paranoids line colour
 // per form (L, C, h of the brightest half of his P_EX100_TR* -0 pixels with alpha under 64); seam width in texels.
@@ -279,7 +279,7 @@ foreach (var (soraId, _) in all)
                 .OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[1..])).Last(), world, false, form);
     }
 if (failures > 0) return 1;
-// 4b. Space Paranoids' glow (your pick 2026-12-20; RF57, RF59-RF62): Sora's layout there on Roxas, one file for every
+// 4b. Space Paranoids' glow (your pick 2026-12-20; F1474, F1476-F1479): Sora's layout there on Roxas, one file for every
 // form. His triangles near line texels leave their opaque group for an alpha group (attr 7, as Sora's suit), and a glow
 // group of the same triangles (attr 0x20000000, texture 2) lies under them: the form's gradient, Sora's -1, as -4.
 if (trLines4 != null)
@@ -307,7 +307,7 @@ if (trLines4 != null)
         }
 }
 if (failures > 0) return 1;
-// 5. Pride Lands' lion (your pick 2026-12-20, look b; RF71, RL27): each lion twin is Sora's own lion file under the
+// 5. Pride Lands' lion (your pick 2026-12-20, look b; F1488, L2429): each lion twin is Sora's own lion file under the
 // twin's name with every HD texture recoloured (the body's -0 skin and -1 eye strips, the close-up's -0 face and -1
 // body), and the body's .a.us with its HUD portrait (the folder's -5, 1024x512; the others are small DXT5 ones).
 foreach (var (soraId, _) in lions)
@@ -394,7 +394,7 @@ void FaceMap(ModelSkeletal sora, ModelSkeletal rox, Dictionary<int, int> map, (i
     Check(At(rm[headR], sm[headS]) && At(rm[face.Rox], rm[headR]) && At(sm[face.Sora], sm[headS]) && At(rm[jaw.Rox], sm[jaw.Sora])
           && Under(rox, headR).Contains(face.Rox) && Under(rox, face.Rox).Contains(jaw.Rox)
           && Under(sora, headS).Contains(face.Sora) && Under(sora, face.Sora).Contains(jaw.Sora),
-        "the close-ups' head, face root and jaw aren't where RF45 has them");
+        "the close-ups' head, face root and jaw aren't where F1462 has them");
     if (failures > 0) return;
     int Part(ModelSkeletal m, int b, int f, int j) => Under(m, j).Contains(b) ? 2 : Under(m, f).Contains(b) ? 1 : 0;
     var (cr, cs) = (Carried(rox), Carried(sora));
@@ -445,7 +445,7 @@ Dictionary<int, Vector3> Carried(ModelSkeletal m)
     return sum.ToDictionary(e => e.Key, e => e.Value.P / e.Value.W);
 }
 
-// Roxas bone -> Sora bone for one skeleton pair, by step 2's rules (the close-up's body takes them too: RF43).
+// Roxas bone -> Sora bone for one skeleton pair, by step 2's rules (the close-up's body takes them too: F1460).
 Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
 {
     var rm = ModelCommon.GetBoneMatrices(rox.Bones);
@@ -454,7 +454,7 @@ Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
     int Skinned(int s) { while (s >= 0 && !soraWeighted.Contains(s)) s = sora.Bones[s].ParentIndex; return s; }
     int Nearest(int r) => soraWeighted.MinBy(s => Vector3.Distance(rm[r].Translation, sm[s].Translation));
     var twins = Twins(rox, sora, rm, sm);
-    foreach (var side in new[] { 16, 17 }) // the left and right collar: every bone of both arms has its twin (RF11)
+    foreach (var side in new[] { 16, 17 }) // the left and right collar: every bone of both arms has its twin (F1428)
     {
         var arm = Under(rox, rox.BoneData.BoneReferences[side]);
         Check(arm.All(twins.ContainsKey), $"arm {side}: {arm.Count(b => !twins.ContainsKey(b))} of {arm.Count} bones without a twin");
@@ -479,7 +479,7 @@ Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
     foreach (var r in map.Keys.Where(Body)) Check(Middle(sm[map[r]].Translation.X), $"middle bone {r} still on Sora's one-sided bone {map[r]}");
     // Roxas's pieces under the pelvis (the Sora bone both thighs hang from) with no twin and all their vertices below the
     // hip joints ride the first bone above the pelvis that Sora's own mesh rides, alone, one bone per vertex as his whole
-    // mesh does (RL9, RF21; your pick 2026-12-19). The waistband pieces above the hip joints (18, 33) keep their map.
+    // mesh does (L2411, F1438; your pick 2026-12-19). The waistband pieces above the hip joints (18, 33) keep their map.
     int femurL = sora.BoneData.BoneReferences[32], femurR = sora.BoneData.BoneReferences[33];
     var pelvis = Enumerable.Range(0, sora.Bones.Count)
         .Single(s => Kids(sora, s).Count(k => Under(sora, k).Contains(femurL) || Under(sora, k).Contains(femurR)) == 2);
@@ -490,7 +490,7 @@ Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
         && roxVerts.Where(v => v.BPositions.Any(b => b.BoneIndex == r)).All(v => v.Position.Y < sm[femurL].Translation.Y)).Order().ToArray();
     foreach (var r in family) map[r] = hips;
     Console.WriteLine($"pieces under the pelvis {pelvis}: {string.Join(", ", family)}, all on {hips}");
-    foreach (var (r, s) in map) // every weight lands on a bone Sora's own mesh rides (RF21)
+    foreach (var (r, s) in map) // every weight lands on a bone Sora's own mesh rides (F1438)
         Check(soraWeighted.Contains(s), $"Roxas bone {r} goes to Sora bone {s}, which none of his own vertices ride");
     if (failures > 0) return new();
     var moved = map.Where(p => p.Value != Nearest(p.Key)).OrderBy(p => p.Key).ToList();
@@ -557,7 +557,7 @@ byte[] NoSlots(byte[] tex, int lo, int hi)
 
 // A mesh vertex at its rest place, weighted to Sora's bones (weights merged where two bones map to one).
 // heaviestFirst: the heaviest bone listed first, and a normal given in world space turned into its frame (Sora's glow
-// group has both, RF57).
+// group has both, F1474).
 VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora, bool heaviestFirst = false)
 {
     var c = new VifCommon.VifVertex
@@ -621,7 +621,7 @@ ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> 
             mesh.Faces.Add(new VifCommon.VifFace(Corner(g.Mesh.Vertices[t[0]], bones, toSora, heavy),
                 Corner(g.Mesh.Vertices[t[1]], bones, toSora, heavy), Corner(g.Mesh.Vertices[t[2]], bones, toSora, heavy)));
         var group = VifProcessor.getSkeletalGroup(Pack(mesh), 0, address);
-        group.Header.AttributesBitfield = g.Header.AttributesBitfield; // the packer leaves these zero (RL2)
+        group.Header.AttributesBitfield = g.Header.AttributesBitfield; // the packer leaves these zero (L2404)
         group.Header.TextureIndex = g.Header.TextureIndex;
         group.Header.Alternative = g.Header.Alternative;
         model.Groups.Add(group);
@@ -864,7 +864,7 @@ bool[]? WorldLook(string srcPath, string dst, string world, bool isClothes, stri
         Check(seamCount > 0, $"{dst}: no seam pixels");
     }
     bool[]? mask = null;
-    if (seams && glow) // 255 draws opaque in loose files (RF60): the lines' weight takes it down to 0
+    if (seams && glow) // 255 draws opaque in loose files (F1477): the lines' weight takes it down to 0
     {
         mask = new bool[w * h];
         for (var i = 0; i < w * h; i++)
@@ -884,9 +884,9 @@ bool[]? WorldLook(string srcPath, string dst, string world, bool isClothes, stri
 }
 
 // Roxas's texture entry with a third GS texture, Sora's Space Paranoids gradient one (his GS 1: on the face picture,
-// RF55) on his GS 2's palette slot, 0x3A08: the game finds a GS texture's HD by that slot (RF63). One 0xA0 GS info
+// F1472) on his GS 2's palette slot, 0x3A08: the game finds a GS texture's HD by that slot (F1480). One 0xA0 GS info
 // and an offset-data byte; the pictures, palette and footer move down 0x80.
-// Each face animation (TEXA) block's first short takes the new count (RL18).
+// Each face animation (TEXA) block's first short takes the new count (L2420).
 // shortcut: its PS2 pixels are Roxas's face and its palette slot likely lies past his 992 colours (rows 16-31 of the
 // 64-wide CLUT), so it draws right only with its HD (-4), which every twin ships; write its PS2 gradient if a non-HD
 // path ever shows.
@@ -897,7 +897,7 @@ byte[] WithGlowTexture(byte[] rox, byte[] sora)
     Check(I(rox, 8) == 2 && I(rox, 12) == 2 && I(rox, 16) == 0x24 && rox[0x24] == 0 && rox[0x25] == 1 && I(rox, 24) == gsAt
           && I(rox, 28) == 0x380 && !rox.AsSpan(gsAt + 2 * 0xA0, 0x380 - gsAt - 2 * 0xA0).ContainsAnyExcept((byte)0)
           && I(sora, 12) == 3 && sora[0x24] == 0 && sora[0x25] == 1 && sora[0x26] == 1 && I(sora, 24) == gsAt,
-        "the texture entries aren't laid out as RF55 reads them");
+        "the texture entries aren't laid out as F1472 reads them");
     var gradient = sora.AsSpan(gsAt + 0xA0, 0xA0).ToArray();
     var tex0 = BitConverter.ToUInt64(gradient, 0x70);
     Check(tex0 == BitConverter.ToUInt64(rox, gsAt + 0xA0 + 0x70) && (tex0 >> 37 & 0x3FFF) == 0x3A04,
@@ -927,7 +927,7 @@ byte[] WithGlowTexture(byte[] rox, byte[] sora)
 // filtering's reach) moves to a new alpha group (one in an alpha group already stays), and a glow group of the same
 // triangles goes before it: each corner's
 // smooth normal (its place's triangles facing its own way, UV seams joined: two-sided pieces' sheets stay apart) and a
-// quarter of its UVs, as Sora's (RF57). Returns the model and the groups whose corners list the heaviest bone first:
+// quarter of its UVs, as Sora's (F1474). Returns the model and the groups whose corners list the heaviest bone first:
 // those over a glow corner (same order, same place).
 (ModelSkeletal, HashSet<int>) GlowModel(ModelSkeletal src, bool[] lines, int w, int h)
 {
@@ -1001,7 +1001,7 @@ bool Touches(Vector2[] t, bool[] mask, int w, int h)
 }
 
 // Read back: the heaviest groups list each corner's heaviest bone first, and the glow's (the last but one) normals are
-// its place's smooth normal in that bone's frame (RF57).
+// its place's smooth normal in that bone's frame (F1474).
 void GlowNormals(string name, byte[] file, ModelSkeletal src, Matrix4x4[] bones, ISet<int> heaviest)
 {
     var back = ReadModel(Bar.Read(new MemoryStream(file)));
@@ -1095,7 +1095,7 @@ int Lion(int r, int g, int b, bool portrait)
     return (L2, C2, H2);
 }
 
-double ClothMask(double L, double C, double H) => // as the Drive Form tints (RF50)
+double ClothMask(double L, double C, double H) => // as the Drive Form tints (F1467)
     Ease(L, 0.36, 0.48) * Ease(C, 0.020, 0.028) * (1 - Ease(C, 0.09, 0.12)) * (1 - Ease(HueDist(H, 92), 28, 42));
 double Ease(double x, double a, double b) { var u = Math.Clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); }
 double Mod360(double x) => x - 360 * Math.Floor(x / 360);
