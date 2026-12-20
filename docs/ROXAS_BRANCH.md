@@ -31,9 +31,9 @@ form and the HUD (RF38-RF40). Scenes show the other player as their own characte
 In Valor, Wisdom, Master and Final his jacket and trousers take the form's colour (RF50, RF51). Costume worlds: his
 twins load there (RF52) in each world's colours (R3), in the DLL's twin list (1d31519); in Space Paranoids his lines glow
 like Sora's (RF64). Each form twin keeps its body's own parts: his Wisdom shoots and hits (228345b); Anti works (you). His
-battle voice is Prologue Roxas's (5b35d73). The final bench check passed (2026-12-20, R3). Not yet: Pride Lands' lion (a
-Roxas-like recolour, previews shown, your pick of the look next), Limit Form's own shots (unshown), packaging (the friend
-package ships no Roxas files; without them both games keep Sora).
+battle voice is Prologue Roxas's (5b35d73). The final bench check passed (2026-12-20, R3). Pride Lands: the client's lion is Sora's own,
+recoloured to look (b) (e5762ca, RF72). Form shots, costume worlds included, are sent and made both ways with Roxas (main's
+de92673, merged). Not yet: packaging (the friend package ships no Roxas files; without them both games keep Sora).
 Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
@@ -65,6 +65,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | Costume worlds: their 46 twin pairs in the DLL's list, the client's player area grown by its own body, a twin list check (`solo_copy.cpp`) | 1d31519 | `twin_costume --look` PASS 20/20 | In each costume world: you as that world's Sora, the friend as its Roxas, on both screens, through Drives and Reverts |
 | Roxas's battle voice: bank 3 for his body (`roxas_voice.cpp`, `kh2coop.cpp`, `game.hpp`) | 5b35d73 | `twin_voice --look` PASS + forced missing file | His voice on both PCs for his body, Sora's for yours; a Japanese-language game keeps Sora's voice for him |
 | A freeze's let-go (grab and idle in one frame) frees the friend's body from the grabber's file: no T-pose after the Twin Lords' freeze (`grab_sync.cpp`, `main`'s bug too) | 6f49833 | `twin_shots --look` (freed at the let-go), your run as Roxas (the Lords' own grabs unchanged) | The friend frozen or burned by the Twin Lords, then hit or attacking: no T-pose; other bosses' grabs end as before |
+| Pride Lands' lion: Sora's own lion under twin rows, recoloured to look (b) (`solo_copy.cpp` kTwins; `tools/make_roxas` step 5) | e5762ca | `twin_costume --look --worlds LK` PASS 2/2, frames you approved | In Pride Lands: your lion plain, the friend's with the blond mane and greyer fur, on both screens and on the HUD |
 
 ## Findings (RF)
 
@@ -141,6 +142,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF69 | The Twin Lords' freeze (`B_AL120`) and burn (`B_AL110`) take their target by party slot: `trap_sysobj_party(n)`, n 1 or 2 in all ~380 picks in the kept logs, never 0 (Sora). They skip a summon, a captured or a 'star' target, then capture (252) and idle it; freeze attaches ~10 s, burn moves it each frame. | host script-call logs, two-copy benches | 2026-12-20 |
 | RF70 | In the host's game the friend's copy was party slot 2 only while the friend was in Wisdom (in the logs, 9 picks: `P_EX100_MAGF` or its Roxas twin), and the Lords froze or burned it there as a companion. | host script-call logs, two-copy benches | 2026-12-20 |
 | RF71 | Lion Sora's body texture is `P_LK100.mdlx`'s HD -0 (2048x1024: mane, fur, face) and his HUD portrait `P_LK100.a.us`'s -5 (1024x512): both, recoloured and loose, showed on the lion and his HUD. | `loose_look` bench, Pride Rock | 2026-12-20 |
+| RF72 | The lion's twin rows work as the form twins do: `P_LK100` 0x28A -> 0x5A95 `P_LK100_RX`, its close-up `H_EX640` 0x5D1 -> 0x5A96. At Pride Rock each game shows the host's lion plain and the client's recoloured, its own HUD face and the other player's chip included. | two-copy bench `twin_costume --worlds LK` | 2026-12-20 |
 
 ## Leads (RL)
 
@@ -552,6 +554,12 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   lion); no Drive Forms there; Atlantica left as is; before the PR. Previews (new bench `loose_look`: loose files,
   a warp, screenshots): (a) the mane in Roxas's hair colour, measured from his texture; (b) that plus a paler, greyer
   fur; the HUD portrait and the scene close-up's textures take the same change (RF71).
+- The lion, look (b) (your pick): `make_roxas` step 5 writes the lion's twins as Sora's own lion files under the
+  twin names, every HD texture recoloured (body -0 and -1, close-up -0 and -1, the portrait -5), byte for byte the
+  preview's; the DLL's twin list has 61 pairs (36 bodies, a `static_assert` on the split). `twin_costume --look
+  --worlds LK` PASS 2/2 (RF72); its first run 'passed' with 0 stages (the new `--worlds` filter missed `P_LK100`):
+  fixed, and a run with no stage now fails. Debt counts unchanged: `__try` 392, hooks 188, `shortcut:` 78, private
+  `Read` 0. Not seen yet: the close-up in a Pride Lands scene (RL27).
 - Main merged in (7c2173b): its costume-world shots fix (de92673, F1416) folds 1.422 into 1.205. With `--look`,
   `fx_sync1 --forms 2,3 --specials`: Timeless River (0D/02, programs 1,1,0) the host sent 90 shots and the friend's
   game made 90, Roxas sent 71 and the host's made 71; Hollow Bastion 90/90 and 87/87. Strike Raid's comet dying
