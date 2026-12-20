@@ -6529,7 +6529,6 @@ def roxas_client(copies, a, out):
     form_body = {0: "", 1: "_BTLF", 2: "_MAGF", 3: "_KH1F", 4: "_TRIF", 5: "_ULTF"}  # form -> Sora's body name (the form record)
     world = [""]  # the costume in Sora's body names where the player stands: "" (normal worlds), "_NM", "_XM", "_TR", "_WI"
     names = {1: "valor", 2: "wisdom", 3: "limit", 4: "master", 5: "final"}
-    ours = (os.path.getsize(os.path.join(LOOK_SRC, "obj", LOOK_NAME + ".mdlx")) + 0x7FF) & ~0x7FF  # listed sizes round up to 2 KB
     w = [int(x, 16) for x in a.warp.split(",")] if a.warp else []
     tag = a.look_case + (f"_{w[0]:02X}{w[1]:02X}" if w else "")
     load_both(copies, a.slot, a.room)
@@ -6551,7 +6550,9 @@ def roxas_client(copies, a, out):
         one.lines()
         listed = [(n.lower(), sz) for _, n, _, _, _, sz, _ in file_list(one)
                   if os.path.basename(n).lower().startswith("p_ex100") and n.lower().endswith(".mdlx")]
-        want = f"obj/{twin_of['P_EX100' + world[0] + form_body[form]].lower()}.mdlx"
+        twin = twin_of['P_EX100' + world[0] + form_body[form]]
+        want = f"obj/{twin.lower()}.mdlx"
+        ours = (os.path.getsize(os.path.join(LOOK_SRC, "obj", twin + ".mdlx")) + 0x7FF) & ~0x7FF  # that twin's own size, rounded up to 2 KB as listed
         has, sora = (want, ours) in listed, sorted({n for n, _ in listed} & sora_files)
         bench.screenshot(one.hwnd, os.path.join(OUT, f"roxas_client_{tag}_{name}.png"))
         out.append(f"{name}: {want} at our size {has}; Sora's own body files {sora or 'none'}; listed {listed}")
