@@ -104,13 +104,23 @@ struct Ride {
 };
 Ride g_rides[16] = {};
 int g_rideCount = 0;
-// The twin rows: (Sora's row, its twin). A twin is used only when its row is in the table. The bodies first (base,
-// Drive Forms), then the close-ups (base, Valor, Wisdom, Master, Final, Limit: RF46), which load no .a. file.
-constexpr std::uint32_t kTwins[][2] = {{0x54, 0x5A5A}, {0x55, 0x5A5B}, {0x56, 0x5A5C}, {0x57, 0x5A5D},
-                                       {0x58, 0x5A5E}, {0x59, 0x5A5F}, {0x95D, 0x5A60},
-                                       {0x108, 0x5A61}, {0xC8, 0x5A62}, {0x5F9, 0x5A63}, {0x5FA, 0x5A64},
-                                       {0x5FB, 0x5A65}, {0x97F, 0x5A66}};
-constexpr int kTwinCount = static_cast<int>(std::size(kTwins)), kBodyTwins = 7;  // pairs [kBodyTwins..) are close-ups
+// The twin rows: (Sora's row, its twin), as tools/make_roxas writes them. A twin is used only when its row is in the
+// table. The bodies first (each world's base and Drive Forms, as make_roxas lists them), then the close-ups (base,
+// Valor, Wisdom, Master, Final, Limit: RF46), which load no .a. file.
+constexpr std::uint32_t kTwins[][2] = {
+    {0x54, 0x5A5A}, {0x55, 0x5A5B}, {0x56, 0x5A5C}, {0x57, 0x5A5D}, {0x58, 0x5A5E}, {0x59, 0x5A5F}, {0x95D, 0x5A60},
+    // the costume worlds' bodies: Halloween Town (NM), Space Paranoids (TR), Timeless River (WI), Christmas Town (XM)
+    {0x2B5, 0x5A67}, {0x3E6, 0x5A68}, {0x3E7, 0x5A69}, {0x3E8, 0x5A6A}, {0x3E9, 0x5A6B}, {0x3EA, 0x5A6C}, {0x95E, 0x5A6D},
+    {0x656, 0x5A6E}, {0x669, 0x5A6F}, {0x66B, 0x5A70}, {0x66D, 0x5A71}, {0x66F, 0x5A72}, {0x671, 0x5A73}, {0x960, 0x5A74},
+    {0x657, 0x5A75}, {0x66A, 0x5A76}, {0x66C, 0x5A77}, {0x66E, 0x5A78}, {0x670, 0x5A79}, {0x672, 0x5A7A}, {0x961, 0x5A7B},
+    {0x955, 0x5A7C}, {0x956, 0x5A7D}, {0x957, 0x5A7E}, {0x958, 0x5A7F}, {0x959, 0x5A80}, {0x95A, 0x5A81}, {0x95F, 0x5A82},
+    // close-ups: the base world's, then Halloween Town's, Space Paranoids' and Christmas Town's (Timeless River has none)
+    {0x108, 0x5A61}, {0xC8, 0x5A62}, {0x5F9, 0x5A63}, {0x5FA, 0x5A64}, {0x5FB, 0x5A65}, {0x97F, 0x5A66},
+    {0x715, 0x5A83}, {0x716, 0x5A84}, {0x717, 0x5A85}, {0x718, 0x5A86}, {0x719, 0x5A87}, {0x980, 0x5A88},
+    {0x695, 0x5A89}, {0x696, 0x5A8A}, {0x697, 0x5A8B}, {0x698, 0x5A8C}, {0x69A, 0x5A8D}, {0x987, 0x5A8E},
+    {0x981, 0x5A8F}, {0x982, 0x5A90}, {0x983, 0x5A91}, {0x984, 0x5A92}, {0x985, 0x5A93}, {0x986, 0x5A94}};
+constexpr int kTwinCount = static_cast<int>(std::size(kTwins)), kBodyTwins = 35;  // pairs [kBodyTwins..) are close-ups
+constexpr std::uint32_t kTwinIdFirst = 0x5A5A, kTwinIdLast = 0x5AFF;  // make_roxas's twin ids (the drift check's range)
 constexpr int kPlayerGroupFirst = 0x8FC, kPlayerGroupLast = 0x95F;  // the player file area's groups (L141)
 constexpr std::uint16_t kPlayerFileKind = 4;  // the kind the room asks the player's .a.us with (RL14)
 int g_twinMode = 1;  // KH2COOP_TWIN: 1 ask the twin's files and grow the area, 0 off, 2 ask without growing (bench)
@@ -118,6 +128,7 @@ std::uint32_t g_areaBase = 0, g_areaWritten = 0;  // the member table's player a
 bool g_copyTwin = false;  // the copy of this room was spawned as a twin row
 std::int8_t g_twinFiles[kTwinCount] = {};  // per twin row: its files installed (1), not (-1), not checked (0)
 std::int8_t g_lookFiles = 0;      // the client's Roxas files: all installed (1), one missing (-1), not checked (0)
+bool g_twinListChecked = false;   // the table's twin rows compared with kTwins (once a session)
 int g_lookNote = 0;               // the client look's last logged reason, so each is logged once
 using PFN_ObjectPreload = void(__fastcall*)(std::uint64_t, std::uint64_t, int);
 PFN_ObjectPreload g_realPreload = nullptr;
@@ -227,7 +238,7 @@ void AskTwinFiles() {
     std::uint32_t own = ReadExe<std::uint16_t>(kCharObjects), twin = TwinOf(own);
     std::uintptr_t ownRow = ObjRow(own), twinRow = twin != own ? ObjRow(twin) : 0;
     if (!ownRow || !twinRow) {
-        SetPlayerArea(0);  // no twin row (no table file, a costume world): as before
+        SetPlayerArea(0);  // no twin row (no table file): as before
         return;
     }
     char ownModel[48], ownAus[48], twinModel[48], twinAus[56];
@@ -256,6 +267,10 @@ void AskTwinFiles() {
         twinAus, group, kPlayerFileKind, 0);
     std::uintptr_t m = PlayerAreaFile(twinModel, false), a = PlayerAreaFile(twinAus, false);
     std::uint64_t extra = (m ? ReadAt<std::uint64_t>(m + 0x50) : 0) + (a ? ReadAt<std::uint64_t>(a + 0x50) : 0);
+    // The game sized the area for Sora's own files. In the client's game its own body is Roxas (larger, RF65) and the
+    // twin Sora's, so the area needs Roxas's size more, as in the host's game: grow by the larger of the two pairs.
+    std::uint64_t ownSize = ReadAt<std::uint64_t>(mdl + 0x50) + ReadAt<std::uint64_t>(aus + 0x50);
+    if (ownSize > extra) extra = ownSize;
     SetPlayerArea(g_twinMode == 1 ? static_cast<std::uint32_t>(extra) : 0);
     Log("copy twin: asked %s and %s into group 0x%X with the player's (entries %s, %s; 0x%llX bytes); player area 0x%X "
         "-> 0x%X%s", twinModel, twinAus, group, m ? "listed" : "MISSING", a ? "listed" : "MISSING",
@@ -462,6 +477,19 @@ void SoloCopyClientLookFrame() {
             return;
         }
         count += crossed[k];
+    }
+    if (!g_twinListChecked) {  // kTwins and make_roxas's list are kept by hand: a twin row the DLL doesn't know is drift
+        g_twinListChecked = true;
+        int listed = 0, unknown = 0;
+        for (std::uint32_t id = kTwinIdFirst; id <= kTwinIdLast; ++id) {
+            if (!ObjRow(id)) continue;
+            ++listed;
+            bool known = false;
+            for (const auto& t : kTwins) known |= t[1] == id;
+            if (!known && ++unknown <= 8) Log("twin list: DRIFT: twin row 0x%X is in the table, not in the DLL's list", id);
+        }
+        Log("twin list: %d pairs in the DLL, %d twin rows in the table, %d of them unknown to the DLL", kTwinCount, listed,
+            unknown);
     }
     if (count == (want ? kTwinCount : 0)) return;
     if (want && !g_lookFiles) {

@@ -56,7 +56,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | Scenes: the other player's body is its twin row, so each game shows the host as Sora and the client as Roxas (`cutscene_twin.cpp` PeerFormObject, `solo_copy.cpp`) | 704a0b7 | `twin_form --look` PASS for the host in Limit Form and for the friend in Limit Form, both recorded; forced no-model (the old look, no crash); `twin_area` PASS | In a scene, the friend as Roxas and you as Sora on both PCs, in the form each of you is in; close-ups of the friend still Sora's face |
 | Drive Form colours: Valor, Wisdom, Master and Final twins' HD clothes texture tinted (`tools/make_roxas` only, no `src`) | 709c42f | `roxas_client --record` PASS 12/12, frames of every form; a Valor-tinted close-up placed loose, `twin_form --closeup --record 40` PASS, frames | In your game the friend's Roxas in Valor red, Wisdom blue, Master yellow, Final white; Limit and the base plain; the friend sees the same on their own Roxas |
 | Close-ups: Sora's six close-up rows get twins; the client's swap covers them (all 13 pairs or none, a close-up needing no `.a.` file), and a scene's other-player close-up is its twin row (`solo_copy.cpp`, `cutscene_twin.cpp` PeerFormObject) | c3000b9 | `twin_form --look` PASS for host Limit / friend base and host base / friend Limit, recorded, file lists checked; forced no-closeup (client all Sora; the friend's close-up Sora in the host's game; no crash); `twin_area` 10/10, `look_back` 3/3 PASS | In a scene's close-ups, the friend as Roxas's close-up model and you as Sora's, on both PCs; nothing else changes |
-| Roxas's form files: each twin in its own body's file, the Wisdom and Limit Form scripts kept (`tools/make_roxas` only, no `src`) | (next commit) | `twin_shots --look` PASS: 29 Wisdom shots sent, made and hitting | His Wisdom shots seen and hurting in both games; Limit Form's (not benched: not in save 20) |
+| Roxas's form files: each twin in its own body's file, the Wisdom and Limit Form scripts kept (`tools/make_roxas` only, no `src`) | 228345b | `twin_shots --look` PASS: 29 Wisdom shots sent, made and hitting | His Wisdom shots seen and hurting in both games; Limit Form's (not benched: not in save 20) |
+| Costume worlds: their 46 twin pairs in the DLL's list, the client's player area grown by its own body, a twin list check (`solo_copy.cpp`) | (next commit) | `twin_costume --look` PASS 20/20 | In each costume world: you as that world's Sora, the friend as its Roxas, on both screens, through Drives and Reverts |
 
 ## Findings (RF)
 
@@ -480,3 +481,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   Limit Form and Anti twins (five worlds) changed; Valor, Master and Final hold nothing else. `twin_shots --look`: 29
   shots sent, 29 made in the host's game, 29 hits (Limit Form isn't in save 20). It now tries the Drive up to five
   times: a burning or frozen partner can't join one (your report).
+- Costume worlds in the DLL: the twin list holds all 59 pairs (35 bodies, 28 of them the four worlds', and 24
+  close-ups, 18 of them the worlds'); the client's player area grows by its own base body when that is larger (Space
+  Paranoids, RF65); a check at the first frame logs any twin row the DLL doesn't know. `twin_costume --look` PASS
+  20/20: in Halloween Town, Christmas Town, Space Paranoids and Timeless River both games show the host as that
+  world's Sora and the client as its Roxas, through a Drive and a Revert by each; 100 KB or more left in the area; no
+  drift.
