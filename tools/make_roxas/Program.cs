@@ -10,7 +10,8 @@
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, <out>_check/ with
 // Sora rebuilt and his own HD set (for a no-change bench), <out>_closeup/ with Roxas's close-up under Sora's close-up
 // name (step 2b, for a first look), and <out>_look/ with the look row (00objentry.bin plus the files it names, step 3
-// below; Valor, Wisdom, Master and Final twins with their clothes tinted). Exit code 1 if a check fails.
+// below; Valor, Wisdom, Master and Final twins with their clothes tinted; the costume worlds' looks, step 4; Pride
+// Lands' lion recoloured, step 5). Exit code 1 if a check fails.
 using System.Numerics;
 using OpenKh.Kh2;
 using OpenKh.Kh2.Models;
@@ -114,7 +115,10 @@ CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
     (0x715, 0x5A83), (0x716, 0x5A84), (0x717, 0x5A85), (0x718, 0x5A86), (0x719, 0x5A87), (0x980, 0x5A88),
     (0x695, 0x5A89), (0x696, 0x5A8A), (0x697, 0x5A8B), (0x698, 0x5A8C), (0x69A, 0x5A8D), (0x987, 0x5A8E),
     (0x981, 0x5A8F), (0x982, 0x5A90), (0x983, 0x5A91), (0x984, 0x5A92), (0x985, 0x5A93), (0x986, 0x5A94) };
-var all = pairs.Concat(closeups).ToArray();
+// Pride Lands' lion (your picks 2026-12-20: Roxas has no lion, so the client's is Sora's own, recoloured; no Drive
+// there): its body, then its close-up. Step 5 writes their files, not step 3's Roxas.
+(uint Sora, uint Twin)[] lions = { (0x28A, 0x5A95), (0x5D1, 0x5A96) };
+var all = pairs.Concat(closeups).Concat(lions).ToArray();
 var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
 var rows = Objentry.Read(new MemoryStream(gameTable));
 var rowsEnd = 8 + rows.Count * 0x60;
@@ -303,8 +307,26 @@ if (trLines4 != null)
         }
 }
 if (failures > 0) return 1;
+// 5. Pride Lands' lion (your pick 2026-12-20, look b; RF71, RL27): each lion twin is Sora's own lion file under the
+// twin's name with every HD texture recoloured (the body's -0 skin and -1 eye strips, the close-up's -0 face and -1
+// body), and the body's .a.us with its HUD portrait (the folder's -5, 1024x512; the others are small DXT5 ones).
+foreach (var (soraId, _) in lions)
+{
+    var (body, twin) = (Name(gameRaw[soraId]), twinName[soraId]);
+    File.Copy(Obj(body + ".mdlx"), Path.Combine(lookDir, "obj", twin + ".mdlx"), true);
+    CopyHd(body + ".mdlx", lookDir, twin + ".mdlx");
+    foreach (var f in Directory.GetFiles(Path.Combine(lookDir, "remastered", "obj", twin + ".mdlx")).Order())
+        LionLook(f, portrait: false);
+    if (soraId == lions[^1].Sora) continue; // the close-up: close-up rows load no .a. file
+    File.Copy(Obj(body + ".a.us"), Path.Combine(lookDir, "obj", twin + ".a.us"), true);
+    CopyHd(body + ".a.us", lookDir, twin + ".a.us");
+    var face = Path.Combine(lookDir, "remastered", "obj", twin + ".a.us", "-5.dds");
+    Check(File.Exists(face) && Dds(face) == (1024, 512), $"{body}.a.us: its -5 isn't the 1024x512 portrait");
+    if (failures == 0) LionLook(face, portrait: true);
+}
+if (failures > 0) return 1;
 File.WriteAllLines(Path.Combine(lookDir, "twins.txt"), all.Select(p => $"{p.Sora:X} {p.Twin:X} {Name(gameRaw[p.Sora])} {twinName[p.Sora]}"));
-Console.WriteLine($"{pairs.Length} body twin rows (Roxas with each body's motions and effects) and {closeups.Length} close-up " +
+Console.WriteLine($"{pairs.Length} body twin rows (Roxas with each body's motions and effects), {closeups.Length} close-up and {lions.Length} lion " +
                   $"twin rows in a table of {lookRaw.Count} rows, " +
                   $"and the client's swapped table; wrote {lookDir}");
 return 0;
@@ -998,6 +1020,44 @@ void GlowNormals(string name, byte[] file, ModelSkeletal src, Matrix4x4[] bones,
     Check(order == 0 && bad == 0, $"{name}: {order} corners not heaviest bone first, {bad} glow normals off");
     Console.WriteLine($"{name}: glow group {gi}, {back.Groups[gi].Mesh.Triangles.Count} triangles, heaviest bone first and normals in its frame " +
                       $"{(order == 0 && bad == 0 ? "PASS" : "FAIL")}");
+}
+
+// Step 5: the lion's HD texture at path in look b, in place (alpha kept): his mane (its own colour, measured apart in
+// the portrait, where mane and fur share a hue and chroma tells them apart) moves to Roxas's hair (P_EX110 -1: OKLCH L
+// .556, C .107, h 67); his fur turns paler and greyer (lightness x1.2, chroma x0.45). Masks as the prototype that made
+// your preview.
+void LionLook(string path, bool portrait)
+{
+    var raw = File.ReadAllBytes(path);
+    var (w, h) = (BitConverter.ToInt32(raw, 16), BitConverter.ToInt32(raw, 12));
+    Check(BitConverter.ToInt32(raw, 88) == 32 && raw.Length == 128 + w * h * 4, $"{path} isn't plain 32-bit");
+    if (failures > 0) return;
+    var output = (byte[])raw.Clone();
+    var cache = new Dictionary<int, int>();
+    var touched = 0;
+    for (var i = 0; i < w * h; i++)
+    {
+        var at = 128 + i * 4;
+        var key = raw[at] | raw[at + 1] << 8 | raw[at + 2] << 16;
+        if (!cache.TryGetValue(key, out var bgr)) cache[key] = bgr = Lion(raw[at + 2], raw[at + 1], raw[at], portrait);
+        (output[at], output[at + 1], output[at + 2]) = ((byte)bgr, (byte)(bgr >> 8), (byte)(bgr >> 16));
+        touched += bgr != key ? 1 : 0;
+    }
+    File.WriteAllBytes(path, output);
+    Console.WriteLine($"{Path.GetFileName(Path.GetDirectoryName(path))}/{Path.GetFileName(path)}: lion look b{(portrait ? " (portrait)" : "")}, {touched} of {w * h} pixels changed");
+}
+
+int Lion(int r, int g, int b, bool portrait)
+{
+    var (L, C, H) = Lch(r, g, b);
+    var (ml, mc, mh) = portrait ? (0.405, 0.074, 28.0) : (0.415, 0.069, 59.0);
+    var mane = portrait
+        ? Ease(C, 0.05, 0.062) * (1 - Ease(C, 0.105, 0.125)) * (1 - Ease(HueDist(H, mh), 14, 24)) * Ease(L, 0.27, 0.31)
+        : Ease(C, 0.045, 0.06) * (1 - Ease(HueDist(H, 62), 14, 24)) * (1 - Ease(C, 0.14, 0.18));
+    var fur = (1 - mane) * Ease(C, 0.010, 0.016) * (1 - Ease(C, 0.05, 0.07)) * Ease(L, 0.14, 0.2)
+              * (1 - Ease(L, portrait ? 0.66 : 0.56, portrait ? 0.72 : 0.63)) * (1 - Ease(HueDist(H, 24), 35, 50));
+    var (L2, C2, H2) = (L + (Math.Clamp(L * 0.556 / ml, 0, 0.95) - L) * mane, C + (C * 0.107 / mc - C) * mane, H + (67 - mh) * mane);
+    return Bgr(L2 + (L * 1.2 - L) * fur, C2 + (C * 0.45 - C) * fur, H2);
 }
 
 (int Bgr, bool Cloth, double Line) Look(int r, int g, int b, string world, bool isClothes, string form)

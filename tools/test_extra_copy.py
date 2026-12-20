@@ -396,8 +396,9 @@ Scenarios:
            Limit Form, attacks while the host stands; per form its script's shots sent, made and hitting in the host's
            game (RL25). Screenshots every 2 s.
   twin_costume Roxas branch, two copies, scripted, --look, --slot 59: Halloween Town, Christmas Town, Space Paranoids
-           and Timeless River, each player in a form and back: the host Sora and the client Roxas there in both games,
-           the area holding, the DLL's twin list without drift.
+           and Timeless River, each player in a form and back, then Pride Lands (the lion, no Drive): the host Sora and
+           the client Roxas (his lion recoloured) there in both games, the area holding, the DLL's twin list without
+           drift. --worlds LK: only some.
   twin_voice Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: Roxas's battle voice from bank 3
            (RF66-RF68). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
            and listen.
@@ -6753,16 +6754,19 @@ def twin_costume(copies, a, out):
     """Roxas branch (session R3): the costume worlds in both games (RF52; the DLL's twin list holds their 46 pairs).
     --slot 59 by default, with --look. The host warps to 0E/00 (Halloween Town), 0E/06 (Christmas Town), 11/01 (Space
     Paranoids) and 0D/02 (Timeless River), programs 1,1,0, both games following; in each, then the host in the first
-    form its party allows (Valor, Wisdom, Master, Final) and back, then the friend the same. Each stage, both games, by
+    form its party allows (Valor, Wisdom, Master, Final) and back, then the friend the same; then Pride Rock 0A/00
+    (program 0; the lion, P_LK100: no Drive there). --worlds NM,XM,TR,WI,LK picks some. Each stage, both games, by
     the worn rows' model names: the host's player and the client's copy Sora's body of that world (P_EX100_<W>...), the
     client's player and the host's copy the same with _RX; the player area's placed files within its size; screenshots
     twin_costume_<world>_<stage>_<copy>.png. PASS = every stage, each game's twin list check with no drift (0 twin rows
     the DLL doesn't know), no crash."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
-    worlds = (("_NM", 0x0E, 0x00), ("_XM", 0x0E, 0x06), ("_TR", 0x11, 0x01), ("_WI", 0x0D, 0x02))
+    worlds = (("NM", "P_EX100_NM", 0x0E, 0x00), ("XM", "P_EX100_XM", 0x0E, 0x06), ("TR", "P_EX100_TR", 0x11, 0x01),
+              ("WI", "P_EX100_WI", 0x0D, 0x02), ("LK", "P_LK100", 0x0A, 0x00))
+    worlds = [x for x in worlds if not a.worlds or x[0] in a.worlds.upper().split(",")]
 
-    def stage(label, tag):
+    def stage(label, short, tag):
         time.sleep(2.5)  # a warp's, Drive's or Revert's file pass
         good = True
         for c in copies:
@@ -6770,42 +6774,49 @@ def twin_costume(copies, a, out):
             _, copy_name = worn(c, copy_actor(c))
             _, own_name = worn(c, read_u(c, c.game.base + 0x2A171C8, 8))  # the player: the actor list's head
             roxas = c is friend  # the client plays Roxas: its own bodies and the host's copy in the host's game
-            here = all(n.removesuffix("_RX").startswith("P_EX100" + tag) for n in (own_name, copy_name))
+            here = all(n.removesuffix("_RX").startswith(tag) for n in (own_name, copy_name))
             looks = here and own_name.endswith("_RX") == roxas and copy_name.endswith("_RX") != roxas
             size, span, _ = area_report(c)
             ok = looks and 0 < span <= size and c.alive() and not c.crash
-            bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_costume{tag}_{label}_{c.name}.png"))
-            out.append(f"{tag[1:]} {label} {c.name}: player {own_name}, copy {copy_name}; area {size:#x}, placed span "
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_costume_{short}_{label}_{c.name}.png"))
+            out.append(f"{short} {label} {c.name}: player {own_name}, copy {copy_name}; area {size:#x}, placed span "
                        f"{span:#x} (room {(size - span) // 1024} KB) -> {'ok' if ok else 'NOT OK'}")
             good &= ok
         return good
 
     ok = []
-    for tag, w, r in worlds:
-        bench.debug("A", 12, w, r, 0, 0, 1, 1, 0, 0, fmt="<IiBBBBHHHH")
+    for short, tag, w, r in worlds:
+        lion = short == "LK"
+        if lion:  # Pride Rock's calm program (0); its 1 starts an event
+            bench.warp(w, r, 0)
+        else:
+            bench.debug("A", 12, w, r, 0, 0, 1, 1, 0, 0, fmt="<IiBBBBHHHH")
         bench.wait(f"both in {w:02X}/{r:02X}", lambda: all(c.room() == (w, r) and c.game.sora() for c in copies), 90,
                    copies)
         time.sleep(8)
-        ok.append(stage("warped", tag))
-        for who, label in ((host, "host_form"), (friend, "friend_form")):
+        ok.append(stage("warped", short, tag))
+        if lion:  # the friend walks into the host's view: a look at both lions side by side
+            friend.game.pad.run(["stick", "0", "1", "600", "wait", "500"])
+            ok.append(stage("walked", short, tag))
+        for who, label in (() if lion else ((host, "host_form"), (friend, "friend_form"))):
             write_mem(who, who.game.base + ANTI_POINTS, struct.pack("<i", 0))
             got = drive_form(who, [1, 2, 4, 5])
-            out.append(f"{tag[1:]} {label}: Drive gave form {got}")
+            out.append(f"{short} {label}: Drive gave form {got}")
             if not got:
                 continue
-            ok.append(stage(f"{label}{got}", tag))
+            ok.append(stage(f"{label}{got}", short, tag))
             revert_to_sora(who)
             end = time.time() + 10
             while time.time() < end and read_u(who, who.game.base + 0x9ACDD4, 1):
                 time.sleep(0.3)
-            ok.append(stage(f"{label}{got}_revert", tag))
+            ok.append(stage(f"{label}{got}_revert", short, tag))
     drift = True
     for c in copies:
         check = [l[13:200] for l in c.all if "twin list:" in l]
         out.append(f"{c.name} twin list: {check[:3]}")
         drift &= any("0 of them unknown" in l for l in check) and not any("DRIFT" in l for l in check)
     alive = all(c.alive() and not c.crash for c in copies)
-    good = all(ok) and drift and alive
+    good = bool(ok) and all(ok) and drift and alive  # no stage run is no pass
     out.append(f"stages {sum(ok)}/{len(ok)}, twin list without drift in both {drift}, no crash {alive} -> "
                f"{'PASS' if good else 'FAIL'}")
     return good
@@ -23272,6 +23283,7 @@ def main():
     ap.add_argument("--near", default="")  # room_smoke: the friend attacks its nearest actor of this model
     ap.add_argument("--loose", default="")  # loose_look: a folder laid out as mod/kh2, its files loose for the run
     ap.add_argument("--shot-tag", default="")  # loose_look: the screenshots' name part (default: the folder's name)
+    ap.add_argument("--worlds", default="")  # twin_costume: only these, e.g. "LK" (NM, XM, TR, WI, LK)
     ap.add_argument("--warp", default="")  # apart: W,R,P1,P2,P3 in hex instead of the 1000 Heartless; ended_loop: W,R,P
     ap.add_argument("--triangle", action="store_true")  # apart: tap triangle too (reaction commands, TODO 1.144)
     ap.add_argument("--race", action="store_true")  # rodeo: Rodeo pressed late (TODO 1.255); luxord_cards: both press at once
