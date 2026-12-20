@@ -27,8 +27,10 @@ declined, 2026-12-19). Status (2026-12-19): built on the branch: the copy is the
 the client's game swaps the names at the title, so each game shows the host Sora and the client Roxas in the field, every
 form and the HUD (RF38-RF40). Scenes show the other player as their own character too (RF41), close-ups included (RF47-RF49).
 In Valor, Wisdom, Master and Final his jacket and trousers take the form's colour (RF50, RF51). Costume worlds: his
-twins load there (RF52) in each world's colours (R3); in Space Paranoids his lines glow like Sora's (RF64). Not yet: the
-DLL's twin list for the costume twins (they reach no real play yet), Anti, packaging.
+twins load there (RF52) in each world's colours (R3), in the DLL's twin list (1d31519); in Space Paranoids his lines glow
+like Sora's (RF64). Each form twin keeps its body's own parts: his Wisdom shoots and hits (228345b); Anti works (you). His
+battle voice is Prologue Roxas's (5b35d73). Not yet (2026-12-20): packaging (the friend package ships no Roxas files; without
+them both games keep Sora), the final check, Limit Form's shots (no save with it benched).
 Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
@@ -59,7 +61,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | Roxas's form files: each twin in its own body's file, the Wisdom and Limit Form scripts kept (`tools/make_roxas` only, no `src`) | 228345b | `twin_shots --look` PASS: 29 Wisdom shots sent, made and hitting | His Wisdom shots seen and hurting in both games; Limit Form's (not benched: not in save 20) |
 | Costume worlds: their 46 twin pairs in the DLL's list, the client's player area grown by its own body, a twin list check (`solo_copy.cpp`) | 1d31519 | `twin_costume --look` PASS 20/20 | In each costume world: you as that world's Sora, the friend as its Roxas, on both screens, through Drives and Reverts |
 | Roxas's battle voice: bank 3 for his body (`roxas_voice.cpp`, `kh2coop.cpp`, `game.hpp`) | 5b35d73 | `twin_voice --look` PASS + forced missing file | His voice on both PCs for his body, Sora's for yours; a Japanese-language game keeps Sora's voice for him |
-| A freeze's let-go (grab and idle in one frame) frees the friend's body from the grabber's file: no T-pose after the Twin Lords' freeze (`grab_sync.cpp`, `main`'s bug too) | (the T-pose commit) | `twin_shots --look` (freed at the let-go), your run as Roxas (the Lords' own grabs unchanged) | The friend frozen or burned by the Twin Lords, then hit or attacking: no T-pose; other bosses' grabs end as before |
+| A freeze's let-go (grab and idle in one frame) frees the friend's body from the grabber's file: no T-pose after the Twin Lords' freeze (`grab_sync.cpp`, `main`'s bug too) | 6f49833 | `twin_shots --look` (freed at the let-go), your run as Roxas (the Lords' own grabs unchanged) | The friend frozen or burned by the Twin Lords, then hit or attacking: no T-pose; other bosses' grabs end as before |
 
 ## Findings (RF)
 
@@ -133,6 +135,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF66 | A voice bank 3 the DLL reads (`exe+0x3A0B30`) and adds (`exe+0x1DF0E0`) after each room's voices plays: the Roxas body's lines, sent to it (voice object +0x20 = 3) and picked from Roxas's own voice table rows, play in Prologue Roxas's voice in both games. | interactive bench `voice_probe --human B`, you listening | 2026-12-20 |
 | RF67 | The voices playing are a list from `exe+0xAD93B0` (next: the handle at +0x20): +0x10 the line, +0x18 the bank (s64), +0x35 type 5 for a voice. In one run it held banks 0-3 as the lines were asked; the list at `exe+0x713470` never held a voice. | two-copy bench, probe log | 2026-12-20 |
 | RF68 | In two bench runs (Twin Lords, base and Wisdom), every battle line a body asked came through the voice table's two callers (`exe+0x3D5180`, `exe+0x3D69B0`), none as a raw line number. | two-copy benches `voice_probe` | 2026-12-20 |
+| RF69 | The Twin Lords' freeze (`B_AL120`) and burn (`B_AL110`) take their target by party slot: `trap_sysobj_party(n)`, n 1 or 2 in all ~380 picks in the kept logs, never 0 (Sora). They skip a summon, a captured or a 'star' target, then capture (252) and idle it; freeze attaches ~10 s, burn moves it each frame. | host script-call logs, two-copy benches | 2026-12-20 |
+| RF70 | In the host's game the friend's copy was party slot 2 only while the friend was in Wisdom (in the logs, 9 picks: `P_EX100_MAGF` or its Roxas twin), and the Lords froze or burned it there as a companion. | host script-call logs, two-copy benches | 2026-12-20 |
 
 ## Leads (RL)
 
@@ -512,5 +516,16 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   Your run as Roxas (`twin_shots --look --human B`): no freeze landed on you; the Lords' 5 own grabs ended on his own
   file; your lock-on near targets were the Lords' Fiery Globes and Icy Cubes (real Heartless), and the host's own
   lock-on took a `B_AL120` too. Your call: the lock-on push was the bench's scripted shots, no fix. Anti Form worked
-  as Roxas, with its particles (you). Sora (or Roxas) is immune to the bosses' freeze and burn; only companions get
-  them (you): so the Lords freezing the friend's copy, as a companion, is itself our bug (not fixed). Debt counts: `__try` 392, hooks 188, `shortcut:` 78 (all =).
+  as Roxas, with its particles (you). The Lords' freeze and burn take control only from companions,
+  never from Sora (damage-over-time burns like Axel's floor fire still hurt him); you know of no other boss with it
+  (you): so the host's Lords freezing the friend's copy, as a companion, is itself our bug (not fixed). Debt counts: `__try` 392, hooks 188, `shortcut:` 78 (all =).
+- Runs compared (your question): the Lords took the friend's copy (party slot 2, in Wisdom, RF70) in 6 of 7 scripted
+  runs and in your first interactive run (the Fire Lord's burn at 16:44:21; at its let-go, 16:44:41, his body was left
+  on the grabber's file: the T-pose you saw), never in your second (they took only companions, 3 times). In the
+  scripted run with lock-on samples the Blizzard Lord froze the copy 1.2 s after the Drive, and the friend's lock-on
+  then sat on that freeze object (his own ice) for about 4 s. So both come from the Lords taking the copy; the scripted
+  shots only kept firing at what the lock-on held. Why the copy is in slot 2: since the first commit our `HookGetFriend`
+  (`puppet.cpp`) answers the copy for an empty party slot to every caller but the companion AI and the party manager
+  (so Limits, Cures and the party HUD see it, F287, F296, F555); the friend's Wisdom takes Donald out, so slot 2 is
+  empty. Kept logs show the copy answered for slot 2 since 2026-10-26 (Cerberus, Axel, Drive Forms) and the Fire Lord
+  getting it in Wisdom on 2026-12-06: not new, not Roxas's.
