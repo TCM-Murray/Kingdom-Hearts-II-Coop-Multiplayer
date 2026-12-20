@@ -6578,6 +6578,10 @@ def roxas_look(copies, a, out):
     return ok
 
 
+PLAYER_AREA_SIZE = 0x29FB430  # L141 (Ghidra): the player file area's size (groups 0x8FC-0x95F)
+OBJ_TABLES = 0x2A25030  # L2412 (Ghidra): up to 3 object tables' pointers (count +4, 0x60-byte rows from +8)
+
+
 def area_report(c):
     """The player file area (groups 0x8FC-0x95F, L141) in this game: its size, the span its placed files take, and
     its files (name, group, state, size)."""
