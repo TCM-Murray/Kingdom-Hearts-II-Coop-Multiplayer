@@ -236,8 +236,35 @@ std::uint32_t SetPlayerArea(std::uint32_t extra) {
     return now;
 }
 
-// After the room asked the player's files: the twin's model and .a.us into the player's group, by the names its row
-// holds now, as the game asked ours (exe+0x3E0660: find-or-add, then the .a.us with the player's kind, L2416).
+// The game's language for .a. files: the name at *(exe+kLanguage) (exe+0x3E0660 formats "obj/%s.a.%s" with it).
+// KH2COOP_TEST_LANGUAGE=sp (bench): our checks take that name, as in a Spanish game; the game's own asks don't change.
+bool GameLanguage(char (&lang)[4]) {
+    std::uintptr_t p = 0;
+    std::uint32_t word = 0;
+    lang[0] = 0;
+    if (EnvStr("KH2COOP_TEST_LANGUAGE", lang, sizeof(lang))) return std::strlen(lang) == 2;
+    if (ReadAny(ExeBase() + game::kLanguage, &p) && p > 0x10000 && ReadAny(p, &word)) std::memcpy(lang, &word, 3);
+    lang[3] = 0;
+    bool letters = std::strlen(lang) >= 2;
+    for (char c : lang) letters &= !c || (c >= 'a' && c <= 'z');
+    return letters;
+}
+
+// The .a. file the game asks for `name` (exe+0x3E0660, L2430, F1490): .a.fm when the language id is 0 or 7, else
+// .a.<language> if that file is there, else .a.us (twins ship only .a.us, as Sora's bodies do). False: no language.
+bool AusPath(const char* name, char (&path)[56]) {
+    std::int32_t id = ReadExe<std::int32_t>(game::kVoiceLanguage);  // exe+0x1501D0 returns it
+    char lang[4] = "fm", test[4];
+    bool fm = (id == 0 || id == 7) && !EnvStr("KH2COOP_TEST_LANGUAGE", test, sizeof(test));
+    if (!fm && !GameLanguage(lang)) return false;
+    std::snprintf(path, sizeof(path), "obj/%.32s.a.%s", name, lang);
+    if (!fm && reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(ExeBase() + game::kFileSize)(path) <= 0)
+        std::snprintf(path, sizeof(path), "obj/%.32s.a.us", name);
+    return true;
+}
+
+// After the room asked the player's files: the twin's model and .a. file into the player's group, by the names its row
+// holds now, as the game asked ours (exe+0x3E0660: find-or-add, then the .a. file with the player's kind, L2416).
 void AskTwinFiles() {
     std::uint32_t own = ReadExe<std::uint16_t>(kCharObjects), twin = TwinOf(own);
     std::uintptr_t ownRow = ObjRow(own), twinRow = twin != own ? ObjRow(twin) : 0;
@@ -255,9 +282,11 @@ void AskTwinFiles() {
         return;
     }
     int group = ReadAt<int>(mdl + 0x48);
-    const char* lang = reinterpret_cast<const char*>(aus + 4) + std::strlen(ownAus);  // the game's pick: us, fm, ...
     std::snprintf(twinModel, sizeof(twinModel), "obj/%.32s.mdlx", reinterpret_cast<const char*>(twinRow + 8));
-    std::snprintf(twinAus, sizeof(twinAus), "obj/%.32s.a.%.4s", reinterpret_cast<const char*>(twinRow + 8), lang);
+    if (!AusPath(reinterpret_cast<const char*>(twinRow + 8), twinAus)) {
+        Log("copy twin: the game's language is unreadable: the twin's files not asked");
+        return;
+    }
     std::uintptr_t exe = ExeBase();
     auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(exe + game::kFileSize);
     std::int64_t modelSize = size(twinModel), ausSize = size(twinAus);
@@ -392,32 +421,12 @@ void SoloCopyInit() {
                                : g_twinMode ? "OFF: the hook failed" : "off (KH2COOP_TWIN=0)");
 }
 
-// obj/<name>.mdlx and, for a body (not a close-up), obj/<name>.a.<lang> are installed (the size call gives 0 for a
-// missing file, L2417).
-bool BodyFilesInstalled(const char* name, const char* lang, bool effects) {
+// The body's model and the .a. file the game would pick are installed; a close-up's model (it loads no .a. file).
+bool BodyInstalled(const char* name, bool effects) {
     auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(ExeBase() + game::kFileSize);
     char model[48], aus[56];
     std::snprintf(model, sizeof(model), "obj/%.32s.mdlx", name);
-    std::snprintf(aus, sizeof(aus), "obj/%.32s.a.%s", name, lang);
-    return size(model) > 0 && (!effects || size(aus) > 0);
-}
-
-// The game's language for .a. files: the name at *(exe+kLanguage) (exe+0x3E0660 formats "obj/%s.a.%s" with it).
-bool GameLanguage(char (&lang)[4]) {
-    std::uintptr_t p = 0;
-    std::uint32_t word = 0;
-    lang[0] = 0;
-    if (ReadAny(ExeBase() + game::kLanguage, &p) && p > 0x10000 && ReadAny(p, &word)) std::memcpy(lang, &word, 3);
-    lang[3] = 0;
-    bool letters = std::strlen(lang) >= 2;
-    for (char c : lang) letters &= !c || (c >= 'a' && c <= 'z');
-    return letters;
-}
-
-// The body's model and the .a. file the game would pick (.a.<language>, else .a.fm) are installed; a close-up's model.
-bool BodyInstalled(const char* name, bool effects) {
-    char lang[4];
-    return GameLanguage(lang) && (BodyFilesInstalled(name, lang, effects) || BodyFilesInstalled(name, "fm", effects));
+    return size(model) > 0 && (!effects || (AusPath(name, aus) && size(aus) > 0));
 }
 
 // A body's twin once the twin's files are found installed (checked once a session per twin, logged: a body asked
@@ -497,13 +506,13 @@ void SoloCopyClientLookFrame() {
     }
     if (count == (want ? kTwinCount : 0)) return;
     if (want && !g_lookFiles) {
-        char lang[4];
-        bool letters = GameLanguage(lang);  // the game asks obj/<name>.a.<language>, else .a.fm (exe+0x3E0660)
+        char aus[56];
+        bool letters = AusPath(reinterpret_cast<const char*>(rows[0][crossed[0] ? 0 : 1] + 8), aus);  // the base's
         g_lookFiles = letters ? 1 : -1;
         for (int k = 0; k < kTwinCount && g_lookFiles > 0; ++k) {
             const char* roxas = reinterpret_cast<const char*>(rows[k][crossed[k] ? 0 : 1] + 8);
             bool effects = k < kBodyTwins;  // a close-up loads no .a. file
-            if (!BodyFilesInstalled(roxas, lang, effects) && !BodyFilesInstalled(roxas, "fm", effects)) {
+            if (!BodyInstalled(roxas, effects)) {
                 Log("client look: obj/%.32s.mdlx%s is NOT installed: the client plays Sora", roxas,
                     effects ? " or its .a. file" : "");
                 g_lookFiles = -1;
@@ -511,8 +520,8 @@ void SoloCopyClientLookFrame() {
         }
         if (!letters) Log("client look: the game's language name is unreadable: the client plays Sora");
         if (g_lookFiles > 0)
-            Log("client look: the Roxas files for all %d bodies and %d close-ups are installed (.a.%s)", kBodyTwins,
-                kTwinCount - kBodyTwins, lang);
+            Log("client look: the Roxas files for all %d bodies and %d close-ups are installed (base: %s)", kBodyTwins,
+                kTwinCount - kBodyTwins, aus);
     }
     if (want && g_lookFiles < 0) return;
     if (PlayerAreaFile("", true)) {  // any file listed: a save's room is loading
