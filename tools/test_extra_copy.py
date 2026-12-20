@@ -6973,17 +6973,25 @@ FORM_NAMES = {1: "Valor", 2: "Wisdom", 3: "Limit Form", 4: "Master", 5: "Final"}
 
 def fx_room(copies, a, out, equip=None, before_warp=None):
     """fx_sync1's room: save 59 (all forms but Anti, Donald + Goofy) with its Limit abilities equipped in memory (only
-    in the `equip` copies' games when given), back in HB Borough 04/06, --pick Dusks (default 4) made by the host, the
-    battle state forced in both games."""
+    in the `equip` copies' games when given), back in HB Borough 04/06 (or --warp W,R[,P1,P2,P3]), --pick Dusks
+    (default 4) made by the host, the battle state forced in both games."""
     load_both(copies, a.slot, a.room)
     out.append(f"Limit abilities equipped (memory only): {[equip_limits(c) for c in equip or copies]}")
     if before_warp:
         before_warp()
     # The save's own room (HB Borough 04/06): the Underdrome put Hercules in Donald's place, and with a world ally there
     # Wisdom, Master and Final aren't offered (F44; run 1 2026-11-10). The room reload builds the equipped Limits.
-    bench.warp(0x04, 0x06)
+    # --warp W,R[,P1,P2,P3] (hex): another room instead, e.g. E,0,1,1,0: Halloween Town's own form bodies (TODO 1.205)
+    # with its room programs (the save's own, 0xFFFF, put Santa in the party there and crashed a script, 2026-12-20)
+    w = [int(x, 16) for x in a.warp.split(",")] if a.warp else [0x04, 0x06]
+    if len(w) >= 5:
+        bench.debug("A", 12, w[0], w[1], 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
+    else:
+        bench.warp(w[0], w[1])
+    w = w[:2]
     time.sleep(4)  # the reload under way
-    bench.wait("both back in 04/06", lambda: all(c.room() == (0x04, 0x06) and c.game.sora() for c in copies), 90, copies)
+    bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == tuple(w) and c.game.sora() for c in copies), 90,
+               copies)
     time.sleep(8)
     bench.debug("A", 19, 0x13E | (a.pick or 4) << 16)  # Dusks in front of the host's Sora; the friend's game copies them
     time.sleep(5)
@@ -8095,6 +8103,10 @@ def presents(copies, a, out, host_first=False, probe=False, back=False, walk=Fal
     return ok
 
 
+# Limit Form's own Limit commands (OpenKH docs/kh2/dictionary/commands.md; dropped by mistake in 5731edd).
+LIMIT_SPECIALS = {0x2AB: "Ragnarok", 0x2BA: "Sonic Blade", 0x2BD: "Ars Arcanum", 0x2C0: "Strike Raid"}
+
+
 def special_cursor(who, cmd):
     """In Limit Form: its Limit list open, the cursor on cmd, not pressed. The form's own 'Limit' entry (OpenKH lists
     two beside the companions' 0x51: 0x2A2 and 0x2C3) takes Magic's place on the top page (you, 2026-11-15); else the
@@ -8184,7 +8196,7 @@ def limit_specials(copies, who, name, walls, out):
         used = [l[l.find("command 0x"):][:30] for l in new if "carries out command" in l]
         body = {}
         for l in new:  # the form body's own script calls the trap log shows (first of each kind, with its repeats)
-            if "by P_EX100_KH1F" in l and " trap " in l:
+            if re.search(r"by P_EX100\w*_KH1F", l) and " trap " in l:  # a costume world's body too
                 k = l.split(" trap ", 1)[1].split("(", 1)[0]
                 body[k] = body.get(k, 0) + 1
         out.append(f"{name} {label}: commands {used[:8]}; body script trap lines {body or 'none'}")
@@ -8335,7 +8347,9 @@ def fx_sync1(copies, a, out):
         with open(os.path.join(OUT, "fx_sync1.json"), "w", encoding="utf-8") as fh:
             json.dump(phases, fh, indent=1)
         out.extend(fx_diff.made_report(phases))
-    return all(c.alive() and not c.crash for c in copies)
+    if not walls:
+        out.append("ERROR: no phase ran (no form taken): nothing was measured")
+    return bool(walls) and all(c.alive() and not c.crash for c in copies)
 
 
 def blend_video(copies, a, out):
