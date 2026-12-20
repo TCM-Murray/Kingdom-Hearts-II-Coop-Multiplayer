@@ -1522,6 +1522,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1159 | In one bench run, the copy's Keyblade left on a form's weapon motion file after the Revert (our DLL's test switch) looked wrong only in the plain idle: Wisdom's and Final's kept it spinning and floating, Valor's showed none. In attacks it looked right. | bench formlook --auto --one, miss switch; the user watching | 2026-12-06 |
 | F1164 | In one bench run each, the copy's Keyblade built by `exe+0x3EF8B0` (copy_blade) and its Valor second Keyblade built by form_look passed `exe+0x3BA720` (kIsActorValid), and each one's free after its end (`exe+0x3EFF20`; form_look's end) reached our actor-free hook. | `live_weapons` bench, two runs (its last event 'freed' in the second) | 2026-12-06 |
 | F1167 | In one Light Cycle bench run each game's stand-in Keyblade, which our DLL makes through the factory as a cutscene actor, passed `exe+0x3BA720` while alive; it was freed through `exe+0x3B4E80` at the room's unload, as was every factory-made actor of the run. | bench-only DLL + `live hold`, `room_smoke --then-warp` | 2026-12-06 |
+| F1416 | The per-world form record (`exe+0x2A252F0`, F591), forms 1-6 (Valor, Wisdom, Limit, Master, Final, Anti): base 0x55 0x56 0x95D 0x57 0x58 0x59; Halloween Town (0E/00) 0x3E6 0x3E7 0x95E 0x3E8 0x3E9 0x3EA; Timeless River (0D/02) 0x66A 0x66C 0x961 0x66E 0x670 0x672. With our DLL taking the form from this record, those bodies' shots were sent and made both ways. | two-copy bench `fx_sync1` in each world | 2026-12-20 |
 
 ### File heap and loaded files
 
@@ -1635,6 +1636,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1243 | In one bench run at Data Luxord (12/12), his three grab hits on the host's Sora (kind 4, reaction 4, its motion 252) started no hit effect in the host's game, so the host had nothing to send (TODO 1.402). | two-copy bench, host's effect hook | 2026-12-10 |
 | F1359 | In the run of F1358, each Post motion 252 in the client's game made the player's motion effects entry 0, then entry 2 (`P_EX110`). The finishing motion 253 made only entry 1, and that third Post put no poster on the client's screen. | two-PC run, client log, your look | 2026-12-15 |
 | F1360 | A Bee Careful! swarm (`F_PO090_TT`) hides its own model when it starts (`trap_obj_hide`) and binds 8 effects (entries 3 to 10), one per bee. In one two-PC run and a two-copy bench the client's bees looked missing: bunched in one spot (F1364), though they could be hit. | two-PC run, two-copy bench, your look | 2026-12-15 |
+| F1417 | In one bench run, Strike Raid's comet (Limit Form's effect 32 bound onto the thrown Keyblade, 1/149) that our DLL makes on the copy through `exe+0x3B6670`, as 1/149 does, was killed by itself 578-594 ms after its start in both games; the thrower's end (0/85) came at 718-984 ms. | two-copy bench, research log, Hollow Bastion | 2026-12-20 |
 
 ### World sync and one brain
 
@@ -2712,6 +2714,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A party slot to its record id:** (L2354): Confirmed: see F1341.
 - **Goofy leaves 04's party entry at his strip:** (L2355): Demyx's event (04/04 program 55, SetMember 6: Sora and Donald only) likely removes Goofy from world 4's party entry (`exe+0x3E2E20`) before the jump that strips him (F1299), as Sparrow leaves 0x10's (F1345). Source: OpenKH's decode, 2026-12-11; no entry read on this build. To verify: the entry read after his strip with event 412 watched.
 - **World companions' level moves with the party's:** (L2356): In one played Port Royal run, record +0xF (the level, F1307) changed in every record 4-13 but Sparrow's, in both games, around the ship fight; likely the reserve companions' level follows Sora's level-up. Source: two-copy bench (bytes compared, values not read), 2026-12-14. To verify: read +0xF of a reserve record before and after one of Sora's level-ups.
+- **Jack's 2/23 crash:** (L2402): In five bench runs in Halloween Town (Jack as Sandy Claws), the client's game crashed at `exe+0x3BDE39` (`exe+0x3BDE30` reading +8 of 0xBF7) in Jack's 2/23 at pc 2406: its object's +4 handle decoded to -1. Each came after the host's Limit Form Limits sent the client's allies away and back, main's DLL too. Source: crash logs, Ghidra, 2026-12-20. To verify: what that object is (a freed spell?); a run, no Limit.
 
 ### Drive Forms, bodies and Keyblades
 

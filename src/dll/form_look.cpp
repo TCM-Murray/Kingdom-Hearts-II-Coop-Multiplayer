@@ -2106,6 +2106,8 @@ void FormLookDebugLimitGap() {
     Log("debug command: limitgap (the Limits' files out, the game's preload brings them back)");
 }
 
+int FormLookFormOf(std::uint32_t obj) { return FormOf(obj); }
+
 std::uintptr_t FormLookCopyHolder(std::uint32_t obj, std::uintptr_t* pax) {
     if (pax) *pax = 0;
     // obj is the other game's own body; the copy may wear its twin (Roxas branch)
