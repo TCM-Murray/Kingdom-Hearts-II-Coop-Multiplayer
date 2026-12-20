@@ -17,7 +17,9 @@ Rules:
   model files, no files from other people's mods (check the mod authors' terms first), no IPs, names or paths.
 - At the merge: merge `main` into the branch; give each RF / RL the next free F / L number and each R session the next
   MODLOG session number, keeping "(branch session R<n>)" in its heading so the commit messages' cites still resolve;
-  rewrite the RF / RL cites; move the status into TODO.md; delete this file. To push the branch for its
+  rewrite the RF / RL cites; move the status into TODO.md; retire `roxas_client` or give it a co-op-on path (after
+  the merge main's DLL puts Sora's names back with co-op off too, so it can't pass) and fix the Drive-colour checklist
+  row that cites it; delete this file. To push the branch for its
   PR, delete `.git/hooks/pre-push` (local, not tracked), which refuses to push it.
 
 ## Status
@@ -29,8 +31,9 @@ form and the HUD (RF38-RF40). Scenes show the other player as their own characte
 In Valor, Wisdom, Master and Final his jacket and trousers take the form's colour (RF50, RF51). Costume worlds: his
 twins load there (RF52) in each world's colours (R3), in the DLL's twin list (1d31519); in Space Paranoids his lines glow
 like Sora's (RF64). Each form twin keeps its body's own parts: his Wisdom shoots and hits (228345b); Anti works (you). His
-battle voice is Prologue Roxas's (5b35d73). Not yet (2026-12-20): packaging (the friend package ships no Roxas files; without
-them both games keep Sora), the final check, Limit Form's shots (no save with it benched).
+battle voice is Prologue Roxas's (5b35d73). The final bench check passed (2026-12-20, R3). Not yet: Pride Lands' lion (a
+Roxas-like recolour, previews shown, your pick of the look next), Limit Form's own shots (unshown), packaging (the friend
+package ships no Roxas files; without them both games keep Sora).
 Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
@@ -533,7 +536,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   getting it in Wisdom on 2026-12-06: not new, not Roxas's.
 - Final check before the PR (your ask; DLL 73c5b8ee6673, Monitor 2): `twin_area` (now with the friend's Master and
   Final: 14/14), `look_back`, `twin_costume`, `twin_voice`, `twin_shots --slot 59` (81 shots sent, made and hitting
-  over the run; Limit Form, its first run: 4 of them) and `cerberus` without the Roxas files (what main's players
+  over the run, Wisdom's; Limit Form's own shots unshown: the 4 cde5bf5 and 5e01660 gave it were likely Wisdom's last
+  6 s, after the 30 s counter line; Limit Form's script made 0 effect starts and its hits were melee. `twin_shots`
+  now waits for a counter line after each Revert: rerun, Wisdom 51 sent and 51 made, Limit Form 0 and 0, so plain
+  Attack there fires no script shot; which Limit Form move fires one is your call) and `cerberus` without the Roxas files (what main's players
   get; its let-go on the body's own file, the client logged 'no twin rows: plays Sora') PASS; `twin_form` PASS for
   each case alone (save 45 takes one case a run). Forced: `twin_area --look-case no-model` FAIL as wanted (the client
   stays Sora, no crash), `twin_voice` with the file missing PASS (Sora's voice kept). `roxas_client` FAILs on the
