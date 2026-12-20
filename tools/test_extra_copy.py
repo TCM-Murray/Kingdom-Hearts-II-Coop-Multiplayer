@@ -6556,9 +6556,17 @@ def roxas_client(copies, a, out):
         has, sora = (want, ours) in listed, sorted({n for n, _ in listed} & sora_files)
         bench.screenshot(one.hwnd, os.path.join(OUT, f"roxas_client_{tag}_{name}.png"))
         out.append(f"{name}: {want} at our size {has}; Sora's own body files {sora or 'none'}; listed {listed}")
+        if w:  # the room a bigger body has in each stage, and where each body file sits (a form's body too, RF65)
+            size, span, _ = area_report(one)
+            out.append(f"{name}: player area size {size:#x}, its files span {span:#x}, room {(size - span) // 1024} KB; bodies "
+                       + ", ".join(f"{os.path.basename(e[1])} group {e[3]:#x} state {e[2]} at {e[4]:#x}" for e in file_list(one)
+                                   if os.path.basename(e[1]).lower().startswith("p_ex100") and e[1].lower().endswith(".mdlx")))
         return has and not sora
 
     ok = [stage("loaded", 0)]
+    if rec and w:  # his front: a step toward the camera turns him, shot before the camera swings back (RF64)
+        one.game.pad.run(["stick", "0", "-1", "250", "wait", "150"])
+        bench.screenshot(one.hwnd, os.path.join(OUT, f"roxas_client_{tag}_front.png"))
     for f in names:
         got = drive_form(one, [f])
         out.append(f"{names[f]}: Drive gave form {got}")

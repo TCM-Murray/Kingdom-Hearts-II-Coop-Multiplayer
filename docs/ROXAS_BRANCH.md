@@ -27,7 +27,8 @@ declined, 2026-12-19). Status (2026-12-19): built on the branch: the copy is the
 the client's game swaps the names at the title, so each game shows the host Sora and the client Roxas in the field, every
 form and the HUD (RF38-RF40). Scenes show the other player as their own character too (RF41), close-ups included (RF47-RF49).
 In Valor, Wisdom, Master and Final his jacket and trousers take the form's colour (RF50, RF51). Costume worlds: his
-twins load there (RF52), each world's colours previewed (R3), not built in yet. Not yet: Anti, packaging.
+twins load there (RF52) in each world's colours (R3); in Space Paranoids his lines glow like Sora's (RF64). Not yet: the
+DLL's twin list for the costume twins (they reach no real play yet), Anti, packaging.
 Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
@@ -122,6 +123,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF60 | So, loose under a twin name, HD alpha 255 reads as opaque and the base body's slot drops an opaque group's texels below it (likely an alpha test); form slots draw alpha 128 whole, and the game's own pkg copies draw whole. Not separated: the loose path or the twin name. | five one-copy benches `roxas_client --warp 11,01` | 2026-12-20 |
 | RF61 | Rebuilt by our writer (OpenKH's, normals kept), Sora's Space Paranoids Master and Final files draw whole in their slots; Master's glow group made from its suit group by RF57's rule (smooth normals, a quarter of its UVs) draws like his own. | one-copy benches `roxas_client --warp 11,01` | 2026-12-20 |
 | RF62 | With HD alpha doubled, Sora's Space Paranoids base file rebuilt by our writer (481 KB, his 419 KB) draws like the game's own in the base slot, lines glowing; the player area then had 38 KB free in one bench run. | one-copy bench `roxas_client --warp 11,01`, area read | 2026-12-20 |
+| RF63 | The game finds a model GS texture's HD by its palette slot: Roxas's third GS texture (on his face picture) with CBP 0x3A10 drew its PS2 pixels and ignored its -4.dds; with CBP 0x3A08, Sora's third's, it drew -4.dds. Only these two slots tried. | magenta -4 bench, `roxas_client --warp 11,01` | 2026-12-20 |
+| RF64 | Roxas's Space Paranoids body in Sora's layout (790 line triangles in an alpha group, attr 7, over a glow group, attr 0x20000000, texture 2; suit HD alpha 255, lines 0) glows in each form's colour in the base, Master and Final slots. | one-copy bench `roxas_client --warp 11,01`, frames | 2026-12-20 |
+| RF65 | In one bench run in 11/01, Roxas's 546 KB glow base body overflowed the player area by 24 KB with no crash. The base body sits in group 0x8FC, the player area; a Drive Form's body in group 5000, the Drive area (F367), its other forms' bodies in groups near 0x7180-0x7210. | one-copy bench, area and body groups read per stage | 2026-12-20 |
 
 ## Leads (RL)
 
@@ -162,7 +166,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - **The member table sizes the player area:** (RL13): Confirmed: a larger size there gives the area more room, see RF36. On a world change `exe+0x3E2EB0` walks OpenKH's `memt` (52-byte rows: world, story flags, PlayerSize +8, FriendSize +0xC, 18 objects); the last matching row with a size above 0 sets `exe+0x29FB430` (player area) and `+0x434`/`+0x438` (friend area), its objects fill `kCharObjects`. RF35's 0x419A00 equals OpenKH's PlayerSize example. Source: Ghidra and OpenKH, 2026-12-19. To verify: a bigger size gives the area more room in the probe.
 - **How a room asks the player's files:** (RL14): Confirmed: a hook after it sees 0x236 asked into 0x8FC, see RF36. `exe+0x3E0460(objId, group, kind)` asks one spawn entry's files; for 0x236 it asks character 0's object by `exe+0x3E0660(obj, group, 4, 7)`, then in a form that form's object into 5000. `exe+0x3E0660` asks the model, the motion file and the `.a.us`, each by find-or-add `exe+0x39E000(path, group, 0)`, then the weapons at group + 1 (group 0 and up). Source: Ghidra, 2026-12-19. To verify: a hook after it sees 0x236 asked into 0x8FC.
 - **Area sizes reserve, they don't cap:** (RL15): the place step `exe+0x39D590` starts an area at the running cursor and moves the cursor on by the area's size; files past it push the cursor further, which crashed one bench run (RF37). `exe+0x3A09B0(path)` returns a file's size (0 if absent); find-or-add with size 0 stores it rounded up to 0x800 at +0x50. `exe+0x39D010(group)` frees exactly one group. Source: Ghidra, 2026-12-19. To verify: a grown player area in the probe.
-- **Space Paranoids' glow is a layer behind the suit:** (RL16): the gradient group of RF55, on the suit's surface (RF57), drawn first and lit from its normals; it likely shows through where the suit's alpha is 0 (the glowing lines); every Space Paranoids texture of Sora's has alpha 128, the face's too, likely the PS2's opaque. Roxas's model has no such layer, so colour painted on his lines can't glow. Source: OpenKH reader and in-game frames, 2026-12-20. To verify: a Roxas model with the two layers glows in Space Paranoids.
+- **Space Paranoids' glow is a layer behind the suit:** (RL16): Confirmed: a Roxas model with the glow layer under see-through lines glows there, see RF64. Every Space Paranoids texture of Sora's has alpha 128, the face's too, likely the PS2's opaque. Source: OpenKH reader, 2026-12-20. To verify: a pkg file's texture with alpha 255 draws the same as with 128.
+- **A face animation block counts its entry's textures:** (RL18): the first short of every TEXA block (OpenKH's `Unk1`) equals its texture entry's GS texture count in all 561 TEXA blocks of the game's `obj` models; Roxas's glow body sets 3. Source: game files scan, 2026-12-20. To verify: a model whose count is wrong misdraws or stops its face animation.
+- **HD found by palette slot, a formula:** (RL19): Panacea's HD offset for the n-th 8-bit GS texture, picture + n x 0x10, equals picture + 4 x (CBP - 0x3A00) for the game's palettes at 0x3A04 and 0x3A08, which would explain RF63's miss at 0x3A10. Source: Panacea's code, 2026-12-20. To verify: a GS texture at CBP 0x3A0C finds an HD entry at picture + 0x30.
 - **Player model files get a flag at load:** (RL17): after a file is read, `exe+0x3A0C60` sets bit 0x80 in byte 3 of the data of any file whose path starts with `obj/P_EX100` (0x40 for `gumiblock/tex.bar` and `tex2.bar`); our twin names keep that prefix. Source: Ghidra, 2026-12-20. To verify: byte 3 of a loaded twin reads 0x81 in a probe.
 ## Sessions (R)
 
@@ -443,5 +449,21 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   triangles with normals, our packer's ~66 bytes each) plus a gradient picture is estimated at 90-100 KB more. Your
   pick: keep researching (the base slot first, then a glow group on the line triangles only, and the DLL growing the
   area for the client's own body).
-- Next: the Roxas glow twin (Sora's layout: glow group, then the line triangles in an alpha group; suit alpha 255,
-  lines 0); the DLL's twin list and the client's area; packaging with `multi` (RL11).
+- Base slot: Sora's base file rebuilt by our writer draws like his own once its HD alpha is in PC scale, with 38 KB
+  of the area left (RF62); `roxas_client` now checks each twin at its own size (1a4eeef).
+- Glow body built (`make_roxas` 4b, uncommitted until your look): Roxas's triangles within 2 texels of a line texel
+  (770 of his main clothes group's 1161; all 20 of his small alpha group, which keeps them) get a glow copy under them
+  (smooth normals per facing sheet, in the heaviest bone's frame, heaviest listed first; a quarter of the UVs), his
+  texture entry a third GS texture for the form's gradient (Sora's `-1` as `-4`), the suit's line texels alpha 0.
+  546 KB. Only the seven Space Paranoids bodies' files and HD change; every other output byte for byte.
+- Benches in 11/01: first the lines showed dark with coloured specks, and a magenta `-4` changed nothing: the glow drew
+  its PS2 pixels. With Sora's palette slot for the third texture the magenta showed (RF63); with the real gradients
+  the lines glow cyan, Master's yellow, Final's white (RF64). The body overflows the area by 24 KB, no crash (RF65).
+  `roxas_client` logs the area at every stage in a costume world.
+- Each face animation block's first short is its entry's texture count in every game model (RL18): the glow body sets 3.
+  Front view (`roxas_client --record` in a costume world now turns him to the camera for one shot): the jacket edges,
+  zip, trousers and shoes glow; face and eyes draw (a blink not checked at this window size); no part shows through
+  another while he attacks. Every output but the seven Space Paranoids bodies' still byte for byte.
+- Next: your look at the glow; then the DLL: the costume twins in its twin list, the client's player area grown by its
+  own base body's size over Sora's (a form's body is in the Drive area, RF65: check its room there too); packaging with
+  `multi` (RL11).
