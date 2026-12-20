@@ -2104,6 +2104,8 @@ void FormLookDebugLimitGap() {
     Log("debug command: limitgap (the Limits' files out, the game's preload brings them back)");
 }
 
+int FormLookFormOf(std::uint32_t obj) { return FormOf(obj); }
+
 std::uintptr_t FormLookCopyHolder(std::uint32_t obj, std::uintptr_t* pax) {
     if (pax) *pax = 0;
     if (!FxOn() || !obj || g_fx.obj != obj || g_wearing != obj || !g_fx.copy || PuppetCloneActor() != g_fx.copy ||

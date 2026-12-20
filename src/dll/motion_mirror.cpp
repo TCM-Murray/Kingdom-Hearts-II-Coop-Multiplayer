@@ -413,9 +413,14 @@ std::uintptr_t CopyHere() { return PuppetCopyDrawn(); }
 std::uint32_t g_onUsSent = 0, g_onUsPlayed = 0, g_onUsDropped = 0, g_onUsNoHolder = 0, g_onUsLogged = 0;
 std::uint32_t g_soraHitsSent = 0, g_soraHitsPlayed = 0, g_copyHitFxDropped = 0, g_soraHitsLogged = 0;
 constexpr std::uint32_t kHitForm = 4;              // a kKindHit's source: our Wisdom body's own holder
-constexpr std::uint32_t kWisdomBody = 0x56;        // P_EX100_MAGF (F311)
-constexpr std::uint32_t kLimitBody = 0x95D;        // P_EX100_KH1F (Limit Form)
-constexpr bool ShotBody(std::uint32_t obj) { return obj == kWisdomBody || obj == kLimitBody; }
+constexpr int kWisdomForm = 2, kLimitForm = 3;   // form numbers (F311)
+// A form body whose own script fires shots: this world's Wisdom or Limit Form body, from the world's form record (each
+// costume world has its own bodies, F591, F1146; the base ones' ids alone sent nothing there, TODO 1.205).
+bool LimitBody(std::uint32_t obj) { return FormLookFormOf(obj) == kLimitForm; }
+bool ShotBody(std::uint32_t obj) {
+    int form = FormLookFormOf(obj);
+    return form == kWisdomForm || form == kLimitForm;
+}
 constexpr std::uint32_t kShotMagic = 0x7332484B;   // "KH2s": script effects' place and rotation (shots, Limit effects)
 constexpr std::uint16_t kShotVersion = 2;          // v2: the list byte (the Limit script's effects, TODO 1.189)
 constexpr std::uint64_t kShotTimeoutMs = 3000;     // a shot flies 33 frames at most (F497): one still here lost its end
@@ -1094,7 +1099,7 @@ void OnFormTrap(int table, int index, const std::uint64_t* args, int argc, std::
         if (placed || bound || onWeapon) {  // Limit Form's only (Wisdom's shots are 1/21), and on the body itself
             std::uintptr_t arg = DecodeHandle(static_cast<std::uint32_t>(args[0]));
             std::uint32_t ah = 0;
-            if (obj != kLimitBody || (!bound && argc < 5) || !arg || !ReadAny(arg + 4, &ah) || DecodeHandle(ah) != body)
+            if (!LimitBody(obj) || (!bound && argc < 5) || !arg || !ReadAny(arg + 4, &ah) || DecodeHandle(ah) != body)
                 return;
             std::uintptr_t weapon = 0;  // 1/149 (actor, id, other, a, b): only onto our own Keyblade
             arg = onWeapon ? DecodeHandle(static_cast<std::uint32_t>(args[2])) : 0;
@@ -2574,7 +2579,7 @@ void ShotStatesAndTimeouts() {
     }
     for (TheirShot& t : g_theirShots) {
         // Limit Form's live through a whole Limit (its ends come with the Limit's): 10 s before one counts as lost
-        if (!t.fx || paused || now - t.at < (t.obj == kLimitBody ? 10000 : kShotTimeoutMs)) continue;
+        if (!t.fx || paused || now - t.at < (LimitBody(t.obj) ? 10000 : kShotTimeoutMs)) continue;
         std::uintptr_t fx = ShotStill(t, true);  // also one that ran out: the kill finishes it
         if (fx && RunEndCall(fx, 51, 0, 0)) ++g_shotTimeouts;  // 0/51 trap_effect_kill
         t = {};

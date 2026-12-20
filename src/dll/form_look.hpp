@@ -43,6 +43,9 @@ bool FormLookHolderFill(std::uintptr_t holder, std::uintptr_t pax);
 // The copy's own effect holder (copy+0x80) while we keep it filled from the file of body `obj` (KH2COOP_FORM_LOOK_FX),
 // the copy wears that look and is the live copy, else 0; `pax` (may be null): the PAX it holds now. Game thread.
 std::uintptr_t FormLookCopyHolder(std::uint32_t obj, std::uintptr_t* pax);
+// The form (1-10) whose body object `obj` is in this world's form record (each costume world has its own bodies, F591),
+// else 0. Game thread.
+int FormLookFormOf(std::uint32_t obj);
 // Test command 18 'formlook <form>': the copy takes that Drive Form's model, texture and motions (0 = back to Sora),
 // until the peer's body changes.
 void FormLookDebug(int form);
