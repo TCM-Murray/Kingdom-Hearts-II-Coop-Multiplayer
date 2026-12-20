@@ -13015,7 +13015,8 @@ def twin_carpet(copies, a, out):
 def twin_lk(copies, a, out):
     """TODO 5.26 (F731, L1601): the cutscene twin in Pride Lands. Save 23, then the warp to 0A/00 with programs 1/0/1
     (lk_event_106: P_LK100 and the close-up H_EX640). PASS = both games log the scene as twinned (not 'left as is'),
-    no crash; shots of both windows at +4 s and +9 s for your look."""
+    no crash; shots of both windows at +4 s and +9 s for your look. --look: also each game's other-player lion and
+    close-up are their twin rows (P_LK100_RX / H_EX640_RX in the host's game, P_LK100 / H_EX640 in the client's)."""
     load_both(copies, a.slot, a.room)
     marks = {c.name: c.mark() for c in copies}
     bench.debug("A", 12, 0x0A, 0x00, 0, 0, 1, 0, 1, 0, fmt="<IiBBBBHHHH")
@@ -13035,6 +13036,12 @@ def twin_lk(copies, a, out):
         l = line(c)
         out.append(f"{c.name}: {l[13:200]}")
         ok = ok and "twinned" in l and c.alive() and not c.crash
+        if a.look:  # the other player's lion and close-up: their twin rows, Roxas's in the host's game, Sora's in the client's
+            held = [x[13:220] for x in c.since(marks[c.name]) if "the other player's body (object" in x]
+            want = ("P_LK100_RX", "H_EX640_RX") if c is copies[0] else ("P_LK100,", "H_EX640,")
+            got = [n for n in want if any(f"({n}" in h for h in held)]
+            out.append(f"{c.name} other player's rows: {held[:4]} -> {'ok' if len(got) == 2 else 'NOT OK'}")
+            ok = ok and len(got) == 2
     return ok
 
 
