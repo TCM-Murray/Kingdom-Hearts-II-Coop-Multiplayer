@@ -6542,6 +6542,9 @@ def roxas_client(copies, a, out):
         bodies = {os.path.basename(e[1]).lower().removesuffix(".mdlx").removesuffix("_rx") for e in file_list(one)}
         world[0] = next((c for c in ("_NM", "_XM", "_TR", "_WI") if f"p_ex100{c.lower()}" in bodies), "")
         out.append(f"warped to {w[0]:02X}/{w[1]:02X}: Sora's body there P_EX100{world[0]}")
+        size, span, _ = area_report(one)  # the room a bigger body file has there (RF35, RF37)
+        out.append(f"player area there: size {size:#x} ({size // 1024} KB), its files span {span:#x} ({span // 1024} KB), "
+                   f"room {(size - span) // 1024} KB")
 
     def stage(name, form):
         time.sleep(2.5)  # the Drive's or Revert's change of body

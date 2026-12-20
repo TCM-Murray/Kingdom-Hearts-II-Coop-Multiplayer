@@ -116,6 +116,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF54 | Christmas Town's `.a.us` HUD faces stand in a column: its face HD is 512x1024, every other body's 1024x512. Its PS2 face pair has the prologue Roxas's types and sizes. | OpenKH reader, file list | 2026-12-20 |
 | RF55 | Sora's Space Paranoids bodies have a group with only the `Specular` flag, with normals, on texture 1 (its HD a 128x128 gradient in the form's colour), before a suit group on texture 0 with `Alpha`, `DrawAlphaPhase` and `Multi`. That suit texture's alpha is 128, about 0 on its lines. | OpenKH reader on this PC's game files | 2026-12-20 |
 | RF56 | In one bench run (save 59) a world ally in the party limited the Drive menu: with Jack only Valor and Final, with Tron only Master and Final; Timeless River offered all five. | one-copy bench `roxas_client --warp` | 2026-12-20 |
+| RF57 | In `P_EX100_TR` the glow group (0) lies on the suit group (1): each of its 778 vertices sits on one of group 1's, 734 of them with a quarter of its UVs. Its normals are in each vertex's heaviest bone's frame, the first one listed. | OpenKH reader on this PC's game files | 2026-12-20 |
+| RF58 | In 11/01 the player file area is 0x419A00 bytes and Sora's files there span 0x400800, about 100 KB free, in one bench run with save 59's Keyblade. | one-copy bench `roxas_client --warp`, area read | 2026-12-20 |
+| RF59 | Under a twin name, Sora's own `P_EX100_TR` with its HD set draws only its glow and alpha groups, no suit or face: unchanged, zero-padded or rebuilt by our writer. His Master and Final files there draw whole, also rebuilt, Master's glow group even made from its suit group (RF57). | three one-copy benches `roxas_client --warp 11,01` | 2026-12-20 |
 
 ## Leads (RL)
 
@@ -156,7 +159,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - **The member table sizes the player area:** (RL13): Confirmed: a larger size there gives the area more room, see RF36. On a world change `exe+0x3E2EB0` walks OpenKH's `memt` (52-byte rows: world, story flags, PlayerSize +8, FriendSize +0xC, 18 objects); the last matching row with a size above 0 sets `exe+0x29FB430` (player area) and `+0x434`/`+0x438` (friend area), its objects fill `kCharObjects`. RF35's 0x419A00 equals OpenKH's PlayerSize example. Source: Ghidra and OpenKH, 2026-12-19. To verify: a bigger size gives the area more room in the probe.
 - **How a room asks the player's files:** (RL14): Confirmed: a hook after it sees 0x236 asked into 0x8FC, see RF36. `exe+0x3E0460(objId, group, kind)` asks one spawn entry's files; for 0x236 it asks character 0's object by `exe+0x3E0660(obj, group, 4, 7)`, then in a form that form's object into 5000. `exe+0x3E0660` asks the model, the motion file and the `.a.us`, each by find-or-add `exe+0x39E000(path, group, 0)`, then the weapons at group + 1 (group 0 and up). Source: Ghidra, 2026-12-19. To verify: a hook after it sees 0x236 asked into 0x8FC.
 - **Area sizes reserve, they don't cap:** (RL15): the place step `exe+0x39D590` starts an area at the running cursor and moves the cursor on by the area's size; files past it push the cursor further, which crashed one bench run (RF37). `exe+0x3A09B0(path)` returns a file's size (0 if absent); find-or-add with size 0 stores it rounded up to 0x800 at +0x50. `exe+0x39D010(group)` frees exactly one group. Source: Ghidra, 2026-12-19. To verify: a grown player area in the probe.
-- **Space Paranoids' glow is a layer behind the suit:** (RL16): the gradient group of RF55 likely covers the same surface as the suit group, drawn first and lit from its normals (stored in each vertex's main bone's frame); it shows through the suit's alpha: halfway where it is 128 (the suit's sheen), fully where it is 0 (the glowing lines). Roxas's model has no such layer, so colour painted on his lines can't glow. Source: OpenKH reader and in-game frames, 2026-12-20. To verify: a Roxas model with the two layers glows in Space Paranoids.
+- **Space Paranoids' glow is a layer behind the suit:** (RL16): the gradient group of RF55, on the suit's surface (RF57), drawn first and lit from its normals; it likely shows through where the suit's alpha is 0 (the glowing lines); every Space Paranoids texture of Sora's has alpha 128, the face's too, likely the PS2's opaque. Roxas's model has no such layer, so colour painted on his lines can't glow. Source: OpenKH reader and in-game frames, 2026-12-20. To verify: a Roxas model with the two layers glows in Space Paranoids.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -430,5 +433,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - Research: Space Paranoids' glow is a second layer under the suit (RF55, RL16); Roxas's painted lines can't glow.
 - Your picks: try the real glow, one bounded try (the painted lines stay if it fails); the colours into `make_roxas`
   now. Nothing reaches real play yet: the DLL's swap and the copy name only the 13 normal pairs.
-- Next: the glow try, gated on Sora's own `P_EX100_TR` rebuilt by our writer keeping his glow; the DLL's twin list;
-  packaging with `multi` (RL11).
+- Glow try (scratch, three benches in 11/01, Sora's own files under twin names): the made glow layer draws like
+  Sora's in Master (RF59), but his base file breaks under a twin name, even unchanged (RF59, cause unknown), and the
+  area has about 100 KB free (RF58). Roxas's twin already takes 32 KB of it; a glow copy of his clothes (about 1160
+  triangles with normals, our packer's ~66 bytes each) plus a gradient picture is estimated at 90-100 KB more. Paused
+  for your pick.
+- Next: your pick on the glow; the DLL's twin list; packaging with `multi` (RL11).
