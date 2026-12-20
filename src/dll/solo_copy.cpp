@@ -265,7 +265,9 @@ bool AusPath(const char* name, char (&path)[56]) {
 
 // After the room asked the player's files: the twin's model and .a. file into the player's group, by the names its row
 // holds now, as the game asked ours (exe+0x3E0660: find-or-add, then the .a. file with the player's kind, L2416).
-void AskTwinFiles() {
+// No copy this room (`copy` false: Continue Alone, the puppet off): nothing asked, and the area grows only by what the
+// client's own Roxas body adds over Sora's files (Space Paranoids' is larger, F1482).
+void AskTwinFiles(bool copy) {
     std::uint32_t own = ReadExe<std::uint16_t>(kCharObjects), twin = TwinOf(own);
     std::uintptr_t ownRow = ObjRow(own), twinRow = twin != own ? ObjRow(twin) : 0;
     if (!ownRow || !twinRow) {
@@ -295,6 +297,17 @@ void AskTwinFiles() {
             twinModel, modelSize, twinAus, ausSize);
         return;
     }
+    std::uint64_t ownSize = ReadAt<std::uint64_t>(mdl + 0x50) + ReadAt<std::uint64_t>(aus + 0x50);
+    if (!copy) {
+        auto listed = [](std::int64_t n) { return static_cast<std::uint64_t>((n + 0x7FF) & ~0x7FFLL); };  // L2417
+        std::uint64_t sora = listed(modelSize) + listed(ausSize);  // in the client's game the twin row holds Sora's
+        std::uint64_t grow = ClientLookOn() && ownSize > sora ? ownSize - sora : 0;
+        SetPlayerArea(g_twinMode == 1 ? static_cast<std::uint32_t>(grow) : 0);
+        Log("copy twin: no copy this room: player area 0x%X -> 0x%X (our body 0x%llX bytes, Sora's 0x%llX%s)", was,
+            g_areaWritten, static_cast<unsigned long long>(ownSize), static_cast<unsigned long long>(sora),
+            ClientLookOn() ? "" : "; our body is Sora's");
+        return;
+    }
     reinterpret_cast<std::uintptr_t(__fastcall*)(const char*, int, std::uint64_t)>(exe + game::kFindOrAdd)(twinModel, group, 0);
     reinterpret_cast<void(__fastcall*)(const char*, int, std::uint16_t, std::uint64_t)>(exe + game::kAskFile)(
         twinAus, group, kPlayerFileKind, 0);
@@ -302,7 +315,6 @@ void AskTwinFiles() {
     std::uint64_t extra = (m ? ReadAt<std::uint64_t>(m + 0x50) : 0) + (a ? ReadAt<std::uint64_t>(a + 0x50) : 0);
     // The game sized the area for Sora's own files. In the client's game its own body is Roxas (larger, F1482) and the
     // twin Sora's, so the area needs Roxas's size more, as in the host's game: grow by the larger of the two pairs.
-    std::uint64_t ownSize = ReadAt<std::uint64_t>(mdl + 0x50) + ReadAt<std::uint64_t>(aus + 0x50);
     if (ownSize > extra) extra = ownSize;
     SetPlayerArea(g_twinMode == 1 ? static_cast<std::uint32_t>(extra) : 0);
     Log("copy twin: asked %s and %s into group 0x%X with the player's (entries %s, %s; 0x%llX bytes); player area 0x%X "
@@ -314,10 +326,7 @@ void __fastcall HookObjectPreload(std::uint64_t objId, std::uint64_t group, int 
     g_realPreload(objId, group, kind);
     if (static_cast<std::uint32_t>(objId) != kObjPlayer) return;
     __try {
-        if (PuppetEnabled() && !PuppetSolo())
-            AskTwinFiles();
-        else
-            SetPlayerArea(0);
+        AskTwinFiles(PuppetEnabled() && !PuppetSolo());
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("copy twin: asking the twin's files failed (exception)");
     }
