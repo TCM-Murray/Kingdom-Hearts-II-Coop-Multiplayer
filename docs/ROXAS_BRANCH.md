@@ -26,8 +26,8 @@ Goal: the client player shows Roxas's model, built by us from the game's own fil
 declined, 2026-12-19). Status (2026-12-19): built on the branch: the copy is the twin row, its forms the forms' twins, and
 the client's game swaps the names at the title, so each game shows the host Sora and the client Roxas in the field, every
 form and the HUD (RF38-RF40). Scenes show the other player as their own character too (RF41), close-ups included (RF47-RF49).
-In Valor, Wisdom, Master and Final his jacket and trousers take the form's colour (RF50, RF51). Not yet: Anti, costume
-worlds, packaging.
+In Valor, Wisdom, Master and Final his jacket and trousers take the form's colour (RF50, RF51). Costume worlds: his
+twins load there (RF52), each world's colours previewed (R3), not built in yet. Not yet: Anti, packaging.
 Earlier status: research. Renumbering bones can't fit `P_EX110` to Sora's moves (RF1); his mesh needs
 Sora's bone weights, by weight transfer (RF2). Your picks (2026-12-19): a script in the repo
 rebuilds the model on this PC and the friend package ships it, as `P_EX100.mset`; first step: the base outfit as a
@@ -111,6 +111,11 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF49 | With twin rows `0x5A61`-`0x5A66` (`H_EX500[_<form>]_RX`, our table), one scene (eh_event_116) loads the host's close-up under Sora's name and the friend's under its `_RX` name in both games, in base and Limit Form. A missing close-up twin file falls back to Sora's close-up, no crash. | two-copy bench `twin_form --look`, both cases, plus a forced run | 2026-12-19 |
 | RF50 | Roxas's clothes sit in one texture of their own: `P_EX110` texture 0 and `H_EX510` texture 1 are used only by body groups; his face and hair are in the others. All are 256x256 8-bit with a 256-colour palette, and their HD versions are uncompressed 32-bit DDS. | OpenKH library probe on the game's files | 2026-12-19 |
 | RF51 | On this PC build the clothes' look comes from the HD texture alone: with only a twin's `-0.dds` tinted (its model file and the 256-colour texture inside it unchanged), Roxas shows the tint in Valor, Wisdom, Master and Final. | one-copy bench `roxas_client --record`, frames | 2026-12-19 |
+| RF52 | The game takes the player's costume body from the room: 0E/00 `P_EX100_NM`, 0E/06 `P_EX100_XM`, 11/01 `P_EX100_TR`, 0D/02 `P_EX100_WI`. With each costume row's model name swapped for its twin's, it loads the twin there, in every form taken. | one-copy bench `roxas_client --warp`, 4 worlds | 2026-12-20 |
+| RF53 | Sora's costume close-ups (`H_EX500_NM*`, `_TR*`, `_XM*`) have the base close-up's bone tree, bone for bone. Halloween Town's and Space Paranoids' face bones (from bone 167) stand elsewhere and their part bones differ; Christmas Town's bones match the base. | OpenKH reader on this PC's game files | 2026-12-20 |
+| RF54 | Christmas Town's `.a.us` HUD faces stand in a column: its face HD is 512x1024, every other body's 1024x512. Its PS2 face pair has the prologue Roxas's types and sizes. | OpenKH reader, file list | 2026-12-20 |
+| RF55 | Sora's Space Paranoids bodies have a group with only the `Specular` flag, with normals, on texture 1 (its HD a 128x128 gradient in the form's colour), before a suit group on texture 0 with `Alpha`, `DrawAlphaPhase` and `Multi`. That suit texture's alpha is 128, about 0 on its lines. | OpenKH reader on this PC's game files | 2026-12-20 |
+| RF56 | In one bench run (save 59) a world ally in the party limited the Drive menu: with Jack only Valor and Final, with Tron only Master and Final; Timeless River offered all five. | one-copy bench `roxas_client --warp` | 2026-12-20 |
 
 ## Leads (RL)
 
@@ -151,6 +156,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - **The member table sizes the player area:** (RL13): Confirmed: a larger size there gives the area more room, see RF36. On a world change `exe+0x3E2EB0` walks OpenKH's `memt` (52-byte rows: world, story flags, PlayerSize +8, FriendSize +0xC, 18 objects); the last matching row with a size above 0 sets `exe+0x29FB430` (player area) and `+0x434`/`+0x438` (friend area), its objects fill `kCharObjects`. RF35's 0x419A00 equals OpenKH's PlayerSize example. Source: Ghidra and OpenKH, 2026-12-19. To verify: a bigger size gives the area more room in the probe.
 - **How a room asks the player's files:** (RL14): Confirmed: a hook after it sees 0x236 asked into 0x8FC, see RF36. `exe+0x3E0460(objId, group, kind)` asks one spawn entry's files; for 0x236 it asks character 0's object by `exe+0x3E0660(obj, group, 4, 7)`, then in a form that form's object into 5000. `exe+0x3E0660` asks the model, the motion file and the `.a.us`, each by find-or-add `exe+0x39E000(path, group, 0)`, then the weapons at group + 1 (group 0 and up). Source: Ghidra, 2026-12-19. To verify: a hook after it sees 0x236 asked into 0x8FC.
 - **Area sizes reserve, they don't cap:** (RL15): the place step `exe+0x39D590` starts an area at the running cursor and moves the cursor on by the area's size; files past it push the cursor further, which crashed one bench run (RF37). `exe+0x3A09B0(path)` returns a file's size (0 if absent); find-or-add with size 0 stores it rounded up to 0x800 at +0x50. `exe+0x39D010(group)` frees exactly one group. Source: Ghidra, 2026-12-19. To verify: a grown player area in the probe.
+- **Space Paranoids' glow is a layer behind the suit:** (RL16): the gradient group of RF55 likely covers the same surface as the suit group, drawn first and lit from its normals (stored in each vertex's main bone's frame); it shows through the suit's alpha: halfway where it is 128 (the suit's sheen), fully where it is 0 (the glowing lines). Roxas's model has no such layer, so colour painted on his lines can't glow. Source: OpenKH reader and in-game frames, 2026-12-20. To verify: a Roxas model with the two layers glows in Space Paranoids.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -404,3 +410,25 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
     at packaging the eight tinted textures can't be shared, about 1.2 MB each zipped. The 256-colour texture inside the
     model stays plain (`shortcut:` in `make_roxas`).
   - Next: Anti (test command 18), a costume world, packaging.
+
+### R3 (2026-12-20): costume worlds
+- Your picks: costume worlds first, Roxas's own model there with Sora's palette for that world carried over to him,
+  skin included where Sora's changes; Limit and Anti in normal worlds another day.
+- Built (uncommitted): `tools/make_roxas` adds 28 costume body twins (0x5A67-0x5A82) and 18 costume close-up twins
+  (0x5A83-0x5A94). Each close-up twin is built on its own close-up file with the base map (RF53); the six earlier ones
+  come out byte for byte as before. Christmas Town's face HD check takes 512x1024 (RF54). The Drive Form tints stay on
+  the normal-world bodies. `roxas_client --warp W,R,P1,P2,P3` runs its stages in a costume world.
+- Benches: `roxas_client --warp` in 0E/00, 0E/06, 11/01 and 0D/02, with the game's table (Sora, for reference) and with
+  the client's: every stage reached shows the costume twin at our size, no crash (RF52). Timeless River PASS 12/12;
+  the others 6/9, the forms the ally leaves out (RF56).
+- Colours (`make_roxas` step 4; its output equals the prototype's that made the previews, byte for byte): skin and hair change as Sora's do there (Halloween and Christmas
+  Town: warm colours at half chroma, L x0.95; Space Paranoids: hue 230, chroma x0.23; Timeless River: grey). Clothes:
+  Halloween Town charcoal; Christmas Town red jacket, black trousers; Space Paranoids navy, his whites, reds and every
+  piece's edge in Sora's line colour for the form (RF55); Timeless River grey. HUD portrait recoloured per world.
+  Your look: Halloween Town, Christmas Town and Timeless River "look great"; Space Paranoids: back and trouser lines
+  asked, added as seam lines along every piece's edge.
+- Research: Space Paranoids' glow is a second layer under the suit (RF55, RL16); Roxas's painted lines can't glow.
+- Your picks: try the real glow, one bounded try (the painted lines stay if it fails); the colours into `make_roxas`
+  now. Nothing reaches real play yet: the DLL's swap and the copy name only the 13 normal pairs.
+- Next: the glow try, gated on Sora's own `P_EX100_TR` rebuilt by our writer keeping his glow; the DLL's twin list;
+  packaging with `multi` (RL11).

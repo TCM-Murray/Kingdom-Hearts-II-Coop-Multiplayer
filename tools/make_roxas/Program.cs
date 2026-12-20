@@ -97,12 +97,22 @@ CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
 // with its own model name, so the twin keeps that body's motions and its effects file (a row's .a.us and HD sets go by
 // its model name, RF25; every body has its own .a.us, RF29). Ids fixed here: new pairs get new ids, old ones never move.
 (uint Sora, uint Twin)[] pairs = { (0x54, 0x5A5A), (0x55, 0x5A5B), (0x56, 0x5A5C), (0x57, 0x5A5D), (0x58, 0x5A5E),
-                                   (0x59, 0x5A5F), (0x95D, 0x5A60) };
+                                   (0x59, 0x5A5F), (0x95D, 0x5A60),
+    // World costumes (your pick 2026-12-19: Roxas's own model there too, recoloured per world), each world's base, Valor,
+    // Wisdom, Master, Final, Anti, Limit: Halloween Town, Space Paranoids, Timeless River, Christmas Town.
+    (0x2B5, 0x5A67), (0x3E6, 0x5A68), (0x3E7, 0x5A69), (0x3E8, 0x5A6A), (0x3E9, 0x5A6B), (0x3EA, 0x5A6C), (0x95E, 0x5A6D),
+    (0x656, 0x5A6E), (0x669, 0x5A6F), (0x66B, 0x5A70), (0x66D, 0x5A71), (0x66F, 0x5A72), (0x671, 0x5A73), (0x960, 0x5A74),
+    (0x657, 0x5A75), (0x66A, 0x5A76), (0x66C, 0x5A77), (0x66E, 0x5A78), (0x670, 0x5A79), (0x672, 0x5A7A), (0x961, 0x5A7B),
+    (0x955, 0x5A7C), (0x956, 0x5A7D), (0x957, 0x5A7E), (0x958, 0x5A7F), (0x959, 0x5A80), (0x95A, 0x5A81), (0x95F, 0x5A82) };
 // Sora's close-ups (base, Valor, Wisdom, Master, Final, Limit: RF46) and their twins: each twin's file is Roxas's
 // close-up from step 2b (Valor's, Wisdom's, Master's and Final's HD clothes then tinted below); close-up rows load
 // no .a. file.
 (uint Sora, uint Twin)[] closeups = { (0x108, 0x5A61), (0xC8, 0x5A62), (0x5F9, 0x5A63), (0x5FA, 0x5A64), (0x5FB, 0x5A65),
-                                      (0x97F, 0x5A66) };
+                                      (0x97F, 0x5A66),
+    // World costumes' close-ups (Timeless River has none): Halloween Town, Space Paranoids, Christmas Town.
+    (0x715, 0x5A83), (0x716, 0x5A84), (0x717, 0x5A85), (0x718, 0x5A86), (0x719, 0x5A87), (0x980, 0x5A88),
+    (0x695, 0x5A89), (0x696, 0x5A8A), (0x697, 0x5A8B), (0x698, 0x5A8C), (0x69A, 0x5A8D), (0x987, 0x5A8E),
+    (0x981, 0x5A8F), (0x982, 0x5A90), (0x983, 0x5A91), (0x984, 0x5A92), (0x985, 0x5A93), (0x986, 0x5A94) };
 var all = pairs.Concat(closeups).ToArray();
 var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
 var rows = Objentry.Read(new MemoryStream(gameTable));
@@ -174,15 +184,31 @@ foreach (var (soraId, _) in pairs)
     CopyHd("P_EX110.mdlx", lookDir, twin + ".mdlx");
     CopyHd(body + ".a.us", lookDir, twin + ".a.us");
     var hd = Directory.GetFiles(Path.Combine(lookDir, "remastered", "obj", twin + ".a.us")).OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[1..])).ToList();
-    Check(Dds(hd[^1]) == (1024, 512) && hd.Count(f => Dds(f) == (1024, 512)) == 1, $"{body}.a.us: its face HD isn't the one last 1024x512 texture");
+    // Christmas Town's faces stand in a column (512x1024); the patch above gave it Roxas's picture and layout, so his HD.
+    bool FaceSize(string f) => Dds(f) is (1024, 512) or (512, 1024);
+    Check(FaceSize(hd[^1]) && hd.Count(FaceSize) == 1, $"{body}.a.us: its face HD isn't the one last 1024x512 (or 512x1024) texture");
     File.Copy(roxFaceHd, hd[^1], true);
 }
 if (failures > 0) return 1;
-foreach (var (soraId, _) in closeups) // the base close-up's build fits each form's: same bones, shadow and collision
+foreach (var (soraId, _) in closeups)
 {
-    var twin = twinName[soraId];
-    Kept(twin, hFile, hTexture, Name(gameRaw[soraId]) + ".mdlx");
-    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), hFile);
+    // Each close-up's own bones, shadow and collision with step 2b's bone map: Halloween Town's and Space Paranoids' have
+    // the base tree, bone for bone, but their face bones stand elsewhere (from bone 167) and their costumes ride other
+    // bones, so the map stays the base one's; a close-up the same as the base one must give the base build byte for byte.
+    var (twin, body) = (twinName[soraId], Name(gameRaw[soraId]) + ".mdlx");
+    var cBar = ReadBar(Obj(body));
+    var cSora = ReadModel(cBar);
+    Check(cSora.Bones.Count == hSora.Bones.Count && cSora.Bones.Zip(hSora.Bones).All(p => p.First.ParentIndex == p.Second.ParentIndex),
+        $"{body}: its bone tree isn't the base close-up's");
+    if (failures > 0) return 1;
+    var sameAsBase = File.ReadAllBytes(Obj(body)).SequenceEqual(File.ReadAllBytes(Obj("H_EX500.mdlx")))
+                     || Bytes(cBar, Bar.EntryType.Model).SequenceEqual(Bytes(ReadBar(Obj("H_EX500.mdlx")), Bar.EntryType.Model));
+    var cFile = WriteMdlx(cBar, Rebind(cSora, hRox, i => hMap[i]), new MemoryStream(hTexture)); // replaces cBar's model entry
+    Verify(twin, cFile, ReadModel(ReadBar(Obj("H_EX510.mdlx"))), sameWeights: false);
+    Kept(twin, cFile, hTexture, body);
+    Console.WriteLine($"{twin}: {(cFile.SequenceEqual(hFile) ? "the base build" : "its own build")}");
+    if (sameAsBase) Check(cFile.SequenceEqual(hFile), $"{twin}: Sora's close-up there has the base one's model, but its build isn't the base build");
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), cFile);
     CopyHd("H_EX510.mdlx", lookDir, twin + ".mdlx");
 }
 if (failures > 0) return 1;
@@ -195,10 +221,54 @@ var tints = new Dictionary<string, (double Hue, double Chroma, double Light)>
     ["BTLF"] = (27, 0.13, 0.72), ["MAGF"] = (258, 0.11, 0.78), ["TRIF"] = (86, 0.15, 0.93), ["ULTF"] = (250, 0.016, 1.10),
 };
 foreach (var (soraId, _) in all)
-    if (tints.TryGetValue(Name(gameRaw[soraId]).Split('_')[^1], out var tint))
+    if (Name(gameRaw[soraId]).Split('_') is { Length: 3 } parts && tints.TryGetValue(parts[^1], out var tint)) // P_EX100_BTLF, not P_EX100_NM_BTLF
     {
         var (src, clothes) = closeups.Any(p => p.Sora == soraId) ? ("H_EX510.mdlx", 1) : ("P_EX110.mdlx", 0);
         TintClothes(src, clothes, Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx"), tint);
+    }
+if (failures > 0) return 1;
+// 4. World costumes (your picks 2026-12-20): every HD texture of a costume twin (and its HUD portrait) in that world's
+// colours, taken from Sora's there; every form in a world keeps the world's look, only Space Paranoids' lines take
+// the form's colour. Halloween and Christmas Town dull skin and hair as Sora's (chroma x0.5, lightness x0.95);
+// Space Paranoids turns every colour blue-grey (hue 230, chroma x0.23), Timeless River grey. Jacket and trousers
+// (apart by hue) take the world's tints; Space Paranoids also gives Roxas's whites, reds and every clothes piece's
+// edge Sora's line colour for the form (RF55). Roles: field P_EX110 -0 clothes, -1 face, hair, skin, -2 eyes, -3
+// mouths; close-up H_EX510 -1 clothes, -0 face, -2 hair and skin (the Drive tints above check both clothes indices).
+// Per world: jacket and trousers tints (OKLCH hue, chroma, lightness scale); Sora's own Space Paranoids line colour
+// per form (L, C, h of the brightest half of his P_EX100_TR* -0 pixels with alpha under 64); seam width in texels.
+var worldTints = new Dictionary<string, ((double Hue, double Chroma, double Light) Jacket, (double Hue, double Chroma, double Light) Trousers)>
+{
+    ["NM"] = ((300, 0.008, 0.42), (300, 0.008, 0.42)), ["XM"] = ((27, 0.13, 0.62), (27, 0.006, 0.32)),
+    ["TR"] = ((262, 0.060, 0.36), (262, 0.060, 0.36)),
+};
+var trLines = new Dictionary<string, (double L, double C, double H)>
+{
+    [""] = (0.83, 0.136, 196), ["BTLF"] = (0.58, 0.239, 29), ["MAGF"] = (0.26, 0.142, 268), ["TRIF"] = (0.75, 0.157, 110),
+    ["ULTF"] = (0.75, 0.0, 90), ["HTLF"] = (0.17, 0.023, 261), ["KH1F"] = (0.40, 0.001, 90),
+};
+const int seamWidth = 6;
+double[,] ok1 = { { 0.4122214708, 0.5363325363, 0.0514459929 }, { 0.2119034982, 0.6806995451, 0.1073969566 }, { 0.0883024619, 0.2817188376, 0.6299787005 } };
+double[,] ok2 = { { 0.2104542553, 0.7936177850, -0.0040720468 }, { 1.9779984951, -2.4285922050, 0.4505937099 }, { 0.0259040371, 0.7827717662, -0.8086757660 } };
+var (ok1Inv, ok2Inv) = (Inverse3(ok1), Inverse3(ok2));
+var roles = new Dictionary<string, Dictionary<int, bool>> // texture -> is clothes
+{
+    ["P_EX110.mdlx"] = new() { [0] = true, [1] = false, [2] = false, [3] = false },
+    ["H_EX510.mdlx"] = new() { [0] = false, [1] = true, [2] = false },
+};
+foreach (var (src, r) in roles)
+    Check(Directory.GetFiles(Path.Combine(data, "remastered", "obj", src)).Length == r.Count, $"{src}: its HD textures aren't the {r.Count} the world looks name");
+foreach (var (soraId, _) in all)
+    if (Name(gameRaw[soraId]).Split('_') is { Length: >= 3 } parts && parts[2] is "NM" or "XM" or "TR" or "WI")
+    {
+        var (world, form) = (parts[2], parts.Length > 3 ? parts[3] : "");
+        var closeup = closeups.Any(p => p.Sora == soraId);
+        var src = closeup ? "H_EX510.mdlx" : "P_EX110.mdlx";
+        var hdDir = Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx");
+        foreach (var (n, isClothes) in roles[src])
+            WorldLook(Path.Combine(data, "remastered", "obj", src, $"-{n}.dds"), Path.Combine(hdDir, $"-{n}.dds"), world, isClothes, form);
+        if (!closeup) // the portrait: the .a.us folder's last texture, the prologue Roxas's face (step 3)
+            WorldLook(roxFaceHd, Directory.GetFiles(Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".a.us"))
+                .OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[1..])).Last(), world, false, form);
     }
 if (failures > 0) return 1;
 File.WriteAllLines(Path.Combine(lookDir, "twins.txt"), all.Select(p => $"{p.Sora:X} {p.Twin:X} {Name(gameRaw[p.Sora])} {twinName[p.Sora]}"));
@@ -670,6 +740,144 @@ int Tinted(int r, int g, int b, (double Hue, double Chroma, double Light) t)
     return Srgb(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3) | Srgb(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3) << 8
            | Srgb(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3) << 16;
 }
+
+// Step 4: src's HD texture in the world's look, written to dst (alpha kept). One conversion per colour; then, for
+// Space Paranoids' clothes, the seam pass: every clothes piece's edge (small holes closed first), seamWidth texels wide,
+// takes the form's line colour. Maths in OKLCH as the prototype that made your preview (parity checked once).
+void WorldLook(string srcPath, string dst, string world, bool isClothes, string form)
+{
+    var raw = File.ReadAllBytes(srcPath);
+    var (w, h) = (BitConverter.ToInt32(raw, 16), BitConverter.ToInt32(raw, 12));
+    Check(BitConverter.ToInt32(raw, 88) == 32 && raw.Length == 128 + w * h * 4, $"{srcPath} isn't plain 32-bit");
+    if (failures > 0) return;
+    var output = (byte[])raw.Clone();
+    var cache = new Dictionary<int, (int Bgr, bool Cloth)>();
+    var seams = world == "TR" && isClothes;
+    var cloth = new bool[w * h];
+    for (var i = 0; i < w * h; i++)
+    {
+        var at = 128 + i * 4;
+        var key = raw[at] | raw[at + 1] << 8 | raw[at + 2] << 16;
+        if (!cache.TryGetValue(key, out var c)) cache[key] = c = Look(raw[at + 2], raw[at + 1], raw[at], world, isClothes, form);
+        (output[at], output[at + 1], output[at + 2]) = ((byte)c.Bgr, (byte)(c.Bgr >> 8), (byte)(c.Bgr >> 16));
+        cloth[i] = c.Cloth;
+    }
+    var seamCount = 0;
+    if (seams)
+    {
+        var solid = Erode(Dilate(cloth, w, h, 3), w, h, 3);
+        var inner = Erode(solid, w, h, seamWidth);
+        var t = trLines[form];
+        var line = Bgr(t.L, t.C, t.H);
+        for (var i = 0; i < w * h; i++)
+            if (solid[i] && !inner[i] && cloth[i])
+            {
+                (output[128 + i * 4], output[129 + i * 4], output[130 + i * 4]) = ((byte)line, (byte)(line >> 8), (byte)(line >> 16));
+                seamCount++;
+            }
+        Check(seamCount > 0, $"{dst}: no seam pixels");
+    }
+    if (world == "WI")
+        Check(Enumerable.Range(0, w * h).All(i => Math.Max(Math.Abs(output[128 + i * 4] - output[129 + i * 4]), Math.Abs(output[129 + i * 4] - output[130 + i * 4])) <= 1),
+            $"{dst}: Timeless River's texture isn't grey");
+    File.WriteAllBytes(dst, output);
+    Console.WriteLine($"{Path.GetFileName(Path.GetDirectoryName(dst))}/{Path.GetFileName(dst)}: {world}{(form == "" ? "" : " " + form)} look" +
+                      $"{(isClothes ? ", clothes" : "")}{(seams ? $", {seamCount} seam pixels" : "")}");
+}
+
+(int Bgr, bool Cloth) Look(int r, int g, int b, string world, bool isClothes, string form)
+{
+    var (L, C, H) = Lch(r, g, b);
+    double L2 = L, C2 = C, H2 = H;
+    if (world == "WI") C2 = 0;
+    else if (world is "NM" or "XM")
+    {
+        var warm = 1 - Ease(HueDist(H, 60), 50, 70); // skin, hair, lips (the eyes stay)
+        (L2, C2) = (L * (1 - 0.05 * warm), C * (1 - 0.5 * warm));
+        if (isClothes) (L2, C2, H2) = WorldClothes(world, L, C, H, L2, C2, H2);
+    }
+    else
+    {
+        (C2, H2) = (C * 0.23, 230);
+        if (isClothes)
+        {
+            (L2, C2, H2) = WorldClothes(world, L, C, H, L2, C2, H2);
+            // his whites (chroma about 0; the jacket's highlights have 0.015 and up) and his reds
+            var g2 = Math.Max(Ease(L, 0.55, 0.65) * (1 - Ease(C, 0.004, 0.008)), Ease(C, 0.08, 0.11) * (1 - Ease(HueDist(H, 25), 25, 40)));
+            var t = trLines[form];
+            (L2, C2, H2) = (L2 * (1 - g2) + t.L * Math.Clamp(L / 0.92, 0.85, 1.08) * g2, C2 * (1 - g2) + t.C * g2, MixHue(H2, t.H, g2));
+        }
+    }
+    return (Bgr(L2, C2, H2), ClothMask(L, C, H) > 0.5);
+}
+
+// Jacket and trousers apart by hue (trousers 75-79, jacket 101-107), each blended toward the world's tint for it.
+(double, double, double) WorldClothes(string world, double L, double C, double H, double L2, double C2, double H2)
+{
+    var (m, up) = (ClothMask(L, C, H), Ease(H, 86, 94));
+    foreach (var (wt, t) in new[] { (m * up, worldTints[world].Jacket), (m * (1 - up), worldTints[world].Trousers) })
+        (L2, C2, H2) = (L2 * (1 - wt) + L * t.Light * wt, C2 * (1 - wt) + t.Chroma * Math.Clamp(C / 0.056, 0.55, 1.15) * wt, MixHue(H2, t.Hue, wt));
+    return (L2, C2, H2);
+}
+
+double ClothMask(double L, double C, double H) => // as the Drive Form tints (RF50)
+    Ease(L, 0.36, 0.48) * Ease(C, 0.020, 0.028) * (1 - Ease(C, 0.09, 0.12)) * (1 - Ease(HueDist(H, 92), 28, 42));
+double Ease(double x, double a, double b) { var u = Math.Clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); }
+double Mod360(double x) => x - 360 * Math.Floor(x / 360);
+double HueDist(double h, double c) => Math.Abs(Mod360(h - c + 180) - 180);
+double MixHue(double a, double b, double wt) => Mod360(a + (Mod360(b - a + 180) - 180) * wt);
+
+(double L, double C, double H) Lch(int r, int g, int b)
+{
+    static double Lin(int c) { var x = c / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+    var (lr, lg, lb) = (Lin(r), Lin(g), Lin(b));
+    var (l, m, s) = (Math.Cbrt(ok1[0, 0] * lr + ok1[0, 1] * lg + ok1[0, 2] * lb), Math.Cbrt(ok1[1, 0] * lr + ok1[1, 1] * lg + ok1[1, 2] * lb),
+                     Math.Cbrt(ok1[2, 0] * lr + ok1[2, 1] * lg + ok1[2, 2] * lb));
+    var (L, A, B) = (ok2[0, 0] * l + ok2[0, 1] * m + ok2[0, 2] * s, ok2[1, 0] * l + ok2[1, 1] * m + ok2[1, 2] * s, ok2[2, 0] * l + ok2[2, 1] * m + ok2[2, 2] * s);
+    return (L, Math.Sqrt(A * A + B * B), Mod360(Math.Atan2(B, A) * 180 / Math.PI));
+}
+
+// OKLCH -> B | G << 8 | R << 16, through the two matrices' exact inverses; rounds half to even (as numpy).
+int Bgr(double L, double C, double H)
+{
+    var (A, B) = (C * Math.Cos(H * Math.PI / 180), C * Math.Sin(H * Math.PI / 180));
+    var lms = new double[3];
+    for (var k = 0; k < 3; k++) lms[k] = Math.Pow(ok2Inv[k, 0] * L + ok2Inv[k, 1] * A + ok2Inv[k, 2] * B, 3);
+    int Ch(int k)
+    {
+        var x = Math.Clamp(ok1Inv[k, 0] * lms[0] + ok1Inv[k, 1] * lms[1] + ok1Inv[k, 2] * lms[2], 0, 1);
+        return (int)Math.Round((x <= 0.0031308 ? x * 12.92 : 1.055 * Math.Pow(x, 1 / 2.4) - 0.055) * 255);
+    }
+    return Ch(2) | Ch(1) << 8 | Ch(0) << 16;
+}
+
+double[,] Inverse3(double[,] a)
+{
+    double Co(int r, int c) => a[(r + 1) % 3, (c + 1) % 3] * a[(r + 2) % 3, (c + 2) % 3] - a[(r + 1) % 3, (c + 2) % 3] * a[(r + 2) % 3, (c + 1) % 3];
+    var det = a[0, 0] * Co(0, 0) + a[0, 1] * Co(0, 1) + a[0, 2] * Co(0, 2);
+    var inv = new double[3, 3];
+    for (var r = 0; r < 3; r++)
+        for (var c = 0; c < 3; c++) inv[r, c] = Co(c, r) / det;
+    return inv;
+}
+
+bool[] Dilate(bool[] m, int w, int h, int k) // the pixel and its four neighbours; outside the image counts as false
+{
+    for (var n = 0; n < k; n++)
+    {
+        var o = new bool[m.Length];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var i = y * w + x;
+                o[i] = m[i] || (x > 0 && m[i - 1]) || (x < w - 1 && m[i + 1]) || (y > 0 && m[i - w]) || (y < h - 1 && m[i + w]);
+            }
+        m = o;
+    }
+    return m;
+}
+
+bool[] Erode(bool[] m, int w, int h, int k) => Dilate(m.Select(v => !v).ToArray(), w, h, k).Select(v => !v).ToArray();
 
 void Check(bool ok, string what)
 {
