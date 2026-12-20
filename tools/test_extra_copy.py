@@ -388,8 +388,9 @@ Scenarios:
            holds that body's twin at our size and none of Sora's own body files, every form taken, no crash. Anti
            isn't reachable from the menu. --record N: the window recorded N s from the load
            (roxas_client_<case>.mp4), each form held 8 s more with a step to each side, for a look at its colours.
-           [normal run]. --look-case game-table: FORCED FAILURE CASE, the look table (nothing swapped): the player
-           stays Sora.
+           --warp W,R,P1,P2,P3 (hex): first to a costume world's room; its stages want that world's twins (the
+           world read from Sora's body file there), names gain _<W><R>. [normal run]. --look-case game-table:
+           FORCED FAILURE CASE, the look table (nothing swapped): the player stays Sora.
   objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
            (RL10) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
            and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
@@ -6523,23 +6524,33 @@ def roxas_client(copies, a, out):
     """See the docstring at the top (roxas_client)."""
     (one,) = copies
     twins = look_twins()
-    twin_of = {sora: twin_name for sora, _, _, twin_name in twins}
+    twin_of = {name: twin_name for _, _, name, twin_name in twins}
     sora_files = {f"obj/{name.lower()}.mdlx" for _, _, name, _ in twins}
-    body = {0: 0x54, 1: 0x55, 2: 0x56, 3: 0x95D, 4: 0x57, 5: 0x58}  # form -> Sora's body (the form record, normal worlds)
+    form_body = {0: "", 1: "_BTLF", 2: "_MAGF", 3: "_KH1F", 4: "_TRIF", 5: "_ULTF"}  # form -> Sora's body name (the form record)
+    world = [""]  # the costume in Sora's body names where the player stands: "" (normal worlds), "_NM", "_XM", "_TR", "_WI"
     names = {1: "valor", 2: "wisdom", 3: "limit", 4: "master", 5: "final"}
     ours = (os.path.getsize(os.path.join(LOOK_SRC, "obj", LOOK_NAME + ".mdlx")) + 0x7FF) & ~0x7FF  # listed sizes round up to 2 KB
+    w = [int(x, 16) for x in a.warp.split(",")] if a.warp else []
+    tag = a.look_case + (f"_{w[0]:02X}{w[1]:02X}" if w else "")
     load_both(copies, a.slot, a.room)
-    clip = os.path.join(OUT, f"roxas_client_{a.look_case}.mp4")
+    clip = os.path.join(OUT, f"roxas_client_{tag}.mp4")
     rec = record_window(one, clip, a.record) if a.record else None
+    if w:  # a costume world: Sora's body there tells which (the file list, the twin's name less its _RX)
+        bench.debug("A", 12, w[0], w[1], 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
+        bench.wait(f"in {w[0]:02X}/{w[1]:02X}", lambda: one.room() == (w[0], w[1]) and one.game.sora(), 90, copies)
+        time.sleep(8)
+        bodies = {os.path.basename(e[1]).lower().removesuffix(".mdlx").removesuffix("_rx") for e in file_list(one)}
+        world[0] = next((c for c in ("_NM", "_XM", "_TR", "_WI") if f"p_ex100{c.lower()}" in bodies), "")
+        out.append(f"warped to {w[0]:02X}/{w[1]:02X}: Sora's body there P_EX100{world[0]}")
 
     def stage(name, form):
         time.sleep(2.5)  # the Drive's or Revert's change of body
         one.lines()
         listed = [(n.lower(), sz) for _, n, _, _, _, sz, _ in file_list(one)
                   if os.path.basename(n).lower().startswith("p_ex100") and n.lower().endswith(".mdlx")]
-        want = f"obj/{twin_of[body[form]].lower()}.mdlx"
+        want = f"obj/{twin_of['P_EX100' + world[0] + form_body[form]].lower()}.mdlx"
         has, sora = (want, ours) in listed, sorted({n for n, _ in listed} & sora_files)
-        bench.screenshot(one.hwnd, os.path.join(OUT, f"roxas_client_{a.look_case}_{name}.png"))
+        bench.screenshot(one.hwnd, os.path.join(OUT, f"roxas_client_{tag}_{name}.png"))
         out.append(f"{name}: {want} at our size {has}; Sora's own body files {sora or 'none'}; listed {listed}")
         return has and not sora
 
@@ -6564,6 +6575,7 @@ def roxas_client(copies, a, out):
     bench.warp(0x04, 0x09)
     bench.wait("in 04/09", lambda: one.room() == (0x04, 0x09), 60, copies)
     time.sleep(8)
+    world[0] = ""
     ok.append(stage("warped", 0))
     if rec:
         rec.wait(a.record + 30)
