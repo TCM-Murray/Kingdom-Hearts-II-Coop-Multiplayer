@@ -6075,3 +6075,23 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   the friend's game is Spanish (F277); (3) after Continue Alone the player area shrinks to Sora's size while the
   client's body stays Roxas (Space Paranoids' body is larger, F1482); (4) with twins installed the form-revert net
   (L2192) never fires, so a reverted form keeps the old form's body. None fixed yet.
+- The review's fixes (DLL 78970dadef50, then 114f27855a6f from the same source; Monitor 2). (2) `AusPath` follows
+  the game's `.a.` rule (L2430; F1490 from the friend's kept Spanish log, whose own entry is `obj/P_EX100.a.us`),
+  cd5396e: `twin_area --env KH2COOP_TEST_LANGUAGE=sp` PASS 14/14 (the client's look on, base `.a.us`); forced `=x`:
+  the client plays Sora and the host's copy spawns as Sora's row, FAIL as wanted, no crash. (3) With no copy the area
+  grows by the client's own body over Sora's, bf2a42b: `twin_costume --look --worlds TR --env KH2COOP_PUPPET=0` PASS
+  5/5 (the client's area 0x438A00, 100 KB to spare); forced `KH2COOP_TWIN=2`: 24 KB short in every stage (F1482's
+  24 KB), no crash. Base Roxas's pair is 0xF3800 bytes, Sora's 0xF0000. (1) `IsSora` takes a name + `_RX`, and a Sora
+  row a scene names itself (the lion) gets its twin row as the other player's: `twin_lk --look` PASS twice (the host's
+  other lion P_LK100_RX / H_EX640_RX, the client's P_LK100 / H_EX640), `twin_lk` PASS; not committed, waits for your
+  look at the shots. (4) The net now runs with twins and would take their base twin row after a revert, only if it is
+  loaded; but the scene reads only the form twin it began with (`BladeEdit`'s ReadAssets), so in both forced revert
+  runs (`twin_form --look`, KH2COOP_TEST_SCENE_REVERT=1, cases 0,3 and 3,0) the base 0x5a5a wasn't loaded and the
+  actor kept the form's look (logged). A first build without the loaded check gave the stand-in, our own Roxas, as
+  the other player: dropped. Open, your call. Bench: bd266ed had deleted `PLAYER_AREA_SIZE` / `OBJ_TABLES`, so the
+  first twin_area / twin_costume runs died with a NameError before their report (6093b84); 04bd9ca marks the forced
+  runs in the titles. twin_form with two cases times out at case 2's title (already at 18:48, before the fixes: save
+  45 takes one scene case per run); one case per run, form_look 3,0 PASS. One forced run loaded another save (07/06, a
+  menu slip) and timed out: rerun. Batch 6 overlapped another session's game copies: lk_plain rerun alone, PASS. Debt
+  counts at 04bd9ca: `__try` 392, hooks 190, `shortcut:` 78, private `Read` 0 (all =), lines 58,748 (58,772 with (1)
+  and (4) in the tree).

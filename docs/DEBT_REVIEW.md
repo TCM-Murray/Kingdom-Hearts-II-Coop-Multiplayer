@@ -247,6 +247,8 @@ points at its commits. The friend package with his files comes first (after the 
 | Roxas's battle voice: bank 3 for his body (`roxas_voice.cpp`, `kh2coop.cpp`, `game.hpp`) | 5b35d73 | `twin_voice --look` PASS + forced missing file | His voice on both PCs for his body, Sora's for yours; a Japanese-language game keeps Sora's voice for him |
 | A freeze's let-go (grab and idle in one frame) frees the friend's body from the grabber's file: no T-pose after the Twin Lords' freeze (`grab_sync.cpp`, `main`'s bug too) | 6f49833 | `twin_shots --look` (freed at the let-go), your run as Roxas (the Lords' own grabs unchanged) | The friend frozen or burned by the Twin Lords, then hit or attacking: no T-pose; other bosses' grabs end as before |
 | Pride Lands' lion: Sora's own lion under twin rows, recoloured to look (b) (`solo_copy.cpp` kTwins; `tools/make_roxas` step 5) | e5762ca | `twin_costume --look --worlds LK` PASS 2/2, frames you approved | In Pride Lands: your lion plain, the friend's with the blond mane and greyer fur, on both screens and on the HUD |
+| The client look's `.a.` check follows the game's language rule (`solo_copy.cpp` AusPath; PR #7 review) | cd5396e | `twin_area --env KH2COOP_TEST_LANGUAGE=sp` PASS 14/14; forced `=x`: the client plays Sora | The friend's Spanish game: the client look on (its log: installed, base `obj/P_EX100_RX.a.us`), Roxas on both screens |
+| With no copy, the player area keeps room for the client's Roxas body (`solo_copy.cpp` AskTwinFiles; PR #7 review) | bf2a42b | `twin_costume --look --worlds TR --env KH2COOP_PUPPET=0` PASS 5/5; forced `KH2COOP_TWIN=2`: 24 KB short | Continue Alone, then Space Paranoids: the friend's Roxas loads, no crash, in Drive Forms too |
 
 ## 5. How the numbers were counted
 
