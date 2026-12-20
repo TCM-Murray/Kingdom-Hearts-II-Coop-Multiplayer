@@ -552,3 +552,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   lion); no Drive Forms there; Atlantica left as is; before the PR. Previews (new bench `loose_look`: loose files,
   a warp, screenshots): (a) the mane in Roxas's hair colour, measured from his texture; (b) that plus a paler, greyer
   fur; the HUD portrait and the scene close-up's textures take the same change (RF71).
+- Main merged in (7c2173b): its costume-world shots fix (de92673, F1416) folds 1.422 into 1.205. With `--look`,
+  `fx_sync1 --forms 2,3 --specials`: Timeless River (0D/02, programs 1,1,0) the host sent 90 shots and the friend's
+  game made 90, Roxas sent 71 and the host's made 71; Hollow Bastion 90/90 and 87/87. Strike Raid's comet dying
+  early on the watcher (F1417) and Jack's crash (1.423, L2402) are main's, seen with plain Sora too.
