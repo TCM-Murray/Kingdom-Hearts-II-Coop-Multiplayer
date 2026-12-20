@@ -57,6 +57,7 @@ Verify("Roxas on Sora's skeleton", roxFile, roxSrc, sameWeights: false); // rest
 Kept("Roxas on Sora's skeleton", roxFile, roxTexture);
 if (failures > 0) return 1;
 Save(outDir, roxFile);
+Check(InBody(roxFile, "P_EX100").SequenceEqual(roxFile), "the base twin in Sora's own file doesn't write back byte for byte");
 CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept, so his HD set fits under Sora's name (RL5)
 
 // 2b. Roxas's close-up (H_EX510) on Sora's (H_EX500). Both repeat their field skeleton's first bones (RF43), so the body
@@ -178,7 +179,7 @@ Check(Directory.GetFiles(Path.GetDirectoryName(roxFaceHd)!).Length == 1 && Dds(r
 foreach (var (soraId, _) in pairs)
 {
     var (body, twin) = (Name(gameRaw[soraId]), twinName[soraId]);
-    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), roxFile);
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), InBody(roxFile, body));
     var aus = File.ReadAllBytes(Obj(body + ".a.us"));
     File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".a.us"), WithFace(aus, roxAus, body));
     CopyHd("P_EX110.mdlx", lookDir, twin + ".mdlx");
@@ -292,7 +293,7 @@ if (trLines4 != null)
     foreach (var (soraId, _) in pairs)
         if (Name(gameRaw[soraId]).Split('_') is { Length: >= 3 } trParts && trParts[2] == "TR")
         {
-            File.WriteAllBytes(Path.Combine(lookDir, "obj", twinName[soraId] + ".mdlx"), trFile);
+            File.WriteAllBytes(Path.Combine(lookDir, "obj", twinName[soraId] + ".mdlx"), InBody(trFile, Name(gameRaw[soraId])));
             var soraHd = Path.Combine(data, "remastered", "obj", Name(gameRaw[soraId]) + ".mdlx");
             var hdDir = Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx");
             Check(Dds(Path.Combine(soraHd, "-1.dds")) == (128, 128), $"{soraHd}: its -1 isn't the 128x128 gradient"); // GS 1 of [0,1,1] (Anti's has no strips)
@@ -681,6 +682,19 @@ void Kept(string name, byte[] file, byte[] texture, string baseFile = "P_EX100.m
     Check(s2.Length <= s1.Length && s1[..s2.Length].SequenceEqual(s2) && !s1[s2.Length..].ContainsAnyExcept((byte)0),
         $"{name}: shadow changed");
     Console.WriteLine($"{name}: kept parts {(failures == 0 ? "PASS" : "FAIL")}");
+}
+
+// A twin in its body's own file: the twin's model and texture entries, every other entry the body's (Wisdom's and Limit
+// Form's script, type 3; Anti's collision): in the base file they lost them (Wisdom shot nothing and did no damage).
+byte[] InBody(byte[] twinFile, string body)
+{
+    var (bar, twin) = (ReadBar(Obj(body + ".mdlx")), Bar.Read(new MemoryStream(twinFile)));
+    foreach (var type in new[] { Bar.EntryType.Model, Bar.EntryType.ModelTexture })
+        Entry(bar, type).Stream = new MemoryStream(Bytes(twin, type));
+    foreach (var e in bar) e.Stream.Position = 0;
+    var file = new MemoryStream();
+    Bar.Write(file, bar);
+    return file.ToArray();
 }
 
 byte[] Bytes(Bar bar, Bar.EntryType type)

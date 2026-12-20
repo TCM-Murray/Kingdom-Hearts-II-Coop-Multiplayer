@@ -56,6 +56,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | Scenes: the other player's body is its twin row, so each game shows the host as Sora and the client as Roxas (`cutscene_twin.cpp` PeerFormObject, `solo_copy.cpp`) | 704a0b7 | `twin_form --look` PASS for the host in Limit Form and for the friend in Limit Form, both recorded; forced no-model (the old look, no crash); `twin_area` PASS | In a scene, the friend as Roxas and you as Sora on both PCs, in the form each of you is in; close-ups of the friend still Sora's face |
 | Drive Form colours: Valor, Wisdom, Master and Final twins' HD clothes texture tinted (`tools/make_roxas` only, no `src`) | 709c42f | `roxas_client --record` PASS 12/12, frames of every form; a Valor-tinted close-up placed loose, `twin_form --closeup --record 40` PASS, frames | In your game the friend's Roxas in Valor red, Wisdom blue, Master yellow, Final white; Limit and the base plain; the friend sees the same on their own Roxas |
 | Close-ups: Sora's six close-up rows get twins; the client's swap covers them (all 13 pairs or none, a close-up needing no `.a.` file), and a scene's other-player close-up is its twin row (`solo_copy.cpp`, `cutscene_twin.cpp` PeerFormObject) | c3000b9 | `twin_form --look` PASS for host Limit / friend base and host base / friend Limit, recorded, file lists checked; forced no-closeup (client all Sora; the friend's close-up Sora in the host's game; no crash); `twin_area` 10/10, `look_back` 3/3 PASS | In a scene's close-ups, the friend as Roxas's close-up model and you as Sora's, on both PCs; nothing else changes |
+| Roxas's form files: each twin in its own body's file, the Wisdom and Limit Form scripts kept (`tools/make_roxas` only, no `src`) | (next commit) | `twin_shots --look` PASS: 29 Wisdom shots sent, made and hitting | His Wisdom shots seen and hurting in both games; Limit Form's (not benched: not in save 20) |
 
 ## Findings (RF)
 
@@ -175,6 +176,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - **A body's voice is bound at spawn:** (RL22): `exe+0x3D5840` gives the body a voice object at +0xD78 (handle +0xBB4) whose bank (+0x20) is the slot holding its row's character (`exe+0x3B5B20` reads row +0x4C, 79 callers); no slot, no voice object. `exe+0x3DAD90(body, line, priority)` queues a line on it (57 callers, the voice table's two among them); the object plays it from bank +0x20 later. Source: Ghidra, 2026-12-20. To verify: a probe of the copy's voice object reads bank 0.
 - **The voice table picks a line per moment:** (RL23): `exe+0x3CDB60(character, moment, other, &priority)` searches `00battle.bin`'s `vtbl` (pointer `exe+0x2A244E0`; 14-byte rows: character, moment, priority, five line/chance pairs). Roxas (14) has 14 moments, Sora (1) 23, same moment numbers, other line numbers; Roxas lacks 8, 11-13, 22-25, 34, 36. Source: Ghidra, OpenKH's 00battle doc, 2026-12-20. To verify: a probe sees the body's attack ask moment 4.
 - **Voice bank 3 looks free:** (RL24): voice banks (sound-engine kind -1) are registered by number through `exe+0x1DF0E0(bank, data, size, done, arg)`; the game uses 0-2 for the party and 1 for `bgm/music118.vsb`; SE, music and `se0000` banks are other kinds. The bank list starts at `exe+0x713450` (+8 next, +0x48 number, +0x4C kind). Source: Ghidra, 2026-12-20. To verify: a bank 3 loaded by the DLL is listed and plays.
+- **Form model files carry their own parts:** (RL25): `P_EX100_MAGF.mdlx` (and each costume world's Wisdom) has a BAR type-3 script entry `wisd` (0xABE bytes), Limit Form's `limi`; Anti's type-23 collision differs from the base one's. Twins built in the base file lost them: in one run the Roxas Wisdom body made none of the shot calls plain Sora's Wisdom makes (`trap_obj_effect_start` 20, magic thread 215) and its shots did no damage. Source: file read, logs and interactive bench, 2026-12-20. To verify: rebuilt twins make those calls and their shots cost enemy HP.
 ## Sessions (R)
 
 ### R1 (2026-12-19): branch set up
@@ -472,3 +474,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - Next: your look at the glow; then the DLL: the costume twins in its twin list, the client's player area grown by its
   own base body's size over Sora's (a form's body is in the Drive area, RF65: check its room there too); packaging with
   `multi` (RL11).
+- Wisdom: in probe run 2 Roxas's Wisdom fired no shots and did no damage: every twin was written into Sora's base
+  file, with no Wisdom or Limit Form script (RL25). `make_roxas` now writes each twin into its own body's file (model
+  and texture swapped, every other entry the body's): all 35 checked against the game's files; only the 15 Wisdom,
+  Limit Form and Anti twins (five worlds) changed; Valor, Master and Final hold nothing else. `twin_shots --look`: 29
+  shots sent, 29 made in the host's game, 29 hits (Limit Form isn't in save 20). It now tries the Drive up to five
+  times: a burning or frozen partner can't join one (your report).
