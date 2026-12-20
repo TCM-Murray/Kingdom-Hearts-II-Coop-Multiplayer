@@ -399,6 +399,9 @@ std::uint32_t g_run = 0, g_skipped = 0;
 std::uint64_t g_checkFrame = 0;  // our Sora's state is checked a moment after a let go (EndStuckGrab)
 std::uint64_t g_releaseFrame = 0, g_captureFrame = 0;  // the last let go, the last grab motion run on our Sora
 std::uint16_t g_capturedNet = 0, g_capturedInstance = 0;  // the host's enemy behind that grab motion (net id, instance)
+// The motion file (actor+0x2B8) and motion that grab motion put on our Sora: only compared with it, never read through.
+std::uintptr_t g_captureBank = 0;
+std::int32_t g_captureMotion = -1;
 std::uint64_t g_jumpFrame = 0;  // the last host jump (1/55) run on our Sora, and its motion
 std::int32_t g_jumpMotion = -1;
 int g_freeStep = 0;  // what EndStuckGrab did after the last let go: 0 nothing, 1 set idle
@@ -976,16 +979,27 @@ void EndStuckGrab() {
     // Or still in the motion of a host jump with no grab motion after it (its grabber gone from our game in between).
     bool jumpLeft = g_jumpFrame > g_captureFrame && g_jumpFrame <= g_releaseFrame &&
                     ReadAt<std::int32_t>(sora + 0x180) == g_jumpMotion;
-    if ((!captured && !jumpLeft) || g_captureFrame > g_releaseFrame) {  // free, or grabbed again since
+    // Or the grab flag already off but still the grab's motion from the grab's file: a freeze or burn's grab and idle
+    // in one frame (the Twin Lords' B_AL120 / B_AL110, F266) cleared the flag and left the file, and the next motions
+    // were asked from the grabber's file: T-pose (Roxas branch, R3). Only that file and motion: an RC's or a Limit's
+    // file set at the let go is left alone.
+    bool fileLeft = !captured && g_captureBank &&
+                    ReadAt<std::uintptr_t>(sora + game::kActorMotionBank) == g_captureBank &&
+                    ReadAt<std::int32_t>(sora + game::kActorMotion) == g_captureMotion;
+    if ((!captured && !jumpLeft && !fileLeft) || g_captureFrame > g_releaseFrame) {  // free, or grabbed again since
         g_freeStep = 0;
         return;
     }
     if (g_freeStep == 0) {
         FreeGrabMotion(sora);
+        if (fileLeft) g_grabPoseLeft = true;  // still drawn in the grab pose: its next motion set gets no blend either
         g_freeStep = 1;
         g_checkFrame = g_frame + 30;
+        const char* what = captured   ? "the grab motion"
+                           : fileLeft ? "the grab's motion from the grabber's file (grab flag off)"
+                                      : "the host's jump motion (no grab motion came after it)";
         Log("grab sync: our Sora is still in %s though the host's copy is free: set idle (as trap_obj_idle) and its idle "
-            "motion", captured ? "the grab motion" : "the host's jump motion (no grab motion came after it)");
+            "motion", what);
     } else {
         Log("grab sync: our Sora is STILL in the grab motion; nothing more to try");
         g_freeStep = 0;
@@ -1868,6 +1882,8 @@ void Apply(const Event& e) {
                 reinterpret_cast<PFN_Capture>(exe + game::kCapture)(by + 0x158, sora, e.a, blend);
                 DirTrace(sora, "after the capture");
                 g_captureFrame = g_frame;
+                g_captureBank = ReadAt<std::uintptr_t>(sora + game::kActorMotionBank);
+                g_captureMotion = ReadAt<std::int32_t>(sora + game::kActorMotion);
                 g_capturedNet = WorldSyncBoundTo(by, &g_capturedInstance);
                 // The capture puts the place on the motion's anchor, and this frame's update would draw it there before
                 // our held write (F560: one frame 471 off on Phil One-Two). With a held stream coming, the place goes

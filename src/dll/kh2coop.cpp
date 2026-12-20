@@ -44,6 +44,7 @@
 #include <share.h>
 
 #include "avatar_link.hpp"
+#include "solo_copy.hpp"
 #include "common.hpp"
 #include "game.hpp"
 #include "liveness.hpp"
@@ -65,6 +66,7 @@
 #include "watch.hpp"
 #include "party_hud.hpp"
 #include "cutscene_twin.hpp"
+#include "roxas_voice.hpp"
 #include "spawn_step.hpp"
 #include "title_menu.hpp"
 #include "coop_save.hpp"
@@ -961,6 +963,7 @@ extern "C" __declspec(dllexport) void OnInit(const wchar_t* modFolder) {
     PartyHudInit();
     AvatarLinkInit();
     CutsceneTwinInit();
+    RoxasVoiceInit();  // Roxas branch: Roxas's battle voice for his body (KH2COOP_ROXAS_VOICE=0 turns it off)
     CoopSaveInit();
     TitleMenuInit();  // after CoopSaveInit: LOAD (CO-OP) opens the co-op save file
     WorldCensusInit();
@@ -975,12 +978,14 @@ extern "C" __declspec(dllexport) void OnFrame() {
     ApplyCoopSwitch();
     live::Frame();     // the room epoch, before any frame code checks a held object; also sees co-op go off
     AutoLimitFrame();  // also while co-op is off: it sees the save pick, then checks co-op itself
+    SoloCopyClientLookFrame();  // also while co-op is off: the client's Roxas names go back to Sora's
     if (CoopActive()) {
         AvatarLinkFrame();
         LinkWatchFrame();
         PuppetFrame();
         PartyHudFrame();
         CutsceneTwinFrame();
+        RoxasVoiceFrame();
         WatchFrame();
         AggroFrame();
         CrowdSyncFrame();

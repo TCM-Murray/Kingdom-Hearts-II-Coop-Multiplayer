@@ -53,6 +53,7 @@
 #include "liveness.hpp"
 #include "party_hud.hpp"
 #include "puppet.hpp"
+#include "solo_copy.hpp"
 #include "world_sync.hpp"
 
 namespace kh2coop {
@@ -202,6 +203,7 @@ std::uint32_t FormObject(int form) {
 }
 
 int FormOf(std::uint32_t obj) {
+    obj = SoloCopySoraOf(obj);  // a twin row (Roxas branch) is its Sora body's form
     for (int f = 1; f <= 10; ++f)
         if (obj && FormObject(f) == obj) return f;
     return 0;
@@ -1180,7 +1182,7 @@ bool Apply(std::uint32_t obj, bool again = false) {
 // whole room and are let go at the room's own drop (L148: a negative group becomes 30000). The cutscene's work block
 // no longer moves the heap's end (event_block.cpp). Test command 24 'negfiles <form>' asks a look the same way.
 constexpr int kNegFirst = -100, kNegMax = 96, kNegLetGo = 30000;
-constexpr std::uintptr_t kFindOrAdd = 0x39E000;     // (name, group, size): a file's entry, listed or new (L138)
+using game::kFindOrAdd;                             // (name, group, size): a file's entry, listed or new (L138)
 constexpr std::uint8_t kFindOrAddBytes[] = {0x40, 0x55, 0x56, 0x57, 0x48, 0x81, 0xEC, 0x30, 0x01, 0x00, 0x00};
 constexpr std::uintptr_t kRoomReadyByte = 0x7177B8; // u8, non-zero once the room is ready
 constexpr std::uintptr_t kUnlinkFile = 0x39E2A0;    // (entry): out of the file list (head +0x29F33C8, tail +0x29F33D0)
@@ -2108,7 +2110,9 @@ int FormLookFormOf(std::uint32_t obj) { return FormOf(obj); }
 
 std::uintptr_t FormLookCopyHolder(std::uint32_t obj, std::uintptr_t* pax) {
     if (pax) *pax = 0;
-    if (!FxOn() || !obj || g_fx.obj != obj || g_wearing != obj || !g_fx.copy || PuppetCloneActor() != g_fx.copy ||
+    // obj is the other game's own body; the copy may wear its twin (Roxas branch)
+    if (!FxOn() || !obj || SoloCopySoraOf(g_fx.obj) != obj || SoloCopySoraOf(g_wearing) != obj || !g_fx.copy ||
+        PuppetCloneActor() != g_fx.copy ||
         !CopyFxLive())
         return 0;
     if (pax) *pax = g_fx.pax;
@@ -2153,10 +2157,11 @@ void FormLookFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
         g_peerMotion = pose ? pose->motion : 0;
         if (pose && pose->hasActor && !pose->captured) {
             int form = FormOf(pose->body);
-            if (form >= 1 && form <= kLastFollowedForm) want = pose->body;
+            if (form >= 1 && form <= kLastFollowedForm) want = SoloCopyTwinOf(pose->body);  // Roxas branch: its twin
             // TODO 1.308: their form byte is set at the Drive's start (F42), ~0.7 s before their body swap: the
             // form's files are asked now, so the copy can change body as theirs does.
-            std::uint32_t next = form == 0 && pose->form >= 1 && pose->form <= kLastFollowedForm ? FormObject(pose->form) : 0;
+            std::uint32_t next = form == 0 && pose->form >= 1 && pose->form <= kLastFollowedForm
+                                 ? SoloCopyTwinOf(FormObject(pose->form)) : 0;
             if (next && next != g_wearing && next != g_preload && !LookOf(next)) {
                 g_preload = next;
                 Log("form look: the peer Drives (form byte %u): object %#x's files asked before their body swap",
@@ -2206,7 +2211,8 @@ void FormLookSpawnStep() {
         __try {
             std::uintptr_t copy = PuppetCloneActor();
             if (copy) KnowCopy(copy);
-            g_ask = form ? FormObject(form) : g_ownObject;
+            // Above the 10 forms the number is an object id: Roxas's look row (TODO 3.30).
+            g_ask = form > 10 ? static_cast<std::uint32_t>(form) : form ? FormObject(form) : g_ownObject;
             g_askLive = true;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }

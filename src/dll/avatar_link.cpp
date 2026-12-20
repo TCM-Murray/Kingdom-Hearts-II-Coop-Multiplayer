@@ -1098,7 +1098,7 @@ void DrainReceive() {
                 StorySyncDebugOpen(amount);
                 continue;
             }
-            if (who == 18) {  // formlook <form>: research, the copy takes that form's look (form_look.cpp, TODO 1.24)
+            if (who == 18) {  // formlook <form or object id>: the copy takes that look (form_look.cpp, TODO 1.24)
                 FormLookDebug(amount);
                 continue;
             }

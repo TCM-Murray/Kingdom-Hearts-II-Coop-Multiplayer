@@ -346,6 +346,62 @@ Scenarios:
   kit_look TODO 3.27 step D, one copy, scripted, --slot 57: the gear's look on Abilities' (15) and Customize's (25)
            member lists through debug command 32: Donald dimmed (floats and screenshots), our help line on him, the
            game's back unlocked and off him. --env KH2COOP_GEAR_SHARE=0: FORCED FAILURE CASE.
+  model_swap Roxas branch bench 1/2 (TODO 3.30), one copy, scripted, --slot 59 (HB 04/06, no enemies,
+           Sora's base outfit): tools/make_roxas's P_EX100.mdlx and its HD textures go loose into OpenKH's mod/kh2
+           before launch and come out at exit, after the copy closed (it refuses if they're there already). --model
+           check (default): Sora rebuilt by the script, no visible change expected; --model roxas: Roxas on Sora's
+           skeleton, for your look. The game's file list must show obj/P_EX100.mdlx at the placed file's size, with
+           obj/P_EX100.mset at its loose size as the control (sizes rounded up to 2 KB in the list). Then a walk, a jump, a 3-hit combo and a walk back
+           toward the camera; screenshots model_swap_<model>_loaded / _front. --human A: you play it instead, until
+           you close its window or --seconds pass (screenshot _end). PASS = control, size, no crash.
+           [normal run]. --model none: FORCED FAILURE CASE, nothing placed: the size check fails (the game's own file).
+  roxas_look Roxas branch, the copy wears Roxas (TODO 3.30), two copies, scripted, --slot 59: tools/make_roxas's
+           look row (object 0x5A5A, model P_EX100_RX with Sora's motions, F1442) and its files go loose into mod/kh2
+           before launch and come out at exit (it refuses if any is there). The host's game asks its copy (the friend's
+           Sora) to wear the row (test command 18); the friend walks and attacks; screenshots
+           roxas_look_<case>_walk_<copy> and _combo_A. PASS = the host's log names the look worn, its file list shows
+           P_EX100_RX.mdlx at our size, both games' own P_EX100.mdlx at the game's size, no crash. [normal run].
+           FORCED FAILURE CASES: --look-case no-row (no table: no object entry), no-model (no model file: the look
+           gives up, plain Sora), --env KH2COOP_NEG_BUDGET_KB=0 (the look over the budget: declined, plain Sora).
+  look_back Roxas branch, the client's Roxas undone with co-op, two copies, scripted, --slot 59, look files as
+           roxas_look: the friend loads through LOAD (CO-OP) (its game swaps the pairs' names: Roxas), goes to the title
+           (debug link 4), then loads save 1 through the plain LOAD (co-op off; the Steam save's sandbox copy). PASS = row 0x54 named Roxas's and
+           his model listed after the co-op load, still Roxas's at the title, Sora's name and Sora's model listed after
+           the plain load with no _RX model listed ("client look: Sora's names back" logged), no crash.
+  twin_area Roxas branch, the host Sora and the client Roxas in both games, two copies, scripted, --slot 59: the look
+           files loose as roxas_look; the client's game swaps each pair's model names at the title (co-op on), the DLL
+           asks the twin's model and .a.us into the player's group with the player's, grows the player file area
+           (exe+0x29FB430, L2415, L2417) and spawns the copy as the twin (0x5A5A) once both are loaded. Stages: loaded, the
+           friend walks (the host's copy follows), the host in Valor and back, in Limit Form and back, the friend in Valor,
+           Master and Final and back, a pause-menu Keyblade change, a warp to 04/09. Each stage, both games: the twin files in the player
+           model's group and loaded, the area's placed files within its size, the copy found wearing 0x5A5A or the form's
+           twin (Valor 0x5A5B, Limit Form 0x5A60, Master 0x5A5D, Final 0x5A5E), and four cells by the worn rows' names: the host's player and the
+           client's copy Sora's, the client's player and the host's copy _RX. PASS = every stage, the copy followed, the
+           client alone logged its swap, each game logged the ask and the copy made as 0x5A5A, no crash. Forced (FAIL
+           expected, no crash): --look-case no-model (Roxas's base model missing: the client stays Sora, both copies
+           0x54); --look-case no-form-model (Valor's twin missing: the client all Sora, the host's copy Roxas but Sora's
+           Valor); KH2COOP_TWIN=2 (asked, area not grown: the files overflow it; crashed once, F1454).
+  twin_shots Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: the friend's Roxas in Wisdom, then
+           Limit Form, attacks while the host stands; per form its script's shots sent, made and hitting in the host's
+           game (L2427). Screenshots every 2 s.
+  twin_costume Roxas branch, two copies, scripted, --look, --slot 59: Halloween Town, Christmas Town, Space Paranoids
+           and Timeless River, each player in a form and back, then Pride Lands (the lion, no Drive): the host Sora and
+           the client Roxas (his lion recoloured) there in both games, the area holding, the DLL's twin list without
+           drift. --worlds LK: only some. --env KH2COOP_PUPPET=0: no copy (Continue Alone's path), own bodies and area.
+  twin_voice Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: Roxas's battle voice from bank 3
+           (F1483-F1485). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
+           and listen.
+  loose_look Roxas branch, a look at loose files, one copy, scripted: every file under --loose DIR (laid out as mod/kh2)
+           goes loose before launch and comes out at exit (it refuses if any is there). Loads --slot, warps to --warp
+           W,R,P (hex) if given, then a short step and the camera swung round him: screenshots loose_look_<tag>_loaded / _back / _side / _front (--shot-tag, default
+           the folder's name). PASS = in the warp's room, no crash; your look decides the rest. [normal run].
+  objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
+           (L2412) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
+           and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
+           --probe-look places the look table (1907 rows) as roxas_look does; each stage dumps 0x800 bytes from the end
+           of the game's 1900 rows to build/bench/extra_copy/objtable_<game|look>_<stage>.bin, to compare the two runs.
+           Each stage also logs the player file area (groups 0x8FC-0x95F, L141): its size at exe+0x29FB430, the span its
+           listed files take, and each file (route A: room for the copy's twin model and .a.us, about 1 MB?).
   guest_reserve TODO 3.29 research, one copy, scripted, --slot 20 (Agrabah), nothing written: Aladdin (record 7) sent
            to the bench with the Party command, his stat sheet (in the pool or not, max AP +0x18E) and record read in
            the party, benched, in the save room 07/02 the Start menu open, Items' member list, menu closed, back in
@@ -545,6 +601,8 @@ Scenarios:
 Results: build/bench/extra_copy/<scenario>.txt and screenshots. PASS/FAIL exit code.
 """
 import argparse
+import atexit
+import ctypes
 import glob
 import os
 import re
@@ -5226,6 +5284,7 @@ def larxene_mem(copies, a, out):
     form_now = lambda c: read_u(c, c.game.base + 0x9ACDD4, 1)
     rounds = [("host Final, friend Limit", (5, 4, 1), (3,)), ("host Limit, friend Final", (3,), (5, 4, 1)),
               ("both Limit", (3,), (3,)), ("host Valor, friend Wisdom", (1,), (2,))]
+    rounds = [r for r in rounds if r[1] != r[2]]  # never both players in the same form (your rule 2026-11-14)
     attack(5)
     for name, hf, ff in rounds:
         took = (drive_form(host, hf), drive_form(friend, ff))
@@ -6283,6 +6342,537 @@ def file_list(c):
         out.append((r, name, raw[1], group, place, size, flags))
         r = bench.decode(c, struct.unpack_from("<I", raw, 0x70)[0])
     return out
+
+
+MODEL_SRC = {"check": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_check"),
+             "roxas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas")}  # tools/make_roxas's output
+MOD_KH2 = os.path.dirname(LOGS)  # OpenKH's mod/kh2: Panacea's loose files, which your own game loads too
+MODEL_FILES = (os.path.join("obj", "P_EX100.mdlx"), os.path.join("remastered", "obj", "P_EX100.mdlx"))
+
+
+def model_place(a, out):
+    """model_swap: puts the model and its HD folder loose in mod/kh2 for this run only. Refuses if either is there
+    already (it may be yours); takes them out at exit, after the copy closed, also when the run fails."""
+    targets = [os.path.join(MOD_KH2, f) for f in MODEL_FILES]
+    there = [t for t in targets if os.path.exists(t)]
+    if there:
+        raise SystemExit(f"model_swap: {there} already there: not touching it")
+    atexit.register(model_remove, targets)
+    if a.model == "none":
+        out.append("model: nothing placed (FORCED FAILURE CASE)")
+        return
+    shutil.copyfile(os.path.join(MODEL_SRC[a.model], MODEL_FILES[0]), targets[0])
+    shutil.copytree(os.path.join(MODEL_SRC[a.model], MODEL_FILES[1]), targets[1])
+    out.append(f"model: {a.model} placed, {os.path.getsize(targets[0])} bytes, {len(os.listdir(targets[1]))} HD textures")
+
+
+CLOSEUP_FILES = (os.path.join("obj", "H_EX500.mdlx"), os.path.join("remastered", "obj", "H_EX500.mdlx"))
+CLOSEUP_SRC = os.path.join(bench.ROOT, "build", "mod_assets", "roxas_closeup")  # tools/make_roxas's step 2b
+
+
+def closeup_place(a, out):
+    """--closeup: tools/make_roxas's Roxas close-up and its HD set loose in mod/kh2 under Sora's own close-up name, for
+    this run only (a first look: every base-form Sora close-up shows Roxas, in both games), as model_place: refuses if
+    either is there already, taken out at exit."""
+    targets = [os.path.join(MOD_KH2, f) for f in CLOSEUP_FILES]
+    there = [t for t in targets if os.path.exists(t)]
+    if there:
+        raise SystemExit(f"--closeup: {there} already there: not touching it")
+    atexit.register(model_remove, targets, "closeup")
+    shutil.copyfile(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[0]), targets[0])
+    shutil.copytree(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[1]), targets[1])
+    out.append(f"close-up placed: {os.path.getsize(targets[0])} bytes, {len(os.listdir(targets[1]))} HD textures")
+
+
+def model_remove(targets, who="model_swap"):
+    for t in targets:
+        try:
+            if os.path.isdir(t):
+                shutil.rmtree(t)
+            elif os.path.exists(t):
+                os.remove(t)
+        except OSError as e:
+            print(f"{who}: could not remove {t}: {e}")
+    left = [t for t in targets if os.path.exists(t)]
+    line = f"{who}: STILL THERE, remove by hand before playing: {left}" if left else f"{who}: model files removed"
+    print(line)
+    with open(os.path.join(OUT, f"{who}.txt"), "a", encoding="utf-8") as fh:
+        fh.write(line + "\n\n")
+
+
+def model_swap(copies, a, out):
+    """See the docstring at the top (model_swap)."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    want = os.path.getsize(os.path.join(MODEL_SRC["check" if a.model == "none" else a.model], MODEL_FILES[0]))
+    loose_mset = os.path.getsize(os.path.join(MOD_KH2, "obj", "P_EX100.mset"))
+    listed = [(n, s) for _, n, _, _, _, s, _ in file_list(one) if os.path.basename(n).lower() in ("p_ex100.mdlx", "p_ex100.mset")]
+    out.append(f"file list: {listed}; placed model {want} bytes, loose .mset {loose_mset} bytes")
+    up = lambda s: (s + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (control: the loose .mset)
+    control = up(loose_mset) in [s for n, s in listed if n.lower().endswith(".mset")]
+    loaded = up(want) in [s for n, s in listed if n.lower().endswith(".mdlx")]
+    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_loaded.png"))
+    if a.human:  # you play it: until you close the window or --seconds pass
+        print(f"READY: copy A is yours ({a.model}); close its window when done", flush=True)
+        end = time.time() + a.seconds
+        while time.time() < end and one.alive():
+            time.sleep(1)
+            one.lines()
+            if one.crash:
+                break
+        if one.alive():
+            bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_end.png"))
+        alive = not one.crash
+        ok = control and loaded and alive
+        out.append(f"control {control}, our model loaded {loaded}, no crash {alive} -> {'PASS' if ok else 'FAIL'} (your look decides the rest)")
+        return ok
+    one.game.pad.run(["stick", "0", "1", "1500", "wait", "300"])
+    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_back.png"))  # walked away: his back to the camera
+    one.game.pad.run(["tap", "circle", "wait", "900", "tap", "cross", "wait", "350",
+                      "tap", "cross", "wait", "350", "tap", "cross", "wait", "1500", "stick", "0", "-1", "1000", "wait", "400"])
+    bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_front.png"))  # walked back: facing the camera
+    time.sleep(2)
+    one.lines()
+    alive = one.alive() and not one.crash
+    ok = control and loaded and alive
+    out.append(f"control (.mset at its loose size) {control}, our model loaded {loaded}, no crash {alive} -> {'PASS' if ok else 'FAIL'}")
+    return ok
+
+
+def loose_place(a, out):
+    """loose_look: every file under --loose (laid out as mod/kh2) goes loose into mod/kh2 for this run only, as
+    model_place: refuses if any is there already; at exit the files and the folders it made come out."""
+    src = os.path.abspath(a.loose)
+    rel = [os.path.relpath(os.path.join(d, f), src) for d, _, fs in os.walk(src) for f in fs]
+    targets = [os.path.join(MOD_KH2, r) for r in rel]
+    there = [t for t in targets if os.path.exists(t)]
+    if not rel or there:
+        raise SystemExit(f"loose_look: {'nothing under ' + src if not rel else str(there) + ' already there'}: not touching it")
+    made = []  # the first folder of each path that isn't there yet: removed whole at exit
+    for t in targets:
+        d, top = os.path.dirname(t), None
+        while not os.path.exists(d):
+            top, d = d, os.path.dirname(d)
+        if top and top not in made:
+            made.append(top)
+    atexit.register(model_remove, targets + made, "loose_look")
+    for r, t in zip(rel, targets):
+        os.makedirs(os.path.dirname(t), exist_ok=True)
+        shutil.copyfile(os.path.join(src, r), t)
+    out.append(f"loose: {len(rel)} files from {src} placed, new folders {[os.path.relpath(m, MOD_KH2) for m in made]}")
+
+
+def loose_look(copies, a, out):
+    """See the docstring at the top (loose_look)."""
+    (one,) = copies
+    load_both(copies, a.slot, a.room)
+    tag = a.shot_tag or os.path.basename(os.path.abspath(a.loose))
+    if a.warp:  # W,R,P in hex
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.warp(w[0], w[1], w[2] if len(w) > 2 else 0xFFFF)
+        bench.wait(f"in {w[0]:02X}/{w[1]:02X}", lambda: one.room() == (w[0], w[1]), 90, copies)
+        time.sleep(4)
+    shots = []
+    def shot(name):
+        path = os.path.join(OUT, f"loose_look_{tag}_{name}.png")
+        bench.screenshot(one.hwnd, path)
+        shots.append(path)
+    shot("loaded")
+    one.game.pad.run(["stick", "0", "1", "600", "wait", "500"])
+    shot("back")  # a short step away: his back to the camera
+    one.game.pad.run(["cam", "1", "0", "1100", "wait", "500"])
+    shot("side")  # the camera swung round him (right stick)
+    one.game.pad.run(["cam", "1", "0", "1100", "wait", "500"])
+    shot("front")
+    time.sleep(1)
+    one.lines()
+    alive = one.alive() and not one.crash
+    where = one.room()
+    here = not a.warp or where == tuple(int(x, 16) for x in a.warp.split(",")[:2])
+    out.append(f"room {where[0]:02X}/{where[1]:02X} {'as asked' if here else 'NOT the warp'}, screenshots {len(shots)}, "
+               f"no crash {alive} -> {'PASS' if here and alive else 'FAIL'} (your look decides the rest)")
+    return here and alive
+
+
+LOOK_SRC = os.path.join(bench.ROOT, "build", "mod_assets", "roxas_look")  # tools/make_roxas's look row and its files
+LOOK_ID, LOOK_NAME = 0x5A5A, "P_EX100_RX"
+
+
+def look_twins():
+    """tools/make_roxas's pairs, from its twins.txt: [(Sora's body id, its twin's id, Sora's model name, the twin's)]."""
+    with open(os.path.join(LOOK_SRC, "twins.txt"), encoding="utf-8") as fh:
+        return [(int(a, 16), int(b, 16), c, d) for a, b, c, d in (l.split() for l in fh if l.strip())]
+
+
+def look_files():
+    """The table, then each twin's model, effects file (a body's: close-ups, H_*, have none) and their HD sets (paths
+    under mod/kh2)."""
+    hd = os.path.join("remastered", "obj")
+    return ["00objentry.bin"] + [os.path.join(d, t[3] + e) for t in look_twins()
+                                 for d, e in (("obj", ".mdlx"), ("obj", ".a.us"), (hd, ".mdlx"), (hd, ".a.us"))
+                                 if e == ".mdlx" or not t[2].startswith("H_")]
+GAME_SORA = os.path.join(os.path.dirname(os.path.dirname(MOD_KH2)), "data", "kh2", "obj", "P_EX100.mdlx")
+
+
+def look_place(a, out):
+    """roxas_look: the twin rows' table and files loose in mod/kh2 for this run only, as model_place; --look-case leaves
+    the table (no-row) or the base model and its HD set (no-model), Valor's (no-form-model) or the base close-up's
+    (no-closeup) out."""
+    files = look_files()
+    targets = [os.path.join(MOD_KH2, f) for f in files]
+    there = [t for t in targets if os.path.exists(t)]
+    if there:
+        raise SystemExit(f"roxas_look: {there} already there: not touching it")
+    atexit.register(model_remove, targets, a.scenario)
+    base = (os.path.join("obj", LOOK_NAME + ".mdlx"), os.path.join("remastered", "obj", LOOK_NAME + ".mdlx"))
+    valor = (os.path.join("obj", "P_EX100_BTLF_RX.mdlx"), os.path.join("remastered", "obj", "P_EX100_BTLF_RX.mdlx"))
+    closeup = (os.path.join("obj", "H_EX500_RX.mdlx"), os.path.join("remastered", "obj", "H_EX500_RX.mdlx"))
+    skip = {"no-row": {files[0]}, "no-model": set(base), "no-form-model": set(valor),
+            "no-closeup": set(closeup)}.get(a.look_case, set())
+    table = files[0]
+    for f, t in zip(files, targets):
+        if f not in skip:
+            src = os.path.join(LOOK_SRC, table if f == files[0] else f)
+            (shutil.copytree if os.path.isdir(src) else shutil.copyfile)(src, t)
+    out.append(f"look files placed ({a.look_case}): table {table}, {len(files) - 1 - len(skip - {files[0]})} twin files and "
+               f"HD sets for {[t[3] for t in look_twins()]}" + (f"; left out (FORCED FAILURE CASE): {sorted(skip)}" if skip else ""))
+
+
+def roxas_look(copies, a, out):
+    """See the docstring at the top (roxas_look)."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    time.sleep(2)
+    bench.debug(host.name, 18, LOOK_ID)  # the host's copy (the friend's Sora) wears the look row
+    worn, end = None, time.time() + 15
+    while time.time() < end and not worn:
+        time.sleep(0.5)
+        host.lines()
+        worn = next((l for l in host.since(marks[host.name]) if f"now looks like object {LOOK_ID:#x}" in l), None)
+    friend.game.pad.run(["stick", "0", "1", "1200", "wait", "300"])  # the friend walks: the copy moves in the host's game
+    for c in copies:
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"roxas_look_{a.look_case}_walk_{c.name}.png"))
+    friend.game.pad.run(["tap", "cross", "wait", "350"] * 3 + ["wait", "600"])
+    bench.screenshot(host.hwnd, os.path.join(OUT, f"roxas_look_{a.look_case}_combo_A.png"))
+    time.sleep(2)
+    for c in copies:
+        c.lines()
+    up = lambda n: (n + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (F1424)
+    ours, game = up(os.path.getsize(os.path.join(LOOK_SRC, "obj", LOOK_NAME + ".mdlx"))), up(os.path.getsize(GAME_SORA))
+    lists = {c.name: [(n, sz) for _, n, _, _, _, sz, _ in file_list(c)
+                      if os.path.basename(n).lower() in ("p_ex100.mdlx", LOOK_NAME.lower() + ".mdlx")] for c in copies}
+    out.append(f"file lists: {lists}; look model {ours} listed, the game's Sora {game}")
+    in_host = (f"obj/{LOOK_NAME}.mdlx".lower(), ours) in [(n.lower(), sz) for n, sz in lists[host.name]]
+    sora_kept = all(("obj/p_ex100.mdlx", game) in [(n.lower(), sz) for n, sz in lists[c.name]] for c in copies)
+    for c in copies:
+        lines = [l[13:220] for l in c.since(marks[c.name]) if "form look" in l or "copy files" in l or "CRASH" in l]
+        out.append(f"{c.name} look lines ({len(lines)}):")
+        out.extend(f"    {l}" for l in lines[:20])
+    alive = all(c.alive() and not c.crash for c in copies)
+    ok = bool(worn) and LOOK_NAME in (worn or "") and in_host and sora_kept and alive
+    out.append(f"look worn {bool(worn)}, look model loaded in the host's game {in_host}, both players still Sora "
+               f"{sora_kept}, no crash {alive} -> {'PASS' if ok else 'FAIL'}"
+               + ("" if a.look_case == "normal" and not any(e.startswith("KH2COOP_NEG_BUDGET_KB=") for e in a.env)
+                  else " (FORCED FAILURE CASE: FAIL expected, no crash wanted)"))
+    return ok
+
+
+PLAYER_AREA_SIZE = 0x29FB430  # L141 (Ghidra): the player file area's size (groups 0x8FC-0x95F)
+OBJ_TABLES = 0x2A25030  # L2412 (Ghidra): up to 3 object tables' pointers (count +4, 0x60-byte rows from +8)
+
+
+def area_report(c):
+    """The player file area (groups 0x8FC-0x95F, L141) in this game: its size, the span its placed files take, and
+    its files (name, group, state, size)."""
+    area = [e for e in file_list(c) if 0x8FC <= e[3] <= 0x95F]
+    placed = [e for e in area if e[4]]
+    size = read_u(c, c.game.base + PLAYER_AREA_SIZE, 4)
+    span = max(e[4] + e[5] for e in placed) - min(e[4] for e in placed) if placed else 0
+    return size, span, [(e[1], e[3], e[2], e[5]) for e in area]
+
+
+def look_back(copies, a, out):
+    """See the docstring at the top (look_back)."""
+    import peek
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+
+    def row54(c):  # row 0x54's model name, from the table in slot 0
+        t = read_u(c, c.game.base + OBJ_TABLES, 8)
+        count = read_u(c, t + 4) if t else 0
+        if not 0 < count < 5000:
+            return "-"
+        raw = peek.read(c.game.h, t + 8, 0x60 * count)
+        ids = [struct.unpack_from("<I", raw, i * 0x60)[0] for i in range(count)]
+        at = ids.index(0x54) if 0x54 in ids else -1
+        return raw[at * 0x60 + 8: at * 0x60 + 0x28].split(b"\0")[0].decode("latin-1") if at >= 0 else "-"
+
+    def check(stage, roxas, files=True):
+        c = friend
+        c.lines()
+        name = row54(c)
+        _, _, area = area_report(c)
+        models = sorted({f[0] for f in area if f[0].lower().startswith("obj/p_ex100") and f[0].lower().endswith(".mdlx")})
+        own = [m for m in models if m.lower() == f"obj/{name.lower()}.mdlx"]
+        rx = [m for m in models if "_rx." in m.lower()]
+        ok = (name.endswith("_RX") == roxas and (bool(own) or not files) and (roxas or not rx) and c.alive()
+              and not c.crash)
+        out.append(f"{stage}: friend's row 0x54 {name!r} (want {'Roxas' if roxas else 'Sora'}), its model listed "
+                   f"{bool(own)}, player-area models {models}, in {c.room()} -> {'ok' if ok else 'NOT OK'}")
+        return ok
+
+    ok = [check("loaded through LOAD (CO-OP)", True)]
+    bench.to_title("B")
+    scene.title_menu(friend.game)
+    time.sleep(2)
+    ok.append(check("at the title (co-op still on)", True, files=False))
+    scene.load_slot(friend.game, 1, None, coop=False)  # plain LOAD lists the Steam save's sandbox copy: its first save
+    bench.wait("the friend in the field", lambda: read_u(friend, friend.game.base + 0x9BA8D0, 1) == 1, 90, [friend])
+    time.sleep(4)
+    ok.append(check("loaded through LOAD (co-op off)", False, files=False))  # save 1 may be a prologue save (P_EX110)
+    look = [l[13:200] for l in friend.all if "client look:" in l or "co-op: " in l]
+    out.append("friend's client look and co-op lines:")
+    out.extend(f"    {l}" for l in look)
+    back = any("client look: Sora's names back" in l for l in look)
+    alive = friend.alive() and not friend.crash
+    good = all(ok) and back and alive
+    out.append(f"stages {sum(ok)}/{len(ok)}, names back logged {back}, no crash {alive} -> {'PASS' if good else 'FAIL'}")
+    return good
+
+
+def copy_actor(c):
+    """The Sora copy's actor (its last 'made' line), 0 if not found."""
+    import re
+    made = [m for m in (re.search(r"Sora copy .* made \(actor exe\+0x([0-9A-Fa-f]+)", l) for l in c.all) if m]
+    x = c.game.base + int(made[-1].group(1), 16) if made else 0
+    return x if x and x in (y for y, _ in bench.actors(c)) else 0
+
+
+def worn(c, x):
+    """(row id, model name) of the row an actor wears (+0x918), (0, "") without one."""
+    import peek
+    row = read_u(c, x + 0x918, 8) if x else 0
+    return (read_u(c, row, 4), peek.read(c.game.h, row + 8, 32).split(b"\0")[0].decode()) if row else (0, "")
+
+
+def twin_costume(copies, a, out):
+    """Roxas branch (session R3): the costume worlds in both games (F1469; the DLL's twin list holds their 46 pairs).
+    --slot 59 by default, with --look. The host warps to 0E/00 (Halloween Town), 0E/06 (Christmas Town), 11/01 (Space
+    Paranoids) and 0D/02 (Timeless River), programs 1,1,0, both games following; in each, then the host in the first
+    form its party allows (Valor, Wisdom, Master, Final) and back, then the friend the same; then Pride Rock 0A/00
+    (program 0; the lion, P_LK100: no Drive there). --worlds NM,XM,TR,WI,LK picks some. Each stage, both games, by
+    the worn rows' model names: the host's player and the client's copy Sora's body of that world (P_EX100_<W>...), the
+    client's player and the host's copy the same with _RX; the player area's placed files within its size; screenshots
+    twin_costume_<world>_<stage>_<copy>.png. PASS = every stage, each game's twin list check with no drift (0 twin rows
+    the DLL doesn't know), no crash. --env KH2COOP_PUPPET=0: no copy, as after Continue Alone: only each player's own
+    body and the area are checked (the client's Roxas body still fits the area, F1482)."""
+    host, friend = copies
+    solo = "KH2COOP_PUPPET=0" in a.env
+    load_both(copies, a.slot, a.room)
+    worlds = (("NM", "P_EX100_NM", 0x0E, 0x00), ("XM", "P_EX100_XM", 0x0E, 0x06), ("TR", "P_EX100_TR", 0x11, 0x01),
+              ("WI", "P_EX100_WI", 0x0D, 0x02), ("LK", "P_LK100", 0x0A, 0x00))
+    worlds = [x for x in worlds if not a.worlds or x[0] in a.worlds.upper().split(",")]
+
+    def stage(label, short, tag):
+        time.sleep(2.5)  # a warp's, Drive's or Revert's file pass
+        good = True
+        for c in copies:
+            c.lines()
+            _, copy_name = ("", "-") if solo else worn(c, copy_actor(c))
+            _, own_name = worn(c, read_u(c, c.game.base + 0x2A171C8, 8))  # the player: the actor list's head
+            roxas = c is friend  # the client plays Roxas: its own bodies and the host's copy in the host's game
+            here = all(n.removesuffix("_RX").startswith(tag) for n in ((own_name,) if solo else (own_name, copy_name)))
+            looks = here and own_name.endswith("_RX") == roxas and (solo or copy_name.endswith("_RX") != roxas)
+            size, span, _ = area_report(c)
+            ok = looks and 0 < span <= size and c.alive() and not c.crash
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_costume_{short}_{label}_{c.name}.png"))
+            out.append(f"{short} {label} {c.name}: player {own_name}, copy {copy_name}; area {size:#x}, placed span "
+                       f"{span:#x} (room {(size - span) // 1024} KB) -> {'ok' if ok else 'NOT OK'}")
+            good &= ok
+        return good
+
+    ok = []
+    for short, tag, w, r in worlds:
+        lion = short == "LK"
+        if lion:  # Pride Rock's calm program (0); its 1 starts an event
+            bench.warp(w, r, 0)
+        else:
+            bench.debug("A", 12, w, r, 0, 0, 1, 1, 0, 0, fmt="<IiBBBBHHHH")
+        bench.wait(f"both in {w:02X}/{r:02X}", lambda: all(c.room() == (w, r) and c.game.sora() for c in copies), 90,
+                   copies)
+        time.sleep(8)
+        ok.append(stage("warped", short, tag))
+        if lion:  # the friend walks into the host's view: a look at both lions side by side
+            friend.game.pad.run(["stick", "0", "1", "600", "wait", "500"])
+            ok.append(stage("walked", short, tag))
+        for who, label in (() if lion else ((host, "host_form"), (friend, "friend_form"))):
+            write_mem(who, who.game.base + ANTI_POINTS, struct.pack("<i", 0))
+            got = drive_form(who, [1, 2, 4, 5])
+            out.append(f"{short} {label}: Drive gave form {got}")
+            if not got:
+                continue
+            ok.append(stage(f"{label}{got}", short, tag))
+            revert_to_sora(who)
+            end = time.time() + 10
+            while time.time() < end and read_u(who, who.game.base + 0x9ACDD4, 1):
+                time.sleep(0.3)
+            ok.append(stage(f"{label}{got}_revert", short, tag))
+    drift = True
+    for c in copies:
+        check = [l[13:200] for l in c.all if "twin list:" in l]
+        out.append(f"{c.name} twin list: {check[:3]}")
+        drift &= any("0 of them unknown" in l for l in check) and not any("DRIFT" in l for l in check)
+    alive = all(c.alive() and not c.crash for c in copies)
+    good = bool(ok) and all(ok) and drift and alive  # no stage run is no pass
+    out.append(f"stages {sum(ok)}/{len(ok)}, twin list without drift in both {drift}, no crash {alive} -> "
+               f"{'PASS' if good else 'FAIL'}")
+    return good
+
+
+def twin_area(copies, a, out):
+    """See the docstring at the top (twin_area)."""
+    host, friend = copies
+    twin = {f"obj/{LOOK_NAME}.mdlx".lower(), f"obj/{LOOK_NAME}.a.us".lower()}
+    forced = a.look_case != "normal" or "KH2COOP_TWIN=2" in a.env
+    load_both(copies, a.slot, a.room)
+
+
+    def stage(name, forms=None):  # forms: copy name -> the other player's form row (its copy wears it), else the twin
+        time.sleep(2.5)  # a Drive's, Revert's or menu's file pass
+        good = True
+        for c in copies:
+            c.lines()
+            want = (forms or {}).get(c.name, LOOK_ID)
+            obj, copy_name = worn(c, copy_actor(c))
+            _, own_name = worn(c, read_u(c, c.game.base + 0x2A171C8, 8))  # the player: the actor list's head
+            roxas = c is friend  # the client plays Roxas: its own bodies and the host's copy in the host's game
+            looks = own_name.endswith("_RX") == roxas and copy_name.endswith("_RX") != roxas
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_area_{a.look_case}_{name}_{c.name}.png"))
+            size, span, files = area_report(c)
+            sora = next((f[1] for f in files if f[0].lower() == "obj/p_ex100.mdlx"), None)
+            tw = [f for f in files if f[0].lower() in twin]
+            loaded = len(tw) == 2 and all(f[1] == sora and f[2] == 3 for f in tw)
+            p = sora_copy_at(c)
+            ok = loaded and 0 < span <= size and p is not None and obj == want and looks and c.alive() and not c.crash
+            out.append(f"{name} {c.name}: player {own_name}, copy {obj:#x} {copy_name} (want {want:#x}, the "
+                       f"{'friend' if c is host else 'host'} as {'Roxas' if c is host else 'Sora'}: {looks}); "
+                       f"area {size:#x}, placed span {span:#x} "
+                       f"(fits {span <= size}); Sora's model group "
+                       f"{sora if sora is None else hex(sora)}; twin files {[(n, hex(g), st, sz) for n, g, st, sz in tw]}; "
+                       f"copy at {tuple(round(v) for v in p) if p else None} -> {'ok' if ok else 'NOT OK'}")
+            good &= ok
+        return good
+
+    ok = [stage("loaded")]
+    before = sora_copy_at(host)
+    friend.game.pad.run(["stick", "0", "1", "1200", "wait", "300"])  # the friend walks: its copy follows in the host's game
+    time.sleep(1)
+    after = sora_copy_at(host)
+    moved = round(math.dist(before, after)) if before and after else None
+    out.append(f"the friend walked: its copy in the host's game moved {moved}")
+    ok.append(bool(moved and moved > 100))
+    rows = {1: 0x5A5B, 3: 0x5A60, 4: 0x5A5D, 5: 0x5A5E}  # the twins of Sora's Valor, Limit, Master, Final rows
+    for who, other, f, label in ((host, friend, 1, "host_valor"), (host, friend, 3, "host_limit"),
+                                 (friend, host, 1, "friend_valor"), (friend, host, 4, "friend_master"),
+                                 (friend, host, 5, "friend_final")):
+        got = drive_form(who, [f])
+        out.append(f"{label}: Drive gave form {got}")
+        ok.append(got == f and stage(label, {other.name: rows[f]}))
+        if got:
+            revert_to_sora(who)
+            end = time.time() + 10
+            while time.time() < end and read_u(who, who.game.base + 0x9ACDD4, 1):
+                time.sleep(0.3)
+        ok.append(stage(f"{label}_revert"))
+    # the pause menu's Keyblade change frees one group (exe+0x39D010, L2417); the menu is shared, both must close it
+    menu_swap(copies, host, menu_weapon(1, 800), "the host's Keyblade change")
+    ok.append(stage("host_keyblade_change"))
+    bench.warp(0x04, 0x09)
+    bench.wait("both in 04/09", lambda: all(c.room() == (0x04, 0x09) for c in copies), 60, copies)
+    time.sleep(8)
+    ok.append(stage("warped"))
+    asked = True
+    for c in copies:
+        look = [l[13:200] for l in c.all if "client look:" in l]
+        out.append(f"{c.name} client look lines: {look[:4]}")
+        asked &= any("client look: Roxas" in l for l in look) == (c is friend)
+        lines = [l[13:260] for l in c.all if "copy twin:" in l]
+        out.append(f"{c.name} copy twin lines ({len(lines)}):")
+        out.extend(f"    {l}" for l in lines[:12])
+        asked &= any("copy twin: asked" in l and "entries listed, listed" in l for l in lines)
+        made = [l[13:200] for l in c.all if "Sora copy (object" in l]
+        out.append(f"    copies made: {made[-3:]}")
+        asked &= any(f"Sora copy (object 0x{LOOK_ID:X}" in l for l in made)
+    alive = all(c.alive() and not c.crash for c in copies)
+    good = all(ok) and asked and alive
+    out.append(f"stages {sum(ok)}/{len(ok)}, ask logged in both {asked}, no crash {alive} -> {'PASS' if good else 'FAIL'}"
+               + (" (FORCED FAILURE CASE: FAIL expected, no crash wanted)" if forced else ""))
+    return good
+
+
+def objtable_probe(copies, a, out):
+    """See the docstring at the top (objtable_probe)."""
+    (one,) = copies
+
+    class MBI(ctypes.Structure):
+        _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p), ("AllocationProtect", ctypes.c_ulong),
+                    ("PartitionId", ctypes.c_ushort), ("RegionSize", ctypes.c_size_t), ("State", ctypes.c_ulong),
+                    ("Protect", ctypes.c_ulong), ("Type", ctypes.c_ulong)]
+
+    def protect(addr):
+        m = MBI()
+        ok = ctypes.windll.kernel32.VirtualQueryEx(ctypes.c_void_p(one.game.h), ctypes.c_void_p(addr), ctypes.byref(m), ctypes.sizeof(m))
+        return f"protect {m.Protect:#x} type {m.Type:#x}" if ok else "protect ?"
+
+    def snap(stage):
+        base = one.game.base
+        slots = [read_u(one, base + OBJ_TABLES + 8 * k, 8) for k in range(3)]
+        out.append(f"{stage}: room {one.room()}, slots {[hex(x) for x in slots]}")
+        area = [e for e in file_list(one) if 0x8FC <= e[3] <= 0x95F and e[2] != 0]
+        size = read_u(one, base + PLAYER_AREA_SIZE, 8)
+        if area:
+            lo, hi = min(e[4] for e in area), max(e[4] + e[5] for e in area)
+            out.append(f"    player area: size {size:#x} ({size // 1024} KB), files span {hi - lo:#x} ({(hi - lo) // 1024} KB), "
+                       f"free {(size - (hi - lo)) // 1024} KB; " + ", ".join(f"{e[1]} g{e[3]:#x} {e[5] // 1024}K" for e in area))
+        else:
+            out.append(f"    player area: size {size:#x}, no files listed")
+        if slots[0]:  # memory after the game's own 1900 rows (0x60 each, from +8): a bigger table must not land on it
+            with open(os.path.join(OUT, f"objtable_{'look' if a.probe_look else 'game'}_{stage.replace(' ', '_')}.bin"), "wb") as f:
+                f.write(peek.read(one.game.h, slots[0] + 8 + 0x60 * 1900, 0x800))
+        for k, t in enumerate(slots):
+            if not t:
+                continue
+            ver, count = read_u(one, t), read_u(one, t + 4)
+            if not 0 < count < 5000:
+                out.append(f"    slot {k}: header {ver:#x} {count:#x} (not a table?)")
+                continue
+            raw = peek.read(one.game.h, t + 8, 0x60 * count)
+            ids = [struct.unpack_from("<I", raw, i * 0x60)[0] for i in range(count)]
+            at = ids.index(0x54) if 0x54 in ids else -1
+            name = raw[at * 0x60 + 8: at * 0x60 + 0x28].split(b"\0")[0].decode("latin-1") if at >= 0 else "-"
+            out.append(f"    slot {k} at {t:#x} ({'in the exe' if base <= t < base + 0x4000000 else 'heap'}, {protect(t)}): "
+                       f"version {ver}, {count} rows, ids {ids[0]:#x}..{ids[-1]:#x}, sorted {ids == sorted(ids)}, "
+                       f"rva {t - base:#x}, row 0x54 at {t + 8 + at * 0x60:#x} model {name!r}, twins {sum(1 for i in ids if 0x5A5A <= i <= 0x5A60)}")
+
+    time.sleep(3)
+    snap("title")
+    load_both(copies, a.slot, a.room)
+    snap("loaded")
+    bench.warp(0x04, 0x09)
+    bench.wait("in 04/09", lambda: one.room() == (0x04, 0x09), 60, copies)
+    time.sleep(6)
+    snap("warped")
+    bench.to_title("A")
+    time.sleep(12)
+    snap("title again")
+    scene.load_slot(one.game, a.slot)
+    bench.wait("reloaded", lambda: one.room() == a.room, 60, copies)
+    time.sleep(6)
+    snap("reloaded")
+    alive = one.alive() and not one.crash
+    out.append(f"all stages read, no crash {alive} -> {'PASS' if alive else 'FAIL'}")
+    return alive
 
 
 def blade_files(c, w, files):
@@ -8166,9 +8756,10 @@ def limit_both(copies, a, out):
     return all(c.alive() and not c.crash for c in copies)
 
 
-def limit_specials(copies, who, name, walls, out):
+def limit_specials(copies, who, name, walls, out, record=0):
     """fx_sync1 --specials (TODO 1.183, research): in Limit Form, each of its four Limit commands with a full MP gauge,
     triangle mashed 8 s; four screenshots of both windows per command; the menu pages read are in the summary.
+    record N: Strike Raid's first N seconds in both windows, fx_specials_<name>_Strike_Raid_<copy>.mp4 (TODO 1.205).
     Returns the top page's commands (the menu may be left on another page). The commands are under the form's own
     'Limit' entry on the top page, not the companions' Limit on the second page."""
     base = who.game.base
@@ -8185,6 +8776,14 @@ def limit_specials(copies, who, name, walls, out):
             out.append(f"{name} {label}: not in the list")
             who.game.pad.run(["tap", "circle", "wait", "300"])
             continue
+        if record and cmd == 0x2C0:  # the watcher between its camera and the doer: the throw in its frame
+            watcher, d = next(c for c in copies if c is not who), who.game.sora()
+            cam = struct.unpack("<3f", peek.read(watcher.game.h, watcher.game.base + 0x718C60 + 0x18, 12))  # F row 506
+            k = 350.0 / max(1.0, math.hypot(cam[0] - d[0], cam[2] - d[2]))
+            bench.debug(watcher.name, 15, d[0] + (cam[0] - d[0]) * k, d[1], d[2] + (cam[2] - d[2]) * k, fmt="<Iifff")
+            time.sleep(1.0)  # the camera settles behind it
+        recs = {c.name: record_window(c, os.path.join(OUT, f"fx_specials_{name}_Strike_Raid_{c.name}.mp4"), record)
+                for c in copies} if record and cmd == 0x2C0 else {}
         who.game.pad.run(["tap", "cross", "wait", "300"])
         for step in range(16):
             who.game.pad.run(bench.MASH_TRIANGLE)
@@ -8192,11 +8791,14 @@ def limit_specials(copies, who, name, walls, out):
                 for c in copies:
                     bench.screenshot(c.hwnd, os.path.join(OUT, f"fx_specials_{name}_{label.replace(' ', '_')}_{step // 4}_{c.name}.png"))
         time.sleep(3)
+        for c in copies if recs else ():
+            recs[c.name].wait(record + 30)
+            bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, 3)
         new = who.since(m)
         used = [l[l.find("command 0x"):][:30] for l in new if "carries out command" in l]
         body = {}
         for l in new:  # the form body's own script calls the trap log shows (first of each kind, with its repeats)
-            if re.search(r"by P_EX100\w*_KH1F", l) and " trap " in l:  # a costume world's body too
+            if re.search(r"by P_EX100\w*_KH1F", l) and " trap " in l:  # a costume world's or Roxas's body too
                 k = l.split(" trap ", 1)[1].split("(", 1)[0]
                 body[k] = body.get(k, 0) + 1
         out.append(f"{name} {label}: commands {used[:8]}; body script trap lines {body or 'none'}")
@@ -8270,7 +8872,7 @@ def fx_sync1(copies, a, out):
                             time.sleep(0.5)
                     continue
                 time.sleep(4)  # the change
-                top = limit_specials(copies, who, name, walls, out) if a.specials and f == 3 else None
+                top = limit_specials(copies, who, name, walls, out, a.record) if a.specials and f == 3 else None
                 for key in (("right", "left", "circle") if top else ()):  # back on the top page for the Revert
                     if menu_page(who)[1] != top:
                         who.game.pad.run(["tap", key, "wait", "1000"])
@@ -12413,7 +13015,8 @@ def twin_carpet(copies, a, out):
 def twin_lk(copies, a, out):
     """TODO 5.26 (F731, L1601): the cutscene twin in Pride Lands. Save 23, then the warp to 0A/00 with programs 1/0/1
     (lk_event_106: P_LK100 and the close-up H_EX640). PASS = both games log the scene as twinned (not 'left as is'),
-    no crash; shots of both windows at +4 s and +9 s for your look."""
+    no crash; shots of both windows at +4 s and +9 s for your look. --look: also each game's other-player lion and
+    close-up are their twin rows (P_LK100_RX / H_EX640_RX in the host's game, P_LK100 / H_EX640 in the client's)."""
     load_both(copies, a.slot, a.room)
     marks = {c.name: c.mark() for c in copies}
     bench.debug("A", 12, 0x0A, 0x00, 0, 0, 1, 0, 1, 0, fmt="<IiBBBBHHHH")
@@ -12433,6 +13036,12 @@ def twin_lk(copies, a, out):
         l = line(c)
         out.append(f"{c.name}: {l[13:200]}")
         ok = ok and "twinned" in l and c.alive() and not c.crash
+        if a.look:  # the other player's lion and close-up: their twin rows, Roxas's in the host's game, Sora's in the client's
+            held = [x[13:220] for x in c.since(marks[c.name]) if "the other player's body (object" in x]
+            want = ("P_LK100_RX", "H_EX640_RX") if c is copies[0] else ("P_LK100,", "H_EX640,")
+            got = [n for n in want if any(f"({n}" in h for h in held)]
+            out.append(f"{c.name} other player's rows: {held[:4]} -> {'ok' if len(got) == 2 else 'NOT OK'}")
+            ok = ok and len(got) == 2
     return ok
 
 
@@ -18918,6 +19527,20 @@ def chest_pose(copies, a, out):
     good = all(r and len(r[0]) == 1 and len(r[1]) == 1 and not r[2] for r in runs)
     return good and not same and all(c.alive() and not c.crash for c in copies)
 
+def record_window(c, path, seconds):
+    """ffmpeg's desktop grab of a copy's client area (as blend_video), the window topmost meanwhile; returns the
+    process (wait on it, then unpin with SetWindowPos(hwnd, -2, ...))."""
+    import ctypes.wintypes as wt
+    import subprocess
+    r, pt = wt.RECT(), wt.POINT(0, 0)
+    bench.user32.GetClientRect(c.hwnd, ctypes.byref(r))
+    bench.user32.ClientToScreen(c.hwnd, ctypes.byref(pt))
+    bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0, 3)
+    return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "gdigrab", "-framerate", "30", "-offset_x",
+                             str(pt.x), "-offset_y", str(pt.y), "-video_size", f"{r.right & ~1}x{r.bottom & ~1}", "-i",
+                             "desktop", "-t", str(seconds), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24", path])
+
+
 TWIN_FORM_BODY = {0: "P_EX100", 1: "P_EX100_BTLF", 2: "P_EX100_MAGF", 3: "P_EX100_KH1F", 4: "P_EX100_TRIF",
                   5: "P_EX100_ULTF"}  # the form byte's body outside the costume worlds (memt, L2193)
 
@@ -18931,6 +19554,11 @@ def twin_form(copies, a, out):
     Once the scene's actors are made, each game's scene actor table gives each Sora body's model. PASS = in both games
     the scene's own Sora wears the host's form at the scene's start and the twin the friend's, no crash. A case whose
     two forms are the same at the scene's start (a revert at the scene's start) is NOT TESTED.
+    Roxas branch, --look: the friend's body is Roxas's twin in both games (its model name + _RX), and so its close-up:
+    with --record, each game's file list at the case's end must show the host's close-up under Sora's name and the
+    friend's under its _RX name, neither the other way round (the close-ups load about 20 s in); --record N: both
+    windows recorded N s from the scene's start (twin_form_<copy>_<host form><friend form>.mp4); --closeup: Roxas's
+    close-up loose as Sora's (every base-form close-up), and each game's file list must show H_EX500.mdlx at its size.
     Screenshots: twin_form_<copy>_<case>.png."""
     host, friend = copies
     scene_name, where = "eh_event_116", (0x12, 0x0B, 0, 0, 1)
@@ -18958,9 +19586,13 @@ def twin_form(copies, a, out):
         twinned = lambda c: next(iter(find(c.since(marks[c.name]), f"cutscene twin: scene '{scene_name}'")), None)
         bench.wait(f"{scene_name} in both", lambda: all(twinned(c) for c in copies), 90, copies)
         start = {c.name: read_u(c, c.game.base + 0x9ACDD4, 1) for c in copies}  # the form bytes the scene start read
+        recs = {c.name: record_window(c, os.path.join(OUT, f"twin_form_{c.name}_{hf}{ff}.mp4"), a.record)
+                for c in copies} if a.record else {}
         time.sleep(4)  # the scene's first plays make its actors
         out.append(f"case {n}: asked host {hf}, friend {ff}; form bytes before the warp {before}, at the scene {start}")
         want = (TWIN_FORM_BODY.get(start["A"]), TWIN_FORM_BODY.get(start["B"]))  # (the scene's own Sora, the twin)
+        if a.look:  # Roxas branch: the friend is Roxas in both games (the twin rows hold the names that show it)
+            want = (want[0], want[1] and want[1] + "_RX")
         for c in copies:
             line = twinned(c)
             if "(ids " not in line:
@@ -18989,6 +19621,32 @@ def twin_form(copies, a, out):
                        f"{twin[0][2] if twin else '-'} (want {want[1]}): {'ok' if good else 'WRONG'}")
             ok = ok and good
             bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_form_{c.name}_{n}.png"))
+        for name, rec in recs.items():
+            rec.wait(a.record + 30)
+            c = host if name == "A" else friend
+            bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, 3)
+            path = os.path.join(OUT, f"twin_form_{name}_{hf}{ff}.mp4")
+            out.append(f"  {name}: clip {path} {os.path.getsize(path) if os.path.exists(path) else 0} bytes")
+        if a.look and start["A"] != start["B"]:  # Roxas branch: the close-ups follow the bodies
+            cu = lambda f: TWIN_FORM_BODY[f].replace("P_EX100", "H_EX500").lower()
+            good = {cu(start["A"]) + ".mdlx", cu(start["B"]) + "_rx.mdlx"}
+            bad = {cu(start["A"]) + "_rx.mdlx", cu(start["B"]) + ".mdlx"}
+            for c in copies:
+                names = {os.path.basename(n).lower() for _, n, _, _, _, _, _ in file_list(c)}
+                listed = sorted(n for n in names if n.startswith("h_ex500"))
+                if not a.record:
+                    out.append(f"  {c.name}: close-ups listed {listed}: NOT CHECKED (no --record: they load later)")
+                    continue
+                fine = good <= names and not bad & names
+                out.append(f"  {c.name}: close-ups listed {listed} (want {sorted(good)}, never {sorted(bad)}): "
+                           f"{'ok' if fine else 'WRONG'}")
+                ok = ok and fine
+        if a.closeup:  # the game loaded our close-up: its list's size is the file's, rounded up to 2 KB (F1424)
+            ours = (os.path.getsize(os.path.join(CLOSEUP_SRC, CLOSEUP_FILES[0])) + 0x7FF) & ~0x7FF
+            for c in copies:
+                sizes = [sz for _, n, _, _, _, sz, _ in file_list(c) if os.path.basename(n).lower() == "h_ex500.mdlx"]
+                out.append(f"  {c.name}: H_EX500.mdlx listed at {sizes} (ours {ours}): {'ok' if ours in sizes else 'NOT LOADED'}")
+                ok = ok and ours in sizes
         if start["A"] == start["B"]:
             out.append(f"  NOT TESTED: both form bytes {start['A']} at the scene's start")
         else:
@@ -22121,15 +22779,294 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
+def twin_voice(copies, a, out):
+    """Roxas branch (session R3; F1483-F1485, L2422-L2428): Roxas's battle voice. Save 20 and --warp 7,3,3B (the Twin Lords,
+    god mode) by default, with --look so the friend is Roxas in both games. Each game reads Prologue Roxas's voice into
+    bank 3 after the room's own voices, and each line a Roxas body asks is his line for its moment (none: silent).
+    Steps: both fight --seconds (default 30) with a guard and the four shortcuts once each, then the friend Drives and
+    both fight 20 s more. Reported per game: the read and the bank, the lines a Roxas body asked (his, silent, raw,
+    Sora's voice) per body, the voice channels started per bank (KH2COOP_DEBUG's log). [normal run] PASS = no crash,
+    bank 3 added in both games, his lines in both, a bank 3 voice playing in at least one. --env
+    KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, a missing file asked: PASS = no crash, the file reported not
+    there and bank 3 never added in both games, the Roxas body's lines in Sora's voice, no bank 3 voice playing.
+    --human B: you play the friend (your Roxas) and listen; the host stands; until you close B's window or --seconds
+    (default 900)."""
+    import re
+    from collections import Counter
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    if a.warp:  # W,R,P in hex
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.warp(w[0], w[1], w[2] if len(w) > 2 else 0xFFFF)
+        bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) for c in copies), 90, copies)
+        time.sleep(4)
+    if a.human:
+        you = host if a.human == "A" else friend
+        print(f"READY: copy {you.name} is yours (Roxas's voice: fight, magic, a Drive Form); close its window when done",
+              flush=True)
+        end = time.time() + (a.seconds if a.seconds != 420 else 900)
+        while time.time() < end and you.alive() and not any(c.crash for c in copies):
+            time.sleep(1)
+            for c in copies:
+                c.lines()
+        return voice_report(copies, out, a, you.name)
+    seconds = a.seconds if a.seconds != 420 else 30
+    fight = ["tap", "r1", "wait", "100"] + ["tap", "cross", "wait", "150"] * 3 + [
+        "tap", "circle", "wait", "150"] + ["tap", "cross", "wait", "150"] * 2 + ["tap", "square", "wait", "300"]
+    cuts = [s for f in ("circle", "triangle", "square", "cross") for s in ("hold", "l1", "400", "tap", f"l1+{f}", "150", "wait", "1500")]
+
+    def rounds(n):
+        end = time.time() + n
+        while time.time() < end and all(c.alive() for c in copies):
+            bench.both(lambda c: c.game.pad.run(fight), copies)
+            time.sleep(0.3)
+
+    rounds(seconds / 2)
+    bench.both(lambda c: c.game.pad.run(cuts), copies)
+    rounds(seconds / 2)
+    if friend.alive():  # Drive -> Valor (the first form in the list)
+        friend.game.pad.run(DRIVE + ["tap", "cross", "wait", "800", "tap", "cross", "wait", "500"])
+        time.sleep(8)
+    rounds(20)
+    time.sleep(2)
+    return voice_report(copies, out, a)
+
+
+def aim_of(c):
+    """(model, distance, player place) of the lock-on target in game c (F176: the player's command menu +0xBE8 state,
+    +0xBEC the target's handle): "-" and 0 with no target."""
+    me = read_u(c, c.game.base + 0x2A171C8, 8)
+    mine = struct.unpack("<3f", peek.read(c.game.h, me + 0x70, 12))
+    menu = read_u(c, me + 0xDC0, 8)
+    t = bench.decode(c, read_u(c, menu + 0xBEC, 4)) if menu and read_u(c, menu + 0xBE8, 4) else 0
+    if not t:
+        return "-", 0.0, mine
+    return bench.model_of(c, t), math.dist(struct.unpack("<3f", peek.read(c.game.h, t + 0x70, 12)), mine), mine
+
+
+def shots_human(copies, a, out):
+    """twin_shots --human B: you play the friend's Roxas (or Sora without --look); the host stands. Every 0.25 s, with
+    the time of day: each game's lock-on target and its distance, and the friend's move since the last sample; a
+    screenshot of both windows each time the friend's target turns to something not a Lord within 300 units (up to
+    12). Until you close your window or --seconds (default 900). Reported: those moments, the moves per target kind,
+    the friend's Drives and each grab let-go (the T-pose fix: freed from the grabber's file). PASS = no crash."""
+    import re
+    you = copies[0] if a.human == "A" else copies[1]
+    friend = copies[1]
+    print(f"READY: copy {you.name} is yours: fight the Lords, Drive into Wisdom, shoot; close its window when done",
+          flush=True)
+    end = time.time() + (a.seconds if a.seconds != 420 else 900)
+    last, aims, near_prev, shots_taken, moments = None, [], False, 0, []
+    while time.time() < end and you.alive() and not any(c.crash for c in copies):
+        time.sleep(0.25)
+        try:
+            (hm, hd, _), (fm, fd, fpos) = [aim_of(c) for c in copies]
+        except OSError:  # a window closed between the check and the read
+            break
+        step = math.dist(fpos, last) if last else 0.0
+        last = fpos
+        aims.append((hm, fm, step))
+        near = fm != "-" and not fm.startswith("B_AL100") and fd < 300
+        if near and not near_prev:
+            stamp = time.strftime("%H:%M:%S")
+            moments.append(f"{stamp}: the friend's lock-on on {fm} {fd:.0f} away (host's: {hm})")
+            if shots_taken < 12:
+                for c in copies:
+                    if c.alive():
+                        bench.screenshot(c.hwnd, os.path.join(OUT, f"shots_human_{shots_taken}_{c.name}.png"))
+                shots_taken += 1
+        near_prev = near
+        for c in copies:
+            c.lines()
+    out.append(f"lock-on on something not a Lord within 300 units: {len(moments)} times")
+    out.extend("  " + m for m in moments[:40])
+    lord = lambda m: m.startswith("B_AL100")
+    for label, pick in (("a Lord", lord), ("not a Lord", lambda m: m != "-" and not lord(m)), ("nothing", lambda m: m == "-")):
+        steps = sorted(round(st) for _, fm, st in aims if pick(fm))
+        out.append(f"friend's lock-on on {label}: {len(steps)} samples, moves over 300: {sum(x > 300 for x in steps)}, "
+                   f"largest {steps[-5:]}")
+    out.append(f"friend's targets {sorted({fm for _, fm, _ in aims})}; host's {sorted({hm for hm, _, _ in aims})}")
+    fl = friend.since(0)
+    out.extend("  " + l[:200] for l in fl if re.search(r"our Sora is now .*form [1-5] \(was", l))
+    out.extend("  " + l[:200] for l in fl if "grab sync: our Sora at the let go" in l or "half a second after set idle" in l
+               or "grab's motion from the grabber's file" in l or "STILL in the grab motion" in l)
+    alive = not any(c.crash for c in copies)
+    out.append(f"no crash {alive} -> {'PASS' if alive else 'FAIL'}")
+    return alive
+
+
+def twin_shots(copies, a, out):
+    """Roxas branch (session R3, L2427): Roxas's Wisdom and Limit Form fire their shots. Save 20 and --warp 7,3,3B (the
+    Twin Lords) by default, with --look. The friend Drives into Wisdom, then Limit Form (Anti points 0 first), attacks
+    for 12 s while the host stands, and Reverts. Per form, from the logs: the friend's own body (its _RX name), the form
+    shots its game sent (motion mirror "sent starts", started only by the form body's own script), the shots and hits
+    the host's game made from them, the Twin Lords' HP in the host's game, and the smallest gap left by the Drive area.
+    The Drive is tried up to five times (a burning or frozen partner can't join one). After each Shoot, each game's
+    lock-on target (model, distance) and the friend's move since the last Shoot; per form, the moves by target kind.
+    PASS = no crash, and each form the Drive took sent shots, the host's game made shots and hits from them. A form the
+    save lacks is reported, not failed; at least one must run."""
+    import re
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    if a.warp:  # W,R,P in hex
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.warp(w[0], w[1], w[2] if len(w) > 2 else 0xFFFF)
+        bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) for c in copies), 90, copies)
+        time.sleep(4)
+    if a.human:
+        return shots_human(copies, a, out)
+    stat = re.compile(r"form shots: sent starts (\d+),.*?; made (\d+),.*?hits made (\d+)")
+    hp = re.compile(r"obj=(B_AL100_\w+) ser=\d+ hp=(-?\d+)")
+
+    def shots(c):  # the last form shots line: (sent, made, hits made)
+        ls = [m for l in c.since(0) for m in [stat.search(l)] if m]
+        return tuple(int(x) for x in ls[-1].groups()) if ls else (0, 0, 0)
+
+    fight = ["tap", "cross", "wait", "150"] * 3 + ["tap", "square", "wait", "300"]
+    end = time.time() + 12  # the fight starts (the Lords' intro is over) before the first Drive
+    while time.time() < end and all(c.alive() for c in copies):
+        bench.both(lambda c: c.game.pad.run(fight), copies)
+    time.sleep(1)
+    ok, ran = True, 0
+    for name, form in (("Wisdom", 2), ("Limit Form", 3)):
+        for c in copies:
+            c.lines()
+        before = {c.name: shots(c) for c in copies}
+        got = 0
+        for _ in range(5):  # a partner under a status (Donald burning) can't join the Drive: try again a bit later
+            write_mem(friend, friend.game.base + ANTI_POINTS, struct.pack("<i", 0))
+            got = drive_form(friend, [form])
+            if got == form:
+                break
+            if 0 < len(menu_page(friend)[1]) < 4:  # left on a short Forms page: back to the top before the next try
+                friend.game.pad.run(["tap", "circle", "wait", "300"])
+            time.sleep(3)
+        if got != form:
+            page = menu_page(friend)
+            out.append(f"{name}: the Drive took form {got}: skipped (menu page {page[0]:#x}, commands "
+                       f"{[hex(x) for x in page[1]]})")
+            if got:
+                revert_to_sora(friend)
+                time.sleep(4)
+            continue
+        ran += 1
+        time.sleep(3)
+        marks = {c.name: c.mark() for c in copies}
+        tag = "look" if a.look else "sora"
+        last, aims = None, []
+        for k in range(6):  # 12 s of attacks, both windows shot every 2 s (a T-pose or a stray mark shows in them)
+            for _ in range(8):  # each Shoot, then each game's lock-on target and the friend's move since the last
+                friend.game.pad.run(["tap", "cross", "wait", "250"])
+                here = [aim_of(c) for c in copies]
+                (hm, hd, _), (fm, fd, fpos) = here
+                step = math.dist(fpos, last) if last else 0.0
+                last = fpos
+                aims.append((hm, fm, step))
+                out.append(f"{name} {k}: host's lock-on {hm} {hd:.0f} away; friend's {fm} {fd:.0f} away, "
+                           f"the friend moved {step:.0f}")
+            for c in copies:
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_shots_{tag}_{form}_{c.name}_{k}.png"))
+        lord = lambda m: m.startswith("B_AL100")
+        for label, pick in (("a Lord", lambda m: lord(m)), ("not a Lord", lambda m: m != "-" and not lord(m)),
+                            ("nothing", lambda m: m == "-")):
+            steps = [st for _, fm, st in aims if pick(fm)]
+            out.append(f"{name}: friend's lock-on on {label}: {len(steps)} samples, moves "
+                       f"{sorted(round(x) for x in steps)[-5:]} (largest)")
+        out.append(f"{name}: host's lock-on targets {sorted({hm for hm, _, _ in aims})}; friend's "
+                   f"{sorted({fm for _, fm, _ in aims})}")
+        time.sleep(2)
+        revert_to_sora(friend)
+        time.sleep(4)
+        # the counters are logged every 30 s: wait for a line written after the Revert, so this form's tail counts
+        # here and not in the next form's window (one inside the form left Wisdom's last shots to Limit Form)
+        reverted = {c.name: c.mark() for c in copies}
+        bench.wait("both games' next form shots line", lambda: all(any(stat.search(l) for l in c.since(reverted[c.name]))
+                                                                   for c in copies) or
+                   any(c.crash for c in copies), 35, copies)
+        fs, hs = friend.since(marks["B"]), host.since(marks["A"])
+        body = sorted({m.group(1) for l in fs for m in [re.search(r"our Sora is now \S+ \((P_EX100\w*)\)", l)] if m})
+        calls = sum("trap_obj_effect_start(P_EX100_" in l for l in fs)
+        sent = shots(friend)[0] - before["B"][0]
+        made, hits = shots(host)[1] - before["A"][1], shots(host)[2] - before["A"][2]
+        lords = {}
+        for l in hs:
+            for m in hp.finditer(l):
+                lords.setdefault(m.group(1), []).append(int(m.group(2)))
+        drop = {k: f"{v[0]} -> {min(v)}" for k, v in lords.items()}
+        gaps = [l[13:180] for l in friend.since(0) if "smallest gap" in l][-1:]
+        good = sent > 0 and made > 0 and hits > 0
+        ok &= good
+        out.append(f"{name}: friend's bodies {body}; its form script's effect starts {calls}; shots sent {sent}; "
+                   f"host's game made {made}, hits made {hits}; Lords' HP in the host's game {drop or 'not logged'} "
+                   f"-> {'ok' if good else 'FAIL'}")
+        out += [f"   {g}" for g in gaps]
+    alive = all(c.alive() and not c.crash for c in copies)
+    out.append(f"forms run {ran}, no crash {alive}")
+    return ok and alive and ran > 0
+
+
+def voice_report(copies, out, a, closed_by_you=""):
+    """twin_voice's report from both games' logs (closed_by_you: the copy whose window you close to end it)."""
+    import re
+    from collections import Counter
+    forced = any("KH2COOP_TEST_VOICE_MISSING=1" in e for e in a.env)
+    ok, plays = True, False
+    for c in copies:
+        c.lines()
+        ls = c.since(0)
+        asks = [m for l in ls for m in [re.search(r"voice ask: body \w+ row (\S+): line -?\d+ (moment \d+|raw from \S+), "
+                                                   r"bank -?\d+ -> (-?\d+): (his line|silent \(no line of his\)|"
+                                                   r"silent \(raw number\)|Sora's voice)", l)] if m]
+        what = Counter(m.group(4) for m in asks)
+        bodies = Counter(m.group(1) for m in asks)
+        moments = Counter(m.group(2) for m in asks)
+        chans = Counter(int(m.group(1)) for l in ls for m in [re.search(r"voice channel: bank (-?\d+) line", l)] if m)
+        added = bool(find(ls, "roxas voice: bank 3 added"))
+        missing = bool(find(ls, "not there (size"))
+        alive = (c.alive() or c.name == closed_by_you) and not c.crash
+        plays |= chans[3] > 0
+        if forced:
+            good = alive and missing and not added and what["Sora's voice"] > 0 and not chans[3]
+        else:
+            good = alive and added and what["his line"] > 0
+        ok &= good
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}; file not there {missing}, bank 3 added {added}; "
+                   f"a Roxas body's lines {dict(what)} -> {'ok' if good else 'FAIL'}")
+        out += [f"   {l[:200]}" for l in find(ls, "roxas voice:") if "frames with a voice" not in l][:8]
+        out.append(f"   bodies {dict(bodies)}; moments {dict(moments.most_common(14))}")
+        out.append(f"   voice channels started per bank {dict(sorted(chans.items()))}")
+        out += [f"   {l[13:200]}" for l in find(ls, "frames with a voice playing")[-1:]]
+    out.append(f"a bank 3 voice played in either game: {plays}"
+               + (" [FORCED FAILURE CASE: none expected]" if forced else ""))
+    return ok and (not plays if forced else plays)
+
+
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade}
+    "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume}
+
+ONE_COPY.add("model_swap")  # Roxas branch: registered apart from the shared lines above
+SCENARIOS["model_swap"] = model_swap
+SCENARIOS["roxas_look"] = roxas_look  # Roxas branch, apart from the shared lines
+ONE_COPY.add("objtable_probe")
+SCENARIOS["objtable_probe"] = objtable_probe
+SCENARIOS["twin_area"] = twin_area
+SCENARIOS["look_back"] = look_back
+SCENARIOS["twin_voice"] = twin_voice  # Roxas branch: his battle voice (F1483-F1485)
+ONE_COPY.add("loose_look")
+SCENARIOS["loose_look"] = loose_look  # Roxas branch: a look at loose files (the lion's recolours)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario", choices=sorted(SCENARIOS))
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
+    ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
+    ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
+    ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; fx_sync1 --specials: Strike Raid's
+    ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
+    ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
+    ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "no-closeup"), default="normal")  # roxas_look; not normal = FORCED FAILURE CASE
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP
@@ -22257,6 +23194,9 @@ def main():
     ap.add_argument("--air", action="store_true")  # belt_capture: put the friend at the belt's height
     ap.add_argument("--breaks", type=int, default=1)  # oogie_break: how many breaks (each after the last one's rise)
     ap.add_argument("--near", default="")  # room_smoke: the friend attacks its nearest actor of this model
+    ap.add_argument("--loose", default="")  # loose_look: a folder laid out as mod/kh2, its files loose for the run
+    ap.add_argument("--shot-tag", default="")  # loose_look: the screenshots' name part (default: the folder's name)
+    ap.add_argument("--worlds", default="")  # twin_costume: only these, e.g. "LK" (NM, XM, TR, WI, LK)
     ap.add_argument("--warp", default="")  # apart: W,R,P1,P2,P3 in hex instead of the 1000 Heartless; ended_loop: W,R,P
     ap.add_argument("--triangle", action="store_true")  # apart: tap triangle too (reaction commands, TODO 1.144)
     ap.add_argument("--race", action="store_true")  # rodeo: Rodeo pressed late (TODO 1.255); luxord_cards: both press at once
@@ -22315,6 +23255,10 @@ def main():
         a.slot = 94  # Halloween Town, before Square's present mission (0E/00 is warped to)
     if a.scenario == "reaper_magic" and a.slot == 52:
         a.slot = 67  # Port Royal, before the Grim Reaper's medallion fight (10/01, CA01_MS204; 2026-12-17's co-op runs)
+    if (a.scenario in ("model_swap", "roxas_look", "twin_area", "look_back") or a.look or a.closeup) and a.keep:
+        ap.error(f"{a.scenario}: no --keep (the model must come out after the game closes)")
+    if a.scenario in ("model_swap", "roxas_look", "objtable_probe", "twin_area", "look_back") and a.slot == 52:
+        a.slot = 59  # HB 04/06, no enemies, Sora's base outfit
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
     if a.scenario in ("steps", "hit_fx") and a.slot == 52:
@@ -22358,6 +23302,10 @@ def main():
         a.slot = 9  # Land of Dragons 08/0C, then the warp to the boss tornados' 08/06
     if a.scenario in ("rodeo", "rodeo_self", "rodeo_steer", "rc_state", "rapid_blow", "twin_lk") and a.slot == 52:
         a.slot = 23  # Pride Lands 0A/01 (lion Sora: Rodeo needs it)
+    if a.scenario == "twin_costume" and a.slot == 52:
+        a.slot = 59  # HB 04/06, no enemies; the costume worlds are warped to
+    if a.scenario in ("twin_voice", "twin_shots") and a.slot == 52:
+        a.slot, a.warp = 20, a.warp or "7,3,3B"  # the Twin Lords (god mode): lines from fighting and being hit
     if a.scenario == "chest_pose" and a.slot == 52:
         a.slot = 8  # Twilight Town, chests 304-306 closed in 02/09
     a.room = saves[a.slot]
@@ -22420,6 +23368,14 @@ def main():
             bench.ON_START = pr_seed
     if a.human:
         bench.HUMAN[a.human] = a.human_pad
+    if a.scenario == "model_swap":
+        model_place(a, out)  # before launch; taken out at exit
+    if a.scenario in ("roxas_look", "twin_area", "look_back") or a.look or (a.scenario == "objtable_probe" and a.probe_look):
+        look_place(a, out)
+    if a.closeup:
+        closeup_place(a, out)  # before launch; taken out at exit
+    if a.scenario == "loose_look":
+        loose_place(a, out)  # before launch; taken out at exit
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
     # Test switches that change what you see, in plain words, the scenario's own included (your request 2026-12-06,
@@ -22429,13 +23385,33 @@ def main():
              "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
              "KH2COOP_NET_SIM": "simulated lag and loss",
              "KH2COOP_TEST_GEAR_EPOCH_HOLD_MS": "the friend's game takes the host's new gear set late",
-             "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction"}
-    tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if v not in ("", "0") and
+             "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction",
+             "KH2COOP_TEST_LANGUAGE": "our file checks read the game as another language",
+             "KH2COOP_PUPPET": "no copy (as after Continue Alone)"}
+    tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if (v not in ("", "0") or k == "KH2COOP_PUPPET") and
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
+    if a.scenario == "model_swap" and a.model != "none":
+        tests = tests + [{"check": "Sora rebuilt by our script", "roxas": "Roxas on Sora's skeleton"}[a.model]]
+    if a.scenario == "roxas_look":
+        tests = tests + ["the host's copy wears Roxas (look row 0x5A5A)"]
+    if a.scenario == "twin_area":
+        tests = tests + ["the copy spawned as Roxas's twin row (its files loaded with the player's)"]
+    if a.scenario == "look_back":
+        tests = tests + ["the client's Roxas, then a plain LOAD (co-op off): Sora's names back"]
+    if a.closeup:
+        tests = tests + ["Roxas's close-up as Sora's (--closeup): every base-form Sora close-up shows Roxas"]
+    if a.look and a.scenario != "twin_area":
+        tests = tests + ["Roxas's twin rows and files installed (--look): the copy spawns as Roxas"]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
         forced = ([f"--what {a.what}"] if a.what in ("fake", "faketake", "refused", "warp") else []) + (
+            ["--model none (nothing placed: the game's own Sora)"] if a.scenario == "model_swap" and a.model == "none" else []) + (
+            [f"--look-case {a.look_case}"] if (a.scenario in ("roxas_look", "twin_area") or a.look) and a.look_case != "normal" else []) + (
+            ["KH2COOP_TWIN=2 (the player area not grown)"] if a.scenario in ("twin_area", "twin_costume") and "KH2COOP_TWIN=2" in a.env else []) + (
+            [f"{e} (the language unreadable: the client plays Sora)" for e in a.env
+             if e.startswith("KH2COOP_TEST_LANGUAGE=") and len(e.split("=", 1)[1]) != 2]) + (
+            [e for e in a.env if e.startswith("KH2COOP_NEG_BUDGET_KB=")] if a.scenario == "roxas_look" else []) + (
             [f"--gs {a.gs}"] if getattr(a, "gs", None) in ("retry-mid", "down-copy") else []) + (
             [f"--reload-mid {a.reload_mid:g}"] if getattr(a, "reload_mid", 0) else []) + [
             e for e in a.env if "MISS" in e or "REMOVES_COPY" in e] + (["--live-fake"] if getattr(a, "live_fake", None) else []) + (
@@ -22460,6 +23436,8 @@ def main():
             if any("TEST_AIM=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_AIM=2 (the spell aim names an enemy no game has, TODO 1.416)"]
             if any("TEST_AIM=2" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_VOICE_MISSING=1 (Roxas's voice file asked under a missing name: Sora's voice expected)"]
+            if any("TEST_VOICE_MISSING=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_MEDAL=1 (the friend's medal and present pickups not sent to the host, TODO 1.292)"]
             if any("TEST_MEDAL=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_MEDAL=2 (the host gives one present per friend pickup, whatever its Sora holds, TODO 1.292)"]

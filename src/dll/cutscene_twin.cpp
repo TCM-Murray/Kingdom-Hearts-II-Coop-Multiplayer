@@ -43,6 +43,7 @@
 #include "grab_sync.hpp"
 #include "reaction_sync.hpp"
 #include "shared_move.hpp"
+#include "solo_copy.hpp"
 
 namespace kh2coop {
 namespace {
@@ -177,13 +178,16 @@ const char* ObjName(int objId) {
 // P_EX100 / H_EX500 by name. Pride Lands' scenes use the lion P_LK100 with the close-up H_EX640, Atlantica's
 // P_LM100 with H_EX630 (game files via OpenKH, F731 / L1601; your pick 2026-11-19, TODO 5.26). Not Sora, left out
 // on purpose: P_EX110 / H_EX510 (Roxas), P_EX130, the P_EX120_NPC_* colour variants, H_EX740/750/760 (Hayner,
-// Pence, Olette), H_EX590.
+// Pence, Olette), H_EX590. A name + "_RX" is Sora's row too: the client's game swaps each Sora row's name with its
+// Roxas twin's (solo_copy.cpp's client look), so its 0x54 reads P_EX100_RX and its lion 0x28A P_LK100_RX.
 bool IsSora(const char* name) {
     static const char* const kNames[] = {"P_EX120", "H_EX790", "P_EX100", "H_EX500",
                                          "P_LK100", "H_EX640", "P_LM100", "H_EX630"};
     if (std::strncmp(name, "ACTOR_SORA", 10) == 0) return true;
-    for (const char* n : kNames)
-        if (std::strcmp(name, n) == 0) return true;
+    for (const char* n : kNames) {
+        std::size_t k = std::strlen(n);
+        if (std::strncmp(name, n, k) == 0 && (!name[k] || std::strcmp(name + k, "_RX") == 0)) return true;
+    }
     return false;
 }
 bool IsKeyblade(const char* name) {
@@ -306,6 +310,7 @@ std::uint32_t PeerBladeObject() {
 // 5.35: the other player's object for a body or close-up stand-in in their form (L2193): the form's body (form 0 its
 // base, the resolver's own fallback) or the close-up at kPartyTable +0x26 (+2 per form 1-6). 0 = the stand-in already
 // resolves to it here (each row on its own: Anti's close-up is the base one), or no such object. `form` is checked.
+// Roxas branch: a body or close-up is the other player's character, its twin row (solo_copy.cpp), never ours.
 std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
     std::uintptr_t exe = ExeBase();
     auto entryOf = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(exe + game::kObjectEntry);
@@ -320,6 +325,8 @@ std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
             ReadAny(exe + game::kPartyTable + 0x26, &v);
         obj = v;
     }
+    std::uint32_t twin = obj && obj <= 0x7FFF ? SoloCopySceneTwinOf(obj) : obj;  // the body's or the close-up's
+    if (twin != obj) return twin;
     if (!obj || obj > 0x7FFF) return 0;
     std::uintptr_t theirs = entryOf(obj);
     return theirs && theirs != entryOf(static_cast<std::uint32_t>(standIn)) ? obj : 0;
@@ -416,14 +423,19 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
             ++actors;
             if (id > maxId) maxId = id;
             const char* name = ObjName(obj);
-            if (IsSora(name) && soraCount < kMaxTwins) soras[soraCount++] = id;
+            bool soraObj = IsSora(name);
+            if (soraObj && soraCount < kMaxTwins) soras[soraCount++] = id;
             if (IsCarpet(name) && carpetCount < kMaxTwins) carpets[carpetCount++] = id;
-            if (IsSora(name) || IsKeyblade(name)) {
+            if (soraObj || IsKeyblade(name)) {
                 if (g_twinCount == kMaxTwins) return why = "too many Sora actors", false;
-                sora = sora || IsSora(name);
+                sora = sora || soraObj;
                 g_twins[g_twinCount++] = {static_cast<std::int16_t>(id), 0};
+                // A Sora row the scene names itself (Pride Lands' lion, F731): the other player's is its twin row
+                // (Roxas in the host's game, Sora in the client's, whose names are swapped), when installed.
+                std::uint32_t twinRow = soraObj && obj > 0 ? SoloCopySceneTwinOf(static_cast<std::uint32_t>(obj)) : 0;
                 std::uint32_t peer = obj == kSoraWeapon ? g_peerBlade : obj == kActorSora ? g_peerBody
-                                   : obj == kActorSoraH ? g_peerCloseUp : 0;
+                                   : obj == kActorSoraH ? g_peerCloseUp
+                                   : twinRow != static_cast<std::uint32_t>(obj) ? twinRow : 0;
                 if (peer)
                     g_blades[g_bladeCount++] = {static_cast<std::int16_t>(id), 0, 0, static_cast<std::int16_t>(obj), peer,
                                                 false};
@@ -520,7 +532,8 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
     for (int i = 0; i < g_bladeCount; ++i) {
         const Blade& b = g_blades[i];
         Log("cutscene twin: the other player's %s (object %#x) held by actor %d (%s, for actor %d's object %#x)",
-            b.standIn == kSoraWeapon ? "Keyblade" : b.standIn == kActorSora ? "form body" : "form close-up", b.obj,
+            b.standIn == kSoraWeapon ? "Keyblade" : b.standIn == kActorSora ? "form body"
+            : b.standIn == kActorSoraH ? "form close-up" : "body", b.obj,
             b.holder, ObjName(static_cast<int>(b.obj)), b.of, static_cast<unsigned>(b.standIn));
     }
     if (g_bladeCount) Log("cutscene twin: %u ReadActors added for the other player's objects", readActors);

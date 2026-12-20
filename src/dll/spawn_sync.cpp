@@ -116,9 +116,8 @@ constexpr std::uint8_t kDecodeHandleBytes[] = {0x85, 0xC9, 0x75, 0x03, 0x33, 0xC
 // slot -1 = by object type, kind 0x1E), which only queues the files; the file pass that places the queued files in
 // the file heap and starts reading them (a summon runs it with 0 right after its preload); and whether every file of
 // the object is loaded. Bench 2026-10-24: queued alone, a Dusk's three files stayed at state 0 for 14 s.
-constexpr std::uintptr_t kObjectPreload = 0x3E0460;  // (object id, slot, kind)
-constexpr std::uint8_t kObjectPreloadBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
-                                                0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
+using game::kObjectPreload;  // (object id, slot, kind)
+using game::kObjectPreloadBytes;
 constexpr std::uint8_t kFilePassBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0x5C, 0x24, 0x30};
 constexpr std::uint8_t kObjectLoadedBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x57, 0xA0, 0xFF, 0xFF,
                                                0xA9, 0xF3, 0xFF, 0xFF, 0xFF};

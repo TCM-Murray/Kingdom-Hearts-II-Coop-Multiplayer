@@ -60,6 +60,7 @@ every use, or the pointer is only compared.
 |---|---|---|---|---|---|---|
 | solo_copy.cpp:100 g_seen[].group, :102 g_riderGroup | spawn group | ptr + room | R8+R6 | NoteRecord :117 | never (ring) | N |
 | spawn_step.cpp:55 g_actor | actor (our Sora) | ptr | R8+R7 | SpawnStepBeforeUpdate :168 | flag off at a load :156 | N |
+| roxas_voice.cpp g_added (Roxas branch, R3) | sound bank 3 (the engine's; we add it, F1483) | flag only, no pointer; a body's voice object is decoded at each line, never held | R7 (our add's done callback) + R2 (the bank list walked at each room's voices) | HookRoomVoices: BankListed | the walk misses it: flag off, added again from our buffer | N |
 | crown.cpp:56 g_player, g_playerWork | actor and its model work | ptr | R8+R7 | FieldFrame :158 | out of the field :161 | N |
 | crown.cpp:56 g_copy, g_copyWork | actor (copy) and its model work | ptr | R8+R4 | FieldFrame :158 | :161 | N |
 | crown.cpp:57 g_sceneDone[] | scene Soras | handle (compared only) | R8+R7 | SceneFrame :125 | :152 | N |
@@ -77,6 +78,7 @@ every use, or the pointer is only compared.
 | :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R10 (log Model) + R8 + R7a | - | :3296; free hook GrabSyncOnActorFree :3776 (:3781) | Y |
 | :320 g_launchBy | actor | ptr + frame | R8+R5 (60 frames) | GrabSyncCopyLaunchedBy :3552 | never | N |
 | :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2519 | only its flag is cleared | Y |
+| g_captureBank, g_captureMotion (Roxas branch, R3) | motion file a replayed grab put on our Sora (`actor+0x2B8`) | ptr + motion | R8: compared with our Sora's `+0x2B8` read again at the let go, never read through | EndStuckGrab | the next grab overwrites it; a stale one only fails the compare | N |
 | :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :4027 | :741, :4055 | N |
 | :317 g_flashes[].by, :690 g_early[].by, :2099 g_arenaBy, :2107 g_arenaParked, :2412 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :658, SendEarlyMotions :714, ArenaCall :2118, SendParkedArena :2152, PartyWarpPlace :2424 | next frame | N |
 | :405 g_victims[].grabber, :409 g_capturedBy[] | actor | ptr | R8+R6 (load epoch and map id); GrabSyncCapturesCopy only compares `g_capturedBy[1]` with a caller's fresh boss | ClearVictimsOnRoomChange :763 | on a map change or a reload of the same room (step 5d; one log line when it drops any) | N |
