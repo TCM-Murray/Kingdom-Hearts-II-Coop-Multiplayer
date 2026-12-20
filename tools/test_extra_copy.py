@@ -8837,9 +8837,10 @@ def limit_both(copies, a, out):
     return all(c.alive() and not c.crash for c in copies)
 
 
-def limit_specials(copies, who, name, walls, out):
+def limit_specials(copies, who, name, walls, out, record=0):
     """fx_sync1 --specials (TODO 1.183, research): in Limit Form, each of its four Limit commands with a full MP gauge,
     triangle mashed 8 s; four screenshots of both windows per command; the menu pages read are in the summary.
+    record N: Strike Raid's first N seconds in both windows, fx_specials_<name>_Strike_Raid_<copy>.mp4 (TODO 1.205).
     Returns the top page's commands (the menu may be left on another page). The commands are under the form's own
     'Limit' entry on the top page, not the companions' Limit on the second page."""
     base = who.game.base
@@ -8856,6 +8857,14 @@ def limit_specials(copies, who, name, walls, out):
             out.append(f"{name} {label}: not in the list")
             who.game.pad.run(["tap", "circle", "wait", "300"])
             continue
+        if record and cmd == 0x2C0:  # the watcher between its camera and the doer: the throw in its frame
+            watcher, d = next(c for c in copies if c is not who), who.game.sora()
+            cam = struct.unpack("<3f", peek.read(watcher.game.h, watcher.game.base + 0x718C60 + 0x18, 12))  # F row 506
+            k = 350.0 / max(1.0, math.hypot(cam[0] - d[0], cam[2] - d[2]))
+            bench.debug(watcher.name, 15, d[0] + (cam[0] - d[0]) * k, d[1], d[2] + (cam[2] - d[2]) * k, fmt="<Iifff")
+            time.sleep(1.0)  # the camera settles behind it
+        recs = {c.name: record_window(c, os.path.join(OUT, f"fx_specials_{name}_Strike_Raid_{c.name}.mp4"), record)
+                for c in copies} if record and cmd == 0x2C0 else {}
         who.game.pad.run(["tap", "cross", "wait", "300"])
         for step in range(16):
             who.game.pad.run(bench.MASH_TRIANGLE)
@@ -8863,11 +8872,14 @@ def limit_specials(copies, who, name, walls, out):
                 for c in copies:
                     bench.screenshot(c.hwnd, os.path.join(OUT, f"fx_specials_{name}_{label.replace(' ', '_')}_{step // 4}_{c.name}.png"))
         time.sleep(3)
+        for c in copies if recs else ():
+            recs[c.name].wait(record + 30)
+            bench.user32.SetWindowPos(c.hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, 3)
         new = who.since(m)
         used = [l[l.find("command 0x"):][:30] for l in new if "carries out command" in l]
         body = {}
         for l in new:  # the form body's own script calls the trap log shows (first of each kind, with its repeats)
-            if re.search(r"by P_EX100\w*_KH1F", l) and " trap " in l:  # a costume world's body too
+            if re.search(r"by P_EX100\w*_KH1F", l) and " trap " in l:  # a costume world's or Roxas's body too
                 k = l.split(" trap ", 1)[1].split("(", 1)[0]
                 body[k] = body.get(k, 0) + 1
         out.append(f"{name} {label}: commands {used[:8]}; body script trap lines {body or 'none'}")
@@ -8941,7 +8953,7 @@ def fx_sync1(copies, a, out):
                             time.sleep(0.5)
                     continue
                 time.sleep(4)  # the change
-                top = limit_specials(copies, who, name, walls, out) if a.specials and f == 3 else None
+                top = limit_specials(copies, who, name, walls, out, a.record) if a.specials and f == 3 else None
                 for key in (("right", "left", "circle") if top else ()):  # back on the top page for the Revert
                     if menu_page(who)[1] != top:
                         who.game.pad.run(["tap", key, "wait", "1000"])
@@ -23127,7 +23139,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
-    ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; roxas_client: from the load
+    ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; roxas_client: from the load; fx_sync1 --specials: Strike Raid's
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
     ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "no-closeup", "game-table"), default="normal")  # roxas_look / roxas_client; not normal = FORCED FAILURE CASE
