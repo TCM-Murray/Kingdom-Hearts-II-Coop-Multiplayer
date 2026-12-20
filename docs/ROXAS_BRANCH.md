@@ -118,7 +118,9 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF56 | In one bench run (save 59) a world ally in the party limited the Drive menu: with Jack only Valor and Final, with Tron only Master and Final; Timeless River offered all five. | one-copy bench `roxas_client --warp` | 2026-12-20 |
 | RF57 | In `P_EX100_TR` the glow group (0) lies on the suit group (1): each of its 778 vertices sits on one of group 1's, 734 of them with a quarter of its UVs. Its normals are in each vertex's heaviest bone's frame, the first one listed. | OpenKH reader on this PC's game files | 2026-12-20 |
 | RF58 | In 11/01 the player file area is 0x419A00 bytes and Sora's files there span 0x400800, about 100 KB free, in one bench run with save 59's Keyblade. | one-copy bench `roxas_client --warp`, area read | 2026-12-20 |
-| RF59 | Under a twin name, Sora's own `P_EX100_TR` with its HD set draws only its glow and alpha groups, no suit or face: unchanged, zero-padded or rebuilt by our writer. His Master and Final files there draw whole, also rebuilt, Master's glow group even made from its suit group (RF57). | three one-copy benches `roxas_client --warp 11,01` | 2026-12-20 |
+| RF59 | Under twin names, loose, Sora's Space Paranoids files draw only their glow and alpha groups in the base body's slot, base or Master file alike, and whole in a form's slot. With their HD alpha doubled (128 to 255, 0 kept) the base draws like the game's own there, lines glowing. | five one-copy benches `roxas_client --warp 11,01` | 2026-12-20 |
+| RF60 | So the loose path reads HD alpha with 255 as opaque, and the base body's slot drops an opaque group's texels under it; the game's own pkg copies of those textures (alpha 128) draw whole. | five one-copy benches `roxas_client --warp 11,01` | 2026-12-20 |
+| RF61 | Rebuilt by our writer (OpenKH's, normals kept), Sora's Space Paranoids Master and Final files draw whole in their slots; Master's glow group made from its suit group by RF57's rule (smooth normals, a quarter of its UVs) draws like his own. | one-copy benches `roxas_client --warp 11,01` | 2026-12-20 |
 
 ## Leads (RL)
 
@@ -434,8 +436,10 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 - Your picks: try the real glow, one bounded try (the painted lines stay if it fails); the colours into `make_roxas`
   now. Nothing reaches real play yet: the DLL's swap and the copy name only the 13 normal pairs.
 - Glow try (scratch, three benches in 11/01, Sora's own files under twin names): the made glow layer draws like
-  Sora's in Master (RF59), but his base file breaks under a twin name, even unchanged (RF59, cause unknown), and the
-  area has about 100 KB free (RF58). Roxas's twin already takes 32 KB of it; a glow copy of his clothes (about 1160
-  triangles with normals, our packer's ~66 bytes each) plus a gradient picture is estimated at 90-100 KB more. Paused
-  for your pick.
-- Next: your pick on the glow; the DLL's twin list; packaging with `multi` (RL11).
+  Sora's in Master (RF61); the base slot dropped his opaque groups for their alpha 128 (RF59, RF60: 255 draws whole),
+  and the area has about 100 KB free (RF58). Roxas's twin already takes 32 KB of it; a glow copy of his clothes (about 1160
+  triangles with normals, our packer's ~66 bytes each) plus a gradient picture is estimated at 90-100 KB more. Your
+  pick: keep researching (the base slot first, then a glow group on the line triangles only, and the DLL growing the
+  area for the client's own body).
+- Next: the Roxas glow twin (Sora's layout: glow group, then the line triangles in an alpha group; suit alpha 255,
+  lines 0); the DLL's twin list and the client's area; packaging with `multi` (RL11).
