@@ -102,7 +102,7 @@ bool g_fxOn = false;      // the SeqEffect guard is installed, so effects may be
 constexpr std::int16_t kSoraWeapon = 573;    // SORA_WEAPON_R (F100)
 constexpr std::uint32_t kObjPlayer = 0x236;  // the player placeholder object (solo_copy.cpp)
 constexpr std::uint32_t kSoraBody = 0x54;     // P_EX100, Sora's base body
-constexpr std::uint32_t kSoraCloseUp = 0x108; // H_EX500, Sora's base close-up (RF46)
+constexpr std::uint32_t kSoraCloseUp = 0x108; // H_EX500, Sora's base close-up (F1463)
 constexpr int kPutIds = 96;                  // CacheClear: a byte per actor id from +6 (OpenKH Event.cs)
 std::uint32_t g_peerBlade = 0;  // the other player's Keyblade object in this scene, 0 = the game's pick for both
 // TODO 5.35 (your pick 2026-12-02: same as crowns): the body and close-up stand-ins too, which each game resolves by its

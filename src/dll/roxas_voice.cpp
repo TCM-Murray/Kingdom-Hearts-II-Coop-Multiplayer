@@ -1,5 +1,5 @@
-// Roxas's battle voice (Roxas branch, session R3: RF66-RF68, RL20-RL26; your pick B 2026-12-20). Prologue Roxas's
-// voice file goes into voice bank 3, which the game never fills (its party slots are banks 0-2, RL21), and each line
+// Roxas's battle voice (Roxas branch, session R3: F1483-F1485, L2422-L2428; your pick B 2026-12-20). Prologue Roxas's
+// voice file goes into voice bank 3, which the game never fills (its party slots are banks 0-2, L2423), and each line
 // a Roxas body asks (its row's model name ends "_RX": the copy in the host's game, the client's own bodies) plays his
 // own line for the same moment from bank 3. A moment he has no line for, or a raw line number, stays silent; while
 // bank 3 isn't loaded, his body speaks with Sora's voice as before.
@@ -19,11 +19,11 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kRoxasBank = 3;
-constexpr std::uintptr_t kVoiceObjectAt = 0xD78;     // the voice object the body's spawn makes inside it (RL22)
+constexpr std::uintptr_t kVoiceObjectAt = 0xD78;     // the voice object the body's spawn makes inside it (L2424)
 constexpr std::uintptr_t kMomentCallerSize = 0xB0;   // both kMomentVoice callers are shorter (Ghidra)
-constexpr std::uint32_t kRoxasCharacter = 14;        // his rows in the voice table (RL23)
+constexpr std::uint32_t kRoxasCharacter = 14;        // his rows in the voice table (L2425)
 constexpr std::uint32_t kTwinBase = 0x5A5A;          // Roxas's base twin row (solo_copy.cpp kTwins): none, no Roxas body
-constexpr int kReadTimeout = 600;                    // frames: kReadFile skips silently when exe+0x154B40() is set (RL20)
+constexpr int kReadTimeout = 600;                    // frames: kReadFile skips silently when exe+0x154B40() is set (L2422)
 constexpr int kReadTries = 3;                        // reads asked before giving up for the session
 constexpr std::uint8_t kRoomVoicesBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20};
 constexpr std::uint8_t kVoiceMomentBytes[] = {0x40, 0x53, 0x56, 0x48, 0x83, 0xEC, 0x58};
@@ -48,7 +48,7 @@ enum : int { kNotRead, kReading, kRead, kFailed };
 bool g_on = false, g_debug = false;
 char g_path[64] = {};
 // The file, read once and kept for the session: bank 3 is added again from it when the bank list loses it. The engine
-// keeps its own copy (the game frees its read buffer right after its adds, RL26), so this is only for those re-adds.
+// keeps its own copy (the game frees its read buffer right after its adds, L2428), so this is only for those re-adds.
 void* g_buffer = nullptr;
 std::uint32_t g_bufferSize = 0;
 // Set on the game's loader and sound threads, read on the game thread.
@@ -87,7 +87,7 @@ bool BankListed() {
     return false;
 }
 
-// The party voice slot holding this character: its index is its bank (RL21); -1 none.
+// The party voice slot holding this character: its index is its bank (L2423); -1 none.
 int SlotBank(std::uint16_t character) {
     for (int k = 0; k < 3; ++k) {
         std::uint32_t flags = 0, who = 0;
@@ -210,7 +210,7 @@ void __fastcall HookBodyVoice(std::uintptr_t body, std::int32_t line, std::int32
     if (line >= 0) g_realBodyVoice(body, line, priority);
 }
 
-// Debug: each voice channel the engine starts (bank, line), once, and per bank the frames one plays in (RF67).
+// Debug: each voice channel the engine starts (bank, line), once, and per bank the frames one plays in (F1484).
 void LogChannels() {
     std::uint64_t now[16] = {};
     int count = 0;

@@ -23,8 +23,8 @@
 // its own model and .a.us (Roxas, the prologue face) and Sora's motions. The room asks the twin's two files with the
 // player's, into the player's group: an actor's group is its model's listed group (F352), and the Keyblade, motions
 // and effects it shares with our Sora sit in that group and the next (F378, L138). The player file area has about
-// 82 KB free (RF35), so it grows by the two files' sizes in the rooms that ask them (your pick 2026-12-19; the size
-// is a reservation, RL13, RL15). The copy is then spawned as the twin once both files are loaded, else as before.
+// 82 KB free (F1452), so it grows by the two files' sizes in the rooms that ask them (your pick 2026-12-19; the size
+// is a reservation, L2415, L2417). The copy is then spawned as the twin once both files are loaded, else as before.
 
 #include "solo_copy.hpp"
 
@@ -106,7 +106,7 @@ Ride g_rides[16] = {};
 int g_rideCount = 0;
 // The twin rows: (Sora's row, its twin), as tools/make_roxas writes them. A twin is used only when its row is in the
 // table. The bodies first (each world's base and Drive Forms, as make_roxas lists them), then the close-ups (base,
-// Valor, Wisdom, Master, Final, Limit: RF46), which load no .a. file.
+// Valor, Wisdom, Master, Final, Limit: F1463), which load no .a. file.
 constexpr std::uint32_t kTwins[][2] = {
     {0x54, 0x5A5A}, {0x55, 0x5A5B}, {0x56, 0x5A5C}, {0x57, 0x5A5D}, {0x58, 0x5A5E}, {0x59, 0x5A5F}, {0x95D, 0x5A60},
     // the costume worlds' bodies: Halloween Town (NM), Space Paranoids (TR), Timeless River (WI), Christmas Town (XM)
@@ -126,7 +126,7 @@ constexpr int kTwinCount = static_cast<int>(std::size(kTwins)), kBodyTwins = 36;
 static_assert(kTwins[kBodyTwins - 1][0] == 0x28A && kTwins[kBodyTwins][0] == 0x108, "kBodyTwins: the last body, then the first close-up");
 constexpr std::uint32_t kTwinIdFirst = 0x5A5A, kTwinIdLast = 0x5AFF;  // make_roxas's twin ids (the drift check's range)
 constexpr int kPlayerGroupFirst = 0x8FC, kPlayerGroupLast = 0x95F;  // the player file area's groups (L141)
-constexpr std::uint16_t kPlayerFileKind = 4;  // the kind the room asks the player's .a.us with (RL14)
+constexpr std::uint16_t kPlayerFileKind = 4;  // the kind the room asks the player's .a.us with (L2416)
 int g_twinMode = 1;  // KH2COOP_TWIN: 1 ask the twin's files and grow the area, 0 off, 2 ask without growing (bench)
 std::uint32_t g_areaBase = 0, g_areaWritten = 0;  // the member table's player area size, and the one we wrote
 bool g_copyTwin = false;  // the copy of this room was spawned as a twin row
@@ -223,9 +223,9 @@ std::uintptr_t PlayerAreaFile(const char* name, bool prefix) {
 }
 
 // The player file area: the member table's size plus extra; returns the size before. A size we didn't write is the
-// member table's new one (a world change, RL13).
+// member table's new one (a world change, L2415).
 // shortcut: a new member table size equal to the one we wrote is taken as ours (that world loses the grow: the files
-// overflow the area and move, no crash, RL15); remember the world instead if it ever shows.
+// overflow the area and move, no crash, L2417); remember the world instead if it ever shows.
 std::uint32_t SetPlayerArea(std::uint32_t extra) {
     auto* at = reinterpret_cast<volatile std::uint32_t*>(ExeBase() + game::kPlayerAreaSize);
     std::uint32_t now = *at;
@@ -237,7 +237,7 @@ std::uint32_t SetPlayerArea(std::uint32_t extra) {
 }
 
 // After the room asked the player's files: the twin's model and .a.us into the player's group, by the names its row
-// holds now, as the game asked ours (exe+0x3E0660: find-or-add, then the .a.us with the player's kind, RL14).
+// holds now, as the game asked ours (exe+0x3E0660: find-or-add, then the .a.us with the player's kind, L2416).
 void AskTwinFiles() {
     std::uint32_t own = ReadExe<std::uint16_t>(kCharObjects), twin = TwinOf(own);
     std::uintptr_t ownRow = ObjRow(own), twinRow = twin != own ? ObjRow(twin) : 0;
@@ -271,7 +271,7 @@ void AskTwinFiles() {
         twinAus, group, kPlayerFileKind, 0);
     std::uintptr_t m = PlayerAreaFile(twinModel, false), a = PlayerAreaFile(twinAus, false);
     std::uint64_t extra = (m ? ReadAt<std::uint64_t>(m + 0x50) : 0) + (a ? ReadAt<std::uint64_t>(a + 0x50) : 0);
-    // The game sized the area for Sora's own files. In the client's game its own body is Roxas (larger, RF65) and the
+    // The game sized the area for Sora's own files. In the client's game its own body is Roxas (larger, F1482) and the
     // twin Sora's, so the area needs Roxas's size more, as in the host's game: grow by the larger of the two pairs.
     std::uint64_t ownSize = ReadAt<std::uint64_t>(mdl + 0x50) + ReadAt<std::uint64_t>(aus + 0x50);
     if (ownSize > extra) extra = ownSize;
@@ -393,7 +393,7 @@ void SoloCopyInit() {
 }
 
 // obj/<name>.mdlx and, for a body (not a close-up), obj/<name>.a.<lang> are installed (the size call gives 0 for a
-// missing file, RL15).
+// missing file, L2417).
 bool BodyFilesInstalled(const char* name, const char* lang, bool effects) {
     auto size = reinterpret_cast<std::int64_t(__fastcall*)(const char*)>(ExeBase() + game::kFileSize);
     char model[48], aus[56];
@@ -442,7 +442,7 @@ std::uint32_t SoloCopyTwinOf(std::uint32_t objId) { return g_copyTwin ? TwinInst
 
 // Roxas branch: a scene's other-player body or close-up (cutscene_twin's PeerFormObject): its twin while the base body's
 // twin is installed too. One whose own twin file is missing stays Sora's, so in the host's game the other player can
-// then be Roxas in wide shots and Sora in close-ups (RF49; the package ships all the files). No room copy needed: a
+// then be Roxas in wide shots and Sora in close-ups (F1466; the package ships all the files). No room copy needed: a
 // scene can play before the room's copy is made.
 std::uint32_t SoloCopySceneTwinOf(std::uint32_t objId) {
     return TwinInstalled(kTwins[0][0]) != kTwins[0][0] ? TwinInstalled(objId) : objId;
@@ -456,7 +456,7 @@ void LookNote(int reason, const char* text) {
 
 // Roxas branch: the client's own Roxas (your pick 2026-12-19: the client always plays Roxas, the host Sora). With co-op
 // on in the client's game, each pair's model names (row +8) are swapped: the game itself then loads Roxas's files for
-// the player's every body, his HUD face included (RF30, RF31), and the twins, which the host's copy wears, hold Sora's.
+// the player's every body, his HUD face included (F1447, F1448), and the twins, which the host's copy wears, hold Sora's.
 // Decided by the names read, so co-op going off (a plain LOAD, NEW GAME) puts Sora's back. Changed only while no file
 // is listed in the player file area (the title, before a save's room asks the player's, F347): files asked by one name
 // under a body built by the other would mix (F352). Every pair or none: a missing Roxas file keeps the client Sora.

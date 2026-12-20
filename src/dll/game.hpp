@@ -31,8 +31,8 @@ constexpr std::uintptr_t kSystemFx = 0x2AE7508;  // the holder of 00effect.bar's
 // The file list.
 constexpr std::uintptr_t kAskFile = 0x39DF10;   // (path, group, u16 kind, size; 0 = the file's own): one file asked into a
                                                 // group, as the Limit preload asks a Limit's BAR with (path, 5000, 7) (L307)
-constexpr std::uintptr_t kFileSize = 0x3A09B0;  // (path) -> s64: the file's size, 0 if it isn't there (RL15)
-// u32: the player file area's size (groups 0x8FC-0x95F), set per world from the member table memt (RL13, RF35)
+constexpr std::uintptr_t kFileSize = 0x3A09B0;  // (path) -> s64: the file's size, 0 if it isn't there (L2417)
+// u32: the player file area's size (groups 0x8FC-0x95F), set per world from the member table memt (L2415, F1452)
 constexpr std::uintptr_t kPlayerAreaSize = 0x29FB430;
 constexpr std::uintptr_t kFindOrAdd = 0x39E000;  // (name, group, size; 0 = the file's own): a file's entry, listed or new (L138)
 constexpr std::uintptr_t kLanguage = 0x8EC5D0;  // the language folder's name as the Limit paths use it (L307)
@@ -55,19 +55,19 @@ constexpr std::uintptr_t kLeave = 0x400990;         // (member, float fade): it 
 constexpr std::uintptr_t kBringBack = 0x400440;     // (): builds everyone on the bring-back list again
 constexpr std::uintptr_t kRunningLimit = 0x2A24CC0;  // the running Limit's object, 0 none (+0x18 its effect holder)
 
-// Battle voices (Roxas branch notes, RF66-RF68, RL20-RL26).
-constexpr std::uintptr_t kRoomVoices = 0x3CDD60;   // (task): each room's voice load, one bank per party slot (RL21)
-constexpr std::uintptr_t kVoiceMoment = 0x3CDB60;  // (character, moment, other, &priority) -> line or -1: the vtbl pick (RL23)
+// Battle voices (Roxas's, TODO 3.30: F1483-F1485, L2422-L2428).
+constexpr std::uintptr_t kRoomVoices = 0x3CDD60;   // (task): each room's voice load, one bank per party slot (L2423)
+constexpr std::uintptr_t kVoiceMoment = 0x3CDB60;  // (character, moment, other, &priority) -> line or -1: the vtbl pick (L2425)
 constexpr std::uintptr_t kMomentVoiceA = 0x3D5180;  // (?, body, moment, priority): kVoiceMoment, then kBodyVoice
 constexpr std::uintptr_t kMomentVoiceB = 0x3D69B0;  // (body, moment, priority): the same
-constexpr std::uintptr_t kBodyVoice = 0x3DAD90;    // (body, line, priority): queues a line on the body's voice object (RL22)
-constexpr std::uintptr_t kBodyVoiceObject = 0xBB4;  // body: u32 handle of its voice object (+0x20 its bank, RL22)
+constexpr std::uintptr_t kBodyVoice = 0x3DAD90;    // (body, line, priority): queues a line on the body's voice object (L2424)
+constexpr std::uintptr_t kBodyVoiceObject = 0xBB4;  // body: u32 handle of its voice object (+0x20 its bank, L2424)
 constexpr std::uintptr_t kReadFile = 0x3A0B30;     // (path, buffer, done(data, size, arg), arg): a read, done on completion
-constexpr std::uintptr_t kAddVoiceBank = 0x1DF0E0;  // (bank, data, size, done(arg), arg): queues a voice bank's register (RL24)
-constexpr std::uintptr_t kVoiceLanguage = 0x716750;  // s32: battle voices from voice/jp when 0 or 7, else voice/us (RL20)
+constexpr std::uintptr_t kAddVoiceBank = 0x1DF0E0;  // (bank, data, size, done(arg), arg): queues a voice bank's register (L2426)
+constexpr std::uintptr_t kVoiceLanguage = 0x716750;  // s32: battle voices from voice/jp when 0 or 7, else voice/us (L2422)
 constexpr std::uintptr_t kSoundBanks = 0x713450;    // the sound banks' list head: +8 next, +0x48 number, +0x4C kind (-1 voice)
-constexpr std::uintptr_t kVoiceSlots = 0x2A244A8;  // 3 party voice slots, 12 bytes: flags (bit 0 used), character, voice number; slot n = bank n (RL21)
-constexpr std::uintptr_t kVoiceChannels = 0xAD93B0;  // the voices playing: next = handle at +0x20; +0x10 line, +0x18 bank (s64), +0x35 type 5 (RF67)
+constexpr std::uintptr_t kVoiceSlots = 0x2A244A8;  // 3 party voice slots, 12 bytes: flags (bit 0 used), character, voice number; slot n = bank n (L2423)
+constexpr std::uintptr_t kVoiceChannels = 0xAD93B0;  // the voices playing: next = handle at +0x20; +0x10 line, +0x18 bank (s64), +0x35 type 5 (F1484)
 
 // An actor's motion: +0x180 the motion it plays, +0x2B8 the other file's motion set it plays from (a capture source,
 // 0 = its own). A motion set: +4 s32 its entry count, entry n at +0x10 + 16 n with its handle at +8 (F726, L1593).

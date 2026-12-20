@@ -790,7 +790,7 @@ void ThirdInit() {
 
 // Copies a SEQD layout into g_smallFace with every part's quad scaled by g_faceScale (around the
 // layout's origin, which the widget places in its ring) and its animations' moves left out, so every face sits where
-// Sora's does (his are 0; the prologue Roxas's 6 down, made for the big gauge, sank him into the ring: RF32). Null if
+// Sora's does (his are 0; the prologue Roxas's 6 down, made for the big gauge, sank him into the ring: F1449). Null if
 // it doesn't look like one.
 void* ScaledFace(const std::uint8_t* src) {
     std::uint32_t h[12];
