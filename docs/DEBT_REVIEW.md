@@ -228,7 +228,7 @@ Then aim it at the two P0 crashes:
 
 ### Step 4: the two-PC check of the Roxas branch
 
-The client plays Roxas (TODO 3.30), from branch `roxas-client-model`. One row per `src` change, so a failure
+The client plays Roxas (TODO 3.30), merged into main by PR #7 (8f7d033). One row per `src` change, so a failure
 points at its commits. The friend package with his files comes first (after the PR's merge, your pick 2026-12-20).
 
 | Area | Commits | Bench on this PC | What to see on two PCs |

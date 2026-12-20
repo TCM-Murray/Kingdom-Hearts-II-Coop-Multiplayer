@@ -6101,3 +6101,9 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   are a patch, `build/bench/pr7_fix4_scene_revert.patch` (applies to bf6ea2d). Debt counts at bf6ea2d: `__try` 392,
   hooks 190, `shortcut:` 78, private `Read` 0 (all =), lines 58,753. Rows touched: TODO 3.30, 5.39 (new);
   VERIFIED_OFFSETS F1490 (new), L2430; DEBT_REVIEW section 4, step 4 (three rows).
+- PR #7 merged by you with a merge commit (8f7d033; parents 95c1c4d and 35b13c5). The branch deleted here and on
+  GitHub, the worktree `kh2coop-main` removed (clean; only build output), main pulled. 481e0a3 (the resume point,
+  never pushed) dropped: this entry's commit rewrites it. The friend package (3.30) needs new work: `make_roxas`
+  writes a whole `00objentry.bin` (bench only, it would wipe other mods' rows) and 569 files, 916 MB (833 MB of HD
+  `.dds`); a sample says about 212 MB zipped. OpenKH's Mods Manager has an `objentry` list patch (add or overwrite
+  rows by id, `OpenKh.Patcher/PatcherProcessor.cs`).
