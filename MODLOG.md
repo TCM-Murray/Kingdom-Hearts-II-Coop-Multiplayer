@@ -6068,3 +6068,10 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   moment and body hooks, the twin's object preload), `shortcut:` 78 (main 77; +1, the member table size taken as
   ours), private `Read` 0, lines 58,730 (main 58,022). Rows touched: TODO 3.30 (new), 1.421; VERIFIED_OFFSETS
   F1418-F1489, L2403-L2429 (moved), the two keyed rows.
+- On your word: main pushed (b3cf78b..95c1c4d), the pre-push hook deleted, the branch pushed, PR #7 "Roxas model for
+  Client" opened (mergeable). Your ultrareview of it found four issues, all confirmed in the code: (1) the client's
+  game no longer twins Pride Lands scenes (the lion rows' swapped `_RX` names miss `IsSora`); (2) the client look and
+  the twins are judged missing in a non-English game: the DLL falls back to `.a.fm`, the game to `.a.us` (L2430), and
+  the friend's game is Spanish (F277); (3) after Continue Alone the player area shrinks to Sora's size while the
+  client's body stays Roxas (Space Paranoids' body is larger, F1482); (4) with twins installed the form-revert net
+  (L2192) never fires, so a reverted form keeps the old form's body. None fixed yet.
