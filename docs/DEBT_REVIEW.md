@@ -249,6 +249,7 @@ points at its commits. The friend package with his files comes first (after the 
 | Pride Lands' lion: Sora's own lion under twin rows, recoloured to look (b) (`solo_copy.cpp` kTwins; `tools/make_roxas` step 5) | e5762ca | `twin_costume --look --worlds LK` PASS 2/2, frames you approved | In Pride Lands: your lion plain, the friend's with the blond mane and greyer fur, on both screens and on the HUD |
 | The client look's `.a.` check follows the game's language rule (`solo_copy.cpp` AusPath; PR #7 review) | cd5396e | `twin_area --env KH2COOP_TEST_LANGUAGE=sp` PASS 14/14; forced `=x`: the client plays Sora | The friend's Spanish game: the client look on (its log: installed, base `obj/P_EX100_RX.a.us`), Roxas on both screens |
 | With no copy, the player area keeps room for the client's Roxas body (`solo_copy.cpp` AskTwinFiles; PR #7 review) | bf2a42b | `twin_costume --look --worlds TR --env KH2COOP_PUPPET=0` PASS 5/5; forced `KH2COOP_TWIN=2`: 24 KB short | Continue Alone, then Space Paranoids: the friend's Roxas loads, no crash, in Drive Forms too |
+| Pride Lands' scenes in the client's game: the lion rows' `_RX` names count as Sora's, a row a scene names gets its twin (`cutscene_twin.cpp` IsSora; PR #7 review) | bf6ea2d | `twin_lk --look` PASS (each game's other lion its twin row), shots you approved | A Pride Lands scene on both PCs: two lions on each screen, the friend's with the blond mane |
 
 ## 5. How the numbers were counted
 

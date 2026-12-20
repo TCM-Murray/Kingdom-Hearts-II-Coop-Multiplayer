@@ -6095,3 +6095,9 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   cause not found, the only known difference: two DLL builds ran during it) and timed out: rerun. Batch 6 overlapped another session's game copies: lk_plain rerun alone, PASS. Debt
   counts at 04bd9ca: `__try` 392, hooks 190, `shortcut:` 78, private `Read` 0 (all =), lines 58,748 (58,772 with (1)
   and (4) in the tree).
+- Your answers: the lion look approved, (4) left open, benches still count as the in-game check (from today). (1)
+  committed alone, bf6ea2d, after a bench of its own build (ca59b0ced175, the old `PeerFormHolds` path back):
+  `twin_lk --look` PASS, `twin_form --look --form-cases 3,0` PASS. (4) is TODO 5.39 (new); its code and bench labels
+  are a patch, `build/bench/pr7_fix4_scene_revert.patch` (applies to bf6ea2d). Debt counts at bf6ea2d: `__try` 392,
+  hooks 190, `shortcut:` 78, private `Read` 0 (all =), lines 58,753. Rows touched: TODO 3.30, 5.39 (new);
+  VERIFIED_OFFSETS F1490 (new), L2430; DEBT_REVIEW section 4, step 4 (three rows).
