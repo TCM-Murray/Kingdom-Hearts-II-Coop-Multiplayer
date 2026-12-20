@@ -58,7 +58,8 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | Close-ups: Sora's six close-up rows get twins; the client's swap covers them (all 13 pairs or none, a close-up needing no `.a.` file), and a scene's other-player close-up is its twin row (`solo_copy.cpp`, `cutscene_twin.cpp` PeerFormObject) | c3000b9 | `twin_form --look` PASS for host Limit / friend base and host base / friend Limit, recorded, file lists checked; forced no-closeup (client all Sora; the friend's close-up Sora in the host's game; no crash); `twin_area` 10/10, `look_back` 3/3 PASS | In a scene's close-ups, the friend as Roxas's close-up model and you as Sora's, on both PCs; nothing else changes |
 | Roxas's form files: each twin in its own body's file, the Wisdom and Limit Form scripts kept (`tools/make_roxas` only, no `src`) | 228345b | `twin_shots --look` PASS: 29 Wisdom shots sent, made and hitting | His Wisdom shots seen and hurting in both games; Limit Form's (not benched: not in save 20) |
 | Costume worlds: their 46 twin pairs in the DLL's list, the client's player area grown by its own body, a twin list check (`solo_copy.cpp`) | 1d31519 | `twin_costume --look` PASS 20/20 | In each costume world: you as that world's Sora, the friend as its Roxas, on both screens, through Drives and Reverts |
-| Roxas's battle voice: bank 3 for his body (`roxas_voice.cpp`, `kh2coop.cpp`, `game.hpp`) | (next commit) | `twin_voice --look` PASS + forced missing file | His voice on both PCs for his body, Sora's for yours; a Japanese-language game keeps Sora's voice for him |
+| Roxas's battle voice: bank 3 for his body (`roxas_voice.cpp`, `kh2coop.cpp`, `game.hpp`) | 5b35d73 | `twin_voice --look` PASS + forced missing file | His voice on both PCs for his body, Sora's for yours; a Japanese-language game keeps Sora's voice for him |
+| A freeze's let-go (grab and idle in one frame) frees the friend's body from the grabber's file: no T-pose after the Twin Lords' freeze (`grab_sync.cpp`, `main`'s bug too) | (the T-pose commit) | `twin_shots --look` (freed at the let-go), your run as Roxas (the Lords' own grabs unchanged) | The friend frozen or burned by the Twin Lords, then hit or attacking: no T-pose; other bosses' grabs end as before |
 
 ## Findings (RF)
 
@@ -499,3 +500,17 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   20/20: in Halloween Town, Christmas Town, Space Paranoids and Timeless River both games show the host as that
   world's Sora and the client as its Roxas, through a Drive and a Revert by each; 100 KB or more left in the area; no
   drift.
+- T-pose and the push in Wisdom (both with plain Sora too, so `main`'s): you saw the T-pose twice (B, 17:21:03 with
+  Roxas, then with Sora). After the Blizzard Lord's freeze (`B_AL120`, F266: a grab and an idle in one frame) the
+  friend's body keeps the grabber's motion file with the grab flag off, and our let-go only freed a body whose flag is
+  still on (no let-go in the older logs had this case). The gold mark is the game's lock-on: in one plain run on
+  `main`'s DLL the friend's lock-on sat 4 s on a `B_AL120` 94 to 250 units from him while he slid 190 to 420 units
+  each quarter second; the host's lock-on took only the Lords. The largest moves (641, 396, 268) came with no target,
+  so that freeze object isn't the only cause of the push. Fix (`grab_sync.cpp` EndStuckGrab): the replayed grab's
+  motion file and motion are recorded, and a body still on both at the let-go is freed even with its flag off.
+  `twin_shots --look`: at the freeze's let-go freed, half a second later its own file (51 shots made and hitting).
+  Your run as Roxas (`twin_shots --look --human B`): no freeze landed on you; the Lords' 5 own grabs ended on his own
+  file; your lock-on near targets were the Lords' Fiery Globes and Icy Cubes (real Heartless), and the host's own
+  lock-on took a `B_AL120` too. Your call: the lock-on push was the bench's scripted shots, no fix. Anti Form worked
+  as Roxas, with its particles (you). Sora (or Roxas) is immune to the bosses' freeze and burn; only companions get
+  them (you): so the Lords freezing the friend's copy, as a companion, is itself our bug (not fixed). Debt counts: `__try` 392, hooks 188, `shortcut:` 78 (all =).

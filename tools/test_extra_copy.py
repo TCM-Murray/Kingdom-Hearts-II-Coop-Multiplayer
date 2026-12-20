@@ -22829,6 +22829,57 @@ def aim_of(c):
     return bench.model_of(c, t), math.dist(struct.unpack("<3f", peek.read(c.game.h, t + 0x70, 12)), mine), mine
 
 
+def shots_human(copies, a, out):
+    """twin_shots --human B: you play the friend's Roxas (or Sora without --look); the host stands. Every 0.25 s, with
+    the time of day: each game's lock-on target and its distance, and the friend's move since the last sample; a
+    screenshot of both windows each time the friend's target turns to something not a Lord within 300 units (up to
+    12). Until you close your window or --seconds (default 900). Reported: those moments, the moves per target kind,
+    the friend's Drives and each grab let-go (the T-pose fix: freed from the grabber's file). PASS = no crash."""
+    import re
+    you = copies[0] if a.human == "A" else copies[1]
+    friend = copies[1]
+    print(f"READY: copy {you.name} is yours: fight the Lords, Drive into Wisdom, shoot; close its window when done",
+          flush=True)
+    end = time.time() + (a.seconds if a.seconds != 420 else 900)
+    last, aims, near_prev, shots_taken, moments = None, [], False, 0, []
+    while time.time() < end and you.alive() and not any(c.crash for c in copies):
+        time.sleep(0.25)
+        try:
+            (hm, hd, _), (fm, fd, fpos) = [aim_of(c) for c in copies]
+        except OSError:  # a window closed between the check and the read
+            break
+        step = math.dist(fpos, last) if last else 0.0
+        last = fpos
+        aims.append((hm, fm, step))
+        near = fm != "-" and not fm.startswith("B_AL100") and fd < 300
+        if near and not near_prev:
+            stamp = time.strftime("%H:%M:%S")
+            moments.append(f"{stamp}: the friend's lock-on on {fm} {fd:.0f} away (host's: {hm})")
+            if shots_taken < 12:
+                for c in copies:
+                    if c.alive():
+                        bench.screenshot(c.hwnd, os.path.join(OUT, f"shots_human_{shots_taken}_{c.name}.png"))
+                shots_taken += 1
+        near_prev = near
+        for c in copies:
+            c.lines()
+    out.append(f"lock-on on something not a Lord within 300 units: {len(moments)} times")
+    out.extend("  " + m for m in moments[:40])
+    lord = lambda m: m.startswith("B_AL100")
+    for label, pick in (("a Lord", lord), ("not a Lord", lambda m: m != "-" and not lord(m)), ("nothing", lambda m: m == "-")):
+        steps = sorted(round(st) for _, fm, st in aims if pick(fm))
+        out.append(f"friend's lock-on on {label}: {len(steps)} samples, moves over 300: {sum(x > 300 for x in steps)}, "
+                   f"largest {steps[-5:]}")
+    out.append(f"friend's targets {sorted({fm for _, fm, _ in aims})}; host's {sorted({hm for hm, _, _ in aims})}")
+    fl = friend.since(0)
+    out.extend("  " + l[:200] for l in fl if re.search(r"our Sora is now .*form [1-5] \(was", l))
+    out.extend("  " + l[:200] for l in fl if "grab sync: our Sora at the let go" in l or "half a second after set idle" in l
+               or "grab's motion from the grabber's file" in l or "STILL in the grab motion" in l)
+    alive = not any(c.crash for c in copies)
+    out.append(f"no crash {alive} -> {'PASS' if alive else 'FAIL'}")
+    return alive
+
+
 def twin_shots(copies, a, out):
     """Roxas branch (session R3, RL25): Roxas's Wisdom and Limit Form fire their shots. Save 20 and --warp 7,3,3B (the
     Twin Lords) by default, with --look. The friend Drives into Wisdom, then Limit Form (Anti points 0 first), attacks
@@ -22847,6 +22898,8 @@ def twin_shots(copies, a, out):
         bench.warp(w[0], w[1], w[2] if len(w) > 2 else 0xFFFF)
         bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) for c in copies), 90, copies)
         time.sleep(4)
+    if a.human:
+        return shots_human(copies, a, out)
     stat = re.compile(r"form shots: sent starts (\d+),.*?; made (\d+),.*?hits made (\d+)")
     hp = re.compile(r"obj=(B_AL100_\w+) ser=\d+ hp=(-?\d+)")
 
