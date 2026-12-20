@@ -137,6 +137,7 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
 | RF68 | In two bench runs (Twin Lords, base and Wisdom), every battle line a body asked came through the voice table's two callers (`exe+0x3D5180`, `exe+0x3D69B0`), none as a raw line number. | two-copy benches `voice_probe` | 2026-12-20 |
 | RF69 | The Twin Lords' freeze (`B_AL120`) and burn (`B_AL110`) take their target by party slot: `trap_sysobj_party(n)`, n 1 or 2 in all ~380 picks in the kept logs, never 0 (Sora). They skip a summon, a captured or a 'star' target, then capture (252) and idle it; freeze attaches ~10 s, burn moves it each frame. | host script-call logs, two-copy benches | 2026-12-20 |
 | RF70 | In the host's game the friend's copy was party slot 2 only while the friend was in Wisdom (in the logs, 9 picks: `P_EX100_MAGF` or its Roxas twin), and the Lords froze or burned it there as a companion. | host script-call logs, two-copy benches | 2026-12-20 |
+| RF71 | Lion Sora's HD textures: `P_LK100.mdlx` -0 the body (2048x1024, mane, fur, face), -1 the eye strips; `H_EX640.mdlx` (his scene close-up) -0 the face, -1 the body's texture; the HUD portrait is `P_LK100.a.us` -5 (1024x512). Loose recoloured -0 and -5 showed on the lion and his HUD. | `loose_look` bench, Pride Rock | 2026-12-20 |
 
 ## Leads (RL)
 
@@ -529,3 +530,14 @@ One row per `src` commit area (CLAUDE.md, Code debt). Once 3-4 areas wait with n
   (so Limits, Cures and the party HUD see it, F287, F296, F555); the friend's Wisdom takes Donald out, so slot 2 is
   empty. Kept logs show the copy answered for slot 2 since 2026-10-26 (Cerberus, Axel, Drive Forms) and the Fire Lord
   getting it in Wisdom on 2026-12-06: not new, not Roxas's.
+- Final check before the PR (your ask; DLL 73c5b8ee6673, Monitor 2): `twin_area`, `look_back`, `twin_costume`,
+  `twin_voice`, `twin_shots --slot 59` (Wisdom 77 shots sent, 75 made and hitting; Limit Form, first run: 4 sent, 6
+  made, 6 hits, the Lords' HP down) and `cerberus` without the Roxas files (what main's players get) PASS;
+  `twin_form` PASS per case (save 45 takes one case a run). Forced: `twin_area --look-case no-model` FAIL as wanted
+  (the client stays Sora, no crash), `twin_voice` with the file missing PASS (Sora's voice kept). `roxas_client`
+  FAILs on the branch DLL by design (it puts Sora's names back with co-op off, `look_back`'s rule) and PASSes 12/12
+  on main's: it checks the files only; its help and output now say so.
+- Pride Lands (your picks): the client's lion Sora gets a Roxas-like recolour of the lion's own model (Roxas has no
+  lion); no Drive Forms there; Atlantica left as is; before the PR. Previews (new bench `loose_look`: loose files,
+  a warp, screenshots): (a) the mane in Roxas's hair colour, measured from his texture; (b) that plus a paler, greyer
+  fur; the HUD portrait and the scene close-up's textures take the same change (RF71).
