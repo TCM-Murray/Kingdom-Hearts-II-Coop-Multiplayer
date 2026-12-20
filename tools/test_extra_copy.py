@@ -23025,7 +23025,11 @@ def twin_shots(copies, a, out):
         time.sleep(2)
         revert_to_sora(friend)
         time.sleep(4)
-        bench.wait("both games' next form shots line", lambda: all(shots(c) != before[c.name] for c in copies) or
+        # the counters are logged every 30 s: wait for a line written after the Revert, so this form's tail counts
+        # here and not in the next form's window (one inside the form left Wisdom's last shots to Limit Form)
+        reverted = {c.name: c.mark() for c in copies}
+        bench.wait("both games' next form shots line", lambda: all(any(stat.search(l) for l in c.since(reverted[c.name]))
+                                                                   for c in copies) or
                    any(c.crash for c in copies), 35, copies)
         fs, hs = friend.since(marks["B"]), host.since(marks["A"])
         body = sorted({m.group(1) for l in fs for m in [re.search(r"our Sora is now \S+ \((P_EX100\w*)\)", l)] if m})
