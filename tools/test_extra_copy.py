@@ -372,10 +372,10 @@ Scenarios:
            files loose as roxas_look; the client's game swaps each pair's model names at the title (co-op on), the DLL
            asks the twin's model and .a.us into the player's group with the player's, grows the player file area
            (exe+0x29FB430, RL13, RL15) and spawns the copy as the twin (0x5A5A) once both are loaded. Stages: loaded, the
-           friend walks (the host's copy follows), the host in Valor and back, in Limit Form and back, the friend in Valor
-           and back, a pause-menu Keyblade change, a warp to 04/09. Each stage, both games: the twin files in the player
+           friend walks (the host's copy follows), the host in Valor and back, in Limit Form and back, the friend in Valor,
+           Master and Final and back, a pause-menu Keyblade change, a warp to 04/09. Each stage, both games: the twin files in the player
            model's group and loaded, the area's placed files within its size, the copy found wearing 0x5A5A or the form's
-           twin (Valor 0x5A5B, Limit Form 0x5A60), and four cells by the worn rows' names: the host's player and the
+           twin (Valor 0x5A5B, Limit Form 0x5A60, Master 0x5A5D, Final 0x5A5E), and four cells by the worn rows' names: the host's player and the
            client's copy Sora's, the client's player and the host's copy _RX. PASS = every stage, the copy followed, the
            client alone logged its swap, each game logged the ask and the copy made as 0x5A5A, no crash. Forced (FAIL
            expected, no crash): --look-case no-model (Roxas's base model missing: the client stays Sora, both copies
@@ -6853,9 +6853,10 @@ def twin_area(copies, a, out):
     moved = round(math.dist(before, after)) if before and after else None
     out.append(f"the friend walked: its copy in the host's game moved {moved}")
     ok.append(bool(moved and moved > 100))
-    rows = {1: 0x5A5B, 3: 0x5A60}  # the twins of Sora's Valor and Limit Form rows (normal worlds)
+    rows = {1: 0x5A5B, 3: 0x5A60, 4: 0x5A5D, 5: 0x5A5E}  # the twins of Sora's Valor, Limit, Master, Final rows
     for who, other, f, label in ((host, friend, 1, "host_valor"), (host, friend, 3, "host_limit"),
-                                 (friend, host, 1, "friend_valor")):
+                                 (friend, host, 1, "friend_valor"), (friend, host, 4, "friend_master"),
+                                 (friend, host, 5, "friend_final")):
         got = drive_form(who, [f])
         out.append(f"{label}: Drive gave form {got}")
         ok.append(got == f and stage(label, {other.name: rows[f]}))
