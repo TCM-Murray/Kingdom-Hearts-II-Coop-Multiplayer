@@ -397,6 +397,9 @@ Scenarios:
   twin_costume Roxas branch, two copies, scripted, --look, --slot 59: Halloween Town, Christmas Town, Space Paranoids
            and Timeless River, each player in a form and back: the host Sora and the client Roxas there in both games,
            the area holding, the DLL's twin list without drift.
+  twin_voice Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: Roxas's battle voice from bank 3
+           (RF66-RF68). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
+           and listen.
   objtable_probe Roxas branch research, one copy, read only, --slot 59: the object tables' three slots at exe+0x2A25030
            (RL10) and row 0x54's model name and place, at the title, loaded, after a warp to 04/09, back at the title
            and reloaded; each slot's memory protection. No PASS rule beyond reading all stages without a crash.
@@ -22761,6 +22764,59 @@ def hit_fx(copies, a, out):
     return all(traced.values())
 
 
+def twin_voice(copies, a, out):
+    """Roxas branch (session R3; RF66-RF68, RL20-RL26): Roxas's battle voice. Save 20 and --warp 7,3,3B (the Twin Lords,
+    god mode) by default, with --look so the friend is Roxas in both games. Each game reads Prologue Roxas's voice into
+    bank 3 after the room's own voices, and each line a Roxas body asks is his line for its moment (none: silent).
+    Steps: both fight --seconds (default 30) with a guard and the four shortcuts once each, then the friend Drives and
+    both fight 20 s more. Reported per game: the read and the bank, the lines a Roxas body asked (his, silent, raw,
+    Sora's voice) per body, the voice channels started per bank (KH2COOP_DEBUG's log). [normal run] PASS = no crash,
+    bank 3 added in both games, his lines in both, a bank 3 voice playing in at least one. --env
+    KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, a missing file asked: PASS = no crash, the file reported not
+    there and bank 3 never added in both games, the Roxas body's lines in Sora's voice, no bank 3 voice playing.
+    --human B: you play the friend (your Roxas) and listen; the host stands; until you close B's window or --seconds
+    (default 900)."""
+    import re
+    from collections import Counter
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    if a.warp:  # W,R,P in hex
+        w = [int(x, 16) for x in a.warp.split(",")]
+        bench.warp(w[0], w[1], w[2] if len(w) > 2 else 0xFFFF)
+        bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) for c in copies), 90, copies)
+        time.sleep(4)
+    if a.human:
+        you = host if a.human == "A" else friend
+        print(f"READY: copy {you.name} is yours (Roxas's voice: fight, magic, a Drive Form); close its window when done",
+              flush=True)
+        end = time.time() + (a.seconds if a.seconds != 420 else 900)
+        while time.time() < end and you.alive() and not any(c.crash for c in copies):
+            time.sleep(1)
+            for c in copies:
+                c.lines()
+        return voice_report(copies, out, a, you.name)
+    seconds = a.seconds if a.seconds != 420 else 30
+    fight = ["tap", "r1", "wait", "100"] + ["tap", "cross", "wait", "150"] * 3 + [
+        "tap", "circle", "wait", "150"] + ["tap", "cross", "wait", "150"] * 2 + ["tap", "square", "wait", "300"]
+    cuts = [s for f in ("circle", "triangle", "square", "cross") for s in ("hold", "l1", "400", "tap", f"l1+{f}", "150", "wait", "1500")]
+
+    def rounds(n):
+        end = time.time() + n
+        while time.time() < end and all(c.alive() for c in copies):
+            bench.both(lambda c: c.game.pad.run(fight), copies)
+            time.sleep(0.3)
+
+    rounds(seconds / 2)
+    bench.both(lambda c: c.game.pad.run(cuts), copies)
+    rounds(seconds / 2)
+    if friend.alive():  # Drive -> Valor (the first form in the list)
+        friend.game.pad.run(DRIVE + ["tap", "cross", "wait", "800", "tap", "cross", "wait", "500"])
+        time.sleep(8)
+    rounds(20)
+    time.sleep(2)
+    return voice_report(copies, out, a)
+
+
 def aim_of(c):
     """(model, distance, player place) of the lock-on target in game c (F176: the player's command menu +0xBE8 state,
     +0xBEC the target's handle): "-" and 0 with no target."""
@@ -22877,6 +22933,42 @@ def twin_shots(copies, a, out):
     return ok and alive and ran > 0
 
 
+def voice_report(copies, out, a, closed_by_you=""):
+    """twin_voice's report from both games' logs (closed_by_you: the copy whose window you close to end it)."""
+    import re
+    from collections import Counter
+    forced = any("KH2COOP_TEST_VOICE_MISSING=1" in e for e in a.env)
+    ok, plays = True, False
+    for c in copies:
+        c.lines()
+        ls = c.since(0)
+        asks = [m for l in ls for m in [re.search(r"voice ask: body \w+ row (\S+): line -?\d+ (moment \d+|raw from \S+), "
+                                                   r"bank -?\d+ -> (-?\d+): (his line|silent \(no line of his\)|"
+                                                   r"silent \(raw number\)|Sora's voice)", l)] if m]
+        what = Counter(m.group(4) for m in asks)
+        bodies = Counter(m.group(1) for m in asks)
+        moments = Counter(m.group(2) for m in asks)
+        chans = Counter(int(m.group(1)) for l in ls for m in [re.search(r"voice channel: bank (-?\d+) line", l)] if m)
+        added = bool(find(ls, "roxas voice: bank 3 added"))
+        missing = bool(find(ls, "not there (size"))
+        alive = (c.alive() or c.name == closed_by_you) and not c.crash
+        plays |= chans[3] > 0
+        if forced:
+            good = alive and missing and not added and what["Sora's voice"] > 0 and not chans[3]
+        else:
+            good = alive and added and what["his line"] > 0
+        ok &= good
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}; file not there {missing}, bank 3 added {added}; "
+                   f"a Roxas body's lines {dict(what)} -> {'ok' if good else 'FAIL'}")
+        out += [f"   {l[:200]}" for l in find(ls, "roxas voice:") if "frames with a voice" not in l][:8]
+        out.append(f"   bodies {dict(bodies)}; moments {dict(moments.most_common(14))}")
+        out.append(f"   voice channels started per bank {dict(sorted(chans.items()))}")
+        out += [f"   {l[13:200]}" for l in find(ls, "frames with a voice playing")[-1:]]
+    out.append(f"a bank 3 voice played in either game: {plays}"
+               + (" [FORCED FAILURE CASE: none expected]" if forced else ""))
+    return ok and (not plays if forced else plays)
+
+
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
     "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume}
@@ -22890,6 +22982,7 @@ SCENARIOS["objtable_probe"] = objtable_probe
 SCENARIOS["roxas_client"] = roxas_client
 SCENARIOS["twin_area"] = twin_area
 SCENARIOS["look_back"] = look_back
+SCENARIOS["twin_voice"] = twin_voice  # Roxas branch: his battle voice (RF66-RF68)
 
 
 def main():
@@ -23136,7 +23229,7 @@ def main():
         a.slot = 23  # Pride Lands 0A/01 (lion Sora: Rodeo needs it)
     if a.scenario == "twin_costume" and a.slot == 52:
         a.slot = 59  # roxas_client's costume runs started from it
-    if a.scenario in ("twin_shots",) and a.slot == 52:
+    if a.scenario in ("twin_voice", "twin_shots") and a.slot == 52:
         a.slot, a.warp = 20, a.warp or "7,3,3B"  # the Twin Lords (god mode): lines from fighting and being hit
     if a.scenario == "chest_pose" and a.slot == 52:
         a.slot = 8  # Twilight Town, chests 304-306 closed in 02/09
@@ -23264,6 +23357,8 @@ def main():
             if any("TEST_AIM=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_AIM=2 (the spell aim names an enemy no game has, TODO 1.416)"]
             if any("TEST_AIM=2" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_VOICE_MISSING=1 (Roxas's voice file asked under a missing name: Sora's voice expected)"]
+            if any("TEST_VOICE_MISSING=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_MEDAL=1 (the friend's medal and present pickups not sent to the host, TODO 1.292)"]
             if any("TEST_MEDAL=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_MEDAL=2 (the host gives one present per friend pickup, whatever its Sora holds, TODO 1.292)"]

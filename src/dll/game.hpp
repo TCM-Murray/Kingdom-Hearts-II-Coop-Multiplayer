@@ -55,6 +55,20 @@ constexpr std::uintptr_t kLeave = 0x400990;         // (member, float fade): it 
 constexpr std::uintptr_t kBringBack = 0x400440;     // (): builds everyone on the bring-back list again
 constexpr std::uintptr_t kRunningLimit = 0x2A24CC0;  // the running Limit's object, 0 none (+0x18 its effect holder)
 
+// Battle voices (Roxas branch notes, RF66-RF68, RL20-RL26).
+constexpr std::uintptr_t kRoomVoices = 0x3CDD60;   // (task): each room's voice load, one bank per party slot (RL21)
+constexpr std::uintptr_t kVoiceMoment = 0x3CDB60;  // (character, moment, other, &priority) -> line or -1: the vtbl pick (RL23)
+constexpr std::uintptr_t kMomentVoiceA = 0x3D5180;  // (?, body, moment, priority): kVoiceMoment, then kBodyVoice
+constexpr std::uintptr_t kMomentVoiceB = 0x3D69B0;  // (body, moment, priority): the same
+constexpr std::uintptr_t kBodyVoice = 0x3DAD90;    // (body, line, priority): queues a line on the body's voice object (RL22)
+constexpr std::uintptr_t kBodyVoiceObject = 0xBB4;  // body: u32 handle of its voice object (+0x20 its bank, RL22)
+constexpr std::uintptr_t kReadFile = 0x3A0B30;     // (path, buffer, done(data, size, arg), arg): a read, done on completion
+constexpr std::uintptr_t kAddVoiceBank = 0x1DF0E0;  // (bank, data, size, done(arg), arg): queues a voice bank's register (RL24)
+constexpr std::uintptr_t kVoiceLanguage = 0x716750;  // s32: battle voices from voice/jp when 0 or 7, else voice/us (RL20)
+constexpr std::uintptr_t kSoundBanks = 0x713450;    // the sound banks' list head: +8 next, +0x48 number, +0x4C kind (-1 voice)
+constexpr std::uintptr_t kVoiceSlots = 0x2A244A8;  // 3 party voice slots, 12 bytes: flags (bit 0 used), character, voice number; slot n = bank n (RL21)
+constexpr std::uintptr_t kVoiceChannels = 0xAD93B0;  // the voices playing: next = handle at +0x20; +0x10 line, +0x18 bank (s64), +0x35 type 5 (RF67)
+
 // An actor's motion: +0x180 the motion it plays, +0x2B8 the other file's motion set it plays from (a capture source,
 // 0 = its own). A motion set: +4 s32 its entry count, entry n at +0x10 + 16 n with its handle at +8 (F726, L1593).
 constexpr std::uintptr_t kActorMotion = 0x180, kActorMotionBank = 0x2B8;

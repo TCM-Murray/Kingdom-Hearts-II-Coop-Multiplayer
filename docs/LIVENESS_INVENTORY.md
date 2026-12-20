@@ -60,6 +60,7 @@ every use, or the pointer is only compared.
 |---|---|---|---|---|---|---|
 | solo_copy.cpp:100 g_seen[].group, :102 g_riderGroup | spawn group | ptr + room | R8+R6 | NoteRecord :117 | never (ring) | N |
 | spawn_step.cpp:55 g_actor | actor (our Sora) | ptr | R8+R7 | SpawnStepBeforeUpdate :168 | flag off at a load :156 | N |
+| roxas_voice.cpp g_added (Roxas branch, R3) | sound bank 3 (the engine's; we add it, RF66) | flag only, no pointer; a body's voice object is decoded at each line, never held | R7 (our add's done callback) + R2 (the bank list walked at each room's voices) | HookRoomVoices: BankListed | the walk misses it: flag off, added again from our buffer | N |
 | crown.cpp:56 g_player, g_playerWork | actor and its model work | ptr | R8+R7 | FieldFrame :158 | out of the field :161 | N |
 | crown.cpp:56 g_copy, g_copyWork | actor (copy) and its model work | ptr | R8+R4 | FieldFrame :158 | :161 | N |
 | crown.cpp:57 g_sceneDone[] | scene Soras | handle (compared only) | R8+R7 | SceneFrame :125 | :152 | N |
