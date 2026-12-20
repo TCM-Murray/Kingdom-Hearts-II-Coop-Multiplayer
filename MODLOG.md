@@ -6091,7 +6091,7 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   the other player: dropped. Open, your call. Bench: bd266ed had deleted `PLAYER_AREA_SIZE` / `OBJ_TABLES`, so the
   first twin_area / twin_costume runs died with a NameError before their report (6093b84); 04bd9ca marks the forced
   runs in the titles. twin_form with two cases times out at case 2's title (already at 18:48, before the fixes: save
-  45 takes one scene case per run); one case per run, form_look 3,0 PASS. One forced run loaded another save (07/06, a
-  menu slip) and timed out: rerun. Batch 6 overlapped another session's game copies: lk_plain rerun alone, PASS. Debt
+  45 takes one scene case per run); one case per run, form_look 3,0 PASS. One forced run loaded another save (07/06;
+  cause not found, the only known difference: two DLL builds ran during it) and timed out: rerun. Batch 6 overlapped another session's game copies: lk_plain rerun alone, PASS. Debt
   counts at 04bd9ca: `__try` 392, hooks 190, `shortcut:` 78, private `Read` 0 (all =), lines 58,748 (58,772 with (1)
   and (4) in the tree).
