@@ -10,5 +10,8 @@
     <Reference Include="OpenKh.Kh2"><HintPath>$(OpenKhApps)\OpenKh.Kh2.dll</HintPath></Reference>
     <Reference Include="OpenKh.Common"><HintPath>$(OpenKhApps)\OpenKh.Common.dll</HintPath></Reference>
     <Reference Include="Xe.BinaryMapper"><HintPath>$(OpenKhApps)\Xe.BinaryMapper.dll</HintPath></Reference>
+    <!-- Step 6: the package's mod.yml part, checked with the Mods Manager's own patcher. -->
+    <Reference Include="OpenKh.Patcher"><HintPath>$(OpenKhApps)\OpenKh.Patcher.dll</HintPath></Reference>
+    <Reference Include="YamlDotNet"><HintPath>$(OpenKhApps)\YamlDotNet.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
