@@ -15,7 +15,8 @@
 
 namespace kh2coop {
 
-void AvatarLinkInit();   // from OnInit; reads the environment, opens the socket
+void AvatarLinkInit();   // from OnInit; reads the settings, starts the parts that need no role
+void AvatarLinkLockRole();  // as co-op goes on for the first time: Host or Client until the game closes (TODO 7.6)
 void AvatarLinkFrame();  // from OnFrame; non-blocking send + drain receive
 void AvatarLinkIgnore(); // from OnFrame while co-op is off: sends nothing, throws away what arrives
 
@@ -49,7 +50,7 @@ void AvatarLinkSendRaw(const void* data, int len);
 // the later ones until it arrives or is given up); kStreamNone = as each comes.
 enum ReliableStream : int { kStreamNone = 0, kStreamGrab = 1, kStreamMotion = 2, kStreamWorld = 3 };
 void AvatarLinkSendReliable(const void* data, int len, std::uint32_t giveUpMs = 0, int stream = kStreamNone);
-bool AvatarLinkIsHost();  // our role (false until AvatarLinkInit has run)
+bool AvatarLinkIsHost();  // our role (false until AvatarLinkLockRole has run)
 
 // Sender clock time (peer's NowMs) that playback shows right now: newest data
 // minus the playback delay, mapped to the peer's clock. 0 until data arrived.

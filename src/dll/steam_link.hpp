@@ -9,16 +9,18 @@
 // on; the friend uses Join Game (or accepts Invite to Game) from the Steam
 // overlay and connects. Any Steam friend may join, the first one only (user
 // picks, session 25). Settings (kh2coop.ini):
-//   PEER=steam                 wait: host = for a friend to join; friend = for Join Game
+//   PEER=steam                 Join Game before co-op starts = the friend; else the host, who waits for one to join
 //   PEER=steam:<SteamID64>     send to that Steam account right away (typed ID)
 //                              (or PEER=steam + STEAM_ID=<SteamID64>; see PeerSetting)
-//   ROLE=host                  the host (default with PEER=steam: friend)
+//   ROLE=host / friend         a fixed role (our benches and launchers)
 
 #include <cstdint>
 
 namespace kh2coop {
 
-void SteamLinkInit(bool host, std::uint64_t peer);  // from AvatarLinkInit; peer 0 = wait
+void SteamLinkInit(std::uint64_t peer);  // from AvatarLinkInit; peer 0 = none yet
+bool SteamLinkJoined();             // Join Game was used, or a Steam ID is set: this PC joins someone
+void SteamLinkLockRole(bool host);  // from AvatarLinkLockRole
 void SteamLinkFrame(bool coopOn);  // every frame: starts once the game's Steam is up, runs Steam's callbacks
 bool SteamLinkHasPeer();
 void SteamLinkSend(const void* data, int len);

@@ -14,7 +14,8 @@ Creates dist/friend-pc/ with:
                    cmd_other_sora.yml, a 03system.bin patch Mods Manager's Build applies + Send logs.bat, which
                    zips the friend's newest logs onto its Desktop + Roxas's package when built: roxas/ and
                    roxas_objentry.yml, which Mods Manager's Build installs), same build as this PC
-  kh2coop.ini      settings for the friend's game (where the host is, which features are on);
+  kh2coop.ini      settings for either player's game (how to connect, which features are on): who hosts is picked
+                   in game (TODO 7.6), so one package serves both;
                    personal settings are in kh2coop_player.ini, which the DLL writes itself
   INSTALL.txt      steps for the second PC
   licenses/        the mod's license (GPL-3.0-or-later) and MinHook's (BSD-2-Clause, it's inside the DLL)
@@ -32,7 +33,7 @@ DLL = ROOT / "build" / "Release" / "kh2coop.dll"
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
 SAVES = pathlib.Path.home() / "Documents/My Games/KINGDOM HEARTS HD 1.5+2.5 ReMIX/Steam"
 
-INI = """; KH2 Coop settings for the FRIEND's PC. Put this file next to
+INI = """; KH2 Coop settings, the same file for both players (only LOCAL_IP differs, see below). Put it next to
 ; "KINGDOM HEARTS II FINAL MIX.exe". Rename it (e.g. kh2coop.ini.off) to play
 ; normal single-player KH2 again.
 ; This file holds the connection and the co-op features that must be the same on
@@ -83,6 +84,8 @@ SUMMON_SYNC=1
 ; 1 (on since 2026-11-20) = a room's enemy limit (its Capacity) counts for each spawn point by itself, so a second
 ; group no longer waits for the first one's enemies to die; 0 = the game's own limit (must match the host)
 NO_ENEMY_LIMIT=1
+; test: the other player's ship in Gummi missions (must match the host)
+GUMMI_SHIP_TEST=1
 ; test: Agrabah's carpet missions (free roam and the rails): the other player is a real Sora copy on their own
 ; carpet; the Light Cycle and the sidecar keep the stand-in (must match the host)
 DIRECT_COPY=1
@@ -167,6 +170,15 @@ Still to look at:
 7. If you both go down: Game Over, the host picks Continue, both games go back in.
 Known, no need to report: no other Sora in the big ship fight of the last world; the
 other Sora's copy shows a normal Sora during a Drive Form (forms aren't shown on it).
+
+Who hosts (picked in game, the same files on both PCs)
+- The Host: LOAD (CO-OP) or a Co-op NEW GAME, without joining anyone first. They play
+  Sora, and their game leads: rooms, enemies and the story follow their save.
+- The Client, over Steam: once the Host is in their game, start KH2, use Join Game on the
+  Host in the Steam overlay while still on the title screen, then LOAD (CO-OP). They play
+  Roxas.
+- The Client, over Radmin VPN: the Host's IP in LOCAL_IP. The Host leaves LOCAL_IP empty.
+- The role holds until the game is closed. To swap, both close the game.
 
 Switching connection later
 Open kh2coop.ini with Notepad and change PEER=steam to PEER=local (Radmin VPN) or
@@ -303,17 +315,17 @@ def main():
         local_ip = check_local_ip(args[0], check_port(args[1]) if len(args) > 1 else None)
         where = (f"It points at the host: {local_ip}. If the host's address changes, edit the LOCAL_IP line."
                  + " To use Steam instead, see the PEER line.")
-        via = "UDP port 27702"
-    connection = ("; how to reach the host: PEER=steam (through Steam) or PEER=local (Radmin VPN or a local\n"
-                  "; network). Switching is just this word: both addresses below stay filled in.\n"
+        via = "UDP port 27701"
+    connection = ("; how to connect: PEER=steam (through Steam) or PEER=local (Radmin VPN or a local network), the\n"
+                  "; same word on both PCs. Who hosts is picked in game: over Steam, whoever uses Join Game before\n"
+                  "; loading is the Client and the other one the Host; over PEER=local, the PC with the Host's IP in\n"
+                  "; LOCAL_IP is the Client. It holds until the game is restarted.\n"
                   f"PEER={mode}\n"
                   "; PEER=steam: the host's SteamID64 = connect to that Steam account right away. Empty = wait\n"
                   "; for Join Game (Steam overlay, right-click the host, Join Game) or the host's Invite to Game.\n"
                   f"STEAM_ID={steam_id}\n"
-                  "; PEER=local: the host's IP (its Radmin VPN or local network address)\n"
-                  f"LOCAL_IP={local_ip}\n"
-                  "; where this PC listens for the host (PEER=local only)\n"
-                  "LISTEN=27702\n")
+                  "; PEER=local: the Host's IP (its Radmin VPN or local network address); EMPTY on the Host's PC\n"
+                  f"LOCAL_IP={local_ip}\n")
     if not DLL.exists() or not MINHOOK_LICENSE.exists():
         raise SystemExit("build first: py tools/deploy.py")
     out = ROOT / "dist" / "friend-pc"

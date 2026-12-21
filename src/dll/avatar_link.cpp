@@ -62,7 +62,9 @@
 namespace kh2coop {
 namespace {
 
-bool g_isHost = false;  // our role (AvatarLinkIsHost), known from AvatarLinkInit
+bool g_isHost = false;  // our role (AvatarLinkIsHost), known from AvatarLinkLockRole
+bool g_setUp = false;   // PEER is set and valid: co-op can start (AvatarLinkInit)
+bool g_locked = false;  // the role is set until the game closes (TODO 7.6)
 
 // Verified addresses: see VERIFIED_OFFSETS.md.
 constexpr std::uintptr_t kActorEntity = 0x640;    // actor -> entity transform
@@ -1195,11 +1197,9 @@ void DrainReceive() {
 
 void AvatarLinkInit() {
     g_build = FileBuildId();
-    int listenPort = EnvInt("KH2COOP_LISTEN", 0);
     char peer[64] = {};
     if (!PeerSetting(peer, sizeof(peer))) return;
 
-    bool loopbackPeer = false;
     std::uint64_t steamPeer = 0;
     if (_strnicmp(peer, "steam", 5) == 0) {
         // Steam (TODO 6.7): "steam" waits (host: a friend joins; friend: Join Game), "steam:<SteamID64>" sends to it
@@ -1209,7 +1209,7 @@ void AvatarLinkInit() {
             return;
         }
         g_steam = true;
-    } else if (listenPort <= 0) {
+    } else if (ListenPort() <= 0) {
         return;
     } else if (_stricmp(peer, "auto") == 0) {
         g_learnPeer = true;  // host: the friend's address comes from its first packet
@@ -1227,8 +1227,30 @@ void AvatarLinkInit() {
             return;
         }
         g_peerKnown = true;
-        loopbackPeer = (ntohl(g_peer.sin_addr.s_addr) >> 24) == 127;
     }
+    g_setUp = true;
+
+    // What needs no role starts with the game; the rest at AvatarLinkLockRole. Our co-op hooks are only written into
+    // the game once co-op goes on, so a later part's check of the game's bytes still sees the game's own; not so for
+    // HookFunctionAlways and the script table: a part that checks what those change must run before them.
+    PauseSyncInit();
+    DownedInit();
+    FxPoolInit();
+    EventBlockInit();
+    SoloCopyInit();
+    LinkMenuInit();  // its message lookup hook also gives the title's Play Style page its texts
+    GummiMenuInit();  // after LinkMenuInit: its text goes through that hook
+    GummiFlightInit();
+    if (g_steam) SteamLinkInit(steamPeer);  // now, so Join Game works on the title
+    Log("avatar link: the role is picked when co-op starts: %s", g_steam ? "Host, or Client if Join Game was used before"
+        : g_learnPeer ? "Host (no Host IP is set here)" : "Client (the Host's IP is set here)");
+}
+
+void AvatarLinkLockRole() {
+    if (!g_setUp || g_locked) return;
+    g_locked = true;
+    const int listenPort = ListenPort();
+    const bool loopbackPeer = g_peerKnown && (ntohl(g_peer.sin_addr.s_addr) >> 24) == 127;
 
     // Listen on loopback for the one-PC bench (no firewall prompt), on every
     // network interface otherwise. KH2COOP_BIND overrides.
@@ -1249,9 +1271,12 @@ void AvatarLinkInit() {
     }
     g_interpMs = EnvInt("KH2COOP_INTERP_MS", 100);
     g_debug = EnvInt("KH2COOP_DEBUG", 0) == 1;
-    // Role: the host owns the world (rooms now, enemies later); the friend follows.
+    // Role: the host owns the world (rooms, enemies); the friend follows. ROLE (our benches and launchers) wins; else
+    // who joined someone, or has the host's IP in its settings file, is the friend (your picks 2026-12-07, 12-21).
     char role[16] = {};
-    bool host = EnvStr("KH2COOP_ROLE", role, sizeof(role)) ? _stricmp(role, "host") == 0 : g_learnPeer;
+    bool host = EnvStr("KH2COOP_ROLE", role, sizeof(role)) ? _stricmp(role, "host") == 0
+                : g_steam                                  ? !SteamLinkJoined()
+                                                           : g_learnPeer;
     g_isHost = host;
     // KH2COOP_REL_BUDGET=0 (bench only): no resend budget, every resend at 50 ms as before, the control run (TODO 1.351)
     if (EnvInt("KH2COOP_REL_BUDGET", 1) != 0) g_relSend.Budget(kRelBudget, 4096, 8192, kRelOwnBudget);
@@ -1264,27 +1289,20 @@ void AvatarLinkInit() {
         if (EnvInt(kFeatures[i].setting, kFeatures[i].fallback) == 1) g_featureBits |= 1u << i;
     WorldSyncInit(host);
     SceneSyncInit(host);  // after WorldSyncInit: spawn sync checks GroupTrigger's bytes before we hook it
-    PauseSyncInit();
-    DownedInit();
-    FxPoolInit();
-    EventBlockInit();
     CompanionHealInit(host);
     GameOverSyncInit(host);
     MickeySyncInit(host);
     StorySyncInit(host);
     SpawnStepInit(host);
     CrownInit(host);
-    SoloCopyInit();
     SkipSyncInit(host);
     MotionMirrorInit(host);
     LinkWatchInit(host);
-    GummiMenuInit();  // after LinkWatchInit: its text goes through link_menu's message lookup hook
-    GummiFlightInit();
 
     if (g_steam) {
-        SteamLinkInit(host, steamPeer);
+        SteamLinkLockRole(host);
         Log("avatar link v%u build %08X: over Steam, %s; playback delay %d ms", kVersion, g_build,
-            steamPeer ? "sending to the Steam ID in PEER" : host ? "waiting for a Steam friend to join" : "waiting for Join Game",
+            host ? "waiting for a Steam friend to join" : SteamLinkJoined() ? "sending to the Host" : "waiting for Join Game",
             g_interpMs);
         return;
     }
@@ -1313,7 +1331,11 @@ void AvatarLinkInit() {
     Log("avatar link v%u build %08X: listening on %s:%d, %s; playback delay %d ms%s", kVersion, g_build, bindIp,
         listenPort, g_learnPeer ? "waiting for the friend's first packet" : "sending to the peer", g_interpMs,
         "");
-    if (g_peerKnown) Log("avatar link: peer %s:%d", peer, ntohs(g_peer.sin_port));
+    if (g_peerKnown) {
+        char ip[INET_ADDRSTRLEN] = {};
+        inet_ntop(AF_INET, &g_peer.sin_addr, ip, sizeof(ip));
+        Log("avatar link: peer %s:%d", ip, ntohs(g_peer.sin_port));
+    }
     if (g_sim)
         Log("avatar link: NETWORK SIMULATOR on: +%d ms, jitter +-%d ms (%s), %.2f%% loss, rate %u KB/s on everything we send",
             g_simLatency, g_simJitter, g_simReorder ? "packets cross" : "in order", g_simLoss, g_simRate / 1024);

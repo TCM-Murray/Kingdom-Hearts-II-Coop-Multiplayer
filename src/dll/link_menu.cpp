@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
 #include "game_over.hpp"
@@ -97,7 +98,7 @@ using PFN_Message = const std::uint8_t*(__fastcall*)(int id);
 PFN_Message g_realMessage = nullptr;
 PFN_OpenPause g_realOpen = nullptr;
 PFN_Void g_realFill = nullptr;
-bool g_on = false, g_host = false, g_press = false;  // g_press: the Start press works (input hook in)
+bool g_on = false, g_press = false;  // g_press: the Start press works (input hook in)
 
 alignas(8) std::uint8_t g_list[0x40] {};
 alignas(8) std::uint8_t g_def[0x30] {};
@@ -204,7 +205,7 @@ void SetTexts(int screen, const char* line) {
     }
     Encode("Continue Alone", g_textFirst, sizeof(g_textFirst));
     Encode("Title Screen", g_textSecond, sizeof(g_textSecond));
-    Encode(g_host ? "Connection lost.\nReconnecting to Client..." : "Connection lost.\nReconnecting to Host...",
+    Encode(AvatarLinkIsHost() ? "Connection lost.\nReconnecting to Client..." : "Connection lost.\nReconnecting to Host...",
            g_textLine, sizeof(g_textLine));
 }
 
@@ -300,7 +301,7 @@ void __fastcall HookOpenPause(void* list, void* def) {
             skip = skip || row;
             retry = retry || items[2 * i] == 3;  // a mission's Retry and Quit rows (game.hpp, L1522)
             quit = quit || items[2 * i] == 4;
-            if (row && !g_host) continue;  // the Client can't skip: no row for it
+            if (row && !AvatarLinkIsHost()) continue;  // the Client can't skip: no row for it
             items[2 * kept] = items[2 * i];
             items[2 * kept + 1] = items[2 * i + 1];
             ++kept;
@@ -310,13 +311,13 @@ void __fastcall HookOpenPause(void* list, void* def) {
         const char* line = nullptr;
         // Who paused is told only to the player who didn't (your pick 2026-11-17); the Client also that the Host decides.
         if (skip)
-            line = g_host ? (theirs ? "The Client paused." : nullptr)
+            line = AvatarLinkIsHost() ? (theirs ? "The Client paused." : nullptr)
                           : (theirs ? "The Host paused.\nThe Host is deciding." : "The Host is deciding.");
         else if (retry && quit && GameOverSyncBothPick())
             line = "";  // game_over.cpp writes it as the picks come in
         // A fight pause the other player opened: it says who (TODO 1.286, your pick 2026-11-25).
         const bool followed = !line && theirs && *reinterpret_cast<std::uint16_t*>(ours) == kCombatPauseList;
-        if (followed) line = g_host ? "The Client paused." : "The Host paused.";
+        if (followed) line = AvatarLinkIsHost() ? "The Client paused." : "The Host paused.";
         if (skip || line) {
             g_sceneVote = !skip && !followed;
             if (skip) {
@@ -333,7 +334,7 @@ void __fastcall HookOpenPause(void* list, void* def) {
                 Log("link menu: a fight pause the other player opened: %s", g_sceneOurLine ? "who paused shown" : "the list has its own line");
             else if (skip)
                 Log("link menu: a pause with Skip Scene (list %u, %d rows): %d shown, %s paused, %s",
-                    *reinterpret_cast<std::uint16_t*>(ours), count, kept, g_host != theirs ? "the Host" : "the Client",
+                    *reinterpret_cast<std::uint16_t*>(ours), count, kept, AvatarLinkIsHost() != theirs ? "the Host" : "the Client",
                     g_sceneOurLine ? "our line shown" : "no line of ours");
             else
                 Log("link menu: a Retry / Quit Game Over (list %u, %d rows): %s", *reinterpret_cast<std::uint16_t*>(ours),
@@ -453,9 +454,7 @@ void RecoverLostQueue() {
 
 }  // namespace
 
-void LinkMenuInit(bool host) {
-    g_host = host;
-    SetTexts(1, nullptr);
+void LinkMenuInit() {
     *reinterpret_cast<void**>(g_def + 0x28) = reinterpret_cast<void*>(OnItem);
     g_press = InputInjectEnable();
     bool open = std::memcmp(reinterpret_cast<const void*>(ExeBase() + kOpenPause), kOpenPauseBytes,
@@ -770,7 +769,7 @@ void LinkMenuDebug(const char* args, void (*line)(const char* text, void* ctx), 
         return;
     }
     BuildBackList();
-    SetTexts(4, g_host ? "Waiting for the Client." : "Waiting for the Host.");
+    SetTexts(4, AvatarLinkIsHost() ? "Waiting for the Client." : "Waiting for the Host.");
     Log("link menu: menu lab: our PAUSE with 'Back to Menu' (%s)", text);
     reinterpret_cast<PFN_OpenPause>(e + kOpenPause)(g_backList, g_def);
     line("wait asked", ctx);

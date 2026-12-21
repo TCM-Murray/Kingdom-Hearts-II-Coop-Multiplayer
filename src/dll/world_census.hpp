@@ -6,7 +6,7 @@
 
 namespace kh2coop {
 
-void WorldCensusInit();   // from OnInit, after the settings are loaded
+void WorldCensusInit();   // as co-op goes on for the first time, after AvatarLinkLockRole
 void WorldCensusFrame();  // from OnFrame while co-op is on (game thread)
 // Around a script event the game runs at once (exe+0x3E1840, puppet.cpp): which one, for the callback census
 // (KH2COOP_CALLBACK_CENSUS=1, TODO 1.322 research).

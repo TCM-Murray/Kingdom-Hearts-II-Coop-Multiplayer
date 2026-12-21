@@ -107,9 +107,11 @@ int EnvInt(const char* name, int fallback);
 bool EnvStr(const char* name, char* out, unsigned size);
 // The partner setting in the link's form: steam, steam:<SteamID64>, <ipv4>:<port> or auto.
 // PEER=steam takes STEAM_ID= (the host's SteamID64; empty = wait for Join Game; ignored with
-// ROLE=host), PEER=local takes LOCAL_IP= (the host's IP, port 27701 unless given as ip:port).
+// ROLE=host), PEER=local takes LOCAL_IP= (the host's IP, port 27701 unless given as ip:port; empty = this PC hosts).
 // The old one-line forms (steam:<id>, ip:port) still work. False when unset or incomplete (logged).
 bool PeerSetting(char* out, unsigned size);
+constexpr int kDefaultPort = 27701;
+int ListenPort();  // the UDP port this PC listens on (LISTEN; PEER=local: kDefaultPort if unset); 0 = none
 // Finds kh2coop.ini and kh2coop_player.ini (writes the latter with the
 // defaults if missing); call once from OnInit before reading settings.
 void LoadSettingsFile();

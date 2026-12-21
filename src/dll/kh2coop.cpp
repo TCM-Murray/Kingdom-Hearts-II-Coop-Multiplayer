@@ -298,6 +298,13 @@ bool kh2coop::EnvStr(const char* name, char* out, unsigned size) {
     return out[0] != 0;
 }
 
+// The UDP port this PC listens on: LISTEN, else the default one with PEER=local; 0 = none.
+int kh2coop::ListenPort() {
+    char peer[64];
+    bool local = EnvStr("KH2COOP_PEER", peer, sizeof(peer)) && _stricmp(peer, "local") == 0;
+    return EnvInt("KH2COOP_LISTEN", local ? kDefaultPort : 0);
+}
+
 bool kh2coop::PeerSetting(char* out, unsigned size) {
     if (!EnvStr("KH2COOP_PEER", out, size)) return false;
     char value[64], role[16];
@@ -306,15 +313,10 @@ bool kh2coop::PeerSetting(char* out, unsigned size) {
         bool host = EnvStr("KH2COOP_ROLE", role, sizeof(role)) && _stricmp(role, "host") == 0;
         if (!host && EnvStr("KH2COOP_STEAM_ID", value, sizeof(value))) sprintf_s(out, size, "steam:%s", value);
     } else if (_stricmp(out, "local") == 0) {
-        if (!EnvStr("KH2COOP_LOCAL_IP", value, sizeof(value))) {
-            static bool warned = false;  // read twice at startup (achievement block, avatar link): warn once
-            if (!warned) Log("settings: PEER=local needs LOCAL_IP=<host IP>; co-op link off");
-            warned = true;
-            out[0] = 0;
-            return false;
-        }
-        if (std::strchr(value, ':')) strcpy_s(out, size, value);
-        else sprintf_s(out, size, "%s:27701", value);  // the host's default LISTEN port
+        // no Host IP = this PC is the Host and learns the other's address (your pick 2026-12-21, TODO 7.6)
+        if (!EnvStr("KH2COOP_LOCAL_IP", value, sizeof(value))) strcpy_s(out, size, "auto");
+        else if (std::strchr(value, ':')) strcpy_s(out, size, value);
+        else sprintf_s(out, size, "%s:%d", value, kDefaultPort);
     }
     return true;
 }
@@ -374,6 +376,12 @@ bool CreateHook(std::uintptr_t rva, const std::uint8_t* expected, std::size_t si
 // From OnFrame: switches co-op on or off as RequestCoop asked.
 void ApplyCoopSwitch() {
     if (g_coopWanted == g_coopActive) return;
+    static bool started = false;
+    if (g_coopWanted && !started) {  // before the hooks go in: these add theirs
+        started = true;
+        AvatarLinkLockRole();
+        WorldCensusInit();  // after it: scene sync checks the script table's own commands before the script log wraps them
+    }
     for (int i = 0; i < g_coopHookCount; ++i)
         g_coopWanted ? MH_QueueEnableHook(g_coopHooks[i]) : MH_QueueDisableHook(g_coopHooks[i]);
     MH_STATUS status = g_coopHookCount ? MH_ApplyQueued() : MH_OK;
@@ -663,7 +671,7 @@ bool HookSteamInterfaces() {
 void InstallAchievementBlock() {
     char peer[64];
     if (!PeerSetting(peer, sizeof(peer)) ||
-        (_strnicmp(peer, "steam", 5) != 0 && EnvInt("KH2COOP_LISTEN", 0) <= 0)) {
+        (_strnicmp(peer, "steam", 5) != 0 && ListenPort() <= 0)) {
         Log("achievements: as normal (co-op isn't set up in this game)");
         return;
     }
@@ -966,7 +974,6 @@ extern "C" __declspec(dllexport) void OnInit(const wchar_t* modFolder) {
     RoxasVoiceInit();  // Roxas branch: Roxas's battle voice for his body (KH2COOP_ROXAS_VOICE=0 turns it off)
     CoopSaveInit();
     TitleMenuInit();  // after CoopSaveInit: LOAD (CO-OP) opens the co-op save file
-    WorldCensusInit();
     DiagHudInit();
     AutoLimitInit();
     CrowdSyncInit();

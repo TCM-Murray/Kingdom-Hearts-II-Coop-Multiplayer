@@ -11,6 +11,7 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "scene_sync.hpp"
 #include "steam_link.hpp"
 
 namespace kh2coop {
@@ -84,6 +85,8 @@ bool g_on = false;      // Steam mode chosen in the settings
 bool g_resolved = false;  // every steam_api64.dll export we use was found
 bool g_ready = false;   // the game's Steam is up and our part is set up
 bool g_host = false;
+bool g_locked = false;  // our role is set (SteamLinkLockRole)
+int g_testJoin = 0;  // KH2COOP_TEST_JOIN (benches): 1 = a Join Game on the title, 2 = one 5 s after co-op is on
 bool g_joinable = false;  // our "connect" rich presence is set (host, co-op on)
 std::uint32_t g_tries = 0;
 void* g_user = nullptr;
@@ -141,8 +144,9 @@ public:
     void Run(void* param) override {
         std::uint64_t host;
         std::memcpy(&host, param, sizeof(host));
-        if (g_host) {
-            Log("steam link: Join Game on %s ignored: this PC is the host", Name(host));
+        if (g_host) {  // the role holds until the game closes (your pick 2026-12-21)
+            Log("steam link: Join Game on %s ignored: this PC is the host until the game is restarted", Name(host));
+            SceneSyncSayRestartToJoin();
             return;
         }
         SetPeer(host);
@@ -218,16 +222,26 @@ void TryStart() {
     if (g_peer) SetPeer(g_peer);
     Log("steam link: ready as %s (Steam ID %llu); %s", Name(g_self), static_cast<unsigned long long>(g_self),
         g_peer   ? "sending to the Steam ID in PEER"
+        : !g_locked ? "Join Game on the host now (Steam overlay: right-click them), or load a co-op save to host"
         : g_host ? "your friend can use Join Game in the Steam friends list once co-op is on"
                  : "waiting for Join Game (Steam overlay: right-click the host > Join Game)");
 }
 
 }  // namespace
 
-void SteamLinkInit(bool host, std::uint64_t peer) {
+void SteamLinkInit(std::uint64_t peer) {
     g_on = true;
-    g_host = host;
     g_peer = peer;
+    g_testJoin = EnvInt("KH2COOP_TEST_JOIN", 0);
+}
+
+// STEAM_ID naming this very account (one settings file for both PCs) is no join: that PC hosts.
+bool SteamLinkJoined() { return g_peer != 0 && g_peer != g_self; }
+
+void SteamLinkLockRole(bool host) {
+    g_host = host;
+    g_locked = true;
+    if (host) g_peer = 0;  // ROLE=host wins over a STEAM_ID or a Join Game
 }
 
 void SteamLinkFrame(bool coopOn) {
@@ -238,6 +252,14 @@ void SteamLinkFrame(bool coopOn) {
         return;
     }
     g_api.runCallbacks(g_sockets);
+    static std::uint32_t coopFrames = 0;
+    if (coopOn) ++coopFrames;
+    if ((g_testJoin == 1 && !g_locked) || (g_testJoin == 2 && coopFrames == 300)) {
+        Log("steam link: TEST (KH2COOP_TEST_JOIN=%d): a Join Game made up here; nothing is sent", g_testJoin);
+        std::uint64_t nobody = 1;  // no real account
+        g_joinRequested.Run(&nobody);
+        g_testJoin = -1;
+    }
     bool joinable = g_host && coopOn;
     if (joinable != g_joinable) {
         g_joinable = joinable;
@@ -254,7 +276,7 @@ static std::uint32_t g_sendFailures = 0;
 static int g_lastFailure = 0;
 
 void SteamLinkSend(const void* data, int len) {
-    if (!SteamLinkHasPeer() || len <= 0) return;
+    if (!SteamLinkHasPeer() || len <= 0 || g_testJoin) return;  // a made-up Join Game has nobody at the other end
     int result = g_api.send(g_messages, &g_peerIdentity, data, static_cast<std::uint32_t>(len), kSendFlags, 0);
     if (result != 1) ++g_sendFailures, g_lastFailure = result;  // 1 = k_EResultOK
 }

@@ -5,7 +5,7 @@
 
 namespace kh2coop {
 
-void GummiMenuInit();   // from AvatarLinkInit, after LinkWatchInit (the message lookup hook)
+void GummiMenuInit();   // from AvatarLinkInit, after LinkMenuInit (the message lookup hook)
 void GummiMenuFrame();  // from OnFrame (game thread)
 void GummiMenuOnPacket(const char* buf, int n);  // "KH2g"
 // Our text for message id 0x7F42 (from link_menu.cpp's message lookup hook), nullptr = none set.

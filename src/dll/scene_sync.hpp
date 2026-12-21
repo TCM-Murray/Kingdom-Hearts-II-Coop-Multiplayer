@@ -21,5 +21,6 @@ bool SceneSyncMissionRunning();  // a mission (a forced or boss fight) runs: gam
 void SceneSyncSayClientInGummi();              // INFO bar: why the Host can't land (gummi_menu.cpp)
 void SceneSyncSaySettingsDiffer();             // INFO bar, once in a room: the PCs' co-op settings differ (TODO 6.2)
 void SceneSyncSayJoined(bool back);            // INFO bar, once in a room: the other player joined / is back (7.1)
+void SceneSyncSayRestartToJoin();  // INFO bar: Join Game used while we're the host (steam_link.cpp)
 
 }  // namespace kh2coop

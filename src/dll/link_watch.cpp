@@ -97,7 +97,6 @@ void LeaveToTitle() {
 
 void LinkWatchInit(bool host) {
     g_host = host;
-    LinkMenuInit(host);
     Log("link watch: on: %s game counts as gone after %u s without a packet", Other(), kLostMs / 1000);
 }
 

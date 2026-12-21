@@ -736,7 +736,7 @@ void Info(int which) {
                                         "The Client is still in the Gummi menu",
                                         "Waiting for the other player here. Circle: step back.",
                                         "Settings differ between the two PCs.", "The other player joined.",
-                                        "The other player is back."};
+                                        "The other player is back.", "Restart the game to join as the Client."};
     static std::uint8_t text[sizeof(kText) / sizeof(kText[0])][64];
     g_lastInfo = g_frame;
     if (!g_infoBar || ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0) return;
@@ -1108,6 +1108,7 @@ void SceneSyncOwnCommand(int delta) { g_commandDepth += delta; }
 void SceneSyncSayClientInGummi() { Info(6); }
 void SceneSyncSaySettingsDiffer() { g_say |= 1u << 8; }
 void SceneSyncSayJoined(bool back) { g_say |= 1u << (back ? 10 : 9); }
+void SceneSyncSayRestartToJoin() { g_say |= 1u << 11; }
 
 std::uintptr_t SceneSyncInfoBarObject() { return ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj); }
 
