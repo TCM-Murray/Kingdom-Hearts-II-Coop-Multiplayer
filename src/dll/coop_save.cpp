@@ -114,6 +114,27 @@ bool OpenCoop() {
                 *p = c;
             }
         CreateDirectoryA(part, nullptr);
+    } else {
+        // The game's open hands any non-empty file to its PNG reader, which froze on a cut-short one (F1495). A save
+        // file holds the data raw, so one smaller than the data (the game's own size, exe+0xFEF80) is refused first.
+        // shortcut: a full-size file with damaged bytes still reaches the reader; a deeper check if one is ever seen.
+        const std::int64_t need =
+            ((std::int64_t{ReadExe<std::int32_t>(kSlotSize)} + 0x158) * ReadExe<std::int32_t>(kSlotCount) + 0x40F) &
+            ~std::int64_t{0x3FF};
+        WIN32_FILE_ATTRIBUTE_DATA info{};
+        const bool file = GetFileAttributesExA(coopPath, GetFileExInfoStandard, &info) &&
+                          !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+        const std::int64_t size = file ? std::int64_t{info.nFileSizeHigh} << 32 | info.nFileSizeLow : -1;
+        if (size < need) {
+            if (file)
+                Log("co-op save: %s is too small to hold a save (%lld bytes, a save needs %lld): damaged or cut short; "
+                    "LOAD (CO-OP) can't be used. Delete it: the next LOAD (CO-OP) starts a new, empty one",
+                    coopPath, size, need);
+            else
+                Log("co-op save: %s is not a file; LOAD (CO-OP) can't be used. Remove it: the next LOAD (CO-OP) "
+                    "starts a new, empty one", coopPath);
+            return false;
+        }
     }
     void* memory = reinterpret_cast<PFN_New>(ExeBase() + game::kNew)(kContainerSize);
     if (!memory) return false;
@@ -123,8 +144,8 @@ bool OpenCoop() {
     void* coop = reinterpret_cast<PFN_Open>(ExeBase() + kOpen)(memory, ReadExe<std::int32_t>(kSlotSize),
                                                                ReadExe<std::int32_t>(kSlotCount), fresh ? nullptr : name);
     g_opening = false;
-    // A copy for another Steam account leaves the data empty or the header wrong. A damaged file that isn't empty
-    // may never get here: in one bench run the game's PNG reader froze on one inside kOpen (F1495, TODO 5.41).
+    // A copy for another Steam account leaves the data empty or the header wrong. A cut-short file was refused
+    // above; a full-size one with damaged bytes may still freeze the game's PNG reader inside kOpen (F1495).
     auto data = *reinterpret_cast<void* const*>(static_cast<char*>(coop) + kDataOff);
     std::int32_t status = *reinterpret_cast<const std::int32_t*>(static_cast<char*>(coop) + kStatusOff);
     if (status < 0 || std::strcmp(Str(coop, kDirOff), g_dir) != 0 || !data ||

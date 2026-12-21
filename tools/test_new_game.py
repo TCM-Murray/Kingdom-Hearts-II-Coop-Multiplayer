@@ -12,6 +12,10 @@ Usage: py tools/test_new_game.py <case> [<case> ...]   (each case in a fresh cop
   fail      [FORCED FAILURE CASE] a co-op save file the game can't open (a folder by its name stands in for a locked
             or unreadable file): Co-op's confirm brings Play Style back; Single Player then goes on to Yes. (A damaged
             file isn't used: the game's own PNG reader froze on one, 2026-12-21.)
+  damaged   [FORCED FAILURE CASE] a cut-short co-op file (43 bytes, as the run that froze the game, F1495): the guard
+            refuses it before the game's open (TODO 5.41); the page stays, the file is left alone, Single Player to Yes.
+  damaged_list [FORCED FAILURE CASE] the same file through LOAD (CO-OP): refused, nothing opens, and the title still
+            answers the pad.
   list      [normal run] LOAD (CO-OP) on an empty co-op folder: an empty co-op file and the save list's screenshot.
   reopen    [normal run] list, then a second launch: the game-made file is opened by name, unchanged.
 Screenshots, a video of each case (ffmpeg, if installed: the copy's window from the title on) and the verdicts go
@@ -36,7 +40,11 @@ STATE, CHOICES = 0xB1D800, 0xB1D810  # new_game_menu.cpp kState (ptr: page, step
 YES_NO = 0xB1D7E8  # ptr: the summary's Yes/No list; i16 +0 its cursor (1 Yes, where it starts; 0 No)
 SAVE = "KHIIFM_WW.png"
 CASES = {"coop": "[normal run]", "single": "[normal run]", "existing": "[normal run]",
-         "fail": "[FORCED FAILURE CASE]", "list": "[normal run]", "reopen": "[normal run]"}
+         "fail": "[FORCED FAILURE CASE]", "damaged": "[FORCED FAILURE CASE]", "damaged_list": "[FORCED FAILURE CASE]",
+         "list": "[normal run]", "reopen": "[normal run]"}
+DAMAGED = b"\x89PNG damaged on purpose by test_new_game.py"  # 43 bytes
+SETTING = {"fail": "a co-op save file that can't be opened", "damaged": "a cut-short co-op file",
+           "damaged_list": "a cut-short co-op file"}
 
 
 ARRIVALS = {}  # case -> (the Vibration cursor when that page came up, before any press; the last Vibration picked)
@@ -190,7 +198,7 @@ def run(case, coop_dir, tag=None, before=None):
     copies = bench.launch(extra, names=("A",))
     c = copies[0]
     bench.set_title(c.hwnd, f"{CASES[case]} NEW GAME Play Style: {case}"
-                    + (" [TEST SETTING: a co-op save file that can't be opened]" if case == "fail" else ""))
+                    + (f" [TEST SETTING: {SETTING[case]}]" if case in SETTING else ""))
     path = os.path.join(coop_dir, SAVE)
     before = before or sha(path)
     rec = None
@@ -207,6 +215,17 @@ def run(case, coop_dir, tag=None, before=None):
                 checks.append(("the game-made file was opened by name", wait_log(c, mark, "co-op save: opened")))
                 checks.append(("the game-made file is unchanged", before is not None and sha(path) == before))
             print("  screenshot:", shot(c, tag, "save_list"))
+            return checks
+        if case == "damaged_list":
+            mark = c.mark()
+            scene.open_save_list(c.game, coop=True)
+            checks.append(("the guard refused the file", wait_log(c, mark, "is too small to hold a save")))
+            checks.append(("LOAD (CO-OP) opened nothing", wait_log(c, mark, "can't be used; nothing happens", 3)))
+            c.game.pad.run(["tap", "up", "wait", "600"])
+            row, = exe(c, scene.TITLE_CURSOR, "<i")
+            checks.append(("the title still answers the pad", row == 1))
+            checks.append(("the file is unchanged", sha(path) == before))
+            print("  screenshot:", shot(c, tag, "title_after"))
             return checks
         mark = c.mark()
         open_new_game(c)
@@ -247,12 +266,16 @@ def run(case, coop_dir, tag=None, before=None):
                 checks.append(("the existing co-op file is unchanged", sha(path) == before))
             else:
                 checks.append(("no co-op file made", not os.path.exists(path)))
-        elif case == "fail":
+        elif case in ("fail", "damaged"):
             choose(c, 1, 1)
-            checks.append(("the unopenable file is refused", wait_log(c, mark, "co-op save file can't be used (above); the page stays")))
+            checks.append(("the file is refused", wait_log(c, mark, "co-op save file can't be used (above); the page stays")))
+            if case == "damaged":
+                checks.append(("by the guard, before the game's open", any("is too small to hold a save" in line
+                                                                           for line in c.since(mark))))
             wait_page(c, 1, "Play Style after the refusal")
             print("  screenshot:", shot(c, case, "play_style_again"))
-            checks.append(("it is still a folder", os.path.isdir(path)))
+            checks.append(("it is still a folder", os.path.isdir(path)) if case == "fail"
+                          else ("the file is unchanged", sha(path) == before))
             to_summary(c, case, checks, mark, False, 1, 0)
             yes(c, checks, mark, False)
         return checks
@@ -281,6 +304,9 @@ def main():
             shutil.copy(os.path.join(ROOT, "build", "test_coop_saves", "A", SAVE), coop_dir)
         elif case == "fail":
             os.makedirs(os.path.join(coop_dir, SAVE))
+        elif case in ("damaged", "damaged_list"):
+            with open(os.path.join(coop_dir, SAVE), "wb") as fh:
+                fh.write(DAMAGED)
         print(f"== {CASES[case]} {case}")
         if case == "reopen":  # the first launch makes the file, the second opens it
             checks = run("list", coop_dir, "reopen_first")

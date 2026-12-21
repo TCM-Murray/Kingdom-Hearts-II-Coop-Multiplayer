@@ -6317,3 +6317,14 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   rebuilt: seven clips, all 0069679ec5ad.
 - Your word: 'Build the guard now, then commit everything and make a friend package (host)': the video counts as your
   look (bench-windows rule). Commits: the role decision's docs (1e782de), then TODO 5.40, then the guard (5.41).
+- **TODO 5.41, the guard (your word 'Build the guard now'):** `OpenCoop` refuses an existing co-op file smaller than
+  the save data (the game's own size, ((slot size + 0x158) x slots + 0x40F) & ~0x3FF = 6,991,872) or not a file,
+  before the game's named open; general: NEW GAME Co-op and LOAD (CO-OP) both go through it. Every real save file
+  seen is 7,073,032 bytes (your Steam save, the bench's A and B, the game-made empty one): the data is stored raw.
+  Bench `test_new_game.py` on a40e047bfda8, Monitor 2: damaged [FORCED: the 43-byte file that froze the game] PASS
+  (refused by the guard, the page stays, file unchanged, Single Player to Yes), damaged_list [FORCED] PASS (LOAD
+  (CO-OP) opens nothing, the title still moves), fail [FORCED, a folder] PASS (now the guard's 'not a file'), existing
+  and reopen PASS (a played save and the game-made empty one pass the guard). Debt counts (d643707 -> now): `__try`
+  392 (=), hooks 195 (=), `shortcut:` 77 -> 78 (the guard leaves a full-size file with damaged bytes to the game's
+  reader), private `Read` 0 (=), copied addresses unchanged, lines 59,156. Rows touched: TODO 5.41 (done);
+  VERIFIED_OFFSETS F1495; DEBT_REVIEW section 4, step 4 (5.41; 5.40's commit d643707).
