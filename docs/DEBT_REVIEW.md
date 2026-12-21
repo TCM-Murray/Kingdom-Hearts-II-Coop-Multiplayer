@@ -231,7 +231,8 @@ Then aim it at the two P0 crashes:
 The client plays Roxas (TODO 3.30), merged into main by PR #7 (8f7d033). One row per `src` change, so a failure
 points at its commits. The friend package with his files is built (zip 7c5a06474f44, session 115; the friend
 hosts). First read both logs: `twin list: 61 pairs in the DLL, 61 twin rows in the table` shows that PC's Build
-installed his rows; without it that PC shows the client as Sora.
+installed his rows; without it that PC shows the client as Sora. Rows after the merge are `main` commits for the same
+run.
 
 | Area | Commits | Bench on this PC | What to see on two PCs |
 |---|---|---|---|
@@ -252,6 +253,8 @@ installed his rows; without it that PC shows the client as Sora.
 | The client look's `.a.` check follows the game's language rule (`solo_copy.cpp` AusPath; PR #7 review) | cd5396e | `twin_area --env KH2COOP_TEST_LANGUAGE=sp` PASS 14/14; forced `=x`: the client plays Sora | The friend's Spanish game: the client look on (its log: installed, base `obj/P_EX100_RX.a.us`), Roxas on both screens |
 | With no copy, the player area keeps room for the client's Roxas body (`solo_copy.cpp` AskTwinFiles; PR #7 review) | bf2a42b | `twin_costume --look --worlds TR --env KH2COOP_PUPPET=0` PASS 5/5; forced `KH2COOP_TWIN=2`: 24 KB short | Continue Alone, then Space Paranoids: the friend's Roxas loads, no crash, in Drive Forms too |
 | Pride Lands' scenes in the client's game: the lion rows' `_RX` names count as Sora's, a row a scene names gets its twin (`cutscene_twin.cpp` IsSora; PR #7 review) | bf6ea2d | `twin_lk --look` PASS (each game's other lion its twin row), shots you approved | A Pride Lands scene on both PCs: two lions on each screen, the friend's with the blond mane |
+| Sora and Roxas by name; the pause menu's 4th model is the copy's own row (`target_row.cpp`, `menu_sora.cpp`, `tools/make_counter_label.py`; TODO 3.31) | fe65dcf | `menu_sora`, `shared_pause`, `copy_row`, `medals` PASS, shots you approved | Your game: the friend's target row and status box say Roxas, Roxas's model second in the pause menu. The friend's: their own name Roxas, yours Sora. The Grim Reaper's counters SORA / ROXAS |
+| The Grim Reaper's medals as they are (TODO 1.296; no code) | none | `medals`, 12-21 logs: the friend's floor never above its own 123 | Your verdict: is it acceptable that the friend sees only their own starting medals and none of the Reaper's drops? Sharing them is a proposal only (MODLOG 116) |
 
 ## 5. How the numbers were counted
 

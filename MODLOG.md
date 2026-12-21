@@ -6201,3 +6201,19 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   `exe+0x2FC5B0` (no name in code now); DECISIONS rows 'Grim Reaper', 'item and Cure target list', 'pause menu's top
   screen', 'The players are named Sora and Roxas' (new); README (Roxas line, Grim Reaper line, P2 count);
   LIVENESS_INVENTORY menu_sora's line numbers.
+- Your question after the commit (fe65dcf): are the Grim Reaper's medal drops shared on screen? No (TODO 1.296),
+  re-checked on today's `medals` run (36364 / 33120): each game starts with its own 123 floor medals in other places
+  (host's first (45, -8, 220), friend's (179, -8, 208)); the host's Reaper scattered 107 (50, 50, 7 within 0.3 s; his
+  later scatter calls had none left), logged 'not sent to the friend's game'; the host's floor rose 123 -> 218, the
+  friend's never above 123 (it ran no scatter and no `_ca` trap). The friend sees none of his drops; the copy can take
+  them on the host's screen by walking over them, unseen by the friend. F923 rewritten with this run.
+- Bandwidth, estimate, nothing measured (a pool medal's place is 3 floats, y = -8 on the floor; ~40 B a message):
+  scatter event only ~50 B a scatter (8 calls in this run, ~0.4 KB a fight; places still differ); each medal's landing
+  place once, batched: 107 x 10 B ~ 1.1 KB per scatter burst, 123 x 10 B ~ 1.2 KB once at the start, removals ~3 B
+  each, ~15-30 KB a whole fight, peak ~2 KB in one second; every frame while flying: 107 x 12 B x 60 ~ 77 KB/s for 1-2 s
+  (ruled out). Against the host's upload median 44 KB/s, p99 126, Steam's 256 cap. The hard part isn't bandwidth: a
+  medal made at a given place, one taken off the floor without a pickup, the id match between games and a liveness rule
+  for pool items are all unproven (L2101, L2397 Ghidra only). OpenKH: a spawn entry's byte +0x33 is 'Medal' (L2434).
+  Your word: a two-PC test decides whether the floors as they are are acceptable; the sharing options stay a written
+  proposal. Rows touched: TODO 1.296, 'Where session 116 ends'; VERIFIED_OFFSETS F923 (re-verified), L2434 (new);
+  DEBT_REVIEW section 4, step 4 (two rows: 3.31, 1.296).
