@@ -17,6 +17,8 @@ Usage: py tools/test_new_game.py <case> [<case> ...]   (each case in a fresh cop
   damaged_list [FORCED FAILURE CASE] the same file through LOAD (CO-OP): refused, nothing opens, and the title still
             answers the pad.
   list      [normal run] LOAD (CO-OP) on an empty co-op folder: an empty co-op file and the save list's screenshot.
+  save      [normal run] a Co-op NEW GAME, save 8's progress put in its memory (a new game has
+            no Save command yet), a warp onto the save point, a save through the game's own save menu, then the title and LOAD (CO-OP): the save is listed and loads back to that room with co-op on.
   reopen    [normal run] list, then a second launch: the game-made file is opened by name, unchanged.
 Screenshots, a video of each case (ffmpeg, if installed: the copy's window from the title on) and the verdicts go
 to build/bench/new_game/.
@@ -31,8 +33,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench  # noqa: E402
+import coop_save_diff  # noqa: E402
 import peek  # noqa: E402
 import scene  # noqa: E402
+from test_extra_copy import write_mem  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench", "new_game")
@@ -41,9 +45,10 @@ YES_NO = 0xB1D7E8  # ptr: the summary's Yes/No list; i16 +0 its cursor (1 Yes, w
 SAVE = "KHIIFM_WW.png"
 CASES = {"coop": "[normal run]", "single": "[normal run]", "existing": "[normal run]",
          "fail": "[FORCED FAILURE CASE]", "damaged": "[FORCED FAILURE CASE]", "damaged_list": "[FORCED FAILURE CASE]",
-         "list": "[normal run]", "reopen": "[normal run]"}
+         "list": "[normal run]", "save": "[normal run]", "reopen": "[normal run]"}
 DAMAGED = b"\x89PNG damaged on purpose by test_new_game.py"  # 43 bytes
-SETTING = {"fail": "a co-op save file that can't be opened", "damaged": "a cut-short co-op file",
+SETTING = {"save": "a later save's progress put in the new game",
+           "fail": "a co-op save file that can't be opened", "damaged": "a cut-short co-op file",
            "damaged_list": "a cut-short co-op file"}
 
 
@@ -190,6 +195,60 @@ def yes(c, checks, mark, coop):
     checks.append(("co-op " + ("on" if coop else "stays off"), switched == coop))
 
 
+def save_and_load(c, case, path, checks):
+    playing = lambda: exe(c, 0x9BA8D0, "<B")[0] == 1 and exe(c, 0x7435D0, "<B")[0] == 0xFF and any(
+        n.startswith("P_EX") for _, n in bench.actors(c))  # the opening movie has a nameless placeholder at 0, 0, 0
+    end = time.time() + 240
+    while not playing():  # the opening's scenes: PAUSE, Skip Scene
+        if time.time() > end:
+            raise Fail(f"the opening never gave control ({c.game.where()})")
+        c.game.pad.run(["tap", "start", "wait", "900", "tap", "down", "wait", "400", "tap", "cross"])
+        c.game.pad.send(ms=2500)
+    print("  the new game is in", c.game.where())
+    print("  screenshot:", shot(c, case, "started"))
+    before, room = sha(path), (0x02, 0x02)
+    # A new game has no command menu yet, so no Save: bench save 8's progress (after the tutorials) goes into this
+    # game's memory first. The co-op file and its save container stay the ones NEW GAME made.
+    later = coop_save_diff.records(os.path.join(ROOT, "build", "test_coop_saves", "A", SAVE))[8]
+    write_mem(c, c.game.base + 0x9A98B0 + 0x10, later[0x10:0x4200])
+    end = time.time() + 60
+    bench.warp(*room, door=0x63)  # door 0x63: a load's own, on the save point
+    while time.time() < end and not (c.room() == room and playing()):
+        c.game.pad.send(ms=500)
+    c.game.pad.send(ms=6000)
+    print("  screenshot:", shot(c, case, "on_save_point"))
+    c.game.pad.run(["tap", "triangle", "wait", "2500"])
+    menu, = exe(c, 0x7435D0, "<B")
+    print("  warped:", c.game.where(), f"menu byte after triangle 0x{menu:02X}")
+    print("  screenshot:", shot(c, case, "save_menu"))
+    checks.append(("the save point's menu opened", menu == 1))
+    if menu != 1:
+        raise Fail(f"no save menu (menu byte 0x{menu:02X})")
+    for i in range(8):  # Save, a slot, Yes, done: confirm until the file on disk changes
+        if sha(path) not in (None, before):
+            break
+        c.game.pad.run(["tap", "cross", "wait", "3000"])
+        print("  screenshot:", shot(c, case, f"save_step{i + 1}"))
+    checks.append(("the co-op save file was written", sha(path) not in (None, before)))
+    c.game.pad.send(ms=3000)
+    bench.to_title("A")
+    c.game.pad.send(ms=8000)
+    scene.open_save_list(c.game, coop=True)
+    slots = [(n, w, r) for n, w, r, *_ in bench.save_slots(c)]
+    print("  screenshot:", shot(c, case, "list_after"), "slots", slots)
+    checks.append(("LOAD (CO-OP) lists the one save", [(w, r) for _, w, r in slots] == [room]))
+    mark = c.mark()
+    c.game.pad.run(["tap", "cross"])
+    end = time.time() + 60
+    while time.time() < end and not (c.room() == room and c.game.sora()):
+        c.game.pad.send(ms=500)
+    c.game.pad.send(ms=3000)
+    checks.append(("it loads back to its room", c.room() == room and bool(c.game.sora())))
+    checks.append(("through LOAD (CO-OP)", wait_log(c, mark, "save picked through LOAD (CO-OP)", 3)))
+    switches = [line for line in c.since(0) if "co-op: ON" in line or "co-op: OFF" in line]
+    checks.append(("with co-op on", bool(switches) and "co-op: ON" in switches[-1]))
+
+
 def run(case, coop_dir, tag=None, before=None):
     """`case` is what this launch does; `tag` names its files; `before` the file's hash from an earlier launch."""
     tag = tag or case
@@ -255,6 +314,10 @@ def run(case, coop_dir, tag=None, before=None):
             yes(c, checks, mark2, True)
             checks.append(("Proud and OFF kept", choices(c) == (2, 1)))
             checks.append(("the co-op save file in use", any("now use the co-op save file" in line for line in c.since(mark))))
+        elif case == "save":
+            to_summary(c, case, checks, mark, True, 1, 0)
+            yes(c, checks, mark, True)
+            save_and_load(c, case, path, checks)
         elif case in ("single", "existing"):
             coop = case == "existing"
             vib = 0 if coop else 1
