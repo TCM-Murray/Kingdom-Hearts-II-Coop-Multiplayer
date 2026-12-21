@@ -6467,3 +6467,25 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   `kHudTable`). No game object kept across frames.
 - Rows touched: TODO 5.32, 5.40, 5.43; VERIFIED_OFFSETS F1511 to F1514 (new), L2078, L2090, L2096, L2450 (new), four
   field and table rows; DECISIONS story sync, world flags, puzzles, role, NEW GAME; README counts.
+- **7.6 (2026-12-22), your picks:** Join Game shows on a Host once its co-op runs; a Host that presses it gets an INFO
+  bar message; all the benches listed.
+- **7.6, built (general):** the role is no longer taken at the game's start. The first time co-op goes on (LOAD (CO-OP), a
+  Co-op NEW GAME) `AvatarLinkLockRole` picks it (`ROLE`, else a Join Game or the Host's IP = Client, else Host) and
+  runs the parts that need it. Steam's part and the parts with no role start with the game. `PEER=local` with no
+  `LOCAL_IP` hosts, and listens on 27701 when `LISTEN` is unset; a `STEAM_ID` naming this very account hosts.
+- **Two regressions of the new order, found by comparing the start lines of old and new logs, not by the first 8 runs
+  (DLL f053bc740440):** the message lookup's always-on hook went in before story sync checked those bytes (no box for the
+  other player's items), and the script log wrapped the script table before scene sync checked it (story fight
+  endings not shared). Fixed: story sync asks `LinkMenuOn`, `WorldCensusInit` runs after the lock. `test_roles.py`
+  `load` and `new_game` now fail on such a line; the start lines match the old DLL's apart from the role line.
+- Benches, DLL 9b7d61459b6e (installed here), usual simulated lag (none over Steam), Monitor 1: `test_roles.py` `load` (with a return
+  to the title), `new_game`, `plain`, `plain_new`, `join`, `join_host`, and forced failures `bad_ip`, `bad_text`; then
+  `morale_wave`, `pieces`, `map_talk`, `chest_menu`: all PASS. `plain` failed once on its own late log read.
+- Not covered: two PCs; Steam's real Join Game (the benches make one up in the DLL, `KH2COOP_TEST_JOIN`); the ini file
+  itself (the benches pass the same settings as environment variables); `TITLE_COOP=0` over Steam, where co-op goes on
+  at once, before a Join Game can come.
+- `package_friend.py`: one `kh2coop.ini` for both (no `LISTEN`, `GUMMI_SHIP_TEST=1` added), INSTALL.txt says who hosts. No
+  package was made.
+- Debt after 7.6: `__try` 392 (=), hooks unchanged (none added), private `Read` 0, `shortcut:` 79 (=), lines 59,470 (+55), no copied address (one
+  copy of the message lookup's bytes gone). No game object kept across frames.
+- Rows touched by 7.6: TODO 7.6; DECISIONS 'One package for both players'; README 'Playing a session'. No game finding.

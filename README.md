@@ -36,7 +36,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 76 | 2 | 0 |
-| P1 (changes what happens) | 208 | 55 | 62 |
+| P1 (changes what happens) | 208 | 56 | 61 |
 | P2 (looks or sounds, or rare) | 52 | 27 | 88 |
 
 ## Route checklist
@@ -102,7 +102,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 ![The title screen with the LOAD (CO-OP) row](docs/images/title-load-coop.png)
 
 - **LOAD (CO-OP)** loads and saves the co-op save file, `KH2 Coop saves\KHIIFM_WW.png` in the game folder (next to the game's exe), and turns co-op on. If the file is missing, the game makes an empty one, so the first LOAD (CO-OP) shows an empty list.
-- **NEW GAME** first asks for a Play Style. **Single Player** uses your normal Steam saves with the mod off; **Co-op** starts a new game in the co-op save file with co-op on (a save made in such a game isn't tested yet).
+- **NEW GAME** first asks for a Play Style. **Single Player** uses your normal Steam saves with the mod off; **Co-op** starts a new game in the co-op save file with co-op on.
 - **LOAD** uses your normal Steam saves. The mod stays off, and the game plays as plain KH2.
 - Co-op saves never contain the second Sora, so they load like any other save. Playing in co-op never writes your normal saves.
 - The co-op save file holds 98 saves, not 99. Saving into the last empty slot crashes the game; saving over a slot works (1.237).
@@ -115,7 +115,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - [OpenKH](https://github.com/OpenKH/OpenKh) Mods Manager, with Panacea installed.
 - The same KH2 mods as the host for anything that changes rooms or scripts. Texture and voice mods don't matter.
 - A way to connect: each other on Steam's friends list, or a shared Radmin VPN network or LAN.
-- The KH2 Coop package from the host: the `KH2 Coop` mod folder and, for the second player, a `kh2coop.ini`.
+- The KH2 Coop package, the same for both players: the `KH2 Coop` mod folder and `kh2coop.ini`.
 
 ### For the host: building the mod
 `dotnet run --project tools/make_roxas` (the .NET 8 SDK) first builds Roxas's model, his twin rows and their textures from the game's files. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures it makes from the game's files (extracted with OpenKH). Roxas's files reach the game only through Mods Manager's **Build**. `py tools/package_friend.py` then makes the second player's package. These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_mset.py`, `tools/make_title_label.py` and `tools/launch_pair.py`: edit them for another PC.
@@ -123,30 +123,30 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 ### Install (each new build)
 1. Copy the `KH2 Coop` folder into `<OpenKH folder>\mods\kh2\`. Delete the older `KH2 Coop` folder there first.
 2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label. Build also installs Roxas's files: on a PC that skips it, the second player shows as Sora.
-3. Second player only: copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings.
+3. Copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings. The developer's PC uses `start_host.bat` instead.
 
 Both PCs need the same build of the mod: builds that differ ignore each other.
 
 ### Start a session
-1. **Start the game.**
-   - Host: double-click `start_host.bat` in this repository. It sets the host's side (`CONNECT=steam`, or `CONNECT=local` for Radmin VPN or LAN) and the shared settings.
-   - Second player: start the game from Steam (**Play**) or Mods Manager (**Build & Run**). Never open the game's .exe directly: the mod uses the game's own Steam connection, which only starts that way, and the game closes at once.
-   - The second player can host instead: a package made for that has `ROLE=host` in its `kh2coop.ini`. They start as above and wait; the other PC joins them over Steam. The host still plays Sora.
-2. **Both players** pick **LOAD (CO-OP)** on the title screen and load a save (see [Saves](#saves)). Each player keeps their own progress: level, items, Keyblades, abilities. The story follows the host's save. A second player's save that is behind is caught up by itself; one that is ahead shows a screen to pick **Continue Playing** (the host's story) or **Load**.
-3. **Connect.**
-   - Over Steam: the second player opens the Steam overlay (Shift+Tab), finds the host in the friends list and clicks **Join Game**, or accepts the host's **Invite to Game**. Only the first friend who joins gets in.
-   - Over Radmin VPN or LAN: nothing to click. The second player's game connects to the host's address by itself. The first time, if Windows Firewall asks, click **Allow** with both Private and Public ticked (Radmin VPN counts as Public).
+1. **Start the game** from Steam (**Play**) or Mods Manager (**Build & Run**). Never open the game's .exe directly: the mod uses the game's own Steam connection, which only starts that way, and the game closes at once.
+2. **The host first:** pick **LOAD (CO-OP)** on the title screen and load a save, or **NEW GAME** with Play Style **Co-op** (see [Saves](#saves)). Whoever starts co-op without joining anyone is the host and plays Sora.
+3. **The second player joins,** and plays Roxas:
+   - Over Steam: still on the title screen, open the Steam overlay (Shift+Tab), find the host in the friends list and click **Join Game**, or accept the host's **Invite to Game**. Then pick **LOAD (CO-OP)** and load a save. Only the first friend who joins gets in.
+   - Over Radmin VPN or LAN (`PEER=local`): nothing to click. The PC with the host's address in `LOCAL_IP` is the second player; the host leaves that line empty. The first time, if Windows Firewall asks, click **Allow** with both Private and Public ticked (Radmin VPN counts as Public).
+
+   Each player keeps their own progress: level, items, Keyblades, abilities. The story follows the host's save. A second player's save that is behind is caught up by itself; one that is ahead shows a screen to pick **Continue Playing** (the host's story) or **Load**.
+
+   Who hosts holds until the game is closed. To swap roles, both close the game and start again.
 4. The other player appears next to you (the host as Sora, the second player as Roxas), with their own health gauge. From here the host's game leads: rooms, enemies and cutscenes follow it.
 
-The second player's `kh2coop.ini` holds the connection; the host's package fills it in:
+`kh2coop.ini` holds the connection, the same on both PCs except `LOCAL_IP`:
 
 ```ini
 PEER=steam
 ; the host's SteamID64 (connect straight to that account); empty = wait for Join Game/invites
 STEAM_ID=<SteamID64>
-; the host's Local/LAN IP (port 27701 unless written as ip:port), used with PEER=local
+; the host's Local/LAN IP (port 27701 unless written as ip:port), used with PEER=local; empty on the host's PC
 LOCAL_IP=<host Local IP>
-LISTEN=27702
 ```
 
 ### If something goes wrong
@@ -154,9 +154,9 @@ LISTEN=27702
 - **No LOAD (CO-OP) label on the title screen:** check that Panacea is installed, that KH2 Coop is ticked and at the top of Mods Manager's list, then click **Build**.
 - **The game closes right after starting:** it was started from its .exe. Start it from Steam or Mods Manager.
 - **The game window stays black for up to a minute at start:** seen once, on the first starts right after a Mods Manager Build. Wait; the later starts were normal.
-- **The other player never appears:** both PCs need the same build of the mod, and both must be in LOAD (CO-OP). Over Steam, join after loading the save. Over Radmin VPN or LAN, check `LOCAL_IP` and the firewall.
+- **The other player never appears:** both PCs need the same build of the mod, and both must be in LOAD (CO-OP). Over Steam, the second player uses Join Game on the title screen, before loading: loading first makes that PC a host too. If the INFO bar says *Restart the game to join as the Client*, close the game and start again. Over Radmin VPN or LAN, check `LOCAL_IP` and the firewall.
 - **The second player shows as Sora, not Roxas:** that PC didn't click **Build** after copying the new `KH2 Coop` folder. After a Build, the log says `twin list: 61 pairs in the DLL, 61 twin rows in the table`.
-- **The INFO bar says *Settings differ between the two PCs.*** (the log: `SETTINGS DIFFER`): the second player's `kh2coop.ini` must come from the host's current package.
+- **The INFO bar says *Settings differ between the two PCs.*** (the log: `SETTINGS DIFFER`): both `kh2coop.ini` files must come from the same package.
 - **The connection drops** (a game closes or crashes, or the network goes): after 3 seconds, the other game pauses on a **Connection lost. Reconnecting...** screen. Leave it open to wait; when the other player loads LOAD (CO-OP) again, co-op resumes by itself. Or pick the choices offered.
 
 **Achievements:** Steam achievements are blocked while co-op is on. `ACHIEVEMENTS=1` in `kh2coop_player.ini` allows them on that PC.
