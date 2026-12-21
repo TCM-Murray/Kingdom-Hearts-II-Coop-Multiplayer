@@ -603,6 +603,7 @@ Results: build/bench/extra_copy/<scenario>.txt and screenshots. PASS/FAIL exit c
 import argparse
 import atexit
 import ctypes
+import functools
 import glob
 import os
 import re
@@ -6514,21 +6515,87 @@ def look_files():
 GAME_SORA = os.path.join(os.path.dirname(os.path.dirname(MOD_KH2)), "data", "kh2", "obj", "P_EX100.mdlx")
 
 
+def same_tree(a, b):
+    """A file, or a folder's files by name, byte for byte the same."""
+    import filecmp
+    if os.path.isfile(a) or os.path.isfile(b):
+        return os.path.isfile(a) and os.path.isfile(b) and filecmp.cmp(a, b, shallow=False)
+    names = lambda d: sorted(os.listdir(d)) if os.path.isdir(d) else None
+    return names(a) == names(b) and names(a) is not None and all(same_tree(os.path.join(a, n), os.path.join(b, n)) for n in names(a))
+
+
+def table_rows(path):
+    """An object table's 0x60-byte rows by object id (count at +4, rows from +8)."""
+    raw = open(path, "rb").read()
+    return {struct.unpack_from("<I", raw, 8 + i * 0x60)[0]: raw[8 + i * 0x60:8 + (i + 1) * 0x60]
+            for i in range(struct.unpack_from("<i", raw, 4)[0])}
+
+
+ASIDE = ".bench_aside"
+
+
+def look_put_back(targets, who):
+    """Each installed file a forced case set aside goes back (also at the start, after a run that was stopped)."""
+    if not targets:
+        return
+    for t in targets:
+        if not os.path.exists(t) and os.path.exists(t + ASIDE):
+            try:
+                os.replace(t + ASIDE, t)
+            except OSError as e:
+                print(f"{who}: could not put back {t}: {e}")
+    left = [t for t in targets if not os.path.exists(t)]
+    line = f"{who}: STILL ASIDE, rename back by hand before playing: {left}" if left else f"{who}: installed look files back"
+    print(line)
+    with open(os.path.join(OUT, f"{who}.txt"), "a", encoding="utf-8") as fh:
+        fh.write(line + "\n\n")
+
+
+@functools.cache  # once a run: it compares about 900 MB
+def look_installed():
+    """True when a Mods Manager Build put Roxas's package in mod/kh2 (tools/make_roxas step 6, TODO 3.30; your pick
+    2026-12-21: benches then run with it, as real play does): every look file there as roxas_look's and the table with
+    every twin row (other mods may add theirs). None there: False. Anything else stops the run."""
+    files = look_files()
+    targets = [os.path.join(MOD_KH2, f) for f in files]
+    look_put_back([t for t in targets if os.path.exists(t + ASIDE)], "look")
+    there = [f for f, t in zip(files, targets) if os.path.exists(t)]
+    if not there:
+        return False
+    rows = table_rows(os.path.join(LOOK_SRC, files[0]))
+    have = table_rows(os.path.join(MOD_KH2, files[0])) if files[0] in there else {}
+    bad = [f for f in files if f not in there] + [f for f in there[1:] if not same_tree(os.path.join(MOD_KH2, f), os.path.join(LOOK_SRC, f))]
+    bad += [f"row {t[1]:#x}" for t in look_twins() if have.get(t[1]) != rows[t[1]]]
+    if bad:
+        raise SystemExit(f"roxas_look: mod/kh2 holds Roxas files that aren't make_roxas's ({bad[:6]}): run make_roxas, "
+                         "deploy.py and a Mods Manager Build, or take them out")
+    return True
+
+
 def look_place(a, out):
     """roxas_look: the twin rows' table and files loose in mod/kh2 for this run only, as model_place; --look-case leaves
     the table (no-row) or the base model and its HD set (no-model), Valor's (no-form-model) or the base close-up's
-    (no-closeup) out."""
+    (no-closeup) out. Installed by a Build (look_installed): used as they are, a forced case's files set aside and put
+    back at exit."""
     files = look_files()
     targets = [os.path.join(MOD_KH2, f) for f in files]
-    there = [t for t in targets if os.path.exists(t)]
-    if there:
-        raise SystemExit(f"roxas_look: {there} already there: not touching it")
-    atexit.register(model_remove, targets, a.scenario)
     base = (os.path.join("obj", LOOK_NAME + ".mdlx"), os.path.join("remastered", "obj", LOOK_NAME + ".mdlx"))
     valor = (os.path.join("obj", "P_EX100_BTLF_RX.mdlx"), os.path.join("remastered", "obj", "P_EX100_BTLF_RX.mdlx"))
     closeup = (os.path.join("obj", "H_EX500_RX.mdlx"), os.path.join("remastered", "obj", "H_EX500_RX.mdlx"))
     skip = {"no-row": {files[0]}, "no-model": set(base), "no-form-model": set(valor),
             "no-closeup": set(closeup)}.get(a.look_case, set())
+    if look_installed():
+        aside = [os.path.join(MOD_KH2, f) for f in sorted(skip)]
+        atexit.register(look_put_back, aside, a.scenario)
+        for t in aside:
+            os.replace(t, t + ASIDE)
+        out.append(f"look files installed (a Build): used as they are ({a.look_case})"
+                   + (f"; set aside for this run (FORCED FAILURE CASE): {sorted(skip)}" if skip else ""))
+        return
+    there = [t for t in targets if os.path.exists(t)]
+    if there:
+        raise SystemExit(f"roxas_look: {there} already there: not touching it")
+    atexit.register(model_remove, targets, a.scenario)
     table = files[0]
     for f, t in zip(files, targets):
         if f not in skip:
@@ -23259,6 +23326,8 @@ def main():
         ap.error(f"{a.scenario}: no --keep (the model must come out after the game closes)")
     if a.scenario in ("model_swap", "roxas_look", "objtable_probe", "twin_area", "look_back") and a.slot == 52:
         a.slot = 59  # HB 04/06, no enemies, Sora's base outfit
+    if not a.look and look_installed():  # Roxas's package built into mod/kh2: every run is a --look run, as real play is
+        a.look = True
     if a.scenario == "exp_boost" and a.slot == 52:
         a.slot = 20  # Sora level 22 with Experience Boost equipped (save 59's is level 99)
     if a.scenario in ("steps", "hit_fx") and a.slot == 52:
