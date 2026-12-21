@@ -1584,7 +1584,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1475 | In 11/01 the player file area is 0x419A00 bytes and Sora's files there span 0x400800, about 100 KB free, in one bench run with save 59's Keyblade. | one-copy bench `roxas_client --warp`, area read | 2026-12-20 |
 | F1482 | In one bench run in 11/01, Roxas's 546 KB glow base body overflowed the player area by 24 KB with no crash. The base body sits in group 0x8FC, the player area; a Drive Form's body in group 5000, the Drive area (F367), its other forms' bodies in groups near 0x7180-0x7210. | one-copy bench, area and body groups read per stage | 2026-12-20 |
 | F1490 | A Spanish game loads Sora's bodies' effects from `obj/<name>.a.us`: no `.a.sp` ships for them, and `exe+0x3E0660` falls back from `.a.<language>` to `.a.us`. Only 22 objects ship `.a.sp`. | the friend's Spanish game's log (its file entry names) | 2026-12-20 |
-| F1491 | The game loads `00objentry.bin` as OpenKH's objentry list patch writes it: rows sorted by id and no 0xCD tail, 8 bytes shorter than the game's own. Rows added that way (0x5A5A-0x5A96) spawn and load their files as the game's own rows do. | two-copy bench on a Mods Manager Build (twin_area) | 2026-12-21 |
+| F1491 | The game loads `00objentry.bin` as OpenKH's objentry list patch writes it: rows sorted by id and nothing after them, not the 8 bytes of 0xCD the game's own table ends with. Rows added that way (0x5A5A-0x5A96) spawn and load their files as the game's own rows do. | two-copy bench on a Mods Manager Build (twin_area) | 2026-12-21 |
 
 ### Effects, particles and lights
 

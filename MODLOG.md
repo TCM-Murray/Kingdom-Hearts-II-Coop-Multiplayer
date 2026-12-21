@@ -6142,3 +6142,9 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   `dist/kh2coop-7c5a06474f44.dll`.
 - No `src` change: debt counts not rerun. Rows touched: TODO 3.30; VERIFIED_OFFSETS F1491 (new); DECISIONS 'The
   client always plays as Roxas'.
+- Checks before handing the zip over (advisor): the ini's STEAM_ID is this PC's (its save folder, the newest client
+  log) and not the newest host log's (the friend's), so the friend joins this PC as client. Against the last zip only
+  the DLL (7c5a06474f44), INSTALL.txt, the ini, `mod.yml` and `roxas_objentry.yml` differ, plus `roxas/` (56.1 MB in
+  the zip: the 53.5 above was MiB). The game's own table is 1900 rows then 8 bytes of 0xCD; the patcher's 1961 rows
+  and nothing after (F1491 reworded the same day). The slow starts rule out a lasting cost, not a one-time cost of
+  the Build's first write (Roxas's 916 MB among it): the friend may see one slow first start after their Build.
