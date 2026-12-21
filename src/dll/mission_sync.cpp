@@ -240,7 +240,7 @@ struct PlayerCounter {
     int labelShift;        // texel rows lower that ours takes its label (tools/make_counter_label.py draws it there)
 };
 constexpr PlayerCounter kPlayerCounters[] = {
-    // the Grim Reaper (Harbor 10/01): medals (F918, F922); labels SORA P1 / SORA P2 (L2112); TODO 1.291
+    // the Grim Reaper (Harbor 10/01): medals (F918, F922); labels SORA (the game's) / ROXAS (L2112, L2433); TODO 1.291
     {"CA01_MS204.bar", 0, 0xD1C, 0, 19},
 };
 constexpr std::uintptr_t kCountVtable = 0x5C4248;            // YS::MISSION_COUNT (L2104)
@@ -261,7 +261,7 @@ T& ExtraField(std::uintptr_t offset) {
 }
 
 // Our counter's label: a copy of the source's sequence (a SEQD, read in place, L2113) with the label sprite moved
-// labelShift texel rows down, where tools/make_counter_label.py draws SORA P2 (the source's spot says SORA P1).
+// labelShift texel rows down, where tools/make_counter_label.py draws ROXAS (the source's spot says SORA).
 // SEQD header (u32): [0] magic, [2] sprite count, [3] their offset (0x2C each: palette, u0, v0, u1, v1, ...),
 // [10] animation group count, [11] their offset (0x24 each, the file's last section).
 constexpr std::uint32_t kSeqdMagic = 0x44514553;  // "SEQD"

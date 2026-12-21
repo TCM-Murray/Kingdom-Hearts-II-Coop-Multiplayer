@@ -111,8 +111,9 @@ Scenarios:
   keyblade TODO 3.3 / 1.110 research, read only: each game's Keyblade items in the save, both Soras' weapon actors
            (object, group, the file entries they use) and every listed weapon file with its group.
   menu_sora  TODO 3.19 (menu_sora.cpp): each game opens its pause menu (box of the other Sora, a model more), Items and
-           back, close; --pick host rounds (default 5); the friend closes, the host's box stays. --slot 59 (no
-           guest) or 10 (with Mulan). Screenshots menu_sora_*.png.
+           back, close (KH2COOP_PAUSE_SYNC=0: a shared Start menu leaves the closer waiting); --pick host rounds
+           (default 5); the friend closes, the host's box stays. --slot 59 (no guest) or 10 (with Mulan). Screenshots
+           menu_sora_*.png.
   blade    TODO 3.3 / 1.110 (copy_blade.cpp): Keyblade changes in the pause menu (the friend, then the host twice, the
            second freeing files the host's copy shares), then the friend's form Keyblades in its Drives; each copy
            must take the other player's Keyblade, no crash; --forms-only: only the Drives.
@@ -463,7 +464,7 @@ Scenarios:
            its first item on its second target; --pick rounds (default 3). PASS = no crash and every gain the friend
            sent was applied on the host.
   copy_row  TODO 3.17 / 3.7 (a Mods Manager Build first: the 03system.bin patch): save 52 at 04/09, full party. The
-           friend, then the host, uses on the other's copy through its own row ('Sora (P1)' / 'Sora (P2)', the
+           friend, then the host, uses on the other's copy through its own row ('Sora' / 'Roxas', the
            cursor down to it, then up once: the wrap) a Hi-Potion, an Ether and an Elixir (the bench puts them and
            the Mega items in Sora's slots), then a Mega-Potion and a Mega-Ether, Cure (MP filled), and a Hi-Potion
            on itself; then the host's Goofy KO'd while it hovers the row, and a room change with the list open.
@@ -18769,7 +18770,7 @@ def copy_row(copies, a, out):
     bench.debug("A", 12, w[0], w[1], 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
     bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) for c in copies), 60, copies)
     time.sleep(12)
-    row_id = {"A": 798, "B": 797}  # "Sora (P2)" in the host's game, "Sora (P1)" in the friend's (cmd_other_sora.yml)
+    row_id = {"A": 798, "B": 797}  # "Roxas" in the host's game, "Sora" in the friend's (cmd_other_sora.yml)
     for c in copies:  # the items to test, in Sora's slots (record save+0x24F0: +0x12 count, +0x34 slots, +0x44 the
         rec = c.game.base + 0x9ABDA0  # items they reload after a use; OpenKH CharacterFinalMix, Ghidra exe+0x3C4D50)
         items = [2, 3, 4, 5, 6, 7]  # Hi-Potion, Ether, Elixir, Mega-Potion, Mega-Ether, Megalixir; 9 of each in the bag
@@ -19941,11 +19942,16 @@ def menu_sora(copies, a, out):
     a spell would): the host's copy's sheet must follow it within one step. The save point both games stand on refills MP
     (about 30 a second), so it is lowered again right before the host's menu: its box must show less than half. Then --pick quick open/close rounds
     by the host (default 5), and last the friend's game closes: the host's menu still has the box (the last stats
-    sent); --by B: the host's game closes instead and the friend's menu is checked. --warp W,R,P (hex): both go to that
-    room after the load (e.g. 0E,0,FFFF: Halloween Town, where Sora's model has the world's look). Screenshots menu_sora_<copy>_<step>.png for your look; PASS = those log lines and counts, no crash.
+    sent), and the other Sora's model only while its copy is still in the room (TODO 3.31; a 'Connection lost'
+    screen keeps it there, idle, until the next room change); --by B: the host's game closes instead and the
+    friend's menu is checked. --warp W,R,P (hex): both go to that room after the load (e.g. 0E,0,FFFF: Halloween Town,
+    where Sora's model has the world's look). TODO 3.31: the other player's model is the copy's own object row, so with
+    Roxas's package installed both games log a twin row (0x5A5A-0x5AFF; Roxas in the host's game, Sora's names in the
+    friend's). Screenshots menu_sora_<copy>_<step>.png for your look; PASS = those log lines and counts, no crash.
     --slot 59: no guest (4 boxes, 3 models); --slot 10 (the Land of Dragons): with Mulan (5 boxes, 4 models)."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
+    start = {c.name: c.mark() for c in copies}
     if a.warp:
         w = [int(x, 16) for x in a.warp.split(",")] + [0xFFFF]
         bench.warp(w[0], w[1], w[2])
@@ -19965,14 +19971,14 @@ def menu_sora(copies, a, out):
         bench.screenshot(c.hwnd, os.path.join(OUT, name))
         out.append(f"   screenshot {name}")
 
-    def visit(c, tag, items=True, shots=True, mp_below=0):
+    def visit(c, tag, items=True, shots=True, mp_below=0, ours=1):
         m = c.mark()
         built = lambda: find(c.since(m), "menu sora: box of the other Sora built")
         c.game.pad.run(["tap", "start", "wait", "2500"])
         bench.wait(f"{c.name}'s menu", lambda: built() or find(c.since(m), "menu sora: no box"), 15, [c])
         time.sleep(1.5)  # the slide-in
         members, made = state(c)
-        want = min(members, 3) + 1
+        want = min(members, 3) + ours
         box_mp = [int(x) for x in re.findall(r"MP (\d+)/", built()[0])] if built() else []
         mp_ok = not mp_below or (bool(box_mp) and box_mp[0] < mp_below)
         good = bool(built()) and made == want and menu_id(c) == 0x0A and mp_ok
@@ -20024,7 +20030,26 @@ def menu_sora(copies, a, out):
     bench.debug(stay.name, 10, 3)  # play on with Donald and Goofy
     bench.wait("playing on", lambda: find(stay.since(m), "link watch: playing on with Donald and Goofy"), 20, [stay])
     time.sleep(5)
-    ok = visit(stay, f"{gone.name}_gone", items=False) and ok
+    stay_sora = q(stay, stay.game.base + 0x2A171C8)
+    left = any(n.startswith("P_EX100") and x != stay_sora for x, n in bench.actors(stay))
+    out.append(f"{stay.name}: the Sora copy {'still in the room' if left else 'gone'} after the link loss")
+    ok = visit(stay, f"{gone.name}_gone", items=False, ours=int(left)) and ok
+    if left:  # TODO 3.31's absent case: the room reloaded, the copy is gone: the box, no model
+        where = stay.room()
+        bench.warp(where[0], where[1], copy=stay.name)
+        bench.wait(f"{stay.name}'s room reloaded", lambda: stay.room() == where and stay.game.sora() and not any(
+                       n.startswith("P_EX100") and x != q(stay, stay.game.base + 0x2A171C8) for x, n in bench.actors(stay)),
+                   60, [stay])
+        time.sleep(6)
+        out.append(f"{stay.name}: room {where[0]:02X}/{where[1]:02X} reloaded, no Sora copy in it")
+        ok = visit(stay, f"{gone.name}_gone_reloaded", items=False, ours=0) and ok
+    twin = a.look  # the normal case only: no --look-case run of menu_sora was benched
+    for c in copies:  # TODO 3.31: the model's object, as OurObject logged it (once per change)
+        objs = [int(x, 16) for l in find(c.since(start[c.name]), "menu sora: the other Sora's model is object")
+                for x in re.findall(r"object (0x[0-9a-f]+)", l)]
+        good = bool(objs) and all(((o & 0xFFFF) in range(0x5A5A, 0x5B00)) == twin for o in objs)
+        out.append(f"{c.name}: the other Sora's model objects {[hex(o) for o in objs]} (want {'twin rows' if twin else 'Sora rows'})")
+        ok = ok and good
     return ok and stay.alive() and not stay.crash
 
 
@@ -21944,7 +21969,7 @@ def medals_retry(copies, a, out):
     Soras down -> Game Over -> the host's Continue (the default row; the friend follows, game_over.cpp) reloads the
     fight. (3) A warp to 10/10 (the save's room, no mission) and back. After (2) and (3) each game must log 'the other
     player's counter added' exactly once more, list exactly one part of ours, shown (+0x18 bit 2) with a widget, and
-    show one SORA P2 line (screenshots medals_retry_<step>_<A|B>.png). PASS = that, both alive, no crash."""
+    show one ROXAS line (screenshots medals_retry_<step>_<A|B>.png). PASS = that, both alive, no crash."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
     fight = lambda: bench.debug("A", 12, 0x10, 0x01, 0, 0, 0x36, 0x36, 0x36, 0, fmt="<IiBBBBHHHH")
@@ -23405,7 +23430,7 @@ def main():
         ["KH2COOP_NEG_BUDGET_KB=100"] if a.scenario == "neg_group" and a.decline else []) + (
         ["KH2COOP_TEST_BLADE_DELAY_MS=1000"] if a.scenario == "blade_combat" else []) + (
         ["KH2COOP_EVENT_BLOCK_GUARD=1", "KH2COOP_ENEMY_GOD=1"] if a.scenario == "neg_group" else []) + (
-        ["KH2COOP_PAUSE_SYNC=0"] if a.scenario in ("same_room", "npc_late", "menu_lab") else []) + (
+        ["KH2COOP_PAUSE_SYNC=0"] if a.scenario in ("same_room", "npc_late", "menu_lab", "menu_sora") else []) + (
         ["KH2COOP_ENEMY_GOD=1"] if a.scenario in ("scaffold", "room_smoke", "cup_retry", "zones") else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario == "bolt" else []) + (
         ["KH2COOP_SUMMON_SYNC=1"] if a.scenario == "summon_sync" else []) + (

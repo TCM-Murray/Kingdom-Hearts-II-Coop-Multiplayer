@@ -1,7 +1,6 @@
 // The other player's Sora on the pause menu's top screen (TODO 3.19; DECISIONS 'The pause menu's top screen shows the
-// other player's Sora second in line'): its status box second in the row, 'Sora (P2)' in the host's game and 'Sora
-// (P1)' in the friend's, and its model second in line, once the other player has joined (then with the last stats it
-// sent). Display only: it's in none of the game's lists (the menu's party list holds 4 and finds everything by
+// other player's Sora second in line'): its status box second in the row, 'Roxas' in the host's game and 'Sora' in the
+// friend's, and its model second in line, once the other player has joined (then with the last stats it sent). Display only: it's in none of the game's lists (the menu's party list holds 4 and finds everything by
 // character id, L2007-L2010), so no sub-screen can pick it, and the top screen's cursor picks no box (L2014).
 //   - The box (F799-F801): a second set of the game's box sprites, made by its allocator (exe+0x368670) with the two
 //     globals pointed at ours for the call. Each top-screen build (exe+0x367B50 with 0, 0, 4) is followed by the same
@@ -15,14 +14,16 @@
 //     the builder builds another screen's boxes. A set still in the sprite list is never built again (exe+0x368D60 on
 //     ours): the engine would list its sprites twice.
 //   - The model (F802, L2018): the top screen's pass (exe+0x306400) makes at most 3, one per list entry. Once all of
-//     them are live, we make the next slot with Sora's menu object, the way the pass makes one. While the pass runs,
-//     slot creation (exe+0x2FEB20) gets the x of a row one model longer, ours second. The game's release
-//     (exe+0x2FEF00) ends every slot when the top screen is left.
-// Liveness: our box set is ours from our allocation to the free that follows the game's own. The menu's model object
-// and party list are read again at each call, never kept. Our model's slot is made only while the game's own are all
-// live (the draw walks as many slots as were made, L2018), and once per visit (the slots-made count).
-// shortcut: the model is this world's Sora (the game's PLAYER menu object), so a partner playing as Roxas shows as Sora
-// here (your pick 2026-11-22: fine for now); use the copy's body object once one is known to have the menu motion.
+//     them are live, we make the next slot the way the pass makes one, from the Sora copy's own object row (L2432):
+//     the other player as this game shows them, Roxas's twin in the host's game, Sora's names in the friend's (your
+//     ask 2026-12-21). While the pass runs, slot creation (exe+0x2FEB20) gets the x of a row one model longer, ours
+//     second. The game's release (exe+0x2FEF00) ends every slot when the top screen is left.
+// Liveness: our box set is ours from our allocation to the free that follows the game's own. The menu's model object,
+// party list and the Sora copy (PuppetCopyDrawn: its handle, class and room) are read again at each call, never
+// kept. Our model's slot is made only while the game's own are all live (the draw walks as many slots as were made,
+// L2018), once per visit (the slots-made count), and only with the copy's files loaded (a slot on files not loaded
+// writes to address 2, L2018): with no copy or its files not in, no model of ours (your pick 2026-12-21); the box
+// still shows.
 // KH2COOP_MENU_SORA=0 leaves it off; on with the Sora copy.
 
 #include "menu_sora.hpp"
@@ -81,8 +82,6 @@ constexpr std::uint8_t kSlotCreateBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48,
                                              0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48};
 constexpr std::uintptr_t kMenuObj = 0xBEE660;        // ptr: the menu's model object (Tz::MenuObj)
 constexpr std::uintptr_t kModelsPending = 0xBEED64;  // u8: the pass left a member whose files aren't loaded yet
-constexpr std::uintptr_t kListObject = 0x2FC5B0;     // (list, i) -> the seat's menu object (Sora: 0x20000236)
-constexpr std::uintptr_t kListReady = 0x2FC920;      // (list, i) -> its sheet and model files are there
 constexpr std::uintptr_t kHighRow = 0x364920;        // () -> the models stand higher (y 0x3D, else 0x60)
 constexpr std::uintptr_t kSetAngle = 0x2FF890, kSetAngle2 = 0x2FF8B0, kSetDepth = 0x2FFA50;  // (obj, slot, f32)
 constexpr std::uintptr_t kSetOrder = 0x2FF760;       // (obj, slot, u8): draw order (Sora 0x11, the others 0x10)
@@ -100,8 +99,7 @@ using PFN_BoxBuild = void(__fastcall*)(char, char, int);
 using PFN_SetPos = void(__fastcall*)(std::uintptr_t, int, int);
 using PFN_Step = int(__fastcall*)(std::uintptr_t);
 using PFN_SlotCreate = void(__fastcall*)(std::uintptr_t, int, std::uint64_t, std::uint64_t, int, int, int);
-using PFN_ListObject = std::uint32_t(__fastcall*)(std::uintptr_t, int);
-using PFN_ListReady = std::uint8_t(__fastcall*)(std::uintptr_t, int);
+using PFN_Loaded = bool(__fastcall*)(std::uint32_t, std::uintptr_t);
 using PFN_Flag = std::uint8_t(__fastcall*)();
 using PFN_SetF = void(__fastcall*)(std::uintptr_t, int, float);
 using PFN_SetU8 = void(__fastcall*)(std::uintptr_t, int, std::uint8_t);
@@ -125,6 +123,8 @@ bool g_inPass = false, g_room = false;
 std::uintptr_t g_roomFor = 0;
 int g_logs = 0;
 const char* g_lastSkip = nullptr;
+const char* g_lastModelSkip = nullptr;
+std::uint32_t g_lastObject = 0xFFFFFFFF;  // OurObject's last answer: logged when it or the reason changes
 
 std::uintptr_t Exe(std::uintptr_t rva) { return ExeBase() + rva; }
 template <typename T>
@@ -330,6 +330,27 @@ bool SlotLive(std::uintptr_t obj, int slot) {
     return *reinterpret_cast<const std::uint8_t*>(SlotState(obj, slot) + kStateLive) != 0;
 }
 
+// The other player's menu object: the copy's object row with the menu bit, once its files are loaded; else 0 (why
+// logged when it changes).
+std::uint32_t OurObject() {
+    const std::uintptr_t copy = PuppetCopyDrawn();  // PuppetCloneActor is 0 here: the menu holds the copy's update
+    std::uintptr_t row = 0;
+    std::uint32_t id = 0;
+    const bool known = copy && ReadAny(copy + game::kObjRow, &row) && row && ReadAny(row, &id) && id && id <= 0x7FFF;
+    const char* why = !copy ? "no Sora copy in the room"
+                      : !known ? "the copy's object row is unreadable"
+                      : !reinterpret_cast<PFN_Loaded>(Exe(game::kObjectLoaded))(id | kMenuBit, 0) ? "its files aren't loaded"
+                                                                                                  : nullptr;
+    const std::uint32_t object = why ? 0 : id | kMenuBit;
+    if ((why != g_lastModelSkip || object != g_lastObject) && g_logs++ < 40) {
+        if (why) Log("menu sora: no model of the other Sora: %s", why);
+        else Log("menu sora: the other Sora's model is object %#x", object);
+    }
+    g_lastModelSkip = why;
+    g_lastObject = object;
+    return object;
+}
+
 // After the pass: our model in the next slot, made the way the pass makes one.
 void MakeOurModel() {
     const std::uintptr_t obj = At<std::uintptr_t>(kMenuObj), list = At<std::uintptr_t>(game::kPartyList);
@@ -341,8 +362,8 @@ void MakeOurModel() {
         if (!SlotLive(obj, i)) return;
     std::uintptr_t loader = 0;
     if (!ReadAny(SlotState(obj, n) + kStateLoader, &loader) || loader) return;  // made before and never released
-    if (!reinterpret_cast<PFN_ListReady>(Exe(kListReady))(list, 0)) return;
-    const std::uint32_t object = reinterpret_cast<PFN_ListObject>(Exe(kListObject))(list, 0) | kMenuBit;
+    const std::uint32_t object = OurObject();
+    if (!object) return;
     const int y = reinterpret_cast<PFN_Flag>(Exe(kHighRow))() ? 0x3D : 0x60;
     std::uintptr_t vtable = 0, create = 0;
     if (!ReadAny(obj, &vtable) || !vtable || !ReadAny(vtable + kVtableCreate, &create) || !create) return;
@@ -368,7 +389,7 @@ bool OurModelPossible(std::uintptr_t obj) {
     std::uintptr_t loader = 0;
     return g_modelOn && obj && n >= 1 && AvatarLinkPeerLast(peer) &&
            ReadAny(SlotState(obj, n) + kStateLoader, &loader) && !loader &&  // a stuck slot of ours (never live)
-           reinterpret_cast<PFN_ListReady>(Exe(kListReady))(list, 0);
+           OurObject();
 }
 
 void __fastcall HookPass() {

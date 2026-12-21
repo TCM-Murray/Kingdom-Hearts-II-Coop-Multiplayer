@@ -25,7 +25,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Atlantica: its songs aren't synced yet, and a pause or Retry inside a song can split the two games and crash the host's game. The plan is in [`docs/ATLANTICA_COOP.md`](docs/ATLANTICA_COOP.md).
 - Some bosses' and scenes' special parts differ on the second player's side: see [Exceptions to general rules](#exceptions-to-general-rules).
 - Some particles are still missing in the second player's game (a few Limits' effects).
-- Roxas: Anti Form isn't recoloured yet, the pause menu still shows him as Sora, and a Drive Form that reverts during a cutscene keeps its look until the scene ends.
+- Roxas: Anti Form isn't recoloured yet, and a Drive Form that reverts during a cutscene keeps its look until the scene ends.
 - Many more untested world events.
 - Open [`TODO.md`](TODO.md) stuff.
 
@@ -36,7 +36,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 2 | 0 |
 | P1 (changes what happens) | 206 | 52 | 63 |
-| P2 (looks or sounds, or rare) | 49 | 28 | 82 |
+| P2 (looks or sounds, or rare) | 50 | 28 | 82 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -167,7 +167,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Timeless River, the scaffold: it launches whichever player rides it, and both players can Air Slash at once instead of the first press winning.
 - The Land of Dragons' tornado and Twilight Town's skateboards: each runs in its rider's own game instead of the host's, and a skateboard takes one rider at a time.
 - Port Royal, the burning barrels: the second player's throw runs in the host's game, not in the thrower's own.
-- Port Royal, the Grim Reaper: a fourth medal counter shows the second player's medals (P2) below the host's (P1), in both games.
+- Port Royal, the Grim Reaper: a fourth medal counter shows Roxas's medals below Sora's, in both games.
 - Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape, or return, which only a second player's jump can reach.
 - The Land of Dragons, Storm Rider: Hang On will work for both players at once.
 - The Summit, the Great Maw, Pride Lands' Peak, Disney Castle's Audience Chamber and the Underdrome: their enemy crowds ignore the room's enemy limit, up to about 59 fighters (the Summit and the Great Maw tried on two PCs).

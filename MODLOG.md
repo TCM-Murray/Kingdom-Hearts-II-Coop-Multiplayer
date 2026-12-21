@@ -6155,3 +6155,49 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   (your OK): the zip's ini alone next to the exe, no `KH2COOP_` environment: 'role HOST', build 7C5A0647, over Steam
   waiting for a friend; closed, the ini removed (`kh2coop_player.ini` untouched), the log in `build/smoke/`. You join
   with `build/local_tools/start_client.bat`.
+
+## Session 116 (2026-12-21): Sora and Roxas by name, Roxas in the pause menu (TODO 3.31)
+- Your ask: every 'Sora P1/P2' becomes Sora / Roxas, and Roxas's model in the pause menu. Your picks: the client's own
+  name reads Roxas in their game too ('Roxas everywhere'); the names go by role, also when Roxas's files are missing;
+  no 4th model when the copy's files aren't loaded or there is no copy (the box stays). Advisor before code: ask those
+  first, take the model from the copy's twin row behind the game's loaded-files check, widen the rename search.
+- Research (Ghidra, leads L2431-L2433): the camp list's names come from message ids at `exe+0x5C8F60` (Sora 0x851F),
+  and Sora's target row (command 0x2A, 03system.bin) uses 0x851F too. A menu model slot resolves its id through
+  `exe+0x3DFEB0` and loads the row's model by name and its motions; bit 29 only drops the `.a.` file and picks
+  `_MEMO` motions. The twin rows carry Sora's motions name, so the copy's own row works as a menu object. The mission
+  label font has no bold X in any language's pictures (only MAX, thinner): the X is drawn from K's arm measures in
+  BERSERK (previews: K-cut and MAX-X looked off).
+- Code: `target_row.cpp` texts 'Sora' / 'Roxas', and 0x51F answered 'Roxas' in the client's game; `menu_sora.cpp`
+  makes the 4th model from the copy's object row | 0x20000000 once `exe+0x3E6100` says its files are in
+  (`PuppetCopyDrawn`: `PuppetCloneActor` is 0 while the menu holds the copy's update, first run); the shortcut on the
+  model removed. `tools/make_counter_label.py` keeps the game's SORA and draws ROXAS 19 rows lower from SORA's own
+  letters plus the drawn X, with the shadow put back; a self-check redraws SORA (mean alpha error 1.76-1.82 of 255,
+  all five languages). Comments in `mission_sync.cpp`, `cmd_other_sora.yml`, `deploy.py`, the benches.
+- Benches (Monitor 2, DLL f6e4e603b505, Roxas's package installed): `menu_sora --slot 59 --env KH2COOP_PAUSE_SYNC=0`
+  PASS (26644 / 15700): host boxes Sora, Roxas, model object 0x20005A5A (Roxas); friend boxes Roxas, Sora, model
+  object 0x20005A5A (Sora's names there); after the link loss the copy stays idle (the 'Connection lost' menu skips the
+  reload) and its model stays; after a room reload no copy: 3 models, the box kept. `copy_row --slot 52` PASS
+  (23984 / 11716): host list Sora, Donald, Goofy, Roxas; friend Roxas, Donald, Goofy, Sora. `medals --slot 67
+  --seconds 40` PASS (36364 / 33120): SORA over ROXAS in both games. The default shared pause: the stuck run
+  3040 / 12048 still showed the host's menu right (4 slots, object 0x20005A5A, box built twice, freed), and
+  `shared_pause --slot 59` PASS (23284 / 6964): both games built the box and the model, object 0x20005A5A, in all 10
+  menus each. `menu_sora` now sets PAUSE_SYNC=0 itself; plain `menu_sora --slot 59` with the committed script PASS
+  (29232 / 24492). Your OK on the screenshot sheet; committed as one commit (your pick). Not benched: Roxas's files missing (`--look-case
+  no-model` would do it, not asked; the names don't read the files) and the 'files not loaded' branch (no switch).
+- Solo safety (code read): with no peer set `AvatarLinkInit` returns before `LinkWatchInit`, so the message hook isn't
+  installed and no one is renamed; with PUPPET=0 `TargetRowInit` doesn't run (no text, no rename). A client-role game
+  alone (before the link or after a loss) reads Roxas, as picked.
+- Failed runs on the way: the first `menu_sora` loaded no room / the wrong save (32916 / 15500, the slow start after
+  the deploy rewrote Roxas's files; rerun fine). Then 'no Sora copy in the room' (24680 / 13120: `PuppetCloneActor` in
+  a menu, fixed). Then the bench itself: the shared Start menu (TODO 1.286) leaves the host on 'Waiting for the Client'
+  after its close (3040 / 12048), so `menu_sora` runs with PAUSE_SYNC=0; its last step expected no model while the copy
+  was still in the room (19888 / 1168: the bench now counts the copy, and a room reload step tests the absent case);
+  my twin check was a Python chained comparison (11288 / 23620, every line passed, verdict FAIL; fixed).
+- deploy.py's Build reminder prints because `cmd_other_sora.yml` changed (comments only): the patch data is the same.
+- Debt counts (HEAD 7c94576 -> now): `__try` 392 (=), hooks 190 raw (=), `shortcut:` 78 -> 77 (menu_sora's model
+  shortcut done), private `Read` 0 (=), copied addresses unchanged (the two removed constants had no other copy), lines
+  58,779. Rows touched: TODO 3.31 (new), 3.17, 3.19, 1.291 (names), 1.379 (status); VERIFIED_OFFSETS F1492, F1493
+  (new), L2431-L2433 (new; L2431, L2432 confirmed in part), section 1 row
+  `exe+0x2FC5B0` (no name in code now); DECISIONS rows 'Grim Reaper', 'item and Cure target list', 'pause menu's top
+  screen', 'The players are named Sora and Roxas' (new); README (Roxas line, Grim Reaper line, P2 count);
+  LIVENESS_INVENTORY menu_sora's line numbers.

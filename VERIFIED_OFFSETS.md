@@ -86,7 +86,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x2E4950(kind, arg)` | `kMenuOpenKind` | Opens the menu of a kind (rows of `exe+0x5BA170`, 0x20 each: +0 kind, +2 task, +0x18 an int for the arg), or queues its task while a menu is busy; (0, -1), the Start watcher's call, opens the Start menu (F936) | fn | Bench menu_lab (copy A, trace) | 2026-11-26 |
 | `exe+0x2F9440(list)` | `kListInput` | The menu list's input. Pause items: 0 Continue, 1 Retry, 7 Gummi Menu, 8 World Map; Game Over and results: 0 Retry, 1 Gummi Menu, 2 World Map; -1 no press. Answering -1 holds; -2 closes the pause as Continue (Start closes it, Circle isn't bound); the end lists index a table with anything but -1 | func | Bench `test_gummi_flight.py` main (kh2coop_13712, kh2coop_28712), down (kh2coop_17024, kh2coop_15476) | 2026-11-08 |
 | `exe+0x2FA1D0(message id, 1)` | `kHelpText` | The camp help bar's text, looked up by id (F1297; L2312) | fn | gear_hooks bench | 2026-12-11 |
-| `exe+0x2FC5B0(list, i)` / `exe+0x2FC920(list, i)` | `kListObject`, `kListReady` | Pause menu party list entry i: its menu object (Sora 0x20000236) / true (AL) when its sheet and model files are there (F802) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
+| `exe+0x2FC5B0(list, i)` / `exe+0x2FC920(list, i)` |  | Pause menu party list entry i: its menu object (Sora 0x20000236) / true (AL) when its sheet and model files are there (F802) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x2FC6D0(list, i)` |  | Menu party list: s16 character id at list + i*0x20 + 0xA (1 Sora, 2 Donald, 3 Goofy); count at list+0 | fn | Re-implemented in our DLL; menu works and the logged swaps fire on menu open | 2026-10-05 |
 | `exe+0x2FEB20(obj, slot, object, motion, 2, x, y)` | `kSlotCreate` | Menu model slot create, vtable +0x28 of `*(exe+0xBEE660)`: adds 1 to +0xF48; the top screen passes object \| 0x20000000, motion 0x8B (F802) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x2FF530(obj, slot, r, g, b, a)` | `kSetColor` | Menu model colour; a −1 leaves alpha (the top screen: 0x60 ×3, −1) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
@@ -2130,6 +2130,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1448 | The HUD portrait is the `face` pair (BAR types 0x18, 0x19) in the body's `.a.us`, its HD the folder's last texture (1024x512); every Sora body has its own. With the prologue Roxas's (`P_EX110.a.us`) the player's portrait shows him in every form, and the host's chip for the copy too. | benches `roxas_client`, `roxas_look`, screenshots | 2026-12-19 |
 | F1449 | The prologue Roxas's face layout moves every face animation 6 units down (`TranslateY`, animation +0x18/+0x1C); Sora's bodies move 0 (Space Paranoids and Timeless River: 1). At half size in our chip that sank Roxas into the ring; the chip's copy now leaves the moves out. | file read, bench `roxas_look` screenshots | 2026-12-19 |
 | F1471 | Christmas Town's `.a.us` HUD faces stand in a column: its face HD is 512x1024, every other body's 1024x512. Its PS2 face pair has the prologue Roxas's types and sizes. | OpenKH reader, file list | 2026-12-20 |
+| F1492 | In the friend's game, answering message 0x51F (0x851F without bit 15) with Roxas in the message hook renamed their own status box in the pause menu and their own row in the item / Cure target list. | two-copy benches menu_sora and copy_row | 2026-12-21 |
+| F1493 | A 4th top-screen model slot made from the Sora copy's own object row \| 0x20000000 (`exe+0x3E6100` true first) drew that row's body: Roxas's twin 0x5A5A in the host's game, and the same row holding Sora's names in the friend's. | two-copy bench menu_sora, save 59 | 2026-12-21 |
 
 ### Downed, Game Over and Mickey
 
@@ -3040,6 +3042,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Medal pool and scatter:** (L2397): Confirmed: the pool and that each game's medals land apart, see F1401. The scatter `exe+0x40B5A0` (trap 1/267) gives each medal a random speed through `exe+0x3DC950`; what makes the Gambler's medallion isn't known (the rooms' two-PC logs show no 1/267 call). Source: Ghidra 2026-12-18. To verify: a hook on the medal pool's maker in 10/0E.
 - **Medal pickups send signal 17:** (L2398): Confirmed: `exe+0x40B420` and `exe+0x40B670`, see F1402. `exe+0x40BEA0` runs the same walk (its prize kind not checked). Source: Ghidra 2026-12-18. To verify: a pickup through it in a run.
 - **The present take and drop:** (L2399): Confirmed: the take and the drop, see F1404, F1406. The rest: box `+0xBD0` bit 2 = taken; the walk pickup `exe+0x3F8400`'s check `exe+0x3BA970` wants `+0x120` bit 1 and `+0x9B8` bit 12 clear, `*(+0xA00)` > 0. Source: Ghidra 2026-12-18. To verify: those bits read on a box before and after a take.
+- **No bold X in the mission label font:** (L2433): in `remastered/msn/<lang>/` (us, fr, gr, it, sp) no label in SORA's bold yellow font has an X; the only X is MAX in a thinner font on a black box (`HB32_FM_VEX` picture 0). The labels are yellow letters over a black shadow at alpha about 127, 8 HD pixels right and down. Source: a survey of those pictures, 2026-12-21. To verify: another picture set in the same font, outside `msn`.
 
 ### Menus, HUD and controller input
 
@@ -3148,6 +3151,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The Abilities and Customize member lists' rows:** (L2347): Confirmed: see F1328.
 - **The help lines of screens 15 and 25:** (L2348): Confirmed: see F1329.
 - **Items' Stock row is always last:** (L2349): Confirmed: see F1330.
+- **A party member's menu name:** (L2431): Confirmed: Sora's message 0x851F names his status box and target row, see F1492. `exe+0x3E6090(character)` returns the text of the u16 message id at `exe+0x5C8F60` + 2 × character (Sora 0x851F, Donald 0x8520, Goofy 0x8521); the camp list builder `exe+0x2FC360` puts it in each entry's +0x10. Sora's item target row (command 0x2A, 03system.bin) uses 0x851F too. Source: Ghidra and 03system.bin, 2026-12-21. To verify: Donald's and Goofy's ids (0x8520, 0x8521) answered the same way.
+- **A menu model slot's files:** (L2432): Confirmed: a slot made from the copy's row id draws that row's body, see F1493. `exe+0x2FEB20` fills its set with `exe+0x3E63D0(set, id, 0)`: the id goes through `exe+0x3DFEB0` (top 4 bits masked, 0x236 the player's body now), the model by the row's name (+8), its motions by +0x28; bit 29 drops the `.a.` file and asks `<motions>_MEMO.mset` when the plain one isn't loaded. `exe+0x3E6100(id, 0)` is true once they are. Source: Ghidra, 2026-12-21. To verify: the `_MEMO` motions asked in a room whose plain motions aren't loaded.
 
 ### Downed, Game Over and Mickey
 

@@ -1,10 +1,13 @@
 // The other player's Sora in the item and Cure target list (TODO 3.17; your picks 2026-11-11 and 2026-11-13).
 //
 // The game's list (command menu page 4) holds the player and party members 1 and 2 (L271), so with two companions
-// the copy has no row. After each build we add one: command 797 "Sora (P1)" in the friend's game, 798 "Sora (P2)"
-// in the host's (openkh_mod/cmd_other_sora.yml, which only a Mods Manager Build puts into 03system.bin; the texts are
-// ours, through link_menu.cpp's message hook). With an empty party slot the game lists the copy itself as "Sora":
-// that row becomes ours.
+// the copy has no row. After each build we add one: command 797 "Sora" (the host) in the friend's game, 798 "Roxas"
+// (the friend) in the host's (openkh_mod/cmd_other_sora.yml, which only a Mods Manager Build puts into 03system.bin;
+// the texts are ours, through link_menu.cpp's message hook). With an empty party slot the game lists the copy itself
+// under the player's name: that row becomes ours.
+// The friend plays Roxas (DECISIONS), so in the friend's game the player's own name, message 0x51F (L2431: the menus'
+// name for Sora and his own target row), reads "Roxas" too; by role, whatever look the files allow (your pick
+// 2026-12-21).
 // - The game looks a row's command up with no null check (L319), so a missing entry (no Build) would crash the menu:
 //   we look for it in the live list ourselves (F550) and add no row without it.
 // - The confirm (L320) takes the actor from menu+0xB80[cursor], which has 3 slots: at cursor 3 it would read page 8's
@@ -43,12 +46,13 @@ constexpr std::uintptr_t kPageCursor = 0x74;                        // (L321)
 constexpr std::uintptr_t kActorFlags = 0x6C8, kActorStats = 0x5C0;  // the build's own checks on a member (L271)
 constexpr std::uint16_t kRowP1 = 797, kRowP2 = 798;                 // openkh_mod/cmd_other_sora.yml
 constexpr int kTextP1 = 0x7F43, kTextP2 = 0x7F44;  // their MessageIds without bit 15 (link_menu.cpp has 0x7F40-0x7F42)
+constexpr int kSoraName = 0x51F;                   // the player's name in the menus, without bit 15 (L2431)
 
 using PFN_AddRow = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, const void*, int);
 using PFN_Confirm = std::uint64_t(__fastcall*)(std::uintptr_t);
 PFN_Confirm g_realConfirm = nullptr;
 bool g_on = false, g_textAsked = false;
-std::uint8_t g_textP1[16], g_textP2[16];
+std::uint8_t g_textSora[16], g_textRoxas[16];
 std::uintptr_t g_listSeen = 0;  // the command list we last looked in, and whether it has our row's command
 bool g_inList = false;
 int g_lastAdded = -2;  // the row index last logged (-1 = none)
@@ -102,8 +106,8 @@ std::uint64_t __fastcall HookConfirm(std::uintptr_t menu) {
 }  // namespace
 
 void TargetRowInit() {
-    LinkMenuEncode("Sora (P1)", g_textP1, sizeof(g_textP1));
-    LinkMenuEncode("Sora (P2)", g_textP2, sizeof(g_textP2));
+    LinkMenuEncode("Sora", g_textSora, sizeof(g_textSora));
+    LinkMenuEncode("Roxas", g_textRoxas, sizeof(g_textRoxas));
     // Never a row without the confirm hook: the game's own confirm would read page 8's data as the actor.
     g_on = MickeyMenuBuildHook() &&
            HookFunction(kConfirm, kConfirmBytes, sizeof(kConfirmBytes), reinterpret_cast<void*>(HookConfirm),
@@ -142,17 +146,18 @@ void TargetRowAfterBuild(std::uintptr_t menu) {
 }
 
 const std::uint8_t* TargetRowText(int id) {
+    if (id == kSoraName && g_textRoxas[0] && !AvatarLinkIsHost()) return g_textRoxas;  // the friend's own name
     if (!g_on || (id != kTextP1 && id != kTextP2)) return nullptr;
     if (!g_textAsked) {
         g_textAsked = true;
         Log("target row: the game asked for our row's text (%#x)", id);
     }
-    return id == kTextP1 ? g_textP1 : g_textP2;
+    return id == kTextP1 ? g_textSora : g_textRoxas;
 }
 
 const std::uint8_t* TargetRowOtherSoraName() {
-    if (!g_textP1[0]) return nullptr;
-    return OurRow() == kRowP2 ? g_textP2 : g_textP1;
+    if (!g_textSora[0]) return nullptr;
+    return OurRow() == kRowP2 ? g_textRoxas : g_textSora;
 }
 
 }  // namespace kh2coop

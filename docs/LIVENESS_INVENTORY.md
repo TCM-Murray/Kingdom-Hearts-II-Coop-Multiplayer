@@ -223,8 +223,8 @@ every use, or the pointer is only compared.
 | party_hud.cpp:202 g_listed | actor (the copy in the party list) | ptr | R12 in GaugeUpdateFor; HookFaceLookup reads it only after the game's own lookup of it in that call; R4+R12 once a frame | PartyHudFrame | a refused or absent copy | N |
 | party_hud.cpp:234 g_thirdGiven, :203 g_lastSeen[], :242 g_netActor[] | actor | ptr | R8 | compared (:868 for g_netActor) | :686 / never / never | N |
 | party_hud.cpp:219 g_faceFile, g_facePicture, g_faceAsked | file entry (face) | ptr | R8 | PartyHudFaceIn :905 | ForgetFace :221 (:932) | N |
-| menu_sora.cpp:116 g_root, g_boxes | menu box set (the game's allocator) | ptr | R7a-like (the game's free calls FreeOurs :178) + R4 | SwapOut :151 | :153 | N |
-| menu_sora.cpp:125 g_roomFor | menu object | ptr | R8+R4 | MakeOurModel :334, HookCreate :394 | :376 | N |
+| menu_sora.cpp:114 g_root, g_boxes | menu box set (the game's allocator) | ptr | R7a-like (the game's free calls FreeOurs :178) + R4 | SwapOut :151 | :153 | N |
+| menu_sora.cpp:123 g_roomFor | menu object | ptr | R8+R4 | MakeOurModel :355, HookCreate :415 | :397 | N |
 | target_row.cpp:52 g_listSeen | command table | ptr (caches the answer) | R8 | :61 (InList :58) | never | N |
 | watch.cpp:33 g_enemy, :34 g_armBase | actor (research; debug registers armed on it) | ptr + frame | R8+R5 / R5 | 60 frames | :310, :312 | N |
 | watch.cpp:46 g_hits[].lastOther | actor (research) | ptr | R10 | DescribeOther :205 | never | Y |

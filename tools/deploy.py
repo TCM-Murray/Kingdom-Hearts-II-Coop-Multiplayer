@@ -3,7 +3,7 @@
 Usage: py tools/deploy.py
 
 Copies the DLL (plus Sora's motion set from tools/make_mset.py, the title's LOAD (CO-OP) label textures from
-tools/make_title_label.py and the Grim Reaper's SORA P1 / P2 labels from tools/make_counter_label.py) to two places:
+tools/make_title_label.py and the Grim Reaper's ROXAS label from tools/make_counter_label.py) to two places:
   1. <openkh>/mods/kh2/KH2 Coop/      the mod source; Mods Manager "Build" copies it from here
   2. <openkh>/mod/kh2/                the built output Panacea loads from, so a change works
                                       on the next game start without a Build
