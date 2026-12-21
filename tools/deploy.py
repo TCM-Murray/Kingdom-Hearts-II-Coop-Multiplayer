@@ -10,6 +10,9 @@ tools/make_title_label.py and the Grim Reaper's SORA P1 / P2 labels from tools/m
 The label textures replace files that texture mods (e.g. Texture_HD) also have: "KH2 Coop"
 must sit above them in Mods Manager's list (top wins), or a Build puts theirs back.
 mod.yml = openkh_mod/mod.yml + one entry per label texture (also saved as build/mod_assets/mod.yml).
+Roxas's package (tools/make_roxas step 6, TODO 3.30), when built: its mod.yml part, files and rows go into the mod
+source only; a Mods Manager Build installs them (its objentry list patch keeps other mods' rows), so a reminder is
+printed until the built output has them.
 openkh_mod/cmd_other_sora.yml (TODO 3.17's two target-row commands) is a patch of the game's 03system.bin: only a
 Mods Manager Build makes it, so the built output can't get it from here (a reminder is printed when it's missing).
 """
@@ -39,6 +42,10 @@ for rel in LABELS:
     win = rel.replace("/", "\\")
     mod_yml += (f"- name: {win}\n  method: copy\n  platform: pc\n  package: kh2_first\n"
                 f"  source:\n  - name: {win}\n")
+roxas = ROOT / "build" / "mod_assets" / "roxas_mod"  # Roxas's package (tools/make_roxas step 6, TODO 3.30)
+ROXAS = (roxas / "roxas_assets.yml").exists()
+if ROXAS:
+    mod_yml += (roxas / "roxas_assets.yml").read_text(encoding="utf-8")
 (ROOT / "build" / "mod_assets" / "mod.yml").write_text(mod_yml, encoding="utf-8")
 
 mod_src = OPENKH / "mods" / "kh2" / "KH2 Coop"
@@ -57,6 +64,14 @@ MSETS = ("P_EX100.mset", "W_EX010.mset")
 subprocess.run(["py", ROOT / "tools" / "make_mset.py", assets], check=True, stdout=subprocess.DEVNULL)
 for name in MSETS:
     shutil.copy2(assets / name, mod_src / name)
+if ROXAS:  # copied when new or changed (copy2 keeps the time stamp)
+    shipped = [p.relative_to(roxas) for p in roxas.rglob("*") if p.is_file() and p.name != "roxas_assets.yml"]
+    for rel in shipped:
+        src, dst = roxas / rel, mod_src / rel
+        if not dst.exists() or dst.stat().st_size != src.stat().st_size or dst.stat().st_mtime != src.stat().st_mtime:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    print(f"mod source -> Roxas's package: {len(shipped)} files")
 print(f"mod source -> {mod_src} ({len(LABELS)} title label textures)")
 
 order_file = OPENKH / "mods-KH2.txt"
@@ -96,3 +111,6 @@ if built.is_dir():
     system = built / "03system.bin"
     if not system.exists() or system.stat().st_mtime < patch.stat().st_mtime:
         print("REMINDER: Mods Manager > Build once: the other Sora's target row needs KH2 Coop's 03system.bin patch")
+    table = built / "00objentry.bin"
+    if ROXAS and (not table.exists() or table.stat().st_mtime < (roxas / "roxas_objentry.yml").stat().st_mtime):
+        print("REMINDER: Mods Manager > Build once: Roxas's files and rows (TODO 3.30) are in the mod source, not built yet")

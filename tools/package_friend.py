@@ -12,7 +12,8 @@ friend to re-key with Julumisan/kh-pc-save-transfer (MIT; script reviewed
 Creates dist/friend-pc/ with:
   KH2 Coop/        the OpenKH mod (mod.yml + kh2coop.dll + P_EX100.mset + W_EX010.mset + title label textures +
                    cmd_other_sora.yml, a 03system.bin patch Mods Manager's Build applies + Send logs.bat, which
-                   zips the friend's newest logs onto its Desktop), same build as this PC
+                   zips the friend's newest logs onto its Desktop + Roxas's package when built: roxas/ and
+                   roxas_objentry.yml, which Mods Manager's Build installs), same build as this PC
   kh2coop.ini      settings for the friend's game (where the host is, which features are on);
                    personal settings are in kh2coop_player.ini, which the DLL writes itself
   INSTALL.txt      steps for the second PC
@@ -91,6 +92,11 @@ DIRECT_COPY=1
 
 INSTALL = """KH2 Coop: second PC setup (test build {build})
 =======================================================
+
+Roxas: you now play as Roxas, in your game and in the host's; the host stays Sora.
+His files are in the "KH2 Coop" folder (roxas\\ and roxas_objentry.yml) and reach the
+game only through Mods Manager's Build: click Build after copying the folder, or you
+stay Sora.
 
 New in this build (since the test of 2026-10-12 evening)
 - Shadows: yours no longer lie flat on the floor; they stand, sink and come back up
@@ -322,6 +328,14 @@ def main():
         shutil.copy2(ROOT / "build" / "mod_assets" / "obj" / name, out / "KH2 Coop" / name)
     # Title LOAD (CO-OP) label textures in every language (tools/make_title_label.py, same note as above).
     shutil.copytree(ROOT / "build" / "mod_assets" / "labels" / "remastered", out / "KH2 Coop" / "remastered")
+    # Roxas's package (tools/make_roxas step 6, TODO 3.30; same note as above): the files, the rows' list patch, and
+    # mod.yml must list them (deploy.py adds them when the package is built).
+    roxas = ROOT / "build" / "mod_assets" / "roxas_mod"
+    if (roxas / "roxas_assets.yml").exists() != ("roxas_objentry.yml" in (out / "KH2 Coop" / "mod.yml").read_text(encoding="utf-8")):
+        raise SystemExit("mod.yml and Roxas's package disagree: run py tools/deploy.py again")
+    if (roxas / "roxas_assets.yml").exists():
+        shutil.copytree(roxas / "roxas", out / "KH2 Coop" / "roxas")
+        shutil.copy2(roxas / "roxas_objentry.yml", out / "KH2 Coop" / "roxas_objentry.yml")
     # one folder per Steam account (named by its Steam ID); only copy when there's exactly one
     saves = sorted(SAVES.glob("*/KHIIFM_WW.png"))
     if len(saves) == 1:
