@@ -11,6 +11,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Shared enemies and bosses: the second game copies the host's ('one brain') and boss HP bars, missions, timers, and gauges follow the host's game.
 - The other Sora has its own Party HUD with gauges (live HP and MP), a status box and model in the pause menu, with its player's own level and stats.
 - The other Sora moves like the other player: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Its spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
+- The second player plays as Roxas, with Sora's moves, in both games (every Drive Form, the costume worlds, Pride Lands, scenes, HUD portrait and battle voice); the host stays Sora. Tested on the bench, not yet on two PCs.
 - The INFO bar says when the other player joins or comes back, and when the two PCs' shared settings differ.
 - Downed state and revives, and Mickey's rescue in co-op: one roll for both players, Mickey on both screens, either player can be the one who plays him.
 - Companions leave and come back on both screens for Limits, Drive Forms, and summons; their KO, HP, MP, effects, and the weapons they hold in a fight follow the host's game.
@@ -104,7 +105,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 98 saves, not 99. Saving into the last empty slot crashes the game; saving over a slot works (1.237).
 
 ## Playing a session
-> **No public download yet.** KH2 Coop is in development and tested by two players, with a package the host builds. The DLL, Sora's motion files and the title textures are built on the host's PC, the last two from the game's own files, so they can't be shared here. A public release with an installer is on the list for later.
+> **No public download yet.** KH2 Coop is in development and tested by two players, with a package the host builds. The DLL, Sora's motion files, the title textures and Roxas's model are built on the host's PC, the last three from the game's own files, so they can't be shared here. A public release with an installer is on the list for later.
 
 ### What you need (both PCs)
 - Kingdom Hearts HD 1.5+2.5 ReMIX on Steam, up to date (the Steam release; not the Epic one).
@@ -114,7 +115,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The KH2 Coop package from the host: the `KH2 Coop` mod folder and, for the second player, a `kh2coop.ini`.
 
 ### For the host: building the mod
-`py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures it makes from the game's files (extracted with OpenKH). `py tools/package_friend.py` then makes the second player's package. These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_mset.py`, `tools/make_title_label.py` and `tools/launch_pair.py`: edit them for another PC.
+`dotnet run --project tools/make_roxas` (the .NET 8 SDK) first builds Roxas's model, his twin rows and their textures from the game's files. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures it makes from the game's files (extracted with OpenKH). `py tools/package_friend.py` then makes the second player's package. These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_mset.py`, `tools/make_title_label.py` and `tools/launch_pair.py`: edit them for another PC.
 
 ### Install (each new build)
 1. Copy the `KH2 Coop` folder into `<OpenKH folder>\mods\kh2\`. Delete the older `KH2 Coop` folder there first.

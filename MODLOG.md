@@ -6107,3 +6107,38 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   writes a whole `00objentry.bin` (bench only, it would wipe other mods' rows) and 569 files, 916 MB (833 MB of HD
   `.dds`); a sample says about 212 MB zipped. OpenKH's Mods Manager has an `objentry` list patch (add or overwrite
   rows by id, `OpenKh.Patcher/PatcherProcessor.cs`).
+
+## Session 115 (2026-12-21): the friend package with Roxas (TODO 3.30)
+- Your picks: Roxas's files go inside the KH2 Coop mod, not a mod of their own; benches run with them installed, as
+  real play does; the last zip's ini may be read; the zip at about 71 MB, accepted.
+- Checks before code: OpenKH's patcher writes one `copy` source to every name of its `multi:` list (566 names ship
+  as 129 files); a name with `remastered` is a PC file; it ignores the language for `copy`, and the PC game falls
+  back to `.a.us` (F1490). `client/00objentry.bin` is bench-only. `OpenKh.Kh2/Objentry.cs` last changed 2021-03-26
+  (GitHub's history; the local clone is shallow), so every Mods Manager since reads the field names YamlDotNet writes
+  (`Flags`, `ObjectTargetType`, `ObjectShadowSize`, `ObjectForm`).
+- c22fb6c: `make_roxas` step 6 writes `build/mod_assets/roxas_mod` (129 files, 219 MB, 53.5 MB zipped;
+  `roxas_assets.yml`, and `roxas_objentry.yml` with the 61 twin rows) and runs the Mods Manager's own
+  `OpenKh.Patcher.dll` as its PC Build does: every file byte for byte the look's, the table the game's rows plus the
+  twin rows. The patcher's table is 188,264 bytes, ours 188,272: it drops the 0xCD tail. The look folder is unchanged
+  (0 of 569 files differ). ae00fc0: the bench sees an install (every file byte for byte, every twin row), uses it,
+  sets a forced case's files aside and puts them back; a self-check on a fake folder passed. c884739: `deploy.py` adds
+  the part to `mod.yml` and the files to the mod source, `package_friend.py` ships them, INSTALL.txt says Build.
+- Deploy: DLL 7c5a06474f44 (main, the same source as bf6ea2d) in both places; your Build Only installed the part
+  (1961 rows, all 61 twin rows). Benches b12, b13 (Monitor 2, the installed files): `twin_lk` with no `--look` first
+  FAIL, both copies loaded 10/06, not save 23, during slow starts; `twin_area` PASS 14/14 (area 0x50D200, span
+  0x4F8800); `roxas_look --look-case no-model` FAIL as forced (the host's look gave up after 15 s, both players Sora,
+  no crash), the files back, none left aside; `twin_lk` rerun PASS in 68 s (the host's other lion P_LK100_RX /
+  H_EX640_RX, the client's P_LK100 / H_EX640). F1491 new.
+- Slow starts after the Build: in the first two runs the copies paused in their start-up with almost no CPU or disk
+  use (the host 59 s between its first frame and the settings read, 0.2 s in older bench logs; the friend 34 s and
+  39 s; the second run about 30 s). The bench's 15 s windowed wait ran out, so the windows took the game's own size
+  (your screenshots: black, then full window). From the third run (01:34) the starts were normal with the same
+  files, DLL and Mods Manager open. Cause not found; likely a one-time cost after the Build wrote about 1 GB (a virus
+  scan: not checked). A stack sampler for the copies was ready, but no pause was left to catch.
+- Friend package: `dist/friend-pc-7c5a06474f44.zip`, 73.4 MB, 208 files (129 under `roxas/`). Its ini is
+  friend-pc-bd5fc71a6867's with ROLE=host left out (a one-session key; the friend hosted last), GUMMI_SHIP_TEST=1 and
+  SAVE_GUARD=0 put back. My command ran repack twice; the second run read the new zip: the same keys. Its Steam ID
+  check said no match: the newest host log is the friend's. The DLL to restore after other benches is now
+  `dist/kh2coop-7c5a06474f44.dll`.
+- No `src` change: debt counts not rerun. Rows touched: TODO 3.30; VERIFIED_OFFSETS F1491 (new); DECISIONS 'The
+  client always plays as Roxas'.
