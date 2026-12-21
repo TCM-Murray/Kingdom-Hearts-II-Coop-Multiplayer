@@ -11,6 +11,9 @@ players' real co-op saves (compared with `tools/coop_save_diff.py`) match in tho
 the world-flag area `save+0x4038`-`0x41A0`, in the jigsaw pieces `+0x24A0`, in the save flags `+0x2400` and in 40 bytes
 of story-script pairs past what the copy reaches (L2095).
 
+**Seen in play (two PCs, 2026-12-21):** after Yen Sid's tower the host's World Map played the Chip and Dale talk, the
+client's didn't. It fits the missing queue: the reveal events are the map's talks (L2090).
+
 ## Decided (DECISIONS, 2026-11-25, your picks)
 1. The host's **end state** of the world-flag area joins the story copy (not the setter in the friend's game: it reruns
    each flag's script and reads the caller's items and Drive gauge, L2085). The queue was to be left out.
@@ -69,7 +72,7 @@ of story-script pairs past what the copy reaches (L2095).
 2. The world-flag row with the drift report (the friend's bits and queue read before the write: 'ours has, the
    host's lacks', ids not names) and a guard: a queued id or `+0x4199` missing from the friend's own tables would be a
    null read at its next World Map, so skip and log it. Bench: drift fixture, then a World Map visit with a pending id.
-3. Pieces by union both ways. Bench: one pickup by the friend reaches the host and survives the next copy.
+3. (TODO 5.43) Pieces by union both ways. Bench: one pickup by the friend reaches the host and survives the next copy.
 4. Save flags, after the facts in 4 above.
 5. Chests (TODO 5.34) with the pieces' rule, if you want it.
 Each step: its own commit, packet layout changes marked 'not two-PC tested' until a two-PC run.

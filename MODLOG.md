@@ -6344,3 +6344,65 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   Style; a missing co-op file starts empty); repack + host_swap again: `dist/friend-pc-a40e047bfda8.zip`, 73.29 MB,
   the ini byte-identical to the last host zip's, only INSTALL.txt changed. Rows touched: TODO 5.41; VERIFIED_OFFSETS
   F1501 (new). The two-copy bench waits for your OK.
+- **Two-PC run (you and the friend, the friend hosts on a40e047bfda8; no bench or deploy until you say done):**
+  - Your report 1 (screenshot, room 02/03): after Sora wakes, the client shows as Sora in both games. This PC's log
+    (kh2coop_16252): the player body until `tt_event_808` (then P_EX100_RX) is P_EX120 (Twilight Town's Sora), and the client look swaps only the
+    rows in `solo_copy.cpp` kTwins (0x54 -> P_EX100_RX); P_EX120 has none. TODO 3.32 (new).
+  - Your report 2: level-up pop-ups say Sora in both games; you suspect the client's follow its companions'
+    level-ups. Your idea: a pop-up naming who leveled up, Sora or Roxas. The DLL hooks EXP and level-ups on each
+    game's own Sora sheet (`copy_sheet.cpp`, `exe+0x3ECF30`). TODO 3.33, DECISIONS (new, Not built).
+  - Your report 3 (screenshot, 02/1C, P2 by your word): when the fairies dye the clothes, the other Sora vanishes
+    until the new clothes. Same log, `tt_event_808` from 20:45:34: effects on P_EX120_NPC_GREEN, BLUE, RED, then
+    GREEN again (20:46:01 to 20:46:15); the twin line counts 6 actors twinned, none of them these, because IsSora
+    leaves the colour variants out on purpose. TODO 3.34 (new); VERIFIED_OFFSETS F1502 (new).
+  - Your ask (P2): a tool to load cutscenes without the game and move the characters by hand, Roxas above all. Read
+    only: OpenKH reads and writes event scripts (`OpenKh.Kh2/Ard/Event.cs`) and has a small player in OpenKh.Game;
+    neither tried on our scenes. TODO 5.42, DECISIONS (new, Not built).
+    Your picks: any character, Roxas first; one adjustment per scene.
+  - Your report 4: after Yen Sid's tower, on the World Map, the Chip and Dale talk played in the host's game only. This
+    PC's log: `tt_event_809` skipped by the host at 20:59:45.383, ours 0.3 s later; the host's story block 41 copied
+    at 20:59:45.751 (story flags 3 bytes, world records 2) before our load of 02/1C (programs 151), then 0F/00, map
+    free at 20:59:48.815. Ghidra and the game's files: the map's talks come from the world-flag queue, which our byte
+    copy never fills (likely cause; the client's queue wasn't read). Same cause as TODO 5.32 (updated, no new item);
+    L2090 rewritten; `docs/WORLD_FLAGS_PLAN.md`.
+  - Your report 5: a puzzle item one player picks up isn't shared. Known gap (your pick 2026-11-25, never built): now
+    its own item, TODO 5.43 (new, split from 5.32).
+  - Your report 6 (screenshots): walking, part of Roxas's shirt and part of his hair sink into his body. `make_roxas`
+    run into a scratch folder plus a bone read of `P_EX110` / `P_EX100`: the front hem's two side pieces ride Sora's
+    hip chain while its middle rides the spine; the back hair rides the head joint. Nothing changed. TODO 3.35 (new);
+    VERIFIED_OFFSETS F1503, L2446 (new).
+  - Your report 7: the repeated step sounds (1.246) no longer show in normal play, but seem to come back while one
+    player is in a Talk. This PC's log: we talked to N_HB540_RTN in Hollow Bastion at 21:18:41 and 21:18:54, the
+    host's Sora running at the time of the first; no step trace in this run, so no sound counts. Code read (the player
+    update `exe+0x3A89A0`, `CopyOwnMovement`): nothing found that explains it. TODO 1.246 (done), 1.424 (new).
+  - Your question: why some close-ups focus on Roxas instead of Sora (after the first Drive, `tt_event_091`; the
+    Keyblade moment at the end of Hollow Bastion 1, likely in `hb_event_108`). You like it. Log: in both scenes the lead
+    was set to Sora and the twin to Roxas, no fallback line. Scene files: the cameras are fixed points (L2447, new). At
+    the actors' set places (their animations' own movement not counted) Roxas is nearer the centre in a few shots of
+    108 (frames 1232, 4419, 4635); for 091 and the Keyblade moment (likely frames 5606-6405) this doesn't settle it.
+  - Your ask (P2): the script adds Roxas where people name Sora, Donald and Goofy, text only. Count over the game's
+    message files (one message with all three names; a list split over two messages isn't counted): English 59 (34
+    spoken, 25 in the Journal `jm.bar`), Spanish 62, German 128; French 61 (Goofy is Dingo), Italian 62 (Paperino, Pippo). TODO 3.36, DECISIONS (new, Not built).
+    Your picks: no Journal, no prologue line; English and Spanish first, the other languages after.
+    Your word: 3.36 waits, most likely for the Beta.
+  - Your report 8 (screenshots): in the first morale fight (08/01, `MU01_MS102`) enemies attack while the window that
+    explains Morale is open. This PC's log, 21:52:30 (also 21:46:19): the window opened and groups 365, 978, 999, 1007
+    and 1028 triggered in the same moment; 5 Shadows of the first, 2 more Shadows (978, 999) and 2 M_EX580 (1007) were
+    there within 30 ms; the M_EX580s started their attack motion 201 at 21:52:32.6; that try ended in a Game Over
+    (21:52:40, cause not checked). As you said: our enemy limit setting (NO_ENEMY_LIMIT). TODO 1.425, F1504 (new).
+    Your pick: the game's own limit while a tutorial window is open, until both players closed it; built after the
+    two-PC test. DECISIONS (new row).
+  - You stopped the run for the day; the host's log came (kh2coop_21592, from its zip). Report 9: the second morale
+    mission (08/02, `MU02_MS103B`, 21:57:09) never ended after every enemy was beaten; you closed the game. Not a kill
+    the host missed: its 'dropped, the enemy gone here' count stayed 0. Host log: at 21:57:13 enemy 222 (group 417, M_EX570)
+    came out in the frame of `trap_unit_disable(417)`; it died at 21:57:28.8; `trap_unit_enable(417)` came at 21:57:46.6,
+    then 227, 228 and 236 came and died (the last at 21:58:05.9); no mission end after that. Weights: 5 Shadows 40 + 222's 20 is
+    over the room's 50, so the game's own limit would have refused it. Four older two-PC logs of this mission
+    (October, before that setting): 222 always came seconds later, and those the players won ended. Our trigger for
+    the friend's place skips a disabled group (code read). TODO 1.426 (new, P0), F1505, F1506, L2448 (new).
+  - The host's log against the earlier reports: report 8 confirmed (the host made the same 4 extra enemies; the Shadows
+    read the window as open; that try's Game Over was the Morale gauge reaching 0 at 21:52:40.1). Correction: you were
+    right that the game holds the Shadows while the window is open (F1507, new); I had said it probably doesn't.
+    Report 4: the host skipped `tt_event_809` at 20:59:44.7 and reached the World Map; neither log shows the map's
+    talk queue, so the cause stays likely. Reports 1 and 3: the host's log shows the same bodies and 6 twins. Reports 2,
+    5 and 7: nothing in it that settles them (no level-up line, no puzzle line, no step trace).
