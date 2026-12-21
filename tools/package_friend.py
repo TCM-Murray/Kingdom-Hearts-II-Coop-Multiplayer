@@ -321,7 +321,7 @@ def main():
                   "; loading is the Client and the other one the Host; over PEER=local, the PC with the Host's IP in\n"
                   "; LOCAL_IP is the Client. It holds until the game is restarted.\n"
                   f"PEER={mode}\n"
-                  "; PEER=steam: the host's SteamID64 = connect to that Steam account right away. Empty = wait\n"
+                  "; PEER=steam: the Host's SteamID64 = always the Client, of that Steam account. Leave it empty: wait\n"
                   "; for Join Game (Steam overlay, right-click the host, Join Game) or the host's Invite to Game.\n"
                   f"STEAM_ID={steam_id}\n"
                   "; PEER=local: the Host's IP (its Radmin VPN or local network address); EMPTY on the Host's PC\n"
