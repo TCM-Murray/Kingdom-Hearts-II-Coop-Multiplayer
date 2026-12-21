@@ -6420,3 +6420,20 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   70 once both closed, mission complete). `capacity` in the Borough 04/09: PASS (60 of 48, 7 enemies in both games: the
   second group still doesn't wait, 1.44). Not covered: `MU07_MS106`, the same script pattern. Correction: F1506 now says
   `MU03_MS104` disables its group on signal 82, not at its start. Findings F1508 (new).
+- Your idea: tutorial windows close together, once both players have pressed. Read only (Ghidra, the scripts, both logs of
+  the two-PC run): one function closes them all; 11 missions and 11 room scripts open one; the run's 7 opened in both
+  games, about 0.7 s apart by the two PCs' clocks. Costed, not built: TODO 1.427, L2449 (new).
+- **Built (your 'Yes, build it'), TODO 1.427:** two hooks in `pause_sync.cpp`: the close (`exe+0x3BCB90`) is skipped while
+  the other player reads, and the window's update (`exe+0x3BCE30`) runs it later on the window it is updating, so no
+  window is kept across frames. Each game's state (none, reading, ready) goes in the pause packet's byte that was sent
+  and never read (`battle`); same size. Debt: `__try` 394 (=), `HookFunction(` lines 174 -> 176 (the two hooks),
+  `shortcut:` 78 -> 79 (the 3 s wait for the other game's window), lines 58,363 -> 58,457 (.cpp and .hpp, same count).
+  Two-copy bench `morale_window`, save 10, simulated lag, Monitor 1:
+  - 814e25fdd2a5: host first PASS (closed 0.05 s apart), but the waiting line, on the INFO bar, wasn't seen: the window
+    hides the bar. Moved into the window's own page (`exe+0x3B0A30`): 0da161458313, all the runs below.
+  - Friend first PASS (0.08 s apart, the 5 Shadows still for the 6 s, the line seen in the screenshot, mission complete);
+    both mash Cross PASS (both closed in the same millisecond).
+  - FORCED FAILURE, the friend's game killed while the host waits: first FAIL, the check's: 'Connection lost' pauses the
+    game, so the close can't finish until it is answered. Then PASS, but only because Continue Alone reloads the room.
+    Third run PASS: the reloaded mission's new window closes with the host's own press and the fight goes on.
+  Not covered: two PCs; the other missions' windows; host first not rerun after the text moved. Findings F1509, F1510.

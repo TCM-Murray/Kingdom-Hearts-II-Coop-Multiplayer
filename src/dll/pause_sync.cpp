@@ -61,7 +61,7 @@ struct Packet {
     std::uint16_t version;
     std::uint32_t build;
     std::uint32_t epoch;
-    std::uint8_t paused, battle, retry;  // retry: the flight's pause closed with its Retry
+    std::uint8_t paused, tutorial, retry;  // tutorial: our window (kTutorial...); retry: the flight's pause closed with its Retry
     std::uint8_t phase;                  // our Start menu phase (kPhase...)
     std::uint32_t menuSeq;               // counts our phase's changes: an older packet's phase is ignored
     std::uint32_t session;               // which shared Start menu our phase belongs to
@@ -117,9 +117,20 @@ constexpr std::uint16_t kPickButtons = 0x4000 | 0x2000;  // Cross and Circle
 constexpr std::int32_t kStartMenuTask = 8;      // the open task of the Start menu (F936)
 constexpr std::uint32_t kMenuClosing = 3;       // the menu scene state in a menu's last frame (F940)
 
+// A tutorial window (the Morale gauge's) closes in both games together (TODO 1.427): the last page's Cross only marks
+// our player ready, and the window, still open, holds the game as it does by itself until the other player is too.
+enum : std::uint8_t { kTutorialNone = 0, kTutorialReading = 1, kTutorialReady = 2 };
+std::uint8_t g_tutorial = kTutorialNone, g_remoteTutorial = kTutorialNone;
+bool g_tutorialHeld = false;       // our player pressed and the close waits
+bool g_tutorialPeerSeen = false;   // the other game has had its window open since ours opened
+std::uint64_t g_tutorialSince = 0;
+// shortcut: 3 s for the other game's window to appear (0.7 s apart on two PCs); after it we close alone. Upgrade: the
+// other game's script telling it opens none.
+constexpr std::uint64_t kTutorialGrace = 180;
+
 void Send() {
     Packet p {kMagic, kVersion, AvatarLinkBuild(), g_epoch, static_cast<std::uint8_t>(g_localPaused),
-              static_cast<std::uint8_t>(ReadExe<std::uint32_t>(game::kBattle) != 0), static_cast<std::uint8_t>(g_closeRetry),
+              g_tutorial, static_cast<std::uint8_t>(g_closeRetry),
               g_phase, g_menuSeq, g_session};
     AvatarLinkSendRaw(&p, sizeof(p));
 }
@@ -318,6 +329,79 @@ void TutorialFrame() {
     InputInject(kCross, 3);
 }
 
+constexpr std::uintptr_t kWindowUpdate = 0x3BCE30, kTutorialClose = 0x3BCB90, kTutorialVtable = 0x5C5420;  // L2449
+constexpr std::uintptr_t kWindowState = 0xA0, kWindowKind = 0x260;  // state 2 = a page is up; kind 1 = no choices
+constexpr std::uintptr_t kPageText = 0x3B0A30, kWindowText = 0x10;  // (window + kWindowText, text): shows it as the page
+constexpr std::uint8_t kPageTextBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18,
+                                           0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x40};
+using PFN_Window = void(__fastcall*)(std::uintptr_t window);
+PFN_Window g_realWindowUpdate = nullptr, g_realTutorialClose = nullptr;
+std::uintptr_t g_windowUpdating = 0;  // the tutorial window whose update runs now
+
+// Why our window needn't wait for the other player (any longer); nullptr = it waits.
+const char* TutorialGo() {
+    if (!g_lastPacketMs || LinkLost()) return "the other game isn't connected";
+    if (g_remoteTutorial == kTutorialReady) return "both players pressed";
+    if (g_remoteTutorial == kTutorialReading) return nullptr;
+    if (g_tutorialPeerSeen) return "the other game's window is closed";
+    return g_frame - g_tutorialSince > kTutorialGrace ? "the other game has no window" : nullptr;
+}
+
+void SetTutorial(std::uint8_t state) {
+    if (state == g_tutorial) return;
+    g_tutorial = state;
+    for (int i = 0; i < 3; ++i) Send();
+}
+
+// Only the player's press waits: a close from anywhere else (a script, the room ending) isn't inside the update.
+void __fastcall HookTutorialClose(std::uintptr_t window) {
+    if (window == g_windowUpdating && ReadAt<std::int32_t>(window + kWindowKind) == 1) {
+        SetTutorial(kTutorialReady);
+        const char* go = TutorialGo();
+        if (!go) {
+            if (g_tutorialHeld) return;
+            g_tutorialHeld = true;
+            Log("pause sync: tutorial window: our player pressed; waiting for the other player");
+            // In the window itself: it hides the INFO bar. It keeps the pointer, so the text is static.
+            static std::uint8_t text[64];
+            LinkMenuEncode("Waiting for the other player.", text, sizeof(text));
+            const std::uintptr_t set = ExeBase() + kPageText;
+            if (std::memcmp(reinterpret_cast<const void*>(set), kPageTextBytes, sizeof(kPageTextBytes)) == 0)
+                reinterpret_cast<void(__fastcall*)(std::uintptr_t, const std::uint8_t*)>(set)(window + kWindowText, text);
+            return;
+        }
+        Log("pause sync: tutorial window: our player pressed; it closes: %s", go);
+    }
+    g_tutorialHeld = false;
+    g_realTutorialClose(window);
+}
+
+// The held close runs here, on the window the game is updating: no window is kept across frames.
+void __fastcall HookWindowUpdate(std::uintptr_t window) {
+    if (ReadAt<std::uintptr_t>(window) != ExeBase() + kTutorialVtable) return g_realWindowUpdate(window);
+    if (g_tutorialHeld && ReadAt<std::int32_t>(window + kWindowState) == 2) {
+        if (const char* go = TutorialGo()) {
+            Log("pause sync: tutorial window: the wait is over, it closes: %s", go);
+            g_tutorialHeld = false;
+            return g_realTutorialClose(window);
+        }
+    }
+    g_windowUpdating = window;
+    g_realWindowUpdate(window);
+    g_windowUpdating = 0;
+}
+
+void TutorialWindowFrame() {
+    if (!PauseSyncTutorialUp()) {
+        SetTutorial(kTutorialNone);
+        g_tutorialHeld = g_tutorialPeerSeen = false;
+        g_tutorialSince = g_frame;
+    } else {
+        if (g_tutorial == kTutorialNone) SetTutorial(kTutorialReading);
+        if (g_remoteTutorial != kTutorialNone) g_tutorialPeerSeen = true;
+    }
+}
+
 void Press() {
     InputInject(kStart, 3);  // held 3 input reads, then released: one press
     g_nextPress = g_expectUntil = g_frame + kPressFrames;
@@ -332,6 +416,13 @@ void PauseSyncInit() {
     g_on = InputInjectEnable();
     Log("pause sync: %s", g_on ? "on (the combat and cutscene pause and the Start menu are shared)"
                                : "OFF: the input hook could not be installed");
+    static const std::uint8_t kUpdateBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x33, 0xC9};
+    static const std::uint8_t kCloseBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x83, 0xB9, 0x60, 0x02, 0x00, 0x00, 0x01};
+    // The update first: without it nothing is ever held.
+    if (g_on && HookFunction(kWindowUpdate, kUpdateBytes, sizeof(kUpdateBytes), reinterpret_cast<void*>(&HookWindowUpdate),
+                             reinterpret_cast<void**>(&g_realWindowUpdate), "window update"))
+        HookFunction(kTutorialClose, kCloseBytes, sizeof(kCloseBytes), reinterpret_cast<void*>(&HookTutorialClose),
+                     reinterpret_cast<void**>(&g_realTutorialClose), "tutorial window close");
 }
 
 void PauseSyncOnPacket(const char* buf, int n) {
@@ -340,6 +431,7 @@ void PauseSyncOnPacket(const char* buf, int n) {
     std::memcpy(&p, buf, sizeof(p));
     if (p.version != kVersion || p.build != AvatarLinkBuild()) return;
     g_lastPacketMs = GetTickCount64();
+    g_remoteTutorial = p.tutorial;
     if (p.menuSeq >= g_remoteMenuSeq && (p.phase != g_remotePhase || p.session != g_remoteSession)) {
         Log("pause sync: start menu: the other player's phase %u -> %u (session %u)", g_remotePhase, p.phase, p.session);
         g_remotePhase = p.phase;
@@ -359,6 +451,7 @@ void PauseSyncOnPacket(const char* buf, int n) {
 
 void PauseSyncOnPeerRestart() {
     g_remoteEpoch = 0;  // its epochs start again from 0
+    g_remoteTutorial = kTutorialNone;
     g_wantActive = false;
     g_remotePaused = false;
     g_remoteMenuSeq = 0;
@@ -410,6 +503,7 @@ void PauseSyncFrame() {
     if (!g_on) return;
     ++g_frame;
     TutorialFrame();
+    TutorialWindowFrame();
     std::uint8_t menu = ReadExe<std::uint8_t>(game::kOpenMenu);
     if (InputRawButtons() & kStart) g_startAt = g_frame;
     StartMenuFrame(menu);

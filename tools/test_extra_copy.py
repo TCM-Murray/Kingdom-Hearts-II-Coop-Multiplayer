@@ -218,8 +218,11 @@ Scenarios:
            (4 s each, it stays at the last); both lock on and attack (--stand: nobody presses) for --seconds (default
            90). Every second in both games: the factory's limit and used (F234), the enemies in the actor list, the
            frame rate. Run it with and without --env KH2COOP_NO_ENEMY_LIMIT=1; --env KH2COOP_TEST_ONE_HIT=1 to kill.
-  morale_window  TODO 1.425 (save 10, warp 08/01 programs 68): with the Morale window open in either game the enemies
-           keep to the room's Capacity (5 Shadows); the host closes first, the friend's stays 6 s more, then more come at once.
+  morale_window  TODO 1.425, 1.427 (save 10, warp 08/01 programs 68): with the Morale window open the enemies keep to the
+           room's Capacity; one player presses, both windows stay up 6 s more, the other presses and both close, then more
+           enemies come. --pick 0 the host presses first, 1 the friend, 2 both mash Cross from the start, 3 FORCED FAILURE
+           CASE: the friend's game is killed while the host waits, and the host's window
+           closes with its own press after Continue Alone (which reloads the room). Add --env KH2COOP_TRAP_LOG=1.
   morale_wave  TODO 1.426 (save 10, warp 08/02 programs 80): one-hit kills until the mission ends; nothing of wave 2 (group
            417) comes before the script enables it. M_EX570 is attacked first, so an early one dies uncounted.
   apart    TODO 1.146 (save 97, warp to the 1000 Heartless 04/11 programs 66): the Soras apart, both attack (one-hit kills);
@@ -617,6 +620,7 @@ import shutil
 import statistics
 import struct
 import sys
+import threading
 import time
 from collections import Counter
 
@@ -23204,22 +23208,70 @@ def morale_window(copies, a, out):
                    f"{peak:.0f} of {used(ADMIT_LIMIT):.0f}, most enemies "
                    f"{len(most)} {most}")
         for c in copies:
-            bench.screenshot(c.hwnd, os.path.join(OUT, f"morale_window_{c.name}_{what.split()[0]}.png"))
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"morale_window_{c.name}_{what.split()[0].strip(',')}.png"))
 
-    def close(c):
-        for _ in range(12):
-            if not is_open(c):
-                return
+    def check(good, what):
+        nonlocal ok
+        ok &= bool(good)
+        out.append(f"{'ok' if good else 'BAD'}: {what}")
+
+    def press(c, times):
+        for _ in range(times):
             c.game.pad.run(["tap", "cross", "wait", "400"])
-        raise bench.Failed(f"copy {c.name}: its window doesn't close")
 
-    watch("both windows open", 8, lambda n, limit: n <= limit)
-    close(host)
-    if not is_open(friend):
-        ok = False
-        out.append("BAD: the friend's window closed with the host's: the one-open case wasn't tested")
-    watch("friend's window open, the host's closed", 6, lambda n, limit: n <= limit)
-    close(friend)
+    def closed(which, secs):
+        """When each window closed (seconds from now), None = still open after `secs`."""
+        t0, at = time.time(), {}
+        while time.time() - t0 < secs and len(at) < len(which):
+            for c in which:
+                if c.name not in at and not is_open(c):
+                    at[c.name] = time.time() - t0
+            time.sleep(0.01)
+        return at
+
+    held = lambda c: find(c.since(marks[c.name]), "our player pressed; waiting for the other player")
+    if a.pick == 2:  # both mash Cross as soon as the windows come
+        for _ in range(8):
+            bench.both(lambda c: press(c, 1), copies)
+        at = closed(copies, 4)
+        check(len(at) == 2, f"both mashed: closed {at}")
+    else:
+        first, second = (friend, host) if a.pick == 1 else (host, friend)
+        watch("both windows open", 6, lambda n, limit: n <= limit)
+        press(first, 6)
+        check(held(first), f"{first.name} pressed first and is held")
+        watch("held, one pressed and the other reads", 6, lambda n, limit: n <= limit)
+        check(is_open(first) and is_open(second), "both windows still open 6 s later")
+        if a.pick == 3:
+            friend.proc.kill()
+            let_go = lambda: find(host.since(marks["A"]), "it closes: the other game isn't connected")
+            bench.wait("the host's window let go", let_go, 40, [host])
+            time.sleep(3)
+            bench.screenshot(host.hwnd, os.path.join(OUT, "morale_window_A_lost.png"))
+            # the 'Connection lost' screen pauses the game, the window's closing too: pick Continue Alone
+            for _ in range(5):
+                if closed([host], 3):
+                    break
+                press(host, 1)
+            # Continue Alone reloads the room, so the mission opens its window again: alone, our press closes it
+            opened = lambda: len(find(host.since(marks["A"]), "trap_tutorial_open(")) >= 2 and is_open(host)
+            bench.wait("the reloaded room's window", opened, 40, [host])
+            time.sleep(2)
+            press(host, 3)
+            check(closed([host], 4), "FORCED FAILURE CASE, the friend's game is gone: alone, the host's press closes it")
+            time.sleep(3)
+            bench.screenshot(host.hwnd, os.path.join(OUT, "morale_window_A_alone.png"))
+            check(foes(host), f"the fight goes on alone: {foes(host)}")
+            out.extend(l[:200] for l in find(host.since(marks["A"]), "tutorial window:"))
+            return ok and host.alive() and not host.crash
+        threading.Thread(target=press, args=(second, 3), daemon=True).start()
+        at = closed(copies, 8)
+        check(len(at) == 2 and abs(at["A"] - at["B"]) < 0.5, f"{second.name} pressed too: closed {at}")
+        time.sleep(1)
+    for c in copies:
+        out.extend(f"{c.name} {l[:180]}" for l in find(c.since(marks[c.name]), "tutorial window:"))
+    if a.pick == 2:
+        return ok and all(c.alive() and not c.crash for c in copies)
     watch("closed in both", 10, lambda n, limit: n > limit)
     ended = lambda: find(host.since(marks["A"]), "our mission script ended the fight")
     took = morale_kill(copies, 90, ended)

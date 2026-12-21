@@ -964,6 +964,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1506 | `MU02_MS103B` disables group 417 at its start (1/202), enables it on signal 3 with 416 (1/203) and completes on signal 3 with 417. `MU07_MS106` (group 52) also disables a group at its start; `MU03_MS104` disables 61 on signal 82. | Bdxio on the mission files; 417's two calls in a two-PC host log | 2026-12-21 |
 | F1507 | Shadows (`M_EX020`) placed at the room's start wait in a loop while `trap_tutorial_is_open` (1/301) returns 1. In one two-PC run it returned 1 to them with the Morale window open, while enemies spawned after the start attacked. | two-PC host log, Bdxio | 2026-12-21 |
 | F1508 | The byte `exe+0x2A16328` (`kTutorialOpen`) is 1 while a tutorial window is open and 0 once it's closed (the Morale window, 0x08/0x01). | two-copy bench `morale_window`, both games | 2026-12-21 |
+| F1509 | On a tutorial window's last page, Cross makes the window's update `exe+0x3BCE30` call `exe+0x3BCB90` (slot 0 of the vtable `exe+0x5C5420`), which closes it. Skipping that call keeps the window up and the game held. Window +0xA0 is its state (2 = a page is up), +0x260 its kind (1 = no choices). | hooks, two-copy bench `morale_window` | 2026-12-21 |
+| F1510 | `exe+0x3B0A30(window + 0x10, text)` shows a text as a tutorial window's page. The text is in the game's message encoding and must stay in memory; without a 0x10 byte it is the last page. The INFO bar is not seen while a tutorial window is up. | two-copy bench `morale_window`, screenshots | 2026-12-21 |
 
 ### Scripts and their traps
 
@@ -3064,6 +3066,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Light Cycle's script calls and commands:** (L2035): Confirmed: the buttons' commands, see F844. 1/268 is `exe+0x42C8B0` = `exe+0x3B4DA0(actor, 0x17)`; 1/269 is `exe+0x42C8E0`, a movement from `exe+0x421940(self, out, target, speed)`. Commands 0x191 to 0x193 have no case in `exe+0x405440` and take the RC path of `exe+0x3A8B10`. The cycle's model has no AI script. Source: Ghidra, OpenKH Bdxio, 2026-11-23. To verify: a hook on the RC event.
 - **Light Cycle's turn zones:** (L2036): Groups of type 7 hold only trigger boxes: part A's 332 has 8, two at each corner of the track (flags 1 on the approach, 0 at the corner); part B has 56 in nine groups. 'LEFT' shows and a held bumper turns there (F849). Type 3 groups hold one box and send signals; 613 at (-64, 975) is likely part B's exit. Source: OpenKH read of tr02.ard, 2026-11-23. To verify: part B's turns on a bench.
 - **The tutorial window's flag:** (L2037): Confirmed: the byte, see F1508. Left: `trap_tutorial_open` (1/296, `exe+0x4316E0`) builds a `YS::WINDOW_SYSTEM_TUTORIAL` (`exe+0x3BB600`), which sets the byte `exe+0x2A16328`; its destructors `exe+0x3BB9F0` and `exe+0x3BBC90` clear it and `trap_tutorial_is_open` (1/301) reads it. The Light Cycle's how-to screen is not one: the byte read 0 there on a bench. 1/301 returns 1 with the Morale window open: F1507. Source: Ghidra 2026-11-23. To verify: log the destructors as a window closes.
+- **How a tutorial window closes:** (L2449): Confirmed: see F1509. Left: the close also sends signal 34. Source: Ghidra 2026-12-21. To verify: a script that waits on signal 34.
 - **The pool behind the wall fault:** (L2038): `exe+0x1639B0` takes an entry from a pool at `*(exe+0xABCCD0)`: 0x18 bytes each, a stack of free indexes at +0x77C and its count at +0x8C0, room for about 80, with no check for empty. `exe+0x40A2B0` calls it once per part of an object the factory builds (F852's fault is its write). Source: Ghidra and two bench faults, 2026-11-23. To verify: read the count at +0x8C0 during a ride.
 - **A cutscene actor and a motion's own travel:** (L2039): In Charge (188) the stand-in's body was drawn off its actor's place for the dash (one bench screenshot, the bike under the place, Sora behind it). Likely a cutscene actor plays a motion's own travel on the mesh, where a real actor turns it into movement. Source: bench screenshot 2026-11-23. To verify: read the stand-in's root bone against its place through motion 188.
 - **An effect holder's records:** (L2040): The effect start `exe+0x2C6B30(holder, id, a, b, c, owner)` walks `holder[1]`, records of 0x50 bytes, `*(PAX + 8)` of them, for u16 +2 == id, and makes the file's entry u16 +0 with `exe+0x2BD510(holder + 0x10, entry, ...)`. A motion's frame event of type 1 calls it with (id, 1, 1, 0, actor). Source: Ghidra 2026-11-23; ids looked up this way matched on a bench (F856). To verify: nothing more.
@@ -3623,6 +3626,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3ABBB0` | `kForcePauseList` |  | L2114, L2126 |
 | `exe+0x3ABC80` | `kSpawnBlocked` |  | F77, L86 |
 | `exe+0x3AD9A0` | `kMessage` | section 1 | F134, L67 |
+| `exe+0x3B0A30` | `kPageText` |  | F1510 |
 | `exe+0x3B0CC0` | `kIconLoad` | section 1 | L135 |
 | `exe+0x3B22D0` | `kCmdExecute` | section 1 | F148 |
 | `exe+0x3B25C0` | `kMenuSlotSet` |  | F45, F219, L29 |
@@ -3651,6 +3655,8 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3BA720` | `kActorMayTrigger` / `kIsActorValid` / `kLive` | section 1 | F197, F1161, L19, L32, L41, L46 |
 | `exe+0x3BA840` | `kIsHidden` | section 1 |  |
 | `exe+0x3BA970` | `kBoxPickable` | section 1 | L2399 |
+| `exe+0x3BCB90` | `kTutorialClose` |  | F1509, L2449 |
+| `exe+0x3BCE30` | `kWindowUpdate` |  | F1509, L2449 |
 | `exe+0x3BDA50` | `kTargetInit` |  | F390, L29 |
 | `exe+0x3BE2B0` | `kSetTarget` | section 1 | L93 |
 | `exe+0x3BEE60` | `kTargetSet` |  | F390, F416, L29, L52, L93, row `exe+0x3B22D0` |
@@ -3799,6 +3805,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x5B1AA0` | `kSpriteMessageVtable` | section 2 | F1497, L2445 |
 | `exe+0x5B5CE0` | `kHomingVtable` |  | L253 |
 | `exe+0x5C4248` | `kCountVtable` | section 2 | F925, L2104 |
+| `exe+0x5C5420` | `kTutorialVtable` |  | F1509, L2449 |
 | `exe+0x603F78` | `kSidecarVtable` |  | F1380, L2387 |
 | `exe+0x623BAC` | `kBlend` | section 2 | L2277 |
 | `exe+0x623BC0` | `kDriveFade` |  | F42 |
