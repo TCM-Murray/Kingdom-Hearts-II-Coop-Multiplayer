@@ -46,6 +46,7 @@
 #include "game_over.hpp"
 #include "gear_share.hpp"
 #include "gummi_menu.hpp"
+#include "new_game_menu.hpp"
 #include "pause_sync.hpp"
 #include "skip_sync.hpp"
 #include "story_sync.hpp"
@@ -170,6 +171,7 @@ void LinkMenuEncode(const char* s, std::uint8_t* out, std::size_t size) {
         else if (c == '!') b = 0x48;
         else if (c == '?') b = 0x49;
         else if (c == ':') b = 0x52;
+        else if (c == '-') b = 0x66;  // as in the game's "Hi-Potion" (OpenKH's 0x54 is unused in sys.bar)
         else if (c == '\'') b = 0xEC;
         else if (c == '(') b = 0x5A;  // OpenKH InternationalSystemDecode
         else if (c == ')') b = 0x5B;
@@ -243,7 +245,11 @@ void __fastcall OnItem(int kind, void* /*task*/) {
     reinterpret_cast<PFN_Void>(ExeBase() + kCloseMenu)();
 }
 
+// Always on (TODO 5.40): the title's NEW GAME window asks for its texts while co-op is off; co-op's own answers
+// below only while co-op is on, as when this was a co-op hook.
 const std::uint8_t* __fastcall HookMessage(int id) {
+    if (const std::uint8_t* t = NewGameText(id & 0x7FFF)) return t;  // NEW GAME's Play Style page (TODO 5.40)
+    if (!CoopActive()) return g_realMessage(id);
     if (g_up) {
         int bare = id & 0x7FFF;
         if (bare == kMsgFirst) return g_textFirst;
@@ -457,8 +463,8 @@ void LinkMenuInit(bool host) {
     g_on = open &&
            std::memcmp(reinterpret_cast<const void*>(ExeBase() + kCloseMenu), kCloseMenuBytes,
                        sizeof(kCloseMenuBytes)) == 0 &&
-           HookFunction(game::kMessage, kMessageBytes, sizeof(kMessageBytes), reinterpret_cast<void*>(HookMessage),
-                        reinterpret_cast<void**>(&g_realMessage), "message lookup") &&
+           HookFunctionAlways(game::kMessage, kMessageBytes, sizeof(kMessageBytes), reinterpret_cast<void*>(HookMessage),
+                              reinterpret_cast<void**>(&g_realMessage), "message lookup") &&
            HookFunction(kFillItems, kFillItemsBytes, sizeof(kFillItemsBytes), reinterpret_cast<void*>(HookFill),
                         reinterpret_cast<void**>(&g_realFill), "pause item fill");
     auto same = [](std::uintptr_t rva, const std::uint8_t* bytes, std::size_t n) {

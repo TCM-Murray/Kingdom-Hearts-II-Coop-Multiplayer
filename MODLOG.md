@@ -6243,3 +6243,77 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   reconnect); DECISIONS row 397 and TODO 7.6 updated. Your view: latency is the same whoever hosts, only the client
   feels it. My note: the trip time is, but the host sends about 2.5 times as much (docs/BANDWIDTH.md: host median 43
   KB/s, p99 153; client 17, p99 29) and its leg carried the 11-20 one-sided jitter, so the steadier upload should host.
+- Your design: NEW GAME gets a third row beside Difficulty and Vibration, Single Player or Co-op; Co-op starts the game
+  in the co-op save file, so no save copying. What we have: the co-op file starts as a copy of the whole Steam save at
+  the first LOAD (CO-OP) (`coop_save.cpp`), later Steam saves never reach it; the difficulty sub-menu's Yes is
+  `exe+0x2B7420` (L279), its rows' drawing not researched; the prologue already plays in co-op (1.410-1.413). DECISIONS:
+  a new row (Not built), the two-pages row marked 'Superseded?' until your word.
+- Your NEW GAME screenshots (title, 'Select Game Mode.', 'Select vibration function.', 'Begin with these settings?'):
+  our window first (Single Player / Co-op), then the game's two, then the summary with three lines; it replaces the
+  title's left / right pages (5.22 struck, 5.40 new, P1: it decides where saves go); THEATER's place open. Your word: LOAD
+  (CO-OP) empty until a co-op game saves at a save point, which changes session 25's pick (the first LOAD (CO-OP) copied
+  the whole Steam save; that pick was only in MODLOG, now also in DECISIONS Q11). Those windows' words are game text,
+  not pictures, so our window likely needs messages, not art; the game calls the difficulty 'Game Mode'. README counts
+  follow (P1 open 64, P2 open 81).
+- Your words: the empty LOAD (CO-OP) replaces session 25's copy; the window is 'Play Style' for now; research now.
+- **NEW GAME windows, research (Ghidra only, L2436-L2440):** one modal `exe+0x2B7420` runs Game Mode, Vibration and
+  the summary as pages 0, 1, 2 of a two-entry table in .rdata (`exe+0x5B8700`, no room for a third; ids checked
+  against this PC's sys.bar: 'Select Game Mode.', 'Begin with these settings?', Yes 0xC383, No 0xC384). Choices are
+  i32[2] at `exe+0xB1D810`; page < 2 / == 2 is hard-coded; the summary has exactly two label/value sprite pairs in a
+  0xEE0 block torn down inside the modal. Every text goes through our message hook `exe+0x3AD9A0`, so our page's
+  words need no art (LinkMenuEncode lacks '-', OpenKH has 0x54). An empty co-op file: the opener's null-name path
+  builds a new save from the game's template (L2439, hedged: the write may need an empty template chunk, our path
+  hook and OpenCoop's header checks need changes). LOAD has no saves check on this build (L2440).
+- Advisor (before proposing): the leads match the bytes; a real third summary line means sprites we own (a liveness
+  rule and a second pass), the text-only way is Play Style in the summary's help line; our page borrows page 1's
+  slot, so its texts must be gated on our phase; offer one window vs two; open and check the co-op file when Co-op
+  is picked, not at Yes; ask before building. Options put to you: one window or two, a real line or the help line.
+- Your picks: one window, and a real third summary line ("so we have this worked on early on"). One Opus research
+  agent on the summary's sprites (create, attach, destroy before the block is freed; does a third line fit the box).
+  Found while reading our code: the message hook (`link_menu.cpp`) is a co-op hook, off while co-op is off, which is
+  the case on the title after NEW GAME; our page's texts need it always on, passing through while co-op is off.
+- Sprite agent (Opus, one pass): init lists a sprite in the current 2D list, attach only sets the parent, a sprite
+  whose parent left the list kills itself, re-initing a listed sprite breaks the list, the window's busy check
+  `exe+0x2B9200` waits on the game's own six sprites only, and a DLL buffer would take a handle-table slot: ours live
+  in game memory (L2441-L2443). Its OpenKH hyphen 0x54 is unused in sys.bar; the game's words use 0x66.
+- Advisor (plan): the shape holds; close `exe+0x2B77D0` (dead: only unwind data refers to it, likewise
+  `exe+0x2B8060`) and the writer `exe+0x100810` (it stamps the header into the data and needs the PNG object only the
+  no-name path makes, so a missing co-op file takes the no-name path, an existing one the named open); Back on Play
+  Style leaves through next = -1; remake our sprites at each window open; settle co-op at the window's return.
+- Refactor commit 15f49cb: `kNew` (coop_save) and `kSetPos` (menu_sora) moved into `game.hpp` as `game::kNew` and
+  `game::kSpriteSetPos`; .text/.data/.pdata/.reloc identical to the parent's build (f6e4e603b505), .rdata only its
+  two build time stamps.
+- **Built, not benched (TODO 5.40):** `new_game_menu.cpp` (five always-on hooks: the window, its init, step, summary
+  build, busy check); the message hook made always on, co-op's answers gated on `CoopActive()`; '-' = 0x66 in
+  `LinkMenuEncode`; `coop_save.cpp`: a missing co-op file is made empty by the game's own new-save path (the path hook
+  now gives the Steam save's file name), `CoopSavePrepare()` opens it when Co-op is picked. Bench:
+  `tools/test_new_game.py` (coop, single, existing, list; fail = a damaged co-op file). Liveness: our two sprites'
+  row and planted texts in LIVENESS_INVENTORY. Debt counts (15f49cb -> now): `__try` 392 (=), hooks 190 -> 195
+  raw (the window's five; the message hook only moved from co-op to always), `shortcut:` 77 (=), private `Read` 0
+  (=), copied addresses unchanged, lines 59,133.
+- **Bench, `tools/test_new_game.py`, Monitor 2, DLL 9578892092d2 then 0069679ec5ad:** round 1 single PASS, existing
+  PASS; coop and list FAIL: the no-name open wrote the empty co-op file (7,073,032 bytes) but left the writer's size
+  0x6AB000 in +0x3C, which our check read as an error (F1494). Fix: failure is status < 0. Round 1's forced case (a
+  43-byte fake PNG as the co-op file) froze the game for good, likely inside the named open (no log after the pick, every
+  video frame the same; F1495). LOAD (CO-OP) opens the same way, so likely not new with 5.40 (not tested); the forced case now uses a
+  folder by the file's name (status -1 at once). Round 2 (0069679ec5ad): fail PASS, list PASS, coop stopped at No
+  (Yes and No sit side by side: right, not down; L2444 had the cursor right). Round 3: coop PASS (Back on Play Style,
+  empty file written at the pick, Back on Game Mode, No, Yes: co-op ON, Proud/OFF kept, our line left the sprite list
+  each close). Single and existing rerun on 0069679ec5ad: PASS. All five PASS on 0069679ec5ad. Video and screenshots
+  sent to you (build/bench/new_game/). Promoted: L2439 (F1494), L2444 (F1496), L2445 and part of L2441 (F1497).
+- Advisor (done check): not done: no case reopened a game-made file on a second launch, and 'kept' couldn't tell
+  Vibration from the Play Style pick (both 1 in coop, both 0 in single); the save leg (a NEW GAME Co-op save landing
+  in the co-op file) unbenched; hedge F1495; docs gaps. Added `reopen` (two launches) and single now picks OFF: both
+  PASS on 0069679ec5ad (the game-made file opened by name, header checks passed, unchanged; Standard/OFF kept).
+  6/6 cases PASS. Promoted: L2436, L2437, L2438, L2443 in part, L2440 (F1498-F1500). New TODO 5.41 (the freeze).
+  Keyed rows (sections 1, 2, first bytes) and index rows for the window's and sprites' constants; `kSetPos` row
+  renamed `kSpriteSetPos` (15f49cb). The save leg stays unchecked: no bench script saves at a save point.
+- Advisor (second done check): 'single picks OFF' tested nothing (`choose` presses until the value is its target);
+  the leak test is Vibration's value when its page comes up. Added: the bench records it before any press. First
+  arrivals 0 in single (Single Player), existing and coop (Co-op): no leak; coop's arrival after No is 1, the OFF it
+  picked before (as the game's own No). The first rule (all arrivals equal) wrongly failed that; fixed to 'first
+  arrivals equal, later ones = the last pick'; rerun single + coop: PASS. `HookSavePath` already passes a null file
+  buffer to the game (the writer's missing-file call). DECISIONS' NEW GAME row: Partly (save leg unchecked). Video
+  rebuilt: seven clips, all 0069679ec5ad.
+- Your word: 'Build the guard now, then commit everything and make a friend package (host)': the video counts as your
+  look (bench-windows rule). Commits: the role decision's docs (1e782de), then TODO 5.40, then the guard (5.41).

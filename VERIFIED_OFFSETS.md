@@ -29,10 +29,16 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x152BE0` | `kCommitLocation` | CommitLocation(LocationPacket*): the room load's program pick, each program from the save's table `save+0x10` unless the packet's is not 0xFFFF; every room load calls it (LoadRoom `exe+0x152680`, the load task `exe+0x152A90`). First bytes `48 89 5C 24 10 56 44 0F B6 11 4C 8B C1` | fn | MinHook (story sync, friend): runs before each room load, and the story written there is what the friend has in the new room (bench, save 53 host / 52 friend, gym and 02/00) | 2026-10-25 |
 | `exe+0x156770` RoomReady | `kRoomReady` | Returns u8 `exe+0x7177B8` (room ready). The load task calls it from exe+0x1528DF / 0x1528FA (returns 0x1528E4 / 0x1528FF); other readers: 0x15F5F0, 0x3AC750, 0x3ACCF0, 0x3AD0E0, 0x3AD1C0. Answering 0 to the load task's calls holds the game on a black screen; the room/event starts normally on release | fn / u8 | Hook test KH2COOP_LOAD_HOLD_MS=3000 (load_barrier.cpp): 06/06 load 1233 → 4236 ms, screenshot during the hold black (mean 0.1), cutscene played and lasted the… | 2026-10-07 |
 | `exe+0x159550(name text, icon)` | `kItemWindow` | Queues one box of the chest item window (`dk::TREASURE_INFO` `*(exe+0xABC3C0)`, 8 boxes): gold 'OBTAINED' heading, the icon, the name; the box waits until its icon is loaded (`exe+0x3B0CC0`) | fn | Called with the item record's name text and +0x14: the receiving game showed 'OBTAINED Tent' / 'OBTAINED Hi-Potion' only once the icon load was called too (bench_chest (two copies, session 43), screenshots) | 2026-10-25 |
-| `exe+0x16B2A0(sprite, x, y)` | `kSetPos` | A sprite's place in its parent (kept at +0x1C8); the status box build places box i with it (F800) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
+| `exe+0x166BA0` | `kSpriteShow` | Clears a sprite's flag 0x10 after init; NEW GAME's sprites and ours call it (F1497) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x166E20` | `kSpriteListed` | 1 while a sprite is in the 2D list (compares pointers only); our Play Style line is checked with it (F1497) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x1672C0` | `kSpritePlay` | Clears a sprite's flag 0x8 after init (F1497) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x16B2A0(sprite, x, y)` | `kSpriteSetPos` | A sprite's place in its parent (kept at +0x1C8); the status box build places box i with it (F800) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x17B710(text)` | `kInfoBar` | The top-left INFORMATION bar: shows the text (the game's encoding, sys.bar), or hands it to the one showing (`exe+0x18DEB0`); script call 4/4 'information' = `exe+0x3A3F60(message id)` → this with `exe+0x3AD9A0(id)`'s text (Ghidra). First bytes `40 53 48 83 EC 20 48 8B D9` | fn | Called from our OnFrame with our own text in DLL memory (story sync, host): the bar showed 'The friend's save differs from yours.' (bench screenshot) | 2026-10-25 |
 | `exe+0x187F70` |  | Walks the spatial grid's lists (next link `node+0x140`, node = `actor+0x7B0`) and copies each node's `+0x58` to `+0x98`: `actor+0x808` to `+0x848` (F950) | fn | write watch on the Sora copy, Ghidra | 2026-11-26 |
+| `exe+0x191D50` | `kSpriteSeqNew` | A sprite's sequence constructor, run on sprite+0x20 (F1497) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x192DE0` | `kSpriteSeqStep` | A sequence's line step; NEW GAME's summary: 30 (F1500) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0x192E00(group)` | `kLayoutStep` | A layout group's step (int): the status boxes' root +0x20 gives −96 (F800) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
+| `exe+0x192E40` / `exe+0x192E60` | `kSpriteSeqX` / `kSpriteSeqY` | A sequence's x / y; our summary line takes them from the box (F1497) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0x1B0020` | `kFriendAi` | FriendAI thunk (friend vtable +0x10: typeHandler, actor) → `mov rcx,rdx; jmp exe+0x3C3660` | fn | MinHook; skipping it for the puppet and mirrored companions stops their own AI (bench) | 2026-10-04 |
 | `exe+0x1B5E30` |  | Companion AI: copies {player, GetFriend(0), GetFriend(1)} into its table exe+0xAD6A18..0xAD6A30 and uses each friend's helper (actor+0xDF8) | fn | Crash exe+0x1CD1D0 when the copy was put into a slot; keeping the copy from callers in exe+0x1B0000..0x1CE000 fixed it | 2026-10-05 |
 | `exe+0x1DE150(id, place)` | `kPlaySound` | Plays a sound by id at a place: a footstep comes here with its id (footstep table row x 1000 + step + floor type x 16) at the actor's `+0x670` (F1193); other callers not checked | fn | Hook on this build (motion_mirror.cpp, STEP_TRACE=1), two-copy bench steps | 2026-12-07 |
@@ -80,6 +86,11 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x274850(list, a2)` | `kSelector` | `gm::GUMIMENU_SELECTOR` update (top menu, launch): 0 confirm, 1 cancel, -1 nothing. A hook answering -1 holds the press and the list runs on. List +0x80 item values, +0xB8 cursor, +0xC8 cancel mask; on the launch's list +0xE8 u8 = Circle / Abort may count | fn | Bench `test_gummi_menu.py`: Start held, Circle cancels, Abort during a held Start | 2026-11-08 |
 | `exe+0x276600()` / `exe+0x276610(task)` | `kGetHelpTask`, `kCloseHelp` | The Gummi help task; closes its bar, as a screen with no help does (needed when a Start meant for the mission list goes to ship selection) | fn | Bench screenshot: the Client's ship selection has no help bar left over | 2026-11-08 |
 | `exe+0x278CB0(selector, a2)` | `kBodyInput` | Ship selection's input: 0 confirm, 1 cancel (Circle), -1 otherwise. Its loop then steps back with `exe+0x2434D0`, so the stack's +0x50 = 1 written first lands on the top menu | fn | Bench `test_gummi_menu.py`: both to the top menu, from either player | 2026-11-08 |
+| `exe+0x2B7420` | `kWindow` | NEW GAME's settings window (modal, called by the title loop); returns 1 on Yes (F1498) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x2B7940` | `kWindowStep` | The window's step, each frame: on step 2 and not busy, page = next (F1498) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x2B8520` | `kWindowInit` | The window's init: its sprites and state, page 0 (F1497, F1498) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x2B8D60` | `kSummaryBuild` | Builds the summary page's label/value pairs (F1500) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x2B9200` | `kWindowBusy` | The window's busy check before a page change and its teardown (F1500) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0x2C4050(h)` / `exe+0x2C40C0(h)` / `exe+0x2C6320(h, pax, 0)` / `exe+0x2C6490(h)` | `kHolderZero`, `kHolderEnd`, `kHolderFill`, `kHolderKill` | Effect holder (0x30 bytes, L97): zero it; if the list `exe+0xB63608` has it: kill its effects, unlink, +0 = 0; fill it from a PAX and link it at the list's tail (no check that it's linked already, L259); kill its effects and free their records | fn | Bench `fx_sync1 --limits` runs 7-8: our holder for the other player's Limit (F478) | 2026-11-10 |
 | `exe+0x2C6E00(manager, id, description, attached, 0, 0)` | `kPlayEffect` | Plays a flight effect from the manager at `exe+0xAEA388`; id 1 with a description of position (0,0,0,1), rotation 0, scale (1,1,1,0), +0x30 a matrix pointer, +0x40 u16 1 plays the ship's hit sparks on that matrix | func | Runs kh2coop_33800, kh2coop_25200: non-zero result at each hit of the other ship, sparks in the screenshots | 2026-11-09 |
 | `exe+0x2D9760(command, task)` | `kEffectCmd` | SeqEffect, a scene's effect command (layout L305): an effect copied under a new id (kind 4, then the tie) plays on the twin's Keyblade (F525) | fn | Hook on this build (cutscene_twin.cpp), two-copy bench `twin_blade` | 2026-11-12 |
@@ -94,6 +105,8 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x2FF890` / `exe+0x2FF8B0(obj, slot, f32 in XMM2)` | `kSetAngle`, `kSetAngle2` | Menu model angles (the top screen: 0, 0) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x2FF970(obj, slot, sprite)` | `kSetSprite` | Menu model's layout sprite (the top screen: `*(exe+0xBEECF8)`) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x2FFA50(obj, slot, f32 in XMM2)` | `kSetDepth` | Menu model depth (the top screen: f32 `exe+0x5B22E8`) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
+| `exe+0x300620` | `kSpriteInit` | Lists a sprite in the current 2D manager `*(exe+0xABCD20)` with its layout, group and text (F1497) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x300BD0` | `kSpriteAttach` | Sets a sprite's parent (child+0x1E0) (F1497) | fn | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0x306400()` | `kModelPass` | Top-screen model pass: one model per party list entry, at most 3 (F802) | fn | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x34EE00(row)` | `kMemberPick` | The member list's pick check (screen 1): false refuses that party-list row (F1283; screens 10, 11 L2302) | fn | gear_hooks bench, hook on this build | 2026-12-11 |
 | `exe+0x3508C0()` | `kMemberHelp` | The member list's own help line for the cursor's row (F1297; L2312) | fn | gear_hooks bench | 2026-12-11 |
@@ -312,6 +325,11 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x278CB0` | `kBodyInput` | `48 89 5C 24 20 55 48 83 EC 20 48 8B D9` | hook | gummi_menu.cpp |
 | `exe+0x2B35A0` | `kMenuInput` | `48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F1` | hook | title_menu.cpp |
 | `exe+0x2B73F0` | `kTheaterCheck` | `0F B6 05 81 63 86 00 24 01 C3` | hook | title_menu.cpp |
+| `exe+0x2B7420` | `kWindow` | `40 55 48 83 EC 30 48 89 5C 24 40 48 8B D9 4C 89 74 24 28` | hook | new_game_menu.cpp |
+| `exe+0x2B7940` | `kWindowStep` | `48 83 EC 38 48 8B 0D 95 5E 86 00 48 89 5C 24 40` | hook | new_game_menu.cpp |
+| `exe+0x2B8520` | `kWindowInit` | `48 89 5C 24 20 56 57 41 56 48 83 EC 30` | hook | new_game_menu.cpp |
+| `exe+0x2B8D60` | `kSummaryBuild` | `48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50` | hook | new_game_menu.cpp |
+| `exe+0x2B9200` | `kWindowBusy` | `48 83 EC 28 48 8B 0D FD 45 86 00 48 81 C1 40 04 00 00` | hook | new_game_menu.cpp |
 | `exe+0x2BD510` | `kMakeEffect` | `48 89 5C 24 08 48 89 6C 24 10` | hook | world_census.cpp |
 | `exe+0x2C28E0` | `kFxStep` | `48 89 5C 24 08 57 48 83 EC 30` | hook | downed.cpp |
 | `exe+0x2C6E00` | `kPlayEffect` | `48 89 5C 24 18 56 41 56 41 57 48 83 EC 40 48 8B` | checked | gummi_flight.cpp |
@@ -489,6 +507,8 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 
 | Address | Name in code | Meaning | Type | How verified | Date |
 |---|---|---|---|---|---|
+| `exe+0x5B1A70` | `kSpriteVtable` | dk::Sprite's vtable (F1497) | ptr[] | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0x5B1AA0` | `kSpriteMessageVtable` | dk::SpriteMessage's vtable; its text pointer at +0x1F8 (F1497) | ptr[] | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0x5B22E8` | `kModelDepth` | f32: the depth the top screen gives each menu model | f32 | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x5C4248` | `kCountVtable` | `YS::MISSION_COUNT`'s vtable: [2] shows its widget, [3] hides it (L2105) | ptr[] | bench medals: the Reaper's three counters carry it; our copy of one was shown | 2026-11-25 |
 | `exe+0x623BAC` | `kBlend` | f32 8.0 in the exe's data; our chest opening (story_sync.cpp) passes it to SetMotion as the blend. Many game functions read it (L2277) | f32 | Read from the exe file; our chest opening plays, bench_chest (session 43) | 2026-12-07 |
@@ -517,6 +537,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x7435D0` values | `kOpenMenu` | 0xFF none, 0x0A full (out-of-combat) menu, 0x08 combat pause ("PAUSE"), also the cutscene pause (F128), the Game Over menu (F278) and the World Map's own menu (F673) | u8 | Bench: read in the house menu (0x0A) and with Start pressed during a Borough fight (0x08, screenshot shows "PAUSE") | 2026-10-05 |
 | `exe+0x7435D0` in Gummi mode | `kOpenMenu` | 0xFF through the Gummi menus and the flight; 0x0B the flight's pause (progress stops); 0x0C the Game Over list; 0x0D the list after a mission's results | u8 | Probe run kh2coop_28128; bench probes kh2coop_25244 (0C), kh2coop_30660 (0D) | 2026-11-08 |
 | `exe+0x7435D0` = 0x0E | `kMenuHowTo` | A minigame's how-to screen is open (the Light Cycle's, before its ride; F850) | u8 | Live read on a bench, both games, with the screen up | 2026-11-23 |
+| `exe+0x743710` | `kPriority` | The 2D priority NEW GAME's sprites use (F1497) | u32 | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0x746818`..`exe+0x74681A` | `kBoxState` | The last status box build's mode, kind and which (F800) | 3 × u8 | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x74ACF0` | `kIconLoaded` | s32: the item window's loaded icon id, -1 none (F709) | s32 | Bench icon probe: the box's icon while a lone box shows, -1 after; the next box's icon in a stall | 2026-11-18 |
 | `exe+0x7535C0` | `kScriptRandom` (gummi_flight.cpp) | u32: the number scripts roll (`trap_random_get` `exe+0x41DBF0`, `getf` `exe+0x41DC40`, `range` `exe+0x41DC80`), stepped `x * 0x10DCD`, separate from `exe+0x783CA0`; set per enemy around its step | u32 | Bench runs kh2coop_15152 / 9156, 25972 / 13756, 30060 / 14564: the same rolls in both games, first three 968795A5, 02D13621, 1769056D | 2026-11-10 |
@@ -558,6 +579,11 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0xB1D5E4` | `kCursor` | s32: the title menu's cursor row, 0 = top; +4 the previous row (F112) | s32 | Single-copy bench: read while pressing (F112) | 2026-10-10 |
 | `exe+0xB1D5F0` | `kRowCount` | s32: the title menu's row count, 3 (NEW GAME / LOAD / BACK) or 4 with THEATER (F112) | s32 | Single-copy bench: read while pressing (F112) | 2026-10-10 |
 | `*(exe+0xBEE478)` | `kList` | The list of the menu that's up (flight pause, Game Over, results) | ptr | Bench `test_gummi_flight.py` main (kh2coop_13712, kh2coop_28712), down (kh2coop_17024, kh2coop_15476): the hook's gate matched all three | 2026-11-08 |
+| `exe+0xB1D7E8` |  | NEW GAME's summary Yes/No list; i16 +0 its cursor, 1 Yes (where it starts), 0 No (F1496) | ptr | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0xB1D7F0` | `kLayout` | NEW GAME's 2D layout (F1497) | ptr | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0xB1D800` | `kState` | NEW GAME's state: +0 page, +4 step, +8 next page, +0xC done, +0xD result (F1498) | ptr | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0xB1D808` | `kSprites` | NEW GAME's 0xEE0 sprite block: +0x440 the box, +0x660 the first summary label (F1500) | ptr | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| `exe+0xB1D810` | `kChoices` | NEW GAME's choices: difficulty, vibration (0 = ON); they follow the cursor (F1498) | i32[2] | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0xB63628` | `kEffectMode` | The effect system's mode: 1 in the field, 3 while another scene owns the effects, e.g. the save menu (F292, F1241); a motion started on an actor in mode 3 faults (F1242) | u32 | two-copy benches: field fights read 1, the save menu 1 -> 3 | 2026-12-10 |
 | `exe+0xB64F90` | `kShotBase` | Pointer to the running in-fight shot's base matrix (the event's +0x60, StartCutscene's second argument; F491) | ptr | Bench `rc_lords`: equal to the start's argument for 60 frames | 2026-11-11 |
 | `exe+0xBEE64C` | `kCampScreen` | s32: the open camp screen while `*(exe+0xBEEC28)` is set: 0 top, 1 member list, 2 a member's slots, 4 an INFORMATION dialog, 5, 7, 8, 9 weapon, armor, accessory, item lists, 15-17 Abilities, 25-27 and 31-33 Customize (33 an ability's styles) (F1276, F1287, F1289, F1310-F1312, F1347; others L2300) | s32 | Bench gear_probe, you at the pad; abil_probe bench; kit_share --companion 7 | 2026-12-14 |
@@ -2132,6 +2158,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1471 | Christmas Town's `.a.us` HUD faces stand in a column: its face HD is 512x1024, every other body's 1024x512. Its PS2 face pair has the prologue Roxas's types and sizes. | OpenKH reader, file list | 2026-12-20 |
 | F1492 | In the friend's game, answering message 0x51F (0x851F without bit 15) with Roxas in the message hook renamed their own status box in the pause menu and their own row in the item / Cure target list. | two-copy benches menu_sora and copy_row | 2026-12-21 |
 | F1493 | A 4th top-screen model slot made from the Sora copy's own object row \| 0x20000000 (`exe+0x3E6100` true first) drew that row's body: Roxas's twin 0x5A5A in the host's game, and the same row holding Sora's names in the friend's. | two-copy bench menu_sora, save 59 | 2026-12-21 |
+| F1496 | `*(exe+0xB1D7E8)` is NEW GAME's summary Yes/No list; its i16 at +0 is the cursor: 1 Yes (where it starts), 0 No, side by side (right reaches No). `exe+0x2F7EF0(list)` reads it (Ghidra). | bench, test_new_game coop case | 2026-12-21 |
+| F1497 | A text sprite made like NEW GAME's own (its init `exe+0x2B8520`) draws in its window: +0x10 = 0, vtable `exe+0x5B1A70`, `exe+0x191D50(sprite+0x20)`, +0x1DC = 0, vtable `exe+0x5B1AA0`, +0x1F8 its text; init `exe+0x300620` with the layout `*(exe+0xB1D7F0)` and priority `*(exe+0x743710)` lists it (`exe+0x166E20` = 1); `exe+0x166BA0`, `exe+0x1672C0` show it; attach `exe+0x300BD0` and `exe+0x16B2A0` place it at x/y from `exe+0x192E40` / `exe+0x192E60`. | bench, the Play Style line | 2026-12-21 |
+| F1500 | NEW GAME's sprite block `*(exe+0xB1D808)` holds the box at +0x440 and the first summary label at +0x660; the summary build is `exe+0x2B8D60`, and the busy check `exe+0x2B9200` gates page changes and the teardown. A third label/value pair attached to the box one line step (`exe+0x192DE0`, 30) above Game Mode fits inside the box, clear of Yes/No. Page 1's texts are ids 0xC337-0xC33B: answering them in the message hook `exe+0x3AD9A0` changes the page. | bench `test_new_game.py`, 6 cases, screenshots | 2026-12-21 |
 
 ### Downed, Game Over and Mickey
 
@@ -2275,6 +2304,10 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1286 | After a return to the title (debug link 4) `kNow` kept the last room (04/06) while Donald's record held the new-game staff (0x4B) and `kInField` read 0 until the save's load; with the Start menu open `kInField` read 1. | gear_hooks bench, memory sampled every 0.1 s | 2026-12-11 |
 | F1305 | After a return to the title (debug link 4) Sora's record `exe+0x9ABDA0` held the new-game Kingdom Key (0x29) and level 1 until the save's load. Our DLL sent them to the other game (fixed in our DLL). | title_sends bench, the host's memory read | 2026-12-13 |
 | F1457 | With co-op on in the client's game, swapping the 7 pairs' model names (row +8) on the frame after the title's LOAD (CO-OP) pick, with no file yet listed in the player area, makes the game load Roxas for the client's every body and HUD face and Sora's files for the twins. | two-copy bench `twin_area`, four cells, screenshots | 2026-12-19 |
+| F1494 | `exe+0xFEF80` with a null name and no file in the folder makes a new, empty save file there: the game data's template, written by `exe+0x100810`. The writer leaves the size it wrote (0x6AB000) in the container's +0x3C; -1 when the write fails, -2 when locked (Ghidra only). | bench, empty co-op folder | 2026-12-21 |
+| F1495 | In one bench run, a 43-byte fake PNG as the co-op save froze the game for good once Co-op was picked, likely in `exe+0xFEF80`'s named open: it reads any non-empty file into its PNG reader (`exe+0x144A40`) without a size check (Ghidra only). | bench, damaged co-op file | 2026-12-21 |
+| F1498 | NEW GAME's window `exe+0x2B7420` returns 1 on Yes. Its state `*(exe+0xB1D800)`: +0 page (0 Game Mode, 1 Vibration, 2 summary), +4 step (1 input, 2 closing), +8 next page, +0xC done, +0xD result; its step `exe+0x2B7940` runs each frame. The choices, i32[2] at `exe+0xB1D810` (difficulty, vibration 0 = ON), follow the cursor; No on the summary sets next page 0. | bench `test_new_game.py`, 6 cases | 2026-12-21 |
+| F1499 | LOAD on the title opens the save list even on an empty save file: an empty co-op file shows 'There is no data.' in every slot (`exe+0x106AE0` returns 0, Ghidra). | bench `test_new_game.py list` | 2026-12-21 |
 
 ### Gummi Ship and World Map
 
@@ -3154,6 +3187,10 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Items' Stock row is always last:** (L2349): Confirmed: see F1330.
 - **A party member's menu name:** (L2431): Confirmed: Sora's message 0x851F names his status box and target row, see F1492. `exe+0x3E6090(character)` returns the text of the u16 message id at `exe+0x5C8F60` + 2 × character (Sora 0x851F, Donald 0x8520, Goofy 0x8521); the camp list builder `exe+0x2FC360` puts it in each entry's +0x10. Sora's item target row (command 0x2A, 03system.bin) uses 0x851F too. Source: Ghidra and 03system.bin, 2026-12-21. To verify: Donald's and Goofy's ids (0x8520, 0x8521) answered the same way.
 - **A menu model slot's files:** (L2432): Confirmed: a slot made from the copy's row id draws that row's body, see F1493. `exe+0x2FEB20` fills its set with `exe+0x3E63D0(set, id, 0)`: the id goes through `exe+0x3DFEB0` (top 4 bits masked, 0x236 the player's body now), the model by the row's name (+8), its motions by +0x28; bit 29 drops the `.a.` file and asks `<motions>_MEMO.mset` when the plain one isn't loaded. `exe+0x3E6100(id, 0)` is true once they are. Source: Ghidra, 2026-12-21. To verify: the `_MEMO` motions asked in a room whose plain motions aren't loaded.
+- **2D sprites, their life:** (L2441): Confirmed: init, the listed check, attach and the offset, see F1497. Not checked: kill vfunc+0x20 `exe+0x166ED0`; a sprite whose parent is unlisted, or whose animation ends with +0x1D8 = -1, kills itself (`exe+0x16B3C0`); re-initing a listed sprite breaks the list. Source: Ghidra 2026-12-21 (research agent). To verify: a bench that logs `exe+0x166E20` on a child after its parent leaves.
+- **The 2D list's links are handles:** (L2442): the sprite list's 32-bit links are handles (F3) made by `exe+0x4AD390`, which takes a new slot of the base table `exe+0x2B0D720` for an object in a new 32 MB area, and slots are never freed; an object in our DLL would take one. Source: Ghidra 2026-12-21 (research agent). To verify: the table's used slots before and after a test.
+- **A 2D list's cursor:** (L2444): Confirmed: see F1496.
+- **2D sprites, making one:** (L2445): Confirmed: see F1497.
 
 ### Downed, Game Over and Mickey
 
@@ -3252,6 +3289,12 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The container's per-account block:** (L2099): file bytes 0x60-0x15F of a co-op save file differ in every byte between the two players' files and stay the same across one account's saves; our co-op loader refuses a file whose header isn't this account's (coop_save.cpp). Source: byte diff of the two co-op files, 2026-11-25. To verify: load the other account's file on a bench.
 - **The chest open reads a shared 8.0:** (L2277): the chest open `exe+0x4025C0` reads the f32 at `exe+0x623BAC` (8.0) twice, and 106 other references read it too: likely a shared constant, not a chest setting. Whether the game's open passes it as the blend is not checked. Source: Ghidra, 2026-12-07. To verify: SetMotion's blend argument traced during a chest open.
 - **The Dream Weapon pick in the record:** (L2381): likely record +0xE (OpenKH `Unk0e`; Sora's at save+0x24FE): the level-up `exe+0x3ECF30` passes it to `exe+0x3ED7D0`, which grants the level row's ability at +8 + pick*2 (0 Sword, 1 Shield, 2 Staff). Which record holds Roxas's pick isn't known. Source: Ghidra, 2026-12-15. To verify: read +0xE before and after a pick in a bench.
+- **NEW GAME's settings window, its state:** (L2436): Confirmed: the window, its state, step and summary build, see F1498, F1500. Not checked: the page build `exe+0x2B8910`; `exe+0x2B77D0` and `exe+0x2B8060` look like copies of its parts but have no callers (only unwind data). Source: Ghidra 2026-12-21. To verify: a log hook on `exe+0x2B8910`.
+- **NEW GAME's page table:** (L2437): Confirmed: page 1's message ids, see F1500. Not checked: the table `exe+0x5B8700` (.rdata, read-only), two entries of 0x2C: +0 i16 rows, +4 title, +8 summary label, +0xC four row texts, +0x1C four help texts; 'eventviewer.bar' follows it, so no third entry fits. Source: Ghidra 2026-12-21. To verify: read the table in a bench.
+- **NEW GAME's choices and summary:** (L2438): Confirmed: the choices, the sprite block, Yes as row 1 and No's page 0, see F1498, F1500, F1496. Not checked: `exe+0x2B88C0` applies the choices after Yes. Source: Ghidra 2026-12-21. To verify: the game's difficulty after a NEW GAME on Proud.
+- **A fresh save file from the game's template:** (L2439): Confirmed: see F1494.
+- **The title's LOAD row has no saves check:** (L2440): Confirmed: see F1499.
+- **NEW GAME's window: busy check and box:** (L2443): Confirmed: the busy check gates the teardown, and a third line fits, see F1500. Not checked: it checks only the game's six sprites and two lists; the box is fixed art (groups 0x1C open, 0x1D idle). Source: Ghidra 2026-12-21 (research agent). To verify: a log of the busy check's parts.
 
 ### Gummi Ship and World Map
 
@@ -3407,6 +3450,9 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x159550` | `kItemWindow` | section 1 | L135 |
 | `exe+0x159650` | `kSetParent` |  | L2189 |
 | `exe+0x164C60` | `kCameraSet` |  | F34, F207 |
+| `exe+0x166BA0` | `kSpriteShow` | section 1 | F1497, L2445 |
+| `exe+0x166E20` | `kSpriteListed` | section 1 | F1497, L2441 |
+| `exe+0x1672C0` | `kSpritePlay` | section 1 | F1497, L2445 |
 | `exe+0x1687F0` | `kFlagTest` |  | F92 |
 | `exe+0x168850` | `kHudSet` |  | F37, row `exe+0xABCFE8` HUD party list |
 | `exe+0x168970` | `kHudClear` |  | row `exe+0xABCFE8` HUD party list |
@@ -3429,6 +3475,10 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x181D20` | `kFriendSetup` |  | F92 |
 | `exe+0x181D41` | `kSetupBase` |  | F92 |
 | `exe+0x182730` | `kGaugeUpdate` |  | F92, L84, L85, row `exe+0xABCFE8` HUD party list |
+| `exe+0x191D50` | `kSpriteSeqNew` | section 1 | F1497, L2445 |
+| `exe+0x192DE0` | `kSpriteSeqStep` | section 1 | F1500, L2443 |
+| `exe+0x192E40` | `kSpriteSeqX` | section 1 | F1497 |
+| `exe+0x192E60` | `kSpriteSeqY` | section 1 | F1497 |
 | `exe+0x1931B0` | `kSeqColour` |  | F1059, L2198 |
 | `exe+0x1A4BB0` | `kBindTexture` |  | F310 |
 | `exe+0x1A4E30` | `kInstanceDone` |  | F310 |
@@ -3490,6 +3540,11 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x278CB0` | `kBodyInput` | section 1 | L221 |
 | `exe+0x2B35A0` | `kMenuInput` |  | F114, L79 |
 | `exe+0x2B73F0` | `kTheaterCheck` |  | F114 |
+| `exe+0x2B7420` | `kWindow` | section 1 | F1498, L2436 |
+| `exe+0x2B7940` | `kWindowStep` | section 1 | F1498, L2436 |
+| `exe+0x2B8520` | `kWindowInit` | section 1 | F1497, L2445 |
+| `exe+0x2B8D60` | `kSummaryBuild` | section 1 | F1500, L2436 |
+| `exe+0x2B9200` | `kWindowBusy` | section 1 | F1500, L2443 |
 | `exe+0x2BD510` | `kMakeEffect` |  | F49, F157, F394, L178, L260 |
 | `exe+0x2BE8A0` | `kStopEffect` |  | F217, F268, F313, F315, F713, L13, L120, L259, L260 |
 | `exe+0x2BE8E0` | `kFadeEffect` |  | F217, F314, L1563 |
@@ -3511,6 +3566,8 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2F9440` | `kListInput` | section 1 | F675, L225 |
 | `exe+0x2FA1D0` | `kHelpText` | section 1 | F1297, L2312 |
 | `exe+0x2FC6D0` |  | section 1 | row `exe+0x3E60C0` |
+| `exe+0x300620` | `kSpriteInit` | section 1 | F1497, L2441 |
+| `exe+0x300BD0` | `kSpriteAttach` | section 1 | F1497, L2441 |
 | `exe+0x31F1F0` | `kFillItems` |  | F134, L67 |
 | `exe+0x34EE00` | `kMemberPick` | section 1 | F1283, L2302 |
 | `exe+0x3508C0` | `kMemberHelp` | section 1 | F1297, L2312 |
@@ -3726,6 +3783,8 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x4AF240` | `kPoolAlloc` |  | F48, L55, row `exe+0x2B0EC08` |
 | `exe+0x4AF380` | `kPoolInit` | section 1 | L55, L154 |
 | `exe+0x579000` | `kTextEnd` |  | F1145 |
+| `exe+0x5B1A70` | `kSpriteVtable` | section 2 | F1497, L2445 |
+| `exe+0x5B1AA0` | `kSpriteMessageVtable` | section 2 | F1497, L2445 |
 | `exe+0x5B5CE0` | `kHomingVtable` |  | L253 |
 | `exe+0x5C4248` | `kCountVtable` | section 2 | F925, L2104 |
 | `exe+0x603F78` | `kSidecarVtable` |  | F1380, L2387 |
@@ -3749,6 +3808,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x742DA4` | `kStartMenuArg` | section 2 | F938, L2118 |
 | `exe+0x7435D0` | `kOpenMenu` | section 2 | F114, F128, F278, F673, L70 |
 | `exe+0x7435D4` | `kMenuAbove` |  | F14 |
+| `exe+0x743710` | `kPriority` | section 2 | F1497, L2445 |
 | `exe+0x749740` | `kHeapEnd` |  | F344, F345, F346, L17, L147, L150 |
 | `exe+0x749804` | `kTitleVariant` |  | F173, L79, L2126 |
 | `exe+0x749830` | `kMenuRemap` |  | L2122 |
@@ -3815,6 +3875,11 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0xB1D5E0` | `kAction` | section 2 | F112 |
 | `exe+0xB1D5E4` | `kCursor` | section 2 | F112 |
 | `exe+0xB1D5F0` | `kRowCount` | section 2 | F112 |
+| `exe+0xB1D7E8` |  | section 2 | F1496, L2444 |
+| `exe+0xB1D7F0` | `kLayout` | section 2 | F1497, L2445 |
+| `exe+0xB1D800` | `kState` | section 2 | F1498, L2436 |
+| `exe+0xB1D808` | `kSprites` | section 2 | F1500, L2438 |
+| `exe+0xB1D810` | `kChoices` | section 2 | F1498, L2438 |
 | `exe+0xB60808` | `kEffectPool` |  | L55, row `exe+0x4AF380(pool, buffer, size)` |
 | `exe+0xB63608` | `kEffects` |  | F313, L97, L120 |
 | `exe+0xB63628` | `kEffectMode` |  | F292, L37, L256 |

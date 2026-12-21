@@ -35,7 +35,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 75 | 2 | 0 |
-| P1 (changes what happens) | 206 | 52 | 63 |
+| P1 (changes what happens) | 206 | 53 | 63 |
 | P2 (looks or sounds, or rare) | 50 | 28 | 82 |
 
 ## Route checklist

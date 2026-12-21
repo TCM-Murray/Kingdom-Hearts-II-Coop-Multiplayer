@@ -1,7 +1,9 @@
 // The co-op save file (TODO 5.7; user picks session 25, 2026-10-10): LOAD
-// (CO-OP) lists and saves to "<game exe folder>\KH2 Coop saves\KHIIFM_WW.png",
-// NEW GAME and LOAD to the player's normal Steam save, on both PCs. The first
-// LOAD (CO-OP) starts the co-op file as a copy of the whole Steam save.
+// (CO-OP) and a NEW GAME with Play Style Co-op (TODO 5.40) list and save to
+// "<game exe folder>\KH2 Coop saves\KHIIFM_WW.png", NEW GAME and LOAD to the
+// player's normal Steam save, on both PCs. A missing co-op file starts empty
+// (your word 2026-12-21; until then the first LOAD (CO-OP) copied the Steam save):
+// the game's own new-save path makes it, as on a first launch (L2439).
 //
 // How the game keeps its save (VERIFIED_OFFSETS 'Save container'): the KH2
 // save file is read once at start-up into a "container" (exe+0xFEF80, made by
@@ -12,8 +14,12 @@
 // LOAD (CO-OP) is confirmed, and swap it back for NEW GAME / LOAD.
 // exe+0xFEF80 builds the file path with exe+0x103E40 (always under
 // Documents\My Games\...\<Steam ID>); our hook on it gives our folder instead
-// while we open ours. The file stays encrypted with the player's own Steam
-// key, so a copy only opens for the same Steam account.
+// while we open ours. Given no name and no file, exe+0xFEF80 makes a new save
+// from the game data's template and writes it (exe+0x100810), the way the
+// first launch makes the Steam save; given a name and no file it makes nothing
+// a save could be written with, so an existing file takes a named open and a
+// missing one the no-name path. The file stays encrypted with the player's
+// own Steam key, so a copy only opens for the same Steam account.
 // KH2COOP_COOP_SAVE_DIR=<folder> uses another folder (our tests, two copies on one PC).
 
 #include <windows.h>
@@ -42,7 +48,8 @@ constexpr std::uintptr_t kContainer = 0x79CB10;                         // conta
 constexpr std::uintptr_t kSlotSize = 0x79CC2C, kSlotCount = 0x79CD34;  // i32, set by exe+0x101000
 
 // Container layout (exe+0xFEF80): +0x00 16-byte header (the Steam key check), +0x10 data*,
-// +0x3C status (0 ok, -1 file missing/empty, -2 error), +0x40 folder, +0x144 "\<file name>".
+// +0x3C status (0 read; after the game's writer exe+0x100810 the size it wrote; -1 file missing/empty or the write
+// failed, -2 locked), +0x40 folder, +0x144 "\<file name>".
 constexpr std::size_t kContainerSize = 0x178, kHeaderSize = 16, kDataOff = 0x10, kStatusOff = 0x3C,
                       kDirOff = 0x40, kDirSize = 0x104, kFileOff = 0x144, kFileSize = 0x20;
 
@@ -56,6 +63,7 @@ PFN_SaveWrite g_realSaveWrite = nullptr;
 bool g_on = false;
 char g_dir[MAX_PATH] = {};  // our folder (ANSI, as the game's paths), no trailing backslash
 bool g_opening = false;     // our exe+0xFEF80 call is running
+char g_file[kFileSize] = {};  // the Steam save's file name ("\KHIIFM_WW.png"): ours has the same
 void* g_real = nullptr;     // the game's own container (the Steam save)
 void* g_coop = nullptr;     // ours
 
@@ -71,8 +79,7 @@ void __fastcall HookSavePath(const char* name, char* dir, char* file) {
         return;
     }
     strcpy_s(dir, kDirSize, g_dir);
-    const char* base = std::strrchr(name, '\\');
-    std::snprintf(file, kFileSize, "\\%s", base ? base + 1 : name);
+    strcpy_s(file, kFileSize, g_file);  // also for no name (a new file), where the game passes its folder's name
 }
 
 std::int32_t __fastcall HookSaveWrite(void* container) {
@@ -85,7 +92,7 @@ std::int32_t __fastcall HookSaveWrite(void* container) {
     return result;
 }
 
-// Opens our container the first time (copying the Steam save to start it).
+// Opens our container the first time; a missing file starts empty (see the top).
 bool OpenCoop() {
     if (g_coop) return true;
     void* real = ReadExe<void*>(kContainer);
@@ -93,10 +100,10 @@ bool OpenCoop() {
         Log("co-op save: the game has no save file open (no Steam save yet?); LOAD (CO-OP) can't be used");
         return false;
     }
-    char realPath[2 * MAX_PATH], coopPath[2 * MAX_PATH], name[64];
-    std::snprintf(realPath, sizeof(realPath), "%s%s", Str(real, kDirOff), Str(real, kFileOff));
+    char coopPath[2 * MAX_PATH], name[64];
     std::snprintf(coopPath, sizeof(coopPath), "%s%s", g_dir, Str(real, kFileOff));
-    if (GetFileAttributesA(coopPath) == INVALID_FILE_ATTRIBUTES) {
+    const bool fresh = GetFileAttributesA(coopPath) == INVALID_FILE_ATTRIBUTES;
+    if (fresh) {
         char part[MAX_PATH];  // the folder and any missing parents
         strcpy_s(part, g_dir);
         for (char* p = part + 3; *p; ++p)
@@ -107,34 +114,32 @@ bool OpenCoop() {
                 *p = c;
             }
         CreateDirectoryA(part, nullptr);
-        if (!CopyFileA(realPath, coopPath, TRUE)) {
-            Log("co-op save: could not start %s as a copy of the Steam save (error %lu)", coopPath, GetLastError());
-            return false;
-        }
-        Log("co-op save: first LOAD (CO-OP): started %s as a copy of your Steam save", coopPath);
     }
     void* memory = reinterpret_cast<PFN_New>(ExeBase() + game::kNew)(kContainerSize);
     if (!memory) return false;
     std::snprintf(name, sizeof(name), "KH2 Coop saves%s", Str(real, kFileOff));
+    strcpy_s(g_file, Str(real, kFileOff));
     g_opening = true;
     void* coop = reinterpret_cast<PFN_Open>(ExeBase() + kOpen)(memory, ReadExe<std::int32_t>(kSlotSize),
-                                                               ReadExe<std::int32_t>(kSlotCount), name);
+                                                               ReadExe<std::int32_t>(kSlotCount), fresh ? nullptr : name);
     g_opening = false;
-    // A copy for another Steam account, or a damaged file, leaves the data empty or the header wrong.
+    // A copy for another Steam account leaves the data empty or the header wrong. A damaged file that isn't empty
+    // may never get here: in one bench run the game's PNG reader froze on one inside kOpen (F1495, TODO 5.41).
     auto data = *reinterpret_cast<void* const*>(static_cast<char*>(coop) + kDataOff);
     std::int32_t status = *reinterpret_cast<const std::int32_t*>(static_cast<char*>(coop) + kStatusOff);
-    if (status != 0 || std::strcmp(Str(coop, kDirOff), g_dir) != 0 || !data ||
+    if (status < 0 || std::strcmp(Str(coop, kDirOff), g_dir) != 0 || !data ||
         std::memcmp(coop, real, kHeaderSize) != 0 || std::memcmp(data, coop, kHeaderSize) != 0) {
         Log("co-op save: could not read %s (status %d, folder \"%s\", %s); LOAD (CO-OP) can't be used. If it was "
-            "copied from another PC or Steam account, delete it: the next LOAD (CO-OP) starts a new copy",
+            "copied from another PC or Steam account, delete it: the next LOAD (CO-OP) starts a new, empty one",
             coopPath, status, Str(coop, kDirOff),
             std::memcmp(coop, real, kHeaderSize) != 0 ? "not this Steam account's save" : "no save data");
         return false;  // the container stays allocated: freeing it needs more of the game's code
     }
     g_real = real;
     g_coop = coop;
-    Log("co-op save: opened %s (slot size %d, %d slots)", coopPath, ReadExe<std::int32_t>(kSlotSize),
-        ReadExe<std::int32_t>(kSlotCount));
+    Log("co-op save: %s %s (slot size %d, %d slots)%s", fresh ? "started an empty" : "opened", coopPath,
+        ReadExe<std::int32_t>(kSlotSize), ReadExe<std::int32_t>(kSlotCount),
+        !fresh ? "" : GetFileAttributesA(coopPath) != INVALID_FILE_ATTRIBUTES ? ", written now" : ", written at the first save");
     return true;
 }
 
@@ -170,6 +175,8 @@ void CoopSaveInit() {
     Log("co-op save: %s%s", g_on ? "LOAD (CO-OP) uses the co-op save file in " : "OFF (hooks failed)",
         g_on ? g_dir : "");
 }
+
+bool CoopSavePrepare() { return g_on && OpenCoop(); }
 
 bool CoopSaveSelect(bool coop) {
     void* now = ReadExe<void*>(kContainer);

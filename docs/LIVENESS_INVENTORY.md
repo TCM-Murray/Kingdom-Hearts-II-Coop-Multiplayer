@@ -60,6 +60,7 @@ every use, or the pointer is only compared.
 |---|---|---|---|---|---|---|
 | solo_copy.cpp:100 g_seen[].group, :102 g_riderGroup | spawn group | ptr + room | R8+R6 | NoteRecord :117 | never (ring) | N |
 | spawn_step.cpp:55 g_actor | actor (our Sora) | ptr | R8+R7 | SpawnStepBeforeUpdate :168 | flag off at a load :156 | N |
+| new_game_menu.cpp g_pair (TODO 5.40) | two 2D sprites of ours (the summary's Play Style line), in game memory | ptr, kept for the run | R2: the game's own list check `exe+0x166E20` before each init; used only inside the NEW GAME window's hooks while it runs (g_open, its sprite block non-null); remade at each window open (their sequence points into the window's layout); the window's busy check waits for them | HookSummary, HookBusy | never freed | N |
 | roxas_voice.cpp g_added (Roxas branch, R3) | sound bank 3 (the engine's; we add it, F1483) | flag only, no pointer; a body's voice object is decoded at each line, never held | R7 (our add's done callback) + R2 (the bank list walked at each room's voices) | HookRoomVoices: BankListed | the walk misses it: flag off, added again from our buffer | N |
 | crown.cpp:56 g_player, g_playerWork | actor and its model work | ptr | R8+R7 | FieldFrame :158 | out of the field :161 | N |
 | crown.cpp:56 g_copy, g_copyWork | actor (copy) and its model work | ptr | R8+R4 | FieldFrame :158 | :161 | N |
@@ -284,6 +285,7 @@ every use, or the pointer is only compared.
 - stand_in.cpp:766: `g_body` as a script answer.
 - form_look.cpp:867: the copy's Keyblade's own motion file, found by name (`g_weaponOwnName`), into the weapon's controller.
 - mission_sync `g_extra`: in the mission's part list.
+- new_game_menu `g_label`, `g_single`, `g_coop` (static, never freed): our texts' addresses in our own sprites' +0x1F8; the Play Style page's texts through the message lookup, only while the page is built.
 - gear_share `g_helpText` (static, never freed): our text's address in the help bar sprite's +0x1F8, through the
   message lookup; the game's own line is put back (`kMemberHelp` on 1, `kAbilityHelp` on 15, `kCustomizeHelp` on 25)
   once the row isn't locked. The dimmed rows (1, 15, 25) are read anew each frame, only when the shared list widget's

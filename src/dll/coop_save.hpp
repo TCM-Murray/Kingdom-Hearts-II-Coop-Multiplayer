@@ -7,8 +7,11 @@ namespace kh2coop {
 void CoopSaveInit();  // from OnInit, before TitleMenuInit
 
 // From the title's confirm: true = use the co-op save file from now on (opens it the
-// first time, starting it as a copy of the Steam save); false = the normal Steam save.
+// first time; a missing file starts empty); false = the normal Steam save.
 // Returns false if the co-op save file can't be used (the reason is logged).
 bool CoopSaveSelect(bool coop);
+// Opens the co-op save file (making an empty one if missing) without using it yet: NEW GAME's Play Style Co-op
+// (TODO 5.40). False = it can't be used (the reason is logged).
+bool CoopSavePrepare();
 
 }  // namespace kh2coop

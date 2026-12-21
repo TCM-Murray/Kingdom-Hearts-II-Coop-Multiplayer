@@ -341,8 +341,21 @@ constexpr std::uintptr_t kHudParty = 0xABCFE8;   // u64[3] actors: the player, f
 constexpr std::uintptr_t kHudSet = 0x168850;     // (i, actor): kHudParty's entry i, and its changed bit
 constexpr std::uintptr_t kInfoBar = 0x17B710;    // (text): the top-left INFORMATION bar (L194)
 
-// 2D sprites (dk::Sprite, 0x220 bytes; L2441).
+// 2D sprites (dk::Sprite, 0x220 bytes; L2441, Ghidra only). Init lists a sprite in the current 2D list; one whose
+// parent left the list kills itself. Re-initing a sprite that is still listed breaks the list.
 constexpr std::uintptr_t kSpriteSetPos = 0x16B2A0;  // (sprite, x, y): its place in its parent (+0x1C8)
+constexpr std::uintptr_t kSpriteInit = 0x300620;    // (sprite, priority, 0, 0, layout, group, next group, message, 0, 0)
+constexpr std::uintptr_t kSpriteShow = 0x166BA0;    // (sprite): clears its flag 0x10
+constexpr std::uintptr_t kSpritePlay = 0x1672C0;    // (sprite): clears its flag 0x8
+constexpr std::uintptr_t kSpriteAttach = 0x300BD0;  // (child, parent): child+0x1E0 = parent, nothing else
+constexpr std::uintptr_t kSpriteListed = 0x166E20;  // (sprite) -> u8: still in the current 2D list (pointers only)
+constexpr std::uintptr_t kSpriteSeqNew = 0x191D50;  // (sprite + 0x20): its YI::SEQUENCE's constructor
+constexpr std::uintptr_t kSpriteSeqStep = 0x192DE0; // (sprite + 0x20) -> i32: its layout group's line step
+constexpr std::uintptr_t kSpriteSeqX = 0x192E40;    // (sprite + 0x20) -> i32: its group's text x
+constexpr std::uintptr_t kSpriteSeqY = 0x192E60;    // (sprite + 0x20) -> i32: its group's text y
+constexpr std::uintptr_t kSpriteVtable = 0x5B1A70;         // dk::Sprite
+constexpr std::uintptr_t kSpriteMessageVtable = 0x5B1AA0;  // dk::SpriteMessage: +0x1F8 its text; vtable +0x20 kills it
+constexpr std::uintptr_t kSpriteSize = 0x220;
 
 // The game's heap.
 constexpr std::uintptr_t kNew = 0x439064;  // (size) -> memory: the game's operator new (F116)

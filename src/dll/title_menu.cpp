@@ -32,6 +32,7 @@
 #include "common.hpp"
 #include "coop_save.hpp"
 #include "game.hpp"
+#include "new_game_menu.hpp"
 #include "title_menu.hpp"
 
 namespace kh2coop {
@@ -139,6 +140,7 @@ void TitleMenuInit() {
                            "title Theater check");
     Log("title: LOAD (CO-OP) row %s", ok ? "on (4-row title)" : "OFF: a hook could not be installed");
     if (!ok) RequestCoop(true, "no LOAD (CO-OP) row (a title hook failed): co-op always on");
+    else NewGameMenuInit();  // NEW GAME's Play Style page (TODO 5.40)
 }
 
 }  // namespace kh2coop

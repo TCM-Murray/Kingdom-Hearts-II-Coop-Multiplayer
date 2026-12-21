@@ -1,0 +1,305 @@
+"""NEW GAME's Play Style page (TODO 5.40, src/dll/new_game_menu.cpp): one bench copy drives the title's NEW GAME
+window with its virtual pad and checks the log, the window's memory and screenshots.
+
+Usage: py tools/test_new_game.py <case> [<case> ...]   (each case in a fresh copy, one after another)
+  coop      [normal run] an empty co-op folder. Play Style opens (screenshot), Back closes it, NEW GAME again; Co-op
+            makes an empty co-op file; Back on Game Mode returns to Play Style; Co-op, Proud, OFF, the summary
+            (screenshot: Play Style, Game Mode, Vibration), No returns to Play Style; to the summary again; Yes:
+            co-op on, the co-op save file in use, Proud and OFF kept.
+  single    [normal run] Single Player, Standard, OFF, Yes: the Steam save, co-op off, no co-op file made (OFF, not
+            ON: the Play Style pick borrows Vibration's slot, so a leak would show).
+  existing  [normal run] the bench's co-op file copied in first: Co-op ... Yes; the file is opened, not rewritten.
+  fail      [FORCED FAILURE CASE] a co-op save file the game can't open (a folder by its name stands in for a locked
+            or unreadable file): Co-op's confirm brings Play Style back; Single Player then goes on to Yes. (A damaged
+            file isn't used: the game's own PNG reader froze on one, 2026-12-21.)
+  list      [normal run] LOAD (CO-OP) on an empty co-op folder: an empty co-op file and the save list's screenshot.
+  reopen    [normal run] list, then a second launch: the game-made file is opened by name, unchanged.
+Screenshots, a video of each case (ffmpeg, if installed: the copy's window from the title on) and the verdicts go
+to build/bench/new_game/.
+"""
+import hashlib
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bench  # noqa: E402
+import peek  # noqa: E402
+import scene  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "build", "bench", "new_game")
+STATE, CHOICES = 0xB1D800, 0xB1D810  # new_game_menu.cpp kState (ptr: page, step, next), kChoices (i32[2])
+YES_NO = 0xB1D7E8  # ptr: the summary's Yes/No list; i16 +0 its cursor (1 Yes, where it starts; 0 No)
+SAVE = "KHIIFM_WW.png"
+CASES = {"coop": "[normal run]", "single": "[normal run]", "existing": "[normal run]",
+         "fail": "[FORCED FAILURE CASE]", "list": "[normal run]", "reopen": "[normal run]"}
+
+
+ARRIVALS = {}  # case -> (the Vibration cursor when that page came up, before any press; the last Vibration picked)
+
+
+class Fail(Exception):
+    pass
+
+
+def exe(c, addr, fmt):
+    return struct.unpack(fmt, peek.read(c.game.h, c.game.base + addr, struct.calcsize(fmt)))
+
+
+def state(c):
+    ptr, = exe(c, STATE, "<Q")
+    return struct.unpack("<iii", peek.read(c.game.h, ptr, 12)) if ptr else None
+
+
+def choices(c):
+    return exe(c, CHOICES, "<ii")
+
+
+def wait_page(c, page, what, timeout=20):
+    """Until the window shows `page` and takes input (step 1)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        s = state(c)
+        if s and s[0] == page and s[1] == 1:
+            c.game.pad.send(ms=400)  # the page finishes sliding in
+            return
+        c.game.pad.send(ms=100)
+    raise Fail(f"{what}: page {page} never took input (state {state(c)})")
+
+
+def wait_log(c, mark, text, timeout=15):
+    end = time.time() + timeout
+    while time.time() < end:
+        if any(text in line for line in c.since(mark)):
+            return True
+        if c.crash:
+            raise Fail(f"crash: {c.crash}")
+        c.game.pad.send(ms=200)
+    return False
+
+
+def choose(c, slot, row):
+    """Moves the current page's cursor to `row` (choices[slot] follows the cursor) and confirms."""
+    for _ in range(8):
+        now = choices(c)[slot]
+        if now == row:
+            break
+        c.game.pad.run(["tap", "down" if now < row else "up", "wait", "350"])
+    if choices(c)[slot] != row:
+        raise Fail(f"the cursor didn't reach row {row} (choices {choices(c)})")
+    c.game.pad.run(["tap", "cross", "wait", "200"])
+
+
+def yes_no(c):
+    ptr, = exe(c, YES_NO, "<Q")
+    return struct.unpack("<h", peek.read(c.game.h, ptr, 2))[0] if ptr else None
+
+
+def summary_no(c):
+    """Moves the summary's cursor to No (side by side with Yes: right; left as a fallback) and confirms."""
+    for key in ("right", "left", "left"):
+        if yes_no(c) == 0:
+            break
+        c.game.pad.run(["tap", key, "wait", "350"])
+    if yes_no(c) != 0:
+        raise Fail(f"the summary's cursor didn't reach No ({yes_no(c)})")
+    c.game.pad.run(["tap", "cross", "wait", "200"])
+
+
+def back(c):
+    c.game.pad.run(["tap", "circle", "wait", "200"])
+
+
+def shot(c, case, name):  # case: the run's tag (the case, or <case>_<step> for a case of two launches)
+    path = os.path.join(OUT, f"{case}_{name}.png")
+    bench.screenshot(c.hwnd, path)
+    return path
+
+
+def open_new_game(c):
+    scene.title_menu(c.game)
+    for _ in range(4):
+        row, = exe(c, scene.TITLE_CURSOR, "<i")
+        if row == 0:
+            break
+        c.game.pad.run(["tap", "up", "wait", "400"])
+    c.game.pad.run(["tap", "cross"])
+    wait_page(c, 1, "Play Style")
+
+
+def record(case):
+    """ffmpeg films the copy's window (bench.launch places copy A at MONITOR_X, MONITOR_Y); None without ffmpeg."""
+    if not shutil.which("ffmpeg"):
+        return None
+    path = os.path.join(OUT, f"{case}.mp4")
+    return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "gdigrab", "-framerate", "30",
+                             "-offset_x", str(bench.MONITOR_X), "-offset_y", str(bench.MONITOR_Y),
+                             "-video_size", f"{bench.WIDTH}x{bench.HEIGHT}", "-i", "desktop", "-c:v", "libx264",
+                             "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", path], stdin=subprocess.PIPE)
+
+
+def stop(rec):
+    if rec:
+        try:
+            rec.communicate(b"q", timeout=30)  # q lets ffmpeg finish the file
+        except subprocess.TimeoutExpired:
+            rec.kill()
+
+
+def sha(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()[:16] if os.path.isfile(path) else None
+
+
+def to_summary(c, case, checks, mark, coop, mode, vib, shot_name=None):
+    """From Play Style to the summary: our pick, Game Mode `mode`, Vibration `vib`."""
+    choose(c, 1, 1 if coop else 0)
+    wait_page(c, 0, "Game Mode")
+    choose(c, 0, mode)
+    wait_page(c, 1, "Vibration")
+    seen = ARRIVALS.setdefault(case, [])
+    seen.append((choices(c)[1], seen[-1][1] if seen else None))  # first: the game's own value; later: the last pick
+    choose(c, 1, vib)
+    seen[-1] = (seen[-1][0], vib)
+    wait_page(c, 2, "summary")
+    checks.append(("the summary got our Play Style line", wait_log(c, mark, "summary: Play Style line added", 5)))
+    if shot_name:
+        print("  screenshot:", shot(c, case, shot_name))
+
+
+def yes(c, checks, mark, coop):
+    if yes_no(c) != 1:
+        raise Fail(f"the summary's cursor isn't on Yes ({yes_no(c)})")
+    c.game.pad.run(["tap", "cross"])
+    checks.append(("the window closed with Yes", wait_log(c, mark, "the window closed: Yes, " + ("Co-op" if coop else
+                                                                                               "Single Player"))))
+    checks.append(("our line left the sprite list", any("our Play Style line left the sprite list" in line
+                                                         for line in c.since(mark))))
+    switched = wait_log(c, mark, "co-op: ON", 10)
+    checks.append(("co-op " + ("on" if coop else "stays off"), switched == coop))
+
+
+def run(case, coop_dir, tag=None, before=None):
+    """`case` is what this launch does; `tag` names its files; `before` the file's hash from an earlier launch."""
+    tag = tag or case
+    checks, mark = [], 0
+    extra = [f"KH2COOP_COOP_SAVE_DIR={coop_dir}"]
+    copies = bench.launch(extra, names=("A",))
+    c = copies[0]
+    bench.set_title(c.hwnd, f"{CASES[case]} NEW GAME Play Style: {case}"
+                    + (" [TEST SETTING: a co-op save file that can't be opened]" if case == "fail" else ""))
+    path = os.path.join(coop_dir, SAVE)
+    before = before or sha(path)
+    rec = None
+    try:
+        checks.append(("the Play Style page is on", wait_log(c, 0, "new game: Play Style page on", 1)))
+        scene.title_menu(c.game)
+        rec = record(tag)
+        if case in ("list", "reopen"):
+            mark = c.mark()
+            scene.open_save_list(c.game, coop=True)
+            if case == "list":
+                checks.append(("an empty co-op file was started", wait_log(c, mark, "co-op save: started an empty")))
+            else:
+                checks.append(("the game-made file was opened by name", wait_log(c, mark, "co-op save: opened")))
+                checks.append(("the game-made file is unchanged", before is not None and sha(path) == before))
+            print("  screenshot:", shot(c, tag, "save_list"))
+            return checks
+        mark = c.mark()
+        open_new_game(c)
+        checks.append(("the window opens on Play Style", wait_log(c, mark, "the window opens on Play Style", 3)))
+        print("  screenshot:", shot(c, tag, "play_style"))
+        if case == "coop":
+            back(c)  # Back on Play Style: the title, then NEW GAME once more (the window made again)
+            checks.append(("Back on Play Style closes the window", wait_log(c, mark, "the window closed: back to the title")))
+            mark = c.mark()
+            open_new_game(c)
+            c.game.pad.run(["tap", "down", "wait", "400"])
+            print("  screenshot:", shot(c, case, "play_style_coop"))
+            choose(c, 1, 1)
+            checks.append(("Co-op started an empty co-op file", wait_log(c, mark, "co-op save: started an empty")))
+            wait_page(c, 0, "Game Mode")
+            print("  screenshot:", shot(c, case, "game_mode"))
+            back(c)
+            wait_page(c, 1, "Play Style after Back")
+            checks.append(("Back on Game Mode returns to Play Style", wait_log(c, mark, "Back on Game Mode: back to Play Style", 3)))
+            checks.append(("the cursor kept Co-op", choices(c)[1] == 1))
+            to_summary(c, case, checks, mark, True, 2, 1, "summary")
+            summary_no(c)
+            wait_page(c, 1, "Play Style after No")
+            checks.append(("No returns to Play Style", wait_log(c, mark, "No on the summary: back to Play Style", 3)))
+            mark2 = c.mark()
+            to_summary(c, case, checks, mark2, True, 2, 1)
+            yes(c, checks, mark2, True)
+            checks.append(("Proud and OFF kept", choices(c) == (2, 1)))
+            checks.append(("the co-op save file in use", any("now use the co-op save file" in line for line in c.since(mark))))
+        elif case in ("single", "existing"):
+            coop = case == "existing"
+            vib = 0 if coop else 1
+            to_summary(c, case, checks, mark, coop, 1, vib, "summary")
+            yes(c, checks, mark, coop)
+            checks.append(("Standard and " + ("OFF" if vib else "ON") + " kept", choices(c) == (1, vib)))
+            if coop:
+                checks.append(("the existing co-op file was opened", any("co-op save: opened" in line for line in c.since(0))))
+                checks.append(("the existing co-op file is unchanged", sha(path) == before))
+            else:
+                checks.append(("no co-op file made", not os.path.exists(path)))
+        elif case == "fail":
+            choose(c, 1, 1)
+            checks.append(("the unopenable file is refused", wait_log(c, mark, "co-op save file can't be used (above); the page stays")))
+            wait_page(c, 1, "Play Style after the refusal")
+            print("  screenshot:", shot(c, case, "play_style_again"))
+            checks.append(("it is still a folder", os.path.isdir(path)))
+            to_summary(c, case, checks, mark, False, 1, 0)
+            yes(c, checks, mark, False)
+        return checks
+    except Fail as e:
+        checks.append((f"stopped: {e}", False))
+        return checks
+    finally:
+        print("  screenshot (end):", shot(c, tag, "end"))
+        time.sleep(2)  # the video's last seconds
+        stop(rec)
+        checks.append(("no crash", not c.crash))
+        bench.close(copies)
+
+
+def main():
+    cases = sys.argv[1:] or list(CASES)
+    if any(k not in CASES for k in cases):
+        raise SystemExit(__doc__)
+    os.makedirs(OUT, exist_ok=True)
+    verdicts = []
+    for case in cases:
+        coop_dir = os.path.join(ROOT, "build", "test_coop_saves", f"new_game_{case}")
+        shutil.rmtree(coop_dir, ignore_errors=True)
+        os.makedirs(coop_dir)
+        if case == "existing":
+            shutil.copy(os.path.join(ROOT, "build", "test_coop_saves", "A", SAVE), coop_dir)
+        elif case == "fail":
+            os.makedirs(os.path.join(coop_dir, SAVE))
+        print(f"== {CASES[case]} {case}")
+        if case == "reopen":  # the first launch makes the file, the second opens it
+            checks = run("list", coop_dir, "reopen_first")
+            checks += run("reopen", coop_dir, "reopen_second", sha(os.path.join(coop_dir, SAVE)))
+        else:
+            checks = run(case, coop_dir)
+        for name, ok in checks:
+            print(f"  {'ok  ' if ok else 'FAIL'} {name}")
+        verdicts.append(f"{case}: {'PASS' if all(ok for _, ok in checks) else 'FAIL'}")
+    # A Play Style pick leaking into Vibration's slot: the first arrivals differ between a Single Player and a Co-op
+    # case (the same settings file); a later arrival (after No) shows the Vibration picked before, as the game's own.
+    firsts = {vals[0][0] for vals in ARRIVALS.values()}
+    later = all(got == prev for vals in ARRIVALS.values() for (got, _), (_, prev) in zip(vals[1:], vals[:-1]))
+    if len(ARRIVALS) > 1:
+        verdicts.append(f"vibration on arrival: {'PASS' if len(firsts) == 1 and later else 'FAIL'} {ARRIVALS}")
+    with open(os.path.join(OUT, "verdicts.txt"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(verdicts) + "\n")
+    print("\n".join(verdicts))
+
+
+if __name__ == "__main__":
+    main()
