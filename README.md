@@ -1,17 +1,17 @@
 # Kingdom Hearts II Co-op Multiplayer
 
-Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). Each player controls Sora in their own game, and the other player appears as a second Sora in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
+Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status:** Story completed, tested over Steam and Radmin VPN. Polishing bugs before starting a second run to re-verify fixes hold.
+**Status:** Story completed once, tested over Steam and Radmin VPN. A second run is under way, re-checking that the fixes hold.
 There is no installer yet; see [Playing a session](#playing-a-session).
 
 ## What works
 - Two PCs linked over Steam (Join Game or an invite) or a LAN / VPN address, with a **Connection lost** screen, Continue Alone, and rejoining. Co-op saves are kept apart from your normal saves (see [Saves](#saves)).
 - Rooms, loading screens, cutscenes, and the World Map in sync.
 - Shared enemies and bosses: the second game copies the host's ('one brain') and boss HP bars, missions, timers, and gauges follow the host's game.
-- The other Sora has its own Party HUD with gauges (live HP and MP), a status box and model in the pause menu, with its player's own level and stats.
-- The other Sora moves like the other player: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Its spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
-- The second player plays as Roxas, with Sora's moves, in both games (every Drive Form, the costume worlds, Pride Lands, scenes, HUD portrait and battle voice); the host stays Sora. Tested on the bench, not yet on two PCs.
+- The other player has their own Party HUD with gauges (live HP and MP), a status box and model in the pause menu, with their own level and stats.
+- The other player's character moves as they do: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Their spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
+- The second player plays as Roxas in both games, with Sora's moves and stats: every Drive Form in its own colours, the costume worlds, Pride Lands' lion, cutscenes and close-ups, the HUD portrait and his battle voice. The host stays Sora. Roxas is built from the game's own model on the host's PC (no community model). Tested on the bench, not yet on two PCs.
 - The INFO bar says when the other player joins or comes back, and when the two PCs' shared settings differ.
 - Downed state and revives, and Mickey's rescue in co-op: one roll for both players, Mickey on both screens, either player can be the one who plays him.
 - Companions leave and come back on both screens for Limits, Drive Forms, and summons; their KO, HP, MP, effects, and the weapons they hold in a fight follow the host's game.
@@ -25,6 +25,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Atlantica: its songs aren't synced yet, and a pause or Retry inside a song can split the two games and crash the host's game. The plan is in [`docs/ATLANTICA_COOP.md`](docs/ATLANTICA_COOP.md).
 - Some bosses' and scenes' special parts differ on the second player's side: see [Exceptions to general rules](#exceptions-to-general-rules).
 - Some particles are still missing in the second player's game (a few Limits' effects).
+- Roxas: Anti Form isn't recoloured yet, the pause menu still shows him as Sora, and a Drive Form that reverts during a cutscene keeps its look until the scene ends.
 - Many more untested world events.
 - Open [`TODO.md`](TODO.md) stuff.
 
@@ -43,7 +44,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | # | Part | First story run | Second story run |
 |---|---|---|---|
 | | **Start** | | |
-| 0 | Prologue (Roxas) | ⬜ not tried | 🟡 Ongoing: Soras now may select their own Struggle weapon and Dream weapon |
+| 0 | Prologue (Roxas) | ⬜ not tried | 🟡 under way: each player now keeps their own Struggle weapon and Dream Weapon pick |
 | 1 | Twilight Town (Sora wakes) | ✅ story played | ⬜ not tried |
 | 2 | Mysterious Tower (Yen Sid) | ✅ story played | ⬜ not tried |
 | 3 | Hollow Bastion 1 (the Bailey) | ✅ story played | ⬜ not tried |
@@ -92,7 +93,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | — | Data Luxord | ✅ played | ⬜ not tried |
 | — | Data Marluxia | 🟡 played; in his Absent Silhouette fight the opening counter goes to one Sora only (1.287) | ⬜ not tried |
 | — | Data Larxene | ✅ played | ⬜ not tried |
-| — | Data Roxas | ✅ played; | ⬜ not tried |
+| — | Data Roxas | ✅ played | ⬜ not tried |
 
 ## Saves
 The title screen gets a **LOAD (CO-OP)** row under LOAD.
@@ -115,11 +116,11 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The KH2 Coop package from the host: the `KH2 Coop` mod folder and, for the second player, a `kh2coop.ini`.
 
 ### For the host: building the mod
-`dotnet run --project tools/make_roxas` (the .NET 8 SDK) first builds Roxas's model, his twin rows and their textures from the game's files. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures it makes from the game's files (extracted with OpenKH). `py tools/package_friend.py` then makes the second player's package. These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_mset.py`, `tools/make_title_label.py` and `tools/launch_pair.py`: edit them for another PC.
+`dotnet run --project tools/make_roxas` (the .NET 8 SDK) first builds Roxas's model, his twin rows and their textures from the game's files. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures it makes from the game's files (extracted with OpenKH). Roxas's files reach the game only through Mods Manager's **Build**. `py tools/package_friend.py` then makes the second player's package. These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_mset.py`, `tools/make_title_label.py` and `tools/launch_pair.py`: edit them for another PC.
 
 ### Install (each new build)
 1. Copy the `KH2 Coop` folder into `<OpenKH folder>\mods\kh2\`. Delete the older `KH2 Coop` folder there first.
-2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label.
+2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label. Build also installs Roxas's files: on a PC that skips it, the second player shows as Sora.
 3. Second player only: copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings.
 
 Both PCs need the same build of the mod: builds that differ ignore each other.
@@ -128,11 +129,12 @@ Both PCs need the same build of the mod: builds that differ ignore each other.
 1. **Start the game.**
    - Host: double-click `start_host.bat` in this repository. It sets the host's side (`CONNECT=steam`, or `CONNECT=local` for Radmin VPN or LAN) and the shared settings.
    - Second player: start the game from Steam (**Play**) or Mods Manager (**Build & Run**). Never open the game's .exe directly: the mod uses the game's own Steam connection, which only starts that way, and the game closes at once.
-2. **Both players** pick **LOAD (CO-OP)** on the title screen and load a save (see [Saves](#saves)). Each player keeps their own Sora: level, items, Keyblades, abilities. The story follows the host's save. A second player's save that is behind is caught up by itself; one that is ahead shows a screen to pick **Continue Playing** (the host's story) or **Load**.
+   - The second player can host instead: a package made for that has `ROLE=host` in its `kh2coop.ini`. They start as above and wait; the other PC joins them over Steam. The host still plays Sora.
+2. **Both players** pick **LOAD (CO-OP)** on the title screen and load a save (see [Saves](#saves)). Each player keeps their own progress: level, items, Keyblades, abilities. The story follows the host's save. A second player's save that is behind is caught up by itself; one that is ahead shows a screen to pick **Continue Playing** (the host's story) or **Load**.
 3. **Connect.**
    - Over Steam: the second player opens the Steam overlay (Shift+Tab), finds the host in the friends list and clicks **Join Game**, or accepts the host's **Invite to Game**. Only the first friend who joins gets in.
    - Over Radmin VPN or LAN: nothing to click. The second player's game connects to the host's address by itself. The first time, if Windows Firewall asks, click **Allow** with both Private and Public ticked (Radmin VPN counts as Public).
-4. The other player's Sora appears next to yours, with its own health gauge. From here the host's game leads: rooms, enemies and cutscenes follow it.
+4. The other player appears next to you (the host as Sora, the second player as Roxas), with their own health gauge. From here the host's game leads: rooms, enemies and cutscenes follow it.
 
 The second player's `kh2coop.ini` holds the connection; the host's package fills it in:
 
@@ -149,7 +151,9 @@ LISTEN=27702
 - **Mods Manager says *mod.yml is missing*:** you added this repository, which isn't an installable mod yet.
 - **No LOAD (CO-OP) label on the title screen:** check that Panacea is installed, that KH2 Coop is ticked and at the top of Mods Manager's list, then click **Build**.
 - **The game closes right after starting:** it was started from its .exe. Start it from Steam or Mods Manager.
-- **The other Sora never appears:** both PCs need the same build of the mod, and both must be in LOAD (CO-OP). Over Steam, join after loading the save. Over Radmin VPN or LAN, check `LOCAL_IP` and the firewall.
+- **The game window stays black for up to a minute at start:** seen once, on the first starts right after a Mods Manager Build. Wait; the later starts were normal.
+- **The other player never appears:** both PCs need the same build of the mod, and both must be in LOAD (CO-OP). Over Steam, join after loading the save. Over Radmin VPN or LAN, check `LOCAL_IP` and the firewall.
+- **The second player shows as Sora, not Roxas:** that PC didn't click **Build** after copying the new `KH2 Coop` folder. After a Build, the log says `twin list: 61 pairs in the DLL, 61 twin rows in the table`.
 - **The INFO bar says *Settings differ between the two PCs.*** (the log: `SETTINGS DIFFER`): the second player's `kh2coop.ini` must come from the host's current package.
 - **The connection drops** (a game closes or crashes, or the network goes): after 3 seconds, the other game pauses on a **Connection lost. Reconnecting...** screen. Leave it open to wait; when the other player loads LOAD (CO-OP) again, co-op resumes by itself. Or pick the choices offered.
 
@@ -163,10 +167,13 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Timeless River, the scaffold: it launches whichever player rides it, and both players can Air Slash at once instead of the first press winning.
 - The Land of Dragons' tornado and Twilight Town's skateboards: each runs in its rider's own game instead of the host's, and a skateboard takes one rider at a time.
 - Port Royal, the burning barrels: the second player's throw runs in the host's game, not in the thrower's own.
+- Port Royal, the Grim Reaper: a fourth medal counter shows the second player's medals (P2) below the host's (P1), in both games.
 - Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape, or return, which only a second player's jump can reach.
 - The Land of Dragons, Storm Rider: Hang On will work for both players at once.
+- The Summit, the Great Maw, Pride Lands' Peak, Disney Castle's Audience Chamber and the Underdrome: their enemy crowds ignore the room's enemy limit, up to about 59 fighters (the Summit and the Great Maw tried on two PCs).
 - Pride Lands, Groundshaker: both players will go through its opening grab together and can climb onto its back at once (to be made).
 - The World That Never Was, Armored Xemnas II's buildings: the shield-breaking RC goes to the player the building carried, not the nearer one.
+- Hollow Bastion's Dark Depths, Sephiroth's opening RC: both players can block at once, each with their own block animation; his camera pan and the block's flash play in each held player's game, as in one-player play (tested on the bench).
 - Final Xemnas and Data Xemnas: he always goes for the host's Sora, not the nearer player; his grab hands the player's part to Riku, so the host plays Riku while the other player fights on.
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
 - Final Xemnas's cylinders: both players make each cylinder's jump together, not only the one who pressed.
@@ -181,7 +188,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 
 https://github.com/user-attachments/assets/7729c35f-9265-43c8-bd39-6e0143e6bd12
 
-**Cinematics** (October 11, 2026). A 'Twin Sora' follows Sora in every cutscene that has him; close-ups show one Sora. `CUTSCENE_TWIN=0` in `kh2coop_player.ini` turns it off.
+**Cinematics** (October 11, 2026). A 'Twin Sora' follows Sora in every cutscene that has him; close-ups show one Sora. Since then the twin is the other player as they look: Roxas in the host's game, Sora in the second player's. `CUTSCENE_TWIN=0` in `kh2coop_player.ini` turns it off.
 
 https://github.com/user-attachments/assets/e788f2e3-3344-443e-82d8-c7cf5cf82415
 
@@ -193,7 +200,7 @@ More on YouTube: [Twilight Town, Hollow Bastion and the Land of Dragons](https:/
 
 ## Layout
 - `src/dll/`: the C++ DLL. OpenKH Panacea loads it from the OpenKH mod in `openkh_mod/`. Hooks use MinHook.
-- `tools/`: Python helpers for building, launching test copies, packaging, and research.
+- `tools/`: Python helpers for building, launching test copies, packaging, and research; `tools/make_roxas/` (.NET) builds Roxas's model, rows and textures from the game's own files.
 - Settings: `kh2coop.ini` (shared, must match on both PCs; also holds the connection, `PEER`) and `kh2coop_player.ini` (personal, written by the DLL with defaults on first start; `DEV_LOGS=0` there turns the test logs off; `COPY_HUD_DRIVE=1` shows the other Sora's Drive number by its party face, a test look that is off by default).
 - `start_host.bat`: starts the host's game; `CONNECT=steam` or `CONNECT=local` picks how the second player connects.
 - `start_pair.bat`: two copies of the game on one PC with two controllers, for testing; its **Warp key** window picks any room or fight and the Delete key warps both games there.
@@ -208,7 +215,7 @@ Third-party code: [MinHook](https://github.com/TsudaKageyu/minhook) (BSD-2-Claus
 
 ## Credits
 - **[Volpestyle/kh2-multiplayer](https://github.com/Volpestyle/kh2-multiplayer)** (GPL-3.0-or-later): this project uses their documentation and research (pointer maps, hook points, input, enemy and save-guard notes) as leads; every address taken from it is re-checked on our build before use (`VERIFIED_OFFSETS.md`).
-- **[OpenKH](https://github.com/OpenKH/OpenKh)**: Panacea loads the mod's DLL, and its documentation and file-format code (e.g., the event script layout) are used as references.
+- **[OpenKH](https://github.com/OpenKH/OpenKh)**: Panacea loads the mod's DLL and Mods Manager installs the mod (Roxas's rows through its object-table patch); its libraries read and write the game's models and tables in `tools/make_roxas`, and its documentation and file-format code (e.g., the event script layout) are used as references.
 - **[Expert595/kh2-multiplayer](https://github.com/Expert595/kh2-multiplayer)** and the KH2 Lua library: a few addresses used as leads.
 - **[Julumisan/kh-pc-save-transfer](https://github.com/Julumisan/kh-pc-save-transfer)** (MIT): recommended to the second player for moving the host's save between Steam accounts; not included in this repository.
 
