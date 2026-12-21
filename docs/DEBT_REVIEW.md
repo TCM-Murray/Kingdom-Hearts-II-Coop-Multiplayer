@@ -229,7 +229,7 @@ Then aim it at the two P0 crashes:
 ### Step 4: the two-PC check of the Roxas branch
 
 The client plays Roxas (TODO 3.30), merged into main by PR #7 (8f7d033). One row per `src` change, so a failure
-points at its commits. The friend package with his files is built (zip f6e4e603b505, session 116; the friend
+points at its commits. The friend package with his files is built (zip a40e047bfda8, session 116; the friend
 hosts). First read both logs: `twin list: 61 pairs in the DLL, 61 twin rows in the table` shows that PC's Build
 installed his rows; without it that PC shows the client as Sora. Rows after the merge are `main` commits for the same
 run.
@@ -256,7 +256,7 @@ run.
 | Sora and Roxas by name; the pause menu's 4th model is the copy's own row (`target_row.cpp`, `menu_sora.cpp`, `tools/make_counter_label.py`; TODO 3.31) | fe65dcf | `menu_sora`, `shared_pause`, `copy_row`, `medals` PASS, shots you approved | Your game: the friend's target row and status box say Roxas, Roxas's model second in the pause menu. The friend's: their own name Roxas, yours Sora. The Grim Reaper's counters SORA / ROXAS |
 | The Grim Reaper's medals as they are (TODO 1.296; no code) | none | `medals`, 12-21 logs: the friend's floor never above its own 123 | Your verdict: is it acceptable that the friend sees only their own starting medals and none of the Reaper's drops? Sharing them is a proposal only (MODLOG 116) |
 | NEW GAME asks Single Player or Co-op; Co-op starts in an empty co-op save file (`new_game_menu.cpp`, `coop_save.cpp`, `link_menu.cpp`'s message hook now always on; TODO 5.40) | d643707 | `test_new_game.py` PASS 6/6 (coop, single, existing, list, reopen; forced: fail), shots and video sent | Each PC's first NEW GAME on Co-op makes an empty co-op file; the first save at a save point lands in LOAD (CO-OP), not LOAD; a Single Player game keeps co-op off. Not covered: how the friend joins a fresh co-op game |
-| A co-op save file smaller than the save data is refused before the game opens it (`coop_save.cpp` OpenCoop; TODO 5.41) | this commit (session 116) | `test_new_game.py` damaged, damaged_list, fail, existing, reopen PASS (forced: the 43-byte file that froze the game) | None to see unless a co-op file is damaged: the friend's and your co-op saves still open in LOAD (CO-OP) |
+| A co-op save file smaller than the save data is refused before the game opens it (`coop_save.cpp` OpenCoop; TODO 5.41) | 97652f2 | `test_new_game.py` damaged, damaged_list, fail, existing, reopen PASS (forced: the 43-byte file that froze the game) | None to see unless a co-op file is damaged: the friend's and your co-op saves still open in LOAD (CO-OP) |
 
 ## 5. How the numbers were counted
 

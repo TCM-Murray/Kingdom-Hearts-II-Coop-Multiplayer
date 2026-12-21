@@ -6328,3 +6328,11 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   392 (=), hooks 195 (=), `shortcut:` 77 -> 78 (the guard leaves a full-size file with damaged bytes to the game's
   reader), private `Read` 0 (=), copied addresses unchanged, lines 59,156. Rows touched: TODO 5.41 (done);
   VERIFIED_OFFSETS F1495; DEBT_REVIEW section 4, step 4 (5.41; 5.40's commit d643707).
+- Friend package (your ask 'a friend package (host)'; the friend hosts, this PC joins): `repack.py` from
+  `friend-pc-f6e4e603b505.zip`'s ini (GUMMI_SHIP_TEST and SAVE_GUARD put back, ROLE left out; the Steam ID check reads
+  'False' again because the newest host log is the friend's), then `host_swap.py` (ROLE=host):
+  `dist/friend-pc-a40e047bfda8.zip`, 73.29 MB, 297 entries, DLL inside = both installed copies (a40e047bfda8, built
+  after the last `src` edit, = 97652f2). Against the last host zip: only the DLL and INSTALL.txt's build id; the ini
+  byte-identical. No smoke start: the ini is identical and `avatar_link.*` / `kh2coop.cpp` have no commits since it.
+  Rows touched: TODO 'Where session 116 ends', 5.41 (its commit); DEBT_REVIEW section 4, step 4 (the zip; 5.41's
+  commit).
