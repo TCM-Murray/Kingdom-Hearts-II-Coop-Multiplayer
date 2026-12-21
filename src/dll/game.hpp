@@ -340,6 +340,12 @@ constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8
 constexpr std::uintptr_t kHudParty = 0xABCFE8;   // u64[3] actors: the player, friend gauge 0, friend gauge 1
 constexpr std::uintptr_t kHudSet = 0x168850;     // (i, actor): kHudParty's entry i, and its changed bit
 constexpr std::uintptr_t kInfoBar = 0x17B710;    // (text): the top-left INFORMATION bar (L194)
+
+// 2D sprites (dk::Sprite, 0x220 bytes; L2441).
+constexpr std::uintptr_t kSpriteSetPos = 0x16B2A0;  // (sprite, x, y): its place in its parent (+0x1C8)
+
+// The game's heap.
+constexpr std::uintptr_t kNew = 0x439064;  // (size) -> memory: the game's operator new (F116)
 constexpr std::uintptr_t kMessage = 0x3AD9A0;    // (message id) -> its text, or 0
 // dk::Layout's vtable: a trap_obj_show_picture (1/285) picture, +0x18 its task (task +0x18 its layer, +0x20 back to it).
 // Ghidra only (L2160).

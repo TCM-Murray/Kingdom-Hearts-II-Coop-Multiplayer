@@ -65,7 +65,6 @@ constexpr std::uintptr_t kBoxRoot = 0xBF0D68;    // ptr: the boxes' root sprite
 constexpr std::uintptr_t kBoxes = 0xBF0D70;      // ptr: 4 box blocks of kBoxBlock
 constexpr std::uintptr_t kBoxBlock = 0x18D0;
 constexpr std::uintptr_t kBoxState = 0x746818;   // u8[3]: the last build's mode, kind, which (0xFF after alloc, free)
-constexpr std::uintptr_t kSetPos = 0x16B2A0;     // (sprite, x, y): its place in its parent (+0x1C8)
 constexpr std::uintptr_t kLayoutStep = 0x192E00; // (root + 0x20) -> the step between two boxes
 constexpr std::uintptr_t kRootLayout = 0x20;
 constexpr std::size_t kListSize = 0x90, kEntrySize = 0x20;
@@ -241,7 +240,7 @@ void BuildOurs() {
     g_realBuild(0, 0, 4);
     SwapOut();
     const int step = reinterpret_cast<PFN_Step>(Exe(kLayoutStep))(gameRoot + kRootLayout);
-    auto setPos = reinterpret_cast<PFN_SetPos>(Exe(kSetPos));
+    auto setPos = reinterpret_cast<PFN_SetPos>(Exe(game::kSpriteSetPos));
     // Five boxes: the row two thirds of a box to the right, its first box off the command list (your mock, 2026-11-22).
     const int shift = count == 4 ? -step * 2 / 3 : 0;
     setPos(gameBoxes, step * (count + 1) + shift, 0);  // Sora's box one step further

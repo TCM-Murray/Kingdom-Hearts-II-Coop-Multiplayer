@@ -24,6 +24,7 @@
 
 #include "common.hpp"
 #include "coop_save.hpp"
+#include "game.hpp"
 
 namespace kh2coop {
 namespace {
@@ -36,8 +37,7 @@ constexpr std::uint8_t kSaveWriteBytes[] = {0x48, 0x8B, 0xC4, 0x56, 0x57, 0x41, 
                                             0x48, 0x81, 0xEC, 0xB0, 0x05, 0x00, 0x00};
 constexpr std::uintptr_t kOpen = 0xFEF80;  // container*(memory, slot size, slot count, name; null = the Steam save)
 constexpr std::uint8_t kOpenBytes[] = {0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57};
-constexpr std::uintptr_t kNew = 0x439064;  // the game's operator new(size)
-constexpr std::uint8_t kNewBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
+constexpr std::uint8_t kNewBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};  // game::kNew
 constexpr std::uintptr_t kContainer = 0x79CB10;                         // container*: the KH2 save in use
 constexpr std::uintptr_t kSlotSize = 0x79CC2C, kSlotCount = 0x79CD34;  // i32, set by exe+0x101000
 
@@ -113,7 +113,7 @@ bool OpenCoop() {
         }
         Log("co-op save: first LOAD (CO-OP): started %s as a copy of your Steam save", coopPath);
     }
-    void* memory = reinterpret_cast<PFN_New>(ExeBase() + kNew)(kContainerSize);
+    void* memory = reinterpret_cast<PFN_New>(ExeBase() + game::kNew)(kContainerSize);
     if (!memory) return false;
     std::snprintf(name, sizeof(name), "KH2 Coop saves%s", Str(real, kFileOff));
     g_opening = true;
@@ -158,7 +158,7 @@ void CoopSaveInit() {
         Log("co-op save: OFF: the co-op save folder \"%s\" is empty or too long", g_dir);
         return;
     }
-    if (!SameBytes(kOpen, kOpenBytes, sizeof(kOpenBytes)) || !SameBytes(kNew, kNewBytes, sizeof(kNewBytes))) {
+    if (!SameBytes(kOpen, kOpenBytes, sizeof(kOpenBytes)) || !SameBytes(game::kNew, kNewBytes, sizeof(kNewBytes))) {
         Log("co-op save: OFF: the game's save code differs (different game build?)");
         return;
     }
