@@ -93,10 +93,10 @@ DIRECT_COPY=1
 INSTALL = """KH2 Coop: second PC setup (test build {build})
 =======================================================
 
-Roxas: you now play as Roxas, in your game and in the host's; the host stays Sora.
+Roxas: the joining player now plays as Roxas, in both games; the host stays Sora.
 His files are in the "KH2 Coop" folder (roxas\\ and roxas_objentry.yml) and reach the
-game only through Mods Manager's Build: click Build after copying the folder, or you
-stay Sora.
+game only through Mods Manager's Build: both players click Build after copying the
+folder, or that PC shows the joining player as Sora.
 
 New in this build (since the test of 2026-10-12 evening)
 - Shadows: yours no longer lie flat on the floor; they stand, sink and come back up
