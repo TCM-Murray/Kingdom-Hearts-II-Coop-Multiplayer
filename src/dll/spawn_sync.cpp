@@ -44,6 +44,7 @@
 #include "game.hpp"
 #include "load_barrier.hpp"
 #include "motion_mirror.hpp"
+#include "pause_sync.hpp"
 #include "puppet.hpp"
 #include "spawn_sync.hpp"
 #include "stand_in.hpp"
@@ -200,6 +201,22 @@ ULONGLONG g_burstAt = 0, g_sheetWaitLog = 0;
 int g_burst = 0, g_sheetLow = 80;
 unsigned g_sheetWaits = 0;
 
+// The game's own room-wide Capacity still rules spawn groups (your picks 2026-12-21), because missions rely on it:
+// - while a tutorial window is open in either game (TODO 1.425): enemies made then don't wait for it to close, those
+//   placed at the room's start do (F1507);
+// - for the first second in which the room can spawn, after its load or an event (TODO 1.426): a mission's script
+//   disables its next wave in its first frame, after that frame's spawns; an enemy of it out by then dies uncounted
+//   and the wave never reads as beaten (F1505, L2448).
+constexpr int kSettleFrames = 60;
+int g_freeFrames = 0;  // spawn tasks in a row that could spawn, in this room
+const char* RoomLimitWhy() {
+    if (g_freeFrames <= kSettleFrames) return "the room just opened";
+    if (PauseSyncTutorialUp()) return "a tutorial window is open here";
+    if (AvatarLinkPeerTutorial()) return "a tutorial window is open in the other game";
+    return nullptr;
+}
+const char* g_roomLimitWhy = nullptr;  // the reason last logged
+
 // Whether a new enemy may take a stat sheet now; *freeOut = the free sheets.
 bool SheetRoom(int* freeOut = nullptr) {
     std::int32_t free = 0;  // a failed read leaves 0: no room
@@ -244,8 +261,17 @@ bool __fastcall HookAdmit(float weight) {
     // has the Capacity to itself), and the game's check would then refuse the party, weapons and scenery too.
     if (weight <= 0) return true;
     bool mine = GetCurrentThreadId() == g_admitThread;
+    const char* why = mine && g_spawnGroup && !g_ourMake ? RoomLimitWhy() : nullptr;
     if (mine && g_ourMake) {
         // the friend's copy of an enemy the host's game let in: only the sheet floor below
+    } else if (why) {
+        if (!g_realAdmit(weight)) {
+            if (why != g_roomLimitWhy) {
+                g_roomLimitWhy = why;
+                Log("spawn: a group's enemy (weight %.0f) waits for the game's own Capacity: %s", weight, why);
+            }
+            return false;
+        }
     } else if (mine && g_spawnGroup && g_perGroupOk) {
         float limit = 10000.0f, alive = GroupWeightAlive(g_spawnGroup);
         ReadAny(ExeBase() + kBudgetLimit, &limit);
@@ -764,6 +790,12 @@ void DebugBattle() {
 }
 
 void __fastcall HookSpawnTask(void* a, void* b) {
+    if (g_noLimit) {  // before the game's spawns, which this counts for
+        static std::uint32_t epoch = 0xFFFFFFFF;
+        const std::uint32_t now = WorldSyncEpoch();
+        if (now != epoch || Fn<PFN_Bool>(kSpawnBlocked)()) epoch = now, g_freeFrames = 0, g_roomLimitWhy = nullptr;
+        else if (g_freeFrames <= kSettleFrames) ++g_freeFrames;
+    }
     g_realSpawnTask(a, b);
     if (!g_on) return;
     StandInSpawnStep();

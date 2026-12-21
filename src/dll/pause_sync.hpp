@@ -19,6 +19,7 @@ std::uint8_t PauseSyncOpenMenu();              // the menu byte, 0xFF = none
 // A minigame's how-to screen is open in our game and our player hasn't pressed Cross on it yet (told to the other
 // game in our pose, which closes theirs at our press, not once ours has finished closing: TODO 1.274).
 bool PauseSyncHowToUp();
+bool PauseSyncTutorialUp();                    // a tutorial window (the Morale gauge's) is open in our game (TODO 1.425)
 bool PauseSyncMatching();                      // a Start press of ours is opening the other player's pause right now
 int PauseSyncTakeClose();                      // once: 0 nothing, 1 the other player closed the pause, 2 they picked Retry
 void PauseSyncRetryOnClose();                  // our player picked Retry: the close we send says so

@@ -391,6 +391,11 @@ std::uint8_t PauseSyncOpenMenu() { return ReadExe<std::uint8_t>(game::kOpenMenu)
 
 bool PauseSyncHowToUp() { return g_on && g_howToUp; }
 
+bool PauseSyncTutorialUp() {
+    std::uint8_t open = 0;
+    return ReadAny(ExeBase() + game::kTutorialOpen, &open) && open;
+}
+
 bool PauseSyncMatching() { return g_on && g_pressFor && g_frame <= g_expectUntil; }
 
 int PauseSyncTakeClose() {

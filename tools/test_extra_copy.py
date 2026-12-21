@@ -218,6 +218,10 @@ Scenarios:
            (4 s each, it stays at the last); both lock on and attack (--stand: nobody presses) for --seconds (default
            90). Every second in both games: the factory's limit and used (F234), the enemies in the actor list, the
            frame rate. Run it with and without --env KH2COOP_NO_ENEMY_LIMIT=1; --env KH2COOP_TEST_ONE_HIT=1 to kill.
+  morale_window  TODO 1.425 (save 10, warp 08/01 programs 68): with the Morale window open in either game the enemies
+           keep to the room's Capacity (5 Shadows); the host closes first, the friend's stays 6 s more, then more come at once.
+  morale_wave  TODO 1.426 (save 10, warp 08/02 programs 80): one-hit kills until the mission ends; nothing of wave 2 (group
+           417) comes before the script enables it. M_EX570 is attacked first, so an early one dies uncounted.
   apart    TODO 1.146 (save 97, warp to the 1000 Heartless 04/11 programs 66): the Soras apart, both attack (one-hit kills);
            enemies near each Sora, those that left, the swap count (--env KH2COOP_AI_NEAREST_PLAYER=0: control).
   fx_sync0  TODO 1.128 step 0 (save 97, the Borough fight): the host attacks, then the friend; both games' live
@@ -23149,6 +23153,110 @@ ONE_COPY.add("loose_look")
 SCENARIOS["loose_look"] = loose_look  # Roxas branch: a look at loose files (the lion's recolours)
 
 
+TUTORIAL_OPEN = 0x2A16328  # u8: a tutorial window is open (trap_tutorial_is_open reads it, L2037)
+
+
+def morale_kill(copies, seconds, done):
+    """Both Soras are put beside the enemies in turn (M_EX570 first) and attack, until done() or `seconds`."""
+    t0 = time.time()
+    while time.time() - t0 < seconds and not done():
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            try:
+                foes = sorted((n != "M_EX570", p) for p, n in bench.actors(c) if n.startswith("M_"))
+                if foes:
+                    x, y, z = struct.unpack("<3f", peek.read(c.game.h, foes[0][1] + 0x670, 12))
+                    bench.debug(c.name, 15, x + 80, y - 20, z, fmt="<Iifff")
+            except OSError:
+                pass
+        time.sleep(0.2)
+        bench.both(lambda c: c.game.pad.run(["tap", "r1", "wait", "80"] + ["tap", "cross", "wait", "150"] * 4), copies)
+    return time.time() - t0
+
+
+def morale_window(copies, a, out):
+    """TODO 1.425: see the usage text at the top."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    bench.warp(0x08, 0x01, 68)
+    is_open = lambda c: read_u(c, c.game.base + TUTORIAL_OPEN) & 0xFF
+    foes = lambda c: sorted(n for _, n in bench.actors(c) if n.startswith("M_"))
+    bench.wait("the window open in both", lambda: all(c.room() == (0x08, 0x01) and is_open(c) for c in copies), 90, copies)
+    ok, most = True, []
+
+    def watch(what, secs, expect):
+        nonlocal ok, most
+        t0, most, peak = time.time(), [], 0
+        used = lambda off: struct.unpack("<f", peek.read(host.game.h, host.game.base + off, 4))[0]
+        while time.time() - t0 < secs:
+            peak = max(peak, used(ADMIT_USED))
+            for c in copies:
+                now = foes(c)
+                if len(now) > len(most):
+                    most = now
+            time.sleep(0.1)
+        good = expect(peak, used(ADMIT_LIMIT))  # weights, not a count: a beaten one frees its place, as in the game
+        ok &= good
+        out.append(f"{'ok' if good else 'BAD'}: {what}: windows A {is_open(host)} B {is_open(friend)}, host's peak weight "
+                   f"{peak:.0f} of {used(ADMIT_LIMIT):.0f}, most enemies "
+                   f"{len(most)} {most}")
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"morale_window_{c.name}_{what.split()[0]}.png"))
+
+    def close(c):
+        for _ in range(12):
+            if not is_open(c):
+                return
+            c.game.pad.run(["tap", "cross", "wait", "400"])
+        raise bench.Failed(f"copy {c.name}: its window doesn't close")
+
+    watch("both windows open", 8, lambda n, limit: n <= limit)
+    close(host)
+    if not is_open(friend):
+        ok = False
+        out.append("BAD: the friend's window closed with the host's: the one-open case wasn't tested")
+    watch("friend's window open, the host's closed", 6, lambda n, limit: n <= limit)
+    close(friend)
+    watch("closed in both", 10, lambda n, limit: n > limit)
+    ended = lambda: find(host.since(marks["A"]), "our mission script ended the fight")
+    took = morale_kill(copies, 90, ended)
+    ok &= bool(ended())
+    out.append(f"{'ok' if ended() else 'BAD'}: the mission's end after {took:.0f} s: {(ended() or ['-'])[0][:170]}")
+    out.extend(l[:200] for l in find(host.since(marks["A"]), "the game's own Capacity")[:6])
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
+def morale_wave(copies, a, out):
+    """TODO 1.426: see the usage text at the top."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    bench.warp(0x08, 0x02, 80)
+    log = lambda what: find(host.since(marks["A"]), what)
+    bench.wait("the mission's script running", lambda: log("trap_unit_disable(417)"), 90, copies)
+    ended = lambda: log("our mission script ended the fight")
+    took = morale_kill(copies, 150, ended)
+    time.sleep(1)
+    on = [l[:12] for l in log("trap_unit_enable(417)")]
+    wave2 = [l for l in friend.since(marks["B"]) if "spawn: host enemy serial" in l and "(group id 417)" in l]
+    # both games write this PC's clock; the friend's copy comes after the host's enemy, so earlier than `on` is early
+    early = [l for l in wave2 if not on or l[:12] < on[0]]
+    for c in copies:
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"morale_wave_{c.name}.png"))
+    out.append(f"wave 2 enabled at {on or 'never'}; its enemies: {[l[:60] for l in wave2]}")
+    out.append(f"{'ok' if not early else 'BAD'}: came before that: {len(early)}")
+    out.append(f"{'ok' if ended() else 'BAD'}: the mission's end after {took:.0f} s: {(ended() or ['-'])[0][:170]}")
+    out.extend(l[:200] for l in log("the game's own Capacity")[:6])
+    return bool(on and ended() and not early) and all(c.alive() and not c.crash for c in copies)
+
+
+SCENARIOS["morale_window"] = morale_window
+SCENARIOS["morale_wave"] = morale_wave
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario", choices=sorted(SCENARIOS))
@@ -23383,7 +23491,7 @@ def main():
         a.slot = 25  # Space Paranoids 11/05, then the warp to 11/01 programs 51
     if a.scenario in ("gym_limit", "cup_retry", "barbossa", "barrels", "vexen_freeze", "pick_wait") and a.slot == 52:
         a.slot = 59  # high level, Donald + Goofy (Trinity)
-    if a.scenario in ("swarm", "valor_sheet") and a.slot == 52:
+    if a.scenario in ("swarm", "valor_sheet", "morale_window", "morale_wave") and a.slot == 52:
         a.slot = 10  # Land of Dragons
     if a.scenario in ("fx_sync0", "apart", "capacity", "blend_actors") and a.slot == 52:
         a.slot = 97  # Hollow Bastion's Borough fight, Donald + Goofy
@@ -23422,7 +23530,8 @@ def main():
         ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("hydra", "cerberus", "ended_loop", "storm_rider", "poster") else []) + (  # hydra: F532's poll and free
         ["KH2COOP_HELD_TRACE=2000"] if a.trace_grab or a.scenario == "cerberus" else []) + (
         ["KH2COOP_PARITY=1", "KH2COOP_TEST_ONE_HIT=1"] if a.scenario == "apart" else []) + (
-        ["KH2COOP_TEST_ONE_HIT=1"] if a.scenario in ("swarm", "valor_sheet") else []) + (
+        ["KH2COOP_TEST_ONE_HIT=1"] if a.scenario in ("swarm", "valor_sheet", "morale_wave") else []) + (
+        ["KH2COOP_TRAP_LOG=1"] if a.scenario == "morale_wave" else []) + (
         ["KH2COOP_DIAG_HUD=1"] if a.scenario == "capacity" else []) + (
         ["KH2COOP_AUTO_LIMIT=0"] if a.scenario == "barrels" else []) + (  # triangle is mashed: no Limit with Jack
         [f"KH2COOP_TEST_MICKEY_WINNER={'nobody' if a.end == 'nobody' else 'host' if a.winner == 'A' else 'friend'}"]

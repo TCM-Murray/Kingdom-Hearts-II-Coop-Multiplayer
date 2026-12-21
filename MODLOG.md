@@ -6406,3 +6406,17 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
     Report 4: the host skipped `tt_event_809` at 20:59:44.7 and reached the World Map; neither log shows the map's
     talk queue, so the cause stays likely. Reports 1 and 3: the host's log shows the same bodies and 6 twins. Reports 2,
     5 and 7: nothing in it that settles them (no level-up line, no puzzle line, no step trace).
+- **TODO 1.425 and 1.426, one fix (your word 'build this fix for both problems now'):** `spawn_sync.cpp` RoomLimitWhy:
+  spawn groups meet the game's own room-wide Capacity for the first 60 spawn tasks in which a room can spawn (counted
+  again after a load or an event) and while a tutorial window is open in either game (`exe+0x2A16328` here, the pose's
+  existing how-to bit for the other's; no packet layout change). General: no room or enemy named. Prior art
+  (Volpestyle's docs): nothing on either. Debt: `__try` 392, hooks 173 lines, `shortcut:` 78, private `Read` 0,
+  no new copied address, lines 59,195; no kept game object.
+  Two-copy benches, save 10, usual simulated lag. Old DLL a40e047bfda8 (Monitor 2): `morale_wave` FAIL as reported
+  (222 out 7.5 s before the wave was enabled, no end in 152 s), `morale_window` FAIL (9 enemies with the window open).
+  New DLL 21db3b2b050a (Monitor 1, your ask): `morale_wave` PASS (222 after the enable, mission complete);
+  `morale_window` first FAIL by its own check (it counted enemies: Donald and Goofy beat Shadows with one-hit kills
+  and each freed place was refilled, as in the game), now it reads the weight: PASS (40 of 40 with either window open,
+  70 once both closed, mission complete). `capacity` in the Borough 04/09: PASS (60 of 48, 7 enemies in both games: the
+  second group still doesn't wait, 1.44). Not covered: `MU07_MS106`, the same script pattern. Correction: F1506 now says
+  `MU03_MS104` disables its group on signal 82, not at its start. Findings F1508 (new).

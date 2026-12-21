@@ -166,7 +166,7 @@ std::uint32_t g_build = 0;  // set once by AvatarLinkInit, before the link opens
 enum : std::uint8_t {
     kHasActor = 1, kAirborne = 2, kDowned = 4, kOtherBank = 8, kGettingUp = 16, kCaptured = 32,
     kSteer = 64,  // `move` is set: a host's script holds our Sora (TODO 1.264)
-    kTutorial = 128  // a minigame's how-to screen is open in our game (pause_sync.cpp, TODO 1.274)
+    kTutorial = 128  // a minigame's how-to screen (pause_sync.cpp, TODO 1.274) or a tutorial window (1.425) is open
 };
 
 #pragma pack(push, 1)
@@ -532,7 +532,7 @@ bool Capture(AvatarPacket& p) {
                   (DownedIsLying() ? kDowned : 0) | (DownedIsDown() && !DownedIsLying() ? kGettingUp : 0) |
                   (ReadAt<std::uintptr_t>(actor + kActorMotionBank) ? kOtherBank : 0) |
                   (StandInWeAreCaptured() ? kCaptured : 0) |
-                  (PauseSyncHowToUp() ? kTutorial : 0);
+                  (PauseSyncHowToUp() || PauseSyncTutorialUp() ? kTutorial : 0);
         // Always, not only while held: a press right after boarding comes before our game knows it's held (TODO 1.126).
         std::uint64_t buttons = 0;
         ReadAny(exe + game::kPad0, &buttons);
