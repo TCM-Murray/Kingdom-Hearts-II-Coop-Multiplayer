@@ -6437,3 +6437,33 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
     game, so the close can't finish until it is answered. Then PASS, but only because Continue Alone reloads the room.
     Third run PASS: the reloaded mission's new window closes with the host's own press and the fight goes on.
   Not covered: two PCs; the other missions' windows; host first not rerun after the text moved. Findings F1509, F1510.
+
+## Session 117 (2026-12-21): Puzzle Pieces, the World Map's talks, a Co-op NEW GAME's save (TODO 5.43, 5.32, 5.40)
+- Your word 'let's tackle these four P1 items now': 5.43, 5.32, 5.40, 7.6. Your picks: another playthrough's pieces are
+  replaced by the Host's after Continue Playing; the World Map's queue is copied too, once a bench confirms it; for
+  7.6, a Co-op NEW GAME locks the Host and over Radmin the PC with the Host's IP is the Client; the 6 benches, all.
+- **5.43 (`story_sync.cpp`, general):** the pieces `save+0x24A0` join the story copy, added to the friend's own instead of
+  replacing them; the friend sends its pieces ("KH2U" kind 3, new) every second while the host's block lacks one, and
+  the host adds them while that block is still its latest. Benches, save 10, 08/0B: `pieces` and `other_save`.
+- **5.43's own bug, found by its bench:** `other_save` passed twice, then failed: the friend sent on the save check's
+  stored answer, up to half a second old, so 5 pieces of another playthrough reached the host. Now the saves are
+  compared at the send itself; the bench changes the save at a random moment. 4 runs PASS after it.
+- **5.32, measured first (DLL c319896df098, 5.43 only):** save 23, flag 13 (talk 508) set and queued in the host's game
+  alone, both to the World Map 0F/00: the host's queue drained at 3.8 s and its map played an event; the friend's map
+  played none and one flag byte differed (`0x4039`). So L2090 holds (F1512).
+- **5.32's fix (general):** the world-flag area to `+0x419C` with the queue joins the copy; an id our tables don't know
+  (a queued flag, the HUD row) skips the area with a log line; a flag only the friend queued stays queued. `map_talk`
+  PASS (both drained the talk, no world byte differs), `bad_queue` (FORCED FAILURE) PASS. The unknown HUD row itself
+  wasn't forced: the host's own game would read it first.
+- **5.40:** `test_new_game.py save` PASS: a Co-op NEW GAME, a save through the game's own save menu, the title, LOAD (CO-OP)
+  lists that one save and loads it with co-op on. As you said, a new game can't save yet (no command menu, F1513), so
+  the bench writes save 8's progress into its memory first. The tutorials aren't covered.
+- `chest_menu` (chests still work) FAILed twice on its own script: it pressed Back in the host's game only (the
+  Start menu is shared now), its chest 359 is open in the refreshed saves, and 344 has no treasure row. Fixed: PASS.
+- Last runs on DLL 1d13b6a90b7d (installed here), usual simulated lag, Monitor 1: `other_save` x4, `pieces`,
+  `map_talk`, `bad_queue`, `chest_menu`, all PASS; `save` PASS on c5ec92886301 (5.32's first build). Not covered: two PCs; a real story
+  event raising the flag; the friend's own Chip and Dale talk after Yen Sid's tower.
+- Debt: `__try` 392 (=), hooks 197 lines (=), private `Read` 0, `shortcut:` 79 (=), no copied address (new: `kWorldTable`,
+  `kHudTable`). No game object kept across frames.
+- Rows touched: TODO 5.32, 5.40, 5.43; VERIFIED_OFFSETS F1511 to F1514 (new), L2078, L2090, L2096, L2450 (new), four
+  field and table rows; DECISIONS story sync, world flags, puzzles, role, NEW GAME; README counts.

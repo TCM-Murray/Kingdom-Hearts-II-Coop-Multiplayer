@@ -1,6 +1,7 @@
 # Plan: the world flags and puzzles in the story copy (temporary)
 
-**Temporary.** TODO 5.32, researched in session 87 (2026-11-25), **not built**. Evidence: VERIFIED_OFFSETS L1549,
+**Temporary.** TODO 5.32, researched in session 87 (2026-11-25). **Steps 0, 2 and 3 are done** (2026-12-21,
+MODLOG 117: F1511, F1512; the queue is copied too); steps 1, 4 and 5 are left. Evidence: VERIFIED_OFFSETS L1549,
 L2078-L2099 (all Ghidra or save-read leads until a bench confirms them), MODLOG session 87 (the save comparison, the
 research workflow `wf_7bcc22b8-052`: 4 researchers and 4 skeptics, then the advisor). Delete this file in the last
 step's commit.

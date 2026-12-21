@@ -17,6 +17,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Companions leave and come back on both screens for Limits, Drive Forms, and summons; their KO, HP, MP, effects, and the weapons they hold in a fight follow the host's game.
 - Most RCs (reaction commands) work for both players. An RC that grabs a player is for one player at a time, and its camera shows only on that player's screen.
 - HP, MP, and drive orbs drop for both players, once each, and each player picks up their own. 
+- Opened chests and collected Puzzle Pieces count for both players, whoever got them.
 - Abilities like Second Chance and Once More, including other level-up mechanics like the Drive Form level-ups.
 - Donald's, Goofy's and world companions' weapons, armor, accessories, equipped abilities and customization settings are one set shared by both players: either player equips them from their own Start menu, one player at a time, and a piece taken off goes back to its owner's bag.
   
@@ -35,7 +36,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 76 | 2 | 0 |
-| P1 (changes what happens) | 208 | 53 | 64 |
+| P1 (changes what happens) | 208 | 55 | 62 |
 | P2 (looks or sounds, or rare) | 52 | 27 | 88 |
 
 ## Route checklist
