@@ -19218,14 +19218,24 @@ def chest_menu(copies, a, out):
     host, friend = copies
     load_both(copies, a.slot, a.room)  # save 52 loads on the Borough's save point
     menu = lambda c: peek.read(c.game.h, c.game.base + 0x7435D0, 1)[0]
-    bit = 359  # a chest neither bench save has opened (Agrabah's)
+    # Chests neither bench save has opened; not every number has a treasure row, so they're tried in turn below.
+    taken = lambda c, n: peek.read(c.game.h, c.game.base + 0x9A98B0 + 0x23AC + n // 8, 1)[0] >> n % 8 & 1
+    free = [n for n in range(1, 0x34 * 8) if not taken(host, n) and not taken(friend, n)]
     host.game.pad.run(["tap", "start", "wait", "2500"])  # the full menu: any open menu holds a gift back
     if menu(host) == 0xFF:
         out.append("SETUP FAILURE: the host's menu didn't open")
         return False
     out.append(f"the host's menu is open (0x{menu(host):02X})")
-    mark = host.mark()
-    bench.debug("B", 21, bit)
+    mark, sent = host.mark(), friend.mark()
+    for bit in free:
+        bench.debug("B", 21, bit)
+        time.sleep(0.3)
+        if find(friend.since(sent), f"we opened chest {bit} "):
+            break
+    else:
+        out.append(f"SETUP FAILURE: none of the {len(free)} unopened chests has a treasure row")
+        return False
+    out.append(f"the friend opened chest {bit}")
     given = lambda: find(host.since(mark), f"the friend opened chest {bit}")
     time.sleep(4)
     early = bool(given()) and menu(host) != 0xFF
@@ -19234,7 +19244,7 @@ def chest_menu(copies, a, out):
     for _ in range(4):  # back out of the menu
         if menu(host) == 0xFF:
             break
-        host.game.pad.run(["tap", "circle", "wait", "900"])
+        bench.both(lambda c: c.game.pad.run(["tap", "circle", "wait", "900"]), copies)  # shared: the first out waits
     closed = menu(host) == 0xFF
     try:
         bench.wait("the chest given after the menu closed", lambda: bool(given()), 8, copies, step=0.1)
