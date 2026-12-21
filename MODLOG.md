@@ -6217,3 +6217,11 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   Your word: a two-PC test decides whether the floors as they are are acceptable; the sharing options stay a written
   proposal. Rows touched: TODO 1.296, 'Where session 116 ends'; VERIFIED_OFFSETS F923 (re-verified), L2434 (new);
   DEBT_REVIEW section 4, step 4 (two rows: 3.31, 1.296).
+- Friend package (your ask 'Build it'; the friend hosts, this PC joins): `repack.py` from `friend-pc-7c5a06474f44.zip`'s
+  ini (GUMMI_SHIP_TEST and SAVE_GUARD put back, ROLE left out; its Steam ID check reads 'False' because the newest host
+  log is the friend's), then `host_swap.py` (ROLE=host, the host note on INSTALL.txt): `dist/friend-pc-f6e4e603b505.zip`,
+  73.29 MB, 297 entries, DLL inside = both installed copies (f6e4e603b505, built after the last `src` edit, = fe65dcf).
+  Against the last zip: the DLL, INSTALL.txt, the ini (ROLE only, then byte-identical after the swap),
+  `cmd_other_sora.yml` (comments) and the five `CA01_MS204` label pictures (ROXAS). No smoke start: the ini is
+  byte-identical to the last host zip's and `avatar_link.cpp` / `kh2coop.cpp` have no commits since it. Rows touched:
+  TODO 'Where session 116 ends'; DEBT_REVIEW section 4, step 4 (the zip).

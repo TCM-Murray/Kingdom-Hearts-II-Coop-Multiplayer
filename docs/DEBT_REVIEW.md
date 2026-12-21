@@ -229,7 +229,7 @@ Then aim it at the two P0 crashes:
 ### Step 4: the two-PC check of the Roxas branch
 
 The client plays Roxas (TODO 3.30), merged into main by PR #7 (8f7d033). One row per `src` change, so a failure
-points at its commits. The friend package with his files is built (zip 7c5a06474f44, session 115; the friend
+points at its commits. The friend package with his files is built (zip f6e4e603b505, session 116; the friend
 hosts). First read both logs: `twin list: 61 pairs in the DLL, 61 twin rows in the table` shows that PC's Build
 installed his rows; without it that PC shows the client as Sora. Rows after the merge are `main` commits for the same
 run.
