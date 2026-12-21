@@ -2308,6 +2308,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1495 | In one bench run, a 43-byte fake PNG co-op save froze the game for good once Co-op was picked, likely in `exe+0xFEF80`'s named open: it reads any non-empty file into its PNG reader (`exe+0x144A40`) without a size check (Ghidra only). Our DLL now refuses a file smaller than the save data first. | bench, damaged co-op file | 2026-12-21 |
 | F1498 | NEW GAME's window `exe+0x2B7420` returns 1 on Yes. Its state `*(exe+0xB1D800)`: +0 page (0 Game Mode, 1 Vibration, 2 summary), +4 step (1 input, 2 closing), +8 next page, +0xC done, +0xD result; its step `exe+0x2B7940` runs each frame. The choices, i32[2] at `exe+0xB1D810` (difficulty, vibration 0 = ON), follow the cursor; No on the summary sets next page 0. | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | F1499 | LOAD on the title opens the save list even on an empty save file: an empty co-op file shows 'There is no data.' in every slot (`exe+0x106AE0` returns 0, Ghidra). | bench `test_new_game.py list` | 2026-12-21 |
+| F1501 | Every KH2 save file seen on this build is 7,073,032 bytes, played or empty: the 0x6AB000-byte save data is stored raw, plus the PNG picture. A file smaller than the data can't be a save. | file sizes: 4 played saves, 3 game-made empty ones | 2026-12-21 |
 
 ### Gummi Ship and World Map
 

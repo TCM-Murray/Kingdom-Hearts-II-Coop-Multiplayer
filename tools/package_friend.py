@@ -174,12 +174,14 @@ back. The host switches too (the CONNECT line at the top of their start_host.bat
 
 The title menu: two kinds of saves
 - LOAD (CO-OP): your co-op save file, the mod on, playing together with the host.
-- LOAD or NEW GAME: your normal Steam saves, the mod off: plain single-player KH2.
+- LOAD: your normal Steam saves, the mod off: plain single-player KH2.
+- NEW GAME first asks for a Play Style: Single Player (your normal Steam saves, the
+  mod off) or Co-op (a new game in the co-op save file, the mod on).
 The co-op save file is "KH2 Coop saves\\KHIIFM_WW.png" in the game folder (next to
-"KINGDOM HEARTS II FINAL MIX.exe"). The first LOAD (CO-OP) makes it as a copy of all
-your saves. You already have one from the last test: keep it, it holds your co-op
-progress. Saves made in co-op go only there, never to your Steam save; saves made
-after a normal LOAD go only to your Steam save.
+"KINGDOM HEARTS II FINAL MIX.exe"). If it is missing, the first LOAD (CO-OP) or Co-op
+NEW GAME makes an empty one. You already have one from the last test: keep it, it
+holds your co-op progress. Saves made in co-op go only there, never to your Steam
+save; saves made after a normal LOAD go only to your Steam save.
 
 Update (every new build)
 Replace BOTH the "KH2 Coop" folder AND kh2coop.ini: the settings change too.

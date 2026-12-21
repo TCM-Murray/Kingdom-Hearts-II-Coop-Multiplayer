@@ -100,8 +100,9 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 
 ![The title screen with the LOAD (CO-OP) row](docs/images/title-load-coop.png)
 
-- **LOAD (CO-OP)** loads and saves the co-op save file, `KH2 Coop saves\KHIIFM_WW.png` in the game folder (next to the game's exe), and turns co-op on. The first time, the file starts as a copy of your normal saves.
-- **NEW GAME** and **LOAD** use your normal Steam saves. The mod stays off, and the game plays as plain KH2.
+- **LOAD (CO-OP)** loads and saves the co-op save file, `KH2 Coop saves\KHIIFM_WW.png` in the game folder (next to the game's exe), and turns co-op on. If the file is missing, the game makes an empty one, so the first LOAD (CO-OP) shows an empty list.
+- **NEW GAME** first asks for a Play Style. **Single Player** uses your normal Steam saves with the mod off; **Co-op** starts a new game in the co-op save file with co-op on (a save made in such a game isn't tested yet).
+- **LOAD** uses your normal Steam saves. The mod stays off, and the game plays as plain KH2.
 - Co-op saves never contain the second Sora, so they load like any other save. Playing in co-op never writes your normal saves.
 - The co-op save file holds 98 saves, not 99. Saving into the last empty slot crashes the game; saving over a slot works (1.237).
 

@@ -6336,3 +6336,11 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   byte-identical. No smoke start: the ini is identical and `avatar_link.*` / `kh2coop.cpp` have no commits since it.
   Rows touched: TODO 'Where session 116 ends', 5.41 (its commit); DEBT_REVIEW section 4, step 4 (the zip; 5.41's
   commit).
+- Advisor (done check): the three asks are done, but the zip isn't 'ready' yet: grep the install text and README for
+  the old 'first LOAD (CO-OP) copies your saves' (both had it), then one two-copy bench on a40e047bfda8 (every run
+  this session was one copy, stopped at co-op ON; the friend's session loads through LOAD (CO-OP) with a peer); add
+  the guard's premise as a finding (F1501); a 0-byte co-op file, which the game would delete itself, is now refused
+  until deleted by hand (noted in 5.41). Fixed: `tools/package_friend.py`'s INSTALL text and README (NEW GAME's Play
+  Style; a missing co-op file starts empty); repack + host_swap again: `dist/friend-pc-a40e047bfda8.zip`, 73.29 MB,
+  the ini byte-identical to the last host zip's, only INSTALL.txt changed. Rows touched: TODO 5.41; VERIFIED_OFFSETS
+  F1501 (new). The two-copy bench waits for your OK.
