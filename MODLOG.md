@@ -6148,3 +6148,10 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   the zip: the 53.5 above was MiB). The game's own table is 1900 rows then 8 bytes of 0xCD; the patcher's 1961 rows
   and nothing after (F1491 reworded the same day). The slow starts rule out a lasting cost, not a one-time cost of
   the Build's first write (Roxas's 916 MB among it): the friend may see one slow first start after their Build.
+- Your word: the friend hosts this second run, you join. e633151: INSTALL.txt's Roxas note now fits either role (the
+  joining player plays Roxas, both PCs click Build). `repack.py` once more (only INSTALL.txt differs), then
+  `host_swap.py`: `dist/friend-pc-7c5a06474f44.zip`, 73.4 MB, ROLE=host, the ini byte-identical to the last host
+  package's. `kh2coop.cpp` / `avatar_link.cpp` changed since that package (the Roxas branch), so a smoke start ran
+  (your OK): the zip's ini alone next to the exe, no `KH2COOP_` environment: 'role HOST', build 7C5A0647, over Steam
+  waiting for a friend; closed, the ini removed (`kh2coop_player.ini` untouched), the log in `build/smoke/`. You join
+  with `build/local_tools/start_client.bat`.
