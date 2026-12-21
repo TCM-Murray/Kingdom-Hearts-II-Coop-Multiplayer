@@ -15,10 +15,14 @@
 //   +0x3724..0x3728 the battle-level bits (TODO 1.284, your word 2026-11-25; L2059): each room load sums the world's
 //                   level from them after CommitLocation, so the friend's enemies get the host's HP and EXP
 //   +0x24A0..0x24F0 Puzzle Pieces, one bit each (TODO 5.43, L2096): shared both ways, never removed (below)
-// Left out: the area +0x4038 (TODO 5.32), and everything per player (characters, items, munny, EXP).
+//   +0x4038..0x419C the world flags (TODO 5.32, your picks 2026-11-25 and 2026-12-21): their bits, the queue of flags
+//                   the World Map still has to run (+0x4058, count +0x4157: it plays their talks, e.g. Chip and
+//                   Dale's), and what they wrote. +0x419C on is per save (L2092). Bits and queue go together: with
+//                   the bit set, the game's own setter never queues the flag again (L2078).
+// Left out: the room puzzles' save flags +0x2400 (TODO 5.32), and everything per player (characters, items, munny, EXP).
 // Here:
 //   host:   while in a room or in a load up to 30 s after one, compares these areas with what it sent last, every 10
-//           frames. On a change it sends the whole block (8539 bytes) in 9 parts of up to 1024
+//           frames. On a change it sends the whole block (8895 bytes) in 9 parts of up to 1024
 //           ("KH2U", one generation number for the block), and again every 3 s, as Steam may drop a part.
 //   friend: keeps the last complete block. Just before each of our room loads (CommitLocation, exe+0x152BE0, which
 //           every load path calls and which reads the programs from +0x10) it writes the block over our save's
@@ -124,11 +128,15 @@ constexpr Area kAreas[] = {
     {0x10, 0x1C80, "room programs"},     {0x1C90, 0x260, "story flags"},  {0x1EF0, 0xE0, "script bits and pairs"},
     {0x22F8, 0x98, "rooms visited"},     {0x2390, 0x1C, "script bits"},   {0x23AC, 0x34, "chests"},
     {0x23EC, 0x13, "world bytes"},       {0x3FEC, 0x4C, "world records"}, {0x3724, 4, "battle levels"},
-    {0x24A0, 0x50, "puzzle pieces"},
+    {0x24A0, 0x50, "puzzle pieces"},     {0x4038, 0x164, "world flags"},
 };
 constexpr int kAreaCount = sizeof(kAreas) / sizeof(kAreas[0]);
 constexpr std::uint32_t kChestsOffset = 0x23AC, kChestsSize = 0x34;
 constexpr std::uint32_t kPiecesOffset = 0x24A0, kPiecesSize = 0x50;
+constexpr std::uint32_t kWorldOffset = 0x4038, kQueue = 0x20, kQueueMax = 0xFF, kQueueCount = 0x11F;  // from kWorldOffset
+constexpr std::uintptr_t kWorldTable = 0x2A24F48;  // ptr: s32 count at +4, rows of 0x10 from +8, u8 flag id at +0 (L2081)
+constexpr std::uint32_t kHudRow = 0x161;           // from kWorldOffset: save+0x4199, the HUD parts' row (0 = none)
+constexpr std::uintptr_t kHudTable = 0x2AE5B58;    // ptr: s32 count at +4, rows of 0x18 from +8, s32 id at +0
 constexpr std::uint32_t kFlagsOffset = 0x1C90, kFlagsSize = 0x260, kWorldFlags = 0x20;
 
 constexpr std::uint32_t BlockSize() {
@@ -471,6 +479,45 @@ void GiveChest(std::uint16_t bit, const char* who) {
     MarkChest(bit);
 }
 
+// The ids (0-255) of one of the game's tables: a pointer at `table`, s32 count at +4, rows from +8, the id first.
+template <typename Id>
+bool TableIds(std::uintptr_t table, std::uintptr_t rowSize, bool (&known)[256]) {
+    std::uintptr_t at = ReadAt<std::uintptr_t>(ExeBase() + table);
+    std::int32_t rows = 0;
+    if (!at || !ReadAny(at + 4, &rows) || rows <= 0 || rows > 256) return false;
+    for (std::int32_t i = 0; i < rows; ++i) {
+        Id id {};
+        if (!ReadAny(at + 8 + rowSize * static_cast<std::uintptr_t>(i), &id)) return false;
+        if (id >= 0 && id < 256) known[id] = true;
+    }
+    return true;
+}
+
+// Every id in the host's world flags is in our tables: the World Map (a queued flag) and the HUD's setup
+// (exe+0x3F0B70) read the row they look up without a null check.
+bool WorldKnown(const std::uint8_t* world) {
+    bool flags[256] = {}, huds[256] = {};
+    if (world[kHudRow] && (!TableIds<std::int32_t>(kHudTable, 0x18, huds) || !huds[world[kHudRow]])) return false;
+    if (world[kQueueCount] && !TableIds<std::uint8_t>(kWorldTable, 0x10, flags)) return false;
+    for (std::uint32_t i = 0; i < world[kQueueCount]; ++i)
+        if (!flags[world[kQueue + i]]) return false;
+    return true;
+}
+
+// After the copy: the flags our own game queued that the host's block doesn't have yet (both games run the same event,
+// ours a moment earlier) keep their bit and their place in the queue, or the World Map would never play their talk.
+void KeepOwnQueued(const std::uint8_t* before) {
+    std::uint8_t* world = reinterpret_cast<std::uint8_t*>(Save() + kWorldOffset);
+    for (std::uint32_t i = 0; i < before[kQueueCount]; ++i) {
+        std::uint8_t id = before[kQueue + i];
+        std::uint8_t mask = static_cast<std::uint8_t>(1 << (id % 8));
+        if ((world[id / 8] & mask) || world[kQueueCount] >= kQueueMax) continue;
+        world[id / 8] |= mask;
+        world[kQueue + world[kQueueCount]++] = id;
+        Log("story sync: our world flag %u, which the host's block doesn't have yet, still waits for the World Map", id);
+    }
+}
+
 int FindMine(std::uint16_t bit) {
     for (int i = 0; i < g_mineCount; ++i)
         if (g_mine[i].bit == bit) return i;
@@ -780,10 +827,18 @@ void __fastcall HookCommitLocation(void* packet) {
                 std::uint32_t perArea[kAreaCount];
                 std::uint32_t total = Differ(ours, g_hostBlock, perArea);
                 std::uint32_t at = 0;
+                bool worldOk = WorldKnown(g_hostBlock + InBlock(kWorldOffset));
+                if (!worldOk) {
+                    static int logged = 0;
+                    if (logged++ < 10)
+                        Log("story sync: an id in the host's world flags isn't in our tables: our world flags stay");
+                }
                 for (const Area& a : kAreas) {
-                    std::memcpy(reinterpret_cast<void*>(Save() + a.offset), g_hostBlock + at, a.size);
+                    if (a.offset != kWorldOffset || worldOk)
+                        std::memcpy(reinterpret_cast<void*>(Save() + a.offset), g_hostBlock + at, a.size);
                     at += a.size;
                 }
+                if (worldOk && !g_accepted) KeepOwnQueued(ours + InBlock(kWorldOffset));
                 if (!g_accepted) {  // Continue Playing: the host's pieces replace ours (your pick 2026-12-21)
                     std::uint8_t* pieces = reinterpret_cast<std::uint8_t*>(Save() + kPiecesOffset);
                     for (std::uint32_t i = 0; i < kPiecesSize; ++i) pieces[i] |= ours[InBlock(kPiecesOffset) + i];
