@@ -6225,3 +6225,21 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   `cmd_other_sora.yml` (comments) and the five `CA01_MS204` label pictures (ROXAS). No smoke start: the ini is
   byte-identical to the last host zip's and `avatar_link.cpp` / `kh2coop.cpp` have no commits since it. Rows touched:
   TODO 'Where session 116 ends'; DEBT_REVIEW section 4, step 4 (the zip).
+- Your question: the Alpha as a Mods Manager mod, and the role picked in game ('every game a Host, joining makes the
+  Client'). That is DECISIONS row 397 (2026-12-07); today's code does the opposite: the role is fixed at start (`ROLE`,
+  else `PEER=auto`), with `PEER=steam` and no `ROLE` a game starts as the friend, a host ignores Join Game, only a host
+  with co-op on is joinable, and with no `PEER` the link never starts. Code survey: 24 `Init(bool host)` functions take
+  the role at start (20 keep a `g_host` copy), 14 files ask `AvatarLinkIsHost()` live; one-role hooks in
+  `companion_heal`, `follow`, `companion_sync`, `spawn_sync`, `game_over`; no hook is made after startup today; title-time
+  readers that would take 'undecided' as the client: `solo_copy.cpp:483` (the look swap), `target_row.cpp`. Steamworks
+  docs (read by an agent): a closed game gets the `connect` string on its command line (said for invites), no host ID
+  mentioned; ours is `+kh2coop`, and Steam starts the 1.5+2.5 launcher first (L2435). OpenKH: Mods Manager installs a
+  mod from its GitHub repository by name, and its patcher copies `type: internal` sources from the player's own
+  extracted game (`OpenKh.Patcher/PatcherProcessor.cs` 229-307), a lead for shipping no game files. Your word: Radmin
+  follows the same rule. Advisor: plan, don't build; ask whether the role may change on a return to the title or only by
+  a restart (it sizes the work); 7.6 waits for the two-PC run or your word. Rows touched: TODO 7.6; VERIFIED_OFFSETS
+  L2435 (new); DECISIONS row 397 (your Radmin word).
+- Your pick: the role changes only by restarting the game (so it holds through the title, a link loss and the
+  reconnect); DECISIONS row 397 and TODO 7.6 updated. Your view: latency is the same whoever hosts, only the client
+  feels it. My note: the trip time is, but the host sends about 2.5 times as much (docs/BANDWIDTH.md: host median 43
+  KB/s, p99 153; client 17, p99 29) and its leg carried the 11-20 one-sided jitter, so the steadier upload should host.
