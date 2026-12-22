@@ -191,6 +191,9 @@ class Editor : Form
             || Scene.Clock(loop, 230, false) != (130, 1) || Scene.Clock(loop, 231, false) != (41, 1) || Scene.Clock(loop, 320, false) != (130, 1)
             || Scene.Clock(mixed, 180, true) != (76, 1) || Scene.Clock(mixed, 181, true) != (27, 1))
             throw new Exception("the motion's clock");
+        // The view angle of he_event_105's shot at frame 37, whose first key comes 13 frames in: it holds until then.
+        var angle = new List<OpenKh.Kh2.Ard.Event.CameraKeys> { new() { Interpolation = OpenKh.Kh2.Motion.Interpolation.Hermite, KeyFrame = 221, Value = 37.942f }, new() { Interpolation = OpenKh.Kh2.Motion.Interpolation.Hermite, KeyFrame = 256, Value = 36.356f } };
+        if (Scene.Value(angle, 0) != 37.942f || Scene.Value(angle, 12) != 37.942f || Scene.Value(angle, 14) is not (< 37.942f and > 36.356f)) throw new Exception("the camera before its first key");
         Matrix4x4[] Pose(string anb, string mdlx, double frame)
         {
             var data = Path.Combine(Program.OpenKh, "data", "kh2");

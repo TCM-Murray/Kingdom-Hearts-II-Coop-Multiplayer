@@ -180,7 +180,9 @@ public class Scene
         .MaxBy(g => g.StartFrame) is { } g ? g.Flag != 0 : null;
 
     static readonly MethodInfo Key = typeof(OpenKh.Game.Events.EventPlayer).GetMethod("GetCameraValue", BindingFlags.NonPublic | BindingFlags.Static);
-    static float Value(List<CameraKeys> keys, int frame) => (float)(double)Key.Invoke(null, new object[] { frame / 30.0, keys, null });
+    // Until a shot's first key its value holds (keys count 512ths of a second): OpenKH draws the curve on backwards from it.
+    public static float Value(List<CameraKeys> keys, int frame) => keys.Count > 1 && (frame / 30.0 + 1 / 60.0) * 512 < keys[0].KeyFrame ? keys[0].Value
+        : (float)(double)Key.Invoke(null, new object[] { frame / 30.0, keys, null });
     public (Vector3 At, Vector3 Look, float Fov)? Camera(int frame)
     {
         var shot = Script.OfType<SeqCamera>().LastOrDefault(c => c.FrameStart <= frame && frame < c.FrameEnd);
