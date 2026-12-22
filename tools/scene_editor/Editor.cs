@@ -112,6 +112,11 @@ class Editor : Form
             return 0;
         }
         if (args.FirstOrDefault() == "--scan") return Scan(stage, scenes, args[1]);
+        if (args.FirstOrDefault() == "--pictures")
+        {
+            var (saved, seen, scan) = (new MovesFile(Program.Moves), Looked(), SceneEditor.Overlaps.Read());
+            return Page.Make(stage, Some(scenes, args[1]), s => saved.Of(s.Name), (kind, s) => ToDecide(kind, s, saved, seen, scan));
+        }
         Application.EnableVisualStyles();
         using var form = new Editor(stage, scenes);
         form.Show();
@@ -129,6 +134,10 @@ class Editor : Form
         ? scenes.Where((_, i) => i % int.Parse(n) == int.Parse(k)).ToList() : scenes.Where(s => what.Split(',').Contains(s.Name)).ToList();
 
     static HashSet<string> Looked() => new(File.Exists(CheckedPath) ? File.ReadAllLines(CheckedPath) : Array.Empty<string>());
+    const string BothLookRight = " closeups";  // after a scene's name in checked.txt: its close-ups stay as they are
+    static bool ToDecide(string kind, Scene s, MovesFile file, HashSet<string> looked, Dictionary<string, Overlaps.Row> scanned) => kind == "spots"
+        ? scanned.ContainsKey(s.Name) && !file.Of(s.Name).Moved && !looked.Contains(s.Name)
+        : CloseUp(s) && file.Of(s.Name).CloseUps == "" && !looked.Contains(s.Name + BothLookRight);
 
     // --scan: with everyone at the automatic spots, prints overlaps.txt's lines.
     static int Scan(Stage stage, List<Scene> scenes, string what)
@@ -228,6 +237,13 @@ class Editor : Form
         var gone = new MovesFile(path).Of("d");
         if (gone.Shown("sora", 0) != null || gone.OfSora(false, "P_EX100", 0) != null || gone.OfSora(true, "P_EX100", 4) == null || gone.OfSora(true, "P_EX100", 5) != null || gone.OfSora(true, "P_EX100", 9) == null)
             throw new Exception("a hidden character shows, or one that isn't doesn't");
+        // A choice on a page changes its own part of the scene's lines only, and choosing the first way takes it back.
+        var had = MovesFile.Of(new[] { "e P_EX030 1 2 3 4", "e P_EX030 hide 5 9", "e closeup sora" });
+        var spots = Page.Choose("spots", had, new("", "", new[] { "e roxas -90 0 0 0 5 9" }));
+        var closeUp = Page.Choose("closeups", spots, new("", "", new[] { "e closeup roxas" }));
+        if (string.Join("|", closeUp.Lines("e")) != "e P_EX030 1 2 3 4|e P_EX030 hide 5 9|e roxas -90 0 0 0 5 9|e closeup roxas"
+            || !Page.Choose("spots", spots, new("", "", had.Lines("e").ToArray())).Lines("e").SequenceEqual(had.Lines("e")))
+            throw new Exception("a page's choice: " + string.Join("|", closeUp.Lines("e")));
         // Ticked after the move, "Only this shot" takes it out of the others.
         var late = new SceneLines { Whole = { ["roxas"] = new(70, 0, 0, 0), ["sora"] = new(5, 0, 0, 0) } };
         late.OnlyIn("roxas", 30, 60, new(80, 0, 0, 0));
@@ -328,7 +344,7 @@ class Editor : Form
         {
             if (filling || stage.Scene == null) return;
             if (fine.Checked) looked.Add(stage.Scene.Name); else looked.Remove(stage.Scene.Name);
-            File.WriteAllLines(CheckedPath, looked.Order());
+            KeepLooked();
         };
         FormClosing += (_, e) => { e.Cancel = !MayLeave(); if (!e.Cancel) stage.Exit(); };
 
@@ -337,13 +353,14 @@ class Editor : Form
         Controls.Add(search);
         Controls.Add(filter);
         // Bottom rows stack upwards: the last one added is the lowest.
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 430 };
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 462 };
         bottom.Controls.Add(Row(note));
         bottom.Controls.Add(Row(Name("Close-ups show"), closeUps));
         bottom.Controls.Add(Row(Name("Character"), who, only));
         bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1], mirror, hide));
         bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => Change(null))));
         bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before));
+        bottom.Controls.Add(Row(Button("Suggested spots...", () => OpenPages("spots")), Button("Pick close-ups...", () => OpenPages("closeups"))));
         bottom.Controls.Add(Row(free));
         bottom.Controls.Add(Row(fine, Button("Save", Save), Button("Next scene", NextScene)));
         Button fast = null;
@@ -369,7 +386,7 @@ class Editor : Form
         var moved = file.Scenes();
         bool Fits(Scene s) => filter.SelectedIndex switch
         {
-            0 => scanned.ContainsKey(s.Name) && !moved.Contains(s.Name) && !looked.Contains(s.Name),
+            0 => ToDecide("spots", s, file, looked, scanned),
             1 => !moved.Contains(s.Name) && !looked.Contains(s.Name),
             2 => moved.Contains(s.Name),
             3 => looked.Contains(s.Name),
@@ -518,15 +535,16 @@ class Editor : Form
         Select("roxas");
         only.Checked = here;
         UseWaitCursor = true;
-        var place = checker.Suggest(moves, only.Checked ? shot : null, stage.Blocked);
+        var place = checker.Suggest(moves, only.Checked ? new[] { shot } : null, stage.Blocked);
         UseWaitCursor = false;
         lastEdit = -1;
         Change(place);
     }
 
+    public static string NameOf(string model) => Scene.IsSora(model) ? "Sora" : Known.GetValueOrDefault(model, model);
     void Tell() => note.Text = overlaps.Count == 0 ? "Roxas stands in nobody on camera." :
         $"Roxas stands in someone for {overlaps.Count * checker.Step:0.#} s: " + string.Join(", ", overlaps.GroupBy(o => o.Who)
-            .Select(g => $"{(Scene.IsSora(g.Key) ? "Sora" : Known.GetValueOrDefault(g.Key, g.Key))} from frame {g.Min(o => o.Frame)}"));
+            .Select(g => $"{NameOf(g.Key)} from frame {g.Min(o => o.Frame)}"));
 
     void NextOverlap()
     {
@@ -551,6 +569,49 @@ class Editor : Form
 
     // The mod's copies too: the game reads its own again at the next scene start.
     void Store(string scene, SceneLines lines) => file.Save(scene, lines, Program.Folders.ModMoves());
+    void KeepLooked() => File.WriteAllLines(CheckedPath, looked.Order());
+
+    void OpenPages(string kind)
+    {
+        var byName = scenes.ToLookup(s => s.Name);
+        var all = Page.All(kind).Where(p => byName.Contains(p.Scene)).ToArray();
+        var pages = all.Where(p => ToDecide(kind, byName[p.Scene].First(), file, looked, scanned))
+            .OrderByDescending(p => kind == "spots" ? scanned[p.Scene].Seconds : 0).ThenBy(p => p.Title).ToArray();
+        if (pages.Length > 0) { new Review(kind, pages, (p, way) => Choose(kind, p, way), p => Adjust(kind, p)).Show(); return; }
+        if (all.Length > 0) { MessageBox.Show(this, "All of them are decided.", Text); return; }
+        if (MessageBox.Show(this, "The pictures aren't made yet. Make them now? It takes some minutes, in the background; then press this button again.", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        for (int k = 0; k < 4; ++k) Process.Start(new ProcessStartInfo(Environment.ProcessPath, $"--pictures {k}/4") { CreateNoWindow = true });
+    }
+
+    void Choose(string kind, Page page, int way)
+    {
+        Store(page.Scene, Page.Choose(kind, file.Of(page.Scene), page.Ways[way]));
+        var mark = page.Scene + (kind == "spots" ? "" : BothLookRight);
+        if (way == 0) looked.Add(mark); else looked.Remove(mark);  // the first way: as it is now
+        KeepLooked();
+        if (stage.Scene?.Name == page.Scene && !changed)
+        {
+            moves = file.Of(page.Scene);
+            undo.Clear();
+            checkAt = now;
+            filling = true;
+            fine.Checked = looked.Contains(page.Scene);
+            filling = false;
+            ShowMove();
+        }
+        Fill();
+    }
+
+    void Adjust(string kind, Page page)
+    {
+        Open(scenes.First(s => s.Name == page.Scene));
+        if (stage.Scene.Name != page.Scene) return;
+        Step(page.Frames[0]);
+        lastEdit = -1;
+        if (kind == "spots" && !moves.Moved) Edit(_ => moves = Page.Choose(kind, moves, page.Ways[1]));
+        Activate();
+    }
+
 
     void Step(int frames) { playing = false; at = Math.Clamp(Math.Floor(at) + frames, 0, time.Maximum); }
     void Cut(int way)

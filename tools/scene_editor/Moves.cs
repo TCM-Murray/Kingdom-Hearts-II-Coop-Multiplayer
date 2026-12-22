@@ -50,6 +50,7 @@ public class SceneLines
     public List<Shot> Shots = new();
     public string CloseUps = "";  // "sora" or "roxas": only that one in the close-ups; "": both
 
+    public bool Moved => Whole.Count > 0 || Shots.Count > 0;
     public Placing OfScene(string who) => Whole.GetValueOrDefault(who, who == "roxas" ? Placing.Automatic : Placing.None);
     public Placing Of(string who, int frame) => Shots.Find(s => s.Has(who, frame))?.Move ?? OfScene(who);
     public Placing Shown(string who, int frame) => Of(who, frame) is { Hide: false } p ? p : null;  // null: hidden
@@ -118,11 +119,11 @@ public class MovesFile
     }
     static string SceneOf(string line) => Read(line, new());
 
-    public SceneLines Of(string scene)
+    public SceneLines Of(string scene) => Of(lines.Where(l => SceneOf(l) == scene));
+    public static SceneLines Of(IEnumerable<string> oneScene)
     {
         var found = new SceneLines();
-        foreach (var l in lines)
-            if (SceneOf(l) == scene) Read(l, found);
+        foreach (var l in oneScene) Read(l, found);
         return found;
     }
 

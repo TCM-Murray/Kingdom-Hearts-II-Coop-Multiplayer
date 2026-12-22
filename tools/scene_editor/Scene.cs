@@ -182,6 +182,11 @@ public class Scene
     }
 
     public IEnumerable<int> CameraCuts() => Script.OfType<SeqCamera>().Select(c => (int)c.FrameStart).Distinct().Order();
+    public IEnumerable<(int From, int To)> Shots()
+    {
+        var cuts = CameraCuts().Append(0).Append(End).Distinct().Order().ToArray();
+        return cuts.Zip(cuts.Skip(1));
+    }
     public bool? MapGroup(int group, int frame) => Script.OfType<BgGrupe>().Where(g => g.No == group && g.StartFrame <= frame)
         .MaxBy(g => g.StartFrame) is { } g ? g.Flag != 0 : null;
 

@@ -9,6 +9,7 @@ namespace SceneEditor;
 // "Cutscene editor.bat"              the editor
 //   --shot <scene> <frame,...> <out>  pictures of a scene, no window to click (out_<frame>.png)
 //   --scan <scene,...> | <k>/<n>      where Roxas stands in someone; overlaps.txt is all n parts' lines, sorted
+//   --pictures <scene,...> | <k>/<n>  the pages behind "Suggested spots" and "Pick close-ups", for the scenes still to decide
 //   --speed <scene> <frame> [2|4]     plays 10 seconds from there, so many times as fast, and tells how smoothly
 //   --survey                          counts: scenes with a path, a turn, a move over a cut
 //   --check                           self-test

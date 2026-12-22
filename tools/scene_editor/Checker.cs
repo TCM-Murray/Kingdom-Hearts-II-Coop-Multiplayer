@@ -89,6 +89,10 @@ public class Checker
         return worst;
     }
 
+    // The moments of a shot with Sora's close-up model on camera, a third of him or more.
+    public List<int> CloseUps(int from, int to) => moments.Where(m => m.Frame >= from && m.Frame < to && m.Bodies.Any(b => b.Sora
+        && Scene.IsCloseUp(b.Name) && World(b, Stand(b, Placing.None)).Count(p => Sees(m.View, p)) * 3 >= b.Points.Length)).Select(m => m.Frame).ToList();
+
     public List<Overlap> Overlaps(SceneLines moves)
     {
         var found = new List<Overlap>();
@@ -102,15 +106,15 @@ public class Checker
 
     // Tries places around Sora; best first come those free of others, not hiding anyone, on Sora's floor and near him.
     // blocked: whether a wall or a step is between Sora's place and the new one (Stage).
-    // shot: for these frames only; else for all that have no line of their own.
-    public Placing Suggest(SceneLines moves, (int From, int To)? shot, Func<Vector3, Vector3, bool> blocked)
+    // shots: one place for these; null: for all that have no line of their own.
+    public Placing Suggest(SceneLines moves, (int From, int To)[] shots, Func<Vector3, Vector3, bool> blocked)
     {
-        var some = moments.Where(m => shot is { } s ? m.Frame >= s.From && m.Frame < s.To : !moves.Shots.Any(l => l.Has("roxas", m.Frame))).ToList();
-        var now = shot is { } at ? moves.Of("roxas", at.From) : moves.OfScene("roxas");  // his turn and mirroring stay
+        var some = moments.Where(m => shots != null ? shots.Any(s => m.Frame >= s.From && m.Frame < s.To) : !moves.Shots.Any(l => l.Has("roxas", m.Frame))).ToList();
+        var now = shots != null ? moves.Of("roxas", shots[0].From) : moves.OfScene("roxas");  // his turn and mirroring stay
         var tries = from away in new[] { 70, 90, 110, 140, 170, 210 }
                     from angle in Enumerable.Range(0, 24)
                     let r = angle * 15 * MathF.PI / 180
-                    select now with { Side = MathF.Round(MathF.Cos(r) * away), Forward = MathF.Round(MathF.Sin(r) * away), Up = 0 };
+                    select now with { Side = MathF.Round(MathF.Cos(r) * away) + 0f, Forward = MathF.Round(MathF.Sin(r) * away) + 0f, Up = 0 };  // + 0: no -0
         var walls = some.SelectMany(m => m.Bodies.Where(b => b.Sora).Select(b => b.Spot))
             .DistinctBy(s => ((int)(s.At.X / 40), (int)(s.At.Z / 40), (int)(s.Along / 30))).Take(12).ToArray();
         // Mirrored, the line that puts his body at a place is another one (Placing.Flip), as it is in the middle of these moments.

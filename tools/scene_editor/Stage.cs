@@ -336,6 +336,7 @@ public class Stage : OpenKhGame
     BasicEffect lines;
     void Mark()
     {
+        if (Marked == "") return;  // a prop's name is "" too
         var points = new List<VertexPositionColor>();
         var see = View.World * View.Projection;
         void Line(Vector3 a, Vector3 b)
@@ -432,6 +433,15 @@ public class Stage : OpenKhGame
     }
     public static Vector3 Centre(IEnumerable<Matrix4x4> bones) => bones.Aggregate(Vector3.Zero, (sum, b) => sum + b.Translation) / bones.Count();
 
+    static System.Drawing.Bitmap Picture(Color[] pixels, int w, int h)
+    {
+        var full = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        var bits = full.LockBits(new(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.WriteOnly, full.PixelFormat);
+        System.Runtime.InteropServices.Marshal.Copy(pixels.Select(p => p.R << 16 | p.G << 8 | p.B).ToArray(), 0, bits.Scan0, pixels.Length);
+        full.UnlockBits(bits);
+        return full;
+    }
+
     public string Where(string who)  // for --shot's report
     {
         int id = Scene.Actors.Keys.FirstOrDefault(k => who == "roxas" ? Scene.IsSora(Scene.NameOf(k)) : Scene.NameOf(k) == who, -1);
@@ -439,12 +449,19 @@ public class Stage : OpenKhGame
         return actors.TryGetValue(id, out var a) && a.IsVisible ? $"{who} {a.ObjectName} at ({a.Position.X:0}, {-a.Position.Y:0}, {-a.Position.Z:0})" : $"{who} not shown";
     }
 
-    public void SavePicture(string file)
+    public void SavePicture(string file, int wide = 0)  // wide: a JPEG of that width
     {
         int w = GraphicsDevice.PresentationParameters.BackBufferWidth, h = GraphicsDevice.PresentationParameters.BackBufferHeight;
         var pixels = new Color[w * h];
         GraphicsDevice.GetBackBufferData(pixels);
         for (int i = 0; i < pixels.Length; ++i) pixels[i].A = 255;
+        if (wide > 0)
+        {
+            using var full = Picture(pixels, w, h);
+            using var small = new System.Drawing.Bitmap(full, wide, h * wide / w);
+            small.Save(file, System.Drawing.Imaging.ImageFormat.Jpeg);
+            return;
+        }
         using var t = new Texture2D(GraphicsDevice, w, h);
         t.SetData(pixels);
         using var f = File.Create(file);
