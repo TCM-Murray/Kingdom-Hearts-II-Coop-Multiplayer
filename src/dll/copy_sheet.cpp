@@ -42,8 +42,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uintptr_t kSheetSize = 0x278;
-constexpr std::uintptr_t kSheetRecord = 0x250, kSheetChar = 0x260, kSheetUsers = 0x264, kSheetOwner = 0x268;
-constexpr std::uintptr_t kSheetMp = 0x180, kSheetMaxMp = 0x184;  // F38
+constexpr std::uintptr_t kSheetRecord = 0x250;
 constexpr std::int32_t kPinnedUsers = 0x40000000;
 constexpr std::uintptr_t kSheetInit = 0x3C0010;     // (sheet): zeroes, defaults, one user, the ability block (L1977)
 constexpr std::uintptr_t kSheetBuild = 0x3C1D90;    // (sheet, record or 0 = +0x250's) (L1978)
@@ -155,8 +154,8 @@ void LiveHpMp() {
     if (Mode() == 2) {
         std::uintptr_t sora = 0, sheet = 0;
         if (!ReadAny(Exe(game::kListHead), &sora) || !sora || !ReadAny(sora + game::kActorStats, &sheet) || !sheet ||
-            !ReadAny(sheet, &hp) || !ReadAny(sheet + 4, &max) || !ReadAny(sheet + kSheetMp, &mp) ||
-            !ReadAny(sheet + kSheetMaxMp, &maxMp))
+            !ReadAny(sheet, &hp) || !ReadAny(sheet + 4, &max) || !ReadAny(sheet + game::kSheetMp, &mp) ||
+            !ReadAny(sheet + game::kSheetMaxMp, &maxMp))
             return;
     } else {
         PeerPose peer;
@@ -170,8 +169,8 @@ void LiveHpMp() {
     std::memcpy(g_sheet + 0, &(hp = hp < 1 ? 1 : hp > max ? max : hp), 4);
     std::memcpy(g_sheet + 4, &max, 4);
     if (maxMp < 1) return;
-    std::memcpy(g_sheet + kSheetMp, &(mp = mp < 0 ? 0 : mp > maxMp ? maxMp : mp), 4);
-    std::memcpy(g_sheet + kSheetMaxMp, &maxMp, 4);
+    std::memcpy(g_sheet + game::kSheetMp, &(mp = mp < 0 ? 0 : mp > maxMp ? maxMp : mp), 4);
+    std::memcpy(g_sheet + game::kSheetMaxMp, &maxMp, 4);
 }
 
 // Gives `copy` our sheet while its +0x5C0 is still our Sora's (shared). True once it's on ours.
@@ -183,7 +182,7 @@ bool Swap(std::uintptr_t copy) {
     if (!raw) return false;  // no record yet: the shared sheet until one comes
     std::int32_t users = 0;
     bool ok = ReadAny(Exe(game::kListHead), &sora) && sora && ReadAny(sora + game::kActorStats, &soraSheet) && shared &&
-              shared == soraSheet && ReadAny(shared + kSheetUsers, &users) && users >= 2;
+              shared == soraSheet && ReadAny(shared + game::kSheetUsers, &users) && users >= 2;
     if (!ok) {
         if (g_refused != copy && g_logs++ < 40)
             Log("copy sheet: the copy's sheet %p isn't our Sora's (%p, users %d): left as it is",
@@ -199,15 +198,15 @@ bool Swap(std::uintptr_t copy) {
         return false;
     }
     reinterpret_cast<PFN_Sheet>(Exe(kSheetInit))(Sheet());
-    *reinterpret_cast<std::int32_t*>(g_sheet + kSheetUsers) = kPinnedUsers;  // before anything that can fault
-    *reinterpret_cast<std::int32_t*>(g_sheet + kSheetChar) = 1;
+    *reinterpret_cast<std::int32_t*>(g_sheet + game::kSheetUsers) = kPinnedUsers;  // before anything that can fault
+    *reinterpret_cast<std::int32_t*>(g_sheet + game::kSheetChar) = 1;
     *reinterpret_cast<std::uint32_t*>(g_sheet + kSheetRecord) = record;
     Build(raw);
-    *reinterpret_cast<std::uint32_t*>(g_sheet + kSheetOwner) = encode(copy);
+    *reinterpret_cast<std::uint32_t*>(g_sheet + game::kSheetOwner) = encode(copy);
     LiveHpMp();
     *reinterpret_cast<std::uintptr_t*>(copy + game::kActorStats) = Sheet();
     reinterpret_cast<PFN_Sheet>(Exe(game::kSheetRelease))(shared);  // the copy's user of ours; its commit is the game's own
-    *reinterpret_cast<std::uint32_t*>(shared + kSheetOwner) = encode(sora);  // the newest actor built named itself
+    *reinterpret_cast<std::uint32_t*>(shared + game::kSheetOwner) = encode(sora);  // the newest actor built named itself
     g_copy = copy;
     g_built = true;
     Log("copy sheet: the copy %p has its own sheet %p (ours %p, now %d user)", reinterpret_cast<void*>(copy),

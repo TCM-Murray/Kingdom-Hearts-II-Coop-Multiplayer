@@ -673,7 +673,7 @@ bool KitShared(int i) {
 // game's find takes (L1977, F308); 0 with none.
 std::uintptr_t OwnSheet(int c) {
     constexpr int kPoolSheets = 80;
-    constexpr std::uintptr_t kSheetSize = 0x278, kSheetId = 0x260, kSheetUsers = 0x264;
+    constexpr std::uintptr_t kSheetSize = 0x278;
     static_assert((game::kSheetPoolEnd - game::kSheetPool) / kSheetSize == kPoolSheets, "the pool's 80 sheets");
     std::int32_t freeCount = 0;
     if (!ReadAny(Exe(game::kSheetsFree), &freeCount) || freeCount < 0 || freeCount > kPoolSheets) return 0;
@@ -686,7 +686,7 @@ std::uintptr_t OwnSheet(int c) {
     for (int k = 0; k < kPoolSheets; ++k) {
         const std::uintptr_t sheet = Exe(game::kSheetPool) + kSheetSize * k;
         std::int32_t id = 0, users = 0;
-        if (!isFree[k] && ReadAny(sheet + kSheetId, &id) && id == c && ReadAny(sheet + kSheetUsers, &users) && users > 0)
+        if (!isFree[k] && ReadAny(sheet + game::kSheetChar, &id) && id == c && ReadAny(sheet + game::kSheetUsers, &users) && users > 0)
             return sheet;
     }
     return 0;

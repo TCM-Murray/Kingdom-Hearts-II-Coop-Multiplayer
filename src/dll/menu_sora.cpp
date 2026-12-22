@@ -69,7 +69,6 @@ constexpr std::uintptr_t kLayoutStep = 0x192E00; // (root + 0x20) -> the step be
 constexpr std::uintptr_t kRootLayout = 0x20;
 constexpr std::size_t kListSize = 0x90, kEntrySize = 0x20;
 constexpr std::uintptr_t kListRow = 0x88, kEntry = 8, kEntryName = 8, kEntrySheet = 0x18;
-constexpr std::uintptr_t kSheetMp = 0x180, kSheetMaxMp = 0x184;  // F38
 constexpr std::size_t kSheetSize = 0x278;
 
 // The models (F802, L2018).
@@ -206,12 +205,12 @@ void BuildOurs() {
         }
         if (peer.maxMp > 0) {
             std::int32_t mp = Clamp(peer.mp, peer.maxMp);
-            std::memcpy(g_sheet + kSheetMp, &mp, 4);
-            std::memcpy(g_sheet + kSheetMaxMp, &peer.maxMp, 4);
+            std::memcpy(g_sheet + game::kSheetMp, &mp, 4);
+            std::memcpy(g_sheet + game::kSheetMaxMp, &peer.maxMp, 4);
         }
         std::int32_t maxHp = 0, maxMp = 0;
         std::memcpy(&maxHp, g_sheet + 4, 4);
-        std::memcpy(&maxMp, g_sheet + kSheetMaxMp, 4);
+        std::memcpy(&maxMp, g_sheet + game::kSheetMaxMp, 4);
         if (maxHp < 1 || maxMp < 1) why = "no max HP or MP (the box divides by them)";
     }
     if (why) {
@@ -250,7 +249,7 @@ void BuildOurs() {
     if (g_logs++ < 40) {
         std::int32_t v[4] = {};
         std::memcpy(&v[0], g_sheet, 8);
-        std::memcpy(&v[2], g_sheet + kSheetMp, 8);
+        std::memcpy(&v[2], g_sheet + game::kSheetMp, 8);
         Log("menu sora: box of the other Sora built, %d members + ours, step %d (HP %d/%d, MP %d/%d)", count, step,
             v[0], v[1], v[2], v[3]);
     }

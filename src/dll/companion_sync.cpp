@@ -92,7 +92,7 @@ constexpr std::uint32_t kHoldCapMs = 5000;
 constexpr std::uint32_t kStatusFreshMs = 1000;  // the host's companion status this old is no longer copied
 // Status (part 2).
 constexpr std::uint32_t kStatusMagic = 0x5332484B;  // "KH2S"
-constexpr std::uintptr_t kMpCur = 0x180, kMpMax = 0x184, kMpCharge = 0x1C0;  // in the block; charge f32 > 0 = recharging
+constexpr std::uintptr_t kMpCharge = 0x1C0;  // in the block; charge f32 > 0 = recharging
 constexpr int kStatMp = 32;
 constexpr std::uint32_t kDownBit = 4;               // actor+0x9B8 bit 2: KO'd
 constexpr std::uintptr_t kRevive = 0x3C3C30;        // (actor, gain) -> scaled gain: clears the KO, motion 54 -> 55
@@ -604,8 +604,8 @@ void SendStatus() {
             m.objId = ObjIdOf(a);
             m.hp = ReadAt<std::int32_t>(st);
             m.maxHp = ReadAt<std::int32_t>(st + 4);
-            m.mp = ReadAt<std::int32_t>(st + kMpCur);
-            m.maxMp = ReadAt<std::int32_t>(st + kMpMax);
+            m.mp = ReadAt<std::int32_t>(st + game::kSheetMp);
+            m.maxMp = ReadAt<std::int32_t>(st + game::kSheetMaxMp);
             m.charge = ReadAt<float>(st + kMpCharge);
             m.down = Down(a) ? 1 : 0;
             m.hit = PartyHudMemberHit(a);
@@ -657,7 +657,7 @@ void ApplyStatus(std::uintptr_t a, const Member& m) {
         Log("companion sync: the host's %s got up: ours too, HP %d (%s)%s", model, m.hp,
             direct ? "the game's revive call" : "an HP gain, the game's way", Down(a) ? ", STILL KO'd" : "");
     }
-    auto* mp = reinterpret_cast<std::int32_t*>(st + kMpCur);
+    auto* mp = reinterpret_cast<std::int32_t*>(st + game::kSheetMp);
     if (mp[0] != m.mp || mp[1] != m.maxMp || ReadAt<float>(st + kMpCharge) != m.charge) {
         mp[0] = m.mp;
         mp[1] = m.maxMp;
