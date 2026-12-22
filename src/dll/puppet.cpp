@@ -39,11 +39,6 @@ namespace kh2coop {
 namespace {
 
 // Verified (VERIFIED_OFFSETS.md).
-constexpr std::uintptr_t kActorEntity = 0x640;
-constexpr std::uintptr_t kEntityPos = 0x30;          // f32 x, y, z
-constexpr std::uintptr_t kEntitySin = 0x40;          // f32 sin(facing)
-constexpr std::uintptr_t kEntityCos = 0x48;          // f32 cos(facing)
-constexpr std::uintptr_t kEntityAngle = 0x4C;        // f32 facing, radians
 
 // Leads from Volpestyle/kh2-multiplayer, verified by this slice's test.
 constexpr std::uintptr_t kActorMotCtrl = 0x158;       // embedded motion controller
@@ -564,12 +559,12 @@ void DriveMotion(std::uintptr_t actor) {
 std::uintptr_t g_eulerOn = 0;  // the copy we put in the three-angle turn mode (we clear only what we set)
 
 void ApplyTransform(std::uintptr_t actor, const PeerPose& pose) {
-    std::uintptr_t entity = actor + kActorEntity;
-    auto* pos = reinterpret_cast<float*>(entity + kEntityPos);
+    std::uintptr_t entity = actor + game::kActorEntity;
+    auto* pos = reinterpret_cast<float*>(entity + game::kEntityPos);
     pos[0] = pose.pos[0];
     pos[1] = pose.pos[1];
     pos[2] = pose.pos[2];
-    *reinterpret_cast<float*>(entity + kEntityAngle) = pose.angle;
+    *reinterpret_cast<float*>(entity + game::kEntityAngle) = pose.angle;
     // The turn the matrix build reads after the updates (exe+0x3CCB90, F951, F952): the rails' three angles, tilt included,
     // as the peer's body has them, or the facing as a direction.
     auto* mode = reinterpret_cast<std::uint32_t*>(actor + game::kActorFlags);
@@ -586,8 +581,8 @@ void ApplyTransform(std::uintptr_t actor, const PeerPose& pose) {
             Log("puppet: the Sora copy turns by its facing again");
         }
         g_eulerOn = 0;
-        *reinterpret_cast<float*>(entity + kEntitySin) = std::sin(pose.angle);
-        *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(pose.angle);
+        *reinterpret_cast<float*>(entity + game::kEntitySin) = std::sin(pose.angle);
+        *reinterpret_cast<float*>(entity + game::kEntityCos) = std::cos(pose.angle);
     }
     // Leftover movement terms would drag him back toward Sora before our next write.
     std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
@@ -649,10 +644,10 @@ void __fastcall HookRemovePlayerB(void* a, std::uintptr_t actor) {
 // Freezes a Sora copy idle at the spot where the hold began.
 void HoldClone(std::uintptr_t actor) {
     if (g_holdActor != actor) {
-        std::uintptr_t entity = actor + kActorEntity;
-        auto* pos = reinterpret_cast<const float*>(entity + kEntityPos);
+        std::uintptr_t entity = actor + game::kActorEntity;
+        auto* pos = reinterpret_cast<const float*>(entity + game::kEntityPos);
         g_holdPose = PeerPose {0, 0, true, false, {pos[0], pos[1], pos[2]},
-                               *reinterpret_cast<const float*>(entity + kEntityAngle), kMotionIdle};
+                               *reinterpret_cast<const float*>(entity + game::kEntityAngle), kMotionIdle};
         g_settingMotion = true;
         g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), static_cast<int>(kMotionIdle), 0.0f, 0.0f);
         g_settingMotion = false;
@@ -745,7 +740,7 @@ bool CopyHeldByScript(std::uintptr_t actor) {
     // peer's newest place and facing, once those are the capture's (the teleport and the facing come before it there).
     PeerPose now{};
     if (jump && !g_jumpPlaced && AvatarLinkPeerNow(now) && now.hasActor && now.otherBank) {
-        const float* was = reinterpret_cast<const float*>(actor + kActorEntity + kEntityPos);
+        const float* was = reinterpret_cast<const float*>(actor + game::kActorEntity + game::kEntityPos);
         Log("puppet: a jump both make: the Sora copy starts from the other player's newest place (%.0f, %.0f, %.0f) "
             "%.0f deg, not (%.0f, %.0f, %.0f)", now.pos[0], now.pos[1], now.pos[2], now.angle * 57.29578f, was[0],
             was[1], was[2]);
@@ -1038,7 +1033,7 @@ int HealSource() {
     return kHealOther;
 }
 
-const float* ActorPos(std::uintptr_t actor) { return reinterpret_cast<const float*>(actor + kActorEntity + kEntityPos); }
+const float* ActorPos(std::uintptr_t actor) { return reinterpret_cast<const float*>(actor + game::kActorEntity + game::kEntityPos); }
 
 // One Cure can reach the other player twice: by distance (ForwardCure) and by the game's own party heal
 // landing on the copy (ForwardCopyHeal); friend log 2026-10-06 22:19:35: "Cure, #1" 100% and "#2" 79% for
@@ -3428,7 +3423,7 @@ void PuppetDebugTeleport(float x, float y, float z) {
     __try {
         std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
         if (!sora) return;
-        auto* pos = reinterpret_cast<float*>(sora + kActorEntity + kEntityPos);
+        auto* pos = reinterpret_cast<float*>(sora + game::kActorEntity + game::kEntityPos);
         Log("debug command: teleport our Sora from (%.0f, %.0f, %.0f) to (%.0f, %.0f, %.0f)", pos[0], pos[1], pos[2], x,
             y, z);
         pos[0] = x;

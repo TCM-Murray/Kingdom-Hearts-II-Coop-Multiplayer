@@ -55,13 +55,8 @@ namespace {
 
 constexpr std::uint32_t kSceneActor = 0x40000000;     // factory: build the object as a cutscene actor
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR": a script argument naming an actor
-constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kNoCollideAt = 0x18C;  // u8, bit 6 = skip actor / terrain collision (puppet.cpp)
 constexpr std::uint8_t kNoCollide = 0x40;
-constexpr std::uintptr_t kEntityPos = 0x30;           // f32 x, y, z, w
-constexpr std::uintptr_t kEntitySin = 0x40;
-constexpr std::uintptr_t kEntityCos = 0x48;
-constexpr std::uintptr_t kEntityAngle = 0x4C;
 constexpr std::uint64_t kCaptureWait = 120;           // frames for the body to change after the call (else refused)
 constexpr std::uintptr_t kMotionCtl = 0x158;          // the actor's motion controller; +0 its motion file
 constexpr std::uintptr_t kFxManager = 0x10;           // holder -> the manager its effects are made from (world_census.cpp)
@@ -254,12 +249,12 @@ std::uintptr_t NearestRide(std::uintptr_t sora) {
     std::uintptr_t best = 0;
     float bestD = 1e30f;
     __try {
-        const auto* s = reinterpret_cast<const float*>(sora + kActorEntity + kEntityPos);
+        const auto* s = reinterpret_cast<const float*>(sora + game::kActorEntity + game::kEntityPos);
         auto decode = reinterpret_cast<PFN_Decode>(ExeBase() + game::kDecodeHandle);
         std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + game::kNextActor))) {
             if (a == g_copyRide || !SoloCopyRideObject(ObjId(a))) continue;
-            const auto* p = reinterpret_cast<const float*>(a + kActorEntity + kEntityPos);
+            const auto* p = reinterpret_cast<const float*>(a + game::kActorEntity + game::kEntityPos);
             const float dx = p[0] - s[0], dy = p[1] - s[1], dz = p[2] - s[2], d = dx * dx + dy * dy + dz * dz;
             if (d < bestD) bestD = d, best = a;
         }
@@ -288,8 +283,8 @@ void CopyRideFrame(std::uintptr_t copy) {
         float yaw = 0;
         std::uintptr_t made = 0;
         __try {
-            bool read = ReadAny(copy + kActorEntity + kEntityAngle, &yaw);
-            for (int i = 0; i < 3; ++i) read = read && ReadAny(copy + kActorEntity + kEntityPos + 4 * i, &at[i]);
+            bool read = ReadAny(copy + game::kActorEntity + game::kEntityAngle, &yaw);
+            for (int i = 0; i < 3; ++i) read = read && ReadAny(copy + game::kActorEntity + game::kEntityPos + 4 * i, &at[i]);
             made = read ? reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, at, yaw) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             made = 0;
@@ -350,8 +345,8 @@ bool RideRelative(std::uintptr_t sora, std::uintptr_t ride, float rel[3][3], flo
         if (!ReadAny(sora + game::kActorDrawn + 4 * i, &S[i]) || !ReadAny(ride + game::kActorDrawn + 4 * i, &R[i]))
             return false;
     for (int i = 0; i < 3; ++i)
-        if (!ReadAny(sora + kActorEntity + kEntityPos + 4 * i, &sp[i]) ||
-            !ReadAny(ride + kActorEntity + kEntityPos + 4 * i, &rp[i]))
+        if (!ReadAny(sora + game::kActorEntity + game::kEntityPos + 4 * i, &sp[i]) ||
+            !ReadAny(ride + game::kActorEntity + game::kEntityPos + 4 * i, &rp[i]))
             return false;
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c) s[r][c] = S[r * 4 + c];
@@ -380,11 +375,11 @@ void PlaceCopyRide() {
     float to[16] = {};
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c) to[r * 4 + c] = rel[r][0] * C[c] + rel[r][1] * C[4 + c] + rel[r][2] * C[8 + c];
-    const auto* copyPlace = reinterpret_cast<const float*>(g_rideCopy + kActorEntity + kEntityPos);
+    const auto* copyPlace = reinterpret_cast<const float*>(g_rideCopy + game::kActorEntity + game::kEntityPos);
     for (int c = 0; c < 3; ++c)
         to[12 + c] = relPlace[0] * C[c] + relPlace[1] * C[4 + c] + relPlace[2] * C[8 + c] + copyPlace[c];
-    auto* entity = reinterpret_cast<float*>(g_copyRide + kActorEntity);
-    for (int i = 0; i < 3; ++i) entity[kEntityPos / 4 + i] = to[12 + i];
+    auto* entity = reinterpret_cast<float*>(g_copyRide + game::kActorEntity);
+    for (int i = 0; i < 3; ++i) entity[game::kEntityPos / 4 + i] = to[12 + i];
     auto mode = [](std::uintptr_t a) { return reinterpret_cast<std::uint32_t*>(a + game::kActorFlags); };
     auto turn = [](std::uintptr_t a) { return reinterpret_cast<float*>(a + game::kActorRotVec); };
     const std::uint32_t euler = game::kFlagTurnEuler;
@@ -394,14 +389,14 @@ void PlaceCopyRide() {
         for (int i = 0; i < 3; ++i)
             turn(g_copyRide)[i] = WrapAngle(turn(g_rideCopy)[i] + (g_peerRide.valid ? g_peerRide.turn[i]
                                                                                        : turn(g_ourRide)[i] - turn(sora)[i]));
-        entity[kEntityAngle / 4] = turn(g_copyRide)[1];
+        entity[game::kEntityAngle / 4] = turn(g_copyRide)[1];
     } else {
         *mode(g_copyRide) &= ~euler;
         const float angle = std::atan2(-to[8], -to[10]);  // row 2 is the back in facing mode (F152)
-        entity[kEntityAngle / 4] = angle;
-        entity[kEntitySin / 4] = std::sin(angle);
-        entity[kEntitySin / 4 + 1] = 0.0f;  // a direction's y
-        entity[kEntityCos / 4] = std::cos(angle);
+        entity[game::kEntityAngle / 4] = angle;
+        entity[game::kEntitySin / 4] = std::sin(angle);
+        entity[game::kEntitySin / 4 + 1] = 0.0f;  // a direction's y
+        entity[game::kEntityCos / 4] = std::cos(angle);
     }
     std::memset(reinterpret_cast<void*>(g_copyRide + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(g_copyRide + kCarried), 0, 3 * sizeof(float));
@@ -559,12 +554,12 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
         at[4] = std::cos(pose->angle);
         at[5] = pose->angle;
     }
-    std::uintptr_t entity = copy + kActorEntity;
+    std::uintptr_t entity = copy + game::kActorEntity;
     __try {
         if (copy) {
-            bool read = ReadAny(entity + kEntitySin, &at[3]) && ReadAny(entity + kEntityCos, &at[4]) &&
-                        ReadAny(entity + kEntityAngle, &at[5]);
-            for (int i = 0; i < 3; ++i) read = read && ReadAny(entity + kEntityPos + 4 * i, &at[i]);
+            bool read = ReadAny(entity + game::kEntitySin, &at[3]) && ReadAny(entity + game::kEntityCos, &at[4]) &&
+                        ReadAny(entity + game::kEntityAngle, &at[5]);
+            for (int i = 0; i < 3; ++i) read = read && ReadAny(entity + game::kEntityPos + 4 * i, &at[i]);
             if (!read) {
                 Log("stand-in: exception placing the stand-in, forgotten");
                 Forget();
@@ -601,11 +596,11 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
                 g_bladeShown = want;
             }
         } else {
-            auto* to = reinterpret_cast<float*>(g_body + kActorEntity);
-            for (int i = 0; i < 3; ++i) to[kEntityPos / 4 + i] = at[i];
-            to[kEntitySin / 4] = at[3];
-            to[kEntityCos / 4] = at[4];
-            to[kEntityAngle / 4] = at[5];
+            auto* to = reinterpret_cast<float*>(g_body + game::kActorEntity);
+            for (int i = 0; i < 3; ++i) to[game::kEntityPos / 4 + i] = at[i];
+            to[game::kEntitySin / 4] = at[3];
+            to[game::kEntityCos / 4] = at[4];
+            to[game::kEntityAngle / 4] = at[5];
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("stand-in: exception placing the stand-in, forgotten");
@@ -771,7 +766,7 @@ const float* PlaceOf() {
         !ReadAny(ExeBase() + game::kListHead, &ours) || !ours || ObjId(ours) != kSidecar)
         return g_shipAt;
     for (int i = 0; i < 3; ++i)
-        if (!ReadAny(ours + kActorEntity + kEntityPos + 4 * i, &own[i])) return g_shipAt;
+        if (!ReadAny(ours + game::kActorEntity + game::kEntityPos + 4 * i, &own[i])) return g_shipAt;
     const float ownZ = AlongRow(m, own, 2);
     if (std::fabs(ownZ - 1000.0f) > 200.0f) {
         if (g_pinRefused++ < 10)
@@ -807,12 +802,12 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     // real rider's bike is never more than 50 from it (bench 2026-11-23, F855). So it is a free object we place.
     // The game just updated it, so it lives.
     if (g_shipPlace && actor && actor == g_part) {
-        auto* entity = reinterpret_cast<float*>(actor + kActorEntity);
+        auto* entity = reinterpret_cast<float*>(actor + game::kActorEntity);
         const float* at = PlaceOf();
-        for (int i = 0; i < 3; ++i) entity[kEntityPos / 4 + i] = at[i];
-        entity[kEntitySin / 4] = g_shipAt[3];
-        entity[kEntityCos / 4] = g_shipAt[4];
-        entity[kEntityAngle / 4] = g_shipAt[5];
+        for (int i = 0; i < 3; ++i) entity[game::kEntityPos / 4 + i] = at[i];
+        entity[game::kEntitySin / 4] = g_shipAt[3];
+        entity[game::kEntityCos / 4] = g_shipAt[4];
+        entity[game::kEntityAngle / 4] = g_shipAt[5];
         std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(actor + kCarried), 0, 3 * sizeof(float));
         std::memset(reinterpret_cast<void*>(actor + kAccel), 0, 0x18);
@@ -832,12 +827,12 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     }
     // The game just updated this actor, so it lives; g_body only names one we made and found in the list.
     if (!g_shipPlace || !actor || actor != g_body) return;
-    auto* entity = reinterpret_cast<float*>(actor + kActorEntity);
+    auto* entity = reinterpret_cast<float*>(actor + game::kActorEntity);
     const float* at = PlaceOf();
-    for (int i = 0; i < 3; ++i) entity[kEntityPos / 4 + i] = at[i];
-    entity[kEntitySin / 4] = g_shipAt[3];
-    entity[kEntityCos / 4] = g_shipAt[4];
-    entity[kEntityAngle / 4] = g_shipAt[5];
+    for (int i = 0; i < 3; ++i) entity[game::kEntityPos / 4 + i] = at[i];
+    entity[game::kEntitySin / 4] = g_shipAt[3];
+    entity[game::kEntityCos / 4] = g_shipAt[4];
+    entity[game::kEntityAngle / 4] = g_shipAt[5];
     std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kAccel), 0, 0x18);

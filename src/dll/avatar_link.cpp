@@ -68,9 +68,6 @@ bool g_setUp = false;   // PEER is set and valid: co-op can start (AvatarLinkIni
 bool g_locked = false;  // the role is set until the game closes (TODO 7.6)
 
 // Verified addresses: see VERIFIED_OFFSETS.md.
-constexpr std::uintptr_t kActorEntity = 0x640;    // actor -> entity transform
-constexpr std::uintptr_t kEntityPos = 0x30;       // f32 x, y, z, w(=1)
-constexpr std::uintptr_t kEntityAngle = 0x4C;     // f32 facing, radians
 constexpr std::uintptr_t kEntityAirborne = 0x104;   // u32 1 while airborne
 
 constexpr std::uint32_t kMagic = 0x4132484B;     // "KH2A"
@@ -494,12 +491,12 @@ bool Capture(AvatarPacket& p) {
         if (lying) actor = lying;
         if (handBack) actor = handBack;
         if (!actor || p.world == 0xFF) return true;
-        std::uintptr_t entity = actor + kActorEntity;
+        std::uintptr_t entity = actor + game::kActorEntity;
         std::uint32_t probe = 0;
         if (!ReadAny(actor + game::kActorMotion, &probe) || !ReadAny(actor + game::kActorFlags, &probe))
             return false;  // as its handler did: no sample this frame
-        for (int i = 0; i < 3; ++i) p.pos[i] = ReadAt<float>(entity + kEntityPos + 4 * i);
-        p.angle = ReadAt<float>(entity + kEntityAngle);
+        for (int i = 0; i < 3; ++i) p.pos[i] = ReadAt<float>(entity + game::kEntityPos + 4 * i);
+        p.angle = ReadAt<float>(entity + game::kEntityAngle);
         // The rails: our body turns by three angles, tilt included, not by its facing alone (F952). Not while it is
         // attached: an attach sets that mode with the angles from its parent's bone (F531), and the copy, not attached
         // there, took them as its own turn: a chest's pose drew it ~90 deg off (two PCs 2026-11-30, TODO 1.349).

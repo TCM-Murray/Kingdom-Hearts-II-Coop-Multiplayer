@@ -70,8 +70,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kActorEntity = 0x640;
-constexpr std::uintptr_t kEntityPos = 0x30, kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;
 constexpr std::uintptr_t kEntityAirborne = 0x104;
 constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floats: row 2 facing, row 3 position
 constexpr std::uintptr_t kActorStats = 0x5C0;       // -> stat channels; HP = first int
@@ -382,7 +380,7 @@ void TraceEnemy(LocalEnemy& le) {
     int motion = ReadAt<std::int32_t>(le.actor + game::kActorMotion);
     std::uint8_t col = ReadAt<std::uint8_t>(le.actor + 0x18C);
     if (motion == le.traceMotion && col == le.traceCollision) return;
-    const float* pos = reinterpret_cast<const float*>(le.actor + kActorEntity + kEntityPos);
+    const float* pos = reinterpret_cast<const float*>(le.actor + game::kActorEntity + game::kEntityPos);
     Log("trace: enemy #%u (obj 0x%X, serial %u%s) motion %d -> %d, collision 0x%02X -> 0x%02X, clock %.0f, pos (%.0f, "
         "%.0f, %.0f), hp %d", le.netId, le.objId, le.serial, le.bound ? ", bound" : "", le.traceMotion, motion,
         le.traceCollision, col, ReadAt<float>(le.actor + 0x19C), pos[0], pos[1], pos[2], Hp(le.actor));
@@ -430,7 +428,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
     LocalEnemy& e = g_enemies[g_enemyCount++];
     e = {actor, g_nextNetId++, ObjId(actor), Serial(actor), {}, g_frame, false, g_frame, 0, false, false, nullptr, false,
          false, 0, false, 0, -1, -1, -1, 0xFF, {}, false};
-    std::memcpy(e.spawn, reinterpret_cast<const void*>(actor + kActorEntity + kEntityPos), sizeof(e.spawn));
+    std::memcpy(e.spawn, reinterpret_cast<const void*>(actor + game::kActorEntity + game::kEntityPos), sizeof(e.spawn));
     e.cachedOk = FillEntry(e.cached, actor, e.objId, e.netId, kKindEnemy);
     e.cachedScale = ScaleBits(actor, kActorScaleY), e.cachedScaleW = ScaleBits(actor, kActorScaleW);
     e.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
@@ -633,20 +631,20 @@ void UpdateMirrors() {
 
 // A companion takes the other game's pose (pos, facing, motion; HP when writeHp).
 void ApplyPose(std::uintptr_t a, const Entry& e, int& lastMotion, bool writeHp) {
-    std::uintptr_t entity = a + kActorEntity;
+    std::uintptr_t entity = a + game::kActorEntity;
     // A warp to the origin (see Warped) would hide him under the map on the friend's screen (user test
     // 2026-10-06 23:14): hold him where he was, idle, until he's back.
     bool otherBank = (e.flags & kFlagOtherBank) != 0;
     bool warped = Warped(e);
-    auto* pos = reinterpret_cast<float*>(entity + kEntityPos);
+    auto* pos = reinterpret_cast<float*>(entity + game::kEntityPos);
     if (!warped) {
         pos[0] = e.pos[0];
         pos[1] = e.pos[1];
         pos[2] = e.pos[2];
     }
-    *reinterpret_cast<float*>(entity + kEntityAngle) = e.angle;
-    *reinterpret_cast<float*>(entity + kEntitySin) = std::sin(e.angle);
-    *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(e.angle);
+    *reinterpret_cast<float*>(entity + game::kEntityAngle) = e.angle;
+    *reinterpret_cast<float*>(entity + game::kEntitySin) = std::sin(e.angle);
+    *reinterpret_cast<float*>(entity + game::kEntityCos) = std::cos(e.angle);
     std::memset(reinterpret_cast<void*>(a + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(a + kActorCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(a + kActorAccel), 0, 0x18);
@@ -1294,8 +1292,8 @@ void PushAhead(LocalEnemy& le, const Remote& r, std::uint32_t playback, Entry& e
 }
 
 void ApplyEnemy(LocalEnemy& le) {
-    std::uintptr_t entity = le.actor + kActorEntity;
-    auto* pos = reinterpret_cast<float*>(entity + kEntityPos);
+    std::uintptr_t entity = le.actor + game::kActorEntity;
+    auto* pos = reinterpret_cast<float*>(entity + game::kEntityPos);
     if (le.parked) {
         pos[0] = le.spawn[0];
         pos[1] = le.spawn[1] + 5000.0f;  // y grows downward: far below the room
@@ -1342,9 +1340,9 @@ void ApplyEnemy(LocalEnemy& le) {
         pos[0] = e.pos[0];
         pos[1] = e.pos[1];
         pos[2] = e.pos[2];
-        *reinterpret_cast<float*>(entity + kEntityAngle) = e.angle;
-        *reinterpret_cast<float*>(entity + kEntitySin) = std::sin(e.angle);
-        *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(e.angle);
+        *reinterpret_cast<float*>(entity + game::kEntityAngle) = e.angle;
+        *reinterpret_cast<float*>(entity + game::kEntitySin) = std::sin(e.angle);
+        *reinterpret_cast<float*>(entity + game::kEntityCos) = std::cos(e.angle);
     } else {  // attached or hidden: not written, so no push to ease out of later
         std::fill(le.ahead, le.ahead + 3, 0.0f);
         le.pushing = false;
@@ -1559,7 +1557,7 @@ void ApplyClaims(LocalEnemy& le) {
 // freed (bench 22:47:27: one dead Shadow made every packet throw for 11 s).
 bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t netId, std::uint8_t kind) {
     __try {
-        std::uintptr_t entity = a + kActorEntity;
+        std::uintptr_t entity = a + game::kActorEntity;
         e.objId = objId;
         e.netId = netId;
         e.kind = kind;
@@ -1570,8 +1568,8 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
             e.flags |= target == 1 ? kFlagOnHost : target == 2 ? kFlagOnFriend : 0;
             if (WorldCensusMadeInCallback(a)) e.flags |= kFlagCallbackMade;
         }
-        std::memcpy(e.pos, reinterpret_cast<const void*>(entity + kEntityPos), sizeof(e.pos));
-        e.angle = ReadAt<float>(entity + kEntityAngle);
+        std::memcpy(e.pos, reinterpret_cast<const void*>(entity + game::kEntityPos), sizeof(e.pos));
+        e.angle = ReadAt<float>(entity + game::kEntityAngle);
         e.motion = ReadAt<std::uint32_t>(a + game::kActorMotion);
         // Attached (held, on a bone, a grab, a Limit partner): send where it is drawn, as UseDrawnPlace does for
         // the Limit partner, so a copy that isn't attached in the other game shows up there (you, 2026-10-14:
@@ -1793,7 +1791,7 @@ void ParityAdd(const LocalEnemy& le) {
     __try {
         std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         const char* model = InExe(row) ? reinterpret_cast<const char*>(row + 8) : "?";
-        const float* pos = reinterpret_cast<const float*>(a + kActorEntity + kEntityPos);
+        const float* pos = reinterpret_cast<const float*>(a + game::kActorEntity + game::kEntityPos);
         char* out = g_parityBuf + g_parityLen;
         int space = static_cast<int>(sizeof(g_parityBuf)) - g_parityLen;
         int w = std::snprintf(out, space,
@@ -1862,7 +1860,7 @@ void ParityFrame() {
         int sm = -1;
         std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         if (sora) {
-            std::memcpy(sp, reinterpret_cast<const void*>(sora + kActorEntity + kEntityPos), sizeof(sp));
+            std::memcpy(sp, reinterpret_cast<const void*>(sora + game::kActorEntity + game::kEntityPos), sizeof(sp));
             sm = ReadAt<std::int32_t>(sora + game::kActorMotion);
         }
         if (g_host)  // t = the time this frame's packet (seq) carries these states with
@@ -2335,7 +2333,7 @@ bool NotHittable(std::uintptr_t actor) {
     std::uint32_t dead = 0, f120 = 0;
     std::uintptr_t entity = 0;
     std::int32_t first = 0;
-    if (!ReadAny(actor + game::kActorFlags, &dead) || !ReadAny(actor + 0x120, &f120) || !ReadAny(actor + kActorEntity, &entity))
+    if (!ReadAny(actor + game::kActorFlags, &dead) || !ReadAny(actor + 0x120, &f120) || !ReadAny(actor + game::kActorEntity, &entity))
         return false;
     return (dead & 4) || (f120 & 8) || !entity || (ReadAny(entity, &first) && first <= 0);
 }
@@ -2772,7 +2770,7 @@ void WorldSyncOnActorFree(std::uintptr_t actor) {
             FreedPlace& f = g_freedPlaces[g_freedPlaceNext++ % 8];
             f = {le.bound, g_remoteInstance, {}, g_frame};
             for (int k = 0; k < 4; ++k)
-                if (!ReadAny(actor + kActorEntity + kEntityPos + 4 * k, &f.place[k])) f.frame = 0;
+                if (!ReadAny(actor + game::kActorEntity + game::kEntityPos + 4 * k, &f.place[k])) f.frame = 0;
         }
         if (++g_freedEntries <= 20)
             Log("world: ours#%u %s freed by the game (%s): entry dropped", le.netId, Model(le.objId),
@@ -2915,11 +2913,11 @@ std::uintptr_t WorldSyncNearestBoundNpc(std::uintptr_t to, float maxDist) {
     std::uintptr_t best = 0;
     float bestD = maxDist * maxDist;
     __try {
-        const float* p = reinterpret_cast<const float*>(to + kActorEntity + kEntityPos);
+        const float* p = reinterpret_cast<const float*>(to + game::kActorEntity + game::kEntityPos);
         for (int k = 0; k < g_enemyCount; ++k) {
             const LocalEnemy& le = g_enemies[k];
             if (!le.bound || le.killed || !IsNpc(le.actor)) continue;
-            const float* q = reinterpret_cast<const float*>(le.actor + kActorEntity + kEntityPos);
+            const float* q = reinterpret_cast<const float*>(le.actor + game::kActorEntity + game::kEntityPos);
             float dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2], d = dx * dx + dy * dy + dz * dz;
             if (d < bestD) bestD = d, best = le.actor;
         }

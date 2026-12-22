@@ -114,8 +114,6 @@ constexpr std::uintptr_t kCommandSet = 0x3DB140;
 constexpr std::uint8_t kCommandSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
                                              0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
 constexpr std::uintptr_t kKeptSora = 0x2A11268;    // the Sora put aside while Mickey is the player
-constexpr std::uintptr_t kActorEntity = 0x640;
-constexpr std::uintptr_t kEntityPos = 0x30, kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kActorStats = 0x5C0;      // -> i32 HP, i32 max HP
 constexpr std::uint16_t kStartButton = 0x0008;
@@ -756,16 +754,16 @@ std::uintptr_t MickeyHandBackSora() {
 void MickeyAfterUpdate(std::uintptr_t actor) {
     if (!g_ourMickey || actor != g_ourMickey || AvatarLinkNowMs() - g_poseMs > kPoseFreshMs) return;
     const PosePacket& p = g_pose;
-    std::uintptr_t entity = actor + kActorEntity;
-    auto* pos = reinterpret_cast<float*>(entity + kEntityPos);
+    std::uintptr_t entity = actor + game::kActorEntity;
+    auto* pos = reinterpret_cast<float*>(entity + game::kEntityPos);
     float dx = p.pos[0] - pos[0], dy = p.pos[1] - pos[1], dz = p.pos[2] - pos[2];
     float t = dx * dx + dy * dy + dz * dz > 300.0f * 300.0f ? 1.0f : 0.5f;  // far (first frame): at once, else smoothed
     pos[0] += dx * t;
     pos[1] += dy * t;
     pos[2] += dz * t;
-    *reinterpret_cast<float*>(entity + kEntityAngle) = p.angle;
-    *reinterpret_cast<float*>(entity + kEntitySin) = std::sin(p.angle);
-    *reinterpret_cast<float*>(entity + kEntityCos) = std::cos(p.angle);
+    *reinterpret_cast<float*>(entity + game::kEntityAngle) = p.angle;
+    *reinterpret_cast<float*>(entity + game::kEntitySin) = std::sin(p.angle);
+    *reinterpret_cast<float*>(entity + game::kEntityCos) = std::cos(p.angle);
     std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
@@ -942,9 +940,9 @@ void MickeySyncFrame() {
         if (g_rescue && g_rescueSora && Head() && Head() != g_rescueSora && !GameOverObj()) {
             std::uintptr_t m = Head();
             PosePacket p {kMagic, kVersion, AvatarLinkBuild(), kMickeyPose, g_goEpoch, {}, 0.0f, 0, 0, 0, 0};
-            std::uintptr_t entity = m + kActorEntity;
-            for (int i = 0; i < 3; ++i) p.pos[i] = *reinterpret_cast<const volatile float*>(entity + kEntityPos + 4 * i);
-            p.angle = *reinterpret_cast<const volatile float*>(entity + kEntityAngle);
+            std::uintptr_t entity = m + game::kActorEntity;
+            for (int i = 0; i < 3; ++i) p.pos[i] = *reinterpret_cast<const volatile float*>(entity + game::kEntityPos + 4 * i);
+            p.angle = *reinterpret_cast<const volatile float*>(entity + game::kEntityAngle);
             p.motion = *reinterpret_cast<const volatile std::uint32_t*>(m + game::kActorMotion);
             p.otherBank = *reinterpret_cast<const volatile std::uintptr_t*>(m + game::kActorMotionBank) ? 1 : 0;
             std::uintptr_t stats = *reinterpret_cast<const volatile std::uintptr_t*>(m + kActorStats);
