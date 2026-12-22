@@ -11,10 +11,11 @@ namespace SceneEditor;
 // Blend: how far the motion has come in, out of Before (the one played until then, where it stopped); 1: all the way.
 // Own: what an animation of Roxas's own adds to his place, along the way he faces there (Play); null: nothing.
 // Walk: how far his walks have carried him since the script last put him somewhere; Facing has their turns too. Root: the
-// part of it that the motion he's in has so far; Free, BeforeFree: the walk to take out of the two poses (Root).
+// part of it that the motion he's in has so far; Free, BeforeFree: the walk to take out of the two poses (Root). Ground: the
+// map's floor, while he follows it; null: the script's height.
 public record struct Spot(bool Shown, Vector3 At, float Facing, float Along, string Motion, float MotionFrame,
                           float Blend, string Before, float BeforeFrame, int Holder, int Bone, short[] Parts,
-                          Placing Own, Vector3 Walk, Matrix4x4? Root, Matrix4x4? Free, Matrix4x4? BeforeFree);
+                          Placing Own, Vector3 Walk, Matrix4x4? Root, Matrix4x4? Free, Matrix4x4? BeforeFree, Ground Ground);
 
 // One cutscene of a room file. Everything is worked out from the script for any frame, so the timeline can jump.
 public class Scene
@@ -82,6 +83,7 @@ public class Scene
         SeqPosMove m => m.PutId,
         SeqSpline s => s.PutId,
         Turn n => n.PutId,
+        SeqBgcol b => b.PutId,
         _ => int.MinValue,
     }).ToArray());
 
@@ -118,7 +120,8 @@ public class Scene
         (spot.MotionFrame, spot.Blend) = Clock(play, frame, last != null);
         if (spot.Blend < 1) (spot.Before, spot.BeforeFrame) = (last.Path, Clock(last, play.FrameStart - 1, false).Frame);
 
-        Stand(id, frame, ref spot);
+        var script = Stand(id, frame, ref spot);
+        spot.Ground = GroundOf(id, frame, script.Said, script.Held);
         if (Walks(id) is { } walks)
         {
             var (way, turn) = walks[Math.Min(frame, walks.Length - 1)];
@@ -136,8 +139,19 @@ public class Scene
         return spot;
     }
 
+    // The game makes an actor with the floor off; a scene switches it on and off (SeqBgcol, F1544). Off again, he keeps the
+    // height he has until the script puts him somewhere.
+    Ground GroundOf(int id, int frame, int said, bool held)
+    {
+        int left = Own(id).OfType<SeqActorLeave>().Where(l => l.Frame <= frame).Select(l => (int)l.Frame).DefaultIfEmpty(-1).Max();
+        var switches = Own(id).OfType<SeqBgcol>().Where(b => b.StartFrame <= frame && b.StartFrame >= left).OrderBy(b => b.StartFrame).ToArray();
+        return switches.Length > 0 && (switches[^1].Flag != 0 || switches[^1].StartFrame > said && switches.Any(b => b.Flag != 0))
+            ? Ground.Of(Room, NameOf(id), held) : null;
+    }
+
     // An actor's walks, summed frame by frame as the game does it (exe+0x3C6740, exe+0x3C8520, exe+0x3B7CA0): a motion adds
-    // nothing while it blends in, then its whole way so far, then each step. null: none of his motions walks.
+    // nothing while it blends in, then its whole way so far, then each step. null: none of his motions walks. shortcut: on a
+    // hill Roxas's steps are Sora's, not his own slope's (a few units over a long walk); sum his apart if a scene shows it.
     readonly ConcurrentDictionary<int, (Vector3 Way, float Turn)[]> walks = new();
     (Vector3 Way, float Turn)[] Walks(int id) => walks.GetOrAdd(id, _ =>
     {
@@ -170,7 +184,12 @@ public class Scene
             }
             float facing = spot.Facing + sum.Turn + (root == null ? 0 : -Play.Body(root.At(t)).Turn);  // as the motion began
             var step = Vector3.Transform(gone.Way - was.Way, Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180));
-            sum.Way = script.Held ? default : sum.Way + new Vector3(step.X, -step.Y, -step.Z);
+            var by = new Vector3(step.X, -step.Y, -step.Z);
+            var ground = GroundOf(id, f, script.Said, script.Held);
+            if (ground?.Under(spot.At + sum.Way) is { Normal: var up } && by - up * Vector3.Dot(by, up) is var along && along.LengthSquared() > 0)
+                by = Vector3.Normalize(along) * by.Length();  // a step is as long up a hill, so shorter on the map
+            sum.Way = script.Held ? default : sum.Way + by;
+            if (ground != null) sum.Way.Y = ground.Put(spot.At + sum.Way).Y - spot.At.Y;
             was = gone;
             found[f] = sum;
         }

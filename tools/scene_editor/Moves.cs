@@ -44,8 +44,9 @@ public record Placing(float Side, float Forward, float Up, float Turn, bool Mirr
         return other.Pull(Middle(this, -centre.X) - Middle(other, centre.X), s.Along);
     }
 
-    // A Turn of the script changes the facing after the place was given.
-    public (Vector3 At, float Facing) Place(Spot s)
+    // A Turn of the script changes the facing after the place was given. The floor has the last word on the height.
+    public (Vector3 At, float Facing) Place(Spot s) => Stand(s) is var (at, facing) ? (s.Ground?.Put(at) ?? at, facing) : default;
+    (Vector3 At, float Facing) Stand(Spot s)
     {
         var (at, facing) = (new Placing(s.Walk.X, s.Walk.Z, -s.Walk.Y, 0).Place(Place(s.At, s.Along).At, Turn).At, s.Facing + Turn);  // a walk goes the way he's turned
         if (s.Own == null) return (at, facing);

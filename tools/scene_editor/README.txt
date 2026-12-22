@@ -46,7 +46,7 @@ To choose another OpenKH folder, delete settings.txt. To remove the editor, dele
 
 Known
 -----
-- On a hill, a character who walks can float or sink: the editor keeps them at the height they began at. The game is right.
+- Past the edge of a drop, a character stays in the air in the editor. In the game they fall.
 - If the editor stops with an error, it writes error.txt beside itself. Please send it along.
 
 Credits and licence

@@ -325,10 +325,16 @@ class Editor : Form
         var all = Scenes();
         var s = all.First(s => s.Name == "eh_event_116");
         const int id = 0, from = 430, to = 630;  // the scene's Sora, inside one shot
-        // A walk carries its actor: where the game had Roxas in the middle of one, and an Aladdin who stays where his ended.
-        var aladdin = all.First(s => s.Name == "al_event_205");
-        foreach (var (scene, who, way, at, x, z) in new[] { (s, id, Placing.Automatic, 336, 200.9f, -1853.2f), (aladdin, 5, Placing.None, 64, -30, 1508), (aladdin, 5, Placing.None, 65, -30, 1508), (aladdin, 5, Placing.None, 100, -30, 1508) })
+        // A walk carries its actor: where the game had Roxas in the middle of one, an Aladdin who stays where his ended, and a
+        // Sora who has come down a hill, where the game had him and leaning as far as his body did.
+        var (aladdin, hill) = (all.First(s => s.Name == "al_event_205"), all.First(s => s.Name == "lk_event_104"));
+        foreach (var (scene, who, way, at, x, z) in new[] { (s, id, Placing.Automatic, 336, 200.9f, -1853.2f), (aladdin, 5, Placing.None, 64, -30, 1508), (aladdin, 5, Placing.None, 65, -30, 1508), (aladdin, 5, Placing.None, 100, -30, 1508), (hill, 0, Placing.None, 150, -3330.3f, -2900.3f) })
             if (way.Place(scene.At(who, at)).At is var on && Vector2.Distance(new(on.X, on.Z), new(x, z)) > 1) throw new Exception($"{scene.Name}: a walk brought {who} to {on} at frame {at}, not ({x}, {z})");
+        var lion = hill.At(0, 150);
+        var (stood, faces) = Placing.None.Place(lion);
+        if (lion.Ground?.Tilt(stood, faces) is not (> 0.18f and < 0.21f)) throw new Exception($"on the hill Sora leans {lion.Ground?.Tilt(stood, faces)}");
+        if (hill.At(0, 50).Ground != null || hill.At(0, 650).Ground != null) throw new Exception("Sora is on the floor while the scene has it off");
+        if (Placing.Automatic.Place(lion).At.Y - stood.Y is > -1 and < 1) throw new Exception("Roxas has Sora's height on the hill, not his own");
         var motions = new Dictionary<string, Ps2Motion>();
         Matrix4x4[] Pose(string path, double frame)
         {

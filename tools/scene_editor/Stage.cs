@@ -216,7 +216,7 @@ public class Stage : OpenKhGame
             if (!a.IsVisible) return;
             var (at, facing) = move.Place(spot);
             a.Position = new(at.X, -at.Y, -at.Z);  // the script's axes, turned half around x
-            a.Rotation = new(0, (180 - facing) * MathF.PI / 180, 0);  // checked against the game, tt_event_802
+            a.Rotation = new(spot.Ground?.Tilt(at, facing) ?? 0, (180 - facing) * MathF.PI / 180, 0);  // the facing: checked against the game, tt_event_802
             var bones = poser.Bones(id, a.ObjectName, Scene.AnimationFolder(id % TwinIds), spot);
             if (bones == null && Named(id) is { Length: > 0 } name) Stiff[name] = true;
             bones ??= a.Model.InitialPose;

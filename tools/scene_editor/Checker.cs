@@ -60,7 +60,7 @@ public class Checker
     static (Vector3 At, Matrix4x4 Turn) Stand(Body b, Placing p)  // as Stage.Pose draws it
     {
         var (at, facing) = p.Place(b.Spot);
-        var turn = Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180);
+        var turn = Matrix4x4.CreateRotationX(b.Spot.Ground?.Tilt(at, facing) ?? 0) * Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180);
         return (new(at.X, -at.Y, -at.Z), p.Mirror ? Stage.Mirror * turn : turn);
     }
     static Vector3 Middle(Body b, Placing p, float up)  // the body's, which a motion can hold well off its place
