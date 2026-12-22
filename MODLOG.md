@@ -6534,3 +6534,16 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   frames are worked out ahead, late frames are dropped and the wait is off. `--speed <scene> <frame>` measures 10 s:
   eh_event_116, tt_event_802, al_event_101 and al_event_204 all show 30.1 of 30 scene frames a second, 59-60 pictures a
   second, no wait over 50 ms (longest 20-23 ms). Six pictures compared with the old build's: identical.
+- **5.42, a mirrored character (2026-12-22, your idea: Roxas looked away from Kairi in `eh_event_116`):** the word `mirror` at
+  a line's end, for the whole scene or one shot, and "Mirrored" in the tool. The DLL writes the sign of the x of the actor's
+  scale each scene frame. A motion can hold the body well off the character's place, so a plain flip threw Roxas out of the
+  picture: the tool corrects side and forward to flip him where he stands at the frame shown (90 became 47 there).
+- Benches `cutscene_moves`, DLL b82f7ac418e9 (installed here), usual simulated lag, Monitor 1: `mirror_kairi` (your scene),
+  `mirror` (on a path, one shot not mirrored, the close-up), `paths`, `broken` (FORCED FAILURE: 10 bad lines, two of them
+  mirror lines) all PASS. In the screenshots Roxas looks at Kairi, no face is inside out, only his wristband and clothes swap
+  sides, and the Keyblade in the close-up is mirrored with his hand.
+- Not checked: two PCs; a mirrored character other than Roxas in the game; the flip over a whole scene (exact at one frame).
+- Debt: `__try` 392 (=), hooks 196 (=), private `Read` 0, `shortcut:` 80 (=), lines 59,750 (+10), no copied address. Nothing
+  new kept across frames (`g_placed`, as before).
+- Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1520 and `actor+0x30` (new),
+  L2456 (new, confirmed in part).

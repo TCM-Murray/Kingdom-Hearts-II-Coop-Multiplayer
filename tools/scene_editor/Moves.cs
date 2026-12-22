@@ -4,7 +4,8 @@ using System.Numerics;
 namespace SceneEditor;
 
 // The numbers of a line of cutscene_moves.txt. Place must give what the DLL's Place gives (src/dll/cutscene_twin.cpp).
-public record Placing(float Side, float Forward, float Up, float Turn)
+// Mirror: left and right swapped, about the way the character faces.
+public record Placing(float Side, float Forward, float Up, float Turn, bool Mirror = false)
 {
     public static readonly Placing None = new(0, 0, 0, 0), Automatic = new(90, 0, 0, 0);  // kSideStep: Roxas with no line
 
@@ -19,7 +20,15 @@ public record Placing(float Side, float Forward, float Up, float Turn)
     public Placing Pull(Vector2 by, float facing)
     {
         float r = facing * MathF.PI / 180, sin = MathF.Sin(r), cos = MathF.Cos(r);
-        return this with { Side = MathF.Round(Side + cos * by.X - sin * by.Y), Forward = MathF.Round(Forward + sin * by.X + cos * by.Y) };
+        return this with { Side = MathF.Round(Side + cos * by.X - sin * by.Y) + 0f, Forward = MathF.Round(Forward + sin * by.X + cos * by.Y) + 0f };  // + 0: no -0 in the file
+    }
+
+    // Mirrored, or back, on the spot: a motion can hold the body well off the character's place, and the flip is about
+    // that place. centre: the body's, in its model's axes, as it is now.
+    public Placing Flip(Vector3 centre, Spot s)
+    {
+        float r = (s.Facing + Turn) * MathF.PI / 180;
+        return (this with { Mirror = !Mirror }).Pull(2 * centre.X * new Vector2(-MathF.Cos(r), MathF.Sin(r)), s.Along);
     }
 
     // A Turn of the script changes the facing after the place was given.
@@ -55,8 +64,9 @@ public class SceneLines
     public IEnumerable<string> Lines(string scene)
     {
         static string N(Placing p) => string.Create(CultureInfo.InvariantCulture, $"{p.Side} {p.Forward} {p.Up} {p.Turn}");
-        foreach (var (who, move) in Whole) yield return $"{scene} {who} {N(move)}";
-        foreach (var s in Shots.OrderBy(s => s.Who).ThenBy(s => s.From)) yield return $"{scene} {s.Who} {N(s.Move)} {s.From} {s.To}";
+        static string M(Placing p) => p.Mirror ? " mirror" : "";
+        foreach (var (who, move) in Whole) yield return $"{scene} {who} {N(move)}{M(move)}";
+        foreach (var s in Shots.OrderBy(s => s.Who).ThenBy(s => s.From)) yield return $"{scene} {s.Who} {N(s.Move)} {s.From} {s.To}{M(s.Move)}";
         if (CloseUps != "") yield return $"{scene} closeup {CloseUps}";
     }
 }
@@ -84,11 +94,13 @@ public class MovesFile
             if (into.CloseUps == "") into.CloseUps = pick;  // the first line counts, as in the DLL
             return w[0];
         }
+        bool mirror = w[^1].Equals("mirror", StringComparison.OrdinalIgnoreCase);
+        if (mirror) w = w[..^1];
         if (w.Length is not (6 or 8)) return null;
         var v = new float[4];
         for (int i = 0; i < 4; ++i)
             if (!float.TryParse(w[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i])) return null;
-        var move = new Placing(v[0], v[1], v[2], v[3]);
+        var move = new Placing(v[0], v[1], v[2], v[3], mirror);
         if (w.Length == 6) into.Whole.TryAdd(w[1], move);
         else if (!int.TryParse(w[6], out int from) || !int.TryParse(w[7], out int to) || from < 0 || to <= from) return null;
         else if (!into.Shots.Any(s => s.Who.Equals(w[1], StringComparison.OrdinalIgnoreCase) && s.From < to && from < s.To)) into.Shots.Add(new(w[1], from, to, move));

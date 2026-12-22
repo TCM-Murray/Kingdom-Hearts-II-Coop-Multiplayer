@@ -37,6 +37,7 @@ class Editor : Form
     readonly Dictionary<string, Overlaps.Row> scanned = Overlaps.Read();
     bool playing, filling, changed;
     double at;
+    readonly CheckBox mirror = new() { Text = "Mirrored", AutoSize = true };
     readonly CheckBox only = new() { Text = "Only this shot", AutoSize = true };
     readonly ComboBox closeUps = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     SceneLines moves = new();
@@ -168,13 +169,25 @@ class Editor : Form
         File.WriteAllText(path, "# note\na roxas 1 2 3 4\nb sora 5 6 7 8\n");
         var f = new MovesFile(path);
         f.Save("a", new SceneLines { Whole = { ["P_EX030"] = new(0, 1.5f, 0, -10) } });
-        f.Save("c", new SceneLines { Whole = { ["roxas"] = new(90, 0, 0, 0) }, Shots = { new("roxas", 30, 60, new(-70, 0, 0, 0)) }, CloseUps = "sora" });
+        f.Save("c", new SceneLines { Whole = { ["roxas"] = new(90, 0, 0, 0) }, Shots = { new("roxas", 30, 60, new(-70, 0, 0, 0, true)) }, CloseUps = "sora" });
         var back = new MovesFile(path).Of("c");
-        if (back.Of("roxas", 29).Side != 90 || back.Of("roxas", 30).Side != -70 || back.Of("roxas", 60).Side != 90 || back.CloseUps != "sora")
+        if (back.Of("roxas", 29).Side != 90 || back.Of("roxas", 30).Side != -70 || back.Of("roxas", 60).Side != 90 || !back.Of("roxas", 30).Mirror || back.Of("roxas", 29).Mirror || back.CloseUps != "sora")
             throw new Exception("the shot's line isn't read back");
+        // A flip leaves the body's middle where it was, and flipping twice gives the line back.
+        var spot = new Spot { At = new(10, 0, 20), Facing = -125, Along = 30 };
+        var (line, middle) = (new Placing(80, 40, 0, 15), new Vector3(60, 0, -25));
+        var flipped = line.Flip(middle, spot);
+        Vector2 Middle(Placing p, Vector3 c)
+        {
+            var (at, facing) = p.Place(spot);
+            var w = Vector3.Transform(c, Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180));  // as Stage.Pose
+            return new(at.X + w.X, at.Z - w.Z);
+        }
+        if (Vector2.Distance(Middle(line, middle), Middle(flipped, middle with { X = -60 })) > 1.5f || !flipped.Mirror || flipped.Flip(middle with { X = -60 }, spot) != line)
+            throw new Exception($"the flip moves the body: {flipped}");
         var text = File.ReadAllText(path);
         File.Delete(path);
-        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60\nc closeup sora\n") throw new Exception(text);
+        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60 mirror\nc closeup sora\n") throw new Exception(text);
         Console.WriteLine("check: OK");
         return 0;
     }
@@ -210,6 +223,7 @@ class Editor : Form
         time.ValueChanged += (_, _) => { if (!filling) { at = time.Value; playing = false; } };
         who.SelectedIndexChanged += (_, _) => ShowScope();
         foreach (var b in boxes) b.ValueChanged += (_, _) => Moved();
+        mirror.CheckedChanged += (_, _) => { if (!filling && who.SelectedItem != null) Change(stage.Flip(Who, Now)); };
         only.CheckedChanged += (_, _) => ShowMove();
         closeUps.Items.AddRange(new object[] { "Both", "Sora only", "Roxas only" });
         closeUps.SelectedIndexChanged += (_, _) => { if (!filling) Edit(m => m.CloseUps = new[] { "", "sora", "roxas" }[closeUps.SelectedIndex]); };
@@ -230,7 +244,7 @@ class Editor : Form
         bottom.Controls.Add(Row(note));
         bottom.Controls.Add(Row(Name("Close-ups show"), closeUps));
         bottom.Controls.Add(Row(Name("Character"), who, only));
-        bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1]));
+        bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1], mirror));
         bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => Change(null))));
         bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before));
         bottom.Controls.Add(Row(free));
@@ -323,6 +337,7 @@ class Editor : Form
         if (filling || who.SelectedItem == null) return;
         filling = true;
         var m = only.Checked ? moves.Of(Who, shot.From) : moves.OfScene(Who);
+        mirror.Checked = m.Mirror;
         closeUps.SelectedIndex = moves.CloseUps switch { "sora" => 1, "roxas" => 2, _ => 0 };
         foreach (var (box, v) in boxes.Zip(new[] { m.Side, m.Forward, m.Up, m.Turn })) box.Value = Math.Clamp((decimal)v, box.Minimum, box.Maximum);
         filling = false;
@@ -331,7 +346,7 @@ class Editor : Form
     void Moved()
     {
         if (filling || who.SelectedItem == null) return;
-        Change(new((float)boxes[0].Value, (float)boxes[1].Value, (float)boxes[2].Value, (float)boxes[3].Value));
+        Change(new((float)boxes[0].Value, (float)boxes[1].Value, (float)boxes[2].Value, (float)boxes[3].Value, Now.Mirror));
     }
 
     Placing Now => only.Checked ? moves.Of(Who, shot.From) : moves.OfScene(Who);

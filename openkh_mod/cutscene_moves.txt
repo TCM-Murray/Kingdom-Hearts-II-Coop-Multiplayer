@@ -4,6 +4,7 @@
 #   scene  character  side  forward  up  turn
 #   scene  character  side  forward  up  turn  from  to
 #   scene  closeup  sora | roxas
+# A character's line can end with the word mirror: left and right swapped, so it looks the other way.
 #
 # scene      as the log names it: tt_event_802
 # character  roxas (the other player's), sora (the scene's own), or a model name: P_EX030 is Goofy, P_EX020 Donald

@@ -309,6 +309,7 @@ struct Move {
     char scene[24], who[32];          // "roxas" (the twin), "sora" (the scene's own) or an actor's model name
     float side, forward, up, turn;  // along the facing the command gives; turn in degrees
     int from, to;                   // scene frames: only in this shot, up to but not including `to`; 0, 0 = the whole scene
+    int mirror;                     // 1: left and right swapped, about the way it faces (int: the hash reads every byte)
 };
 constexpr Move kNoMove = {};
 constexpr Move kSideStepMove = {"", "", kSideStep, 0.0f, 0.0f, 0.0f, 0, 0};
@@ -387,11 +388,15 @@ void LoadMoves() {
         if (!*text || *text == '#') continue;
         Move m {};
         char more, pick[8];
+        for (std::size_t len = std::strlen(line); len && std::strchr(" \t\r\n", line[len - 1]);) line[--len] = 0;
+        const char* last = text + std::strlen(text);  // the last word
+        while (last > text && !std::strchr(" \t", last[-1])) --last;
+        if (_stricmp(last, "mirror") == 0) line[last - line] = 0, m.mirror = 1;
         int fields = sscanf_s(text, "%23s %31s %f %f %f %f %d %d %c", m.scene, 24u, m.who, 32u, &m.side, &m.forward,
                               &m.up, &m.turn, &m.from, &m.to, &more, 1u);
         bool ok = whole && (fields == 6 || (fields == 8 && m.from >= 0 && m.to > m.from && m.to <= 0x7FFF));
         if (_stricmp(m.who, kCloseUp) == 0) {
-            ok = whole && sscanf_s(text, "%*s %*s %7s %c", pick, 8u, &more, 1u) == 1;
+            ok = whole && !m.mirror && sscanf_s(text, "%*s %*s %7s %c", pick, 8u, &more, 1u) == 1;
             m.from = ok && _stricmp(pick, "sora") == 0 ? 1 : ok && _stricmp(pick, "roxas") == 0 ? 2 : 0;
             m.to = 0;
             ok = m.from != 0;
@@ -1026,6 +1031,11 @@ void __fastcall HookPaths() {
         } else if (actor && !given && &on != p.now) {
             PutActor(actor, p.along, *p.now, on);
         }
+        bool mirrors = p.whole.mirror != 0;
+        for (const Move& m : p.shots) mirrors = mirrors || m.mirror;
+        float across = 0.0f;  // the x of its scale (F214): the matrix, and all that's drawn from it, follows its sign
+        if (actor && mirrors && ReadAny(actor + 0x30, &across))
+            *reinterpret_cast<float*>(actor + 0x30) = on.mirror ? -std::fabs(across) : std::fabs(across);
         p.now = &on;
     }
     g_placedFrame = frame;

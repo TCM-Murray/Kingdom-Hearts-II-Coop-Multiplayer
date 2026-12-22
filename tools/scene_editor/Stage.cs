@@ -210,7 +210,9 @@ public class Stage : OpenKhGame
             var (at, facing) = move.Place(spot);
             a.Position = new(at.X, -at.Y, -at.Z);  // the script's axes, turned half around x
             a.Rotation = new(0, (180 - facing) * MathF.PI / 180, 0);  // checked against the game, tt_event_802
-            a.Model.ApplyMotion(poser.Bones(id, a.ObjectName, Scene.AnimationFolder(id % TwinIds), spot) ?? a.Model.InitialPose);
+            var bones = poser.Bones(id, a.ObjectName, Scene.AnimationFolder(id % TwinIds), spot) ?? a.Model.InitialPose;
+            a.Model.ApplyMotion(move.Mirror ? bones.Select(b => b * Mirror).ToArray() : bones);
+            if (move.Mirror) TurnOut(a);
             if (spot.Parts != null)
             {
                 var shown = spot.Parts.Select(p => (int)p).ToHashSet();  // SeqPart lists the parts shown (L72)
@@ -226,6 +228,7 @@ public class Stage : OpenKhGame
             if (!actors.TryGetValue(with, out var holder) || !holder.IsVisible || spot.Bone >= holder.Model.CurrentPose.Length) { a.IsVisible = false; continue; }
             var hand = holder.Model.CurrentPose[spot.Bone];
             a.Model.ApplyMotion(a.Model.CurrentPose.Select(b => b * hand).ToArray());
+            if (hand.GetDeterminant() < 0) TurnOut(a);
             (a.Position, a.Rotation) = (holder.Position, holder.Rotation);
         }
         var hidden = groups.Where(g => Scene.MapGroup(g.Group, Frame) == false).SelectMany(g => g.Meshes).ToHashSet();
@@ -257,6 +260,17 @@ public class Stage : OpenKhGame
         });
     }
 
+    public static readonly Matrix4x4 Mirror = Matrix4x4.CreateScale(-1, 1, 1);  // a model's left and right
+    // A mirrored model's triangles face inwards: turns them round.
+    static void TurnOut(ObjectEntity a)
+    {
+        var meshes = a.Model.MeshDescriptors;
+        for (int i = 0; i < meshes.Count; ++i)
+        {
+            var m = meshes[i];
+            meshes[i] = new() { Vertices = m.Vertices, Indices = m.Indices.Reverse().ToArray(), TextureIndex = m.TextureIndex, IsOpaque = m.IsOpaque, VertexBoneWeights = m.VertexBoneWeights };
+        }
+    }
     static readonly MeshDescriptor Nothing = new() { Vertices = Array.Empty<PositionColoredTextured>(), Indices = Array.Empty<int>() };
 
     OpenKh.Engine.Camera View => Get<OpenKh.Engine.Camera>(state, typeof(MapState), "_camera");
@@ -404,6 +418,14 @@ public class Stage : OpenKhGame
         var p = from + way * n;
         return (new(p.X, -p.Z), Scene.At(id % TwinIds, Frame).Along);
     }
+
+    // The character mirrored, or back, where its body is now; not on screen: about its place.
+    public Placing Flip(string who, Placing now)
+    {
+        int id = actors.Where(a => a.Value.IsVisible && Named(a.Key) == who).Select(a => a.Key).FirstOrDefault(-1);
+        return id < 0 ? now with { Mirror = !now.Mirror } : now.Flip(Centre(actors[id].Model.CurrentPose), Scene.At(id % TwinIds, Frame));
+    }
+    public static Vector3 Centre(IEnumerable<Matrix4x4> bones) => bones.Aggregate(Vector3.Zero, (sum, b) => sum + b.Translation) / bones.Count();
 
     public string Where(string who)  // for --shot's report
     {

@@ -660,6 +660,7 @@ Only the rows that were keyed by a field are here. Field facts stated inside oth
 | `actor+4` = the actor's own handle | On every actor in the active list, the u32 at `+4` decodes to the actor itself (`trap_obj_hide` `exe+0x42B640` decodes the argument, then `+4`, then `+0` = the class) | data | Bench pairs 2026-10-12 (session 29, `tools/test_census.py` with `KH2COOP_CENSUS=1 KH2COOP_TRAP_LOG=1`, src/dll/world_census.cpp): census column 'self4' = 1 on… | 2026-10-12 |
 | `actor+8` | Actor handle; GetCharId exe+0x3B5B20 resolves it via exe+0x4AD270. 0 on a removed actor | u32 | Crash reading 0x4C at exe+0x3B5B2C with the stale copy (handle 0) during a room change | 2026-10-05 |
 | `actor+0x10` | A player's movement: the world direction (x, 0, z) from its stick through its camera, `+0x1C` the speed; the stick at rest: its facing as the direction, speed 0 (`exe+0x3A8FA0`). A ride steers its rider by it (1/111) | 4 floats | two-copy bench claymore (F788) | 2026-11-22 |
+| `actor+0x30` | The scale vector's x: a negative one draws the actor mirrored, left and right swapped (F1520). 1 on most actors | f32 | two-copy benches with screenshots, `eh_event_116`, `al_event_204` | 2026-12-22 |
 | `actor+0x3C` (`kActorScaleW`) | The scale vector's w: scales the whole body, its world matrix's rotation rows (F1364). 1 on most actors; a Bee Careful! swarm (`F_PO090_TT`) runs 0.1 to 1. Copied from the host's for a bound enemy (world sync v9) | f32 | two-copy bench byte diff, Bee Careful! | 2026-12-15 |
 | `actor+0x80` | Effect holder inside the actor (0x30 bytes, L283): +0 the PAX of its set's `.a.us`, from which its motion triggers, its landed hits and `exe+0x3B6670` make effects by id. Ended and filled again in place, at a look change, it keeps working (form_look.cpp) | holder | Two-copy bench `fx_sync1` (F493) | 2026-11-11 |
 | `actor+0x160` | The hooked motion set: a nested set of the actor's own motion file, set by `trap_obj_motion_hook` (1/75) and cleared by `_unhook` (1/76) (F1028) | ptr | host trap log, Data Saïx's Berserk; Ghidra | 2026-11-30 |
@@ -2302,6 +2303,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1517 | A scene's Turn command (0x29) turns an actor to 180 - its end value (f32 at +0x0C) degrees; its place stays. The value can be edited before the start. | Two-copy bench cutscene_moves, `al_event_204` | 2026-12-22 |
 | F1518 | `exe+0x3B6560(actor, float radians)` sets a scene actor's facing; the angle is read back at `+0x68C`, in the same degrees as the place command's facing (F1515). | Two-copy bench cutscene_moves, `al_event_204` | 2026-12-22 |
 | F1519 | A scene actor whose place command is moved 20000 units down is out of the picture and the scene plays on. Sora's flying carpet has its own place commands beside his. | Two-copy bench cutscene_moves, `al_event_204` | 2026-12-22 |
+| F1520 | A negative x in a scene actor's scale vector (f32 `actor+0x30`, F214) draws it mirrored, left and right swapped, with its faces the right way out; the Keyblade it holds follows. Our DLL writes the sign every scene frame; a positive x puts it back. | Two-copy benches cutscene_moves, mirror and mirror_kairi, screenshots | 2026-12-22 |
 
 ### Title, saves and story progress
 
@@ -3276,6 +3278,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Path layouts:** (L2453): SeqSpline {+4 actor, +6 start, +8 end, +0xA path id}. SplinePoint (0x1E) {+4 id, +6 count, +8 type, +0xC length, points of 0x28 from +0x10: place, right handle, left handle, length so far}. The 0x1D keys give the share of the length in percent. Types: 0 straight, 1 handles, 2 B-spline, 3 Catmull-Rom (all of Sora's 66 paths). Source: Ghidra and OpenKH `Event.cs`, 2026-12-22. To verify: read an actor's place each frame on a path and compare it with `tools/scene_editor`.
 - **A scene's Turn command:** (L2454): Confirmed: the end value, see F1517. The rest: Turn (`exe+0x2D17B0`) {+4 start, +6 actor, +8 type, +0xA frames}; type 0 always turns up, 1 always down, others the short way. Source: Ghidra 2026-12-22. To verify: read `+0x68C` each frame of a type 0 and a type 1 turn.
 - **An actor's facing setter:** (L2455): Confirmed: the angle, see F1518. The rest: `+0x680` holds (sin, 0, cos, angle), and it is copied to `+0x7A8`. Source: Ghidra 2026-12-22. To verify: read both after a call.
+- **A mirrored actor:** (L2456): Confirmed: a negative x, see F1520. The rest: the matrix build `exe+0x3CCB90` multiplies the matrix rows by the scale vector `actor+0x30..+0x38`, sign kept. Source: Ghidra 2026-12-22. To verify: a negative y or z on a scene actor.
 
 ### Title, saves and story progress
 

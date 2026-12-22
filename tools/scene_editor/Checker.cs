@@ -7,7 +7,7 @@ namespace SceneEditor;
 public class Checker
 {
     // Points: the bones, one per 12 units of room, around the character's place and before its facing.
-    record Body(string Name, bool Sora, Spot Spot, Vector3[] Points, float Radius);
+    record Body(string Name, bool Sora, Spot Spot, Vector3[] Points, float Radius, Vector3 Centre);
     record Moment(int Frame, Camera View, List<Body> Bodies);
     public record Overlap(int Frame, string Who, float Share);
 
@@ -31,7 +31,7 @@ public class Checker
                 var bones = poser.Bones(id, wears(name), scene.AnimationFolder(id), spot);
                 if (bones == null) continue;
                 var points = bones.Select(b => b.Translation).DistinctBy(p => ((int)(p.X / 12), (int)(p.Y / 12), (int)(p.Z / 12))).ToArray();
-                bodies.Add(new(name, Scene.IsSora(name), spot, points, points.Max(p => new Vector2(p.X, p.Z).Length())));
+                bodies.Add(new(name, Scene.IsSora(name), spot, points, points.Max(p => new Vector2(p.X, p.Z).Length()), Stage.Centre(bones)));
             }
             if (bodies.Any(b => b.Sora)) moments.Add(new(frame, See(c.At, c.Look, c.Fov), bodies));
         }
@@ -52,7 +52,13 @@ public class Checker
     static (Vector3 At, Matrix4x4 Turn) Stand(Body b, Placing p)  // as Stage.Pose draws it
     {
         var (at, facing) = p.Place(b.Spot);
-        return (new(at.X, -at.Y, -at.Z), Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180));
+        var turn = Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180);
+        return (new(at.X, -at.Y, -at.Z), p.Mirror ? Stage.Mirror * turn : turn);
+    }
+    static Vector3 Middle(Body b, Placing p, float up)  // the body's, which a motion can hold well off its place
+    {
+        var s = Stand(b, p);
+        return Vector3.Transform(new(b.Centre.X, 0, b.Centre.Z), s.Turn) + s.At + new Vector3(0, up, 0);
     }
     static Vector3[] World(Body b, (Vector3 At, Matrix4x4 Turn) s) => b.Points.Select(p => Vector3.Transform(p, s.Turn) + s.At).ToArray();
 
@@ -100,16 +106,21 @@ public class Checker
     public Placing Suggest(SceneLines moves, (int From, int To)? shot, Func<Vector3, Vector3, bool> blocked)
     {
         var some = moments.Where(m => shot is { } s ? m.Frame >= s.From && m.Frame < s.To : !moves.Shots.Any(l => l.Has("roxas", m.Frame))).ToList();
+        var now = shot is { } at ? moves.Of("roxas", at.From) : moves.OfScene("roxas");  // his turn and mirroring stay
         var tries = from away in new[] { 70, 90, 110, 140, 170, 210 }
                     from angle in Enumerable.Range(0, 24)
                     let r = angle * 15 * MathF.PI / 180
-                    select new Placing(MathF.Round(MathF.Cos(r) * away), MathF.Round(MathF.Sin(r) * away), 0, shot is { } at ? moves.Of("roxas", at.From).Turn : moves.OfScene("roxas").Turn);
+                    select now with { Side = MathF.Round(MathF.Cos(r) * away), Forward = MathF.Round(MathF.Sin(r) * away), Up = 0 };
         var walls = some.SelectMany(m => m.Bodies.Where(b => b.Sora).Select(b => b.Spot))
             .DistinctBy(s => ((int)(s.At.X / 40), (int)(s.At.Z / 40), (int)(s.Along / 30))).Take(12).ToArray();
-        return tries.AsParallel().AsOrdered().Select(t => (Place: t, Bad: Badness(t, some, moves, walls, blocked))).MinBy(t => t.Bad).Place;
+        // Mirrored, the line that puts his body at a place is another one (Placing.Flip), as it is in the middle of these moments.
+        var bodies = some.SelectMany(m => m.Bodies.Where(b => b.Sora)).ToList();
+        Placing Line(Placing t) => now.Mirror && bodies.Count > 0 ? (t with { Mirror = false }).Flip(bodies[bodies.Count / 2].Centre, bodies[bodies.Count / 2].Spot) : t;
+        return tries.AsParallel().AsOrdered().Select(t => (Line: Line(t), Bad: Badness(t, Line(t), some, moves, walls, blocked))).MinBy(t => t.Bad).Line;
     }
 
-    float Badness(Placing t, List<Moment> some, SceneLines moves, Spot[] walls, Func<Vector3, Vector3, bool> blocked)
+    // t: where his body goes; line: the line that does it.
+    float Badness(Placing t, Placing line, List<Moment> some, SceneLines moves, Spot[] walls, Func<Vector3, Vector3, bool> blocked)
     {
         float away = new Vector2(t.Side, t.Forward).Length();
         float bad = Math.Abs(away - 90) * 0.004f + Math.Abs(t.Forward) * 0.002f;
@@ -120,21 +131,20 @@ public class Checker
         }
         foreach (var m in some)
         {
-            var (_, share, seen) = Worst(m, moves, t);
+            var (_, share, seen) = Worst(m, moves, line);
             if (share >= Least / 2) bad += share * Step * (seen ? 4 : 0.5f);
             var eye = Eye(m.View);
             foreach (var sora in m.Bodies.Where(b => b.Sora))
             {
-                var chest = Stand(sora, t).At + new Vector3(0, 100, 0);
+                var chest = Middle(sora, line, 100);
                 if (!Sees(m.View, chest)) continue;
                 if (Vector3.Distance(eye, chest) < 80) bad += 2 * Step;  // in the lens
                 foreach (var other in m.Bodies)
                 {
                     if (Of(other, moves, m.Frame) is not { } its) continue;
-                    var head = Stand(other, its).At + new Vector3(0, 110, 0);
-                    var line = head - eye;
-                    float along = Vector3.Dot(chest - eye, line) / line.LengthSquared();
-                    if (along is > 0 and < 1 && Vector3.Distance(eye + line * along, chest) < 35) bad += (other.Sora ? 1 : 0.4f) * Step;
+                    var sight = Middle(other, its, 110) - eye;
+                    float along = Vector3.Dot(chest - eye, sight) / sight.LengthSquared();
+                    if (along is > 0 and < 1 && Vector3.Distance(eye + sight * along, chest) < 35) bad += (other.Sora ? 1 : 0.4f) * Step;
                 }
             }
         }

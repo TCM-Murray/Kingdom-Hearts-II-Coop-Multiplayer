@@ -523,7 +523,8 @@ Scenarios:
   cutscene_moves  TODO 5.42 (cutscene_twin.cpp): characters placed by hand in the same walk-in scene, --moves-case
            none / roxas / goofy / broken (a broken file, FORCED FAILURE CASE); places checked in memory. paths, closeup_sora,
            closeup_roxas: al_event_204 instead (save 11, the warp to 07/0E programs 0/0/10): Roxas on Sora's path, a
-           turn, adjustments for a shot only, and who the close-up shows.
+           turn, adjustments for a shot only, and who the close-up shows; mirror: Roxas mirrored; mirror_kairi: the same in
+           eh_event_116 (12/0B programs 0/0/1).
   same_room  TODO 5.23: save 11, the warp to 02/1B programs 1/0/1 (tt_event_805 ends with a jump into the same room),
            PAUSE_SYNC=0; --by A (default) pauses the host's scene so the friend's ends first, --by B the friend's.
            --then resume (default) / skip (the host picks Skip Scene) / close (the host's game is killed while the
@@ -19833,11 +19834,16 @@ def cutscene_shots(copies, a, out):
     9 his close-up, placed at 751). paths: Roxas's place is Sora's plus his line's move along Sora's facing, his facing
     Sora's plus the line's turn, at frames on the path, in a shot of its own that begins with a place command (283-344),
     after the turn, and in one that begins and ends without (500-580). closeup_*: the one not picked is out of
-    sight, the picked one at the script's spot. Screenshots cutscene_moves_<copy>_<case>_<frame>.png."""
+    sight, the picked one at the script's spot. mirror: Roxas mirrored but for one shot, his close-up too; mirror_kairi: in
+    eh_event_116's shot of Kairi and Xemnas (12/0B programs 0/0/1), to look at: only the drawn matrix of the one that's to be mirrored is
+    left-handed. Screenshots cutscene_moves_<copy>_<case>_<frame>.png."""
     name = a.moves_case
     whole, second, third = (-80, 60, 40, 45), (120, 0, 0, 0), (-60, -40, 0, 0)
-    row = lambda m, *shot: " ".join(map(str, ("al_event_204 roxas", *m, *shot))) + "\n"
+    scene, room, evt = ("eh_event_116", (0x12, 0x0B), 1) if name == "mirror_kairi" else ("al_event_204", (0x07, 0x0E), 10)
+    row = lambda m, *shot: " ".join(map(str, (scene, "roxas", *m, *shot))) + "\n"
+    plain, kairi = (90, 0, 0, 0), (47, 0, 0, 0)
     text = {"paths": row(whole) + row(second, 283, 344) + row(third, 500, 580),
+            "mirror": row(plain, "mirror") + row(plain, 500, 580), "mirror_kairi": row(kairi, "mirror"),
             "closeup_sora": "al_event_204 closeup sora\n", "closeup_roxas": "al_event_204 closeup roxas\n"}[name]
     for path in MOVES_FILES.values():
         with open(path, "w", encoding="utf-8", newline="") as fh:
@@ -19846,28 +19852,31 @@ def cutscene_shots(copies, a, out):
     bench.wait("both in the save's room", lambda: all(c.room() == a.room for c in copies), 60, copies)
     time.sleep(3)
     marks = {c.name: c.mark() for c in copies}
-    bench.debug("A", 12, 0x07, 0x0E, 0, 0, 0, 0, 10, 0, fmt="<IiBBBBHHHH")
-    twinned = lambda c: next(iter(find(c.since(marks[c.name]), "cutscene twin: scene 'al_event_204'")), None)
-    bench.wait("al_event_204 twinned in both", lambda: all(twinned(c) for c in copies), 90, copies, step=0.02)
+    bench.debug("A", 12, *room, 0, 0, 0, 0, evt, 0, fmt="<IiBBBBHHHH")
+    twinned = lambda c: next(iter(find(c.since(marks[c.name]), f"cutscene twin: scene '{scene}'")), None)
+    bench.wait(f"{scene} twinned in both", lambda: all(twinned(c) for c in copies), 90, copies, step=0.02)
     frame = lambda c: struct.unpack("<i", peek.read(c.game.h, c.game.base + 0xB64F98, 4))[0]  # scene frame (F129)
 
-    def actor(c, rid):  # (place, facing in degrees)
+    def actor(c, rid):  # (place, facing in degrees, whether it's drawn mirrored)
         table = struct.unpack("<Q", peek.read(c.game.h, c.game.base + 0xB653E0, 8))[0]
         for i in range(0x60):
             obj, got, hd = struct.unpack("<iiI", peek.read(c.game.h, table + i * 40, 12))
             if got == rid and obj != -1 and hd:
                 raw = struct.unpack("<8f", peek.read(c.game.h, bench.decode(c, hd) + 0x670, 32))
-                return raw[:3], math.degrees(raw[7])
+                x, y, z = (struct.unpack("<3f", peek.read(c.game.h, bench.decode(c, hd) + 0x808 + 16 * r, 12)) for r in range(3))
+                hand = sum(x[i] * (y[(i + 1) % 3] * z[(i + 2) % 3] - y[(i + 2) % 3] * z[(i + 1) % 3]) for i in range(3))
+                return raw[:3], math.degrees(raw[7]), hand < 0
         return None
 
     checks = ([(80, whole, 8), (300, second, 3), (400, whole, 3), (470, whole, 3), (540, third, 3), (605, whole, 3)]
-              if name == "paths" else [(765, None, 3)])
+              if name == "paths" else [(80, plain, 8), (400, plain, 3), (540, plain, 3), (605, plain, 3), (765, plain, 3)]
+              if name == "mirror" else [(3124, kairi, 3)] if name == "mirror_kairi" else [(765, None, 3)])
     ok = True
     for at, move, slack in checks:
-        bench.wait(f"scene frame {at}", lambda: all(frame(c) >= at for c in copies), 60, copies, step=0.01)
+        bench.wait(f"scene frame {at}", lambda: all(frame(c) >= at for c in copies), 180, copies, step=0.01)
         for c in copies:
             first = int(twinned(c).split("(ids ")[1].split("..")[0])
-            ids = (0, first) if move else (9, first + 2)  # the twins: Sora, his Keyblade, his close-up, his carpet
+            ids = (0, first) if move and at != 765 else (9, first + 2)  # the twins: Sora, his Keyblade, his close-up, his carpet
             f, sora, roxas = frame(c), actor(c, ids[0]), actor(c, ids[1])
             if not sora or not roxas:
                 out.append(f"{name} {c.name} frame {f}: actor missing: Sora {sora}, Roxas {roxas}: WRONG")
@@ -19878,8 +19887,10 @@ def cutscene_shots(copies, a, out):
             if move:
                 want = moved(sora[0], -125 if at == 470 else sora[1], *move[:3])  # a turn doesn't move him
                 turn = (roxas[1] - sora[1] - move[3] + 180) % 360 - 180
-                fits = near(roxas[0], want) and abs(turn) <= 4
-                said = f"Roxas wanted at {tuple(round(v) for v in want)} turned {move[3]}"
+                flip = name in ("mirror", "mirror_kairi") and at != 540
+                fits = near(roxas[0], want) and abs(turn) <= 4 and roxas[2] == flip and not sora[2]
+                said = (f"Roxas wanted at {tuple(round(v) for v in want)} turned {move[3]}{' mirrored' if flip else ''}; "
+                        f"mirrored: Sora {sora[2]}, Roxas {roxas[2]}")
             else:
                 shown, hidden = (sora, roxas) if name == "closeup_sora" else (roxas, sora)
                 carpet = actor(c, first + 3)
@@ -19905,10 +19916,11 @@ def cutscene_moves(copies, a, out):
     good = "tt_event_802 P_EX030 0 100 0 0\n"
     broken = ("\ufefftt_event_802 roxas 90\ntt_event_802 roxas nan 0 0 0\ntt_event_802 roxas 0 99999 0 0\n"
               "tt_event_802 roxas 0 0 0 0 0\n" + "x" * 700 + "\n\n# fine\n" + good + good +
-              "tt_event_802 roxas 0 0 0 0 50 50\ntt_event_802 closeup nobody\n")
+              "tt_event_802 roxas 0 0 0 0 50 50\ntt_event_802 closeup nobody\n"
+              "tt_event_802 closeup sora mirror\ntt_event_802 roxas 0 0 0 mirror\n")
     # the host's file, the friend's, the scene frame to look at, Roxas (side, forward, up), Goofy's per game
     name = a.moves_case
-    if name in ("paths", "closeup_sora", "closeup_roxas"):
+    if name in ("paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi"):
         return cutscene_shots(copies, a, out)
     host_file, friend_file, at, roxas, goofy = {
         "none": ("", "", 700, (90, 0, 0), (0, 0)),
@@ -19957,7 +19969,7 @@ def cutscene_moves(copies, a, out):
         differ = any("CUTSCENE MOVES DIFFER" in l for l in said)
         ok = ok and differ == (name == "broken")
         if name == "broken" and c is copies[0]:
-            ok = ok and "8 bad or repeated lines skipped, line numbers: 1 2 3 4 5 9 10 11" in " ".join(said)
+            ok = ok and "10 bad or repeated lines skipped, line numbers: 1 2 3 4 5 9 10 11 12 13" in " ".join(said)
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
@@ -23472,7 +23484,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
-    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "broken", "paths", "closeup_sora", "closeup_roxas"), default="none")  # cutscene_moves
+    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "broken", "paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi"), default="none")  # cutscene_moves
     ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; fx_sync1 --specials: Strike Raid's
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
