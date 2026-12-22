@@ -6,7 +6,7 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-22)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **A new friend package,** with the cutscene floor fix (5.42) in it (reading the settings file needs your OK).
+1. **Both PCs on `510d81a0cadf`:** your friend installs `friend-pc-510d81a0cadf.zip` and clicks Build.
 2. **A one-page checklist by world** for the second run, from the `[~]` items and the list in MODLOG session 97.
 3. **Go on with the second run on two PCs,** from the Land of Dragons' second morale mission (1.426, fixed since). Check there too: Join Game (7.6), a Co-op NEW GAME (5.40), Puzzle Pieces (5.43).
 4. **Fix what the run finds,** crashes, soft locks and lost saves first; then the Alpha.

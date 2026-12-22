@@ -6820,3 +6820,8 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
 - The editor against those recordings, height with the floor on: `lk_event_104` 0.0 in the middle, 1.0 at the 95 % mark, both; up to 57 at one cut
   (a frame early) and where Sora leaps down the hill, which the editor draws on the ground. `lk_event_212` 0.7 and 1.7, one frame (16 units) ahead.
 - Debt after it: `__try` 387, hooks 196, private `Read` 0 unchanged; `shortcut:` 80 (+1: the climb above), lines 60,127 (+15); no copied address.
+- **Your word: push, install, packages.** Pushed (`215b769`); the waiting commits checked first for personal details: none.
+  - This PC already had the final DLL (`510d81a0cadf`, build, mods and mod folders). Friend package `friend-pc-510d81a0cadf.zip`, 73.33 MB, the
+    same DLL inside; besides it and INSTALL.txt, `cutscene_moves.txt` is new in it, with its lines in `mod.yml` (it needs a Build).
+  - The editor changed, so `cutscene-editor-215b769.zip` (188 KB), tested unzipped in an empty folder: the hill scene right. Still internal.
+  - Git now ignores Windows shortcuts and the editor's `checked.txt`.
