@@ -65,6 +65,7 @@ public class Scene
         && !Script.OfType<SeqActorPosition>().Any(p => p.ActorId == a.Key) && !Script.OfType<SeqSpline>().Any(p => p.PutId == a.Key) && !Script.OfType<SeqPosMove>().Any(p => p.PutId == a.Key));
     public int Turns() => Script.OfType<Turn>().Count(t => IsSora(NameOf(t.PutId)));
     List<IEventEntry> Script => script ??= Read(new MemoryStream(bytes));
+    public static Scene Of(params IEventEntry[] entries) => new() { script = entries.ToList() };  // for the self-test
 
     SeqPlayAnimation Plays(int id, int frame)  // null: not in the scene then
     {
@@ -108,24 +109,29 @@ public class Scene
         var move = Script.OfType<SeqPosMove>().Where(p => p.PutId == id && p.Frame <= frame).MaxBy(p => p.Frame);
         var path = Script.OfType<SeqSpline>().Where(p => p.PutId == id && p.StartFrame <= frame).MaxBy(p => p.StartFrame);
         int since = -1;
+        bool placed = pos != null;
         if (pos != null) (spot.At, spot.Facing, since) = (new(pos.PositionX, pos.PositionY, pos.PositionZ), pos.RotationY, pos.Frame);
         if (move != null && move.Frame >= since)
         {
+            placed = false;
             Vector3 a = new(move.StartPositionX, move.StartPositionY, move.StartPositionZ), b = new(move.EndPositionX, move.EndPositionY, move.EndPositionZ);
             float n = move.Length > 0 ? Math.Min(1f, (frame - move.Frame) / (float)move.Length) : 1;
             (spot.At, spot.Facing, since) = (Vector3.Lerp(a, b, n), move.RotationY, move.Frame);
         }
         // While a path runs it wins over everything, every frame; after it, its last place holds until the next command.
         if (path != null && (frame <= path.EndFrame || path.EndFrame >= since) && OnPath(path, Math.Min(frame, path.EndFrame)) is { } on)
-            (spot.At, spot.Facing, since) = (on.At, on.Facing, Math.Min(frame, path.EndFrame));
+            (spot.At, spot.Facing, since, placed) = (on.At, on.Facing, Math.Min(frame, path.EndFrame), false);
         spot.Along = spot.Facing;
         // The game's Turn (exe+0x2D17B0): to 180 - End, in Frame frames; Type 0 always turns up, 1 always down, else the plain way.
-        foreach (var t in Script.OfType<Turn>().Where(t => t.PutId == id && t.StartFrame >= since && t.StartFrame <= frame).OrderBy(t => t.StartFrame))
+        // A place command doesn't stop one that runs: it goes on from the facing it began with (F1539).
+        foreach (var t in Script.OfType<Turn>().Where(t => t.PutId == id && t.StartFrame <= frame && (t.StartFrame >= since || placed && t.StartFrame + t.Frame > since)).OrderBy(t => t.StartFrame))
         {
-            float from = Round(spot.Facing), by = Round(180 - t.End) - from;
+            var began = spot;
+            if (t.StartFrame < since) Stand(id, t.StartFrame - 1, ref began);
+            float from = Round(began.Facing), by = Round(180 - t.End) - from;
             if (t.Type == 0 && by < 0) by += 360;
             if (t.Type == 1 && by > 0) by -= 360;
-            spot.Facing = from + by * (t.Frame > 0 ? Math.Min(1f, (frame - t.StartFrame) / (float)t.Frame) : 1);
+            spot.Facing = from + by * (t.Frame > 0 ? Math.Min(1f, (frame - t.StartFrame + 1f) / t.Frame) : 1);
         }
     }
     static float Round(float degrees) => degrees - 360 * MathF.Floor((degrees + 180) / 360);  // -180 to 180

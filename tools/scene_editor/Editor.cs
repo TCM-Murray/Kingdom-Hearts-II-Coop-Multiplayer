@@ -170,6 +170,11 @@ class Editor : Form
         var turned = Placing.Automatic.Place(new Spot { At = new(-39, 0, -69), Along = 0, Facing = 90 });
         Same(turned.At, 51, 0, -69);
         if (turned.Facing != 90) throw new Exception($"facing {turned.Facing}");
+        // eh_event_116: a place command in the middle of a turn doesn't stop it (F1539); the numbers are the game's.
+        var turns = Scene.Of(new OpenKh.Kh2.Ard.Event.SeqPlayAnimation { FrameEnd = 400, Path = "a" }, new OpenKh.Kh2.Ard.Event.SeqActorPosition { RotationY = 80.6f },
+            new OpenKh.Kh2.Ard.Event.Turn { StartFrame = 80, Type = 1, Frame = 31, End = 280 }, new OpenKh.Kh2.Ard.Event.SeqActorPosition { Frame = 100, RotationY = 80.6f });
+        foreach (var (at, facing) in new[] { (79, 80.6f), (90, 16.5f), (99, -35.9f), (100, -41.7f), (110, -100), (120, -100) })
+            if (Math.Abs(turns.At(0, at).Facing - facing) > 0.2f) throw new Exception($"turned to {turns.At(0, at).Facing} at {at}, not {facing}");
         var path = Path.GetTempFileName();
         File.WriteAllText(path, "# note\na roxas 1 2 3 4\nb sora 5 6 7 8\n");
         var f = new MovesFile(path);
