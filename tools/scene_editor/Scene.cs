@@ -8,8 +8,10 @@ namespace SceneEditor;
 
 // Where an actor is at a frame, in the script's axes. Along: the facing its place was given with, before any Turn.
 // Blend: how far the motion has come in, out of Before (the one played until then, where it stopped); 1: all the way.
+// Own: what an animation of Roxas's own adds to his place, along the way he faces there (Play); null: nothing.
 public record struct Spot(bool Shown, Vector3 At, float Facing, float Along, string Motion, float MotionFrame,
-                          float Blend, string Before, float BeforeFrame, int Holder, int Bone, short[] Parts);
+                          float Blend, string Before, float BeforeFrame, int Holder, int Bone, short[] Parts,
+                          Placing Own);
 
 // One cutscene of a room file. Everything is worked out from the script for any frame, so the timeline can jump.
 public class Scene
@@ -73,6 +75,12 @@ public class Scene
         var leave = Script.OfType<SeqActorLeave>().Where(p => p.ActorId == id && p.Frame <= frame).MaxBy(p => p.Frame);
         return play == null || leave != null && leave.Frame > play.FrameStart ? null : play;  // the first play makes it
     }
+
+    public bool Here(int id, int frame) => Plays(id, frame) != null;
+    public SeqPlayAnimation StartsAt(int id, int frame) => Script.OfType<SeqPlayAnimation>().LastOrDefault(p => p.ActorId == id && p.FrameStart == frame);
+    // The first frame after this one at which the actor leaves the scene.
+    public int Leaves(int id, int after) => Script.OfType<SeqActorLeave>().Where(l => l.ActorId == id && l.Frame > after).Select(l => (int)l.Frame).DefaultIfEmpty(int.MaxValue).Min();
+    public bool IsCut(int frame) => Script.OfType<SeqCamera>().Any(c => c.FrameStart == frame);
 
     // The motion's frame, as the game counts it (exe+0x3C8A40, exe+0x3C6740, exe+0x2D1C80): a motion that blends in waits
     // at its start until it's all the way in. No loop of the command's own: the motion's (Poser.Wrap).

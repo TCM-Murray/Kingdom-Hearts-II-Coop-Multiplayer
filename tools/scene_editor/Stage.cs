@@ -46,6 +46,10 @@ public class Stage : OpenKhGame
     public Action BeforeFrame = () => { };        // before each frame
     public Action<Stage> Drawn = _ => { };  // after each frame
 
+    // Where an actor drawn here is: Roxas can have an animation of his own.
+    Spot SpotOf(Scene scene, SceneLines moves, int id, int frame) => id >= TwinIds && Scene.IsSora(scene.NameOf(id - TwinIds))
+        ? Play.Twin(moves, scene, id - TwinIds, frame) : scene.At(id % TwinIds, frame);
+
     static T Get<T>(object o, Type t, string field) => (T)t.GetField(field, Hidden).GetValue(o);
 
     static OpenKhGameStartup Startup()
@@ -205,7 +209,7 @@ public class Stage : OpenKhGame
         Parallel.ForEach(actors, actor =>
         {
             var (id, a) = actor;
-            var spot = Scene.At(id % TwinIds, Frame);
+            var spot = SpotOf(Scene, Moves, id, Frame);
             a.IsVisible = spot.Shown && a.Model != null;
             var move = MoveFor(id, spot.Holder >= 0);
             a.IsVisible = a.IsVisible && move != null;
@@ -251,14 +255,14 @@ public class Stage : OpenKhGame
         still = Frame == stillAt ? still + 1 : 0;
         stillAt = Frame;
         if (!Playing && still != 20 || ahead is { IsCompleted: false }) return;
-        var (scene, from) = (Scene, Frame);
+        var (scene, moves, from) = (Scene, Moves.Copy(), Frame);
         var cast = actors.Where(a => a.Value.Model != null).Select(a => (Id: a.Key, Model: a.Value.ObjectName)).ToArray();
         ahead = Task.Run(() =>
         {
             for (int frame = from + 1; frame <= from + Next && frame < scene.End; ++frame)
                 Parallel.ForEach(cast, new() { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, a =>
                 {
-                    var spot = scene.At(a.Id % TwinIds, frame);
+                    var spot = SpotOf(scene, moves, a.Id, frame);
                     try { if (spot.Shown) poser.Bones(a.Id, a.Model, scene.AnimationFolder(a.Id % TwinIds), spot); }
                     catch (Exception) { }  // Pose meets the same one when it gets there
                 });
@@ -429,10 +433,61 @@ public class Stage : OpenKhGame
     public Placing Flip(string who, Placing now)
     {
         int id = actors.Where(a => a.Value.IsVisible && Named(a.Key) == who).Select(a => a.Key).FirstOrDefault(-1);
-        return id < 0 ? now with { Mirror = !now.Mirror } : now.Flip(Centre(actors[id].Model.CurrentPose), Scene.At(id % TwinIds, Frame));
+        return id < 0 ? now with { Mirror = !now.Mirror } : now.Flip(Centre(actors[id].Model.CurrentPose), SpotOf(Scene, Moves, id, Frame));
     }
     public static Vector3 Centre(IEnumerable<Matrix4x4> bones) => bones.Aggregate(Vector3.Zero, (sum, b) => sum + b.Translation) / bones.Count();
 
+    // The model of Roxas on camera now, as the scene's Sora actor it goes with: his body or his close-up; -1: he isn't there.
+    public int OnCamera()
+    {
+        var see = View.World * View.Projection;
+        float Seen(ObjectEntity a)
+        {
+            var place = Matrix4x4.CreateRotationY(a.Rotation.Y) * Matrix4x4.CreateTranslation(Place(a));
+            return a.Model.CurrentPose.Count(b => Vector4.Transform(new Vector4((b * place).Translation, 1), see) is var p && p.W > 0 && Math.Abs(p.X) < p.W && Math.Abs(p.Y) < p.W) / (float)a.Model.CurrentPose.Length;
+        }
+        return actors.Where(a => a.Key >= TwinIds && a.Value.IsVisible && Named(a.Key) == "roxas").OrderByDescending(a => MathF.Round(Seen(a.Value), 1))
+            .ThenByDescending(a => Scene.IsCloseUp(Scene.NameOf(a.Key - TwinIds))).Select(a => a.Key - TwinIds).FirstOrDefault(-1);
+    }
+    public Play Settled(Play p, SceneLines others, int id) => p.Settled(others, Scene, id, spot => poser.Bones(id + TwinIds, actors[id + TwinIds].ObjectName, Scene.AnimationFolder(id), spot));
+
+    // One model alone on nothing, a cell for each pose: a moving picture of the animation list. Not with a scene open.
+    readonly Dictionary<string, int> alone = new();  // the models in use -> their actor
+    public System.Drawing.Bitmap Sheet(string folder, Matrix4x4[][] poses, int wide, int high, int across)
+    {
+        if (alone.Count == 0)
+        {
+            field.RemoveAllActors();
+            var room = Get<object>(field, typeof(Kh2Field), "_map");
+            foreach (var part in new[] { "_mapMeshGroup", "_skybox0MeshGroup", "_skybox1MeshGroup" }) Get<MeshGroup>(room, typeof(Kh2Map), part).MeshDescriptors = new();
+            Get<List<BobEntity>>(room, typeof(Kh2Map), "_bobEntities").Clear();
+        }
+        if (!alone.TryGetValue(folder, out int id)) Add(id = alone[folder] = alone.Count, Wears(folder, true));
+        foreach (var (k, a) in actors) (a.IsVisible, a.Position, a.Rotation) = (k == id, default, default);
+        var (model, start, closeUp) = (actors[id].Model, poses[0][0], Scene.IsCloseUp(folder));
+        // He stays in the middle, turned as he is from the start of it. Up and down only a jump or a fall is followed.
+        float Up(float y) => y - Math.Clamp(y - start.M42, closeUp ? -15 : -45, closeUp ? 15 : 45);
+        var turned = poses.Select(p => (Matrix4x4.CreateTranslation(-p[0].M41, -Up(p[0].M42), -p[0].M43) * Matrix4x4.CreateRotationY(0.35f - MathF.Atan2(start.M31, start.M33))) is var turn
+            ? p.Select(b => b * turn).ToArray() : null).ToArray();
+        var look = new Vector3(0, closeUp ? turned[0].Max(b => b.M42) - 25 : -14, 0);
+        field.SetCamera(look + new Vector3(0, 10, closeUp ? 175 : 310), look, 40, 0);
+        View.IsEventMode = true;
+
+        int w = across * wide, h = (poses.Length + across - 1) / across * high;
+        using var sheet = new RenderTarget2D(GraphicsDevice, w, h, false, SurfaceFormat.Color, DepthFormat.Depth24);
+        GraphicsDevice.SetRenderTarget(sheet);
+        GraphicsDevice.Clear(Color.CornflowerBlue);
+        for (int i = 0; i < turned.Length; ++i)
+        {
+            GraphicsDevice.Viewport = new(i % across * wide, i / across * high, wide, high);
+            model.ApplyMotion(turned[i]);
+            state.Draw(new DeltaTimes());
+        }
+        GraphicsDevice.SetRenderTarget(null);
+        var pixels = new Color[w * h];
+        sheet.GetData(pixels);
+        return Picture(pixels, w, h);
+    }
     static System.Drawing.Bitmap Picture(Color[] pixels, int w, int h)
     {
         var full = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb);

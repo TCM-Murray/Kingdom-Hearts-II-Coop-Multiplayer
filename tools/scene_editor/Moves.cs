@@ -25,16 +25,31 @@ public record Placing(float Side, float Forward, float Up, float Turn, bool Mirr
         return this with { Side = MathF.Round(Side + cos * by.X - sin * by.Y) + 0f, Forward = MathF.Round(Forward + sin * by.X + cos * by.Y) + 0f };  // + 0: no -0 in the file
     }
 
+    // Another place, counted from this one: beside and before it, along the way it is turned.
+    public Placing Then(Placing p)
+    {
+        float r = Turn * MathF.PI / 180, sin = MathF.Sin(r), cos = MathF.Cos(r);
+        return new(Side + cos * p.Side + sin * p.Forward, Forward + cos * p.Forward - sin * p.Side, 0, Turn + p.Turn);
+    }
+    public Placing Back => new Placing(0, 0, 0, -Turn).Then(new(-Side, -Forward, 0, 0));  // Then(Back) is nowhere
+    public Placing Part(float n, Placing to) => new(Side + (to.Side - Side) * n, Forward + (to.Forward - Forward) * n, 0, Turn + (to.Turn - Turn) * n);
+    Placing Own(Spot s) => Mirror ? s.Own with { Side = -s.Own.Side, Turn = -s.Own.Turn } : s.Own;
+
     // Mirrored, or back, on the spot: a motion can hold the body well off the character's place, and the flip is about
     // that place. centre: the body's, in its model's axes, as it is now.
     public Placing Flip(Vector3 centre, Spot s)
     {
         float r = (s.Facing + Turn) * MathF.PI / 180;
+        if (s.Own != null) centre.X = -Own(s).Then(new(-centre.X, centre.Z, 0, 0)).Side;
         return (this with { Mirror = !Mirror }).Pull(2 * centre.X * new Vector2(-MathF.Cos(r), MathF.Sin(r)), s.Along);
     }
 
     // A Turn of the script changes the facing after the place was given.
-    public (Vector3 At, float Facing) Place(Spot s) => (Place(s.At, s.Along).At, s.Facing + Turn);
+    public (Vector3 At, float Facing) Place(Spot s)
+    {
+        var at = (Place(s.At, s.Along).At, s.Facing + Turn);
+        return s.Own == null ? at : Own(s).Place(at.At, at.Item2);
+    }
 }
 
 // One adjustment for a camera shot only: from its first frame up to, not including, the last number.
@@ -48,6 +63,7 @@ public class SceneLines
 {
     public Dictionary<string, Placing> Whole = new(StringComparer.OrdinalIgnoreCase);
     public List<Shot> Shots = new();
+    public List<Play> Plays = new();
     public string CloseUps = "";  // "sora" or "roxas": only that one in the close-ups; "": both
 
     public bool Moved => Whole.Count > 0 || Shots.Count > 0;
@@ -60,8 +76,8 @@ public class SceneLines
         Shots.Add(new(who, from, to, OfScene(who)));
         if (before == null) Whole.Remove(who); else Whole[who] = before;
     }
-    public bool Any => Whole.Count + Shots.Count > 0 || CloseUps != "";
-    public SceneLines Copy() => new() { Whole = new(Whole, Whole.Comparer), Shots = new(Shots), CloseUps = CloseUps };
+    public bool Any => Whole.Count + Shots.Count + Plays.Count > 0 || CloseUps != "";
+    public SceneLines Copy() => new() { Whole = new(Whole, Whole.Comparer), Shots = new(Shots), Plays = new(Plays), CloseUps = CloseUps };
 
     // The model a Sora actor's twin or original stands at, with the close-up pick; null: not in the scene.
     public Placing OfSora(bool twin, string model, int frame) => (Scene.IsCloseUp(model), CloseUps, twin) switch
@@ -77,6 +93,7 @@ public class SceneLines
         static string M(Placing p) => p.Mirror && !p.Hide ? " mirror" : "";
         foreach (var (who, move) in Whole) yield return $"{scene} {who} {N(move)}{M(move)}";
         foreach (var s in Shots.OrderBy(s => s.Who).ThenBy(s => s.From)) yield return $"{scene} {s.Who} {N(s.Move)} {s.From} {s.To}{M(s.Move)}";
+        foreach (var p in Plays.OrderBy(p => p.CloseUp).ThenBy(p => p.From)) yield return $"{scene} roxas play {p.Line}";
         if (CloseUps != "") yield return $"{scene} closeup {CloseUps}";
     }
 }
@@ -102,6 +119,12 @@ public class MovesFile
             var pick = w[2].ToLowerInvariant();
             if (w.Length != 3 || pick is not ("sora" or "roxas")) return null;
             if (into.CloseUps == "") into.CloseUps = pick;  // the first line counts, as in the DLL
+            return w[0];
+        }
+        if (w[1].Equals("roxas", StringComparison.OrdinalIgnoreCase) && w[2].Equals("play", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Play.Read(w[3..]) is not { } play) return null;
+            if (!into.Plays.Any(p => p.Meets(play))) into.Plays.Add(play);
             return w[0];
         }
         bool mirror = w[^1].Equals("mirror", StringComparison.OrdinalIgnoreCase);

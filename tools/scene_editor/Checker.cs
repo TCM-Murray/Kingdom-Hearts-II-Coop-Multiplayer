@@ -7,16 +7,27 @@ namespace SceneEditor;
 public class Checker
 {
     // Points: the bones, one per 12 units of room, around the character's place and before its facing.
-    record Body(string Name, bool Sora, Spot Spot, Vector3[] Points, float Radius, Vector3 Centre);
+    record Body(int Id, string Name, bool Sora, Spot Spot, Vector3[] Points, float Radius, Vector3 Centre);
     record Moment(int Frame, Camera View, List<Body> Bodies);
     public record Overlap(int Frame, string Who, float Share);
 
     const float Touch = 10, Least = 0.15f;  // units between bones that count as one spot; the share of Roxas that makes an overlap
     readonly List<Moment> moments = new();
     public readonly float Step;  // seconds between two moments
+    readonly Func<int, string, Spot, Body> body;
+    readonly Dictionary<(int, string, float), Body> own = new();  // Roxas in an animation of his own
+    readonly Scene scene;
 
     public Checker(Scene scene, Poser poser, Func<string, string> wears)
     {
+        this.scene = scene;
+        body = (id, name, spot) =>
+        {
+            var bones = poser.Bones(id, wears(name), scene.AnimationFolder(id), spot);
+            if (bones == null) return null;
+            var points = bones.Select(b => b.Translation).DistinctBy(p => ((int)(p.X / 12), (int)(p.Y / 12), (int)(p.Z / 12))).ToArray();
+            return new(id, name, Scene.IsSora(name), spot, points, points.Max(p => new Vector2(p.X, p.Z).Length()), Stage.Centre(bones));
+        };
         int step = Math.Max(10, scene.End / 300);
         Step = step / 30f;
         for (int frame = step / 2; frame < scene.End; frame += step)
@@ -28,10 +39,7 @@ public class Checker
                 if (!"PNBMHA".Contains(name[0]) || name.Contains("WEAPON")) continue;  // people and monsters, not things
                 var spot = scene.At(id, frame);
                 if (!spot.Shown || spot.Holder >= 0 || spot.At.LengthSquared() < 1) continue;
-                var bones = poser.Bones(id, wears(name), scene.AnimationFolder(id), spot);
-                if (bones == null) continue;
-                var points = bones.Select(b => b.Translation).DistinctBy(p => ((int)(p.X / 12), (int)(p.Y / 12), (int)(p.Z / 12))).ToArray();
-                bodies.Add(new(name, Scene.IsSora(name), spot, points, points.Max(p => new Vector2(p.X, p.Z).Length()), Stage.Centre(bones)));
+                if (body(id, name, spot) is { } b) bodies.Add(b);
             }
             if (bodies.Any(b => b.Sora)) moments.Add(new(frame, See(c.At, c.Look, c.Fov), bodies));
         }
@@ -62,13 +70,27 @@ public class Checker
     }
     static Vector3[] World(Body b, (Vector3 At, Matrix4x4 Turn) s) => b.Points.Select(p => Vector3.Transform(p, s.Turn) + s.At).ToArray();
 
+    // Roxas's body for a Sora actor's: the same, or in the animation a line gives him.
+    Body Roxas(Body sora, SceneLines moves, int frame)
+    {
+        if (moves.Plays.Count == 0) return sora;
+        var spot = Play.Twin(moves, scene, sora.Id, frame);
+        if (spot.Motion == sora.Spot.Motion && spot.Own == null) return sora;
+        lock (own)
+        {
+            var key = (sora.Id, spot.Motion, spot.MotionFrame);
+            if (!own.TryGetValue(key, out var b)) own[key] = b = body(sora.Id, sora.Name, spot with { Blend = 1 }) ?? sora;
+            return b with { Spot = spot };
+        }
+    }
+
     static Placing Of(Body b, SceneLines moves, int frame) => b.Sora ? moves.OfSora(false, b.Name, frame) : moves.Shown(b.Name, frame);
 
     // The worst overlap of a moment, on camera or not. roxas: tried instead of his lines, or null.
-    static (string Who, float Share, bool Seen) Worst(Moment m, SceneLines moves, Placing roxas = null)
+    (string Who, float Share, bool Seen) Worst(Moment m, SceneLines moves, Placing roxas = null)
     {
         var worst = ("", 0f, false);
-        foreach (var sora in m.Bodies.Where(b => b.Sora))
+        foreach (var sora in m.Bodies.Where(b => b.Sora).Select(b => Roxas(b, moves, m.Frame)))
         {
             bool picked = Scene.IsCloseUp(sora.Name) && moves.CloseUps != "";  // his lines don't count there
             if ((picked ? null : roxas) is not { } move && (move = moves.OfSora(true, sora.Name, m.Frame)) == null) continue;
@@ -138,7 +160,7 @@ public class Checker
             var (_, share, seen) = Worst(m, moves, line);
             if (share >= Least / 2) bad += share * Step * (seen ? 4 : 0.5f);
             var eye = Eye(m.View);
-            foreach (var sora in m.Bodies.Where(b => b.Sora))
+            foreach (var sora in m.Bodies.Where(b => b.Sora).Select(b => Roxas(b, moves, m.Frame)))
             {
                 var chest = Middle(sora, line, 100);
                 if (!Sees(m.View, chest)) continue;

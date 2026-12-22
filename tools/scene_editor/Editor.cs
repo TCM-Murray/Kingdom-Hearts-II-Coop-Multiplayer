@@ -47,6 +47,9 @@ class Editor : Form
     readonly Dictionary<string, ((int, int) Shot, Placing Before)> moved = new();  // the last shot a whole-scene move was made in, and the line until then
     int place;  // in the list, of the scene that saving took off it
     readonly Stack<(string Who, SceneLines Moves)> undo = new();
+    Picks picks;
+    (int Id, int Frame) picksOn;  // the Sora actor and the frame its window was opened at
+    double stopAt = -1;  // where showing an animation ends
     double lastEdit = -1, now;  // seconds; edits close together are one undo step
     Checker checker;
     List<Checker.Overlap> overlaps = new();
@@ -112,6 +115,7 @@ class Editor : Form
             return 0;
         }
         if (args.FirstOrDefault() == "--scan") return Scan(stage, scenes, args[1]);
+        if (args.FirstOrDefault() == "--anims") return Picks.Make(stage, scenes.First(s => s.Name == "tt_event_802"), args.ElementAtOrDefault(1));
         if (args.FirstOrDefault() == "--pictures")
         {
             var (saved, seen, scan) = (new MovesFile(Program.Moves), Looked(), SceneEditor.Overlaps.Read());
@@ -230,6 +234,7 @@ class Editor : Form
         var f = new MovesFile(path);
         f.Save("a", new SceneLines { Whole = { ["P_EX030"] = new(0, 1.5f, 0, -10) } });
         f.Save("c", new SceneLines { Whole = { ["roxas"] = new(90, 0, 0, 0) }, Shots = { new("roxas", 30, 60, new(-70, 0, 0, 0, true)) }, CloseUps = "sora" });
+        f.Save("e", new SceneLines { Plays = { new(false, 503, 560, "anm_ex/EEX00001C", new(1.5f, -2, 0, 90), new(0, 3, 0, 0)), new(true, 10, 60, "anm_al/EAL10403E", Placing.None, Placing.None) } });
         f.Save("d", new SceneLines { Whole = { ["sora"] = Placing.Hidden }, Shots = { new("roxas", 5, 9, Placing.Hidden) } });
         var back = new MovesFile(path).Of("c");
         if (back.Of("roxas", 29).Side != 90 || back.Of("roxas", 30).Side != -70 || back.Of("roxas", 60).Side != 90 || !back.Of("roxas", 30).Mirror || back.Of("roxas", 29).Mirror || back.CloseUps != "sora")
@@ -244,6 +249,21 @@ class Editor : Form
         if (string.Join("|", closeUp.Lines("e")) != "e P_EX030 1 2 3 4|e P_EX030 hide 5 9|e roxas -90 0 0 0 5 9|e closeup roxas"
             || !Page.Choose("spots", spots, new("", "", had.Lines("e").ToArray())).Lines("e").SequenceEqual(had.Lines("e")))
             throw new Exception("a page's choice: " + string.Join("|", closeUp.Lines("e")));
+        // Lines for an animation that can't be used, and one that is in another's frames.
+        if (new[] { "body 60 50 anm_ex/A", "head 1 5 anm_ex/A", "body 1 5 ex/A", "body 1 5 anm_ex", "body 1 5 anm_ex/A/B", "body 1 5 anm_ex/A 1 2 3", "body 1 5 anm_ex/A 1 2 3 4 9999", "body 1 40000 anm_ex/A", "body 1 5 anm_ex/A mirror" }
+            .Any(l => MovesFile.Of(new[] { "x roxas play " + l }).Any) || MovesFile.Of(new[] { "x roxas play body 1 9 anm_ex/A", "x roxas play body 8 12 anm_ex/A", "x roxas play closeup 8 12 anm_ex/A" }).Plays.Count != 2)
+            throw new Exception("a bad line for an animation is used");
+        Animations();
+        // Your names for animations: kept, searched for by nobody but the list, and gone again when emptied.
+        var list = Path.Combine(Path.GetTempPath(), "scene_editor_names.txt");
+        File.WriteAllText(list, "# a line of text\nP_EX100 anm_ex/EEX00012C  looks around \nbroken\n\n");
+        Clip look = Clip.Find("P_EX100", "anm_ex/EEX00012C"), stand = Clip.Find("P_EX100", "anm_ex/EEX00001C");
+        var named = new Names(list);
+        if (named.Of(look) != "looks around" || named.Of(stand) != "") throw new Exception("the names aren't read");
+        named.Give(stand, "  espera,  días \n");
+        named.Give(look, " ");
+        if (new Names(list) is var again && (again.Of(stand) != "espera, días" || again.Of(look) != "")) throw new Exception("the names aren't kept");
+        File.Delete(list);
         // Ticked after the move, "Only this shot" takes it out of the others.
         var late = new SceneLines { Whole = { ["roxas"] = new(70, 0, 0, 0), ["sora"] = new(5, 0, 0, 0) } };
         late.OnlyIn("roxas", 30, 60, new(80, 0, 0, 0));
@@ -293,10 +313,42 @@ class Editor : Form
             throw new Exception($"the flip moves the body: {flipped}");
         var text = File.ReadAllText(path);
         File.Delete(path);
-        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60 mirror\nc closeup sora\nd sora hide\nd roxas hide 5 9\n") throw new Exception(text);
+        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60 mirror\nc closeup sora\ne roxas play body 503 560 anm_ex/EEX00001C 1.5 -2 90 0 3\ne roxas play closeup 10 60 anm_al/EAL10403E 0 0 0 0 0\nd sora hide\nd roxas hide 5 9\n") throw new Exception(text);
         CheckSetup();
         Console.WriteLine("check: OK");
         return 0;
+    }
+
+    // Roxas's own animations: which lines one gives, and his body where it was as it begins and as the loop takes over.
+    static void Animations()
+    {
+        var s = Scenes().First(s => s.Name == "eh_event_116");
+        const int id = 0, from = 430, to = 630;  // the scene's Sora, inside one shot
+        var motions = new Dictionary<string, Ps2Motion>();
+        Matrix4x4[] Pose(string path, double frame)
+        {
+            var c = Clip.Find("P_EX100", path);
+            if (!motions.TryGetValue(path, out var m)) motions[path] = m = new(File.OpenRead(c.File), File.OpenRead(Path.Combine(Program.Folders.Data, "obj", "P_EX100.mdlx")));
+            return m.At(Poser.Wrap(frame, m.End, m.Return));
+        }
+        foreach (var (path, over) in new[] { ("anm_eh/EEH12901E", 539), ("anm_dc/EDC10701E", 500), ("anm_ex/EEX09101A", to), ("anm_ex/EEX00018E", to) })  // two that walk and turn, a loop, a long one
+        {
+            var m = new SceneLines();
+            if (!Play.Put(m, false, from, to, Clip.Find("P_EX100", path), Clip.Standing["P_EX100"], s.IsCut(from), (p, others) => p.Settled(others, s, id, spot => Pose(spot.Motion, spot.MotionFrame))))
+                throw new Exception($"{path} isn't put");
+            if (m.Plays[0].From != from || m.Plays[0].To != over || m.Plays[^1].To != to || m.Plays.Count != (over < to ? 2 : 1)) throw new Exception($"{path}: {string.Join("; ", m.Plays.Select(p => p.Line))}");
+            Vector3 At(int frame)
+            {
+                var spot = Play.Twin(m, s, id, frame);
+                var body = Play.Body(Pose(spot.Motion, spot.MotionFrame));
+                if (spot.Blend < 1) body = Play.Body(Pose(spot.Before, spot.BeforeFrame)).Part(spot.Blend, body);
+                var (at, facing) = Placing.Automatic.Place(spot);
+                return body.Place(at, facing).At;
+            }
+            foreach (int frame in Enumerable.Range(from, 9).Concat(over < to ? Enumerable.Range(over, 9) : Array.Empty<int>()))
+                if (Vector3.Distance(At(frame - 1), At(frame)) > 0.2f) throw new Exception($"{path}: his body moves by {Vector3.Distance(At(frame - 1), At(frame))} at frame {frame}");
+            if (Play.Twin(m, s, id, to).Motion != s.At(id, to).Motion) throw new Exception($"{path} goes on after its last frame");
+        }
     }
 
     Editor(Stage stage, List<Scene> scenes)
@@ -346,7 +398,7 @@ class Editor : Form
             if (fine.Checked) looked.Add(stage.Scene.Name); else looked.Remove(stage.Scene.Name);
             KeepLooked();
         };
-        FormClosing += (_, e) => { e.Cancel = !MayLeave(); if (!e.Cancel) stage.Exit(); };
+        FormClosing += (_, e) => { e.Cancel = !MayLeave(); if (!e.Cancel) { Picks.StopMaking(); stage.Exit(); } };
 
         Controls.Add(list);
         Controls.Add(byWorld);
@@ -359,7 +411,7 @@ class Editor : Form
         bottom.Controls.Add(Row(Name("Character"), who, only));
         bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1], mirror, hide));
         bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => Change(null))));
-        bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before));
+        bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before, Button("Animation...", OpenPicks)));
         bottom.Controls.Add(Row(Button("Suggested spots...", () => OpenPages("spots")), Button("Pick close-ups...", () => OpenPages("closeups"))));
         bottom.Controls.Add(Row(free));
         bottom.Controls.Add(Row(fine, Button("Save", Save), Button("Next scene", NextScene)));
@@ -419,6 +471,8 @@ class Editor : Form
     void Open(Scene s)
     {
         if (!MayLeave()) { filling = true; list.SelectedItem = stage.Scene; filling = false; return; }
+        picks?.Close();
+        stopAt = -1;
         UseWaitCursor = true;
         stage.Load(s);
         UseWaitCursor = false;
@@ -520,6 +574,7 @@ class Editor : Form
         changed = !moves.Lines("").SequenceEqual(file.Of(stage.Scene.Name).Lines(""));
         checkAt = now;
         ShowMove();
+        if (picks is { IsDisposed: false }) ShowPicks();
     }
 
     void Select(string name)
@@ -612,6 +667,51 @@ class Editor : Form
         Activate();
     }
 
+    // Roxas's own animation, for the shot he's in: the model of his that the camera shows.
+    void OpenPicks()
+    {
+        if (stage.Scene is not { } s) return;
+        (playing, before.Checked, stopAt) = (false, false, -1);
+        int id = stage.OnCamera();
+        var folder = id < 0 ? "" : s.AnimationFolder(id).ToUpperInvariant();
+        if (!Clip.Standing.ContainsKey(folder)) { MessageBox.Show(this, "Roxas isn't in the scene at this frame.", Text); return; }
+        picks?.Close();
+        picks = new((job, clip, then) => PutPlay(id, job, clip, then), job => Animate(m => Play.Take(m, job.Face, job.From, job.Most)), Show);
+        picks.Show(this);
+        picksOn = (id, stage.Frame);
+        ShowPicks();
+    }
+    void ShowPicks()
+    {
+        var (s, (id, frame)) = (stage.Scene, picksOn);
+        var folder = s.AnimationFolder(id).ToUpperInvariant();
+        bool face = Scene.IsCloseUp(s.NameOf(id));
+        var here = moves.Plays.Where(p => p.CloseUp == face).OrderBy(p => p.From).ToList();
+        int k = here.FindIndex(p => p.From <= frame && p.To > frame);
+        bool Loops(Play p) => Clip.Find(folder, p.Path)?.Loops == true;
+        if (k > 0 && Loops(here[k]) && here[k - 1].To == here[k].From && !Loops(here[k - 1])) --k;  // the loop after one: they are one choice
+        var has = k < 0 ? Array.Empty<Play>() : !Loops(here[k]) && k + 1 < here.Count && here[k + 1].From == here[k].To && Loops(here[k + 1]) ? new[] { here[k], here[k + 1] } : new[] { here[k] };
+        int from = has.Length > 0 ? has[0].From : frame;
+        int to = has.Length > 0 ? has[^1].To : Math.Min(cuts.First(c => c > frame), here.Where(p => p.From > frame).Select(p => p.From).DefaultIfEmpty(s.End).Min());
+        picks.Work(new(s.Name, s.World, face, folder, from, s.IsCut(from), to, to, s.End), has);
+    }
+
+    string PutPlay(int id, Picks.Job job, Clip clip, string then)
+    {
+        var next = moves.Copy();
+        Play.Take(next, job.Face, job.From, job.Most);
+        job = job with { To = Math.Min(job.To, stage.Scene.Leaves(id, job.From)) };
+        if (!Play.Put(next, job.Face, job.From, job.To, clip, then, job.Cut, (p, others) => stage.Settled(p, others, id))) return "The tool can't play this one.";
+        int left = Rooms.Left(job.Scene, next, FolderOf);
+        if (left < 0) return $"The game has no memory left for this one in this scene ({clip.Bytes >> 10} KB; {-left} KB too many). Take out another of his animations here first, or pick a shorter one.";
+        Animate(m => m.Plays = next.Plays);
+        Show(job);
+        return null;
+    }
+    // The model whose animations Roxas's body or close-up plays here; "": the scene has none.
+    string FolderOf(bool face) => stage.Scene.Actors.FirstOrDefault(a => Scene.IsSora(a.Value) && Scene.IsCloseUp(a.Value) == face) is { Value: not null } a ? stage.Scene.AnimationFolder(a.Key).ToUpperInvariant() : "";
+    void Animate(Action<SceneLines> edit) { lastEdit = -1; Edit(edit); }
+    void Show(Picks.Job job) => (at, playing, stopAt) = (Math.Max(cuts.Last(c => c <= job.From), job.From - 15), true, job.To);
 
     void Step(int frames) { playing = false; at = Math.Clamp(Math.Floor(at) + frames, 0, time.Maximum); }
     void Cut(int way)
@@ -630,10 +730,13 @@ class Editor : Form
         clock.Restart();
         if (IsDisposed || stage.Scene == null) return;
         if (playing) at = Math.Min(time.Maximum, at + passed * 30 * rate);
+        if (!playing) stopAt = -1;
+        else if (stopAt >= 0 && at >= stopAt) (at, playing, stopAt) = (stopAt - 1, false, -1);
         stage.Frame = (int)at;
         if (time.Value != stage.Frame) { filling = true; time.Value = stage.Frame; filling = false; }
         var says = $"Frame {stage.Frame} of {time.Maximum}, shot {shot.From} to {shot.To}{(changed ? "   (not saved)" : "")}"
             + (stage.Stiff.IsEmpty ? "" : $"\nStiff only here, the tool can't play it: {string.Join(", ", stage.Stiff.Keys.Order().Select(n => Known.GetValueOrDefault(n, n)))}");
+        if (moves.Plays.Where(p => p.From <= stage.Frame && p.To > stage.Frame).Select(p => Clip.Find(FolderOf(p.CloseUp), p.Path) is { } c ? Picks.Called(c) : p.Name).ToArray() is { Length: > 0 } own) says += $"\nRoxas in his own animation: {string.Join(", ", own)}";
         if (where.Text != says) where.Text = says;
         if (stage.Frame < shot.From || stage.Frame >= shot.To)  // another shot: its own line, if it has one
         {
