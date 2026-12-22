@@ -103,7 +103,6 @@ constexpr std::uintptr_t kMagicList = 0x2A23A70;   // first entry of the spells'
 constexpr std::uintptr_t kCastEntry = 0xDA0, kActorFlags124 = 0x124;
 constexpr std::uintptr_t kActorFlags6C8 = 0x6C8, kActorForm = 0xDE0;  // u32: bit 7 and the form give a spell's variant (L301)
 constexpr std::uintptr_t kActorMotionSet = 0x158;  // the actor's motion state: +0 its own file (a BAR), +0x10 the actor
-constexpr std::uintptr_t kActorMotion = 0x180, kActorMotionBank = 0x2B8;
 // shortcut: a played motion is kept 500 ms ('young') before the sender's pose shows it; a pose later than that under
 // lag drops it. Real state: the sender's motion at the event's playback time. TODO 8.11; 6.3.
 constexpr std::uint32_t kKeepMs = 500;      // how long a played motion waits for the sender's pose to show it
@@ -1850,7 +1849,7 @@ void SendQueued() {
 
 bool PlaysSentMotion(std::uintptr_t actor) {
     for (const Kept& k : g_kept)
-        if (k.actor && k.actor == actor && ReadPtr(actor + kActorMotionBank) == k.bank) return true;
+        if (k.actor && k.actor == actor && ReadPtr(actor + game::kActorMotionBank) == k.bank) return true;
     return false;
 }
 
@@ -2097,7 +2096,7 @@ std::uintptr_t LimitFxFor(const Event& e, std::uintptr_t bar) {
 const char* PreloadHold() {
     if (LimitSyncPeerLimit()) return "the other player's Limit runs";
     for (const Kept& k : g_kept)
-        if (k.limit && live::Listed(k.actor) && ReadPtr(k.actor + kActorMotionBank) == k.bank)
+        if (k.limit && live::Listed(k.actor) && ReadPtr(k.actor + game::kActorMotionBank) == k.bank)
             return "an actor of ours still plays a motion from the other player's Limit file";
     return nullptr;
 }
@@ -2194,10 +2193,10 @@ void PlaySpell(const Event& e) {
     g_castEntry = entry;
     g_castTriggered = false;
     ++g_spellsCast;
-    if (std::int32_t motion = 0; ReadAny(copy + kActorMotion, &motion)) Keep(copy, 0, motion, true, false);
+    if (std::int32_t motion = 0; ReadAny(copy + game::kActorMotion, &motion)) Keep(copy, 0, motion, true, false);
     if (g_playLogs++ < 40)
         Log("motion mirror: cast the %s's spell 0x%X on our copy of their Sora%s (motion now %d)", g_host ? "friend" : "host",
-            e.motion, e.source ? " (in the air)" : "", ReadAt<std::int32_t>(copy + kActorMotion));
+            e.motion, e.source ? " (in the air)" : "", ReadAt<std::int32_t>(copy + game::kActorMotion));
 }
 
 // shortcut: a distance (500) for 'the thing the other Sora is using', guessed with room for lag. Real state: a
@@ -2856,9 +2855,9 @@ void Play(const Event& e) {
         return;
     }
     if (!Call(e, target, bar, source, slot)) return Skip(e, "exception in the game's call");
-    std::uintptr_t bank = ReadPtr(target + kActorMotionBank);
+    std::uintptr_t bank = ReadPtr(target + game::kActorMotionBank);
     std::int32_t now = 0;
-    if (!ReadAny(target + kActorMotion, &now) || now != e.motion || !bank) return Skip(e, "the game didn't take it");
+    if (!ReadAny(target + game::kActorMotion, &now) || now != e.motion || !bank) return Skip(e, "the game didn't take it");
     ++g_played;
     if (paired) ++g_sourcePaired;
     bool ride = source && WorldSyncCarrier(source);
@@ -2866,7 +2865,7 @@ void Play(const Event& e) {
     if (ride) {
         GrabSyncShowRide(source, target, e.motion);
         Log("motion mirror: the %s rides our %s: it goes on our copy (motion %d, the board's %d)", g_host ? "friend" : "host",
-            Model(source), e.motion, ReadAt<std::int32_t>(source + kActorMotion));
+            Model(source), e.motion, ReadAt<std::int32_t>(source + game::kActorMotion));
     }
     if (g_playLogs++ < 40)
         Log("motion mirror: played the %s's %s motion %d (file exe+0x%X, ours exe+0x%X) on our %s%s%s%s",
@@ -3200,8 +3199,7 @@ bool MotionMirrorSecondStart(const std::uint64_t* args, int argc) {
     std::int32_t motion = 0;
     float time = 0.0f;
     if (!arg || !ReadAny(arg + 4, &ah) || DecodeHandle(ah) != body) return false;  // onto the body itself
-    constexpr std::uintptr_t kMotionClock = 0x19C;  // f32 frames since the motion's start (the pose's motionTime)
-    if (!ReadAny(body + kActorMotion, &motion) || !ReadAny(body + kMotionClock, &time)) return false;
+    if (!ReadAny(body + game::kActorMotion, &motion) || !ReadAny(body + game::kActorMotionClock, &time)) return false;
     return motion == static_cast<std::int32_t>(args[1]) && time < 1.0f;
 }
 
@@ -3260,7 +3258,7 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
         if (k.actor != actor) continue;
         bool playing = false;
         __try {
-            playing = ReadAt<std::int32_t>(actor + kActorMotion) == k.motion && ReadAt<std::uintptr_t>(actor + kActorMotionBank) == k.bank;
+            playing = ReadAt<std::int32_t>(actor + game::kActorMotion) == k.motion && ReadAt<std::uintptr_t>(actor + game::kActorMotionBank) == k.bank;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         bool young = GetTickCount64() - k.tick < kKeepMs;
@@ -3277,8 +3275,8 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
             // plays it from a null entry and faults (TODO 1.239, F690), so the copy keeps its pose. Asked as the
             // capture asks (PuppetCanCapture, L2289).
             const bool wants = ride && peerOtherBank && peerMotion >= 0 && (peerMotion != k.motion || again) &&
-                               ReadAt<std::uintptr_t>(actor + kActorMotionBank) == k.bank &&
-                               (ReadAt<std::int32_t>(actor + kActorMotion) == k.motion || young);
+                               ReadAt<std::uintptr_t>(actor + game::kActorMotionBank) == k.bank &&
+                               (ReadAt<std::int32_t>(actor + game::kActorMotion) == k.motion || young);
             const int asked = wants ? TestMotion(peerMotion) : peerMotion;
             static std::uint32_t missing = 0;
             if (wants && !PuppetCanCapture(k.ride, asked)) {
@@ -3291,14 +3289,14 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
                 g_realCapture(reinterpret_cast<std::uintptr_t*>(k.ride + kActorMotionSet), actor, peerMotion, 0.0f);
                 g_replaying = false;
                 g_replayTarget = 0;
-                if (std::int32_t now = 0; ReadAny(actor + kActorMotion, &now) && now == peerMotion) {
+                if (std::int32_t now = 0; ReadAny(actor + game::kActorMotion, &now) && now == peerMotion) {
                     int was = k.motion;
                     k.motion = peerMotion;
                     k.tick = GetTickCount64();
                     GrabSyncShowRide(k.ride, actor, peerMotion);
                     if (g_rideLogs++ < 60)
                         Log("motion mirror: the rider's motion %d -> %d played on our copy from our %s (the board's motion %d)",
-                            was, peerMotion, Model(k.ride), ReadAt<std::int32_t>(k.ride + kActorMotion));
+                            was, peerMotion, Model(k.ride), ReadAt<std::int32_t>(k.ride + game::kActorMotion));
                     return true;
                 }
             }

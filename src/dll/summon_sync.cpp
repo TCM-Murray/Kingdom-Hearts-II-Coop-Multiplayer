@@ -49,7 +49,7 @@ namespace {
 
 constexpr std::uint8_t kPartyBrainBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x60, 0xF7, 0x81,
                                              0x18, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20};
-constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C, kActorMotion = 0x180;
+constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C;
 constexpr std::uintptr_t kActorCos = 0x688;  // of the facing, beside it in the entity (+0x640)
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kPartySlot = 0xDD0;    // i32: the party slot its constructor took (L1507)
@@ -314,7 +314,7 @@ void SummonSyncSpawnStep() {
             g_ours.looked = true;
             int motion = -1;
             float y = 0.0f;
-            ReadAny(actor + kActorMotion, &motion);
+            ReadAny(actor + game::kActorMotion, &motion);
             ReadAny(actor + kActorPos + 4, &y);
             Log("summon sync: 1.5 s after the build: motion %d, y %.0f, %u brain calls skipped", motion, y, g_brainSkips);
             LogSlots("1.5 s after the build");

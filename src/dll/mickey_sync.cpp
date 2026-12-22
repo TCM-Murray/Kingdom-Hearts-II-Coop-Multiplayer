@@ -116,8 +116,6 @@ constexpr std::uint8_t kCommandSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48,
 constexpr std::uintptr_t kKeptSora = 0x2A11268;    // the Sora put aside while Mickey is the player
 constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kEntityPos = 0x30, kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;
-constexpr std::uintptr_t kActorMotion = 0x180;     // u32 motion id
-constexpr std::uintptr_t kActorMotionBank = 0x2B8; // != 0: the motion is from another file's set
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kActorStats = 0x5C0;      // -> i32 HP, i32 max HP
 constexpr std::uint16_t kStartButton = 0x0008;
@@ -947,8 +945,8 @@ void MickeySyncFrame() {
             std::uintptr_t entity = m + kActorEntity;
             for (int i = 0; i < 3; ++i) p.pos[i] = *reinterpret_cast<const volatile float*>(entity + kEntityPos + 4 * i);
             p.angle = *reinterpret_cast<const volatile float*>(entity + kEntityAngle);
-            p.motion = *reinterpret_cast<const volatile std::uint32_t*>(m + kActorMotion);
-            p.otherBank = *reinterpret_cast<const volatile std::uintptr_t*>(m + kActorMotionBank) ? 1 : 0;
+            p.motion = *reinterpret_cast<const volatile std::uint32_t*>(m + game::kActorMotion);
+            p.otherBank = *reinterpret_cast<const volatile std::uintptr_t*>(m + game::kActorMotionBank) ? 1 : 0;
             std::uintptr_t stats = *reinterpret_cast<const volatile std::uintptr_t*>(m + kActorStats);
             if (stats) {
                 p.hp = *reinterpret_cast<const volatile std::int32_t*>(stats);

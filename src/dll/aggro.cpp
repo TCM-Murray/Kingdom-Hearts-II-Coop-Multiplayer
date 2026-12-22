@@ -253,7 +253,7 @@ int MissionUpSora() {
 // wakes waiting enemies near it and they turn on it; a knocked-out one (HP 0, collapse 54, get-up 55) doesn't.
 // Mirrored companions on the friend's PC copy the host's position, HP and motion, so both games agree.
 // The nearest such companion within kSwapMinDist of the enemy, or 0.
-constexpr std::uintptr_t kCompanionStats = 0x5C0, kCompanionMotion = 0x180;
+constexpr std::uintptr_t kCompanionStats = 0x5C0;
 std::uintptr_t NearUpCompanion(std::uintptr_t enemy) {
     std::uintptr_t exe = ExeBase(), best = 0;
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead), copy = PuppetCloneActor();
@@ -264,7 +264,7 @@ std::uintptr_t NearUpCompanion(std::uintptr_t enemy) {
         if (!reinterpret_cast<PFN_IsActorValid>(exe + kIsActorValid)(c)) continue;
         auto stats = *reinterpret_cast<const std::uintptr_t*>(c + kCompanionStats);
         if (!stats || *reinterpret_cast<const std::int32_t*>(stats) <= 0) continue;
-        std::uint32_t motion = *reinterpret_cast<const std::uint32_t*>(c + kCompanionMotion);
+        std::uint32_t motion = *reinterpret_cast<const std::uint32_t*>(c + game::kActorMotion);
         if (motion == 54 || motion == 55) continue;
         float d = Dist2(enemy, c);
         if (d < bestD) {
@@ -961,7 +961,7 @@ char __fastcall HookOutOfView(std::uintptr_t actor) {
 // lead: Volpestyle ENEMY_PARITY.md, they skip it for mirrored enemies). Dying enemies are never held.
 constexpr std::uintptr_t kBrain = 0x3B4460;
 constexpr std::uint8_t kBrainBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
-constexpr std::uintptr_t kActorMotion = 0x180, kActorStats = 0x5C0;
+constexpr std::uintptr_t kActorStats = 0x5C0;
 constexpr int kEnemyIdleMotion = 0;
 using PFN_Brain = void(__fastcall*)(std::uintptr_t);
 PFN_Brain g_realBrain = nullptr;
@@ -991,7 +991,7 @@ void __fastcall HookBrain(std::uintptr_t actor) {
             return;
         }
         wait = g_downedWait && actor && WaitsForDowned(actor);
-        if (wait && *reinterpret_cast<const std::uint32_t*>(actor + kActorMotion) != kEnemyIdleMotion &&
+        if (wait && *reinterpret_cast<const std::uint32_t*>(actor + game::kActorMotion) != kEnemyIdleMotion &&
             PuppetHasMotion(actor, kEnemyIdleMotion)) {
             PuppetSetMotion(actor, kEnemyIdleMotion);
             ++g_idleSets;

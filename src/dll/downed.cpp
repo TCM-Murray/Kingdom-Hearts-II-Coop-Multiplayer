@@ -81,8 +81,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kActorMotion = 0x180;
-constexpr std::uintptr_t kActorMotionClock = 0x19C;  // f32 frames since the motion started
 constexpr int kMotionKnockedOut = 54, kMotionIdle = 0;
 constexpr int kMotionLying = 252, kMotionRescueGetUp = 253;  // the Mickey rescue's (see above)
 constexpr int kRescueGetUpMaxFrames = 330;         // 253 ran ~4.8 s in the rescue; stop by 5.5 s at the latest
@@ -519,7 +517,7 @@ void DownedReviveNow(const char* why) {
     GoUp(why);
     // Straight to idle: only our get-up steps end these motions, and the game counts 253 as protected ('star'), which
     // the move's script waits out (bench 2026-11-29: the friend's move never started from a get-up).
-    int motion = *reinterpret_cast<const volatile std::int32_t*>(actor + kActorMotion);
+    int motion = *reinterpret_cast<const volatile std::int32_t*>(actor + game::kActorMotion);
     if (motion == kMotionLying || motion == kMotionRescueGetUp || motion == kMotionKnockedOut)
         PuppetSetMotion(actor, kMotionIdle);
 }
@@ -670,10 +668,10 @@ void DownedAfterUpdate(std::uintptr_t actor) {
                                                                 : "the get-up from frame 119");
         return;
     }
-    int motion = *reinterpret_cast<const volatile std::int32_t*>(actor + kActorMotion);
+    int motion = *reinterpret_cast<const volatile std::int32_t*>(actor + game::kActorMotion);
     if (g_state == State::GettingUp) {
         if (g_standDone) return;
-        float clock = *reinterpret_cast<const volatile float*>(actor + kActorMotionClock);
+        float clock = *reinterpret_cast<const volatile float*>(actor + game::kActorMotionClock);
         g_weaponHold = g_rescueMotions && motion == kMotionRescueGetUp && !g_weaponBack && clock < kWeaponBackFrame;
         if (g_rescueMotions && motion == kMotionRescueGetUp && !g_weaponBack) {
             if (clock < kWeaponBackFrame) {
@@ -706,7 +704,7 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         PuppetSetMotion(actor, kMotionKnockedOut);  // our own call; the game's own changes stay blocked
         return;
     }
-    auto* clock = reinterpret_cast<float*>(actor + kActorMotionClock);
+    auto* clock = reinterpret_cast<float*>(actor + game::kActorMotionClock);
     if (*clock >= kHoldFrame) *clock = kHoldFrame - 1.0f;  // the next update shows ~kHoldFrame again
 }
 
@@ -774,7 +772,7 @@ live::Held CopyToHold(int down) {
     float clock = 0.0f;
     int motion = -1;
     std::uintptr_t bank = 1;
-    if (!h.at || !live::Same(h) || !ReadAny(h.at + kActorMotionClock, &clock)) return {};
+    if (!h.at || !live::Same(h) || !ReadAny(h.at + game::kActorMotionClock, &clock)) return {};
     // The copy itself still plays that motion from its own set: a flag left behind never holds a fighting copy's Keyblade.
     if (!ReadAny(h.at + game::kActorMotion, &motion) || motion != down ||
         !ReadAny(h.at + game::kActorMotionBank, &bank) || bank)

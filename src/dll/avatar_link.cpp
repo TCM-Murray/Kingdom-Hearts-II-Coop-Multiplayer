@@ -71,11 +71,6 @@ bool g_locked = false;  // the role is set until the game closes (TODO 7.6)
 constexpr std::uintptr_t kActorEntity = 0x640;    // actor -> entity transform
 constexpr std::uintptr_t kEntityPos = 0x30;       // f32 x, y, z, w(=1)
 constexpr std::uintptr_t kEntityAngle = 0x4C;     // f32 facing, radians
-constexpr std::uintptr_t kActorMotion = 0x180;    // u32 motion id (0 = idle)
-constexpr std::uintptr_t kActorMotionTime = 0x19C;  // f32 frames since motion start
-// Motion bank of a motion from another file (a Limit's or a reaction command's set, Mickey's rescue);
-// 0 while the motion comes from Sora's own set. Bench 2026-10-06: Bushido sets it on Sora for 252..257.
-constexpr std::uintptr_t kActorMotionBank = 0x2B8;
 constexpr std::uintptr_t kEntityAirborne = 0x104;   // u32 1 while airborne
 
 constexpr std::uint32_t kMagic = 0x4132484B;     // "KH2A"
@@ -501,7 +496,7 @@ bool Capture(AvatarPacket& p) {
         if (!actor || p.world == 0xFF) return true;
         std::uintptr_t entity = actor + kActorEntity;
         std::uint32_t probe = 0;
-        if (!ReadAny(actor + kActorMotion, &probe) || !ReadAny(actor + game::kActorFlags, &probe))
+        if (!ReadAny(actor + game::kActorMotion, &probe) || !ReadAny(actor + game::kActorFlags, &probe))
             return false;  // as its handler did: no sample this frame
         for (int i = 0; i < 3; ++i) p.pos[i] = ReadAt<float>(entity + kEntityPos + 4 * i);
         p.angle = ReadAt<float>(entity + kEntityAngle);
@@ -517,13 +512,13 @@ bool Capture(AvatarPacket& p) {
         if (mode != lastMode && modeLogs++ < 60)
             Log("avatar link: our Sora's turn mode: %s (parent %08X, motion %u, angles %.2f %.2f %.2f)",
                 mode == 0 ? "its facing" : mode == 1 ? "three angles, sent" : "three angles from its parent: sent as its facing",
-                parent, ReadAt<std::uint32_t>(actor + kActorMotion), ReadAt<float>(actor + game::kActorRotVec),
+                parent, ReadAt<std::uint32_t>(actor + game::kActorMotion), ReadAt<float>(actor + game::kActorRotVec),
                 ReadAt<float>(actor + game::kActorRotVec + 4), ReadAt<float>(actor + game::kActorRotVec + 8));
         lastMode = mode;
         if (p.euler)
             for (int i = 0; i < 3; ++i) p.turn[i] = ReadAt<float>(actor + game::kActorRotVec + 4 * i);
-        p.motion = ReadAt<std::uint32_t>(actor + kActorMotion);
-        p.motionTime = ReadAt<float>(actor + kActorMotionTime);
+        p.motion = ReadAt<std::uint32_t>(actor + game::kActorMotion);
+        p.motionTime = ReadAt<float>(actor + game::kActorMotionClock);
         p.motionVariant = PuppetOurMotionVariant(actor, p.motion);  // first: a variant swap sets the blend
         p.action = GrabSyncActionId(actor);
         p.motionBlend = PuppetOurMotionBlend(actor, p.motion);
@@ -534,7 +529,7 @@ bool Capture(AvatarPacket& p) {
         p.body = row > exe && row < exe + 0x3000000 ? static_cast<std::uint16_t>(ReadAt<std::uint32_t>(row)) : 0;
         p.flags = kHasActor | (ReadAt<std::uint32_t>(entity + kEntityAirborne) ? kAirborne : 0) |
                   (DownedIsLying() ? kDowned : 0) | (DownedIsDown() && !DownedIsLying() ? kGettingUp : 0) |
-                  (ReadAt<std::uintptr_t>(actor + kActorMotionBank) ? kOtherBank : 0) |
+                  (ReadAt<std::uintptr_t>(actor + game::kActorMotionBank) ? kOtherBank : 0) |
                   (StandInWeAreCaptured() ? kCaptured : 0) |
                   (PauseSyncHowToUp() || PauseSyncTutorialUp() ? kTutorial : 0);
         // Always, not only while held: a press right after boarding comes before our game knows it's held (TODO 1.126).

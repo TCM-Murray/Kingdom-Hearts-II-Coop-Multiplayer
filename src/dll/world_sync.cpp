@@ -74,16 +74,12 @@ constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kEntityPos = 0x30, kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;
 constexpr std::uintptr_t kEntityAirborne = 0x104;
 constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floats: row 2 facing, row 3 position
-constexpr std::uintptr_t kActorMotion = 0x180;
-constexpr std::uintptr_t kActorMotionBank = 0x2B8;  // != 0: the motion id is from another file's set (avatar_link.cpp)
 constexpr std::uintptr_t kActorStats = 0x5C0;       // -> stat channels; HP = first int
 constexpr std::uintptr_t kActorTeam = 0x4DC;        // 1 party, 2 enemies
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 // Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
 // w scales the whole body (F1364).
 constexpr std::uintptr_t kActorScaleY = 0x34, kActorScaleW = 0x3C;
-// The motion clock (frames into the motion, +1 a frame; what trap_obj_motion_get_time reads, VERIFIED_OFFSETS).
-constexpr std::uintptr_t kActorMotionClock = 0x19C;
 constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many frames off the host's = set to the host's
 constexpr std::uintptr_t kActorSpawnRecord = 0x9F0;  // -> 0x40-byte spawn record; u16 serial @+0x1E
 // Fade-out removal (bench 2026-10-08, Ghidra exe+0x3BFD30): fade {f32 value, f32 speed per step} at +0xA08,
@@ -383,7 +379,7 @@ bool g_trace = false;
 bool g_claimLog = false;  // KH2COOP_CLAIM_LOG=1: LogClaimAttacker
 
 void TraceEnemy(LocalEnemy& le) {
-    int motion = ReadAt<std::int32_t>(le.actor + kActorMotion);
+    int motion = ReadAt<std::int32_t>(le.actor + game::kActorMotion);
     std::uint8_t col = ReadAt<std::uint8_t>(le.actor + 0x18C);
     if (motion == le.traceMotion && col == le.traceCollision) return;
     const float* pos = reinterpret_cast<const float*>(le.actor + kActorEntity + kEntityPos);
@@ -425,7 +421,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
             le.cached = now;
             le.cachedOk = nowOk;
             le.cachedScale = ScaleBits(actor, kActorScaleY), le.cachedScaleW = ScaleBits(actor, kActorScaleW);
-            le.cachedClock = ReadAt<float>(actor + kActorMotionClock);
+            le.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
             return;
         }
     }
@@ -437,7 +433,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
     std::memcpy(e.spawn, reinterpret_cast<const void*>(actor + kActorEntity + kEntityPos), sizeof(e.spawn));
     e.cachedOk = FillEntry(e.cached, actor, e.objId, e.netId, kKindEnemy);
     e.cachedScale = ScaleBits(actor, kActorScaleY), e.cachedScaleW = ScaleBits(actor, kActorScaleW);
-    e.cachedClock = ReadAt<float>(actor + kActorMotionClock);
+    e.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
 }
 
 void AgeEnemies() {
@@ -1361,11 +1357,11 @@ void ApplyEnemy(LocalEnemy& le) {
     // enemy, only when off, so normal animations don't stutter).
     const Sample* s = SampleAt(*r, playback);
     if (!le.killed && s && s->e.motion == e.motion && !(e.flags & kFlagOtherBank) &&
-        ReadAt<std::int32_t>(le.actor + kActorMotion) == static_cast<std::int32_t>(e.motion) &&
-        !ReadAt<std::uintptr_t>(le.actor + kActorMotionBank)) {
-        float ours = ReadAt<float>(le.actor + kActorMotionClock);
+        ReadAt<std::int32_t>(le.actor + game::kActorMotion) == static_cast<std::int32_t>(e.motion) &&
+        !ReadAt<std::uintptr_t>(le.actor + game::kActorMotionBank)) {
+        float ours = ReadAt<float>(le.actor + game::kActorMotionClock);
         if (std::fabs(ours - s->clock) > kClockSlack) {
-            *reinterpret_cast<float*>(le.actor + kActorMotionClock) = s->clock;
+            *reinterpret_cast<float*>(le.actor + game::kActorMotionClock) = s->clock;
             if (g_clockFixes++ < 30)
                 Log("world: ours#%u %s motion %u clock %.0f -> the host's %.0f", le.netId, Model(le.objId), e.motion,
                     ours, s->clock);
@@ -1568,7 +1564,7 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
         e.netId = netId;
         e.kind = kind;
         e.flags = (ReadAt<std::uint32_t>(entity + kEntityAirborne) ? kFlagAirborne : 0) |
-                  (ReadAt<std::uintptr_t>(a + kActorMotionBank) ? kFlagOtherBank : 0);
+                  (ReadAt<std::uintptr_t>(a + game::kActorMotionBank) ? kFlagOtherBank : 0);
         if (kind == kKindEnemy) {
             int target = AggroTargetOf(a);
             e.flags |= target == 1 ? kFlagOnHost : target == 2 ? kFlagOnFriend : 0;
@@ -1576,7 +1572,7 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
         }
         std::memcpy(e.pos, reinterpret_cast<const void*>(entity + kEntityPos), sizeof(e.pos));
         e.angle = ReadAt<float>(entity + kEntityAngle);
-        e.motion = ReadAt<std::uint32_t>(a + kActorMotion);
+        e.motion = ReadAt<std::uint32_t>(a + game::kActorMotion);
         // Attached (held, on a bone, a grab, a Limit partner): send where it is drawn, as UseDrawnPlace does for
         // the Limit partner, so a copy that isn't attached in the other game shows up there (you, 2026-10-14:
         // "animations in general get their correct position", held things floating away).
@@ -1804,7 +1800,7 @@ void ParityAdd(const LocalEnemy& le) {
                               " ; id=%u obj=%.15s ser=%u hp=%d pos=%.0f,%.0f,%.0f mot=%d bank=%d col=%02X cl=%016llX "
                               "f120=%X f9b8=%X fade=%.2f pat=%X thr=%u f8c8=%X sy=%.3f",
                               g_host ? le.netId : le.bound, model, le.serial, Hp(a), pos[0], pos[1], pos[2],
-                              ReadAt<std::int32_t>(a + kActorMotion), ReadAt<std::uintptr_t>(a + kActorMotionBank) ? 1 : 0,
+                              ReadAt<std::int32_t>(a + game::kActorMotion), ReadAt<std::uintptr_t>(a + game::kActorMotionBank) ? 1 : 0,
                               ReadAt<std::uint8_t>(a + 0x18C), static_cast<unsigned long long>(ReadAt<std::uint64_t>(a + 0x5A8)),
                               ReadAt<std::uint32_t>(a + 0x120), ReadAt<std::uint32_t>(a + game::kActorFlags),
                               ReadAt<float>(a + kActorFade), ReadAt<std::uint32_t>(a + 0xD10), ReadAt<std::uint32_t>(a + 0x5B8),
@@ -1867,7 +1863,7 @@ void ParityFrame() {
         std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         if (sora) {
             std::memcpy(sp, reinterpret_cast<const void*>(sora + kActorEntity + kEntityPos), sizeof(sp));
-            sm = ReadAt<std::int32_t>(sora + kActorMotion);
+            sm = ReadAt<std::int32_t>(sora + game::kActorMotion);
         }
         if (g_host)  // t = the time this frame's packet (seq) carries these states with
             Log("parity: H t=%u room=%04X inst=%u seq=%u upd=%u sora=%.0f,%.0f,%.0f,%d n=%d drop=%d%s",
@@ -1932,7 +1928,7 @@ void TraceMotionSet(std::uintptr_t actor, const char* role, bool states) {
     std::uintptr_t hooked = 0, clip = 0, bank = 0;
     std::int32_t motion = -1;
     if (!t || !ReadAny(actor + game::kActorHookedSet, &hooked) || !ReadAny(actor + game::kActorClip, &clip) ||
-        !ReadAny(actor + kActorMotion, &motion) || !ReadAny(actor + game::kActorMotionBank, &bank))
+        !ReadAny(actor + game::kActorMotion, &motion) || !ReadAny(actor + game::kActorMotionBank, &bank))
         return;
     const std::uint32_t now = g_host ? AvatarLinkNowMs() : AvatarLinkPlaybackSenderMs();
     if (hooked != t->hooked) {
@@ -2483,14 +2479,14 @@ void PlayHitClaims() {
             }
             continue;
         }
-        int before = ReadAt<std::int32_t>(actor + kActorMotion), after = before;
+        int before = ReadAt<std::int32_t>(actor + game::kActorMotion), after = before;
         g_recordingClaim = true;  // the handler records the copy as its attacker: not a hit of this frame's own
         bool played = !gone && noStats && PuppetPlayHit(actor, c.damage, c.info, c.shape, c.attack);
         g_recordingClaim = false;
         const LocalEnemy* now = played ? LocalFor(actor) : nullptr;
         const bool freed = played && (!now || now->netId != netId);  // freed in the handler: nothing read off it
         if (played) ++g_hitClaimsPlayed;
-        if (played && !freed) after = ReadAt<std::int32_t>(actor + kActorMotion);
+        if (played && !freed) after = ReadAt<std::int32_t>(actor + game::kActorMotion);
         if (g_hitClaimsPlayed <= 200 || !played || freed)
             Log("world: friend hit our#%u %s (no HP): %s, its motion %d -> %d (its run +%u, due frame %llu, played %llu)",
                 netId, Model(objId), freed ? "the hit played and the game freed it in the handler" :
@@ -2983,9 +2979,9 @@ bool WorldSyncBlocksMotion(std::uintptr_t actor, int motion) {
     if (!g_on || g_host) return false;
     LocalEnemy* le = LocalFor(actor);
     bool block = le && (le->bound || le->parked) && !le->killed && !OwnBrain(actor);
-    if (block && g_trace && motion != ReadAt<std::int32_t>(actor + kActorMotion) && motion != le->traceAttempt) {
+    if (block && g_trace && motion != ReadAt<std::int32_t>(actor + game::kActorMotion) && motion != le->traceAttempt) {
         Log("trace: enemy #%u: its own AI asked for motion %d (blocked; it plays %d)", le->netId, motion,
-            ReadAt<std::int32_t>(actor + kActorMotion));
+            ReadAt<std::int32_t>(actor + game::kActorMotion));
         le->traceAttempt = motion;
     }
     return block;
