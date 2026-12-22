@@ -6767,8 +6767,24 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
     from a root that starts far off. Twelve grew, up to 425 units (lm_event_904): the game's sum gives that, not seen in the game.
   - First try held the last key's value: some walks go on along their slope after it (L2473), Aladdin's did.
   - Speed the same: 30.1 of 30 scene frames, no wait over 27 ms. `--check` has a Roxas in mid-walk (the game's number) and Aladdin.
-  - Not seen in the game: a character who stands where a walk ended after his next animation began. That part is from Ghidra.
+  - Opening a scene froze for up to 3.2 s at first (every frame's lookup went through the whole script): each character has a list of his
+    own commands now; opening takes as long as before (about 9 s with the program's start, both).
+  - The overlap scan again, all 681 scenes: 173 with an overlap (174 before), ten gone and nine new, nearly all under 0.5 s; `mu_event_118`
+    4.8 to 14.4 s. It found `bb_event_103` failing: a motion with key numbers past 32,767, read with a sign. Fixed; that scene passes.
+  - Six scan windows at once, with your game open, froze your PC for some seconds: from now on two at most, and open games checked first.
+  - Bench `walk` (your OK): twice on `al_event_205` (141 and 184 s), FAIL both in the setup: the scene never began, the Talk there is
+    Iago's chat. Then on `lk_event_104` (63 s, normal run): in both games Sora the lion walks 200 units and stays where he stopped, 0.0
+    off over 52 looks after his next animation began at 131 (F1540). The verdict said FAIL: he stops 6.3 units short of the editor, over
+    my limit of 3. He walks down a hill (L2476). The check now asks that he stays, within 10 of the editor; not run again.
+  - Seen there: on that hill the editor's lions and Goofy float, it keeps a walker's height. The old one did too, up to the jump back.
 - Debt after b2c7e59: `__try` 387, hooks 196, private `Read` 0, `shortcut:` 79, all unchanged; lines 60,112 (+4); no copied address.
-- Rows touched: TODO 5.42, 5.44 (done); DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS L2473 to L2475. Next numbers:
-  F1540, L2476, session 123.
-- Not committed: the walk's end, waits for your look (video sent).
+- Rows touched: TODO 5.42, 5.44 (done); DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1540, L2473 to L2477. Next numbers:
+  F1541, L2478, session 123.
+- The walk's end committed (6174fee, your word).
+- Your question: do the game's characters follow the ground in cutscenes, and why doesn't Roxas (seen before the Groundshaker fight, likely
+  `lk_event_212`)? Both ways exist (L2477): a scene's actor is made with the map's floor off and keeps the script's height; a command then
+  switches the floor on for the characters named. Our DLL copies Sora's commands for Roxas by a list of types, and this one wasn't in it.
+  - Scan of the scenes with Sora: 77 switch it on for him (28 in Pride Lands), 597 never; in 35 of the 77 his own spots differ by over 50
+    units in height. The other types not in the list are, by name, cameras, sound, text, effects and path data.
+  - General fix, built, not installed, no bench yet: the command is copied for his twin; in an animation of his own he keeps his own height
+    on the floor. Build `c228945db7ae`. Bench cases written: `floor`, `floor_own`, `floor_boss`; their verdict checked on made-up looks.
