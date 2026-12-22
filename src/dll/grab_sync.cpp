@@ -4542,7 +4542,6 @@ void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const fl
 // +0x5A8 bit 1 cleared, +0x5AC bit 1 set; L2024). Put back at the copy's Get Off. The record is only written back
 // through a board the caller has just checked (motion_mirror.cpp's IsSource) and only if its object row is the same.
 namespace {
-constexpr std::uintptr_t kCollisionOn = 0x5A8, kCollisionOff = 0x5AC;
 constexpr std::uint32_t kHopOnGroup = 0x2;
 std::uintptr_t g_zoneBoard = 0;
 std::uintptr_t g_zoneRow = 0;  // its object row (actor+0x918): the same object
@@ -4550,8 +4549,8 @@ std::uint32_t g_zoneOnWas = 0, g_zoneOffWas = 0;
 int g_refusedLogs = 0;
 
 void ZoneOff(std::uintptr_t board) {
-    auto* on = reinterpret_cast<std::uint32_t*>(board + kCollisionOn);
-    auto* off = reinterpret_cast<std::uint32_t*>(board + kCollisionOff);
+    auto* on = reinterpret_cast<std::uint32_t*>(board + game::kActorGroupsOn);
+    auto* off = reinterpret_cast<std::uint32_t*>(board + game::kActorGroupsOff);
     if (g_zoneBoard != board) {  // a record is written back (ZoneBack) or dropped (GrabSyncForgetRide) before the next
         g_zoneBoard = board;
         g_zoneRow = ReadAt<std::uintptr_t>(board + game::kObjRow);
@@ -4564,8 +4563,8 @@ void ZoneOff(std::uintptr_t board) {
 
 void ZoneBack(std::uintptr_t board) {
     if (board != g_zoneBoard || ReadAt<std::uintptr_t>(board + game::kObjRow) != g_zoneRow) return;
-    auto* on = reinterpret_cast<std::uint32_t*>(board + kCollisionOn);
-    auto* off = reinterpret_cast<std::uint32_t*>(board + kCollisionOff);
+    auto* on = reinterpret_cast<std::uint32_t*>(board + game::kActorGroupsOn);
+    auto* off = reinterpret_cast<std::uint32_t*>(board + game::kActorGroupsOff);
     *on = (*on & ~kHopOnGroup) | (g_zoneOnWas & kHopOnGroup);
     *off = (*off & ~kHopOnGroup) | (g_zoneOffWas & kHopOnGroup);
     g_zoneBoard = 0;
