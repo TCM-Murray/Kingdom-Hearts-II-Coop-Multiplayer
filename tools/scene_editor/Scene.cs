@@ -21,6 +21,7 @@ public class Scene
     byte[] bytes;
 
     public override string ToString() => Name;
+    public int World => Array.IndexOf(Constants.WorldIds, Room[..2]);
 
     // The DLL's lists (cutscene_twin.cpp IsSora, IsKeyblade).
     public static bool IsSora(string n) => n.StartsWith("ACTOR_SORA") || n is "P_EX120" or "H_EX790" or "P_EX100"

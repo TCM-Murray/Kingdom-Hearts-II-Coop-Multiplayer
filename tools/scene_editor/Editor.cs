@@ -25,6 +25,7 @@ class Editor : Form
     readonly TextBox search = new() { PlaceholderText = "Search: tt_event_802, P_EX030...", Dock = DockStyle.Top };
     readonly ListBox list = new() { Dock = DockStyle.Fill, IntegralHeight = false, FormattingEnabled = true };
     readonly TrackBar time = new() { Dock = DockStyle.Top, TickStyle = TickStyle.None, LargeChange = 30 };
+    readonly CheckBox byWorld = new() { Text = "By world", Dock = DockStyle.Top, Height = 22 };
     readonly Label where = new() { Dock = DockStyle.Top, Height = 54 };
     readonly ComboBox who = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
     readonly NumericUpDown[] boxes = Enumerable.Range(0, 4).Select(i => new NumericUpDown
@@ -44,6 +45,7 @@ class Editor : Form
     int[] cuts = Array.Empty<int>();
     (int From, int To) shot;
     readonly Dictionary<string, ((int, int) Shot, Placing Before)> moved = new();  // the last shot a whole-scene move was made in, and the line until then
+    int place;  // in the list, of the scene that saving took off it
     readonly Stack<(string Who, SceneLines Moves)> undo = new();
     double lastEdit = -1, now;  // seconds; edits close together are one undo step
     Checker checker;
@@ -233,8 +235,10 @@ class Editor : Form
 
         filter.Items.AddRange(new object[] { "Roxas stands in someone, worst first", "Not looked at", "Moved by hand", "Looks right", "Close-ups of Sora", "All with Sora" });
         list.Format += (_, e) => e.Value = Describe((Scene)e.ListItem);
-        filter.SelectedIndexChanged += (_, _) => Fill();
-        search.TextChanged += (_, _) => Fill();
+        void Refill() { place = 0; Fill(); }
+        filter.SelectedIndexChanged += (_, _) => Refill();
+        search.TextChanged += (_, _) => Refill();
+        byWorld.CheckedChanged += (_, _) => Refill();
         list.SelectedIndexChanged += (_, _) => { if (!filling && list.SelectedItem is Scene s && s != stage.Scene) Open(s); };
         time.ValueChanged += (_, _) => { if (!filling) { at = time.Value; playing = false; } };
         who.SelectedIndexChanged += (_, _) => ShowScope();
@@ -254,6 +258,7 @@ class Editor : Form
         FormClosing += (_, e) => { e.Cancel = !MayLeave(); if (!e.Cancel) stage.Exit(); };
 
         Controls.Add(list);
+        Controls.Add(byWorld);
         Controls.Add(search);
         Controls.Add(filter);
         // Bottom rows stack upwards: the last one added is the lowest.
@@ -276,7 +281,7 @@ class Editor : Form
 
     string Who => ((KeyValuePair<string, string>)who.SelectedItem).Key;
 
-    string Describe(Scene s) => $"{s.Name}  ({s.Room})" + (file.Of(s.Name).Any ? "  moved" : looked.Contains(s.Name) ? "  right" : "")
+    string Describe(Scene s) => (byWorld.Checked ? $"{Constants.WorldNames[s.World]}:  " : "") + $"{s.Name}  ({s.Room})" + (file.Of(s.Name).Any ? "  moved" : looked.Contains(s.Name) ? "  right" : "")
         + (scanned.TryGetValue(s.Name, out var o) ? $"  {o.Seconds:0.#} s in {Known.GetValueOrDefault(o.Who, o.Who)}" : "");
 
     static bool CloseUp(Scene s) => s.Actors.Values.Any(n => Scene.IsSora(n) && Scene.IsCloseUp(n));
@@ -295,8 +300,10 @@ class Editor : Form
             _ => true,
         };
         var show = scenes.Where(s => Fits(s) && (search.Text == "" || s.Name.Contains(search.Text, StringComparison.OrdinalIgnoreCase)
+            || Constants.WorldNames[s.World].Contains(search.Text, StringComparison.OrdinalIgnoreCase)
             || s.Actors.Values.Any(n => n.Contains(search.Text, StringComparison.OrdinalIgnoreCase))))
-            .OrderByDescending(s => filter.SelectedIndex == 0 ? scanned[s.Name].Seconds : 0).ToArray();
+            .OrderBy(s => byWorld.Checked ? s.World : 0).ThenByDescending(s => filter.SelectedIndex == 0 ? scanned[s.Name].Seconds : 0)
+            .ThenBy(s => byWorld.Checked ? s.Name : "").ToArray();
         list.BeginUpdate();
         list.Items.Clear();
         list.Items.AddRange(show);
@@ -450,7 +457,7 @@ class Editor : Form
 
     void NextScene()
     {
-        int next = list.SelectedIndex + 1;  // -1 when saving took the scene off the list: the first one
+        int next = list.SelectedIndex >= 0 ? list.SelectedIndex + 1 : place < list.Items.Count ? place : 0;  // saving can take the scene off the list
         if (next < list.Items.Count) list.SelectedIndex = next;
     }
 
@@ -460,6 +467,7 @@ class Editor : Form
         // The installed copy too: the mod reads it again at the next scene start.
         file.Save(stage.Scene.Name, moves, Directory.Exists(Path.GetDirectoryName(InstalledPath)) ? new[] { InstalledPath } : Array.Empty<string>());
         changed = false;
+        if (list.SelectedIndex >= 0) place = list.SelectedIndex;
         Fill();
     }
 
