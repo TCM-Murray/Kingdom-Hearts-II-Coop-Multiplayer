@@ -41,7 +41,8 @@ public class Poser
         var clip = new Clip();
         var w = motion.Split("anm_")[^1].Split('/');  // as OpenKH's EventPlayer.GetAnmPath
         var file = w.Length < 2 ? "" : $"{w[0]}/{folder}/{w[1]}.anb";
-        file = new[] { "anm/fm/", "anm/us/" }.Select(p => p + file).FirstOrDefault(content.FileExists);
+        // English first, as the game: the other set has the same names with the Japanese lip sync.
+        file = new[] { "anm/us/", "anm/fm/" }.Select(p => p + file).FirstOrDefault(content.FileExists);
         if (file == null) { if (!Quiet) Console.WriteLine($"no animation: {motion} for {folder}"); return clip; }
         try { clip.Pose = new(Open(file), Open($"obj/{model}.mdlx")); }
         catch (Exception e) { if (!Quiet) Console.WriteLine($"animation {file} on {model}: {e.Message}"); }
