@@ -115,7 +115,6 @@ constexpr std::uint8_t kCommandSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48,
                                              0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
 constexpr std::uintptr_t kKeptSora = 0x2A11268;    // the Sora put aside while Mickey is the player
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
-constexpr std::uintptr_t kActorStats = 0x5C0;      // -> i32 HP, i32 max HP
 constexpr std::uint16_t kStartButton = 0x0008;
 constexpr std::uint32_t kPoseFreshMs = 500;        // older poses don't move our Mickey
 
@@ -945,7 +944,7 @@ void MickeySyncFrame() {
             p.angle = *reinterpret_cast<const volatile float*>(entity + game::kEntityAngle);
             p.motion = *reinterpret_cast<const volatile std::uint32_t*>(m + game::kActorMotion);
             p.otherBank = *reinterpret_cast<const volatile std::uintptr_t*>(m + game::kActorMotionBank) ? 1 : 0;
-            std::uintptr_t stats = *reinterpret_cast<const volatile std::uintptr_t*>(m + kActorStats);
+            std::uintptr_t stats = *reinterpret_cast<const volatile std::uintptr_t*>(m + game::kActorStats);
             if (stats) {
                 p.hp = *reinterpret_cast<const volatile std::int32_t*>(stats);
                 p.maxHp = *reinterpret_cast<const volatile std::int32_t*>(stats + 4);

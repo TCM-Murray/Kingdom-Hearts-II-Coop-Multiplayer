@@ -72,7 +72,6 @@ namespace {
 
 constexpr std::uintptr_t kEntityAirborne = 0x104;
 constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floats: row 2 facing, row 3 position
-constexpr std::uintptr_t kActorStats = 0x5C0;       // -> stat channels; HP = first int
 constexpr std::uintptr_t kActorTeam = 0x4DC;        // 1 party, 2 enemies
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 // Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
@@ -282,7 +281,7 @@ bool HeldByScript(std::uintptr_t actor) {
 }
 
 int Hp(std::uintptr_t actor) {
-    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + kActorStats);
+    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + game::kActorStats);
     return stats && Readable4(stats) ? ReadAt<std::int32_t>(stats) : -1;
 }
 
@@ -659,7 +658,7 @@ void ApplyPose(std::uintptr_t a, const Entry& e, int& lastMotion, bool writeHp) 
     // Not on a KO'd one: companion_sync.cpp KOs it and gets it up the game's way from the host's status, which comes
     // sooner than this pose (played ~110 ms late): its last HP above 0 showed on the KO'd copy (bench 2026-10-21).
     if (ReadAt<std::uint32_t>(a + 0x9B8) & 4) return;
-    std::uintptr_t stats = ReadAt<std::uintptr_t>(a + kActorStats);
+    std::uintptr_t stats = ReadAt<std::uintptr_t>(a + game::kActorStats);
     if (stats && e.hp > 0 && ReadAt<std::int32_t>(stats) != e.hp) *reinterpret_cast<std::int32_t*>(stats) = e.hp;
 }
 
@@ -986,7 +985,7 @@ void ApplyPendingKill(LocalEnemy& le) {
     // The host's enemy is dead, so no HP floor of a phase holds ours: with Shadow Stalker's min HP 46 the killing
     // damage stopped there and its script ran the next phase, not its death and finish effects (two PCs 18:12, F433).
     int floor = 0;
-    if (std::uintptr_t stats = ReadAt<std::uintptr_t>(le.actor + kActorStats)) {
+    if (std::uintptr_t stats = ReadAt<std::uintptr_t>(le.actor + game::kActorStats)) {
         floor = ReadAt<int>(stats + 8);
         if (floor > 0) *reinterpret_cast<int*>(stats + 8) = 0;
     }
@@ -1214,7 +1213,7 @@ std::uint32_t g_partWrites = 0, g_partClaims = 0;
 
 // The channel's {now, max, floor} of an actor the game just updated, or null.
 std::int32_t* PartOf(std::uintptr_t actor, int stat) {
-    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + kActorStats);
+    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + game::kActorStats);
     if (!stats || !Readable4(stats + 12 * stat) || !Readable4(stats + 12 * stat + 8)) return nullptr;
     return reinterpret_cast<std::int32_t*>(stats + 12 * stat);
 }
@@ -1365,7 +1364,7 @@ void ApplyEnemy(LocalEnemy& le) {
                     ours, s->clock);
         }
     }
-    std::uintptr_t stats = ReadAt<std::uintptr_t>(le.actor + kActorStats);
+    std::uintptr_t stats = ReadAt<std::uintptr_t>(le.actor + game::kActorStats);
     if (!le.killed && stats && Readable4(stats) && e.hp > 0) {
         int before = ReadAt<std::int32_t>(stats);
         if (before != e.hp) {
@@ -1449,7 +1448,7 @@ int KeptAliveHp(std::uintptr_t actor, int stat = 0) {
     std::uint32_t flags = (ReadAt<std::uint32_t>(actor + 0xD10) | ReadAt<std::uint32_t>(actor + 0xD14)) &
                           ~ReadAt<std::uint32_t>(actor + 0xD18);
     if (!(flags & (1u << 9))) return 0;
-    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + kActorStats);
+    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + game::kActorStats);
     if (!stats || !Readable4(stats + 12 * stat + 8)) return 0;
     return ReadAt<std::int32_t>(stats + 12 * stat + 8) + 1;
 }
@@ -2004,7 +2003,7 @@ void DebugBossHp(std::uintptr_t actor) {
         if (g_debugBossDone[i] == actor) return;
     const char* model = Model(ObjId(actor));
     if (model[0] != 'B' || model[1] != '_') return;
-    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + kActorStats);
+    std::uintptr_t stats = ReadAt<std::uintptr_t>(actor + game::kActorStats);
     if (!stats || !Readable4(stats + 4)) return;
     auto channel = reinterpret_cast<std::int32_t*>(stats);  // current, max
     int before = channel[0];
@@ -2322,7 +2321,7 @@ void WorldSyncOnParts(const char* buf, int n) {
 bool ZeroRateFor(std::uintptr_t actor, const std::uint8_t* attack) {
     std::uintptr_t sheet = 0;
     std::uint8_t rate = 0, rate6 = 0;
-    return ReadAny(actor + kActorStats, &sheet) && sheet &&
+    return ReadAny(actor + game::kActorStats, &sheet) && sheet &&
            ReadAny(sheet + game::kSheetElementRates + attack[game::kAttackElement], &rate) &&
            ReadAny(sheet + game::kSheetRate6, &rate6) && rate * rate6 == 0;
 }
@@ -2463,7 +2462,7 @@ void PlayHitClaims() {
         const std::uint32_t objId = le->objId;
         char why[160];
         const char* gone = ScriptGone(actor, why, sizeof(why));
-        bool noStats = !ReadAt<std::uintptr_t>(actor + kActorStats);
+        bool noStats = !ReadAt<std::uintptr_t>(actor + game::kActorStats);
         if (!noStats) {  // an enemy with HP (step 2); with the switch off here its damage still counts
             if ((g_playHits && PlayEnemyHit(*le, c, gone)) || c.taken <= 0) {  // played, or the friend's game took none
                 g_claims[i] = g_claims[--g_claimCount];
@@ -2500,7 +2499,7 @@ bool WorldSyncClaimHit(std::uintptr_t actor, int damage, std::uint32_t info, con
         LocalEnemy* le = LocalFor(actor);
         if (!le || !le->bound || le->killed || le->vanished || IsCarrier(le->objId, le->serial)) return false;
         // An enemy with HP: by the rules of its HP claim (WorldSyncBlocksDamage), which this hit then doesn't send.
-        bool hp = ReadAt<std::uintptr_t>(actor + kActorStats) != 0;
+        bool hp = ReadAt<std::uintptr_t>(actor + game::kActorStats) != 0;
         if (hp && (!g_playHits || !g_ownHitsOnly || le->objId != ObjId(actor) || OwnBrain(actor) || GrabSyncOurSoraHeld()))
             return false;
         HitClaim hc {{kClaimMagic, kVersion, AvatarLinkBuild(), RoomKey(), le->bound, damage, 0}, info, shape};
@@ -2573,7 +2572,7 @@ int WorldSyncHitsByClaim(std::uintptr_t actor) {
     __try {
         LocalEnemy* le = LocalFor(actor);  // ours, sent to the friend: its game has one to hit
         if (!le || IsCarrier(le->objId, le->serial)) return 0;
-        if (!ReadAt<std::uintptr_t>(actor + kActorStats)) return 1;
+        if (!ReadAt<std::uintptr_t>(actor + game::kActorStats)) return 1;
         return g_playHits && g_ownHitsOnly ? 2 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -2809,7 +2808,7 @@ bool WorldSyncHostToldOfHits(std::uintptr_t actor) {
     __try {
         const LocalEnemy* le = LocalFor(actor);
         return le && le->bound && !le->killed && !le->vanished && !le->parked && le->objId == ObjId(actor) &&
-               ReadAt<std::uintptr_t>(actor + kActorStats) && !OwnBrain(actor);
+               ReadAt<std::uintptr_t>(actor + game::kActorStats) && !OwnBrain(actor);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }

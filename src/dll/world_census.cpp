@@ -60,7 +60,7 @@ constexpr std::uintptr_t kTrapTables = 0x753490;     // u64[12] -> tables of {fn
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
 constexpr std::uintptr_t kSpawnRecord = 0x9F0, kTeam = 0x4DC,
-                         kStats = 0x5C0, kThreads = 0x5B8,
+                         kThreads = 0x5B8,
                          kFlags120 = 0x120, kFade = 0xA08;
 constexpr std::size_t kActorBytes = 0xD50;  // a field actor's allocation (event actors: 0xBB0)
 constexpr std::uint32_t kTagInt = 0x544E4940, kTagFloat = 0x544C4640, kTagAddr = 0x52444140;  // "@INT" "@FLT" "@ADR"
@@ -909,7 +909,7 @@ void Describe(std::uintptr_t a, char* out, int size) {
     int n = std::snprintf(out, size, "%s#%llX obj 0x%X t%u", i.model, static_cast<unsigned long long>(a & 0xFFFFFF),
                           i.objId, i.type);
     __try {
-        std::uintptr_t stats = ReadAt<std::uintptr_t>(a + kStats);
+        std::uintptr_t stats = ReadAt<std::uintptr_t>(a + game::kActorStats);
         const float* pos = reinterpret_cast<const float*>(a + game::kActorPlace);
         std::uintptr_t cls = DecodeHandle(ReadAt<std::uint32_t>(a));
         n += std::snprintf(out + n, size - n,
@@ -1253,7 +1253,7 @@ const char* WhoFor(std::uintptr_t x, std::uintptr_t self, char* buf, unsigned si
 void Hp(std::uintptr_t a, int& hp, int& max) {
     hp = max = -1;
     __try {
-        std::uintptr_t stats = a && Readable(a + kStats, 8) ? ReadAt<std::uintptr_t>(a + kStats) : 0;
+        std::uintptr_t stats = a && Readable(a + game::kActorStats, 8) ? ReadAt<std::uintptr_t>(a + game::kActorStats) : 0;
         if (stats && Readable(stats, 8)) {
             hp = ReadAt<std::int32_t>(stats);
             max = ReadAt<std::int32_t>(stats + 4);
@@ -1342,7 +1342,7 @@ void HealTraceFrame() {
             Hp(m.actor, hp, max);
             // Checked, not only guarded: a fault here, even caught, can kill the game in the .NET runtime's handler
             // (F335); a freed actor's sheet pointer read -1 (2-PC test 2026-10-25, this log on).
-            std::uintptr_t stats = Readable(m.actor + kStats, 8) ? ReadAt<std::uintptr_t>(m.actor + kStats) : 0;
+            std::uintptr_t stats = Readable(m.actor + game::kActorStats, 8) ? ReadAt<std::uintptr_t>(m.actor + game::kActorStats) : 0;
             if (stats && !Readable(stats + 0x180, 8)) stats = 0;
             Log("heal trace: %s in 10 s: %u thinks (%u mirrored, %u skipped), needs help: our Sora %u, the Sora copy %u, itself %u, "
                 "other %u; %u action picks; HP %d/%d, stat +0x180/+0x184 (MP?) %d/%d",
@@ -1638,7 +1638,7 @@ int WorldCensusInspect(std::uintptr_t only, void (*line)(const char* text, void*
             Describe(a, text, 440);
             // The pairing key on both sides is the host's number for the enemy (host: ours; friend: the bound one).
             std::uint16_t inst = 0, net = host ? WorldSyncNetIdOf(a, &inst) : WorldSyncBoundTo(a, &inst);
-            std::uintptr_t stats = ReadAt<std::uintptr_t>(a + kStats);
+            std::uintptr_t stats = ReadAt<std::uintptr_t>(a + game::kActorStats);
             int len = static_cast<int>(std::strlen(text));
             std::snprintf(text + len, sizeof(text) - len, " || addr 0x%llX max %d net %u/%u who %s",
                           static_cast<unsigned long long>(a), stats && Readable(stats + 4, 4) ? ReadAt<std::int32_t>(stats + 4) : -1,

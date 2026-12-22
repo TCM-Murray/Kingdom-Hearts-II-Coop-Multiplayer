@@ -234,7 +234,9 @@ constexpr std::uintptr_t kObjRow = 0x918;      // ptr on an actor: its object ta
 constexpr std::uintptr_t kActorEntity = 0x640;  // an actor's entity (its transform)
 constexpr std::uintptr_t kEntityPos = 0x30;     // f32 x, y, z, w on an entity: the actor's place
 constexpr std::uintptr_t kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;  // f32 on an entity: its facing, radians
-// A damage sheet (actor+0x5C0): u8 element rates from +0x1A8, one per element (an attack record's u8 at +9), and
+// ptr on an actor: its stat sheet, {current, max, min} i32 a stat, HP the first, MP at +0x180 (F38).
+constexpr std::uintptr_t kActorStats = 0x5C0;
+// The sheet's other fields: u8 element rates from +0x1A8, one per element (an attack record's u8 at +9), and
 // rate 6 at +0x1AE. The hit builder exe+0x3CE740 gives a hit no damage and no reaction when its element's rate
 // times rate 6 is 0 (L2278; Data Roxas's special sets rate 6 to 0, F1182).
 constexpr std::uintptr_t kSheetElementRates = 0x1A8, kSheetRate6 = 0x1AE, kAttackElement = 9;

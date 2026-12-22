@@ -252,7 +252,6 @@ int MissionUpSora() {
 // wakes waiting enemies near it and they turn on it; a knocked-out one (HP 0, collapse 54, get-up 55) doesn't.
 // Mirrored companions on the friend's PC copy the host's position, HP and motion, so both games agree.
 // The nearest such companion within kSwapMinDist of the enemy, or 0.
-constexpr std::uintptr_t kCompanionStats = 0x5C0;
 std::uintptr_t NearUpCompanion(std::uintptr_t enemy) {
     std::uintptr_t exe = ExeBase(), best = 0;
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead), copy = PuppetCloneActor();
@@ -261,7 +260,7 @@ std::uintptr_t NearUpCompanion(std::uintptr_t enemy) {
         std::uintptr_t c = *reinterpret_cast<const std::uintptr_t*>(exe + game::kFriendSlots + 8 * i);
         if (!c || c == sora || c == copy || Team(c) != 1) continue;
         if (!reinterpret_cast<PFN_IsActorValid>(exe + kIsActorValid)(c)) continue;
-        auto stats = *reinterpret_cast<const std::uintptr_t*>(c + kCompanionStats);
+        auto stats = *reinterpret_cast<const std::uintptr_t*>(c + game::kActorStats);
         if (!stats || *reinterpret_cast<const std::int32_t*>(stats) <= 0) continue;
         std::uint32_t motion = *reinterpret_cast<const std::uint32_t*>(c + game::kActorMotion);
         if (motion == 54 || motion == 55) continue;
@@ -960,7 +959,6 @@ char __fastcall HookOutOfView(std::uintptr_t actor) {
 // lead: Volpestyle ENEMY_PARITY.md, they skip it for mirrored enemies). Dying enemies are never held.
 constexpr std::uintptr_t kBrain = 0x3B4460;
 constexpr std::uint8_t kBrainBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
-constexpr std::uintptr_t kActorStats = 0x5C0;
 constexpr int kEnemyIdleMotion = 0;
 using PFN_Brain = void(__fastcall*)(std::uintptr_t);
 PFN_Brain g_realBrain = nullptr;
@@ -969,7 +967,7 @@ std::uint32_t g_brainSkips = 0, g_idleSets = 0, g_oneBrainSkips = 0;
 
 bool WaitsForDowned(std::uintptr_t actor) {
     if (Team(actor) != 2 || MissionUpSora()) return false;
-    auto stats = *reinterpret_cast<const std::uintptr_t*>(actor + kActorStats);
+    auto stats = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorStats);
     if (!stats || *reinterpret_cast<const std::int32_t*>(stats) <= 0) return false;
     if (!reinterpret_cast<PFN_IsActorValid>(ExeBase() + kIsActorValid)(actor)) return false;
     std::uintptr_t copy = PuppetCloneActor();

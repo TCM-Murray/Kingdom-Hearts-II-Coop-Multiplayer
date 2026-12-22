@@ -92,7 +92,6 @@ constexpr std::uint32_t kHoldCapMs = 5000;
 constexpr std::uint32_t kStatusFreshMs = 1000;  // the host's companion status this old is no longer copied
 // Status (part 2).
 constexpr std::uint32_t kStatusMagic = 0x5332484B;  // "KH2S"
-constexpr std::uintptr_t kStats = 0x5C0;            // stat block: {cur, max, min} i32 each; HP stat 0, MP stat 32
 constexpr std::uintptr_t kMpCur = 0x180, kMpMax = 0x184, kMpCharge = 0x1C0;  // in the block; charge f32 > 0 = recharging
 constexpr int kStatMp = 32;
 constexpr std::uint32_t kDownBit = 4;               // actor+0x9B8 bit 2: KO'd
@@ -576,7 +575,7 @@ bool Down(std::uintptr_t a) {
 std::uintptr_t StatsOf(std::uintptr_t a) {
     __try {
         if (!a || !live::ActorValid(a)) return 0;
-        return ReadAt<std::uintptr_t>(a + kStats);
+        return ReadAt<std::uintptr_t>(a + game::kActorStats);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }

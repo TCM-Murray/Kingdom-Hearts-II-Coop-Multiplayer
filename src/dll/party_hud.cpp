@@ -80,7 +80,6 @@ constexpr std::uintptr_t kGaugeActor = 0x40;
 // started. Our downed Sora gets the bit for this update only (your pick: red face, no beep; the game sees it alive).
 constexpr std::uintptr_t kPlayerGaugeUpdate = 0x181270;
 constexpr std::uint8_t kPlayerGaugeUpdateBytes[] = {0x40, 0x53, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x48, 0x4C, 0x8B, 0xF1};
-constexpr std::uintptr_t kActorStats = 0x5C0;   // -> stat block: u32 HP, u32 max HP, ...
 constexpr std::uint32_t kStatBlock = 0x278;     // party stat slot stride
 constexpr std::uint32_t kStatMp = 0x180, kStatMaxMp = 0x184;
 constexpr std::uint32_t kFlagDead = 0x4;
@@ -251,7 +250,7 @@ int g_hudInits = 0, g_hudTeardowns = 0;
 // copy, drawn under it (your idea 2026-12-02: the number's black box is the label's art). Both read one fake actor.
 constexpr int kDriveShadow = 0, kDriveReal = 1, kDriveBlocks = 2;
 alignas(16) std::uint8_t g_drive[kDriveBlocks][kPlayerGaugeSize];
-alignas(16) std::uint8_t g_driveActor[kActorStats + 8];   // its fake actor: +0x5C0 -> g_driveSheet
+alignas(16) std::uint8_t g_driveActor[game::kActorStats + 8];   // its fake actor: +0x5C0 -> g_driveSheet
 alignas(16) std::uint8_t g_driveSheet[kStatBlock];        // its sheet: only the Drive bytes are ever set
 bool g_driveOn = false;        // KH2COOP_COPY_HUD_DRIVE, and the game's functions match this build
 bool g_driveBuilt = false;     // built in this HUD (cleared at the HUD's build and teardown, as g_thirdBuilt)
@@ -287,7 +286,7 @@ void LogListChanges(std::uintptr_t copy) {
     for (int i = 0; i < 3; ++i) g_lastSeen[i] = party[i];
 }
 
-bool HasStats(std::uintptr_t actor) { return ReadAt<std::uintptr_t>(actor + kActorStats) != 0; }
+bool HasStats(std::uintptr_t actor) { return ReadAt<std::uintptr_t>(actor + game::kActorStats) != 0; }
 
 bool CopyHeld(std::uintptr_t actor) { return actor && g_copyHeld.at == actor && live::Same(g_copyHeld); }
 
@@ -300,7 +299,7 @@ void GaugeUpdateFor(void* gauge, PFN_GaugeUpdate real) {
         return;
     }
     if (!CopyHeld(actor)) return;  // the copy isn't the one taken (TODO 8.15): no swap, nothing read off it
-    auto* slot = reinterpret_cast<std::uintptr_t*>(actor + kActorStats);
+    auto* slot = reinterpret_cast<std::uintptr_t*>(actor + game::kActorStats);
     std::uintptr_t own = *slot;
     if (!own) return;  // no stat block (cutscene room): the widget would read through null
     PeerPose peer;
@@ -654,7 +653,7 @@ void BuildDrive() {
         std::memset(g_drive, 0, sizeof(g_drive));
         std::memset(g_driveActor, 0, sizeof(g_driveActor));
         std::memset(g_driveSheet, 0, sizeof(g_driveSheet));
-        *reinterpret_cast<std::uintptr_t*>(g_driveActor + kActorStats) = reinterpret_cast<std::uintptr_t>(g_driveSheet);
+        *reinterpret_cast<std::uintptr_t*>(g_driveActor + game::kActorStats) = reinterpret_cast<std::uintptr_t>(g_driveSheet);
         void* file = reinterpret_cast<void*(__fastcall*)(int)>(exe + kHudSeqFile)(1);
         void* image = reinterpret_cast<void*(__fastcall*)()>(exe + kHudImage)();
         for (auto& block : g_drive) {  // the black copy first: listed first, drawn under the gauge
@@ -887,7 +886,7 @@ void PartyHudOwnDrive(std::uint8_t* out) {
     std::memset(out, 0, game::kSheetDriveBytes);
     // Our player (the list head: alive while it is), the actor our own gauge shows (the HUD list's entry 0).
     const auto actor = *reinterpret_cast<const volatile std::uintptr_t*>(ExeBase() + game::kListHead);
-    const auto sheet = actor ? *reinterpret_cast<const std::uintptr_t*>(actor + kActorStats) : 0;
+    const auto sheet = actor ? *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorStats) : 0;
     if (sheet) std::memcpy(out, reinterpret_cast<const void*>(sheet + game::kSheetDrive), game::kSheetDriveBytes);
 }
 

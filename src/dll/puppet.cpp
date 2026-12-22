@@ -63,7 +63,6 @@ constexpr std::uint8_t kMotionEntryDataBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x44, 
 // Disassembly: reads actor+0x5C0 (stat channels, 12 bytes each: current, max, min); stat 0 = HP.
 constexpr std::uintptr_t kApplyStatDelta = 0x3D2EB0;
 constexpr std::uint8_t kApplyStatDeltaBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56};
-constexpr std::uintptr_t kActorStats = 0x5C0;
 constexpr std::uintptr_t kActorTeam = 0x4DC;  // u32 lead: 0 untouchable, 1 party, 2 enemies
 // A landed hit's damage (Ghidra session 37, VERIFIED_OFFSETS Leads "How a landed hit becomes damage"):
 // (victim, hit) applies hit+0x28 to stat hit+0x25 once, with the victim's survive rules (Second Chance, Once
@@ -1055,7 +1054,7 @@ void ForwardCure(std::uintptr_t sora, int delta) {
         const float* b = ActorPos(g_clone);
         float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
         float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-        int maxHp = *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(sora + kActorStats) + 4);
+        int maxHp = *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(sora + game::kActorStats) + 4);
         if (dist > kCureReach) {
             Log("heal: our Cure (+%d) did not reach the other player (%.0f away, reach %.0f)", delta, dist, kCureReach);
             return;
@@ -1093,7 +1092,7 @@ bool ForwardCopyHeal(std::uintptr_t copy, int delta, int react) {
     }
     if (source == kHealOther) return false;
     __try {
-        int maxHp = *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(copy + kActorStats) + 4);
+        int maxHp = *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(copy + game::kActorStats) + 4);
         int pct = maxHp > 0 ? (delta * 100 + maxHp - 1) / maxHp : 100;
         Log("heal: a %s on the Sora copy heals the other player%s", source == kHealCure ? "Cure" : "item",
             source == kHealCure && g_cureReachPct ? " (instead of the distance rule)" : "");
@@ -1129,7 +1128,7 @@ int ItemPowerPercent(int item) {
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
     if (sora)
         rate += *reinterpret_cast<const std::uint16_t*>(
-            *reinterpret_cast<const std::uintptr_t*>(sora + kActorStats) + 0x1D0 + 0x54);
+            *reinterpret_cast<const std::uintptr_t*>(sora + game::kActorStats) + 0x1D0 + 0x54);
     int pct = (power * rate + 99) / 100;
     return pct < 100 ? pct : 100;
 }
@@ -1310,7 +1309,7 @@ bool GodHit(void* actor, int react, int* hp, int damage) {
     auto a = reinterpret_cast<std::uintptr_t>(actor);
     if ((!g_god && !g_enemyGod) || a == 0) return false;
     __try {
-        auto stats = *reinterpret_cast<std::int32_t* const*>(a + kActorStats);
+        auto stats = *reinterpret_cast<std::int32_t* const*>(a + game::kActorStats);
         std::uint32_t team = *reinterpret_cast<const std::uint32_t*>(a + kActorTeam);
         if (!stats || !((team == 1 && g_god) || (team == 2 && g_enemyGod))) return false;
         bool held = g_godSoraHp > 0 && a == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
@@ -1331,7 +1330,7 @@ std::uint32_t g_oneHits = 0;
 int OneHitDamage(std::uintptr_t a, int damage) {
     if (!g_testOneHit || !a || damage <= 0) return damage;
     __try {
-        auto stats = *reinterpret_cast<const std::int32_t* const*>(a + kActorStats);
+        auto stats = *reinterpret_cast<const std::int32_t* const*>(a + game::kActorStats);
         if (!stats || *reinterpret_cast<const std::uint32_t*>(a + kActorTeam) != 2 || stats[0] <= damage) return damage;
         if (g_oneHits++ < 20) Log("puppet: TEST one hit: %s %d damage -> %d (all its HP)", WhoIs(a), damage, stats[0]);
         return stats[0];
@@ -1358,7 +1357,7 @@ int __fastcall HookStatDelta2(void* self, void* actor, int delta, int stat, char
     if (delta > 0 && (stat == 0 || stat == 32) && CompanionSyncHostOwns(reinterpret_cast<std::uintptr_t>(actor))) {
         if (HealSource() != kHealOther) CompanionSyncForwardGain(reinterpret_cast<std::uintptr_t>(actor), delta, stat, flag);
         __try {  // the host's game applies it to its companion
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(reinterpret_cast<std::uintptr_t>(actor) + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(reinterpret_cast<std::uintptr_t>(actor) + game::kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats + 12 * stat) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -1375,7 +1374,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
         static int logged = 0;
         if (logged++ < 10) Log("HP change from the Sora copy's spell on %s: %+d dropped (the caster's game makes it)", WhoIs(a), delta);
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -1387,7 +1386,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
     if (delta > 0 && (stat == 0 || stat == 32) && CompanionSyncHostOwns(a)) {
         if (HealSource() != kHealOther) CompanionSyncForwardGain(a, delta, stat, react);
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats + 12 * stat) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -1398,7 +1397,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
         static const char* const kWhat[] = {"an HP gain (orb...)", "a Cure", "an item"};
         if (DownedInterceptHeal(a, delta, source != kHealOther, kWhat[source])) {
             __try {
-                return *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(a + kActorStats));
+                return *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats));
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 return 0;
             }
@@ -1415,7 +1414,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
     // (TODO 1.58: a companion's Cure on the copy healed the host as well).
     if (stat == 0 && delta > 0 && a != 0 && a == g_clone && g_active && ForwardCopyHeal(a, delta, react)) {
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -1424,7 +1423,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
     if (g_forwardHits && stat == 0 && delta < 0 && a != 0 && a == g_clone) {
         int hp = -1;
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             hp = stats ? *reinterpret_cast<const int*>(stats) : -1;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
@@ -1442,7 +1441,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
     }
     if (stat == 0 && delta < 0 && !g_ownMoveHit && WorldSyncBlocksDamage(a, -delta, react)) {
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -1451,7 +1450,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
     // A boss part's HP (channels 1 to 31 of an enemy's sheet, TODO 1.277): the host's too, by the same rules.
     if (stat > 0 && stat < 32 && delta < 0 && WorldSyncBlocksDamage(a, -delta, react, stat)) {
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats + 12 * stat) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -1466,7 +1465,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
             if (logged++ < 40) Log("HP change on our stand-in Mickey blocked: %+d, forwarded to the friend's Mickey", delta);
         }
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             return stats ? *reinterpret_cast<const int*>(stats) : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -1485,7 +1484,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
     if (stat == 0 && delta != 0 && g_statLogs < 300) {
         ++g_statLogs;
         __try {
-            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+            auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             int hp = stats ? *reinterpret_cast<const int*>(stats) : -1;
             Log("HP change: %s (exe+0x%llX, team %u) %+d -> %d (react %d, from exe+0x%llX)", WhoIs(a),
                 static_cast<unsigned long long>(a - ExeBase()), *reinterpret_cast<const std::uint32_t*>(a + kActorTeam),
@@ -1651,7 +1650,7 @@ void ReactionFrame() {
         }
         __try {
             std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
-            std::uintptr_t stats = sora ? *reinterpret_cast<const std::uintptr_t*>(sora + kActorStats) : 0;
+            std::uintptr_t stats = sora ? *reinterpret_cast<const std::uintptr_t*>(sora + game::kActorStats) : 0;
             // The list head is our Mickey while he is out (TODO 1.116): his hit's reaction is his alone, and our
             // Sora's downed state isn't his.
             bool mickey = MickeyRescueSora() != 0;
@@ -1706,7 +1705,7 @@ std::uint32_t g_noHpHitLogs = 0;
 void LogNoHpHit(std::uintptr_t v, std::uintptr_t h) {
     if (!v || g_noHpHitLogs >= 400) return;
     __try {
-        if (*reinterpret_cast<const std::uintptr_t*>(v + kActorStats)) return;
+        if (*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats)) return;
         std::uintptr_t attacker = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10));
         std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
         std::uint16_t inst = 0;
@@ -1725,7 +1724,7 @@ void LogNoHpHit(std::uintptr_t v, std::uintptr_t h) {
 void ClaimNoHpHit(std::uintptr_t v, std::uintptr_t h) {
     if (!v || AvatarLinkIsHost() || !g_active) return;
     __try {
-        if (*reinterpret_cast<const std::uintptr_t*>(v + kActorStats) || (*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2)) return;
+        if (*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats) || (*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2)) return;
         if (HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead))
             return;
         // While the host's script of this very object holds our Sora, the host's game lands the copy's swing itself
@@ -1765,7 +1764,7 @@ void ScaleOwnRevenge(std::uintptr_t v, std::uintptr_t h) {
     float mult = WorldSyncRevengeMult();
     if (mult == 1.0f || !v) return;
     __try {
-        if (!(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2) || !*reinterpret_cast<const std::uintptr_t*>(v + kActorStats)) return;
+        if (!(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2) || !*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats)) return;
         if (HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead))
             return;
         std::uintptr_t cls = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(v));
@@ -1793,7 +1792,7 @@ void ScaleOwnRevenge(std::uintptr_t v, std::uintptr_t h) {
 bool ClaimEnemyHit(std::uintptr_t v, std::uintptr_t h) {
     if (!v || AvatarLinkIsHost() || !g_active) return false;
     __try {
-        if (!*reinterpret_cast<const std::uintptr_t*>(v + kActorStats) || (*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2)) return false;
+        if (!*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats) || (*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2)) return false;
         if (HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead))
             return false;
         std::uintptr_t attack = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x20));
@@ -1932,7 +1931,7 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
         __try {
             std::uint16_t inst = 0;
             std::uintptr_t attacker = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10));
-            std::uintptr_t stats = *reinterpret_cast<const std::uintptr_t*>(v + kActorStats);
+            std::uintptr_t stats = *reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats);
             if (attacker && attacker == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead) && stats &&
                 *reinterpret_cast<const std::uint8_t*>(h + 0x25) == 0 && (boundNet = WorldSyncBoundTo(v, &inst)) != 0) {
                 hpBefore = *reinterpret_cast<const int*>(stats);
@@ -1972,7 +1971,7 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     if (boundNet) {
         int hpAfter = -1;
         __try {
-            hpAfter = *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(v + kActorStats));
+            hpAfter = *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats));
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         ++g_finishLogs;
@@ -2031,7 +2030,7 @@ int OurHitRules(std::uintptr_t sora, int damage, std::uint32_t info, int reactio
     int react = valid ? static_cast<int>((info >> 8) & 0xFF) : 0;
     int kind = valid ? static_cast<int>((info >> 16) & 0xFF) : -1;
     bool noSurvive = (info & kHitInfoNoSurvive) != 0, attackerFlag = (info & kHitInfoAttackerFlag) != 0;
-    auto stats = *reinterpret_cast<const std::uintptr_t*>(sora + kActorStats);
+    auto stats = *reinterpret_cast<const std::uintptr_t*>(sora + game::kActorStats);
     if (!stats) return damage;
     int cur = *reinterpret_cast<const int*>(stats), minimum = *reinterpret_cast<const int*>(stats + 8);
     // A lethal hit: the player class's survive check (exe+0x3D6670, then exe+0x3D35F0).
@@ -2439,7 +2438,7 @@ int __fastcall HookFormRoll(std::uintptr_t player, int form) {
         before = *reinterpret_cast<const int*>(ExeBase() + kAntiPoints);
         battle = *reinterpret_cast<const std::uint32_t*>(ExeBase() + game::kBattle);
         party = reinterpret_cast<int(__fastcall*)(int)>(ExeBase() + kFormPartyCheck)(6);
-        auto stats = *reinterpret_cast<const std::uintptr_t*>(player + kActorStats);
+        auto stats = *reinterpret_cast<const std::uintptr_t*>(player + game::kActorStats);
         if (stats) flags = reinterpret_cast<std::uint32_t*>(stats + kStatAntiFlags);
         if (flags) certain = (*flags & 0x8000) ? 1 : 0;
         if (g_testAnti && flags && form >= 1 && form <= 4 && !(*flags & 0x8000)) {
@@ -3052,7 +3051,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                         continue;
                     }
                     if (onMickey) {
-                        std::uintptr_t stats = *reinterpret_cast<const std::uintptr_t*>(a + kActorStats);
+                        std::uintptr_t stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
                         if (!stats || *reinterpret_cast<const int*>(stats) <= 0) {
                             Log("peer's hit ignored (-%d): our Mickey has no HP left", g_pendingDamage[i]);
                             continue;
@@ -3475,7 +3474,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
     bool ok = false, built = false;
     __try {
         // An enemy with HP: its handler records the attacker and its scripts may ask for it, so the copy must be alive.
-        bool hp = *reinterpret_cast<const std::uintptr_t*>(actor + kActorStats) != 0;
+        bool hp = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorStats) != 0;
         if (hp && !PuppetCloneActor()) return false;
         std::uintptr_t cls = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(actor));
         std::uintptr_t fn = cls ? *reinterpret_cast<const std::uintptr_t*>(*reinterpret_cast<const std::uintptr_t*>(cls) + 0xC0) : 0;
@@ -3813,7 +3812,7 @@ void KeepSoraSheetForm() {
         std::uintptr_t exe = ExeBase();
         std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
         if (!sora || sora == g_clone || !PuppetIsFieldPlayer(sora)) return;
-        std::uintptr_t sheet = *reinterpret_cast<const std::uintptr_t*>(sora + kActorStats);
+        std::uintptr_t sheet = *reinterpret_cast<const std::uintptr_t*>(sora + game::kActorStats);
         if (sheet < exe + game::kSheetPool || sheet >= exe + game::kSheetPoolEnd) return;
         std::int32_t id = *reinterpret_cast<const std::int32_t*>(sheet + kSheetCharId);
         std::int32_t form = *reinterpret_cast<const std::int32_t*>(sora + kActorForm);

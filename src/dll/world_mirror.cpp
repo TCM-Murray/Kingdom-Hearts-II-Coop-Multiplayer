@@ -279,7 +279,7 @@ constexpr std::uintptr_t kPrizeAppearTr = 0x42A980;      // 1/279 (place, n)
 constexpr std::uintptr_t kPrizeAppearNum = 0x3DC3D0;     // 1/342 (place, prize id, n)
 constexpr std::uintptr_t kPrizeAppearXaldin = 0x42AD40;  // 1/363 (place, n)
 // An actor's damage sheet (actor+0x5C0; HP = its first int): +0x268 the owner's handle, element rates from +0x1A8.
-constexpr std::uintptr_t kActorSheet = 0x5C0, kSheetOwner = 0x268;
+constexpr std::uintptr_t kSheetOwner = 0x268;
 constexpr std::uintptr_t kSetElementRate = 0x3C2650;  // (sheet, element, rate in %)
 // The prize manager (exe+0x3DC3D0 makes each orb with exe+0x413F00(manager, ...)): its pool at +0xBF8, whose +0x30
 // counts the free places (an orb takes one). Read before and after a replayed prize call, to log how many it made.
@@ -582,7 +582,7 @@ std::uintptr_t SheetOwner(std::uint64_t arg) {
     if (!sheet) return 0;
     __try {
         std::uintptr_t owner = DecodeHandle(ReadAt<std::uint32_t>(sheet + kSheetOwner));
-        return live::Listed(owner) && ReadAt<std::uintptr_t>(owner + kActorSheet) == sheet ? owner : 0;
+        return live::Listed(owner) && ReadAt<std::uintptr_t>(owner + game::kActorStats) == sheet ? owner : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -1348,7 +1348,7 @@ void Run(const Event& e) {
             else if (e.index == 363) reinterpret_cast<PFN_PlaceN>(exe + kPrizeAppearXaldin)(place, a);
             else reinterpret_cast<void(__fastcall*)(float*, std::uint32_t, std::uint32_t)>(exe + kPrizeAppearNum)(place, a, b);
         } else if (kind == kSheetRate) {
-            std::uintptr_t sheet = ReadAt<std::uintptr_t>(actor + kActorSheet);
+            std::uintptr_t sheet = ReadAt<std::uintptr_t>(actor + game::kActorStats);
             if (!sheet) {
                 ++g_failed;
                 return;
