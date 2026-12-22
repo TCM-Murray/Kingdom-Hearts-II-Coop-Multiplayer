@@ -1014,6 +1014,27 @@ void PutActor(std::uintptr_t actor, float along, const Move& off, const Move& on
         reinterpret_cast<void(__fastcall*)(std::uintptr_t, float)>(ExeBase() + game::kSetFacing)(
             actor, facing + (on.turn - off.turn) * kDegree);
 }
+// The scene's animation slots (F97).
+constexpr std::uintptr_t kSceneSlots = 0xB653D8;    // -> 0x40 slots of 0x38 bytes: +0 object (-1 free), +4 actor, +0x10 entry
+std::uintptr_t SlotOf(int id) {
+    const auto slots = ReadExe<std::uintptr_t>(kSceneSlots);
+    for (std::uintptr_t s = slots; slots && s < slots + 0x40 * 0x38; s += 0x38)
+        if (ReadAt<std::int32_t>(s) != -1 && ReadAt<std::int32_t>(s + 4) == id) return s;
+    return 0;
+}
+// The place the game puts an actor back to each time the loop of its play command comes round (slot +0x24, taken as the play
+// starts: +0x34 is 1 until then), from one slot to another or the same, with a move taken off and one put on.
+void MoveLoopPlace(std::uintptr_t from, std::uintptr_t to, float along, const Move& off, const Move& on) {
+    float at[3];
+    if (!from || !to || ReadAt<std::uint8_t>(from + 0x34)) return;
+    if (!ReadAny(from + 0x24, at) || !ReadAny(from + 0x28, at + 1) || !ReadAny(from + 0x2C, at + 2)) return;
+    Shift(at, along, off, -1.0f);
+    Shift(at, along, on, 1.0f);
+    std::memcpy(reinterpret_cast<void*>(to + 0x24), at, sizeof(at));
+    *reinterpret_cast<float*>(to + 0x30) = 1.0f;
+    *reinterpret_cast<std::uint8_t*>(to + 0x34) = 0;
+}
+
 void __fastcall HookPaths() {
     std::vector<std::array<float, 3>> was(g_placed.size());
     for (std::size_t i = 0; i < g_placed.size(); ++i)
@@ -1036,6 +1057,7 @@ void __fastcall HookPaths() {
             PutActor(actor, p.along, kNoMove, on);
         } else if (actor && !given && &on != p.now) {
             PutActor(actor, p.along, *p.now, on);
+            MoveLoopPlace(SlotOf(p.id), SlotOf(p.id), p.along, *p.now, on);
         }
         bool mirrors = p.whole.mirror != 0;
         for (const Move& m : p.shots) mirrors = mirrors || m.mirror;

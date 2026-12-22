@@ -19924,7 +19924,7 @@ def cutscene_shots(copies, a, out):
 def cutscene_moves(copies, a, out):
     """TODO 5.42: characters placed by hand (cutscene_moves.txt), in the Pete walk-in (tt_event_802, save 11), one
     case a launch, --moves-case: none, no lines (Roxas at his automatic spot, Goofy at the script's); roxas, Roxas moved;
-    goofy, Goofy moved; broken, a broken file in the host's game only [FORCED FAILURE CASE]: its bad lines are skipped, its one good line (Goofy) counts, and both logs say the files differ. PASS = each
+    goofy, Goofy moved; shot_loop, Roxas moved in one shot, past the round of a loop that began before it; broken, a broken file in the host's game only [FORCED FAILURE CASE]: its bad lines are skipped, its one good line (Goofy) counts, and both logs say the files differ. PASS = each
     actor within 3 units of its place, worked out from the script's position and facing. Screenshots
     cutscene_moves_<copy>_<case>.png."""
     good = "tt_event_802 P_EX030 0 100 0 0\n"
@@ -19940,6 +19940,8 @@ def cutscene_moves(copies, a, out):
         "none": ("", "", 700, (90, 0, 0), (0, 0)),
         "roxas": ("tt_event_802 roxas -80 60 40 45\r\n", None, 200, (-80, 60, 40), (0, 0)),
         "goofy": (good, None, 700, (90, 0, 0), (100, 100)),
+        # one shot's own spot: the loop Sora began before the cut comes round at 1067 and puts him back to its first place
+        "shot_loop": ("tt_event_802 roxas -80 60 40 45 1004 1361\n", None, 1100, (-80, 60, 40), (0, 0)),
         "broken": (broken, "", 700, (90, 0, 0), (100, 0))}[name]
     frame = lambda c: struct.unpack("<i", peek.read(c.game.h, c.game.base + 0xB64F98, 4))[0]  # scene frame (F129)
     ok = True
@@ -23498,7 +23500,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
-    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "broken", "paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi", "hide"), default="none")  # cutscene_moves
+    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "shot_loop", "broken", "paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi", "hide"), default="none")  # cutscene_moves
     ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; fx_sync1 --specials: Strike Raid's
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
