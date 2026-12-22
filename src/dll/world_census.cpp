@@ -1227,7 +1227,7 @@ std::uintptr_t __fastcall HookMakeThread(std::uintptr_t parent, std::uint32_t a,
 constexpr std::uint8_t kThinkBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x81, 0xB8, 0x09, 0x00, 0x00};
 constexpr std::uintptr_t kUseItem = 0x1B7D90;
 constexpr std::uint8_t kUseItemBytes[] = {0x4D, 0x85, 0xC0, 0x0F, 0x84, 0x89, 0x00, 0x00, 0x00};
-constexpr std::uintptr_t kNeedsHelp = 0xF78, kAction = 0xEE8, kTarget = 0xBF8;
+constexpr std::uintptr_t kNeedsHelp = 0xF78, kAction = 0xEE8;
 using PFN_Think = void(__fastcall*)(std::uintptr_t);
 using PFN_UseItem = void(__fastcall*)(std::uintptr_t, std::uint32_t, std::uintptr_t, std::uint32_t);
 PFN_Think g_realThink = nullptr;
@@ -1287,7 +1287,7 @@ void ThinkTrace(std::uintptr_t self, bool skipped) {
         ++m->thinks;
         if (mirrored) ++m->mirrored;
         std::uintptr_t needs = ReadAt<std::uintptr_t>(self + kNeedsHelp), action = ReadAt<std::uintptr_t>(self + kAction);
-        std::uintptr_t target = DecodeHandle(ReadAt<std::uint32_t>(self + kTarget));
+        std::uintptr_t target = DecodeHandle(ReadAt<std::uint32_t>(self + game::kActorTarget));
         std::uintptr_t player = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         if (needs) ++m->help[needs == player ? 0 : needs == PuppetCloneActor() ? 1 : needs == self ? 2 : 3];
         if (action && action != m->action) ++m->picks;

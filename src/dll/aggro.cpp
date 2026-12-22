@@ -54,7 +54,6 @@ constexpr std::uint8_t kRecordAttackerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0
 constexpr std::uintptr_t kSetTarget = 0x3BE2B0;
 constexpr std::uint8_t kSetTargetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57};
 using game::kIsActorValid;                           // (actor) -> bool: in the entity list, not dying
-constexpr std::uintptr_t kTargetSlot = 0xBF8;        // {cptr target, u32 point, cptr, u32 mode}
 
 // Enemies near the other player vanish on the host (TODO 1.4): an enemy's AI script checks how far
 // "the player" (exe+0x2A105D0, = GetPartyMember(0)) is and, when too far, sinks back and is removed
@@ -337,7 +336,7 @@ void RetargetAll() {
     std::uintptr_t a = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
     for (int n = 0; a && n < 512; ++n, a = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(a + game::kNextActor))) {
         if (*reinterpret_cast<const std::uint32_t*>(a + 0x4DC) != 2 && !WorldSyncIsNpc(a)) continue;  // enemies, NPCs
-        auto slot = reinterpret_cast<std::uint32_t*>(a + kTargetSlot);
+        auto slot = reinterpret_cast<std::uint32_t*>(a + game::kActorTarget);
         MaybeRetarget(slot, static_cast<int>(slot[3]), a);
     }
 }
@@ -599,7 +598,7 @@ int AggroMarkedOf(std::uintptr_t boss) { return g_bossNearest && AvatarLinkIsHos
 
 void AggroRetargetNow(std::uintptr_t enemy) {
     if (!g_realSetTarget || !(g_copyAggro || g_downedAggro) || !enemy) return;
-    auto slot = reinterpret_cast<std::uint32_t*>(enemy + kTargetSlot);
+    auto slot = reinterpret_cast<std::uint32_t*>(enemy + game::kActorTarget);
     MaybeRetarget(slot, static_cast<int>(slot[3]), enemy);
 }
 
@@ -613,7 +612,7 @@ int AggroTargetOf(std::uintptr_t actor) {
             BossPick* oldest;
             if (BossPick* p = FindPick(actor, &oldest)) return p->copy ? 2 : 1;
         }
-        std::uintptr_t t = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(actor + kTargetSlot));
+        std::uintptr_t t = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(actor + game::kActorTarget));
         return t == copy ? 2 : t == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead) ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -695,7 +694,7 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
             // steamboat's barrels home on their own target and compare it with 'the player', and one thrown back
             // checks where 'the player' faces: with the other Sora answered they flew along that Sora's facing, away
             // from both players and from the boat (your run, 2026-11-15).
-            std::uintptr_t own = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(actor + kTargetSlot));
+            std::uintptr_t own = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(actor + game::kActorTarget));
             std::uintptr_t hitBy = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(actor + 0xD40));
             bool ownIs = copy && head && (own == copy || own == head);
             bool hitIs = !ownIs && copy && head && (hitBy == copy || hitBy == head);

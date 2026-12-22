@@ -89,7 +89,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.cpp's heal packet)
 constexpr std::uint16_t kVersion = 7;  // v7: offers numbered per source, an attack's too (165 cmds[3] = 1), an end names its offer; v6: an own-list use whose target info names an attack (cmds[1] = 2); v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
-constexpr std::uintptr_t kUserTarget = 0xBF8;      // an actor's target slot, laid out as a target info (F416)
 constexpr std::uintptr_t kReactionEvent = 0x3B5FA0;  // (target, user, command, target info): script event 0xB
 // The attack list and the checks exe+0x407B40 makes for each attack with a command (see the top of this file).
 constexpr std::uintptr_t kAttackList = 0x2A24B40;  // the first attack; the next one's handle at +0xC4 (exe+0x3CFE90)
@@ -1291,7 +1290,7 @@ void RunUse() {
         // The user's own target slot names it too, as the player's game leaves it when its Sora uses a command: a
         // Large Body's Guard copies its user's slot (trap_target_dup(user+0xBF8)) and takes its grabber from it; the
         // copy's named nothing, so its stance capture had no grabber (TODO 1.142, F416). Left set, as for a player.
-        std::memcpy(reinterpret_cast<void*>(copy + kUserTarget), g_info, 16);
+        std::memcpy(reinterpret_cast<void*>(copy + game::kActorTarget), g_info, 16);
         // Its script may grab "its player" (sysobj_player, the player pointer), not the user: the Thresholder's
         // Possessor command grabbed our Sora (TODO 1.156, F418). The copy is the player for the event, and the boss
         // keeps it as its player 2 s more for the script's later steps (aggro.cpp's swap in its update).
@@ -1527,14 +1526,14 @@ void ReactionSyncSpellAim(std::uintptr_t caster, std::uint16_t* netId, std::uint
                                           : "our casts name an enemy no game has (TODO 1.416's not-there case)");
     }
     std::uint32_t handle = 0;
-    if (g_testAim == 1 || !CoopActive() || !ReadAny(caster + kUserTarget, &handle) || !handle) return;
+    if (g_testAim == 1 || !CoopActive() || !ReadAny(caster + game::kActorTarget, &handle) || !handle) return;
     const std::uintptr_t target = DecodeHandle(handle);
     std::uint16_t inst = 0;
     const std::uint16_t id = !target || target == caster ? 0 : g_host ? WorldSyncNetIdOf(target, &inst) : WorldSyncBoundTo(target, &inst);
     if (!id) return;
     *netId = g_testAim == 2 ? 0xFFFF : id, *instance = inst;
-    ReadAny(caster + kUserTarget + 4, point);
-    ReadAny(caster + kUserTarget + 0xC, mode);
+    ReadAny(caster + game::kActorTarget + 4, point);
+    ReadAny(caster + game::kActorTarget + 0xC, mode);
     if (g_aimLogs++ < 30)
         Log("reaction sync: our cast aims at %s (%s#%u, part %u, mode %u): sent with it", Model(target),
             g_host ? "our" : "host", id, *point, *mode);
