@@ -130,7 +130,8 @@ constexpr std::uint8_t kFlyBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x70, 0x0F,
                                       0x29, 0x74, 0x24, 0x60, 0x48, 0x8B, 0xD9};
 // A player's flags at +0x18C (rebuilt from its motion's triggers each update, L2200): the stick's movement survives
 // the update's gate only with Grounded / Air / Blend-to-idle (0x1C) or Allow movement (bit 31) (L2201); a KO
-// (kActorFlags bit 2, below) skips the stick write and the gate both.
+// (kActorFlags bit 2, below) skips the stick write and the gate both. Bit 6: no actor or terrain collision; bit 14: a
+// grab motion.
 constexpr std::uintptr_t kActorMotionFlags = 0x18C;
 constexpr std::uint32_t kKeepsMovement = 0x1Cu | 0x80000000u, kFlagKo = 0x4;
 // A player's velocity latch (L2202): f32 +0xBA8 counts down by the frame time; below 0 the move mode turns the movement

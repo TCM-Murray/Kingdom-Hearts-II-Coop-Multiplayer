@@ -55,7 +55,6 @@ namespace {
 
 constexpr std::uint32_t kSceneActor = 0x40000000;     // factory: build the object as a cutscene actor
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR": a script argument naming an actor
-constexpr std::uintptr_t kNoCollideAt = 0x18C;  // u8, bit 6 = skip actor / terrain collision (puppet.cpp)
 constexpr std::uint8_t kNoCollide = 0x40;
 constexpr std::uint64_t kCaptureWait = 120;           // frames for the body to change after the call (else refused)
 constexpr std::uintptr_t kMotionCtl = 0x158;          // the actor's motion controller; +0 its motion file
@@ -401,7 +400,7 @@ void PlaceCopyRide() {
     std::memset(reinterpret_cast<void*>(g_copyRide + game::kActorVelocity), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(g_copyRide + kCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(g_copyRide + kAccel), 0, 0x18);
-    *reinterpret_cast<std::uint8_t*>(g_copyRide + kNoCollideAt) |= kNoCollide;  // as our attached ride: not solid
+    *reinterpret_cast<std::uint8_t*>(g_copyRide + game::kActorMotionFlags) |= kNoCollide;  // as our attached ride: not solid
 }
 
 // The copy is back to Sora (or gone): hide the stand-in, show the copy.
@@ -813,7 +812,7 @@ void StandInAfterUpdate(std::uintptr_t actor) {
         std::memset(reinterpret_cast<void*>(actor + kAccel), 0, 0x18);
         // Not solid, as an attached bike isn't: a free one on the rider's spot pushed our own cycle back when the two
         // rode on the same spot (seen on the bench windows, 2026-11-23).
-        *reinterpret_cast<std::uint8_t*>(actor + kNoCollideAt) |= kNoCollide;
+        *reinterpret_cast<std::uint8_t*>(actor + game::kActorMotionFlags) |= kNoCollide;
         // Its effect holder from our own bike's PAX (ours is in the actor list as of this frame's StandInFrame).
         std::uintptr_t pax = 0;
         if (g_ourBike && !g_partFxTried && ReadAny(g_ourBike + kFxHolder, &pax) && pax) {

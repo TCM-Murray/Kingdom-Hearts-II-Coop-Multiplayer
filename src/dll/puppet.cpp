@@ -42,7 +42,6 @@ namespace {
 
 // Leads from Volpestyle/kh2-multiplayer, verified by this slice's test.
 constexpr std::uintptr_t kActorMotCtrl = 0x158;       // embedded motion controller
-constexpr std::uintptr_t kActorCollision = 0x18C;     // u8, bit 6 = skip actor/terrain collision
 constexpr std::uint8_t kNoCollide = 0x40;
 constexpr std::uintptr_t kActorCarried = 0x690;       // 3 f32 displacement added each frame
 constexpr std::uintptr_t kActorAccel = 0xA48;         // 0x18 bytes of acceleration terms
@@ -334,7 +333,7 @@ bool ShouldDrive(bool held) {
 void Release() {
     if (g_actor && g_collisionSaved) {
         __try {
-            auto* flags = reinterpret_cast<std::uint8_t*>(g_actor + kActorCollision);
+            auto* flags = reinterpret_cast<std::uint8_t*>(g_actor + game::kActorMotionFlags);
             *flags = static_cast<std::uint8_t>((*flags & ~kNoCollide) | (g_savedNoCollide ? kNoCollide : 0));
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
@@ -589,7 +588,7 @@ void ApplyTransform(std::uintptr_t actor, const PeerPose& pose) {
     std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
     std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
     if (g_keepCollision) return;
-    auto* flags = reinterpret_cast<std::uint8_t*>(actor + kActorCollision);
+    auto* flags = reinterpret_cast<std::uint8_t*>(actor + game::kActorMotionFlags);
     if (!g_collisionSaved) {
         g_savedNoCollide = (*flags & kNoCollide) != 0;
         g_collisionSaved = true;
@@ -2256,7 +2255,7 @@ void LogPartyFlags() {
         if (!who[i]) continue;
         Log("  %s exe+0x%llX: team %u, collision flags 0x%02X", names[i],
             static_cast<unsigned long long>(who[i] - exe), *reinterpret_cast<const std::uint32_t*>(who[i] + kActorTeam),
-            *reinterpret_cast<const std::uint8_t*>(who[i] + kActorCollision));
+            *reinterpret_cast<const std::uint8_t*>(who[i] + game::kActorMotionFlags));
     }
 }
 
