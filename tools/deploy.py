@@ -54,6 +54,8 @@ mod_src.mkdir(parents=True, exist_ok=True)
 shutil.copy2(dll, mod_src / "kh2coop.dll")
 shutil.copy2(ROOT / "openkh_mod" / "cmd_other_sora.yml", mod_src / "cmd_other_sora.yml")
 shutil.copy2(ROOT / "openkh_mod" / "Send logs.bat", mod_src / "Send logs.bat")  # TODO 6.5
+MOVES = ROOT / "openkh_mod" / "cutscene_moves.txt"  # characters placed by hand in cutscenes (TODO 5.42)
+shutil.copy2(MOVES, mod_src / MOVES.name)
 if (mod_src / "remastered").exists():
     shutil.rmtree(mod_src / "remastered")
 for rel in LABELS:
@@ -86,6 +88,7 @@ if "KH2 Coop" in order:
 built = OPENKH / "mod" / "kh2"
 if built.is_dir():
     (built / "dll").mkdir(exist_ok=True)
+    shutil.copy2(MOVES, built / "dll" / MOVES.name)
     try:
         shutil.copy2(dll, built / "dll" / "kh2coop.dll")
         print(f"built output -> {built / 'dll'}")

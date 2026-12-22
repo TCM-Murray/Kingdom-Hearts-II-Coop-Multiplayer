@@ -15,6 +15,7 @@
 
 #include "common.hpp"
 #include "crown.hpp"
+#include "cutscene_twin.hpp"
 #include "diag_hud.hpp"
 #include "downed.hpp"
 #include "game.hpp"
@@ -112,6 +113,7 @@ struct FeaturesPacket {
     std::uint16_t version;
     std::uint32_t build;
     std::uint32_t bits;
+    std::uint32_t moves;  // cutscene_moves.txt (TODO 5.42)
 };
 #pragma pack(pop)
 int g_rttMs = -1;  // the last ping's round trip
@@ -1018,7 +1020,14 @@ void DrainReceive() {
         } else if (magic == kFeaturesMagic && n == sizeof(FeaturesPacket)) {
             FeaturesPacket f;
             std::memcpy(&f, buf, sizeof(f));
-            if (!SameBuild(f.version, f.build) || f.bits == g_peerFeatureBits) continue;
+            if (!SameBuild(f.version, f.build)) continue;
+            static std::uint32_t s_movesSaid = 0;  // the difference already logged
+            std::uint32_t differ = f.moves ^ CutsceneTwinMovesHash();
+            if (differ && differ != s_movesSaid)
+                Log("avatar link: CUTSCENE MOVES DIFFER: cutscene_moves.txt is not the same on the other PC, so characters "
+                    "stand in other places there. Copy the same KH2 Coop folder to both PCs.");
+            s_movesSaid = differ;
+            if (f.bits == g_peerFeatureBits) continue;
             g_peerFeatureBits = f.bits;
             if (f.bits == g_featureBits) {
                 Log("avatar link: the other PC runs the same co-op features as us");
@@ -1477,7 +1486,7 @@ void AvatarLinkFrame() {
         });
     }
     if (g_frames % 120 == 0) {
-        FeaturesPacket f {kFeaturesMagic, kVersion, g_build, g_featureBits};
+        FeaturesPacket f {kFeaturesMagic, kVersion, g_build, g_featureBits, CutsceneTwinMovesHash()};
         Send(&f, sizeof(f));
     }
     if (g_frames % 30 == 15) {  // twice a second: the round trip for the diagnostic panel

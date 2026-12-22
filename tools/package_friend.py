@@ -335,6 +335,7 @@ def main():
     shutil.copy2(ROOT / "build" / "mod_assets" / "mod.yml", out / "KH2 Coop" / "mod.yml")  # with the label entries
     shutil.copy2(DLL, out / "KH2 Coop" / "kh2coop.dll")
     shutil.copy2(ROOT / "openkh_mod" / "cmd_other_sora.yml", out / "KH2 Coop" / "cmd_other_sora.yml")  # TODO 3.17
+    shutil.copy2(ROOT / "openkh_mod" / "cutscene_moves.txt", out / "KH2 Coop" / "cutscene_moves.txt")  # TODO 5.42
     shutil.copy2(ROOT / "openkh_mod" / "Send logs.bat", out / "KH2 Coop" / "Send logs.bat")  # TODO 6.5
     # Sora's motion set + rescue motions, built from this PC's game files (private test between owners
     # of the game; a public release must build it on the player's PC instead).

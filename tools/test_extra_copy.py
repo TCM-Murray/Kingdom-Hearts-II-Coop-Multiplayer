@@ -520,6 +520,8 @@ Scenarios:
   twin_blade  TODO 5.20 (cutscene_twin.cpp): the same walk-in scene played past Sora's Keyblade summon (frame 4279,
            ~2.4 min at 30 scene frames a second) and its effect (4338); PASS = in both games Sora's Keyblade is held by Sora and the twin's by the
            twin, on the same bone, an effect is tied to each Keyblade, and no twin effect was skipped.
+  cutscene_moves  TODO 5.42 (cutscene_twin.cpp): characters placed by hand in the same walk-in scene, --moves-case
+           none / roxas / goofy / broken (a broken file, FORCED FAILURE CASE); places checked in memory.
   same_room  TODO 5.23: save 11, the warp to 02/1B programs 1/0/1 (tt_event_805 ends with a jump into the same room),
            PAUSE_SYNC=0; --by A (default) pauses the host's scene so the friend's ends first, --by B the friend's.
            --then resume (default) / skip (the host picks Skip Scene) / close (the host's game is killed while the
@@ -19815,6 +19817,71 @@ def twin_blade(copies, a, out):
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
+MOVES_FILES = {n: os.path.join(OUT, f"cutscene_moves_{n}.txt") for n in ("A", "B")}  # cutscene_moves: a file per game
+
+
+def cutscene_moves(copies, a, out):
+    """TODO 5.42: characters placed by hand (cutscene_moves.txt), in the Pete walk-in (tt_event_802, save 11), one
+    case a launch, --moves-case: none, no lines (Roxas at his automatic spot, Goofy at the script's); roxas, Roxas moved;
+    goofy, Goofy moved; broken, a broken file in the host's game only [FORCED FAILURE CASE]: its bad lines are skipped, its one good line (Goofy) counts, and both logs say the files differ. PASS = each
+    actor within 3 units of its place, worked out from the script's position and facing. Screenshots
+    cutscene_moves_<copy>_<case>.png."""
+    good = "tt_event_802 P_EX030 0 100 0 0\n"
+    broken = ("\ufefftt_event_802 roxas 90\ntt_event_802 roxas nan 0 0 0\ntt_event_802 roxas 0 99999 0 0\n"
+              "tt_event_802 roxas 0 0 0 0 0\n" + "x" * 700 + "\n\n# fine\n" + good + good)
+    # the host's file, the friend's, the scene frame to look at, Roxas (side, forward, up), Goofy's per game
+    name = a.moves_case
+    host_file, friend_file, at, roxas, goofy = {
+        "none": ("", "", 700, (90, 0, 0), (0, 0)),
+        "roxas": ("tt_event_802 roxas -80 60 40 45\r\n", None, 200, (-80, 60, 40), (0, 0)),
+        "goofy": (good, None, 700, (90, 0, 0), (100, 100)),
+        "broken": (broken, "", 700, (90, 0, 0), (100, 0))}[name]
+    frame = lambda c: struct.unpack("<i", peek.read(c.game.h, c.game.base + 0xB64F98, 4))[0]  # scene frame (F129)
+    ok = True
+    for c, text in zip(copies, (host_file, host_file if friend_file is None else friend_file)):
+        with open(MOVES_FILES[c.name], "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+    bench.load_slot_both(copies, a.slot, a.room)
+    bench.wait("both in the save's room", lambda: all(c.room() == a.room for c in copies), 60, copies)
+    time.sleep(3)
+    marks = {c.name: c.mark() for c in copies}
+    bench.debug("A", 12, 0x02, 0x19, 0, 0, 2, 0, 1, 0, fmt="<IiBBBBHHHH")  # programs 2/0/1, as skip
+    twinned = lambda c: next(iter(find(c.since(marks[c.name]), "cutscene twin: scene 'tt_event_802'")), None)
+    bench.wait("tt_event_802 twinned in both", lambda: all(twinned(c) for c in copies), 90, copies)
+    bench.wait(f"scene frame {at}", lambda: all(frame(c) >= at for c in copies), 60, copies, step=0.05)
+    sora_r, goofy_at, goofy_r = 0, *(((84, 0, -86), 0) if at < 600 else ((74, 0, -86), -10))  # the script's
+    for c, forward in zip(copies, goofy):
+        table = struct.unpack("<Q", peek.read(c.game.h, c.game.base + 0xB653E0, 8))[0]
+        spots = {}
+        for i in range(0x60):
+            obj, rid, hd = struct.unpack("<iiI", peek.read(c.game.h, table + i * 40, 12))
+            if obj != -1 and hd:
+                spots[rid] = struct.unpack("<3f", peek.read(c.game.h, bench.decode(c, hd) + 0x670, 12))
+        twin = int(twinned(c).split("(ids ")[1].split("..")[0])  # the first twin: the scene's first Sora, actor 2
+        def place(p, r, side, fwd, up):
+            r = math.radians(r)
+            return (p[0] + math.cos(r) * side + math.sin(r) * fwd, p[1] - up,
+                    p[2] + math.cos(r) * fwd - math.sin(r) * side)
+        want = {"Sora": (2, (-39, 0, -69)), "Roxas": (twin, place((-39, 0, -69), sora_r, *roxas)),
+                "Goofy": (7, place(goofy_at, goofy_r, 0, forward, 0))}
+        for who, (rid, spot) in want.items():
+            got = spots.get(rid)
+            fits = got is not None and max(abs(x - y) for x, y in zip(got, spot)) <= 3
+            ok = ok and fits
+            out.append(f"{name} {c.name} frame {frame(c)}: {who} (actor {rid}) at {got and tuple(round(x) for x in got)}"
+                       f", wanted {tuple(round(x) for x in spot)}: {'ok' if fits else 'WRONG'}")
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"cutscene_moves_{c.name}_{name}.png"))
+    time.sleep(4 if name == "broken" else 0)  # the files' check goes out every 2 s
+    for c in copies:
+        said = [l[13:200] for l in c.since(marks[c.name]) if "cutscene moves:" in l or "CUTSCENE MOVES DIFFER" in l]
+        out.append(f"{name} {c.name}: {said}")
+        differ = any("CUTSCENE MOVES DIFFER" in l for l in said)
+        ok = ok and differ == (name == "broken")
+        if name == "broken" and c is copies[0]:
+            ok = ok and "6 bad or repeated lines skipped, line numbers: 1 2 3 4 5 9" in " ".join(said)
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
 def copy_sheet(copies, a, out):
     """TODO 3.16 / 3.4 (copy_sheet.cpp): the copy on its own stat sheet, save 59 in both. --env
     KH2COOP_COPY_SHEET=2: built from our own record (its numbers must equal our Sora's); 1 (default): from the other
@@ -23316,6 +23383,7 @@ def morale_wave(copies, a, out):
 
 
 SCENARIOS["morale_window"] = morale_window
+SCENARIOS["cutscene_moves"] = cutscene_moves
 SCENARIOS["morale_wave"] = morale_wave
 
 
@@ -23325,6 +23393,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
+    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "broken"), default="none")  # cutscene_moves
     ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; fx_sync1 --specials: Strike Raid's
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
@@ -23533,7 +23602,7 @@ def main():
         a.slot = 59  # 04/06, no enemies: Start opens the Start menu
     if a.scenario in ("copy_sheet", "blade_restart", "move_turn") and a.slot == 52:
         a.slot = 59  # all Keyblades
-    if (a.scenario == "neg_group" and a.scene) or (a.scenario in ("skip", "twin_blade", "same_room", "pause_race", "scene_wait") and a.slot == 52):
+    if (a.scenario == "neg_group" and a.scene) or (a.scenario in ("skip", "twin_blade", "same_room", "pause_race", "scene_wait", "cutscene_moves") and a.slot == 52):
         a.slot = 11  # then the warp to the Mysterious Tower's walk-in (the Pete scene)
     if a.scenario == "hydra" and a.slot == 52:
         a.slot = 16  # Olympus (first visit), then the warp to the Hydra (06/12 programs 171)
@@ -23611,6 +23680,7 @@ def main():
         ["KH2COOP_TEST_END_SEEN=1"] if a.scenario == "end_repeat" else []) + (
         ["KH2COOP_STEP_TRACE=1"] if a.scenario == "steps" else []) + (
         ["KH2COOP_HIT_FX_TRACE=1"] if a.scenario == "hit_fx" else []) + (
+        [f"{n}:KH2COOP_CUTSCENE_MOVES={path}" for n, path in MOVES_FILES.items()] if a.scenario == "cutscene_moves" else []) + (
         ["KH2COOP_PUPPET=0"] if a.scenario in ONE_COPY else []) + a.env
     if getattr(a, "late_friend", False):
         env = env + ["A:KH2COOP_NET_SIM=5000,0,0"]  # cup_retry --late-friend: the host's packets 5 s late (TODO 8.11)
@@ -23639,6 +23709,9 @@ def main():
         look_place(a, out)
     if a.closeup:
         closeup_place(a, out)  # before launch; taken out at exit
+    if a.scenario == "cutscene_moves":
+        for path in MOVES_FILES.values():  # nothing left from the run before
+            open(path, "w").close()
     if a.scenario == "loose_look":
         loose_place(a, out)  # before launch; taken out at exit
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
@@ -23686,6 +23759,7 @@ def main():
             ["KH2COOP_TEST_KIT_OFF=1 (the friend's kit sharing off)"] if a.scenario == "kit_share" and any("KIT_OFF=1" in e for e in a.env) else []) + (
             ["--kit-loop (the friend's game keeps undoing the host's battle style)"] if a.scenario == "kit_share" and getattr(a, "kit_loop", False) else []) + (
             ["KH2COOP_TEST_AP_UNKNOWN=1 (the friend's free AP sent unknown)"] if a.scenario == "kit_share" and any("AP_UNKNOWN=1" in e for e in a.env) else []) + (
+            ["--moves-case broken (a broken cutscene_moves.txt in the host's game)"] if a.scenario == "cutscene_moves" and a.moves_case == "broken" else []) + (
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
             ["KH2COOP_TEST_GO_NO_LIST=1 (the friend's Game Over menu never seen reading its list)"]
             if a.scenario == "xcontinue" and any("GO_NO_LIST=1" in e for e in a.env) else []) + (

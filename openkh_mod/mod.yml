@@ -6,6 +6,10 @@ assets:
   method: copy
   source:
   - name: kh2coop.dll
+- name: dll/cutscene_moves.txt
+  method: copy
+  source:
+  - name: cutscene_moves.txt
 - name: obj/P_EX100.mset
   method: copy
   source:
