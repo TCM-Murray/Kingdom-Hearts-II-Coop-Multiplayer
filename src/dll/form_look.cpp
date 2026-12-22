@@ -89,7 +89,7 @@ constexpr std::uintptr_t kTimedEffect = 0xD38;      // an actor's timed effect i
 constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon actors
 using game::kWeaponObject;                          // (entry, slot) -> the object's weapon slot's object, 0 none
 constexpr std::uintptr_t kReleaseFile = 0x39DA10;   // (place): the file's users - 1
-constexpr std::uintptr_t kInstance = 0x7B0, kModel = 0xA88, kTexture = 0x7E0, kMotionCtx = 0x158;
+constexpr std::uintptr_t kInstance = 0x7B0, kModel = 0xA88, kTexture = 0x7E0;
 
 int g_on = -1;
 std::uint32_t g_ask = 0;         // object the copy should look like, 0 none asked
@@ -283,7 +283,7 @@ bool CopyFxLive() {
 // while the motion plays on; its work per listed effect is only the flag 0x2000000, done here (Ghidra, L289).
 // Research: any field in the copy's first 0x1000 bytes (the whole actor, 0xE18) still holding a killed effect is logged.
 void EndCopyFx(std::uintptr_t copy, const char* why) {
-    std::uintptr_t h = copy + game::kHolderAt, ctl = copy + kMotionCtx, e = 0;
+    std::uintptr_t h = copy + game::kHolderAt, ctl = copy + game::kActorMotCtrl, e = 0;
     ReadAny(ctl + kMotionFxHead, &e);
     int listed = 0;
     for (; e && listed < 256; ++listed) {
@@ -534,7 +534,7 @@ void LogWeapons(std::uintptr_t actor, const char* who) {
         Log("form look:   weapon %d %p: object %#x, files %.40s | %.40s | %.40s, motions in use %.40s, owner %p, "
             "flags +0x124 %#x", k, reinterpret_cast<void*>(w), ReadAt<std::uint32_t>(w + kSetObjId),
             FileAt(ReadAt<std::uintptr_t>(w + 0x920)), FileAt(ReadAt<std::uintptr_t>(w + 0x928)),
-            FileAt(ReadAt<std::uintptr_t>(w + 0x930)), FileAt(ReadAt<std::uintptr_t>(w + kMotionCtx)),
+            FileAt(ReadAt<std::uintptr_t>(w + 0x930)), FileAt(ReadAt<std::uintptr_t>(w + game::kActorMotCtrl)),
             reinterpret_cast<void*>(ReadAt<std::uintptr_t>(w + 0xBF8)), ReadAt<std::uint32_t>(w + 0x124));
     }
 }
@@ -611,10 +611,10 @@ int LogException(EXCEPTION_POINTERS* e, const char* where) {
 // place lies in another's old one.
 void ShiftControllers(std::uintptr_t copy, const std::uintptr_t* from, const std::uintptr_t* size,
                       const std::uintptr_t* to, int n) {
-    std::uintptr_t ctls[3] = {copy + kMotionCtx, 0, 0};
+    std::uintptr_t ctls[3] = {copy + game::kActorMotCtrl, 0, 0};
     for (int i = 0; i < 2; ++i) {
         std::uintptr_t w = ReadAt<std::uintptr_t>(copy + kWeapons[i]);
-        if (w) ctls[1 + i] = w + kMotionCtx;
+        if (w) ctls[1 + i] = w + game::kActorMotCtrl;
     }
     int shifted = 0;
     for (std::uintptr_t c : ctls) {
@@ -767,7 +767,7 @@ const char* EnsureFiles(std::uint32_t obj, std::uintptr_t entry) {
 }
 
 void NoteOwnMotions(std::uintptr_t w) {
-    const char* f = FileAt(w ? ReadAt<std::uintptr_t>(w + kMotionCtx) : 0);
+    const char* f = FileAt(w ? ReadAt<std::uintptr_t>(w + game::kActorMotCtrl) : 0);
     std::snprintf(g_weaponOwnName, sizeof(g_weaponOwnName), "%s", std::strcmp(f, "-") && std::strcmp(f, "?") ? f : "");
 }
 
@@ -789,11 +789,11 @@ void RecordWorn(std::uintptr_t copy) {
     std::uintptr_t w1 = ReadAt<std::uintptr_t>(copy + kWeapons[1]);
     const std::uintptr_t places[kWorn] = {ReadAt<std::uintptr_t>(copy + 0x920), ReadAt<std::uintptr_t>(copy + 0x928),
                                           ReadAt<std::uintptr_t>(copy + 0x930),
-                                          w ? ReadAt<std::uintptr_t>(w + kMotionCtx) : 0,
+                                          w ? ReadAt<std::uintptr_t>(w + game::kActorMotCtrl) : 0,
                                           w1 ? ReadAt<std::uintptr_t>(w1 + 0x920) : 0,
                                           w1 ? ReadAt<std::uintptr_t>(w1 + 0x928) : 0,
                                           w1 ? ReadAt<std::uintptr_t>(w1 + 0x930) : 0,
-                                          w1 ? ReadAt<std::uintptr_t>(w1 + kMotionCtx) : 0};
+                                          w1 ? ReadAt<std::uintptr_t>(w1 + game::kActorMotCtrl) : 0};
     for (int k = 0; k < kWorn; ++k) {
         g_wornEntry[k] = g_wornPlace[k] = 0;
         std::uintptr_t p = places[k];
@@ -867,11 +867,11 @@ void SetWeaponMotions(std::uintptr_t copy, std::uint32_t obj) {
             want = LoadedFile(name);
         }
     }
-    std::uintptr_t now = ReadAt<std::uintptr_t>(w + kMotionCtx);
+    std::uintptr_t now = ReadAt<std::uintptr_t>(w + game::kActorMotCtrl);
     if (!want && FormOf(obj) == kAntiForm) {
         // Anti Form has no Keyblade: its own body's Keyblade has no motion file, so the game's weapon update
         // (exe+0x3EFA60) puts it away, and shows it again with its flash once the motions are back (TODO 1.24).
-        *reinterpret_cast<std::uintptr_t*>(w + kMotionCtx) = 0;
+        *reinterpret_cast<std::uintptr_t*>(w + game::kActorMotCtrl) = 0;
         Log("form look: the copy's Keyblade: no motions in Anti Form (were %.40s): the game puts it away", FileAt(now));
         return;
     }
@@ -880,8 +880,8 @@ void SetWeaponMotions(std::uintptr_t copy, std::uint32_t obj) {
         return;
     }
     if (want != now) {
-        *reinterpret_cast<std::uintptr_t*>(w + kMotionCtx) = want;
-        Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, 0, 0.0f, 0.0f);
+        *reinterpret_cast<std::uintptr_t*>(w + game::kActorMotCtrl) = want;
+        Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + game::kActorMotCtrl, 0, 0.0f, 0.0f);
     }
     Log("form look: the copy's Keyblade: motions %.40s (were %.40s)", FileAt(want), FileAt(now));
 }
@@ -905,7 +905,7 @@ void EndSecondBlade(std::uintptr_t copy) {
     auto next = [](std::uintptr_t c) {
         return Fn<std::uintptr_t(__fastcall*)(std::uint32_t)>(game::kDecodeHandle)(ReadAt<std::uint32_t>(c + 0xE8));
     };
-    std::uintptr_t owner = copy + kMotionCtx, child = w + kMotionCtx, prev = 0;
+    std::uintptr_t owner = copy + game::kActorMotCtrl, child = w + game::kActorMotCtrl, prev = 0;
     bool unlinked = false;
     for (std::uintptr_t c = ReadAt<std::uintptr_t>(owner + 0xD8); c; prev = c, c = next(c)) {
         if (c != child) continue;
@@ -944,7 +944,7 @@ void EndSecondBlade(std::uintptr_t copy) {
     g_endedAt[slot] = GetTickCount64();
     // Its teardown (exe+0x3EF520, when the actor is deleted) unlinks it again while its controller has a motion file
     // and walked off the list we took it from (bench 23:20:57, exe+0x3C8F7E): no file, no second unlink.
-    *reinterpret_cast<std::uintptr_t*>(w + kMotionCtx) = 0;
+    *reinterpret_cast<std::uintptr_t*>(w + game::kActorMotCtrl) = 0;
     *reinterpret_cast<std::uintptr_t*>(copy + kWeapons[1]) = 0;
     Log("form look: the copy's second Keyblade %p ended (%d of its effects stopped)", reinterpret_cast<void*>(w),
         effects);
@@ -1032,13 +1032,13 @@ void BuildSecondBlade(std::uintptr_t copy, std::uintptr_t entry) {
     *reinterpret_cast<std::uintptr_t*>(copy + kWeapons[1]) = w;
     g_secondBlade = w;
     g_secondHeld = live::TakeActor(w);  // not taken (not listed yet, out of the field): today's checks alone
-    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + kMotionCtx,
+    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + game::kActorMotCtrl,
                                                                       ReadAt<std::uint32_t>(copy + 0x188));
-    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, ReadAt<int>(copy + 0x180), 0.0f,
+    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + game::kActorMotCtrl, ReadAt<int>(copy + 0x180), 0.0f,
                                                                          ReadAt<float>(copy + 0x19C));
     Log("form look: the copy's second Keyblade %p built: object %#x (%s), group %d, files %.40s | %.40s, motions "
         "%.40s; held %s", reinterpret_cast<void*>(w), weaponObj, theirs ? "the other player's" : "ours", group, FileAt(ReadAt<std::uintptr_t>(w + 0x920)),
-        FileAt(ReadAt<std::uintptr_t>(w + 0x928)), FileAt(ReadAt<std::uintptr_t>(w + kMotionCtx)),
+        FileAt(ReadAt<std::uintptr_t>(w + 0x928)), FileAt(ReadAt<std::uintptr_t>(w + game::kActorMotCtrl)),
         g_secondHeld.at ? "taken" : "not taken");
 }
 
@@ -1143,7 +1143,7 @@ bool Apply(std::uint32_t obj, bool again = false) {
     Fn<void(__fastcall*)(std::uintptr_t)>(kInstanceDone)(instance);
     Fn<void(__fastcall*)(std::uintptr_t)>(kShadowStep)(copy);
     std::uintptr_t motions = ReadAt<std::uintptr_t>(copy + kSetMotions);
-    if (motions) *reinterpret_cast<std::uintptr_t*>(copy + kMotionCtx) = motions;
+    if (motions) *reinterpret_cast<std::uintptr_t*>(copy + game::kActorMotCtrl) = motions;
     if (FxOn()) RefillCopyFx(copy, oldFx, obj);  // before the motion start below, which then reads the new holder
     SetWeaponMotions(copy, obj);  // first: the body's motion change also restarts the Keyblade (linked controller)
     if (obj != g_ownObject) BuildSecondBlade(copy, entry);
@@ -1637,7 +1637,7 @@ bool UsedByOthers(std::uintptr_t r, std::uintptr_t* who) {
             if (p >= from && p < to) return true;
         }
         for (std::uintptr_t off = 0; off < 0x60; off += 8) {
-            std::uintptr_t p = ReadAt<std::uintptr_t>(x + kMotionCtx + off);
+            std::uintptr_t p = ReadAt<std::uintptr_t>(x + game::kActorMotCtrl + off);
             if (p >= from && p < to) return true;
         }
         return false;

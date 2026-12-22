@@ -57,7 +57,6 @@ constexpr std::uint32_t kSceneActor = 0x40000000;     // factory: build the obje
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR": a script argument naming an actor
 constexpr std::uint8_t kNoCollide = 0x40;
 constexpr std::uint64_t kCaptureWait = 120;           // frames for the body to change after the call (else refused)
-constexpr std::uintptr_t kMotionCtl = 0x158;          // the actor's motion controller; +0 its motion file
 constexpr std::uintptr_t kFxManager = 0x10;           // holder -> the manager its effects are made from (world_census.cpp)
 constexpr std::uintptr_t kFxHolder = 0x80;            // the actor's own effect holder; +0 its PAX (game.hpp)
 
@@ -694,17 +693,17 @@ void PlayFrom(std::uintptr_t actor, std::uintptr_t ours, std::int32_t motion, fl
         Log("stand-in: the other player's %s's effects from our own's PAX %p: %s", what, reinterpret_cast<void*>(pax),
             fx ? "filled" : "NOT filled (its holder is still listed)");
     }
-    if (motion < 0 || !ReadAny(ours + kMotionCtl, &file) || !file || !ReadAny(actor + kMotionCtl, &lent) ||
+    if (motion < 0 || !ReadAny(ours + game::kActorMotCtrl, &file) || !file || !ReadAny(actor + game::kActorMotCtrl, &lent) ||
         !ReadAny(actor + game::kActorMotion, &now))
         return;
-    if (lent != file) *reinterpret_cast<std::uintptr_t*>(actor + kMotionCtl) = file;
+    if (lent != file) *reinterpret_cast<std::uintptr_t*>(actor + game::kActorMotCtrl) = file;
     if (lent == file && now == motion) return;  // already playing it
     using PFN_SetMotion = void(__fastcall*)(std::uintptr_t, std::int32_t, float, float);
     g_shipSetting = true;  // the one motion set StandInBlocksMotion lets through
-    reinterpret_cast<PFN_SetMotion>(ExeBase() + game::kSetMotion)(actor + kMotionCtl, motion, blend, 0.0f);
+    reinterpret_cast<PFN_SetMotion>(ExeBase() + game::kSetMotion)(actor + game::kActorMotCtrl, motion, blend, 0.0f);
     g_shipSetting = false;
     std::uintptr_t running = 0;
-    ReadAny(actor + kMotionCtl + 0x18, &running);  // the motion object: 0 = nothing set up (F766)
+    ReadAny(actor + game::kActorMotCtrl + 0x18, &running);  // the motion object: 0 = nothing set up (F766)
     if (++logs <= 20)
         Log("stand-in: the other player's %s plays motion %d (blend %.0f, was %d): motion object %p", what, motion, blend,
             now, reinterpret_cast<void*>(running));

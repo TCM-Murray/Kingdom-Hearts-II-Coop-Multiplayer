@@ -57,7 +57,7 @@ constexpr std::uintptr_t kPlacePass = 0x39D590;     // (): works out every file'
 constexpr std::uint8_t kPlacePassBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
                                             0x24, 0x18, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56};
 using game::kReaderBusy;
-constexpr std::uintptr_t kWeapon1 = game::kActorWeapons + 8, kMotionCtx = 0x158, kWeaponFlags = 0x124;
+constexpr std::uintptr_t kWeapon1 = game::kActorWeapons + 8, kWeaponFlags = 0x124;
 constexpr std::uint32_t kPutAway = 0x400;
 constexpr std::uint64_t kLoadTimeoutMs = 15000;
 // The crash review's 5.2.3: a build waits for a quiet moment of the copy (PuppetCopyBusy) and 1 s after the last; one
@@ -140,7 +140,7 @@ int WeaponPlaces(std::uintptr_t w, std::uintptr_t* out) {
     int n = 0;
     for (std::uintptr_t off = 0x920; off <= 0x930; off += 8)
         if (std::uintptr_t p = ReadAt<std::uintptr_t>(w + off)) out[n++] = p;
-    if (std::uintptr_t p = ReadAt<std::uintptr_t>(w + kMotionCtx)) out[n++] = p;
+    if (std::uintptr_t p = ReadAt<std::uintptr_t>(w + game::kActorMotCtrl)) out[n++] = p;
     return n;
 }
 
@@ -177,7 +177,7 @@ std::uintptr_t WeaponReads(std::uintptr_t w, Pick pick) {
 void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool moving = false) {
     std::uintptr_t w = ReadAt<std::uintptr_t>(copy + game::kActorWeapons);
     if (!w) return;
-    constexpr std::uintptr_t kByPlace[] = {0x920, 0x928, 0x930, kMotionCtx};
+    constexpr std::uintptr_t kByPlace[] = {0x920, 0x928, 0x930, game::kActorMotCtrl};
     for (std::uintptr_t off : kByPlace) {
         if (!moving) break;
         std::uintptr_t p = ReadAt<std::uintptr_t>(w + off);
@@ -295,8 +295,8 @@ std::uintptr_t Build(std::uintptr_t copy, std::uintptr_t weaponEntry, int kind, 
     FormLookCopyFilesFill(false);
     if (!w) return 0;
     *reinterpret_cast<std::uintptr_t*>(copy + game::kActorWeapons) = w;
-    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + kMotionCtx, ReadAt<std::uint32_t>(copy + 0x188));
-    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, motion, 0.0f,
+    Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + game::kActorMotCtrl, ReadAt<std::uint32_t>(copy + 0x188));
+    Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + game::kActorMotCtrl, motion, 0.0f,
                                                                          ReadAt<float>(copy + 0x19C));
     if (!hidden) {
         std::uintptr_t handler = Decode(ReadAt<std::uint32_t>(w));

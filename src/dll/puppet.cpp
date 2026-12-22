@@ -41,7 +41,6 @@ namespace {
 // Verified (VERIFIED_OFFSETS.md).
 
 // Leads from Volpestyle/kh2-multiplayer, verified by this slice's test.
-constexpr std::uintptr_t kActorMotCtrl = 0x158;       // embedded motion controller
 constexpr std::uint8_t kNoCollide = 0x40;
 
 // Functions (start bytes checked against the exe before hooking).
@@ -350,7 +349,7 @@ int MotionEntry(std::uintptr_t actor, int motion) {
                                              kFindMotionBytes, sizeof(kFindMotionBytes)) == 0;
     if (!ok || motion < 0) return -1;
     using PFN_FindMotion = int(__fastcall*)(std::uintptr_t, int);
-    return reinterpret_cast<PFN_FindMotion>(ExeBase() + game::kFindMotion)(actor + kActorMotCtrl, motion);
+    return reinterpret_cast<PFN_FindMotion>(ExeBase() + game::kFindMotion)(actor + game::kActorMotCtrl, motion);
 }
 
 bool HasMotion(std::uintptr_t actor, int motion) { return MotionEntry(actor, motion) >= 0; }
@@ -400,7 +399,7 @@ void VariantTrace(std::uintptr_t copy) {
             !ReadAny(a + 0x6C8, &f6c8))
             continue;
         std::int32_t entry = -1;  // the entry the controller plays (L2138)
-        ReadAny(a + kActorMotCtrl + 0x2C, &entry);
+        ReadAny(a + game::kActorMotCtrl + 0x2C, &entry);
         const int pick = MotionEntry(a, motion);  // the copy's goes through HookFindMotion
         std::uint32_t bits = ((f120 >> 20) & 1) << 2 | ((f6c8 >> 7) & 1) << 1 | ((f6c8 >> 2) & 1);
         Seen& s = seen[k];
@@ -432,7 +431,7 @@ void SecondStart(std::uintptr_t actor, int motion) {
     g_twiceMotion = -1;
     g_settingMotion = true;
     const float start = motion == g_copyDown && motion == kMotionDownGetUp ? g_pose.motionTime : 0.0f;
-    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), motion, 0.0f, start);
+    g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), motion, 0.0f, start);
     g_settingMotion = false;
     static int logs = 0;
     if (logs++ < 200) Log("puppet: motion %d started a second time (the peer's game started it twice in one frame)", motion);
@@ -460,7 +459,7 @@ void DriveMotion(std::uintptr_t actor) {
         if ((IsAttackMotion(skipped) || skipped >= 200) && skipped != g_lastMotion && skipped != static_cast<int>(g_pose.motion) &&
             HasMotion(actor, skipped)) {
             g_settingMotion = true;
-            g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), skipped, 0.0f, 0.0f);
+            g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), skipped, 0.0f, 0.0f);
             g_settingMotion = false;
             static int logs = 0;
             if (logs++ < 200)
@@ -514,7 +513,7 @@ void DriveMotion(std::uintptr_t actor) {
             g_pose.motionTime - clock > kGetUpBehind) {
             g_getUpCaught = true;
             g_settingMotion = true;
-            g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), kMotionDownGetUp, kGetUpCatchBlend, g_pose.motionTime);
+            g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), kMotionDownGetUp, kGetUpCatchBlend, g_pose.motionTime);
             g_settingMotion = false;
             Log("puppet: the copy's get-up caught up from frame %.0f to their %.0f", clock, g_pose.motionTime);
         }
@@ -530,7 +529,7 @@ void DriveMotion(std::uintptr_t actor) {
     float blend = useBlend && !again && motion == g_pose.motion && g_lastMotion >= 0
                       ? static_cast<float>(g_pose.motionBlend)
                       : 0.0f;
-    g_forceCtrl = actor + kActorMotCtrl, g_forceMotion = static_cast<int>(motion), g_forceVariant = variant;
+    g_forceCtrl = actor + game::kActorMotCtrl, g_forceMotion = static_cast<int>(motion), g_forceVariant = variant;
     g_lastVariant = variant;
     const bool down = !g_pose.otherBank && motion == g_pose.motion &&
                       (static_cast<int>(motion) == kMotionDownLying || static_cast<int>(motion) == kMotionDownGetUp);
@@ -538,12 +537,12 @@ void DriveMotion(std::uintptr_t actor) {
                             ? g_pose.motionTime
                             : 0.0f;
     g_settingMotion = true;
-    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), static_cast<int>(motion), blend, start);
+    g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), static_cast<int>(motion), blend, start);
     g_settingMotion = false;
     g_copyDown = down ? static_cast<int>(motion) : -1;
     g_getUpCaught = start > 0.0f;
     if (start > 0.0f) Log("puppet: the copy's get-up starts at their frame %.0f", start);
-    if (VariantLogOn() && !ReadAny(actor + kActorMotCtrl + 0x2C, &g_copySetEntry)) g_copySetEntry = -1;
+    if (VariantLogOn() && !ReadAny(actor + game::kActorMotCtrl + 0x2C, &g_copySetEntry)) g_copySetEntry = -1;
     Log("puppet: motion %d -> %u (peer %u, blend %.0f, variant %d)", g_lastMotion, motion, g_pose.motion, blend,
         variant == 0xFF ? -1 : variant);
     if (VariantLogOn()) Log("variant: the copy set motion %u: entry %d (variant %d)", motion, g_copySetEntry,
@@ -645,7 +644,7 @@ void HoldClone(std::uintptr_t actor) {
         g_holdPose = PeerPose {0, 0, true, false, {pos[0], pos[1], pos[2]},
                                *reinterpret_cast<const float*>(entity + game::kEntityAngle), kMotionIdle};
         g_settingMotion = true;
-        g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), static_cast<int>(kMotionIdle), 0.0f, 0.0f);
+        g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), static_cast<int>(kMotionIdle), 0.0f, 0.0f);
         g_settingMotion = false;
         g_holdActor = actor;
         Log("puppet: Sora copy held idle at (%.0f, %.0f, %.0f)", pos[0], pos[1], pos[2]);
@@ -930,7 +929,7 @@ std::uint8_t __fastcall HookMotionChainSet(void* motCtrl, int motion, float blen
     // for the puppet only our own SetMotion call may go through.
     // Also the cast motion of the other player's spell, cast on the copy (motion_mirror.cpp): the spell's script
     // checks it right away and stops if the copy isn't in it (bench 2026-10-12 22:07).
-    auto actor = reinterpret_cast<std::uintptr_t>(motCtrl) - kActorMotCtrl;
+    auto actor = reinterpret_cast<std::uintptr_t>(motCtrl) - game::kActorMotCtrl;
     const char* blockedBy = nullptr;
     if (!g_settingMotion && !MotionMirrorCasting(actor) && !(g_heldSince && actor == g_clone)) {
         if ((g_active && actor == g_actor) || (!g_active && actor == g_holdActor))
@@ -962,10 +961,10 @@ std::uint8_t __fastcall HookMotionChainSet(void* motCtrl, int motion, float blen
     if (ours && blendLogs < 400) {
         ++blendLogs;
         std::uint8_t copyFlag = 0;
-        const bool copyRead = g_clone && ReadAny(g_clone + kActorMotCtrl + 0x168, &copyFlag);
+        const bool copyRead = g_clone && ReadAny(g_clone + game::kActorMotCtrl + 0x168, &copyFlag);
         Log("blend log: our Sora motion %d -> %d, blend %.1f, start %.1f, blend flag %u, the copy's %d",
             *reinterpret_cast<const std::int32_t*>(actor + 0x180), motion, blendFrames, start,
-            *reinterpret_cast<const std::uint8_t*>(actor + kActorMotCtrl + 0x168) & 1u,
+            *reinterpret_cast<const std::uint8_t*>(actor + game::kActorMotCtrl + 0x168) & 1u,
             copyRead ? copyFlag & 1 : -1);
     }
     return g_realMotionChainSet(motCtrl, motion, blendFrames, start);
@@ -3572,12 +3571,12 @@ std::uint8_t PuppetOurMotionVariant(std::uintptr_t actor, std::uint32_t motion) 
     static std::uintptr_t lastActor = 0;
     static std::int32_t lastEntry = -1;
     std::int32_t entry = -1, variant = -1;
-    if (!ReadAny(actor + kActorMotCtrl + 0x2C, &entry) || !ReadAny(actor + kActorMotCtrl + 0x30, &variant) ||
+    if (!ReadAny(actor + game::kActorMotCtrl + 0x2C, &entry) || !ReadAny(actor + game::kActorMotCtrl + 0x30, &variant) ||
         entry < 0 || variant < 0 || variant > 3 || entry / 4 != static_cast<std::int32_t>(motion))
         return 0xFF;
     float applied = 0.0f;
     if (actor == lastActor && lastEntry >= 0 && entry != lastEntry && lastEntry / 4 == entry / 4 &&
-        ReadAny(actor + kActorMotCtrl + 0x48, &applied)) {
+        ReadAny(actor + game::kActorMotCtrl + 0x48, &applied)) {
         g_ourBlendActor = actor, g_ourBlendMotion = static_cast<int>(motion);
         g_ourBlend = applied < 0.0f ? 0 : applied > 255.0f ? 255 : static_cast<std::uint8_t>(applied);
     }
@@ -3615,7 +3614,7 @@ bool PuppetCanCapture(std::uintptr_t source, int motion) {
     std::uintptr_t set = 0, data = 0;
     std::uint16_t type = 0;
     std::uint32_t size = 0;
-    const std::uintptr_t sets[] = {kActorMotCtrl + 8, kActorMotCtrl};
+    const std::uintptr_t sets[] = {game::kActorMotCtrl + 8, game::kActorMotCtrl};
     for (std::uintptr_t at : sets)
         if (ReadAny(source + at, &set) && SetEntry(set, entry, &data, &type, &size) && data) return true;
     return false;
@@ -3625,7 +3624,7 @@ int PuppetHookedEntry(std::uintptr_t actor, int hint, std::uint16_t* type) {
     std::uintptr_t own = 0, hooked = 0;
     std::int32_t count = 0;
     *type = 0;
-    if (!actor || !ReadAny(actor + kActorMotCtrl, &own) || !ReadAny(actor + game::kActorHookedSet, &hooked)) return -2;
+    if (!actor || !ReadAny(actor + game::kActorMotCtrl, &own) || !ReadAny(actor + game::kActorHookedSet, &hooked)) return -2;
     if (!hooked) return -1;
     if (!own || !ReadAny(own + 4, &count) || count <= 0 || count > 0x4000) return -2;
     auto is = [&](int i) {
@@ -3645,7 +3644,7 @@ char PuppetClipSource(std::uintptr_t actor, int hookEntry) {
     std::int32_t entry = -1;
     std::uint16_t type = 0;
     std::uint32_t size = 0;
-    if (!actor || !ReadAny(actor + kActorMotCtrl, &own) || !ReadAny(actor + game::kActorClip, &clip) ||
+    if (!actor || !ReadAny(actor + game::kActorMotCtrl, &own) || !ReadAny(actor + game::kActorClip, &clip) ||
         !ReadAny(actor + game::kActorMotionEntry, &entry))
         return '?';
     if (!clip) return '0';  // no animation (L2176)
@@ -3678,7 +3677,7 @@ bool PuppetOurLimitRunning() {
 void PuppetSetMotion(std::uintptr_t actor, int motion, float blend, float start) {
     if (!g_setMotion) return;
     g_settingMotion = true;
-    g_setMotion(reinterpret_cast<void*>(actor + kActorMotCtrl), motion, blend, start);
+    g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), motion, blend, start);
     g_settingMotion = false;
 }
 

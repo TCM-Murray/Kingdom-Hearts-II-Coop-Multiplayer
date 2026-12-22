@@ -101,7 +101,6 @@ constexpr std::uintptr_t kSpellSlots = 0x2A23A80;  // 6 x 0x50: +8 script, +0x18
 constexpr std::uintptr_t kMagicList = 0x2A23A70;   // first entry of the spells' threads {thread, actor, f32, next}
 constexpr std::uintptr_t kCastEntry = 0xDA0, kActorFlags124 = 0x124;
 constexpr std::uintptr_t kActorFlags6C8 = 0x6C8, kActorForm = 0xDE0;  // u32: bit 7 and the form give a spell's variant (L301)
-constexpr std::uintptr_t kActorMotionSet = 0x158;  // the actor's motion state: +0 its own file (a BAR), +0x10 the actor
 // shortcut: a played motion is kept 500 ms ('young') before the sender's pose shows it; a pose later than that under
 // lag drops it. Real state: the sender's motion at the event's playback time. TODO 8.11; 6.3.
 constexpr std::uint32_t kKeepMs = 500;      // how long a played motion waits for the sender's pose to show it
@@ -1954,7 +1953,7 @@ bool Call(const Event& e, std::uintptr_t target, std::uintptr_t bar, std::uintpt
         if (bar)
             g_realFileMotion(nullptr, bar, slot, target, e.motion, e.blend, nullptr);
         else
-            g_realCapture(reinterpret_cast<std::uintptr_t*>(source + kActorMotionSet), target, e.motion, e.blend);
+            g_realCapture(reinterpret_cast<std::uintptr_t*>(source + game::kActorMotCtrl), target, e.motion, e.blend);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ok = false;
     }
@@ -2214,7 +2213,7 @@ void PlaySpell(const Event& e) {
 constexpr float kNearSource = 500.0f;
 
 bool IsSource(std::uintptr_t a, std::uint32_t obj) {
-    return a && live::Listed(a) && ObjId(a) == obj && ReadPtr(a + kActorMotionSet + 0x10) == a;
+    return a && live::Listed(a) && ObjId(a) == obj && ReadPtr(a + game::kActorMotCtrl + 0x10) == a;
 }
 
 // A capture's source in our game: our copy world sync paired with the host's actor, else the actor at the same address.
@@ -2243,7 +2242,7 @@ std::uintptr_t CaptureSource(const Event& e, bool& paired) {
         float bestGap = kNearSource * kNearSource;
         std::uintptr_t c = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         for (int n = 0; c && n < 512; ++n, c = DecodeHandle(ReadAt<std::uint32_t>(c + game::kNextActor))) {
-            if (c == copy || ObjId(c) != e.sourceObj || ReadPtr(c + kActorMotionSet + 0x10) != c) continue;
+            if (c == copy || ObjId(c) != e.sourceObj || ReadPtr(c + game::kActorMotCtrl + 0x10) != c) continue;
             const float* at = reinterpret_cast<const float*>(c + 0x40) + 12;
             float dx = at[0] - me[0], dy = at[1] - me[1], dz = at[2] - me[2], gap = dx * dx + dy * dy + dz * dz;
             if (gap < bestGap) best = c, bestGap = gap;
@@ -2844,7 +2843,7 @@ void Play(const Event& e) {
     if (e.kind != kKindFile) {
         source = CaptureSource(e, paired);
         if (!source) return Skip(e, "we don't have its source actor");
-        if (BarCount(ReadPtr(source + kActorMotionSet)) != e.fileCount) return Skip(e, "our source actor's motion file differs");
+        if (BarCount(ReadPtr(source + game::kActorMotCtrl)) != e.fileCount) return Skip(e, "our source actor's motion file differs");
         const int motion = TestMotion(e.motion);
         if (!PuppetCanCapture(source, motion)) {  // the capture would play a null entry and fault (F690, L2289)
             static std::uint32_t refused = 0;
@@ -3297,7 +3296,7 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
             } else if (wants) {
                 g_replaying = true;
                 g_replayTarget = actor;
-                g_realCapture(reinterpret_cast<std::uintptr_t*>(k.ride + kActorMotionSet), actor, peerMotion, 0.0f);
+                g_realCapture(reinterpret_cast<std::uintptr_t*>(k.ride + game::kActorMotCtrl), actor, peerMotion, 0.0f);
                 g_replaying = false;
                 g_replayTarget = 0;
                 if (std::int32_t now = 0; ReadAny(actor + game::kActorMotion, &now) && now == peerMotion) {
