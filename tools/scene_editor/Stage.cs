@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Reflection;
 using Microsoft.Xna.Framework;
@@ -196,8 +197,10 @@ public class Stage : OpenKhGame
         return twin || Scene.IsSora(model) || Scene.IsKeyblade(model) ? Moves.OfSora(twin, model, Frame) : Moves.Of(model, Frame);
     }
 
+    public readonly ConcurrentDictionary<string, bool> Stiff = new();  // who is drawn in the model's own pose: no animation (Poser.Bones)
     void Pose()
     {
+        Stiff.Clear();
         // All at once: working the poses out one by one took most of a frame.
         Parallel.ForEach(actors, actor =>
         {
@@ -210,7 +213,9 @@ public class Stage : OpenKhGame
             var (at, facing) = move.Place(spot);
             a.Position = new(at.X, -at.Y, -at.Z);  // the script's axes, turned half around x
             a.Rotation = new(0, (180 - facing) * MathF.PI / 180, 0);  // checked against the game, tt_event_802
-            var bones = poser.Bones(id, a.ObjectName, Scene.AnimationFolder(id % TwinIds), spot) ?? a.Model.InitialPose;
+            var bones = poser.Bones(id, a.ObjectName, Scene.AnimationFolder(id % TwinIds), spot);
+            if (bones == null && Named(id) is { Length: > 0 } name) Stiff[name] = true;
+            bones ??= a.Model.InitialPose;
             a.Model.ApplyMotion(move.Mirror ? bones.Select(b => b * Mirror).ToArray() : bones);
             if (move.Mirror) TurnOut(a);
             if (spot.Parts != null)

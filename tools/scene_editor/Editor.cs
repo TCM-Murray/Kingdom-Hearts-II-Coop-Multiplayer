@@ -25,7 +25,7 @@ class Editor : Form
     readonly TextBox search = new() { PlaceholderText = "Search: tt_event_802, P_EX030...", Dock = DockStyle.Top };
     readonly ListBox list = new() { Dock = DockStyle.Fill, IntegralHeight = false, FormattingEnabled = true };
     readonly TrackBar time = new() { Dock = DockStyle.Top, TickStyle = TickStyle.None, LargeChange = 30 };
-    readonly Label where = new() { Dock = DockStyle.Top, Height = 22 };
+    readonly Label where = new() { Dock = DockStyle.Top, Height = 54 };
     readonly ComboBox who = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
     readonly NumericUpDown[] boxes = Enumerable.Range(0, 4).Select(i => new NumericUpDown
         { Minimum = i == 3 ? -360 : -5000, Maximum = i == 3 ? 360 : 5000, Increment = 5, Width = 80 }).ToArray();
@@ -459,7 +459,8 @@ class Editor : Form
         if (playing) at = Math.Min(time.Maximum, at + passed * 30);
         stage.Frame = (int)at;
         if (time.Value != stage.Frame) { filling = true; time.Value = stage.Frame; filling = false; }
-        var says = $"Frame {stage.Frame} of {time.Maximum}, shot {shot.From} to {shot.To}{(changed ? "   (not saved)" : "")}";
+        var says = $"Frame {stage.Frame} of {time.Maximum}, shot {shot.From} to {shot.To}{(changed ? "   (not saved)" : "")}"
+            + (stage.Stiff.IsEmpty ? "" : $"\nStiff only here, the tool can't play it: {string.Join(", ", stage.Stiff.Keys.Order().Select(n => Known.GetValueOrDefault(n, n)))}");
         if (where.Text != says) where.Text = says;
         if (stage.Frame < shot.From || stage.Frame >= shot.To)  // another shot: its own line, if it has one
         {
