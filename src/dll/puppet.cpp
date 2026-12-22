@@ -43,8 +43,6 @@ namespace {
 // Leads from Volpestyle/kh2-multiplayer, verified by this slice's test.
 constexpr std::uintptr_t kActorMotCtrl = 0x158;       // embedded motion controller
 constexpr std::uint8_t kNoCollide = 0x40;
-constexpr std::uintptr_t kActorCarried = 0x690;       // 3 f32 displacement added each frame
-constexpr std::uintptr_t kActorAccel = 0xA48;         // 0x18 bytes of acceleration terms
 
 // Functions (start bytes checked against the exe before hooking).
 constexpr std::uintptr_t kPerEntityUpdate = 0x3BFD30;  // (actor)
@@ -584,8 +582,8 @@ void ApplyTransform(std::uintptr_t actor, const PeerPose& pose) {
     }
     // Leftover movement terms would drag him back toward Sora before our next write.
     std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
+    std::memset(reinterpret_cast<void*>(actor + game::kActorCarried), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorAccel), 0, 0x18);
     if (g_keepCollision) return;
     auto* flags = reinterpret_cast<std::uint8_t*>(actor + game::kActorMotionFlags);
     if (!g_collisionSaved) {
@@ -3428,8 +3426,8 @@ void PuppetDebugTeleport(float x, float y, float z) {
         pos[1] = y;
         pos[2] = z;
         std::memset(reinterpret_cast<void*>(sora + game::kActorVelocity), 0, 3 * sizeof(float));
-        std::memset(reinterpret_cast<void*>(sora + kActorCarried), 0, 3 * sizeof(float));
-        std::memset(reinterpret_cast<void*>(sora + kActorAccel), 0, 0x18);
+        std::memset(reinterpret_cast<void*>(sora + game::kActorCarried), 0, 3 * sizeof(float));
+        std::memset(reinterpret_cast<void*>(sora + game::kActorAccel), 0, 0x18);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -3753,8 +3751,8 @@ void PuppetClearMovement(std::uintptr_t actor) {
     if (!actor) return;
     __try {
         std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
-        std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
-        std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
+        std::memset(reinterpret_cast<void*>(actor + game::kActorCarried), 0, 3 * sizeof(float));
+        std::memset(reinterpret_cast<void*>(actor + game::kActorAccel), 0, 0x18);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }

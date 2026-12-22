@@ -230,6 +230,9 @@ constexpr std::uintptr_t kFrozenGroups = 0x2A171E8;
 // ship); next = the handle at +0xA90 (F17, F78, F99).
 constexpr std::uintptr_t kListHead = 0x2A171C8;
 constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's handle
+// An actor's leftover movement terms: 3 f32 added to its place each frame, and 0x18 bytes of acceleration, whose first
+// 3 f32 are a one-frame displacement the move clears.
+constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kObjRow = 0x918;      // ptr on an actor: its object table row (u32 object id, u8 type at +4, model name at +8)
 constexpr std::uintptr_t kActorEntity = 0x640;  // an actor's entity (its transform)
 constexpr std::uintptr_t kEntityPos = 0x30;     // f32 x, y, z, w on an entity: the actor's place

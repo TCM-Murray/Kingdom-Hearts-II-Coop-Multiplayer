@@ -34,7 +34,6 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uintptr_t kActorAngle = game::kActorEntity + game::kEntityAngle;  // f32 facing (entity +0x4C): forward = (sin, cos)
-constexpr std::uintptr_t kActorStepIn = 0xA48;   // f32 x, y, z: one-frame displacement, cleared by the move
 constexpr float kClear = 110.0f;                 // closer than this, the two Soras may push each other apart
 constexpr float kMaxPerFrame = 20.0f;            // so no single move is large
 constexpr int kWindow = 45;                      // frames the two are kept apart after a spawn or an arrival
@@ -80,7 +79,7 @@ void Add(std::uintptr_t actor, float dx, float dz) {
         dx *= kMaxPerFrame / d;
         dz *= kMaxPerFrame / d;
     }
-    auto* in = reinterpret_cast<float*>(actor + kActorStepIn);
+    auto* in = reinterpret_cast<float*>(actor + game::kActorAccel);
     in[0] += dx;
     in[2] += dz;
 }

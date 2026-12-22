@@ -51,7 +51,6 @@ constexpr std::uint8_t kPartyBrainBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x60,
                                              0x18, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20};
 constexpr std::uintptr_t kActorAngle = 0x68C;
 constexpr std::uintptr_t kActorCos = 0x688;  // of the facing, beside it in the entity (+0x640)
-constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kPartySlot = 0xDD0;    // i32: the party slot its constructor took (L1507)
 constexpr std::uintptr_t kBrainFlags = 0xE18;   // u32: bit 29 = the brain's first-call set-up is done (L1515)
 constexpr std::uint32_t kBrainSetUp = 0x20000000;
@@ -403,8 +402,8 @@ void SummonSyncAfterUpdate(std::uintptr_t actor) {
     *reinterpret_cast<float*>(actor + game::kActorRotVec) = std::sin(p.angle);
     *reinterpret_cast<float*>(actor + kActorCos) = std::cos(p.angle);
     std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
+    std::memset(reinterpret_cast<void*>(actor + game::kActorCarried), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorAccel), 0, 0x18);
     // Stitch is drawn on the screen from his brain's own state (F635): theirs's, ours's brain being off.
     if (const StitchScreen* s = g_ours.stitch ? CompanionSyncPeerStitch() : nullptr) {
         std::uintptr_t helper = 0;

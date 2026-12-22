@@ -73,7 +73,6 @@ namespace {
 constexpr std::uintptr_t kEntityAirborne = 0x104;
 constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floats: row 2 facing, row 3 position
 constexpr std::uintptr_t kActorTeam = 0x4DC;        // 1 party, 2 enemies
-constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 // Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
 // w scales the whole body (F1364).
 constexpr std::uintptr_t kActorScaleY = 0x34, kActorScaleW = 0x3C;
@@ -645,8 +644,8 @@ void ApplyPose(std::uintptr_t a, const Entry& e, int& lastMotion, bool writeHp) 
     *reinterpret_cast<float*>(entity + game::kEntitySin) = std::sin(e.angle);
     *reinterpret_cast<float*>(entity + game::kEntityCos) = std::cos(e.angle);
     std::memset(reinterpret_cast<void*>(a + game::kActorVelocity), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(a + kActorCarried), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(a + kActorAccel), 0, 0x18);
+    std::memset(reinterpret_cast<void*>(a + game::kActorCarried), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(a + game::kActorAccel), 0, 0x18);
     std::uint32_t motion = otherBank ? 0 : e.motion;  // the Limit's ids aren't in his own set: idle
     if (MotionMirrorKeeps(a, otherBank, static_cast<int>(e.motion))) {
         lastMotion = -1;  // the other game sent which file (motion_mirror.cpp); set ours again after it

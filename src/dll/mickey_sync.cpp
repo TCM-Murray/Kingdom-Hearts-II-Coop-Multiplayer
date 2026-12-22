@@ -114,7 +114,6 @@ constexpr std::uintptr_t kCommandSet = 0x3DB140;
 constexpr std::uint8_t kCommandSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
                                              0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
 constexpr std::uintptr_t kKeptSora = 0x2A11268;    // the Sora put aside while Mickey is the player
-constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uint16_t kStartButton = 0x0008;
 constexpr std::uint32_t kPoseFreshMs = 500;        // older poses don't move our Mickey
 
@@ -764,8 +763,8 @@ void MickeyAfterUpdate(std::uintptr_t actor) {
     *reinterpret_cast<float*>(entity + game::kEntitySin) = std::sin(p.angle);
     *reinterpret_cast<float*>(entity + game::kEntityCos) = std::cos(p.angle);
     std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(actor + kActorCarried), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void*>(actor + kActorAccel), 0, 0x18);
+    std::memset(reinterpret_cast<void*>(actor + game::kActorCarried), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorAccel), 0, 0x18);
     if (p.motion == g_lastSetMotion) return;
     g_lastSetMotion = p.motion;
     if (p.otherBank || !PuppetHasMotion(actor, static_cast<int>(p.motion))) {
