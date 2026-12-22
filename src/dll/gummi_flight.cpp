@@ -795,7 +795,8 @@ std::uint16_t PartCount(const std::uint8_t* data) {
 }
 
 // Our ship and the Teeny Ships we bring, sent again whenever any of them changes (the Teeny Ships are picked after the ship).
-// shortcut: sent once per ship, so a game restarted after our pick doesn't get it; send again on a peer restart when stage 2 is real.
+// shortcut: a game restarted after our pick doesn't get our ship. The package has the ships on, so it can show in play: send
+// them again on a peer restart then.
 void ShipFrame() {
     std::uint8_t chosen = 0;
     if (!ReadAny(ExeBase() + kShipChosen, &chosen) || !chosen || !GummiMenuLinked()) return;
@@ -920,8 +921,6 @@ void __fastcall HookShipStats(std::uintptr_t gumiship, std::uintptr_t state) {
     g_realShipStats(gumiship, state);
 }
 
-// shortcut: uses the newest pose with no smoothing; add it if the two-PC run looks jittery.
-
 std::uintptr_t StandSight(int i) { return reinterpret_cast<std::uintptr_t>(g_standLockon) + (kSights - kLockon) + i * kSightBytes; }
 std::int32_t& SightState(std::uintptr_t sight) { return *reinterpret_cast<std::int32_t*>(sight + kSightState); }
 
@@ -980,6 +979,7 @@ void FireVolley(std::uintptr_t other) {
 
 bool ReadPlace(std::uintptr_t obj, float* out);
 
+// shortcut: uses the newest pose with no smoothing; add it if the ships look jittery.
 void __fastcall HookFriendMatrix(std::uintptr_t table, std::uintptr_t ship) {
     const int k = ExtraOf(ship);
     if (k < 0) return g_realFriendMatrix(table, ship);

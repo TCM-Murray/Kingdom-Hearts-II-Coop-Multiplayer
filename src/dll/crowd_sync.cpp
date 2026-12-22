@@ -369,7 +369,8 @@ void CrowdSyncOnPacket(const char* buf, int n) {
 
 bool CrowdSyncFriendMember(std::uintptr_t member, char& result) {
     if (!g_sync || AvatarLinkIsHost() || !g_memberCount) return false;
-    // shortcut: run on the game's thread while packets land on ours; a torn member shows for one frame at most.
+    // shortcut: the game can run this list on worker threads (exe+0x411B90), where a member half written by a packet
+    // would show for a frame. The 1000 Heartless ran on the thread our packets land on (aggro.cpp, F1157).
     int i = IndexOf(member);
     result = 1;
     if (i < 0) {
@@ -423,7 +424,7 @@ void CrowdSyncFrame() {
     if (!g_sync) return;
     static std::uint64_t frame = 0;
     if (!AvatarLinkIsHost() && g_knockOutCount) {
-        // shortcut: filled on the game's thread, sent on ours; same frame order in practice (like the members' data).
+        // Filled by the members' run, on this same thread as far as seen (CrowdSyncFriendMember's note).
         for (int k = 0; k < g_knockOutCount; ++k) AvatarLinkSendReliable(&g_knockOut[k], sizeof(Knock), kKnockGiveUpMs);
         g_knockOutCount = 0;
     }

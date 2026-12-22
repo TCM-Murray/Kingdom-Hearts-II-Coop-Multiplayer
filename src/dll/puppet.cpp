@@ -1518,7 +1518,7 @@ const void* g_replayHit = nullptr;
 // shortcut: "the same attack" is guessed by time (300 ms, set once on the bench). The window counts to the replay's
 // arrival, so network delay eats it: under lag the same attack plays twice (or a second attack is dropped). Real
 // state: the hit's attacker (hit +0x10 -> WorldSyncBoundTo = the host's number), sent with the forwarded hit and
-// compared. TODO 8.11; 6.3 tests it (a replayed hit under NET_SIM).
+// compared. TODO 8.11; lag-sensitive, and 6.3 closed without a bench of it.
 constexpr std::uint64_t kOwnHitBeforeMs = 300;  // our own hit up to this long before a replay: it played one
 constexpr std::uint64_t kOwnHitAfterMs = 300;   // our own game's reaction up to this long after a replay: not played
 std::uint64_t g_lastOwnHitMs = 0;  // our own game's last hit on our Sora

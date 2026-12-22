@@ -171,7 +171,8 @@ constexpr std::uintptr_t kWatch = 0x176310;         // (target): the camera's mo
 // host: the copy free this long = let go. 30 (0.5 s) before session 37: with the friend's own 0.5 s wait after the let
 // go, its Sora stood ~1 s in Data Roxas's steal after the host's script had let go (two-PC run 2026-10-16 20:26:48).
 // shortcut: "let go" is guessed as the copy free 10 frames (host only); a chain with a longer free gap ends early
-// (logged: 'free for N frames, then held again'). Real state: the script's own let go (not found yet). TODO 8.11.
+// (logged: 'free for N frames, then held again'). Real state: the script's own let go, a 1/214 with no new capture in
+// that frame; by the 8.12 audit (its H3) most hooks end with none, so it isn't used. TODO 8.11.
 constexpr std::uint64_t kQuietFrames = 10;
 constexpr std::uint64_t kMaxFrames = 60 * 30;       // host: a grab this long after its last call is let go anyway
 // Friend: a ride speed this old with no end from the host (the link down) stops our steering: twice the longest ride

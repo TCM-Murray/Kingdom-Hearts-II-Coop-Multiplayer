@@ -121,7 +121,7 @@ constexpr std::uint64_t kUseFramesOnce = 600;  // the same for a one-time offer 
 // shortcut: the friend's press goes reliably but is dropped if still unconfirmed 1 s after it first went, a guess
 // that its RC moment is over by then (a press from the friend's own list has no other time check on the host).
 // Real state: for a boss's offer, its number, which a press names since TODO 1.376 (d2030f3, the check above); a
-// press from the friend's own list still has none. TODO 8.11; 6.3 tests it.
+// press from the friend's own list still has none. TODO 8.11; lag-sensitive.
 constexpr std::uint32_t kUseGiveUpMs = 1000;
 // shortcut: after a boss's script makes an RC call (1/237, 1/165) it keeps its target player 1 s, a guess that the
 // RC's setup is over by then (host only, no lag in it). Real state: the boss's script holding a player (the hook
@@ -130,7 +130,7 @@ constexpr std::uint64_t kBusyFrames = 60;
 // shortcut: whom a follow-up offer goes to (OfferTo, after a grab hold) is guessed from which player used a command on
 // that source in the last 5 s, the latest if both did; the friend's use arrives late, so under lag a quick host use
 // can win a follow-up that was the friend's. Real state: the player the source's script holds or aims the follow-up
-// at. TODO 8.11; 6.3 tests it (chained RCs under NET_SIM).
+// at. TODO 8.11; lag-sensitive, and 6.3 closed without a bench of a chained RC.
 constexpr std::uint64_t kFollowFrames = 300;  // host: an offer this soon after a player's command on its source is theirs
 // shortcut: a friend's press of an offer its copy's motion made waits 30 frames for the copy's motion to offer it here
 // too; the copy plays the friend's poses after the playback delay plus the network delay, so under lag it may come too
