@@ -21,3 +21,13 @@
 #
 # No line: the game's own place, and Roxas at his automatic spot. Lines count only while the other player is connected.
 # The file is read again at every scene start.
+tt_event_802 roxas 52 -82 0 0
+tt_event_806 P_EX020 27 2 0 0
+tt_event_806 roxas 19 16 0 0
+tt_event_806 sora -13 4 0 0
+tt_event_806 P_EX030 15 0 0 -10
+tt_event_806 P_EX020 -84 -40 0 20 6338 6469
+tt_event_806 P_EX030 40 20 0 -10 6338 6469
+tt_event_806 P_EX030 hide 6469 6800
+tt_event_806 roxas 39 24 0 0 6338 6469
+tt_event_806 sora -43 -8 0 0 6469 6800
