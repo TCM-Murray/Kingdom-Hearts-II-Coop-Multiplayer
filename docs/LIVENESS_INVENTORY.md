@@ -110,8 +110,8 @@ every use, or the pointer is only compared.
 **shared_move.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :78 g_acts[].actor | actor (Xemnas) | ptr + frame | R10+R5 | SendStart :164, IsModel :116 | ring only | Y |
-| :90 g_own | actor (the friend's Xemnas) | ptr + load epoch + since | R10+R6+R5 | SharedMoveHoldsThread :324 (read :327) | End :228 (:235): let go and control back on (its 1/43, the frozen bits clear, or 60 held runs / 300 frames after the let-go: TODO 1.369), the load epoch (a room change or reload, step 5d), 10800 frames | Y |
+| :78 g_acts[].actor | actor (Xemnas) | ptr + frame | R9+R5 | SendStart, IsModel (`ReadAny`, 2026-12-22) | ring only | N |
+| :90 g_own | actor (the friend's Xemnas) | ptr + load epoch + since + stamp | R12+R6+R5 | taken at the start; `live::Kept` each frame (gone: the move ends, he goes back to the host's brain) and in SharedMoveHoldsThread (2026-12-22) | End :228 (:235): let go and control back on (its 1/43, the frozen bits clear, or 60 held runs / 300 frames after the let-go: TODO 1.369), the load epoch (a room change or reload, step 5d), 10800 frames | N |
 
 **world_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |

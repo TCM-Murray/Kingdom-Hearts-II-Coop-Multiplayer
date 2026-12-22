@@ -89,6 +89,7 @@ constexpr std::uint32_t kActLogs = 60;
 Packet g_inbox {};
 bool g_pending = false;
 std::uintptr_t g_own = 0;          // our Xemnas running its own brain, or 0
+live::Held g_ownHeld;              // taken at the move's start: freed or remade since, the move is over (SharedMoveFrame)
 std::uint64_t g_ownSince = 0;
 std::uint32_t g_ownEpoch = 0;  // the load epoch it began in: a reload of the same room ends it too
 std::uint64_t g_letGo = 0;          // frame its script let go of our Sora (1/214); 0 = not yet
@@ -110,15 +111,11 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 }
 
 bool IsModel(std::uintptr_t a, const char* model) {
-    __try {
-        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + game::kObjRow) : 0;
-        if (row <= ExeBase() || row >= ExeBase() + 0x3000000) return false;
-        const char* name = reinterpret_cast<const char*>(row + 8);
-        std::size_t n = std::strlen(model);
-        return std::strncmp(name, model, n) == 0 && (name[n] == 0 || std::strncmp(name + n, "_LV99", 6) == 0);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    std::uintptr_t row = 0;  // ReadAny, not a try block (F335)
+    if (!a || !ReadAny(a + game::kObjRow, &row) || row <= ExeBase() || row >= ExeBase() + 0x3000000) return false;
+    const char* name = reinterpret_cast<const char*>(row + 8);
+    std::size_t n = std::strlen(model);
+    return std::strncmp(name, model, n) == 0 && (name[n] == 0 || std::strncmp(name + n, "_LV99", 6) == 0);
 }
 
 bool InMoves(std::uintptr_t a) {
@@ -215,6 +212,7 @@ void Start() {
     std::snprintf(g_ownAct, sizeof(g_ownAct), "%s", g_inbox.act);
     DownedReviveNow("Final Xemnas's desperation move takes our Sora: up at once");  // TODO 1.320, before its capture
     g_own = actor;  // from now on its brain runs (WorldSyncSkipsBrain) and world sync leaves it alone
+    g_ownHeld = live::TakeActor(actor);
     g_ownSince = g_frame;
     g_ownEpoch = live::RoomEpoch();
     g_letGo = 0;
@@ -311,6 +309,7 @@ void SharedMoveFrame() {
     if (!g_own) return;
     std::uint32_t frozen = 3;  // unread: still off
     if (live::RoomEpoch() != g_ownEpoch) End("room changed or reloaded");
+    else if (!live::Kept(g_ownHeld, g_own, live::kTestSharedMove)) End("he is gone from our game");
     else if (g_letGo && g_controlOn) End("its script let go of our Sora and turned control back on");
     else if (g_letGo && ReadAny(ExeBase() + game::kFrozenGroups, &frozen) && !(frozen & 3))
         End("its script let go of our Sora; control back on (frozen groups clear)");
@@ -328,12 +327,10 @@ bool SharedMoveHoldsOurSora() {
 }
 
 bool SharedMoveHoldsThread(std::uintptr_t thread) {
-    if (!g_on || g_host || !g_own || !thread) return false;
-    __try {
-        if (thread != ReadAt<std::uintptr_t>(g_own + kRootThread)) return false;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    std::uintptr_t root = 0;
+    if (!g_on || g_host || !g_own || !thread || !live::Kept(g_ownHeld, g_own) || !ReadAny(g_own + kRootThread, &root) ||
+        thread != root)
         return false;
-    }
     ++g_heldRuns;
     return true;
 }
