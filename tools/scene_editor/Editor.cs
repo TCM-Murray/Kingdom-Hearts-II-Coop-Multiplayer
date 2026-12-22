@@ -198,9 +198,11 @@ class Editor : Form
             using var m = File.OpenRead(Path.Combine(data, "obj", mdlx + ".mdlx"));
             return new Ps2Motion(a, m).At(frame);
         }
-        // Where bones were in the running game (bb_event_114): an elbow with a point to turn to, a lip in the English lip sync.
+        // Where bones were in the running game (bb_event_114): an elbow with a point to turn to, a motion that starts at frame
+        // 106 of its file, a lip in the English lip sync.
         foreach (var (anb, mdlx, frame, bone, at) in new (string, string, int, int, Vector3)[] {
             ("bb/n_ex850/EBB11405E", "N_EX850", 167, 105, new(18.54f, 178.73f, -208.12f)),
+            ("bb/h_bb010/EBB11406E", "H_BB010_TSURU", 19, 0, new(20.04f, 113.83f, 265.08f)),
             ("bb/h_bb010/EBB11401E", "H_BB010_TSURU", 30, 132, new(-6.79f, 154.37f, 89.67f)) })
             if (Vector3.Distance(Pose(anb, mdlx, frame)[bone].Translation, at) > 0.2f) throw new Exception($"{anb} isn't as in the game");
         // The other pieces of the PS2 code that OpenKH lacks: solved, bones of a sane size and place.
