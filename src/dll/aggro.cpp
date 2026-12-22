@@ -861,7 +861,7 @@ void __fastcall HookCrowdRun(std::uintptr_t controller) {
     g_crowdOnCopy = copy != 0;
     g_crowdMembersThisRun = 0;
     g_crowdThread = GetCurrentThreadId();
-    if (AvatarLinkIsHost()) CrowdSyncHostBeforeRun();
+    if (AvatarLinkIsHost()) CrowdSyncHostBeforeRun(controller);
     g_realCrowdRun(controller);
     g_crowdThread = 0;
     if (AvatarLinkIsHost()) CrowdSyncHostAfterRun();

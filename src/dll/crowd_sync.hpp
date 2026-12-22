@@ -12,7 +12,7 @@ void CrowdSyncFrame();  // from OnFrame while co-op is on (the counts' log)
 // Friend: true = the member was handled from the host's data (result: 1 kept, 0 gone); false = run it.
 bool CrowdSyncFriendMember(std::uintptr_t member, char& result);
 void CrowdSyncHostMember(std::uintptr_t member, char result);  // host: after the game ran it
-void CrowdSyncHostBeforeRun();                                  // host: the friend's knock-aways (step 4)
+void CrowdSyncHostBeforeRun(std::uintptr_t controller);         // host: the friend's knock-aways (step 4)
 void CrowdSyncHostAfterRun();                                   // host: after the controller ran its members
 void CrowdSyncOnPacket(const char* buf, int n);                 // "KH2r", from avatar_link.cpp
 void CrowdSyncOnKnock(const char* buf, int n);                  // "KH2k", from avatar_link.cpp

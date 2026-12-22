@@ -32,6 +32,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
+#include "liveness.hpp"
 
 namespace kh2coop {
 namespace {
@@ -106,6 +107,8 @@ std::uint32_t g_layout = 0;
 std::unordered_map<std::uintptr_t, std::uint16_t> g_index;
 std::uintptr_t g_list = 0;  // the crowd's member list (controller +0xBF8)
 bool g_gone[kMaxMembers];
+bool g_ourRun = false;  // host: this run's controller has the list our members were numbered in (CrowdSyncHostBeforeRun)
+std::uint32_t g_runs = 0, g_otherRuns = 0;
 
 // Host: what the friend was last sent per member; the refresh cursor.
 Look g_sent[kMaxMembers];
@@ -218,8 +221,17 @@ void CrowdSyncHostMember(std::uintptr_t member, char result) {
     if (i >= 0) g_gone[i] = true;  // the runner's caller unlinks and frees it now: never read again
 }
 
-void CrowdSyncHostBeforeRun() {
-    if (!g_sync || !g_knockInCount) return;
+void CrowdSyncHostBeforeRun(std::uintptr_t controller) {
+    if (!g_sync || !g_memberCount) return;
+    // Our members are read and written only in a run of the list they were numbered in: a run with another list (its
+    // controller made, or ours freed, with no setup since) says nothing about them. Knocks wait for the next own run.
+    std::uintptr_t list = 0;
+    g_ourRun = ReadAny(controller + kMemberList, &list) && list && list == g_list && !live::TestGone(live::kTestCrowd);
+    ++g_runs;
+    if (!g_ourRun && g_otherRuns++ < 5)
+        Log("crowd sync: a crowd run with another list (%p, ours %p): our members are left alone",
+            reinterpret_cast<void*>(list), reinterpret_cast<void*>(g_list));
+    if (!g_ourRun || !g_knockInCount) return;
     std::uintptr_t exe = ExeBase();
     for (int k = 0; k < g_knockInCount; ++k) {
         const Knock& c = g_knockIn[k];
@@ -254,7 +266,7 @@ void CrowdSyncOnKnock(const char* buf, int n) {
 }
 
 void CrowdSyncHostAfterRun() {
-    if (!g_sync || !g_memberCount) return;
+    if (!g_sync || !g_memberCount || !g_ourRun) return;
     char buf[sizeof(Header) + kEntriesPerPacket * sizeof(Entry)];
     auto* h = reinterpret_cast<Header*>(buf);
     auto* e = reinterpret_cast<Entry*>(buf + sizeof(Header));
@@ -434,10 +446,10 @@ void CrowdSyncFrame() {
         for (int i = 0; i < g_memberCount; ++i) gone += g_gone[i];
         Log("crowd sync: members %d (gone %d), layout %08X; sent so far %u packets, %u entries, %u bytes; changed "
             "members held to a later frame %u; changes by field: place %u, +0x14 %u, +0x15 %u, +0x16 %u, +0x17 %u, "
-            "+0x18 %u; the friend's knock-aways applied %u (already going %u)",
+            "+0x18 %u; the friend's knock-aways applied %u (already going %u); crowd runs %u, with another list %u",
             g_memberCount, gone, g_layout, g_packets, g_entries, g_bytes, g_changedWaiting, g_changedBy[0],
             g_changedBy[1], g_changedBy[2], g_changedBy[3], g_changedBy[4], g_changedBy[5], g_knocksApplied,
-            g_knocksLate);
+            g_knocksLate, g_runs, g_otherRuns);
     } else {
         Log("crowd sync: members %d, layout %08X (host's %08X); packets %u (other layout %u); member updates "
             "applied %u, removed %u, unnumbered kept %u, other lists run by the game %u; kills %d; "

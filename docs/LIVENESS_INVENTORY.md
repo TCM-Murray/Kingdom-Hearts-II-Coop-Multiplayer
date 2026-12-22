@@ -144,7 +144,7 @@ every use, or the pointer is only compared.
 **crowd_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :106 g_member[] (and g_index :109) | crowd member record | ptr + index | host R10+R7+R6; friend R8 | g_gone, set by CrowdSyncHostMember :218, plus layout, then the writes :230-244 | rebuilt at each area setup, NumberMembers :158 | Y |
+| :106 g_member[] (and g_index :109) | crowd member record | ptr + index | host R4+R7+R6; friend R8 | `g_ourRun` (2026-12-22): the running controller's member list (+0xBF8) is the one our members were numbered in, else none is touched; then g_gone, set by CrowdSyncHostMember, and the layout | rebuilt at each area setup, NumberMembers :158 | N |
 | :110 g_list | crowd member list | ptr | R8 | :370 | each setup | N |
 
 **copy_blade.cpp and form_look.cpp**
