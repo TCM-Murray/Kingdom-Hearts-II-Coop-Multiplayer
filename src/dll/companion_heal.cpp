@@ -35,7 +35,7 @@ namespace {
 constexpr std::uintptr_t kPick = 0x1B3A30;  // (companion): the emergency pick, while +0xF78 is set
 constexpr std::uint8_t kPickBytes[] = {0x4C, 0x8B, 0xDC, 0x56, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00};
 constexpr std::uintptr_t kTable = 0xAD6A18;  // u64[3]: the player, the two companions
-constexpr std::uintptr_t kNeedsHelp = 0xF78, kAction = 0xEE8, kTarget = 0xBF8, kObjRow = 0x918;
+constexpr std::uintptr_t kNeedsHelp = 0xF78, kAction = 0xEE8, kTarget = 0xBF8;
 constexpr std::uintptr_t kCure = 0x1CC1A0, kHpItem = 0x1CC970;  // the heal actions' handlers (action record +8)
 // After a heal goes to the other player we wait for its new HP in its packets: 1.5 s, or one measured round trip plus
 // 0.5 s when that is longer (the heal goes there, the new HP comes back), so lag doesn't send a second heal (TODO 8.11;
@@ -75,7 +75,7 @@ std::uint32_t g_turns = 0, g_cures = 0, g_itemPicks = 0, g_itemsLanded = 0, g_se
 std::uint64_t g_statsMs = 0;
 
 const char* Model(std::uintptr_t a) {
-    std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
+    std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + game::kObjRow) : 0;
     return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 

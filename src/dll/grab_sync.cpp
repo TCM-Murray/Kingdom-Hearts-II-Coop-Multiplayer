@@ -147,7 +147,7 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
 constexpr std::uint16_t kVersion = 17;  // v17: held place b = 1 attached, args[0..2] its offset; v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
-constexpr std::uintptr_t kTeam = 0x4DC, kObjRow = 0x918;
+constexpr std::uintptr_t kTeam = 0x4DC;
 constexpr std::uintptr_t kHook = 0xD48, kFlags18C = 0x18C;  // +0x18C bit 14: grab motion
 constexpr std::uint32_t kCaptured = 1u << 14;
 constexpr std::uintptr_t kFallMotion = 0x118, kLandMotion = 0x11C;  // what 1/179 and 1/180 set (F411)
@@ -475,7 +475,7 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 
 const char* Model(std::uintptr_t a) {
     std::uintptr_t row = 0;  // ReadAny, not a try block: clr.dll's handler can die on the fault first (F335, TODO 1.414)
-    return a && ReadAny(a + kObjRow, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
+    return a && ReadAny(a + game::kObjRow, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
                ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
@@ -1236,7 +1236,7 @@ bool FollowAttached(std::uintptr_t sora, std::uint32_t target) {
     ++g_stream.attached;
     g_stream.rebase = true;  // its place is an offset from the parent now (F610)
     std::uintptr_t row = 0;
-    if (g_heldOffset && g_attachMs && handle == g_attachParent && ReadAny(parent + kObjRow, &row) && row == g_attachRow) {
+    if (g_heldOffset && g_attachMs && handle == g_attachParent && ReadAny(parent + game::kObjRow, &row) && row == g_attachRow) {
         const HeldPlace* due = nullptr;
         for (int i = 0; i < g_placeCount; ++i)
             if (static_cast<std::int32_t>(target - g_places[i].ms) >= 0) due = &g_places[i];
@@ -1570,7 +1570,7 @@ void HoldOn(std::uintptr_t rider, std::uintptr_t parent) {
     std::uintptr_t row = 0;
     std::uint32_t h = 0, flags = 0;
     if (!rider || !parent || !ReadAny(rider + game::kActorParent, &h) || DecodeHandle(h) != parent ||
-        !ReadAny(parent + kObjRow, &row) || !ReadAny(parent + kFlags18C, &flags) || (flags & kCarrying))
+        !ReadAny(parent + game::kObjRow, &row) || !ReadAny(parent + kFlags18C, &flags) || (flags & kCarrying))
         return;
     *reinterpret_cast<std::uint8_t*>(rider + kAttachFlags) &= ~1;
     g_carryWait = {rider, row, h, g_frame};
@@ -1583,7 +1583,7 @@ void KeepRiderOn() {
     std::uintptr_t rider = Rider(), row = 0;
     std::uint32_t h = 0, flags = 0;
     std::uintptr_t parent = rider == w.rider && ReadAny(rider + game::kActorParent, &h) && h == w.parent ? DecodeHandle(h) : 0;
-    if (!parent || !ReadAny(parent + kObjRow, &row) || row != w.row || !ReadAny(parent + kFlags18C, &flags)) {
+    if (!parent || !ReadAny(parent + game::kObjRow, &row) || row != w.row || !ReadAny(parent + kFlags18C, &flags)) {
         g_carryWait = {};  // taken off or put on something else: its own flags now, left alone
         Log("grab sync: %s left its parent while it waited for it to carry: its attach flags left as they are", RiderName());
         return;
@@ -1648,7 +1648,7 @@ void ScopeStillThere() {
     std::uintptr_t row = 0;
     if (live::RoomEpoch() != g_scopeEpoch) EndScope("the room changed or reloaded");
     else if (!live::Listed(g_scopeActor)) EndScope("our actor is no longer listed");
-    else if (!ReadAny(g_scopeActor + kObjRow, &row) || row != g_scopeRow) EndScope("another object at our actor's address");
+    else if (!ReadAny(g_scopeActor + game::kObjRow, &row) || row != g_scopeRow) EndScope("another object at our actor's address");
 }
 
 void ApplyScope(const Event& e) {
@@ -1666,7 +1666,7 @@ void ApplyScope(const Event& e) {
     const std::uint32_t h = by ? HandleOf(by) : 0;
     std::uintptr_t row = 0;
     const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 281));
-    if (!by || !h || DecodeHandle(h) != by || !ReadAny(by + kObjRow, &row) || !fn) {
+    if (!by || !h || DecodeHandle(h) != by || !ReadAny(by + game::kObjRow, &row) || !fn) {
         ++g_skipped;
         if (g_scopeLogs++ < 40)
             Log("grab sync: the host's scope begin (host#%u) not run: %s", e.netId,
@@ -1976,7 +1976,7 @@ void Apply(const Event& e) {
                     g_attachMs = side ? 0 : (e.ms ? e.ms : 1);
                     g_attachParent = side ? 0 : ReadAt<std::uint32_t>(sora + game::kActorParent);
                     g_attachRow = 0;
-                    if (std::uintptr_t on = DecodeHandle(g_attachParent)) ReadAny(on + kObjRow, &g_attachRow);
+                    if (std::uintptr_t on = DecodeHandle(g_attachParent)) ReadAny(on + game::kObjRow, &g_attachRow);
                     if (side) {  // beside the host's Sora on the same parent (FollowerAttach)
                         std::memcpy(reinterpret_cast<float*>(sora + game::kActorPlace), e.v, sizeof(float) * 3);
                         if (Logs()) Log("grab sync: our Sora goes on our %s %.0f to the side of the host's", Model(by), e.v[0]);
@@ -4554,7 +4554,7 @@ void ZoneOff(std::uintptr_t board) {
     auto* off = reinterpret_cast<std::uint32_t*>(board + kCollisionOff);
     if (g_zoneBoard != board) {  // a record is written back (ZoneBack) or dropped (GrabSyncForgetRide) before the next
         g_zoneBoard = board;
-        g_zoneRow = ReadAt<std::uintptr_t>(board + kObjRow);
+        g_zoneRow = ReadAt<std::uintptr_t>(board + game::kObjRow);
         g_zoneOnWas = *on;
         g_zoneOffWas = *off;
     }
@@ -4563,7 +4563,7 @@ void ZoneOff(std::uintptr_t board) {
 }
 
 void ZoneBack(std::uintptr_t board) {
-    if (board != g_zoneBoard || ReadAt<std::uintptr_t>(board + kObjRow) != g_zoneRow) return;
+    if (board != g_zoneBoard || ReadAt<std::uintptr_t>(board + game::kObjRow) != g_zoneRow) return;
     auto* on = reinterpret_cast<std::uint32_t*>(board + kCollisionOn);
     auto* off = reinterpret_cast<std::uint32_t*>(board + kCollisionOff);
     *on = (*on & ~kHopOnGroup) | (g_zoneOnWas & kHopOnGroup);

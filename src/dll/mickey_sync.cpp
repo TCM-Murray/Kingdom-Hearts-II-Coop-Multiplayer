@@ -114,7 +114,6 @@ constexpr std::uintptr_t kCommandSet = 0x3DB140;
 constexpr std::uint8_t kCommandSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
                                              0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
 constexpr std::uintptr_t kKeptSora = 0x2A11268;    // the Sora put aside while Mickey is the player
-constexpr std::uintptr_t kObjRow = 0x918;          // actor -> object table row (u32 id, model name at +8)
 constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kEntityPos = 0x30, kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;
 constexpr std::uintptr_t kActorMotion = 0x180;     // u32 motion id
@@ -311,7 +310,7 @@ Want Decide(int kind) {
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = *reinterpret_cast<const volatile std::uintptr_t*>(a + kObjRow);
+        std::uintptr_t row = *reinterpret_cast<const volatile std::uintptr_t*>(a + game::kObjRow);
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? *reinterpret_cast<const volatile std::uint32_t*>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -320,7 +319,7 @@ std::uint32_t ObjId(std::uintptr_t a) {
 
 const char* ModelOf(std::uintptr_t a) {
     std::uintptr_t row = 0;  // ReadAny, not a try block: clr.dll's handler can die on the fault first (F335, TODO 1.414)
-    return a && ReadAny(a + kObjRow, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
+    return a && ReadAny(a + game::kObjRow, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
                ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 

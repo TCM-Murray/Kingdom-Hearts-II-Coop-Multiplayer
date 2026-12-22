@@ -35,7 +35,7 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x5832484B;  // "KH2X"
 constexpr std::uint16_t kVersion = 1;
-constexpr std::uintptr_t kObjRow = 0x918, kHook = 0xD48;
+constexpr std::uintptr_t kHook = 0xD48;
 constexpr std::uintptr_t kActControl = 0x390;    // actor + 0x390: its act controller
 constexpr std::uintptr_t kActStart = 0x3CAE60;   // (actor + 0x390, act name): trap_obj_act_start's work
 constexpr std::uint64_t kMaxFrames = 60 * 180;   // the move took ~88 s on the bench
@@ -112,7 +112,7 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 
 bool IsModel(std::uintptr_t a, const char* model) {
     __try {
-        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
+        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + game::kObjRow) : 0;
         if (row <= ExeBase() || row >= ExeBase() + 0x3000000) return false;
         const char* name = reinterpret_cast<const char*>(row + 8);
         std::size_t n = std::strlen(model);
@@ -341,7 +341,7 @@ bool SharedMoveHoldsThread(std::uintptr_t thread) {
 
 const char* SharedMoveDebugAct(std::uintptr_t actor, const char* name) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(actor + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(actor + game::kObjRow);
         if (row <= ExeBase() || row >= ExeBase() + 0x3000000 ||
             (std::strncmp(reinterpret_cast<const char*>(row + 8), "B_", 2) != 0 &&
              std::strncmp(reinterpret_cast<const char*>(row + 8), "M_", 2) != 0))

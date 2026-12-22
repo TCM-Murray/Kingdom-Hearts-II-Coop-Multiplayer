@@ -78,7 +78,6 @@ constexpr std::uintptr_t kActorMotion = 0x180;
 constexpr std::uintptr_t kActorMotionBank = 0x2B8;  // != 0: the motion id is from another file's set (avatar_link.cpp)
 constexpr std::uintptr_t kActorStats = 0x5C0;       // -> stat channels; HP = first int
 constexpr std::uintptr_t kActorTeam = 0x4DC;        // 1 party, 2 enemies
-constexpr std::uintptr_t kActorObjRow = 0x918;      // -> object table row (u32 id, ..., model @+8)
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 // Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
 // w scales the whole body (F1364).
@@ -183,7 +182,7 @@ std::uintptr_t AttachedTo(std::uintptr_t a) {
 }
 
 std::uint32_t ObjId(std::uintptr_t actor) {
-    std::uintptr_t row = ReadAt<std::uintptr_t>(actor + kActorObjRow);
+    std::uintptr_t row = ReadAt<std::uintptr_t>(actor + game::kObjRow);
     return InExe(row) ? ReadAt<std::uint32_t>(row) : 0;
 }
 
@@ -229,7 +228,7 @@ bool IsCarrier(std::uint32_t objId, std::uint16_t serial = 0) {
 // H_BB050_TSURU and F_BB550, type 2, no serial; the friend's game made them too and aborted on a pure virtual call).
 std::uint16_t Serial(std::uintptr_t actor);
 bool IsNpc(std::uintptr_t actor) {
-    std::uintptr_t row = ReadAt<std::uintptr_t>(actor + kActorObjRow);
+    std::uintptr_t row = ReadAt<std::uintptr_t>(actor + game::kObjRow);
     if (!InExe(row)) return false;
     std::uint8_t type = ReadAt<std::uint8_t>(row + 4);
     return (type == 2 || type == 9 || type == 15) && Serial(actor);
@@ -1796,7 +1795,7 @@ void ParityAdd(const LocalEnemy& le) {
         st[n ? n : 1] = 0;
     }
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kActorObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         const char* model = InExe(row) ? reinterpret_cast<const char*>(row + 8) : "?";
         const float* pos = reinterpret_cast<const float*>(a + kActorEntity + kEntityPos);
         char* out = g_parityBuf + g_parityLen;
@@ -1815,7 +1814,7 @@ void ParityAdd(const LocalEnemy& le) {
             std::uintptr_t parent = DecodeHandle(ReadAt<std::uint32_t>(a + 0x6A0));
             char att[40] = "-";
             if (parent) {
-                std::uintptr_t prow = ReadAt<std::uintptr_t>(parent + kActorObjRow);
+                std::uintptr_t prow = ReadAt<std::uintptr_t>(parent + game::kObjRow);
                 std::snprintf(att, sizeof(att), "%.15s/%u/%X", InExe(prow) ? reinterpret_cast<const char*>(prow + 8) : "?",
                               ReadAt<std::uint16_t>(a + 0x6A4), ReadAt<std::uint16_t>(a + 0x6A6));
             }

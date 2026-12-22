@@ -102,7 +102,6 @@ constexpr std::uintptr_t kSpellSlots = 0x2A23A80;  // 6 x 0x50: +8 script, +0x18
 constexpr std::uintptr_t kMagicList = 0x2A23A70;   // first entry of the spells' threads {thread, actor, f32, next}
 constexpr std::uintptr_t kCastEntry = 0xDA0, kActorFlags124 = 0x124;
 constexpr std::uintptr_t kActorFlags6C8 = 0x6C8, kActorForm = 0xDE0;  // u32: bit 7 and the form give a spell's variant (L301)
-constexpr std::uintptr_t kObjRow = 0x918;
 constexpr std::uintptr_t kActorMotionSet = 0x158;  // the actor's motion state: +0 its own file (a BAR), +0x10 the actor
 constexpr std::uintptr_t kActorMotion = 0x180, kActorMotionBank = 0x2B8;
 // shortcut: a played motion is kept 500 ms ('young') before the sender's pose shows it; a pose later than that under
@@ -532,7 +531,7 @@ std::uint32_t ExeOffset(std::uintptr_t p) {
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         return ExeOffset(row) ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -541,7 +540,7 @@ std::uint32_t ObjId(std::uintptr_t a) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + kObjRow) : 0;
+        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + game::kObjRow) : 0;
         return ExeOffset(row) ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";

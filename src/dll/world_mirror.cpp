@@ -72,7 +72,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
 constexpr std::uint16_t kVersion = 6;  // v6: 1/353, the host's MP drain on its copy of the friend's Sora (TODO 1.390)
-constexpr std::uintptr_t kObjRow = 0x918;
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
 constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
 constexpr std::uint64_t kTagFloat = 0x544C4640ull << 32;  // "@FLT"
@@ -507,7 +506,7 @@ bool WaitsForMode(const Event& e) { return IsEffectStart(e) && EffectModeOff(); 
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -557,7 +556,7 @@ bool EndedNotFinished(std::uint32_t h) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "?";

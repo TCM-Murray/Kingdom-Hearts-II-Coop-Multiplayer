@@ -49,7 +49,6 @@ namespace {
 
 constexpr std::uint8_t kPartyBrainBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x60, 0xF7, 0x81,
                                              0x18, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20};
-constexpr std::uintptr_t kObjRow = 0x918;       // actor -> its object table row (u32 object id, u8 type at +4)
 constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C, kActorMotion = 0x180;
 constexpr std::uintptr_t kActorCos = 0x688;  // of the facing, beside it in the entity (+0x640)
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
@@ -95,7 +94,7 @@ std::uintptr_t Slot(std::uintptr_t array, int i) {
 
 const char* ModelOf(std::uintptr_t actor) {
     std::uintptr_t row = 0;
-    return actor && ReadAny(actor + kObjRow, &row) && row ? reinterpret_cast<const char*>(row + 8) : "-";
+    return actor && ReadAny(actor + game::kObjRow, &row) && row ? reinterpret_cast<const char*>(row + 8) : "-";
 }
 
 void LogSlots(const char* when) {
@@ -132,7 +131,7 @@ std::uintptr_t Live() {
     if (!g_ours.actor) return 0;
     std::uintptr_t row = 0;
     std::uint32_t id = 0;
-    if (g_ours.epoch == OwnLoad() && ReadAny(g_ours.actor + kObjRow, &row) && row && ReadAny(row, &id) &&
+    if (g_ours.epoch == OwnLoad() && ReadAny(g_ours.actor + game::kObjRow, &row) && row && ReadAny(row, &id) &&
         id == g_ours.obj)
         return g_ours.actor;
     Log("summon sync: our summon (object %#x) forgotten after %u poses: %s", g_ours.obj, g_ours.poses,
@@ -286,7 +285,7 @@ void Build() {
             }
     std::uintptr_t row = 0;
     std::uint8_t type = 0;
-    if (ReadAny(actor + kObjRow, &row) && row) ReadAny(row + 4, &type);
+    if (ReadAny(actor + game::kObjRow, &row) && row) ReadAny(row + 4, &type);
     Log("summon sync: built %.16s (object %#x, type %#x) at (%.0f, %.0f, %.0f), files asked %llu ms ago in group %d; "
         "its party slot %d; taken out of %d of the game's slots",
         ModelOf(actor), obj, type, pos[0], pos[1], pos[2], GetTickCount64() - g_askedAt, g_group, g_ours.slot, cleared);

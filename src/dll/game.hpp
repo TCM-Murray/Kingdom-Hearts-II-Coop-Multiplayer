@@ -229,7 +229,7 @@ constexpr std::uintptr_t kFrozenGroups = 0x2A171E8;
 // ship); next = the handle at +0xA90 (F17, F78, F99).
 constexpr std::uintptr_t kListHead = 0x2A171C8;
 constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's handle
-constexpr std::uintptr_t kObjRow = 0x918;      // ptr on an actor: its object table row (u32 object id at +0)
+constexpr std::uintptr_t kObjRow = 0x918;      // ptr on an actor: its object table row (u32 object id, u8 type at +4, model name at +8)
 constexpr std::uintptr_t kActorEntity = 0x640;  // an actor's entity (its transform)
 constexpr std::uintptr_t kEntityPos = 0x30;     // f32 x, y, z, w on an entity: the actor's place
 // A damage sheet (actor+0x5C0): u8 element rates from +0x1A8, one per element (an attack record's u8 at +9), and

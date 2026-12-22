@@ -55,7 +55,6 @@ namespace {
 
 constexpr std::uint32_t kSceneActor = 0x40000000;     // factory: build the object as a cutscene actor
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR": a script argument naming an actor
-constexpr std::uintptr_t kObjRow = 0x918;             // actor -> its object table row (u32 object id at +0)
 constexpr std::uintptr_t kActorEntity = 0x640;
 constexpr std::uintptr_t kNoCollideAt = 0x18C;  // u8, bit 6 = skip actor / terrain collision (puppet.cpp)
 constexpr std::uint8_t kNoCollide = 0x40;
@@ -162,7 +161,7 @@ struct {
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         return row > ExeBase() && row < ExeBase() + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;

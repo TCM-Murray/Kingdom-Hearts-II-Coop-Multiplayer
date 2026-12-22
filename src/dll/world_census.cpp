@@ -59,7 +59,7 @@ namespace {
 constexpr std::uintptr_t kTrapTables = 0x753490;     // u64[12] -> tables of {fn, u32 flags} (16 bytes each)
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
-constexpr std::uintptr_t kObjRow = 0x918, kSpawnRecord = 0x9F0, kTeam = 0x4DC,
+constexpr std::uintptr_t kSpawnRecord = 0x9F0, kTeam = 0x4DC,
                          kMotion = 0x180, kMotionBank = 0x2B8, kStats = 0x5C0, kThreads = 0x5B8,
                          kPos = 0x640 + 0x30, kFlags120 = 0x120, kFade = 0xA08;
 constexpr std::size_t kActorBytes = 0xD50;  // a field actor's allocation (event actors: 0xBB0)
@@ -157,7 +157,7 @@ void Info(std::uintptr_t a, ActorInfo& out) {
     // it once (the friend's game, 2026-10-29).
     if (!a) return;
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         if (InExe(row)) {
             out.objId = ReadAt<std::uint32_t>(row);
             out.type = ReadAt<std::uint8_t>(row + 4);
@@ -1436,7 +1436,7 @@ void WorldCensusThinkTrace(std::uintptr_t self, bool skipped) {
 bool WorldCensusMadeInCallback(std::uintptr_t a) {
     std::uintptr_t row = 0;
     std::uint32_t objId = 0;
-    if (!a || !ReadAny(a + kObjRow, &row) || !InExe(row) || !ReadAny(row, &objId)) return false;
+    if (!a || !ReadAny(a + game::kObjRow, &row) || !InExe(row) || !ReadAny(row, &objId)) return false;
     for (const Owner& o : g_owners)
         if (o.actor == a && (o.objId & 0xFFFF) == (objId & 0xFFFF)) return o.callback;
     return false;
@@ -1445,7 +1445,7 @@ bool WorldCensusMadeInCallback(std::uintptr_t a) {
 std::uintptr_t WorldCensusMadeBy(std::uintptr_t a) {
     if (!a) return 0;
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         if (!InExe(row)) return 0;
         std::uint32_t objId = ReadAt<std::uint32_t>(row);
         for (const Owner& o : g_owners)

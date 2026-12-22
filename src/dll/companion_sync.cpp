@@ -71,7 +71,6 @@ constexpr std::uintptr_t kList = 0x2AE9788;           // u32[] party places to b
 constexpr std::uintptr_t kListCount = 0x2AE9790;      // i32
 constexpr int kListMax = 2;                           // the game's own list (two places; the next field follows)
 constexpr std::uintptr_t kDriveFade = 0x623BC0;       // f32: the fade exe+0x400B20 passes
-constexpr std::uintptr_t kObjRow = 0x918;  // game::kActorFlags bit 4: being removed
 constexpr std::uintptr_t kCharType = 0x3B5B20;        // (actor) -> character type (2 Donald's kind, 3 Goofy's)
 constexpr std::uintptr_t kPlaceOf = 0x3E31C0;         // (type) -> party place (0 Sora, 1, 2, 3 other)
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
@@ -230,7 +229,7 @@ std::uintptr_t Slot(int i) { return ReadAt<std::uintptr_t>(ExeBase() + game::kFr
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         std::uintptr_t exe = ExeBase();
         return row > exe && row < exe + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -244,7 +243,7 @@ int PlaceOf(std::uintptr_t a) {
         // A summon's type maps to place 3 too (L1519), and it is nobody's companion: object type 0x13 has no place.
         std::uintptr_t row = 0;
         std::uint8_t objType = 0;
-        if (ReadAny(a + kObjRow, &row) && row && ReadAny(row + 4, &objType) && objType == 0x13) return 0;
+        if (ReadAny(a + game::kObjRow, &row) && row && ReadAny(row + 4, &objType) && objType == 0x13) return 0;
         int type = reinterpret_cast<PFN_IntOfActor>(ExeBase() + kCharType)(a);
         int place = reinterpret_cast<PFN_IntOfInt>(ExeBase() + kPlaceOf)(type);
         return place >= 1 && place <= 3 ? place : 0;
@@ -560,7 +559,7 @@ void __fastcall HookSummonEnd(std::uintptr_t task) {
 // ---- Status (part 2) ----
 std::uint32_t ObjIdOf(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         std::uintptr_t exe = ExeBase();
         return row > exe && row < exe + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -775,7 +774,7 @@ void FillSummon(std::uintptr_t a, SummonPose* s) {
         if (!a || !live::ActorValid(a)) return;
         std::uintptr_t entity = a + 0x640, row = 0, bank = 0;  // its entity: +0x30 position, +0x4C facing
         SummonPose p{};
-        bool ok = ReadAny(a + kObjRow, &row) && row && ReadAny(row, &p.obj) && ReadAny(entity + 0x4C, &p.angle) &&
+        bool ok = ReadAny(a + game::kObjRow, &row) && row && ReadAny(row, &p.obj) && ReadAny(entity + 0x4C, &p.angle) &&
                   ReadAny(a + 0x180, &p.motion) && ReadAny(a + 0x2B8, &bank);
         for (int i = 0; i < 3; ++i) ok = ok && ReadAny(entity + 0x30 + 4 * i, &p.pos[i]);
         p.otherBank = bank ? 1 : 0;
@@ -791,7 +790,7 @@ void FillStitch(std::uintptr_t a, StitchScreen* s) {
         if (!a || !live::ActorValid(a)) return;
         std::uintptr_t row = 0, helper = 0;
         std::uint16_t character = 0;
-        if (!ReadAny(a + kObjRow, &row) || !row || !ReadAny(row + 0x4C, &character) || character != 0xC8) return;  // Stitch
+        if (!ReadAny(a + game::kObjRow, &row) || !row || !ReadAny(row + 0x4C, &character) || character != 0xC8) return;  // Stitch
         if (!ReadAny(a + 0xDF8, &helper) || !helper || !Readable(helper + 0x650, 0x144)) return;
         std::memcpy(s->bytes, reinterpret_cast<const void*>(helper + 0x650), sizeof(s->bytes));
         if (ReadAny(helper + 0x790, &s->state)) s->on = 1;

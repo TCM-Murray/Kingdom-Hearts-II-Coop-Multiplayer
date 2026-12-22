@@ -35,7 +35,6 @@ namespace {
 constexpr std::uint32_t kMagic = 0x4932484B;  // "KH2I"
 constexpr std::uint16_t kVersion = 1;
 constexpr std::uintptr_t kLimitFlags = 0x54;        // its flags: bit 2 set by the Limit end exe+0x3D8F40
-constexpr std::uintptr_t kObjRow = 0x918;
 constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30};
 constexpr std::uint8_t kBringBackBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18};
 // The other game's Limit end comes reliably; this silence only ends a Limit whose game went quiet (crashed, the link
@@ -72,7 +71,7 @@ std::uint16_t Room() { return ReadAt<std::uint16_t>(ExeBase() + game::kNow); }
 
 std::uint32_t ObjId(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         std::uintptr_t exe = ExeBase();
         return row > exe && row < exe + 0x3000000 ? ReadAt<std::uint32_t>(row) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -82,7 +81,7 @@ std::uint32_t ObjId(std::uintptr_t a) {
 
 const char* Model(std::uintptr_t a) {
     __try {
-        std::uintptr_t row = ReadAt<std::uintptr_t>(a + kObjRow);
+        std::uintptr_t row = ReadAt<std::uintptr_t>(a + game::kObjRow);
         std::uintptr_t exe = ExeBase();
         return row > exe && row < exe + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
