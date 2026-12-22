@@ -79,7 +79,6 @@ using game::kIsActorValid;                           // (actor) -> bool: in the 
 constexpr float kSwapMinDist = 1500.0f;
 constexpr std::uintptr_t kAiRun = 0x41B400;
 constexpr std::uint8_t kAiRunBytes[] = {0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54};
-constexpr std::uintptr_t kThreadOwner = 0x60;
 using PFN_AiRun = int(__fastcall*)(std::uintptr_t, void*, void*, void*);
 PFN_AiRun g_realAiRun = nullptr;
 using PFN_RecordAttacker = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
@@ -772,7 +771,7 @@ int __fastcall HookAiRun(std::uintptr_t thread, void* table, void* a, void* b) {
     if (SharedMoveHoldsThread(thread)) return 1;
     std::uintptr_t owner = 0;
     __try {
-        owner = thread ? *reinterpret_cast<const std::uintptr_t*>(thread + kThreadOwner) : 0;
+        owner = thread ? *reinterpret_cast<const std::uintptr_t*>(thread + game::kThreadOwner) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         owner = 0;
     }

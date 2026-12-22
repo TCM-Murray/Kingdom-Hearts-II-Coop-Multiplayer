@@ -96,7 +96,6 @@ std::uint32_t g_letGoRuns = 0;      // g_heldRuns then
 bool g_controlOn = false;           // its own 1/43 seen after the let-go
 char g_ownAct[32] = "";
 std::uint32_t g_heldRuns = 0;      // runs of its main thread held this move (SharedMoveHoldsThread)
-constexpr std::uintptr_t kRootThread = 0x5B0;  // actor + 0x5B0: its main AI thread (OBJ_MAIN), F82
 constexpr std::uintptr_t kActLock = 0x4BC;     // actor + 0x4BC bit 0: its act controller ignores starts (L331)
 
 // A script's actor argument: a handle to an object whose +4 is the actor's handle.
@@ -200,7 +199,7 @@ void Start() {
     // The act start's crash checks, as SharedMoveStartAct's (F403, F407; L331): refused, our Xemnas stays on the host's
     // brain, as with no bound enemy. KH2COOP_TEST_SHARED_MOVE_MISS=1 (bench only) refuses every start.
     const char* why = g_testMiss ? "TEST (KH2COOP_TEST_SHARED_MOVE_MISS)" : WorldSyncScriptGone(actor);
-    if (!why && !ReadAt<std::uintptr_t>(actor + kRootThread)) why = "no main AI thread (+0x5B0)";
+    if (!why && !ReadAt<std::uintptr_t>(actor + game::kActorMainScript)) why = "no main AI thread (+0x5B0)";
     if (why) {
         Log("shared move: the host's move (host#%u, act '%s') not played on our Xemnas: %s", g_inbox.netId, g_inbox.act, why);
         return;
@@ -327,7 +326,7 @@ bool SharedMoveHoldsOurSora() {
 
 bool SharedMoveHoldsThread(std::uintptr_t thread) {
     std::uintptr_t root = 0;
-    if (!g_on || g_host || !g_own || !thread || !live::Kept(g_ownHeld, g_own) || !ReadAny(g_own + kRootThread, &root) ||
+    if (!g_on || g_host || !g_own || !thread || !live::Kept(g_ownHeld, g_own) || !ReadAny(g_own + game::kActorMainScript, &root) ||
         thread != root)
         return false;
     ++g_heldRuns;
@@ -353,7 +352,7 @@ const char* SharedMoveStartAct(std::uintptr_t actor, const char* name) {
     bool started = false;
     __try {
         // exe+0x3CAD00 reads *(actor + 0x5B0) + 0x38 unchecked (L331).
-        if (!ReadAt<std::uintptr_t>(actor + kRootThread)) return "error: no main AI thread (+0x5B0)";
+        if (!ReadAt<std::uintptr_t>(actor + game::kActorMainScript)) return "error: no main AI thread (+0x5B0)";
         std::uint8_t lock = 0;
         if (!ReadAny(actor + kActLock, &lock)) return "error: the act start faulted";
         if (lock & 1) return "busy: its act controller ignores starts (+0x4BC bit 0)";

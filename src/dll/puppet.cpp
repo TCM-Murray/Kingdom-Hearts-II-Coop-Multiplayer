@@ -2497,7 +2497,6 @@ constexpr std::uintptr_t kHeldStep = 0x3D7280;
 constexpr std::uint8_t kHeldStepBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B,
                                            0xD9, 0x48, 0x8B, 0x89, 0x48, 0x0D, 0x00, 0x00};
 constexpr std::uintptr_t kReleaseHook = 0x3D6F80;  // (actor): ends the thread at +0xD48 and clears it
-constexpr std::uintptr_t kThreadOwner = 0x60;
 using PFN_HeldStep = std::uint8_t(__fastcall*)(std::uintptr_t actor);
 PFN_HeldStep g_realHeldStep = nullptr;
 bool g_copyHookGuard = true, g_ownHookGuard = true;
@@ -2557,7 +2556,7 @@ std::uint64_t __fastcall HookScriptEvent(std::uintptr_t script, int event, std::
                                         std::uint64_t fifth) {
     if (g_skipEnemyCallbacks && (event == 0x11 ? g_skipEnemyCallbacks & 1 : event == 0x10 ? g_skipEnemyCallbacks & 2 : 0)) {
         std::uintptr_t owner = 0;
-        if (!AvatarLinkIsHost() && script && ReadAny(script + kThreadOwner, &owner) && owner && WorldSyncSkipsBrain(owner)) {
+        if (!AvatarLinkIsHost() && script && ReadAny(script + game::kThreadOwner, &owner) && owner && WorldSyncSkipsBrain(owner)) {
             if (++g_callbacksSkipped <= 10 || g_callbacksSkipped % 200 == 0)
                 Log("callback skip (research, TODO 1.322): %.32s's %s callback not run (%u so far)", ModelOf(owner),
                     event == 0x11 ? "motion" : "effect", g_callbacksSkipped);
@@ -2574,7 +2573,7 @@ std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args,
     int kind = event == 6 ? kTellMain : event == 0xE ? kTellLand : event == 0xF ? kTellAttack
                : event == 0x13 ? kTellReflect : -1;
     std::uintptr_t owner = 0;
-    if (kind < 0 || !script || !ReadAny(script + kThreadOwner, &owner) || !owner)
+    if (kind < 0 || !script || !ReadAny(script + game::kThreadOwner, &owner) || !owner)
         return g_realScriptEvent(script, event, args, count, fifth);
     bool hitHandler = event == 6 && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == ExeBase() + kHitTellReturn;
     return HitTellCut(owner, kind, hitHandler) ? 0 : g_realScriptEvent(script, event, args, count, fifth);
@@ -2626,10 +2625,10 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
         if (thread && copy && AvatarLinkIsHost()) {
             probe = thread;
             probeFlags = *reinterpret_cast<const std::uint32_t*>(actor + game::kActorMotionFlags);
-            ReadAny(thread + kThreadOwner, &probeOwner);
+            ReadAny(thread + game::kThreadOwner, &probeOwner);
         }
         if (thread && !AvatarLinkIsHost()) {
-            std::uintptr_t owner = *reinterpret_cast<const std::uintptr_t*>(thread + kThreadOwner);
+            std::uintptr_t owner = *reinterpret_cast<const std::uintptr_t*>(thread + game::kThreadOwner);
             bool hostRuns = owner && WorldSyncSkipsBrain(owner);
             bool end = hostRuns && (copy ? g_copyHookGuard : g_ownHookGuard);
             std::uintptr_t& seen = copy ? g_copyHookSeen : g_ownHookSeen;
