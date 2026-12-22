@@ -68,6 +68,7 @@ using PFN_Trap = void(__fastcall*)(std::uint64_t* args);
 
 int g_on = -1;                 // STAND_IN, read once
 std::uintptr_t g_body = 0;     // the stand-in made in this room
+live::Held g_bodyHeld;  // taken at its make
 std::uint32_t g_bodyObj = 0;
 bool g_bodyShown = false;
 std::uintptr_t g_copyHidden = 0;  // the copy we hid
@@ -488,7 +489,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
         Forget();
         return;
     }
-    if (g_body && (!InList(g_body) || ObjId(g_body) != g_bodyObj)) {
+    if (g_body && (!InList(g_body) || ObjId(g_body) != g_bodyObj || !live::Kept(g_bodyHeld, g_body))) {
         Log("stand-in: our stand-in (object %#x) is no longer in the game's actor list (a Game Over or cutscene "
             "freed it?): forgotten", g_bodyObj);
         g_body = 0;
@@ -655,6 +656,7 @@ void StandInSpawnStep() {
         return;
     }
     g_body = made;
+    g_bodyHeld = live::TakeActor(made);
     g_part = part;
     g_partObj = part ? partObj : 0;
     g_partBound = part && bound;
@@ -854,6 +856,7 @@ void StandInSharePlayer(std::uintptr_t asker, std::uint64_t* answer) {
     if (std::find(std::begin(kCycleEnemies), std::end(kCycleEnemies), object) == std::end(kCycleEnemies)) return;
     const std::uint16_t serial = WorldSyncSpawnSerial(asker);
     if (!DownedIsDown() && (!serial || (serial & 1))) return;  // odd serials, and enemies with none, stay ours
+    if (!live::Kept(g_bodyHeld, g_body, live::kTestStandIn)) return;  // freed since this frame's check: ours
     *answer = kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(g_body);
     if (++g_shared == 1)
         Log("stand-in: Light Cycle enemies with an even spawn serial ride beside the other player's cycle (the first: "
