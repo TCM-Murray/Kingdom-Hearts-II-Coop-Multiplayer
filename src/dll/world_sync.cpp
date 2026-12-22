@@ -72,7 +72,6 @@ namespace {
 
 constexpr std::uintptr_t kEntityAirborne = 0x104;
 constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floats: row 2 facing, row 3 position
-constexpr std::uintptr_t kActorTeam = 0x4DC;        // 1 party, 2 enemies
 // Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
 // w scales the whole body (F1364).
 constexpr std::uintptr_t kActorScaleY = 0x34, kActorScaleW = 0x3C;
@@ -228,7 +227,7 @@ bool IsNpc(std::uintptr_t actor) {
 
 // One brain's actors: enemies (team 2), field objects (team 3) and NPCs.
 bool Shared(std::uintptr_t actor) {
-    std::uint32_t team = ReadAt<std::uint32_t>(actor + kActorTeam);
+    std::uint32_t team = ReadAt<std::uint32_t>(actor + game::kActorTeam);
     return team == 2 || team == 3 || IsNpc(actor);
 }
 
@@ -1997,7 +1996,7 @@ void DebugBossHp(std::uintptr_t actor) {
         g_debugBossHp = -1;
         return;
     }
-    if (ReadAt<std::uint32_t>(actor + kActorTeam) != 2 || g_debugBossDoneCount == 8) return;
+    if (ReadAt<std::uint32_t>(actor + game::kActorTeam) != 2 || g_debugBossDoneCount == 8) return;
     for (int i = 0; i < g_debugBossDoneCount; ++i)
         if (g_debugBossDone[i] == actor) return;
     const char* model = Model(ObjId(actor));

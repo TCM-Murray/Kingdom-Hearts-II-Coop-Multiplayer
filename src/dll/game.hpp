@@ -237,6 +237,7 @@ constexpr std::uintptr_t kObjRow = 0x918;      // ptr on an actor: its object ta
 constexpr std::uintptr_t kActorHook = 0xD48;  // on a player: the script thread holding it, or 0 (trap_obj_hook, 1/112)
 constexpr std::uintptr_t kActorTarget = 0xBF8;  // an actor's target, laid out as a target info: handle, u32 part, handle, mode (F416)
 constexpr std::uintptr_t kActorMotCtrl = 0x158;  // an actor's motion controller (inside it): +0 its own motion file (a BAR), +0x10 the actor
+constexpr std::uintptr_t kActorTeam = 0x4DC;  // u32 on an actor: 0 untouchable (a lead), 1 party, 2 enemies
 constexpr std::uintptr_t kActorEntity = 0x640;  // an actor's entity (its transform)
 constexpr std::uintptr_t kEntityPos = 0x30;     // f32 x, y, z, w on an entity: the actor's place
 constexpr std::uintptr_t kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;  // f32 on an entity: its facing, radians

@@ -60,7 +60,6 @@ constexpr std::uint8_t kMotionEntryDataBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x44, 
 // Disassembly: reads actor+0x5C0 (stat channels, 12 bytes each: current, max, min); stat 0 = HP.
 constexpr std::uintptr_t kApplyStatDelta = 0x3D2EB0;
 constexpr std::uint8_t kApplyStatDeltaBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56};
-constexpr std::uintptr_t kActorTeam = 0x4DC;  // u32 lead: 0 untouchable, 1 party, 2 enemies
 // A landed hit's damage (Ghidra session 37, VERIFIED_OFFSETS Leads "How a landed hit becomes damage"):
 // (victim, hit) applies hit+0x28 to stat hit+0x25 once, with the victim's survive rules (Second Chance, Once
 // More). The hit record: +0x10 attacker handle, +0x18 flags (bit 1 applied), +0x20 attack handle, +0x25 stat,
@@ -1308,7 +1307,7 @@ bool GodHit(void* actor, int react, int* hp, int damage) {
     if ((!g_god && !g_enemyGod) || a == 0) return false;
     __try {
         auto stats = *reinterpret_cast<std::int32_t* const*>(a + game::kActorStats);
-        std::uint32_t team = *reinterpret_cast<const std::uint32_t*>(a + kActorTeam);
+        std::uint32_t team = *reinterpret_cast<const std::uint32_t*>(a + game::kActorTeam);
         if (!stats || !((team == 1 && g_god) || (team == 2 && g_enemyGod))) return false;
         bool held = g_godSoraHp > 0 && a == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
         if (held && (damage >= 9999 || DownedIsDown())) return false;
@@ -1329,7 +1328,7 @@ int OneHitDamage(std::uintptr_t a, int damage) {
     if (!g_testOneHit || !a || damage <= 0) return damage;
     __try {
         auto stats = *reinterpret_cast<const std::int32_t* const*>(a + game::kActorStats);
-        if (!stats || *reinterpret_cast<const std::uint32_t*>(a + kActorTeam) != 2 || stats[0] <= damage) return damage;
+        if (!stats || *reinterpret_cast<const std::uint32_t*>(a + game::kActorTeam) != 2 || stats[0] <= damage) return damage;
         if (g_oneHits++ < 20) Log("puppet: TEST one hit: %s %d damage -> %d (all its HP)", WhoIs(a), damage, stats[0]);
         return stats[0];
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1485,7 +1484,7 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
             auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);
             int hp = stats ? *reinterpret_cast<const int*>(stats) : -1;
             Log("HP change: %s (exe+0x%llX, team %u) %+d -> %d (react %d, from exe+0x%llX)", WhoIs(a),
-                static_cast<unsigned long long>(a - ExeBase()), *reinterpret_cast<const std::uint32_t*>(a + kActorTeam),
+                static_cast<unsigned long long>(a - ExeBase()), *reinterpret_cast<const std::uint32_t*>(a + game::kActorTeam),
                 delta, hp, react,
                 static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - ExeBase()));
         } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -2251,7 +2250,7 @@ void LogPartyFlags() {
     for (int i = 0; i < 4; ++i) {
         if (!who[i]) continue;
         Log("  %s exe+0x%llX: team %u, collision flags 0x%02X", names[i],
-            static_cast<unsigned long long>(who[i] - exe), *reinterpret_cast<const std::uint32_t*>(who[i] + kActorTeam),
+            static_cast<unsigned long long>(who[i] - exe), *reinterpret_cast<const std::uint32_t*>(who[i] + game::kActorTeam),
             *reinterpret_cast<const std::uint8_t*>(who[i] + game::kActorMotionFlags));
     }
 }
@@ -2929,12 +2928,12 @@ void __fastcall HookPerEntityUpdate(void* actor) {
     }
     if (g_targetScan) {
         __try {
-            if (g_frame % 15 == 0 && *reinterpret_cast<const std::uint32_t*>(a + kActorTeam) == 2) ScanEnemy(a);
+            if (g_frame % 15 == 0 && *reinterpret_cast<const std::uint32_t*>(a + game::kActorTeam) == 2) ScanEnemy(a);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
     __try {
-        if (WatchOnCopy() ? (g_active && a == g_actor) : *reinterpret_cast<const std::uint32_t*>(a + kActorTeam) == 2)
+        if (WatchOnCopy() ? (g_active && a == g_actor) : *reinterpret_cast<const std::uint32_t*>(a + game::kActorTeam) == 2)
             WatchOnEnemyUpdate(a);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -3840,7 +3839,7 @@ void PuppetFrame() {
     ++g_frame;
     if (g_testCopyTeam >= 0 && g_clone) {
         __try {
-            *reinterpret_cast<std::uint32_t*>(g_clone + kActorTeam) = static_cast<std::uint32_t>(g_testCopyTeam);
+            *reinterpret_cast<std::uint32_t*>(g_clone + game::kActorTeam) = static_cast<std::uint32_t>(g_testCopyTeam);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }

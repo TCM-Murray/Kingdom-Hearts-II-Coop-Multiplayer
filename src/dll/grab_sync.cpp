@@ -147,7 +147,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
 constexpr std::uint16_t kVersion = 17;  // v17: held place b = 1 attached, args[0..2] its offset; v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
-constexpr std::uintptr_t kTeam = 0x4DC;
 constexpr std::uint32_t kCaptured = 1u << 14;
 constexpr std::uintptr_t kFallMotion = 0x118, kLandMotion = 0x11C;  // what 1/179 and 1/180 set (F411)
 constexpr std::uintptr_t kJumpStart = 0x3CBB00;   // (actor, float[4] speed): method_obj_jump's jump (1/55, exe+0x42CC80)
@@ -772,7 +771,7 @@ bool FriendsScript(std::uintptr_t by) { return by && ReactionSyncPlayerOf(by) ==
 bool EnemysScript(std::uintptr_t by) {
     std::uint32_t team = 0;
     __try {
-        team = by ? ReadAt<std::uint32_t>(by + kTeam) : 0;
+        team = by ? ReadAt<std::uint32_t>(by + game::kActorTeam) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     return team == 2 || team == 3 || WorldSyncIsNpc(by);
@@ -806,7 +805,7 @@ void NoteVictim(std::uintptr_t grabber, std::uintptr_t actor, bool hooking = fal
     if (!hooking) g_capturedBy[actor == copy] = grabber;  // any capturer (a Limit partner too): ends a boss's capture hold
     __try {
         // Enemies and NPCs (TODO 1.163: BC's wardrobe N_BB080_BTL, team 1, held the friend's copy unseen there)
-        if ((ReadAt<std::uint32_t>(grabber + kTeam) != 2 && !WorldSyncIsNpc(grabber)) ||
+        if ((ReadAt<std::uint32_t>(grabber + game::kActorTeam) != 2 && !WorldSyncIsNpc(grabber)) ||
             (!hooking && !ReadAt<std::uintptr_t>(actor + game::kActorHook)))
             return;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -2407,7 +2406,7 @@ bool ArenaCall(int index, const std::uint64_t* args) {
     std::uintptr_t by = WorldCensusScriptActor();
     std::uint32_t team = 0;
     __try {
-        team = by ? ReadAt<std::uint32_t>(by + kTeam) : 0;
+        team = by ? ReadAt<std::uint32_t>(by + game::kActorTeam) : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     if (team != 2 && team != 3 && !WorldSyncIsNpc(by)) return false;
@@ -4238,7 +4237,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     // flag-1 jump goes to the friend with no grab, so no held places and no let go cut the flight (a flag-1 jump
     // lands by itself, F412; a flag-0 one needs the let go to leave its motion 3, F413).
     bool launch = false;
-    if (index == 55 && !g_grab && onCopy && ReadAt<std::uint32_t>(by + kTeam) == 3) {
+    if (index == 55 && !g_grab && onCopy && ReadAt<std::uint32_t>(by + game::kActorTeam) == 3) {
         std::uintptr_t hook = ReadAt<std::uintptr_t>(copy + game::kActorHook);
         std::uint32_t flag = static_cast<std::uint32_t>(args[4]);
         launch = flag && hook;

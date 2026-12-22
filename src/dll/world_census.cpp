@@ -59,7 +59,7 @@ namespace {
 constexpr std::uintptr_t kTrapTables = 0x753490;     // u64[12] -> tables of {fn, u32 flags} (16 bytes each)
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
-constexpr std::uintptr_t kSpawnRecord = 0x9F0, kTeam = 0x4DC,
+constexpr std::uintptr_t kSpawnRecord = 0x9F0, 
                          kThreads = 0x5B8,
                          kFlags120 = 0x120, kFade = 0xA08;
 constexpr std::size_t kActorBytes = 0xD50;  // a field actor's allocation (event actors: 0xBB0)
@@ -270,7 +270,7 @@ void LogUnsent(int k, std::uintptr_t owner, const std::uint64_t* in, int argc) {
     ActorInfo info;
     std::uint32_t team = 0;
     __try {
-        team = ReadAt<std::uint32_t>(owner + kTeam);
+        team = ReadAt<std::uint32_t>(owner + game::kActorTeam);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
@@ -915,7 +915,7 @@ void Describe(std::uintptr_t a, char* out, int size) {
         n += std::snprintf(out + n, size - n,
                            " team %u hp %d pos (%.0f %.0f %.0f) mot %d%s thr %u f120 0x%X 9b8 0x%X fade %.2f cls %s0x%llX "
                            "self4 %d",
-                           ReadAt<std::uint32_t>(a + kTeam), stats && Readable(stats, 4) ? ReadAt<std::int32_t>(stats) : -1,
+                           ReadAt<std::uint32_t>(a + game::kActorTeam), stats && Readable(stats, 4) ? ReadAt<std::int32_t>(stats) : -1,
                            pos[0], pos[1], pos[2],
                            ReadAt<std::int32_t>(a + game::kActorMotion), ReadAt<std::uintptr_t>(a + game::kActorMotionBank) ? " (bank)" : "",
                            ReadAt<std::uint32_t>(a + kThreads), ReadAt<std::uint32_t>(a + kFlags120),
