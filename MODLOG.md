@@ -6778,8 +6778,8 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
     my limit of 3. He walks down a hill (L2476). The check now asks that he stays, within 10 of the editor; not run again.
   - Seen there: on that hill the editor's lions and Goofy float, it keeps a walker's height. The old one did too, up to the jump back.
 - Debt after b2c7e59: `__try` 387, hooks 196, private `Read` 0, `shortcut:` 79, all unchanged; lines 60,112 (+4); no copied address.
-- Rows touched: TODO 5.42, 5.44 (done); DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1540, L2473 to L2477. Next numbers:
-  F1541, L2478, session 123.
+- Rows touched: TODO 5.42, 5.44 (done); DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1540 to F1544, L2473 to L2477. Next numbers:
+  F1545, L2478, session 123.
 - The walk's end committed (6174fee, your word).
 - Your question: do the game's characters follow the ground in cutscenes, and why doesn't Roxas (seen before the Groundshaker fight, likely
   `lk_event_212`)? Both ways exist (L2477): a scene's actor is made with the map's floor off and keeps the script's height; a command then
@@ -6788,3 +6788,35 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
     units in height. The other types not in the list are, by name, cameras, sound, text, effects and path data.
   - General fix, built, not installed, no bench yet: the command is copied for his twin; in an animation of his own he keeps his own height
     on the floor. Build `c228945db7ae`. Bench cases written: `floor`, `floor_own`, `floor_boss`; their verdict checked on made-up looks.
+- Your word: apply both, no pictures for now, the benches when you say. The DLL installed on this PC (`c228945db7ae` in build, mods and mod
+  folders; no game was running; cutscene_moves.txt unchanged). Not committed: it waits for its bench. The DLL before it is kept for the run
+  that must fail.
+- The floor in the editor (`Floor.cs`): the room's collision through OpenKH; who follows it, and when, by the scene's own switch.
+  - The scenes' own 1,360 spots with the floor on: all have a floor, 3.4 units off in the middle, 20 at the 90 % mark; other axes don't fit.
+  - Against the recorded game (bench `walk`, `lk_event_104`): Sora stops at (-3330.3, -2900.3) in both, 0.0 off (6.3 before); on the way one
+    frame ahead (4 units). A step is as long up a slope as on the flat (F1541). His body: 0.9 off at most once it leans (F1542), 10.1 level.
+  - First try took the highest floor in reach: a bank overhead took walkers up (14 jumps in height), and the self-check's Aladdin moved. The
+    nearest floor: 5 jumps in 243,025 looks, Aladdin back at his place.
+  - Roxas at his automatic spot has no floor near in two scenes, a second at most each: `ca_event_116` (30 frames), `lk_event_211` (22).
+  - `--check` OK, with Sora's place and lean on that hill added. Playback of `lk_event_119` as before: 30.1 of 30, no wait over 24 ms.
+  - The overlap scan again for the 108 scenes with the floor on for anyone (two windows, 3 minutes): 173 in all as before, one gone, one new,
+    eight changed; the largest `lk_event_119`, 1.9 to 7.0 s in P_LK030 (worst at 1393).
+  - Not known: whether a scene's actor falls to a floor far below. The editor leaves him in the air past 115 units (`floor_own` will tell).
+- Debt with the DLL change: `__try` 387, `shortcut:` 79 in src, lines 60115 (+3); no hook, copied address or private `Read` added.
+- **How we work, reviewed at your ask (2026-12-22).** Your word: a feature freeze until the Alpha; technical choices are mine, told to you plainly; a short
+  'What's next'. The second run is for finding what broke since the first (crashes, soft locks and others not there before). In `CLAUDE.md`
+  ('Who decides what', 'Feature freeze', a rule in 'Documents') and TODO ('What's next' new; 'After the Alpha' new in Parked). The old
+  session notes ('Suggested order') left TODO on your word; the whole file as it was is the last copy in `docs/TODO_HISTORY.md`. The second run so far, by this PC's log of 12-21 (kh2coop_16252): 02/02 to 08/02.
+- **The floor's benches (your word: bench what's needed, commit if it works; save 23, usual simulated lag, main screen).** Both games agree in each.
+  - `floor`, `lk_event_104`, on the DLL before the fix (`81d25260cfd8`), which had to fail: FAIL. Roxas's floor off in all 567 looks with Sora's on,
+    up to 151 units apart. That run also showed my check read `+0x744` bit 0 the wrong way round (it's 'in the air'); corrected in the script.
+  - `floor` on the fix (`c228945db7ae`): PASS (82 s), Roxas on the ground in 100 % of the looks, Sora in 98 % (he leaps down at 580 to 593).
+  - `floor_own`: FAIL, a real fault of the fix. With his floor on, a hidden Roxas falls (F1543) from his place 20,000 under the map, and came back
+    1,950 under the ground. General fix: a hidden actor's fall is undone each step, for anyone hidden by a line (`UndoFall`).
+  - On that DLL (`510d81a0cadf`, installed): `floor_own` PASS (88 s), back at 294 at the height he left at; `floor_hide` (new: hidden with no
+    animation of his own) PASS (71 s); `floor_boss`, `lk_event_212`, PASS (65 s), at most 5.3 apart; `floor` again PASS (82 s);
+    regressions `anim` (`eh_event_116`) PASS (88 s) and `hide` (`al_event_204`) PASS (86 s).
+  - Left: hidden while Sora climbs over 115 units, with no place command after, he'd come back under the ground (not seen; noted in the code).
+- The editor against those recordings, height with the floor on: `lk_event_104` 0.0 in the middle, 1.0 at the 95 % mark, both; up to 57 at one cut
+  (a frame early) and where Sora leaps down the hill, which the editor draws on the ground. `lk_event_212` 0.7 and 1.7, one frame (16 units) ahead.
+- Debt after it: `__try` 387, hooks 196, private `Read` 0 unchanged; `shortcut:` 80 (+1: the climb above), lines 60,127 (+15); no copied address.
