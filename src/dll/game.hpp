@@ -244,6 +244,7 @@ constexpr std::uintptr_t kThreadOwner = 0x60;  // ptr on a script thread: the ac
 constexpr std::uintptr_t kActorForm = 0xDE0;  // u32 on a player: its Drive Form, 0 none
 constexpr std::uintptr_t kEntityAirborne = 0x104;  // u32 on an entity: 1 while in the air
 constexpr std::uintptr_t kActorSpawnRecord = 0x9F0;  // ptr on an actor: its 0x40-byte spawn record, u16 serial at +0x1E
+constexpr std::uintptr_t kCompanionNeedsHelp = 0xF78, kCompanionAction = 0xEE8;  // on Donald's or Goofy's actor
 constexpr std::uintptr_t kActorEntity = 0x640;  // an actor's entity (its transform)
 constexpr std::uintptr_t kEntityPos = 0x30;     // f32 x, y, z, w on an entity: the actor's place
 constexpr std::uintptr_t kEntitySin = 0x40, kEntityCos = 0x48, kEntityAngle = 0x4C;  // f32 on an entity: its facing, radians

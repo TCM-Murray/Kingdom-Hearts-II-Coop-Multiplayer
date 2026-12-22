@@ -35,7 +35,6 @@ namespace {
 constexpr std::uintptr_t kPick = 0x1B3A30;  // (companion): the emergency pick, while +0xF78 is set
 constexpr std::uint8_t kPickBytes[] = {0x4C, 0x8B, 0xDC, 0x56, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00};
 constexpr std::uintptr_t kTable = 0xAD6A18;  // u64[3]: the player, the two companions
-constexpr std::uintptr_t kNeedsHelp = 0xF78, kAction = 0xEE8;
 constexpr std::uintptr_t kCure = 0x1CC1A0, kHpItem = 0x1CC970;  // the heal actions' handlers (action record +8)
 // After a heal goes to the other player we wait for its new HP in its packets: 1.5 s, or one measured round trip plus
 // 0.5 s when that is longer (the heal goes there, the new HP comes back), so lag doesn't send a second heal (TODO 8.11;
@@ -111,11 +110,11 @@ void BeforePick(std::uintptr_t companion) {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t sora = ReadAt<std::uintptr_t>(exe + kTable);
     std::uintptr_t needs = 0;
-    if (!ReadAny(companion + kNeedsHelp, &needs)) return;
+    if (!ReadAny(companion + game::kCompanionNeedsHelp, &needs)) return;
     if (copy && sora && needs != sora && ReadAt<std::uintptr_t>(exe + kTable + 8) != copy &&
         ReadAt<std::uintptr_t>(exe + kTable + 16) != copy && AvatarLinkPeerNow(peer) && peer.maxHp > 0 &&
         !peer.gettingUp && (peer.downed || peer.hp <= peer.maxHp / 4) && GetTickCount64() - g_sentMs >= HoldMs()) {
-        *reinterpret_cast<std::uintptr_t*>(companion + kNeedsHelp) = copy;
+        *reinterpret_cast<std::uintptr_t*>(companion + game::kCompanionNeedsHelp) = copy;
         forCopy = true;
         if (!seen->forCopy) {
             ++g_turns;
@@ -137,7 +136,7 @@ void AfterPick(std::uintptr_t companion, bool picked) {
     Seen* seen = SeenFor(companion);
     std::uintptr_t copy = PuppetCloneActor();
     if (!seen || !seen->forCopy || !copy) return;
-    std::uintptr_t action = picked ? ReadAt<std::uintptr_t>(companion + kAction) : 0;
+    std::uintptr_t action = picked ? ReadAt<std::uintptr_t>(companion + game::kCompanionAction) : 0;
     std::uintptr_t handler = action ? ReadAt<std::uintptr_t>(action + 8) - ExeBase() : 0;
     std::uintptr_t target = DecodeHandle(ReadAt<std::uint32_t>(companion + game::kActorTarget));
     if ((handler == kHpItem || handler == kCure) && target == copy) {
