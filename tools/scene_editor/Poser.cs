@@ -53,9 +53,13 @@ public class Poser
     public Matrix4x4[] Bones(int id, string model, string folder, Spot spot)
     {
         var bones = Solve(id, model, folder, spot.Motion, spot.MotionFrame);
+        if (bones != null) bones = Free(bones, spot.Free);
         if (spot.Blend >= 1 || bones == null || Solve(id, model, folder, spot.Before, spot.BeforeFrame) is not { } from) return bones;
-        return from.Zip(bones, (a, b) => Mix(a, b, spot.Blend)).ToArray();
+        return Free(from, spot.BeforeFree).Zip(bones, (a, b) => Mix(a, b, spot.Blend)).ToArray();
     }
+
+    // A pose without the walk in it: that is in the actor's place (Root).
+    public static Matrix4x4[] Free(Matrix4x4[] bones, Matrix4x4? walk) => walk is { } w && Matrix4x4.Invert(w, out var back) ? bones.Select(b => b * back).ToArray() : bones;
 
     static Matrix4x4 Mix(Matrix4x4 a, Matrix4x4 b, float n) =>
         Matrix4x4.Decompose(a, out var s, out var r, out var t) && Matrix4x4.Decompose(b, out var s2, out var r2, out var t2)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Reflection;
 using OpenKh.Common;
@@ -9,9 +10,11 @@ namespace SceneEditor;
 // Where an actor is at a frame, in the script's axes. Along: the facing its place was given with, before any Turn.
 // Blend: how far the motion has come in, out of Before (the one played until then, where it stopped); 1: all the way.
 // Own: what an animation of Roxas's own adds to his place, along the way he faces there (Play); null: nothing.
+// Walk: how far his walks have carried him since the script last put him somewhere; Facing has their turns too. Root: the
+// part of it that the motion he's in has so far; Free, BeforeFree: the walk to take out of the two poses (Root).
 public record struct Spot(bool Shown, Vector3 At, float Facing, float Along, string Motion, float MotionFrame,
                           float Blend, string Before, float BeforeFrame, int Holder, int Bone, short[] Parts,
-                          Placing Own);
+                          Placing Own, Vector3 Walk, Matrix4x4? Root, Matrix4x4? Free, Matrix4x4? BeforeFree);
 
 // One cutscene of a room file. Everything is worked out from the script for any frame, so the timeline can jump.
 public class Scene
@@ -69,10 +72,23 @@ public class Scene
     List<IEventEntry> Script => script ??= Read(new MemoryStream(bytes));
     public static Scene Of(params IEventEntry[] entries) => new() { script = entries.ToList() };  // for the self-test
 
+    // An actor's own commands: his walks ask for them at every frame of the scene.
+    readonly ConcurrentDictionary<int, IEventEntry[]> own = new();
+    IEventEntry[] Own(int id) => own.GetOrAdd(id, _ => Script.Where(e => id == e switch
+    {
+        SeqPlayAnimation p => p.ActorId,
+        SeqActorLeave l => l.ActorId,
+        SeqActorPosition p => p.ActorId,
+        SeqPosMove m => m.PutId,
+        SeqSpline s => s.PutId,
+        Turn n => n.PutId,
+        _ => int.MinValue,
+    }).ToArray());
+
     SeqPlayAnimation Plays(int id, int frame)  // null: not in the scene then
     {
-        var play = Script.OfType<SeqPlayAnimation>().Where(p => p.ActorId == id && p.FrameStart <= frame).MaxBy(p => p.FrameStart);
-        var leave = Script.OfType<SeqActorLeave>().Where(p => p.ActorId == id && p.Frame <= frame).MaxBy(p => p.Frame);
+        var play = Own(id).OfType<SeqPlayAnimation>().Where(p => p.ActorId == id && p.FrameStart <= frame).MaxBy(p => p.FrameStart);
+        var leave = Own(id).OfType<SeqActorLeave>().Where(p => p.ActorId == id && p.Frame <= frame).MaxBy(p => p.Frame);
         return play == null || leave != null && leave.Frame > play.FrameStart ? null : play;  // the first play makes it
     }
 
@@ -103,6 +119,15 @@ public class Scene
         if (spot.Blend < 1) (spot.Before, spot.BeforeFrame) = (last.Path, Clock(last, play.FrameStart - 1, false).Frame);
 
         Stand(id, frame, ref spot);
+        if (Walks(id) is { } walks)
+        {
+            var (way, turn) = walks[Math.Min(frame, walks.Length - 1)];
+            (spot.Walk, spot.Facing) = (way, spot.Facing + turn);
+            var folder = AnimationFolder(id);
+            spot.Free = SceneEditor.Root.Of(folder, play.Path)?.At(spot.MotionFrame);
+            if (spot.Blend >= 1) spot.Root = spot.Free;
+            else spot.BeforeFree = SceneEditor.Root.Of(folder, spot.Before)?.At(spot.BeforeFrame);
+        }
 
         // A hold (type 1): OpenKH's AttachEffectId is the holder, ActorId the held actor.
         var hold = Script.OfType<AttachEffect>().Where(p => p.Type == 1 && p.ActorId == id && p.FrameStart <= frame).MaxBy(p => p.FrameStart);
@@ -111,36 +136,82 @@ public class Scene
         return spot;
     }
 
-    void Stand(int id, int frame, ref Spot spot)
+    // An actor's walks, summed frame by frame as the game does it (exe+0x3C6740, exe+0x3C8520, exe+0x3B7CA0): a motion adds
+    // nothing while it blends in, then its whole way so far, then each step. null: none of his motions walks.
+    readonly ConcurrentDictionary<int, (Vector3 Way, float Turn)[]> walks = new();
+    (Vector3 Way, float Turn)[] Walks(int id) => walks.GetOrAdd(id, _ =>
     {
-        var pos = Script.OfType<SeqActorPosition>().Where(p => p.ActorId == id && p.Frame <= frame).MaxBy(p => p.Frame);
-        var move = Script.OfType<SeqPosMove>().Where(p => p.PutId == id && p.Frame <= frame).MaxBy(p => p.Frame);
-        var path = Script.OfType<SeqSpline>().Where(p => p.PutId == id && p.StartFrame <= frame).MaxBy(p => p.StartFrame);
+        var folder = AnimationFolder(id);
+        if (!Own(id).OfType<SeqPlayAnimation>().Any(p => Root.Of(folder, p.Path) != null)) return null;
+        var found = new (Vector3 Way, float Turn)[End + 2];
+        SeqPlayAnimation play = null;
+        (Vector3 Way, float Turn) sum = default, was = default;  // his, and the motion's at the last frame
+        Vector3 began = default;
+        bool blends = false;
+        int said = -1, turning = -1;
+        float clock = 0, before = 0;  // before: the turn he had as the script's Turn began
+        for (int f = 0; f < found.Length; ++f)
+        {
+            if (Plays(id, f) is not { } now) { (play, sum) = (null, default); continue; }
+            var spot = new Spot();
+            var script = Stand(id, f, ref spot);
+            if (script.Said != said) (said, sum, began) = (script.Said, default, default);
+            if (now != play) (play, was, began, clock, blends) = (now, default, sum.Way, 0, now.BlendFrame > 1 && Plays(id, now.FrameStart - 1) != null);
+            var (t, blend) = Clock(now, f, blends);
+            if (t < clock) (sum.Way, was) = (began, default);  // the command's own loop puts him back where he began it (L2470)
+            clock = t;
+            var root = blend < 1 ? null : Root.Of(folder, now.Path);
+            var gone = root?.Gone(t) ?? default;
+            sum.Turn -= (gone.Turn - was.Turn) * 180 / MathF.PI;
+            if (script.Turn is { } turn)  // it sets the facing, whatever the walk does
+            {
+                if (turn.Start != turning) (turning, before) = (turn.Start, sum.Turn);
+                sum.Turn = before * (1 - turn.Share);
+            }
+            float facing = spot.Facing + sum.Turn + (root == null ? 0 : -Play.Body(root.At(t)).Turn);  // as the motion began
+            var step = Vector3.Transform(gone.Way - was.Way, Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180));
+            sum.Way = script.Held ? default : sum.Way + new Vector3(step.X, -step.Y, -step.Z);
+            was = gone;
+            found[f] = sum;
+        }
+        return found;
+    });
+
+    // Said: the frame of the script's last word on his place. Held: it puts him there in this very frame. Turn: one that runs.
+    (int Said, bool Held, (int Start, float Share)? Turn) Stand(int id, int frame, ref Spot spot)
+    {
+        var pos = Own(id).OfType<SeqActorPosition>().Where(p => p.ActorId == id && p.Frame <= frame).MaxBy(p => p.Frame);
+        var move = Own(id).OfType<SeqPosMove>().Where(p => p.PutId == id && p.Frame <= frame).MaxBy(p => p.Frame);
+        var path = Own(id).OfType<SeqSpline>().Where(p => p.PutId == id && p.StartFrame <= frame).MaxBy(p => p.StartFrame);
         int since = -1;
-        bool placed = pos != null;
+        bool placed = pos != null, held = false;
+        (int, float)? turning = null;
         if (pos != null) (spot.At, spot.Facing, since) = (new(pos.PositionX, pos.PositionY, pos.PositionZ), pos.RotationY, pos.Frame);
         if (move != null && move.Frame >= since)
         {
             placed = false;
             Vector3 a = new(move.StartPositionX, move.StartPositionY, move.StartPositionZ), b = new(move.EndPositionX, move.EndPositionY, move.EndPositionZ);
             float n = move.Length > 0 ? Math.Min(1f, (frame - move.Frame) / (float)move.Length) : 1;
-            (spot.At, spot.Facing, since) = (Vector3.Lerp(a, b, n), move.RotationY, move.Frame);
+            (spot.At, spot.Facing, since, held) = (Vector3.Lerp(a, b, n), move.RotationY, move.Frame, frame <= move.Frame + move.Length);
         }
         // While a path runs it wins over everything, every frame; after it, its last place holds until the next command.
         if (path != null && (frame <= path.EndFrame || path.EndFrame >= since) && OnPath(path, Math.Min(frame, path.EndFrame)) is { } on)
-            (spot.At, spot.Facing, since, placed) = (on.At, on.Facing, Math.Min(frame, path.EndFrame), false);
+            (spot.At, spot.Facing, since, placed, held) = (on.At, on.Facing, Math.Min(frame, path.EndFrame), false, frame <= path.EndFrame);
         spot.Along = spot.Facing;
         // The game's Turn (exe+0x2D17B0): to 180 - End, in Frame frames; Type 0 always turns up, 1 always down, else the plain way.
         // A place command doesn't stop one that runs: it goes on from the facing it began with (F1539).
-        foreach (var t in Script.OfType<Turn>().Where(t => t.PutId == id && t.StartFrame <= frame && (t.StartFrame >= since || placed && t.StartFrame + t.Frame > since)).OrderBy(t => t.StartFrame))
+        foreach (var t in Own(id).OfType<Turn>().Where(t => t.PutId == id && t.StartFrame <= frame && (t.StartFrame >= since || placed && t.StartFrame + t.Frame > since)).OrderBy(t => t.StartFrame))
         {
             var began = spot;
             if (t.StartFrame < since) Stand(id, t.StartFrame - 1, ref began);
             float from = Round(began.Facing), by = Round(180 - t.End) - from;
             if (t.Type == 0 && by < 0) by += 360;
             if (t.Type == 1 && by > 0) by -= 360;
-            spot.Facing = from + by * (t.Frame > 0 ? Math.Min(1f, (frame - t.StartFrame + 1f) / t.Frame) : 1);
+            float share = t.Frame > 0 ? Math.Min(1f, (frame - t.StartFrame + 1f) / t.Frame) : 1;
+            spot.Facing = from + by * share;
+            if (frame < t.StartFrame + Math.Max(1, (int)t.Frame)) turning = (t.StartFrame, share);
         }
+        return (since, held, turning);
     }
     static float Round(float degrees) => degrees - 360 * MathF.Floor((degrees + 180) / 360);  // -180 to 180
 

@@ -46,7 +46,7 @@ To choose another OpenKH folder, delete settings.txt. To remove the editor, dele
 
 Known
 -----
-- In some cutscenes a character jumps back to where a walk began when the next animation starts. That is only in the editor.
+- On a hill, a character who walks can float or sink: the editor keeps them at the height they began at. The game is right.
 - If the editor stops with an error, it writes error.txt beside itself. Please send it along.
 
 Credits and licence

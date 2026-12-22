@@ -322,8 +322,13 @@ class Editor : Form
     // Roxas's own animations: which lines one gives, and his body where it was as it begins and as the loop takes over.
     static void Animations()
     {
-        var s = Scenes().First(s => s.Name == "eh_event_116");
+        var all = Scenes();
+        var s = all.First(s => s.Name == "eh_event_116");
         const int id = 0, from = 430, to = 630;  // the scene's Sora, inside one shot
+        // A walk carries its actor: where the game had Roxas in the middle of one, and an Aladdin who stays where his ended.
+        var aladdin = all.First(s => s.Name == "al_event_205");
+        foreach (var (scene, who, way, at, x, z) in new[] { (s, id, Placing.Automatic, 336, 200.9f, -1853.2f), (aladdin, 5, Placing.None, 64, -30, 1508), (aladdin, 5, Placing.None, 65, -30, 1508), (aladdin, 5, Placing.None, 100, -30, 1508) })
+            if (way.Place(scene.At(who, at)).At is var on && Vector2.Distance(new(on.X, on.Z), new(x, z)) > 1) throw new Exception($"{scene.Name}: a walk brought {who} to {on} at frame {at}, not ({x}, {z})");
         var motions = new Dictionary<string, Ps2Motion>();
         Matrix4x4[] Pose(string path, double frame)
         {
@@ -334,14 +339,14 @@ class Editor : Form
         foreach (var (path, over) in new[] { ("anm_eh/EEH12901E", 539), ("anm_dc/EDC10701E", 500), ("anm_ex/EEX09101A", to), ("anm_ex/EEX00018E", to) })  // two that walk and turn, a loop, a long one
         {
             var m = new SceneLines();
-            if (!Play.Put(m, false, from, to, Clip.Find("P_EX100", path), Clip.Standing["P_EX100"], s.IsCut(from), (p, others) => p.Settled(others, s, id, spot => Pose(spot.Motion, spot.MotionFrame))))
+            if (!Play.Put(m, false, from, to, Clip.Find("P_EX100", path), Clip.Standing["P_EX100"], s.IsCut(from), (p, others) => p.Settled(others, s, id, spot => Poser.Free(Pose(spot.Motion, spot.MotionFrame), spot.Free))))
                 throw new Exception($"{path} isn't put");
             if (m.Plays[0].From != from || m.Plays[0].To != over || m.Plays[^1].To != to || m.Plays.Count != (over < to ? 2 : 1)) throw new Exception($"{path}: {string.Join("; ", m.Plays.Select(p => p.Line))}");
             Vector3 At(int frame)
             {
                 var spot = Play.Twin(m, s, id, frame);
-                var body = Play.Body(Pose(spot.Motion, spot.MotionFrame));
-                if (spot.Blend < 1) body = Play.Body(Pose(spot.Before, spot.BeforeFrame)).Part(spot.Blend, body);
+                var body = Play.Body(Poser.Free(Pose(spot.Motion, spot.MotionFrame), spot.Free));
+                if (spot.Blend < 1) body = Play.Body(Poser.Free(Pose(spot.Before, spot.BeforeFrame), spot.BeforeFree)).Part(spot.Blend, body);
                 var (at, facing) = Placing.Automatic.Place(spot);
                 return body.Place(at, facing).At;
             }

@@ -152,7 +152,7 @@ public class Checker
         float bad = Math.Abs(away - 90) * 0.004f + Math.Abs(t.Forward) * 0.002f;
         foreach (var w in walls)
         {
-            var (from, to) = (w.At, t.Place(w).At);
+            var (from, to) = (Placing.None.Place(w).At, t.Place(w).At);
             if (blocked(new(from.X, -from.Y, -from.Z), new(to.X, -to.Y, -to.Z))) bad += 20f / walls.Length;
         }
         foreach (var m in some)

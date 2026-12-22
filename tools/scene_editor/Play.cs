@@ -48,16 +48,17 @@ public record Play(bool CloseUp, int From, int To, string Path, Placing Stands, 
         void Out(int end)  // out of what he did until then
         {
             var was = Twin(m, s, id, end - 1);
-            if (was.Shown) (spot.Before, spot.BeforeFrame) = (was.Motion, was.MotionFrame); else spot.Blend = 1;
+            if (was.Shown) (spot.Before, spot.BeforeFrame, spot.BeforeFree) = (was.Motion, was.MotionFrame, was.Free); else spot.Blend = 1;
         }
         if (Of(m, s, id, (p, end) => frame >= p.From && frame < end) is { } on)
         {
             int soft = s.IsCut(on.From) ? 0 : Soft;
-            spot.Motion = on.Path;
+            (spot.Motion, spot.Free) = (on.Path, null);  // the DLL has its walk stay in the pose
             (spot.MotionFrame, spot.Blend) = Scene.Clock(new() { FrameStart = (short)on.From, LoopStart = -1, LoopEnd = -1, BlendFrame = (short)soft }, frame, true);
             if (spot.Blend < 1) Out(on.From);
             var was = soft == 0 ? null : Of(m, s, id, (p, end) => end == on.From);
-            spot.Own = on.At(spot.Blend, was?.At(1, Placing.None) ?? Placing.None);
+            var walked = soft == 0 || s.StartsAt(id, on.From) != null ? null : s.At(id, on.From - 1).Root;
+            spot.Own = on.At(spot.Blend, was?.At(1, Placing.None) ?? (walked is { } w ? Body(w) : Placing.None));
         }
         else if (Of(m, s, id, (p, end) => end <= frame && Share(end) < 1) is { } last)
         {
@@ -65,7 +66,7 @@ public record Play(bool CloseUp, int From, int To, string Path, Placing Stands, 
             spot.Blend = Share(end);
             Out(end);
             spot.Own = last.At(1, Placing.None).Part(spot.Blend, Placing.None);
-            if (s.StartsAt(id, end) == null) spot.MotionFrame = s.At(id, end + Soft - 1).MotionFrame;  // Sora's, where he is after the blend
+            if (s.StartsAt(id, end) == null && s.At(id, end + Soft - 1) is var then) (spot.MotionFrame, spot.Free) = (then.MotionFrame, then.Free);  // Sora's, where he is after the blend
         }
         float Share(int end) => (s.StartsAt(id, end)?.BlendFrame ?? (s.IsCut(end) ? 0 : Soft)) is > 1 and var soft ? (frame - end + 1f) / soft : 1;
         return spot;
@@ -92,7 +93,8 @@ public record Play(bool CloseUp, int From, int To, string Path, Placing Stands, 
         m.Plays = m.Plays.Where(p => p.CloseUp != face || p.From < from || p.From >= to).Select(p => p.CloseUp == face && p.From < from && p.To > from ? p with { To = from } : p).ToList();
 
     // Where a pose has the body, from its place: the root bone, on the ground.
-    public static Placing Body(Matrix4x4[] bones) => new(-bones[0].M41, bones[0].M43, 0, -MathF.Atan2(bones[0].M31, bones[0].M33) * 180 / MathF.PI);
+    public static Placing Body(Matrix4x4[] bones) => Body(bones[0]);
+    public static Placing Body(Matrix4x4 bone) => new(-bone.M41, bone.M43, 0, -MathF.Atan2(bone.M31, bone.M33) * 180 / MathF.PI);
 
     // With his body left where it is as this one begins. pose: his bones at a spot. null: he isn't there then, or the tool can't play one of the two.
     public Play Settled(SceneLines others, Scene s, int id, Func<Spot, Matrix4x4[]> pose)
@@ -101,7 +103,9 @@ public record Play(bool CloseUp, int From, int To, string Path, Placing Stands, 
         bool cut = s.IsCut(From) || From == 0 || !s.Here(id, From - 1);
         var spot = cut ? s.At(id, From) : Twin(others, s, id, From - 1);
         if (pose(spot) is not { } now || pose(new() { Motion = Path, Blend = 1 }) is not { } then) return null;
-        var (here, begins) = ((spot.Own ?? Placing.None).Then(Body(now)), Body(then));
+        var walked = spot.Root is { } w ? Body(w) : Placing.None;
+        var (here, begins) = ((spot.Own ?? walked).Then(Body(now)), Body(then));
+        if (!cut && s.StartsAt(id, From) != null) here = walked.Back.Then(here);  // Sora's place has that walk in it from here on
         float N(float v) => MathF.Round(v, 1) + 0f;
         float turn = here.Turn - begins.Turn;
         return this with { Stands = new(N(here.Side), N(here.Forward), 0, N(turn - 360 * MathF.Round(turn / 360))), Begins = new(N(begins.Side), N(begins.Forward), 0, 0) };

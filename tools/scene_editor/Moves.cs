@@ -39,16 +39,18 @@ public record Placing(float Side, float Forward, float Up, float Turn, bool Mirr
     // that place. centre: the body's, in its model's axes, as it is now.
     public Placing Flip(Vector3 centre, Spot s)
     {
-        float r = (s.Facing + Turn) * MathF.PI / 180;
-        if (s.Own != null) centre.X = -Own(s).Then(new(-centre.X, centre.Z, 0, 0)).Side;
-        return (this with { Mirror = !Mirror }).Pull(2 * centre.X * new Vector2(-MathF.Cos(r), MathF.Sin(r)), s.Along);
+        Vector2 Middle(Placing p, float side) => p.Place(s) is var (at, facing) && new Placing(side, centre.Z, 0, 0).Place(at, facing).At is var m ? new(m.X, m.Z) : default;
+        var other = this with { Mirror = !Mirror };
+        return other.Pull(Middle(this, -centre.X) - Middle(other, centre.X), s.Along);
     }
 
     // A Turn of the script changes the facing after the place was given.
     public (Vector3 At, float Facing) Place(Spot s)
     {
-        var at = (Place(s.At, s.Along).At, s.Facing + Turn);
-        return s.Own == null ? at : Own(s).Place(at.At, at.Item2);
+        var (at, facing) = (new Placing(s.Walk.X, s.Walk.Z, -s.Walk.Y, 0).Place(Place(s.At, s.Along).At, Turn).At, s.Facing + Turn);  // a walk goes the way he's turned
+        if (s.Own == null) return (at, facing);
+        if (s.Root is { } root) (at, facing) = (Play.Body(root).Back with { Up = -root.M42 }).Place(at, facing);  // Sora's, not his
+        return Own(s).Place(at, facing);
     }
 }
 

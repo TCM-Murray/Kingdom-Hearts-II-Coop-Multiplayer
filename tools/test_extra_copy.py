@@ -19935,7 +19935,9 @@ ANIM_CASES = {
     "anim_tight": ("al_event_114", 0x07, 0x03, 2, 4300, """al_event_114 roxas play body 490 551 anm_al/EAL20901E -2 -610.5 -92.6 76.8 -0.7
 al_event_114 roxas play body 551 652 anm_ca/ECA11501A 2.6 7.9 -1.5 -9 214.5
 al_event_114 roxas play closeup 1170 1310 anm_al/EAL20306E 44.4 7.5 -43.4 10.7 -32.2
-""")}
+"""),
+    "walk": ("lk_event_104", 0x0A, 0x05, 1, 185, "")}
+WALK_END = (-3324, -2901)  # where the editor has Sora from 130 on, 213 units from the start; the game's hill takes 6 off (L2476)
 
 
 def cutscene_anim(copies, a, out):
@@ -19948,7 +19950,9 @@ def cutscene_anim(copies, a, out):
     in the game: Sora's stay on the twin, no crash. PASS = the file each actor plays is the wanted one in both games,
     the scene goes on past the last frame, and in anim and anim_mirror his body (bone 0, F561's lead) is within 3
     units of where the editor has it. Every frame's place goes to cutscene_anim_<case>_<copy>.txt, to compare with the
-    editor's. Screenshots cutscene_moves_<copy>_<case>_<frame>.png."""
+    editor's. Screenshots cutscene_moves_<copy>_<case>_<frame>.png.
+    walk (--slot 23), lk_event_104, no lines: Sora the lion walks from 60 to 130, then his next animation begins. PASS =
+    in both games his place moves over 100 units, then stays where the walk ended (F1540), within 10 of the editor's."""
     name = a.moves_case
     scene, world, room, evt, last, text = ANIM_CASES[name]
     ex, eh, al = "anm_ex/EEX0", "anm_eh/EEH1", "anm_al/EAL"
@@ -19968,6 +19972,8 @@ def cutscene_anim(copies, a, out):
     if name == "anim_tight":
         checks = [(530, 0, ex + "0024E", al + "20901E", None), (600, 0, ex + "0001C", "anm_ca/ECA11501A", None),
                   (1250, 1, al + "11407E", al + "20306E", None), (2200, 0, al + "11422E", al + "11422E", None)]
+    if name == "walk":
+        checks = []
     for path in MOVES_FILES.values():
         with open(path, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
@@ -20010,10 +20016,11 @@ def cutscene_anim(copies, a, out):
 
     def watch(c):  # the last steady look at each frame
         while not done:
-            for rid in (0, 1):
+            for rid in (0,) if name == "walk" else (0, 1):
+                who = rid if name == "walk" else first[c.name] + rid
                 try:
-                    f, got = frame(c), body(c, first[c.name] + rid)
-                    if got and got == body(c, first[c.name] + rid) and f == frame(c):
+                    f, got = frame(c), body(c, who)
+                    if got and got == body(c, who) and f == frame(c):
                         seen[c.name][rid, f] = got
                 except Exception:  # the actor is being made or taken out
                     pass
@@ -20046,6 +20053,15 @@ def cutscene_anim(copies, a, out):
         said = [l[13:230] for l in c.since(marks[c.name]) if "cutscene animation:" in l or "cutscene moves:" in l]
         out += [f"{name} {c.name}: scene frame {frame(c)} at the end, {len(seen[c.name])} places", *(f"{name} {c.name}: {l}" for l in said)]
         ok = ok and sum("isn't loaded" in l for l in said) == (2 if name == "anim_missing" else 0)
+        if name == "walk":
+            at = {f: got[2:4] for (_, f), got in seen[c.name].items()}
+            stays = {f: p for f, p in at.items() if 134 <= f <= 185}
+            end = next((at[f] for f in range(130, 124, -1) if f in at), (9e9, 9e9))
+            moved, off = max((math.dist(p, end) for p in stays.values()), default=999), math.dist(end, WALK_END)
+            fits = len(stays) > 25 and moved <= 1 and off <= 10 and any(math.dist(p, end) > 100 for f, p in at.items() if 60 <= f < 100)
+            ok = ok and fits
+            out.append(f"walk {c.name}: Sora's place at {[(f, at[f]) for f in sorted(at) if f in (62, 90) or 127 <= f <= 136]}; {len(stays)} looks from "
+                       f"134 to 185, at most {moved:.1f} from where he stopped; {off:.1f} from the editor's: {'ok' if fits else 'WRONG'}")
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
