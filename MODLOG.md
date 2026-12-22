@@ -6635,3 +6635,140 @@ shot' leaves the move in the other shots; your friend's idea: a list by world. O
 - Not checked in the game: the camera rule, the blended pose itself (only its clock), and other scenes than `eh_event_116` and `bb_event_114`.
 - Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1523-F1530, L2461-L2463 and `actor+0x198`, `+0x1A0`, `+0x1A4` (new), L1564. `src` unchanged,
   so no debt counts. Next numbers: F1531, L2464, session 120.
+
+## Session 120 (2026-12-22): many cutscenes at once by picture, and hiding a character (TODO 5.42)
+
+Your picks from the list of ideas: 1 (a spot for all scenes at once), 2 (the close-ups by picture), 6 (hide a character in a shot).
+Your friend's idea, another animation for Roxas than Sora's: looked into, not built.
+
+- **Suggested spots (general, the editor):** a page per scene of `overlaps.txt`, a row per wrong shot at its worst frame, three
+  columns: as it is, moved in these shots, moved in the whole scene. A click saves it; 'As it is now' marks the scene as right.
+  Why both moves: in 145 of the 174 scenes at most a quarter of the shots are wrong, and what looks right keeps its spot. The
+  suggestions leave Roxas standing in nobody in all 174 (867 s now); the measure doesn't see looks, hence the pictures.
+- **Close-ups:** the same page with Both, Sora only, Roxas only: the longest shots where the three differ, four at most.
+- `SceneEditor.exe --pictures <k>/<n>` makes the pages of the scenes still to decide (`tools/scene_editor/pictures`, not in git).
+- **Hide:** `hide` in place of a line's four numbers, for the scene or a shot: the DLL puts the character 20,000 below its place, as
+  the close-up pick does already; the editor has a box for it. For `po_event_504`'s bent shot (L2461).
+- Fixed on the way: the editor drew its yellow selection marks on props while nobody was selected; a close-up pick took a scene
+  off the overlap list.
+- Checked: `--check` (new cases: hidden lines, a page's choice; it caught lines written twice by 'As it is now'); the real panel
+  driven through each choice, Back, Adjust, Undo and Hide in a scratch copy; the DLL's own line reader compiled alone: 7 good lines
+  read, 13 of 13 bad ones refused, the `broken` case's file as before.
+- **Another animation for Roxas (L2464):** the editor already draws it (a scratch build: an idle on Roxas in `bb_event_114` and
+  `eh_event_116`). Sora's body has 963 scene animations, 160 of which loop; the close-up model needs its own.
+- **`hide` in the game** (DLL 304c177e7635, installed here, deploy exit 0, hash checked; two-copy bench `cutscene_moves --moves-case
+  hide`, `al_event_204`, normal run): first run FAIL (80 s), by the test's own mistakes: it wanted a hidden Roxas a side step away
+  (he is straight below Sora's spot), ended Sora's hidden stretch inside his move 630-714, which is no camera cut, and looked for his
+  body after the close-up took over (751). Corrected, PASS (78 s) in both games: Roxas hidden at 283-344 and 500-580, Sora at
+  585-625, each back in place; his shadow and Roxas's carpet go too, Sora's own carpet stays (it is its own actor).
+- A move over a cut keeps its first shot's setting, so a `hide` can't start or end there: 33 moves in 14 scenes, Sora's in three
+  (`al_event_255` cut 129, `eh_event_105` cut 1915, `hb_event_107` cut 121), none of them on the overlap list. Left as it is.
+- Debt: `__try` 387, hooks 196, private `Read` 0, `shortcut:` 79, all unchanged; lines 59,738 (+6); no copied address.
+- Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS L2464 (new). Next numbers: F1531, L2465,
+  session 121.
+
+## Session 121 (2026-12-22): another animation for Roxas in a cutscene, the research (TODO 5.42)
+
+Your friend's idea: Roxas plays an animation of his own instead of Sora's, and doesn't freeze when it ends. Question: is it
+doable, with animations picked one by one? Yes. The choosing itself isn't built.
+
+- How the game does it: a scene loads its animations with ReadMotion items in ReadAssets blocks and plays them by path; each actor's
+  play is a command. So a ReadMotion more for the twin, his own path in his copy of Sora's play, and a second play for the ending
+  loop, started by us from the path step (F1531, F1532). Nothing in the game's files changes.
+- **Test switch** `KH2COOP_TWIN_ANIM` (cutscene_twin.cpp, off by default, not committed): scene, body or close-up, from, to, path.
+- **Bench `cutscene_moves --moves-case anim`** (normal run, DLL 0b1d38fbf0d2, 4 MB scene `eh_event_116`): PASS (132 s) in both games. The
+  file each actor plays, read from the game's slots: Roxas looks around (`EEX00012C`) from 403, the ready loop (`EEX09101A`) from 503 past
+  Sora's own play at 530, his close-up `EAL20306E` from 630 and the loop `EAL10403E` from 690, Sora's again at 1001. Screenshots looked at:
+  the same poses as the editor's.
+- **`--moves-case anim_missing`** [FORCED FAILURE CASE], two files the game doesn't have: first run FAIL, copy A crashed at
+  `exe+0x3C8AF7`: a missing file counts as loaded, with empty data (F1534), and my check only asked whether it was loaded. Now the data
+  must start with `BAR`: PASS (87 s, DLL 4da35ef34acc, installed here): Roxas keeps Sora's animation.
+- **Memory:** a full scene pool crashes the game (L2467). The scenes' loads and frees replayed from the files (a probe, not in the repo):
+  the first frames equal the game's to the KB (3,650 KB, then 3,108 KB free), later ones come out 150 to 190 KB too low, so on the safe
+  side. It has three scenes over their memory that the game plays. 666 of 681 scenes keep 1 MB or more; an animation is 35 KB
+  (body) or 87 KB (close-up) in the middle, 425 KB at most.
+- Seen in the pictures: some animations walk away from the spot, so a loop after one starts back at the old place unless the line moves
+  him; and Roxas's mouth and eyes still follow Sora's lines. Not tried: an animation that takes out or puts away the Keyblade.
+- Debt (uncommitted code counted): `__try` 387, hooks 196, `shortcut:` 79, all unchanged; lines 59,912 (+174); four new addresses, no copy.
+- Rows touched: TODO 5.42; VERIFIED_OFFSETS F1531 to F1535, L2464 to L2467, four address rows. Next numbers: F1536, L2468, session 122.
+
+## Session 122 (2026-12-22): Roxas's own animations, picked in the cutscene editor (TODO 5.42)
+
+Your picks: Roxas only; an animation lasts until the end of the shot, then the standing loop unless you pick something else.
+
+- **A line** `<scene> roxas play body|closeup <from> <to> <animation> [side forward turn, side and forward at its end]` in
+  `cutscene_moves.txt`; the DLL loads the file with the scene, starts it on the twin at that frame and gives him Sora's again
+  after it. The editor writes the five numbers so that he starts where he stood and the loop stands where the walk ended.
+- **The editor's list** shows the animations as moving previews (made once, `tools/scene_editor/pictures/anims`, not in git), says
+  how long each lasts and how far it walks, and leaves out what the scene's memory can't hold (`rooms.txt`).
+- **Names of your own** (your request): right-click a preview. Kept in `tools/scene_editor/names.txt` per model, since one ID can be
+  two movements on his body and his close-up. The lines and the game know only the ID.
+- **First round** (DLL 9dcb68f7e350, two-copy benches `cutscene_moves`): `anim` and `anim_mirror` FAIL, one fault: a walking
+  animation moves the actor's place too (F1536), and we put our own move on top again each frame: about 630 units a frame. Now
+  our copy of the file has its root turned off (F1537), so his place stays and only the body walks, and his place is worked out
+  afresh each frame. `anim_missing` [FORCED FAILURE CASE], `anim_tight` and `paths` PASS.
+- **Second round** (DLL d0156376df8e): every place within 0.1 unit of the editor's in both games, 644 frames of `anim` and 560 of
+  `anim_mirror`; both still FAIL by the test's own check at 536, read after the switch at 539: moved to 520. `paths` (77 s) and
+  `anim_missing` (80 s, with a new line that begins and ends while Sora walks) PASS; that run showed Roxas one frame behind Sora
+  after a line's end: a motion we start takes no step in that frame. He now starts one on. `anim_tight` FAIL by a check of mine
+  in a shot Sora isn't in (he leaves `al_event_114` at 4480): taken out.
+- **Third round** (DLL f39ac23c4347, installed here, deploy exit 0, hash checked): `anim` (90 s), `anim_mirror` (89 s), `anim_missing`
+  [FORCED FAILURE CASE] (81 s) and `anim_tight` (203 s) PASS, no crash. Against the editor, all 1,000 frames of `anim` and
+  `anim_mirror` in both games: 0.1 unit at most, after the editor's own fix below. `paths` not run again: it has no `play` line.
+- **Editor fix, found by that comparison:** in `eh_event_116` it drew Sora facing the wrong way from 100 to 336. A place command
+  doesn't stop a turn that runs (F1539); the editor let it. 21 turns in 13 scenes, 5 of them Sora's. It also turned one frame
+  late. In `--check`, with the game's numbers.
+- **Names, in the real window** (scratch copy, driven by a script): Enter and a click elsewhere save, Esc keeps the old one, empty
+  removes it, the search finds it, the line written has only the ID. The script crashed twice on its own mistakes, not the tool.
+- **'Only this shot' over a loop:** where Sora's play has a loop of the command's own and began before the cut, the game puts him
+  back to the place it took at the start each time the loop comes round (L2470), so a shot's own spot or `hide` was lost there:
+  298 shots of 130 scenes by the files. We now move that kept place too. Bench case ready, not run: `--moves-case shot_loop`
+  (`tt_event_802`, loop at 1067, looked at 1100).
+- Known, left: mirroring a walk that goes sideways (185 of Sora's 5,644 plays, 80 scenes) would come out unlike the editor; no line
+  uses `mirror` today. In the editor a character left where a walk ended is drawn back at its start (327 cases, 68 of them
+  Sora's, 76 scenes, mostly the lion and mermaid worlds); the game is right. Fixed below.
+- **Play at x2 and x4** (your request): a button beside Play goes round x1, x2, x4. In the real window 30, 60 and 120 scene frames a
+  second; `--speed tt_event_806 6000`: 59, 39 and 33 pictures a second, waits of 72 ms at most.
+- **Save left one copy behind:** the mod's own `cutscene_moves.txt` (Mods Manager's `mods/kh2/KH2 Coop`) stayed as deploy.py put it, so a
+  Build would have undone the moves in the game. Save now writes it too; tested on scratch copies.
+- x2 and x4 committed (3cf97cd, you confirmed them in the editor), alone: the rest waits for your look.
+- **Bench `cutscene_moves --moves-case shot_loop`** (your OK; two runs, DLL f39ac23c4347, 92 s each, normal run): 'only this shot' over a
+  loop works, Sora, Roxas and Goofy at their places at 1101-1105 in both games, both times. The verdict is FAIL both times by another
+  thing: 'CUTSCENE MOVES DIFFER' in the log. The games read the new file 0.08 to 0.10 s apart as the scene starts, and the other one's
+  hash came in between; the files were the same (DB26E84F). A log line only (TODO 5.44).
+- **The editor to download** (your request: your friend and anyone else): `py tools/package_editor.py` makes
+  `dist/cutscene-editor-<commit>.zip`, 179 KB: one program, a README and the lists. It needs OpenKH with KH2 extracted, and .NET 8.
+  - First start: a window finds OpenKH (from the game's `panacea_settings.txt`, else the usual places), reads its `mods-manager.yml` for
+    folders put elsewhere, and says what is missing and how to get it (OpenKH, too old, KH2 not extracted, the mod, Roxas's build).
+  - It keeps its own `cutscene_moves.txt` beside it and puts it in the mod at each save. If the mod's is another (an update, someone's
+    file), it asks which to go on with and keeps the other.
+  - OpenKH's parts load from the user's own copy: one of them (`OpenKh.Kh2AnimEmu`) is the PS2 game's code turned into C#, with a dump of
+    its memory, so none go in our download. The script refuses any file it doesn't expect and any folder or user name of this PC.
+  - Tested unzipped in an empty folder: finds everything; no OpenKH, an old one and no extracted files each stop at the window; without the
+    mod it runs with Sora in Roxas's place; a scripted copy moved, saved for the scene and for a shot, and named an animation, with
+    all three files equal. Not tested: another PC, one without .NET 8, another OpenKH release.
+  - Closing the editor now stops the preview maker (1.2 GB, it went on alone).
+- Debt: `__try` 387, hooks 196, private `Read` 0, `shortcut:` 79, all unchanged; lines 60,108 (+196); no copied address.
+- Rows touched: TODO 5.42, 5.44 (new); DECISIONS 'A tool to adjust cutscenes by hand'; LIVENESS_INVENTORY cutscene_twin; VERIFIED_OFFSETS F1536 to
+  F1539, L2454, L2468, L2470, L2472, seven address rows. Next numbers: F1540, L2473, session 123.
+- **Committed after your look** ("They look right to me"), one commit each: 1ac8b41 a shot's own move over a loop, 3ed2eaa Roxas's own
+  animations, 4ab4978 your two scenes, b29b66d turns, 02eca8a any PC, ec380be pictures, 5aee2d2 animations, ba31d25 the download script.
+  Internal for now, no release (your word).
+- **The false 'CUTSCENE MOVES DIFFER'** (TODO 5.44, b2c7e59; DLL 81d25260cfd8, installed here, deploy exit 0): said only when two check
+  packets in a row (2 to 4 s apart) differ. Benches (your OK, normal link): `shot_loop` PASS (91 s), but no packet fell between the two
+  games' reads; repeated until one did: PASS (91 s), a packet in the gap both ways (reads 0.083 s apart), no warning. `broken` [FORCED
+  FAILURE CASE] PASS (83 s): the warning in both games. It came so often because the bench's scene starts near a packet's turn.
+- **A walk's end in the editor** (your request; `Root.cs`, `Scene.Walks`): it drew a walk as part of the pose only, so the next animation
+  began back at the script's place. It now sums the walk as the game does: out of the pose, into the place, step by step (F1536).
+  - Against the recorded game, all frames of `anim`, `anim_mirror` (1,000 each) and `anim_tight` (558 and 537), both games: body 0.1 unit
+    at most, place 0.0. The place was up to 159 off in the middle of a walk before; the body hid it.
+  - All 8,473 changes of animation with no cut and no place command: 215 jumps of over 100 units in 48 scenes gone (al_event_205's
+    Aladdin, the lions). Over 10 units, 339 became 93: nearly all the same before, from animations with no root that start elsewhere, or
+    from a root that starts far off. Twelve grew, up to 425 units (lm_event_904): the game's sum gives that, not seen in the game.
+  - First try held the last key's value: some walks go on along their slope after it (L2473), Aladdin's did.
+  - Speed the same: 30.1 of 30 scene frames, no wait over 27 ms. `--check` has a Roxas in mid-walk (the game's number) and Aladdin.
+  - Not seen in the game: a character who stands where a walk ended after his next animation began. That part is from Ghidra.
+- Debt after b2c7e59: `__try` 387, hooks 196, private `Read` 0, `shortcut:` 79, all unchanged; lines 60,112 (+4); no copied address.
+- Rows touched: TODO 5.42, 5.44 (done); DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS L2473 to L2475. Next numbers:
+  F1540, L2476, session 123.
+- Not committed: the walk's end, waits for your look (video sent).
