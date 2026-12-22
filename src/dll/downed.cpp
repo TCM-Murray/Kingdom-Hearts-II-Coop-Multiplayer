@@ -93,7 +93,6 @@ constexpr float kGetUpFrom = 119.0f, kGetUpBlend = 8.0f;
 // 253 has 288 frames (F1302) and stops on its last one: done there, not at the 5.5 s cap (which ended every get-up
 // before, 0.7 s after he stood still).
 constexpr float kGetUpLast = 287.0f;
-constexpr std::uintptr_t kWeaponFlags = 0x124;     // 0x400 set = put away
 constexpr std::uint8_t kDecodeHandleBytes[] = {0x85, 0xC9, 0x75, 0x03, 0x33, 0xC0, 0xC3};
 constexpr std::uintptr_t kWeaponAppearFx = 0x3D6A90;  // (owner actor): every weapon appears with its effect
 constexpr std::uint8_t kWeaponAppearFxBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83,
@@ -209,7 +208,7 @@ bool WeaponsOut(std::uintptr_t actor, bool putAway) {
     bool out = false;
     for (int i = 0; i < 2; ++i) {
         std::uintptr_t w = *reinterpret_cast<const volatile std::uintptr_t*>(actor + game::kActorWeapons + 8 * i);
-        if (!w || (*reinterpret_cast<const volatile std::uint32_t*>(w + kWeaponFlags) & 0x400)) continue;
+        if (!w || (*reinterpret_cast<const volatile std::uint32_t*>(w + game::kActorFlags124) & 0x400)) continue;
         out = true;
         if (!putAway) continue;
         std::uintptr_t handler =

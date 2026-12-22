@@ -95,7 +95,6 @@ constexpr std::uint32_t kStatusMagic = 0x5332484B;  // "KH2S"
 constexpr std::uintptr_t kMpCur = 0x180, kMpMax = 0x184, kMpCharge = 0x1C0;  // in the block; charge f32 > 0 = recharging
 constexpr int kStatMp = 32;
 constexpr std::uint32_t kDownBit = 4;               // actor+0x9B8 bit 2: KO'd
-constexpr std::uintptr_t kReviveFlags = 0x6C8;      // bit 14: an HP gain revives (exe+0x3D2EB0)
 constexpr std::uintptr_t kRevive = 0x3C3C30;        // (actor, gain) -> scaled gain: clears the KO, motion 54 -> 55
 constexpr std::uint8_t kThinkBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x81, 0xB8, 0x09, 0x00, 0x00};
 // Party swaps.
@@ -633,7 +632,7 @@ void ApplyStatus(std::uintptr_t a, const Member& m) {
     std::uintptr_t st = StatsOf(a);
     if (!st) return;
     std::uint32_t probe = 0;
-    if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + kReviveFlags, &probe) ||
+    if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + game::kActorFlags6C8, &probe) ||
         !ReadAny(a + game::kActorFlags, &probe)) {
         static int logged = 0;  // as the caller's handler: 10 lines at most
         if (logged++ < 10) Log("companion sync: applying the host's status to our companion failed (its stats can't be read)");
@@ -649,7 +648,7 @@ void ApplyStatus(std::uintptr_t a, const Member& m) {
         Log("companion sync: the host's %s is KO'd: ours too (HP %d -> %d, KO %s)", model, hp, after,
             Down(a) ? "yes" : "NO (the game didn't take it)");
     } else if (!m.down && down && m.hp > 0) {  // the game's revive: an HP gain on a KO'd member
-        bool byGain = (ReadAt<std::uint32_t>(a + kReviveFlags) & 0x4000) != 0;
+        bool byGain = (ReadAt<std::uint32_t>(a + game::kActorFlags6C8) & 0x4000) != 0;
         if (byGain) PuppetApplyHp(a, m.hp, 0);
         bool direct = Down(a);
         if (direct) reinterpret_cast<PFN_Revive>(ExeBase() + kRevive)(a, m.hp);

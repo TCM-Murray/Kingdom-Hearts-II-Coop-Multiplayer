@@ -25,6 +25,7 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "game.hpp"
 #include "limit_sync.hpp"
 #include "link_menu.hpp"
 #include "mickey_sync.hpp"
@@ -43,7 +44,6 @@ constexpr std::uintptr_t kTargetPage = 0x228;  // menu+: page 4, the item and Cu
 constexpr std::uintptr_t kPageActors = 0xB80;  // menu+: page 4's actors, 3 slots (L271)
 constexpr std::uintptr_t kPageCount = 0x10, kPageRows = 0x14, kRowSize = 0xC, kRowCommand = 2, kRowState = 5;
 constexpr std::uintptr_t kPageCursor = 0x74;                        // (L321)
-constexpr std::uintptr_t kActorFlags = 0x6C8;  // the build's own checks on a member (L271)
 constexpr std::uint16_t kRowP1 = 797, kRowP2 = 798;                 // openkh_mod/cmd_other_sora.yml
 constexpr int kTextP1 = 0x7F43, kTextP2 = 0x7F44;  // their MessageIds without bit 15 (link_menu.cpp has 0x7F40-0x7F42)
 constexpr int kSoraName = 0x51F;                   // the player's name in the menus, without bit 15 (L2431)
@@ -129,7 +129,7 @@ void TargetRowAfterBuild(std::uintptr_t menu) {
         if (RowCommand(page, i) == id) return;  // the page wasn't refilled this frame: our row is still there
     std::uint32_t flags = 0;
     std::uintptr_t stats = 0;
-    if (!ReadAny(copy + kActorFlags, &flags) || (flags & (1u << 22)) || !ReadAny(copy + game::kActorStats, &stats) || !stats)
+    if (!ReadAny(copy + game::kActorFlags6C8, &flags) || (flags & (1u << 22)) || !ReadAny(copy + game::kActorStats, &stats) || !stats)
         return;
     const auto* actors = reinterpret_cast<const std::uintptr_t*>(menu + kPageActors);
     bool renamed = count > 0 && actors[count - 1] == copy;  // listed by the game (an empty party slot), as "Sora"

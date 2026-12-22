@@ -57,7 +57,7 @@ constexpr std::uintptr_t kPlacePass = 0x39D590;     // (): works out every file'
 constexpr std::uint8_t kPlacePassBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
                                             0x24, 0x18, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56};
 using game::kReaderBusy;
-constexpr std::uintptr_t kWeapon1 = game::kActorWeapons + 8, kWeaponFlags = 0x124;
+constexpr std::uintptr_t kWeapon1 = game::kActorWeapons + 8;
 constexpr std::uint32_t kPutAway = 0x400;
 constexpr std::uint64_t kLoadTimeoutMs = 15000;
 // The crash review's 5.2.3: a build waits for a quiet moment of the copy (PuppetCopyBusy) and 1 s after the last; one
@@ -188,7 +188,7 @@ void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool mo
             }
     }
     g_endedHidden = Fn<std::uint8_t(__fastcall*)(std::uintptr_t)>(kIsHidden)(w) != 0;
-    g_endedFlags = ReadAt<std::uint32_t>(w + kWeaponFlags);
+    g_endedFlags = ReadAt<std::uint32_t>(w + game::kActorFlags124);
     // For the log (the friend's crash 2026-10-25 21:59:48 came right after a visible Keyblade's end): the effects it
     // owns and those reading its .a.us, which the end doesn't stop (form_look stops them for the second Keyblade).
     std::uintptr_t fxFile = 0, fxAt = 0;
@@ -304,7 +304,7 @@ std::uintptr_t Build(std::uintptr_t copy, std::uintptr_t weaponEntry, int kind, 
             ReadAt<std::uintptr_t>(ReadAt<std::uintptr_t>(handler) + 0x88));
         show(handler, w);
     }
-    auto* f = reinterpret_cast<std::uint32_t*>(w + kWeaponFlags);
+    auto* f = reinterpret_cast<std::uint32_t*>(w + game::kActorFlags124);
     *f = (*f & ~kPutAway) | (flags & kPutAway);  // put away (out of battle) as the old one was
     return w;
 }
@@ -499,7 +499,7 @@ void CopyBladeSpawnStep() {
             --g_afterBuild;
             std::uintptr_t w = ReadAt<std::uintptr_t>(copy + game::kActorWeapons);
             Log("copy blade:   a step after the build: Keyblade %p, flags %#x, the copy's motion %d", reinterpret_cast<void*>(w),
-                w ? ReadAt<std::uint32_t>(w + kWeaponFlags) : 0, ReadAt<int>(copy + 0x180));
+                w ? ReadAt<std::uint32_t>(w + game::kActorFlags124) : 0, ReadAt<int>(copy + 0x180));
         }
         std::uint16_t want = g_peerKnown ? g_peerMain : 0;
         bool has = ReadAt<std::uintptr_t>(copy + game::kActorWeapons) != 0;
