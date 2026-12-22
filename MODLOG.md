@@ -6597,10 +6597,17 @@ shot' leaves the move in the other shots; your friend's idea: a list by world. O
 - **Blends (general, the tool):** the game waits at a motion's start frame while it blends in (F1525); the tool ran it at once,
   up to 100 frames early, and popped. Now it waits and blends (3,035 animations).
 - **Broken models, two causes.** At frame 1120 the model is right: the game's own file bends Sora's spine and neck, off camera
-  (L2461). Of 600 body animations of Sora solved at three frames, two bend his head to his chest (the other: `hb_event_106`,
+  (L2461). Of 602 body animations of Sora solved at five frames, two bend his head to his chest (the other: `hb_event_106`,
   4797), both during a close-up. The tool's own fault: OpenKH's emulator lacks pieces of the PS2 code (not in its memory image
-  either), so 73 of 8,534 animations fail and the character stands in the model's stiff pose, most of them Belle's
-  close-ups. It can't be fixed here; the panel now says who is stiff for that reason.
+  either), so 73 of 8,534 animations failed and the character stood in the model's stiff pose, most of them the Beast's close-ups
+  (not Belle's, as I first said). The panel says who is stiff for that reason.
+- **The missing pieces, added** (`Ps2Motion.cs`): eight holes, about 140 PS2 instructions, written from the PC game's routine
+  (L2462) and the PS2 code's own twin branches (F1528, F1529). All 8,534 animations solve now, and those OpenKH could play give exactly
+  its pose. OpenKH puts its own pieces back at the first pose, so ours go in twice.
+- **Half speed (general, the tool, since it was built):** the editor gave the pose code scene frames, it counts 60ths. Every
+  animation moved at half speed and showed only its first half. Fixed; four files of 25, 40 and 60 frames a second too.
+- **Late starts (general, the tool):** 267 animations start at a later frame of their file (F1527); the tool played them from 0.
+- **Lip sync (general, the tool):** it took the Japanese files first; the game plays the English ones (F1530).
 - **'Only this shot':** ticked after a move, it only changed which numbers were shown. Now the move becomes the shot's and the
   scene gets its line from before; undo takes back the tick alone. It works in the shot of that character's last move.
 - **By world:** a checkbox groups the list by world, by name inside one (worst first in the first list); the search finds world
@@ -6616,6 +6623,15 @@ shot' leaves the move in the other shots; your friend's idea: a list by world. O
   one frame later still (F1526); the tool turned a frame early. Fixed, `--check` has the case.
 - On screen: the real panel opened, By world ticked, a world searched, `bb_event_114` opened: nothing cut off, the stiff note reads
   well. You looked at the videos: right.
-- Not checked in the game: the blended pose itself (only its clock), and other scenes than `eh_event_116`.
-- Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1523-F1526, L2461 and `actor+0x198`, `+0x1A0`, `+0x1A4` (new), L1564. `src` unchanged,
-  so no debt counts. Next numbers: F1527, L2462, session 120.
+- **The poses against the running game** (one game, co-op off, a scratch bench that only reads; `bb_event_114`, 05/03 program 1, scene
+  frames 1-2255): 14,032 poses kept with their bone matrices. The editor's own path for every fifth and every seventh frame
+  (2,808 and 2,009 poses, 13 actors): no bone more than 0.2 units off. This run found the speed, the late starts and the lip sync;
+  the old build was up to hundreds of units off. `--check` has three bones of it. Videos sent to you: that scene before / now /
+  in the game, and `bb_event_205`, `he_event_208`, `mu_event_117` before / now. You looked at them: right.
+- **Camera before its first key (general, the tool):** in 85 shots of 65 scenes a camera value's first key comes a few frames after the
+  cut, and OpenKH's curve runs backwards from it: up to 40,000 units away, and in five scenes a negative view angle that crashed the
+  editor (`he_event_105` frame 37). Now the first key's value holds (L2463, not checked in the game).
+- `overlaps.txt` scanned again with the right poses: 174 scenes (162), 120 for a second or more (119); 28 new, 16 gone.
+- Not checked in the game: the camera rule, the blended pose itself (only its clock), and other scenes than `eh_event_116` and `bb_event_114`.
+- Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1523-F1530, L2461-L2463 and `actor+0x198`, `+0x1A0`, `+0x1A4` (new), L1564. `src` unchanged,
+  so no debt counts. Next numbers: F1531, L2464, session 120.

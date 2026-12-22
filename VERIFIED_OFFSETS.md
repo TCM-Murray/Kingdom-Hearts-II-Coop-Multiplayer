@@ -916,6 +916,10 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1455 | The copy spawned as twin row 0x5A5A (its model and `.a.us` loaded in 0x8FC) is a working player copy in both games: it follows its player, wears Sora's form rows through Drives and Reverts and returns to 0x5A5A, and came through the 1000 Heartless and Data Larxene with nothing declined. | two-copy benches `twin_area`, `apart --look`, `larxene_mem --look` | 2026-12-19 |
 | F1523 | The motion controller (`actor+0x158`) counts in 60ths of a second: `actor+0x198` the motion's length, `actor+0x19C` its clock. In a blend, `actor+0x1A0` is the blend's length, `actor+0x1A4` the start frame, and the clock counts from 2 to the blend's length. | One-game bench, `eh_event_116`, the clock read each scene frame | 2026-12-22 |
 | F1524 | A motion that reaches its length goes on from its header's frame return (OpenKH `motion.md`). When the return equals the length, it plays once and stays on its last frame. The code is `exe+0x3C6740`. | One-game bench, `eh_event_116`, the clock read each scene frame | 2026-12-22 |
+| F1527 | A motion's clock (`actor+0x19C`) starts at the header's frame start (OpenKH `motion.md` +0x80; its reader calls it `FrameLoop`). So the motion's length is frame end - frame start. 267 scene animations start later than frame 0. | One-game bench, `bb_event_114`, every bone against the PS2 code's pose | 2026-12-22 |
+| F1528 | A bone that takes another bone's size divides it by its parent's. A bone with no parent copies it. The Beast's close-up body (`H_BB010_TSURU`) needs this. The code is in `exe+0x1D3B80`. | One-game bench, `bb_event_114`, every bone against the PS2 code's pose | 2026-12-22 |
+| F1529 | In a limb of two bones, only a turn constraint of kind 4 counts (kind at +0, bone at u16 +4). It turns the elbow or knee by the place of that bone. | One-game bench, `bb_event_114`, every bone against the PS2 code's pose | 2026-12-22 |
+| F1530 | In English, the game plays the scene animations of `anm/us`. `anm/fm` has the same names, some with the Japanese lip sync. | One-game bench, `bb_event_114`, every bone against the PS2 code's pose | 2026-12-22 |
 
 ### Spawning, targeting and enemy removal
 
@@ -2535,6 +2539,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The factory hands a crowd's controller back:** (L2276): for a type-22 object the factory `exe+0x3DF930` goes by sub-kind (`+5`): 2 calls `exe+0x425990` (adds 49 members), 3 the area setup `exe+0x427570` (one area); each returns the controller `exe+0x41F7C0` finds, built only when none exists. Sub-kinds per 00objentry: 0x556 is 3, 0x557 is 2. Source: Ghidra, 2026-12-07. To verify: the controller's address live against F1166's.
 - **The capture's motion lookup:** (L2289): the capture `exe+0x3C6CC0(source + 0x158, ...)` plays the entry `exe+0x3C7C50` picks (the id unchecked when the set's +0xC bit 0 is clear, `exe+0x40D7D0`), looked up in +0x160 then +0x158 (`exe+0x40D7A0`: entry n by `exe+0x3A6420` with any type, 0 past the count); a null entry faults (F690). Source: Ghidra 2026-12-09. To verify: a missing motion captured with no check, faulting.
 - **What a motion does at its end:** (L2459): Confirmed: see F1524.
+- **The code that solves a motion's pose:** (L2462): Confirmed: the size and turn rules of `exe+0x1D3B80`, see F1528 and F1529. It turns an interpolated motion into bone matrices (FK, constraints, IK). `exe+0x1C3A30` does it for a blend of two; `exe+0x1D60F0` looks like a variant. Source: Ghidra 2026-12-22. To verify: the bone matrices during a blend, against the cutscene editor's.
 
 ### Spawning, targeting and enemy removal
 
@@ -3293,6 +3298,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A mirrored actor:** (L2456): Confirmed: a negative x, see F1520. The rest: the matrix build `exe+0x3CCB90` multiplies the matrix rows by the scale vector `actor+0x30..+0x38`, sign kept. Source: Ghidra 2026-12-22. To verify: a negative y or z on a scene actor.
 - **A blended scene animation waits:** (L2460): Confirmed: see F1525.
 - **Bodies bent off camera:** (L2461): a scene animation can hold a body in an impossible pose where the camera doesn't show it. `EPO50403E` (`po_event_504`, frame 1120) keeps Sora's spine bone 65 at -93 degrees and his neck bone 137 at -158, so a twin beside him is bent too. Source: the animation file, 2026-12-22. To verify: a screenshot of that shot in the game with the twin in view.
+- **A scene camera before its first key:** (L2463): a camera value (SetCameraData, keys in 512ths of a second) likely holds its first key's value until that key. OpenKH's `GetCameraValue` extrapolates there, up to 40,000 units off in 85 shots. Source: the scene files, 2026-12-22. To verify: `he_event_105` frames 37 to 45 in the game, the camera read each frame.
 
 ### Title, saves and story progress
 
