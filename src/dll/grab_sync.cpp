@@ -164,7 +164,6 @@ constexpr std::uintptr_t kMoveToSpace = 0x3B9AC0;   // (actor, float, flag): the
 constexpr std::uintptr_t kCameraStart = 0x3DB2F0;   // (owner, 4-letter name, target or 0)
 constexpr std::uintptr_t kShotBase = 0xB64F90;      // research: the running shot's base matrix pointer (L282)
 constexpr std::uintptr_t kShotEye = 0x740A88, kShotLook = 0x740A98;  // research: its camera's eye and look-at (L282)
-constexpr std::uintptr_t kPlace = 0x3B64D0;         // (actor, float[4]): trap_obj_set_pos (1/148, exe+0x42B800)
 constexpr std::uintptr_t kHitback = 0x3D4960;       // (actor, float[4], float power): trap_obj_hitback (1/146, exe+0x42B720)
 // trap_camera_reset (1/295, no arguments) is run through the game's own trap: exe+0x430B60 = exe+0x165A40(the camera).
 // trap_camera_watch (1/207, exe+0x430B80; F390) = these three on a 24-byte target {handle, mode, handle, -1, ...}:
@@ -1953,7 +1952,7 @@ void Apply(const Event& e) {
                 std::memcpy(v, e.v, sizeof(v));
                 g_dirTraceUntil = g_frame + 12;  // the trace from the place on, through the capture (TODO 1.367)
                 DirTrace(sora, "before the script place");
-                reinterpret_cast<PFN_Vec>(exe + kPlace)(sora, v);
+                reinterpret_cast<PFN_Vec>(exe + game::kPlace)(sora, v);
                 std::memcpy(g_stream.wrote, reinterpret_cast<const float*>(sora + 0x640 + 0x30), sizeof(g_stream.wrote));
                 g_stream.wroteAngle = *reinterpret_cast<const float*>(sora + 0x640 + 0x4C);
                 DirTrace(sora, "after the script place");
@@ -1966,7 +1965,7 @@ void Apply(const Event& e) {
             case kOpArenaPlace: {  // the host's script placed its Sora in a changed arena: ours goes there too
                 float v[4];
                 std::memcpy(v, e.v, sizeof(v));
-                reinterpret_cast<PFN_Vec>(exe + kPlace)(sora, v);
+                reinterpret_cast<PFN_Vec>(exe + game::kPlace)(sora, v);
                 IdleUnlessCarpet(sora, "our Sora placed in the changed arena");
                 break;
             }
@@ -2449,7 +2448,7 @@ void SendParkedArena() {
         __try {
             float v[4];
             std::memcpy(v, p.e.v, sizeof(v));
-            reinterpret_cast<PFN_Vec>(ExeBase() + kPlace)(ours, v);
+            reinterpret_cast<PFN_Vec>(ExeBase() + game::kPlace)(ours, v);
             IdleUnlessCarpet(ours, "our Sora placed in the changed arena");
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
@@ -2631,7 +2630,7 @@ void JumpFollowRepeat(int index, const std::uint64_t* args, int actorArg, std::u
             at[0] += f[0] * kJumpSide;
             at[2] += f[2] * kJumpSide;
             __try {
-                reinterpret_cast<PFN_Vec>(ExeBase() + kPlace)(follower, at);
+                reinterpret_cast<PFN_Vec>(ExeBase() + game::kPlace)(follower, at);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 ok = false;
             }
@@ -3256,7 +3255,7 @@ void BringOtherSora(std::uintptr_t by, std::uintptr_t moved, std::uintptr_t othe
         Queue(e);
     } else {  // our Sora goes there, standing as the warp leaves the party
         __try {
-            reinterpret_cast<PFN_Vec>(ExeBase() + kPlace)(ours, e.v);
+            reinterpret_cast<PFN_Vec>(ExeBase() + game::kPlace)(ours, e.v);
             IdleUnlessCarpet(ours, "our Sora brought along by a party warp");
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             Log("grab sync: placing our Sora for %s's party warp failed (exception)", Model(by));
