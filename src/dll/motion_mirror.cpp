@@ -227,9 +227,10 @@ struct Unnumbered {
     std::uint8_t role;
     std::uint32_t at;  // when it was played (our clock)
     int frames;
+    live::Held targetHeld, sourceHeld;
 };
 Unnumbered g_unnumbered[8];
-std::uint32_t g_numberedLate = 0, g_neverNumbered = 0;
+std::uint32_t g_numberedLate = 0, g_neverNumbered = 0, g_numberSourceGone = 0, g_numberTargetGone = 0;
 
 // Receiver.
 struct Pending {
@@ -1264,7 +1265,7 @@ void OnCapture(std::uintptr_t* motionSet, std::uintptr_t target, int motion, flo
     if (!e.sourceNet) {
         for (Unnumbered& u : g_unnumbered)
             if (!u.source) {
-                u = {e, target, source, role, AvatarLinkNowMs(), 0};
+                u = {e, target, source, role, AvatarLinkNowMs(), 0, live::TakeActor(target), live::TakeActor(source)};
                 return;
             }
     }
@@ -1274,12 +1275,22 @@ void OnCapture(std::uintptr_t* motionSet, std::uintptr_t target, int motion, flo
 }
 
 // Each frame: the captures waiting for their source's number go once it has one, or after kNumberFrames as they are.
+// A source freed meanwhile gets none (its address could name another actor): its capture goes now, as it is.
 void SendNumbered() {
     for (Unnumbered& u : g_unnumbered) {
         if (!u.source) continue;
-        u.e.sourceNet = g_host ? WorldSyncNetIdOf(u.source, &u.e.sourceInstance)
-                               : WorldSyncBoundTo(u.source, &u.e.sourceInstance);
-        if (!u.e.sourceNet && ++u.frames < kNumberFrames) continue;
+        if (!live::Kept(u.targetHeld, u.target, live::kTestCaptureTarget)) {  // nobody left to show it on
+            if (g_numberTargetGone++ < 10) Log("motion mirror: captured motion %d not sent: its Sora or companion is gone", u.e.motion);
+            u.source = 0;
+            continue;
+        }
+        const bool here = live::Kept(u.sourceHeld, u.source, live::kTestCaptureSource);
+        if (!here && g_numberSourceGone++ < 10)
+            Log("motion mirror: captured motion %d on %s: its source is gone before it had a number", u.e.motion, Model(u.target));
+        u.e.sourceNet = !here  ? 0
+                        : g_host ? WorldSyncNetIdOf(u.source, &u.e.sourceInstance)
+                                 : WorldSyncBoundTo(u.source, &u.e.sourceInstance);
+        if (here && !u.e.sourceNet && ++u.frames < kNumberFrames) continue;
         if (u.e.sourceNet)
             ++g_numberedLate;
         else
@@ -3124,14 +3135,15 @@ void MotionMirrorFrame() {
     }
     if (seen == g_statsSeen) return;
     g_statsSeen = seen;
-    Log("motion mirror: sent %u (spells %u; captures that waited for their source's number %u, sent without one %u), "
+    Log("motion mirror: sent %u (spells %u; captures that waited for their source's number %u, sent without one %u, "
+        "source gone meanwhile %u, target gone %u), "
         "played %u (captures from our copy paired with the host's source %u, frames one waited for the pairing %u), "
         "spells cast on the copy %u (let go %u), not played %u, copies' attacks dropped %u, copy spell attacks %u "
         "(hits stopped %u), Limit attacks with no Limit here stopped %u; companions' hit effects %s: sent %u, played %u, "
         "our own not drawn %u; our Limit preload held %u times; Limit hit effects %s: sent %u, made %u, not made %u, "
         "holders filled %u (triggers %s); Limit script effects %s: starts sent %u, end calls sent %u, made %u, not made "
         "%u, end calls run %u, not run %u", g_sent, g_spellsSent, g_numberedLate,
-        g_neverNumbered, g_played, g_sourcePaired, g_sourceWaits, g_spellsCast, g_castTriggers, g_skipped,
+        g_neverNumbered, g_numberSourceGone, g_numberTargetGone, g_played, g_sourcePaired, g_sourceWaits, g_spellsCast, g_castTriggers, g_skipped,
         g_attacksDropped, g_quietMade, g_quietHits, g_limitlessHits, g_hitsOn ? "on" : "OFF", g_hitsSent, g_hitsPlayed,
         g_hitsDropped, g_preloadHolds, g_limitFxHits ? "on" : "off", g_limitHitsSent, g_limitHitsPlayed,
         g_limitHitsSkipped, g_limitFxFills, g_limitFxTriggers ? "on" : "off", g_limitFxScript ? "on" : "off",

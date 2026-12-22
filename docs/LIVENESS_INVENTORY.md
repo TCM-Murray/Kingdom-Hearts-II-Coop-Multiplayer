@@ -165,11 +165,11 @@ every use, or the pointer is only compared.
 **motion_mirror.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :222 g_unnumbered[] .target, .source | actor | ptr | R10+R8+R5 | Queue :765, then ObjId :487 | :1246 (5 frames) | Y |
+| :222 g_unnumbered[] .target, .source | actor | ptr + stamp each | R12 | taken when queued; `live::Kept` in SendNumbered (2026-12-22): target gone = the capture is dropped, source gone = it goes at once without a number, as when its 5 frames are over | :1246 (5 frames) | N |
 | :248 g_kept[] .actor, .bank | actor + motion bank | ptr | R8+R4 | PlaysSentMotion :1489, MotionMirrorKeeps :2706 | :2754, only when seen again; not at a room change | N |
 | :248 g_kept[].ride (+ rideObj) | actor (board) | ptr + objId | R6+R2 | IsSource :1833 | :2522 (room or copy gone) | N |
 | :272 g_limitFxPax, g_limitFxEntry | PAX + file entry | ptr + entry + room + load epoch | R6 (map id and load epoch; `2e24145`)+R2+R9 | LimitFxLive :1617 | EndLimitFx :1643 | N |
-| :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9 (no take, as g_theirFx); record R2; owner R10+R5 (:846) | FxPart :779, PollOurFx :936, HolderKeeps :1890 (`live::HolderKeeps`) | end calls; our Limit over | Y (owner) |
+| :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9 (no take, as g_theirFx); record R2; owner R5: used only by its start, sent the frame it's noted or the next | FxPart :779, PollOurFx :936, HolderKeeps :1890 (`live::HolderKeeps`) | end calls; our Limit over | N |
 | :320 g_theirFx[] | effect instance, record, part | ptr | R6+R2+R9 (no take: a remake check could only count, as world_mirror's; 8.15) | LimitFxLive, HolderKeeps, FxPart | EndLimitFx :1643 | N |
 | :378 g_ourShots[] | effect instance (shot) | handle + part + obj + room + time | R3+R6+R5 (no take, as g_theirFx) | FxPart on the decoded handle | timeouts | N |
 | :388 g_theirShots[] (+ .copy) | effect instance; copy actor | ptr | R6+R2+R4+R5; copy R8 (no take, as g_theirFx) | ShotStill :2004 | 3 s / 10 s | N |
