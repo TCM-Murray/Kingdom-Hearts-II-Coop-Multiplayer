@@ -1012,12 +1012,16 @@ void DrainReceive() {
             FeaturesPacket f;
             std::memcpy(&f, buf, sizeof(f));
             if (!SameBuild(f.version, f.build)) continue;
-            static std::uint32_t s_movesSaid = 0;  // the difference already logged
-            std::uint32_t differ = f.moves ^ CutsceneTwinMovesHash();
-            if (differ && differ != s_movesSaid)
+            // Said once, when two packets in a row show it: a changed file is read as a scene starts, in one game a moment
+            // before the other, and a packet in between still has the old one (TODO 5.44).
+            static std::uint32_t s_movesDiffer = 0;
+            static int s_movesTimes = 0;
+            const std::uint32_t differ = f.moves ^ CutsceneTwinMovesHash();
+            s_movesTimes = differ == s_movesDiffer ? s_movesTimes + 1 : 1;
+            s_movesDiffer = differ;
+            if (differ && s_movesTimes == 2)
                 Log("avatar link: CUTSCENE MOVES DIFFER: cutscene_moves.txt is not the same on the other PC, so characters "
                     "stand in other places there. Copy the same KH2 Coop folder to both PCs.");
-            s_movesSaid = differ;
             if (f.bits == g_peerFeatureBits) continue;
             g_peerFeatureBits = f.bits;
             if (f.bits == g_featureBits) {
