@@ -7,8 +7,9 @@ using static OpenKh.Kh2.Ard.Event;
 namespace SceneEditor;
 
 // Where an actor is at a frame, in the script's axes. Along: the facing its place was given with, before any Turn.
-public record struct Spot(bool Shown, Vector3 At, float Facing, float Along, string Motion, float MotionFrame, bool Loops,
-                          int Holder, int Bone, short[] Parts);
+// Blend: how far the motion has come in, out of Before (the one played until then, where it stopped); 1: all the way.
+public record struct Spot(bool Shown, Vector3 At, float Facing, float Along, string Motion, float MotionFrame,
+                          float Blend, string Before, float BeforeFrame, int Holder, int Bone, short[] Parts);
 
 // One cutscene of a room file. Everything is worked out from the script for any frame, so the timeline can jump.
 public class Scene
@@ -64,17 +65,32 @@ public class Scene
     public int Turns() => Script.OfType<Turn>().Count(t => IsSora(NameOf(t.PutId)));
     List<IEventEntry> Script => script ??= Read(new MemoryStream(bytes));
 
-    public Spot At(int id, int frame)
+    SeqPlayAnimation Plays(int id, int frame)  // null: not in the scene then
     {
         var play = Script.OfType<SeqPlayAnimation>().Where(p => p.ActorId == id && p.FrameStart <= frame).MaxBy(p => p.FrameStart);
         var leave = Script.OfType<SeqActorLeave>().Where(p => p.ActorId == id && p.Frame <= frame).MaxBy(p => p.Frame);
-        if (play == null || leave != null && leave.Frame > play.FrameStart) return default;  // the first play makes it
-        var spot = new Spot { Shown = true, Motion = play.Path, Holder = -1 };
+        return play == null || leave != null && leave.Frame > play.FrameStart ? null : play;  // the first play makes it
+    }
 
-        float t = frame - play.FrameStart + play.MotionStartFrame;
-        spot.Loops = play.LoopEnd <= play.LoopStart;  // no loop of its own: the motion's
-        spot.MotionFrame = spot.Loops || t < play.LoopEnd ? t
-            : play.LoopStart + (t - play.LoopStart) % (play.LoopEnd - play.LoopStart);
+    // The motion's frame, as the game counts it (exe+0x3C8A40, exe+0x3C6740, exe+0x2D1C80): a motion that blends in waits
+    // at its start until it's all the way in. No loop of the command's own: the motion's (Poser.Wrap).
+    public static (float Frame, float Blend) Clock(SeqPlayAnimation play, int frame, bool blends)
+    {
+        int gone = frame - play.FrameStart, wait = blends && play.BlendFrame > 1 ? play.BlendFrame - 1 : 0;
+        float t = Math.Max(0, gone - wait) + play.MotionStartFrame;
+        // The command's loop goes by the scene's own count, which starts the whole blend early (one frame behind the motion).
+        float over = gone - play.BlendFrame + play.MotionStartFrame - play.LoopEnd;
+        if (play.LoopEnd > play.LoopStart && over > 0) t = play.LoopStart + 1 + (over - 1) % (play.LoopEnd - play.LoopStart);
+        return (t, gone < wait ? (gone + 1f) / play.BlendFrame : 1);
+    }
+
+    public Spot At(int id, int frame)
+    {
+        if (Plays(id, frame) is not { } play) return default;
+        var last = play.BlendFrame > 1 ? Plays(id, play.FrameStart - 1) : null;  // just made: nothing to blend out of
+        var spot = new Spot { Shown = true, Motion = play.Path, Holder = -1 };
+        (spot.MotionFrame, spot.Blend) = Clock(play, frame, last != null);
+        if (spot.Blend < 1) (spot.Before, spot.BeforeFrame) = (last.Path, Clock(last, play.FrameStart - 1, false).Frame);
 
         Stand(id, frame, ref spot);
 

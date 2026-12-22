@@ -173,6 +173,15 @@ class Editor : Form
         var back = new MovesFile(path).Of("c");
         if (back.Of("roxas", 29).Side != 90 || back.Of("roxas", 30).Side != -70 || back.Of("roxas", 60).Side != 90 || !back.Of("roxas", 30).Mirror || back.Of("roxas", 29).Mirror || back.CloseUps != "sora")
             throw new Exception("the shot's line isn't read back");
+        // The motion's clock: played once and held, back to its return frame, a wait while it blends in, the command's own loop.
+        var play = new OpenKh.Kh2.Ard.Event.SeqPlayAnimation { FrameStart = 100, MotionStartFrame = 5, LoopStart = -1, LoopEnd = -1, BlendFrame = 10 };
+        var loop = new OpenKh.Kh2.Ard.Event.SeqPlayAnimation { FrameStart = 100, LoopStart = 40, LoopEnd = 130 };
+        var mixed = new OpenKh.Kh2.Ard.Event.SeqPlayAnimation { FrameStart = 100, LoopStart = 26, LoopEnd = 75, BlendFrame = 5 };  // as eh_event_116 played it in the game
+        if (Poser.Wrap(90, 60, 60) != 60 || Poser.Wrap(60, 60, 0) != 0 || Poser.Wrap(110, 100, 40) != 50 || Poser.Wrap(59, 60, 0) != 59
+            || Scene.Clock(play, 104, true) != (5, 0.5f) || Scene.Clock(play, 110, true) != (6, 1) || Scene.Clock(play, 104, false) != (9, 1) || Scene.Clock(loop, 240, false) != (50, 1)
+            || Scene.Clock(loop, 230, false) != (130, 1) || Scene.Clock(loop, 231, false) != (41, 1) || Scene.Clock(loop, 320, false) != (130, 1)
+            || Scene.Clock(mixed, 180, true) != (76, 1) || Scene.Clock(mixed, 181, true) != (27, 1))
+            throw new Exception("the motion's clock");
         // A flip leaves the body's middle where it was, and flipping twice gives the line back.
         var spot = new Spot { At = new(10, 0, 20), Facing = -125, Along = 30 };
         var (line, middle) = (new Placing(80, 40, 0, 15), new Vector3(60, 0, -25));

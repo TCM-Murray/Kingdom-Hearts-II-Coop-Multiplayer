@@ -26,7 +26,7 @@ public class Poser
     readonly IDataContent content;
     long uses;
     public bool Quiet;
-    public int Motions = 1;  // kept per actor; the stage has the next ones ready while it plays
+    public int Motions = 2;  // kept per actor, for a blend; the stage has the next ones ready while it plays
     public Poser(IDataContent content) => this.content = content;
     public void Clear() => clips.Clear();
 
@@ -52,17 +52,33 @@ public class Poser
         return clip;
     }
 
+    // null: no such file, or one OpenKH's emulator can't play (73 of the 8534 in Sora's scenes: it lacks a piece of the code).
     public Matrix4x4[] Bones(int id, string model, string folder, Spot spot)
     {
+        var bones = Solve(id, model, folder, spot.Motion, spot.MotionFrame);
+        if (spot.Blend >= 1 || bones == null || Solve(id, model, folder, spot.Before, spot.BeforeFrame) is not { } from) return bones;
+        return from.Zip(bones, (a, b) => Mix(a, b, spot.Blend)).ToArray();
+    }
+
+    static Matrix4x4 Mix(Matrix4x4 a, Matrix4x4 b, float n) =>
+        Matrix4x4.Decompose(a, out var s, out var r, out var t) && Matrix4x4.Decompose(b, out var s2, out var r2, out var t2)
+            ? Matrix4x4.CreateScale(Vector3.Lerp(s, s2, n)) * Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(r, r2, n)) * Matrix4x4.CreateTranslation(Vector3.Lerp(t, t2, n))
+            : Matrix4x4.Lerp(a, b, n);
+
+    // Past its end a motion goes on from its return frame, as the game's clock does (exe+0x3C6740); one that returns to its
+    // end is played once and stays there.
+    public static double Wrap(double t, double end, double back) => t < end ? t : back < end ? back + (t - end) % (end - back) : end;
+
+    Matrix4x4[] Solve(int id, string model, string folder, string motion, double t)
+    {
         bool made = false;
-        var clip = clips.GetOrAdd((id, spot.Motion), _ => { made = true; return new(() => Make(model, folder, spot.Motion)); }).Value;
+        var clip = clips.GetOrAdd((id, motion), _ => { made = true; return new(() => Make(model, folder, motion)); }).Value;
         clip.Used = Interlocked.Increment(ref uses);
         if (made)
             foreach (var old in clips.Where(c => c.Key.Actor == id && c.Value.IsValueCreated).OrderByDescending(c => c.Value.Value.Used).Skip(Motions))
                 clips.TryRemove(old.Key, out _);
         if (clip.Pose == null) return null;
-        double t = spot.MotionFrame, end = clip.Pose.FrameEnd, loop = clip.Pose.FrameLoop;
-        if (t > end) t = spot.Loops && end > loop ? loop + (t - loop) % (end - loop) : end;
+        t = Wrap(t, clip.Pose.FrameEnd, clip.Pose.FrameCount);  // FrameCount is the file's "frame return" (OpenKH's anb.md)
         if (clip.Done.TryGetValue(t, out var bones)) return bones;
         lock (clip)
         {
