@@ -14,7 +14,11 @@
       <HintPath>$(OpenKh)\Apps\%(Identity).dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <AssemblyMetadata Include="OpenKh" Value="$(OpenKh)" />
-    <AssemblyMetadata Include="Repo" Value="$(MSBuildProjectDirectory)\..\.." />
+    <!-- Packed: the version to download (tools/package_editor.py) knows no folder of this PC. -->
+    <AssemblyMetadata Include="OpenKh" Value="$(OpenKh)" Condition="'$(Packed)' == ''" />
+    <AssemblyMetadata Include="Repo" Value="$(MSBuildProjectDirectory)\..\.." Condition="'$(Packed)' == ''" />
+    <AssemblyMetadata Include="OpenKh;Repo" Value="" Condition="'$(Packed)' != ''" />
+    <AssemblyMetadata Include="Release" Value="$([System.IO.File]::ReadAllText('$(OpenKh)\openkh-release').Trim())" Condition="Exists('$(OpenKh)\openkh-release')" />
+    <AssemblyMetadata Include="Release" Value="" Condition="!Exists('$(OpenKh)\openkh-release')" />
   </ItemGroup>
 </Project>

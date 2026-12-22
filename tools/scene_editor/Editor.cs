@@ -8,9 +8,7 @@ namespace SceneEditor;
 // The panel beside the stage: pick a scene, drag the timeline, move a character, save.
 class Editor : Form
 {
-    static readonly string MovesPath = Path.Combine(Program.Repo, "openkh_mod", "cutscene_moves.txt");
-    static readonly string CheckedPath = Path.Combine(Program.Repo, "tools", "scene_editor", "checked.txt");
-    static readonly string InstalledPath = Path.Combine(Program.OpenKh, "mod", "kh2", "dll", "cutscene_moves.txt");
+    static readonly string CheckedPath = Path.Combine(Program.Home, "checked.txt");
     static readonly Dictionary<string, string> Known = new()
     {
         ["roxas"] = "Roxas", ["sora"] = "Sora", ["P_EX020"] = "Donald", ["P_EX030"] = "Goofy",
@@ -19,14 +17,14 @@ class Editor : Form
 
     readonly Stage stage;
     readonly List<Scene> scenes;
-    readonly MovesFile file = new(MovesPath);
-    readonly HashSet<string> looked = new(File.Exists(CheckedPath) ? File.ReadAllLines(CheckedPath) : Array.Empty<string>());
+    readonly MovesFile file = new(Program.Moves);
+    readonly HashSet<string> looked = Looked();
     readonly ComboBox filter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
     readonly TextBox search = new() { PlaceholderText = "Search: tt_event_802, P_EX030...", Dock = DockStyle.Top };
     readonly ListBox list = new() { Dock = DockStyle.Fill, IntegralHeight = false, FormattingEnabled = true };
     readonly TrackBar time = new() { Dock = DockStyle.Top, TickStyle = TickStyle.None, LargeChange = 30 };
     readonly CheckBox byWorld = new() { Text = "By world", Dock = DockStyle.Top, Height = 22 };
-    readonly Label where = new() { Dock = DockStyle.Top, Height = 54 };
+    readonly Label where = new() { Dock = DockStyle.Top, Height = 54, Text = "Pick a cutscene in the list above. It shows in the other window." };
     readonly ComboBox who = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
     readonly NumericUpDown[] boxes = Enumerable.Range(0, 4).Select(i => new NumericUpDown
         { Minimum = i == 3 ? -360 : -5000, Maximum = i == 3 ? 360 : 5000, Increment = 5, Width = 80 }).ToArray();
@@ -64,9 +62,7 @@ class Editor : Form
         OpenKh.Game.Config.DebugMode = false;
         OpenKh.Game.Config.ResolutionBoost = 2;
 
-        using var rows = File.OpenRead(Path.Combine(Program.OpenKh, "data", "kh2", "00objentry.bin"));
-        var names = Objentry.Read(rows).ToDictionary(o => (int)o.ObjectId, o => o.ModelName);
-        var scenes = Scene.All(Path.Combine(Program.OpenKh, "data", "kh2", "ard", "us"), names);
+        var scenes = Scenes();
         Console.WriteLine($"{scenes.Count} scenes with Sora, {scenes.Count(CloseUp)} with a close-up of Sora");
         if (args.FirstOrDefault() == "--survey")
         {
@@ -75,7 +71,7 @@ class Editor : Form
             foreach (var s in scenes.Where(s => s.ClosesWithoutPlace())) Console.WriteLine($"  {s.Name}: a close-up of Sora with no place of its own");
             return 0;
         }
-        using var stage = new Stage(Program.OpenKh) { OffScreen = args.Length > 0 };
+        using var stage = new Stage() { OffScreen = args.Length > 0 };
         if (args.FirstOrDefault() == "--speed")
         {
             var (from, times, gaps, shown, clock, last) = (int.Parse(args[2]), int.Parse(args.ElementAtOrDefault(3) ?? "1"), new List<double>(), new HashSet<int>(), new System.Diagnostics.Stopwatch(), 0.0);
@@ -100,7 +96,7 @@ class Editor : Form
         if (args.FirstOrDefault() == "--shot")
         {
             var frames = new Queue<int>(args[2].Split(',').Select(int.Parse));
-            var moves = new MovesFile(MovesPath);
+            var moves = new MovesFile(Program.Moves);
             stage.BeforeFrame = () =>
             {
                 if (stage.Scene == null) { stage.Load(scenes.First(s => s.Name == args[1])); stage.Moves = moves.Of(args[1]); }
@@ -124,12 +120,21 @@ class Editor : Form
         return 0;
     }
 
+    static List<Scene> Scenes()
+    {
+        using var rows = File.OpenRead(Path.Combine(Program.Folders.Data, "00objentry.bin"));
+        return Scene.All(Path.Combine(Program.Folders.Data, "ard", "us"), Objentry.Read(rows).ToDictionary(o => (int)o.ObjectId, o => o.ModelName));
+    }
+    static List<Scene> Some(List<Scene> scenes, string what) => what.Split('/') is [var k, var n]  // a part, or names
+        ? scenes.Where((_, i) => i % int.Parse(n) == int.Parse(k)).ToList() : scenes.Where(s => what.Split(',').Contains(s.Name)).ToList();
+
+    static HashSet<string> Looked() => new(File.Exists(CheckedPath) ? File.ReadAllLines(CheckedPath) : Array.Empty<string>());
+
     // --scan: with everyone at the automatic spots, prints overlaps.txt's lines.
     static int Scan(Stage stage, List<Scene> scenes, string what)
     {
         var part = what.Split('/');
-        var some = part.Length == 2 ? scenes.Where((_, i) => i % int.Parse(part[1]) == int.Parse(part[0])).ToList()
-            : scenes.Where(s => what.Split(',').Contains(s.Name)).ToList();
+        var some = Some(scenes, what);
         int next = 0;
         stage.BeforeFrame = () =>
         {
@@ -153,6 +158,42 @@ class Editor : Form
     }
 
     // Where the bench saw the DLL put Roxas and Goofy (cutscene_moves, 2026-12-22), and the file kept as it was.
+    // The downloaded version's: OpenKH's folders as its settings give them, and one cutscene_moves.txt for editor and mod.
+    static void CheckSetup()
+    {
+        var at = Directory.CreateTempSubdirectory("editor").FullName;
+        string In(params string[] parts) => Path.Combine(parts.Prepend(at).ToArray());
+        try
+        {
+            void Is(bool so, string what) { if (!so) throw new Exception("setup: " + what); }
+            Is(new Folders(at) is var plain && plain.Data == In("data", "kh2") && plain.Mod == In("mod", "kh2") && plain.Mods == In("mods", "kh2"), "OpenKH's own folders");
+            File.WriteAllText(In("mods-manager.yml"), "extractedGameDataPath: E:\\my files: kh\r\ninstalledModsPath: 'F:\\m'\r\ncompiledModPath: \r\nregionId: 0\r\n");
+            Is(new Folders(at) is var moved && moved.Data == @"E:\my files: kh\kh2" && moved.Mod == In("mod", "kh2") && moved.Mods == @"F:\m\kh2", "folders put elsewhere");
+            File.Delete(In("mods-manager.yml"));
+            Is(new Folders(at).ModMoves().Length == 0, "no mod");
+            foreach (var d in new[] { In("mods", "kh2", "someone", "coop"), In("mod", "kh2", "dll"), In("own") }) Directory.CreateDirectory(d);
+            var (own, start, mod, built) = (In("own", "cutscene_moves.txt"), In("own", "start.txt"), In("mods", "kh2", "someone", "coop", "cutscene_moves.txt"), In("mod", "kh2", "dll", "cutscene_moves.txt"));
+            File.WriteAllText(start, "start\n");
+            void Take(bool? mods) => Setup.TakeMoves(own, new Folders(at).ModMoves(), start, () => mods ?? throw new Exception("setup: it asks without a reason"));
+            bool All(string text) => new[] { own, mod, built }.All(f => !File.Exists(f) || File.ReadAllText(f).Trim() == text);
+            int Others() => Directory.GetFiles(In("own")).Length - 2;
+            Take(null);
+            Is(All("start") && File.Exists(own), "a first start without the mod's file");
+            File.Delete(own);
+            File.WriteAllText(mod, "mod 1\r\n");
+            Take(null);
+            Is(All("mod 1") && Others() == 0, "a first start with the mod's file");
+            Take(null);
+            File.WriteAllText(mod, "mod 2\n");
+            Take(true);
+            Is(All("mod 2") && Others() == 1 && Directory.GetFiles(In("own"), "*_mine_*").Any(f => File.ReadAllText(f).Trim() == "mod 1"), "the mod's file taken, the editor's kept");
+            File.WriteAllText(mod, "mod 3\n");
+            Take(false);
+            Is(All("mod 2") && Others() == 2 && Directory.GetFiles(In("own"), "*_mod_*").Any(f => File.ReadAllText(f).Trim() == "mod 3"), "the editor's file taken, the mod's kept");
+        }
+        finally { Directory.Delete(at, true); }
+    }
+
     static int Check()
     {
         void Same(Vector3 got, float x, float y, float z)
@@ -207,7 +248,7 @@ class Editor : Form
         if (Scene.Value(angle, 0) != 37.942f || Scene.Value(angle, 12) != 37.942f || Scene.Value(angle, 14) is not (< 37.942f and > 36.356f)) throw new Exception("the camera before its first key");
         Matrix4x4[] Pose(string anb, string mdlx, double frame)
         {
-            var data = Path.Combine(Program.OpenKh, "data", "kh2");
+            var data = Program.Folders.Data;
             using var a = File.OpenRead(new[] { "us", "fm" }.Select(l => Path.Combine(data, "anm", l, anb + ".anb")).First(File.Exists));
             using var m = File.OpenRead(Path.Combine(data, "obj", mdlx + ".mdlx"));
             return new Ps2Motion(a, m).At(frame);
@@ -237,6 +278,7 @@ class Editor : Form
         var text = File.ReadAllText(path);
         File.Delete(path);
         if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60 mirror\nc closeup sora\nd sora hide\nd roxas hide 5 9\n") throw new Exception(text);
+        CheckSetup();
         Console.WriteLine("check: OK");
         return 0;
     }
@@ -501,12 +543,14 @@ class Editor : Form
     void Save()
     {
         if (stage.Scene == null) return;
-        // The installed copy too: the mod reads it again at the next scene start.
-        file.Save(stage.Scene.Name, moves, Directory.Exists(Path.GetDirectoryName(InstalledPath)) ? new[] { InstalledPath } : Array.Empty<string>());
+        Store(stage.Scene.Name, moves);
         changed = false;
         if (list.SelectedIndex >= 0) place = list.SelectedIndex;
         Fill();
     }
+
+    // The mod's copies too: the game reads its own again at the next scene start.
+    void Store(string scene, SceneLines lines) => file.Save(scene, lines, Program.Folders.ModMoves());
 
     void Step(int frames) { playing = false; at = Math.Clamp(Math.Floor(at) + frames, 0, time.Maximum); }
     void Cut(int way)

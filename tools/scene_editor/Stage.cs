@@ -48,19 +48,19 @@ public class Stage : OpenKhGame
 
     static T Get<T>(object o, Type t, string field) => (T)t.GetField(field, Hidden).GetValue(o);
 
-    static OpenKhGameStartup Startup(string openkh)
+    static OpenKhGameStartup Startup()
     {
         var o = new OpenKhGameStartup();
         void Set(string name, object value) => typeof(OpenKhGameStartup).GetProperty(name).GetSetMethod(true).Invoke(o, new[] { value });
-        Set("ContentPath", Path.Combine(openkh, "data", "kh2"));
-        Set("ModPath", Path.Combine(openkh, "mod", "kh2"));  // the last Build: Roxas's models and rows
+        Set("ContentPath", Program.Folders.Data);
+        Set("ModPath", Program.Folders.Mod);  // the last Build: Roxas's models and rows
         Set("InitialState", 1);
         Set("InitialMap", 2);
         Set("InitialPlace", 25);
         return o;
     }
 
-    public Stage(string openkh) : base(Startup(openkh)) => Content.RootDirectory = Path.Combine(openkh, "Apps", "Content");
+    public Stage() : base(Startup()) => Content.RootDirectory = Path.Combine(Program.Engine, "Content");
 
     protected override void Initialize()
     {

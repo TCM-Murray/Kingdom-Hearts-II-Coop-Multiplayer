@@ -155,7 +155,7 @@ public class Checker
 // overlaps.txt: what --scan found with everyone at their automatic spots, so the list opens sorted. A line: scene, seconds, frame, who.
 public static class Overlaps
 {
-    public static readonly string File = Path.Combine(Program.Repo, "tools", "scene_editor", "overlaps.txt");
+    public static readonly string File = Path.Combine(Program.Home, "overlaps.txt");
     public record Row(float Seconds, int Frame, string Who);
     public static Dictionary<string, Row> Read()
     {
