@@ -362,3 +362,10 @@ signature) is missed, so the counts are lower bounds.
   `shortcut:` 78; private `Read` 0; exe addresses declared in 2+ files 0, by literal 8 (17 extra copies). The rises
   since 51e1127 have their lines in MODLOG sessions 97 and 98 (session 98's 'hooks 176' was the raw count; this
   method gives 174). A debt audit of the same day (MODLOG session 99) kept its full lists out of git.
+- **Actor offsets, the rest (2026-12-22, session 118; bfa1f58 to 0263ca6, 836fb83 to bd08466):** 141 copies of 36 offsets gone in 20
+  steps, each byte-identical (the 25 left above among them; +0x918, +0x690 and +0xA48 have names now). `game.hpp` also
+  names the hook thread +0xD48, target +0xBF8, motion controller +0x158, team +0x4DC, the flags +0x6C8 and +0x124,
+  form +0xDE0, spawn record +0x9F0, a thread's actor +0x60 and the stat sheet's fields. Left: numbers two files write for
+  different things (0x40, 0x54, 0x180 on other structures), sizes (0x278, 0x114), and offsets written inline.
+- **Counts again (2026-12-22, session 118):** lines 59,732; `__try` 387; hook calls 196 (raw); `shortcut:` 79; private
+  `Read` 0. `__try` fell by five: kept objects are asked in the liveness registry instead (TODO 8.16).

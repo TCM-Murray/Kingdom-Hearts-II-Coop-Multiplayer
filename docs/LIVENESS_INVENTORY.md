@@ -12,7 +12,9 @@ by a script against it (171 name their variable on that line, one a struct field
 (checks, clears) only by the agent. The five weakest (section 4) were read again by hand the same day. Nothing here was run in the game. Line numbers drift: search for the name.
 
 **Short version:** about 165 game objects (the agent's count) held across frames in about 30 files, in 145 table rows
-(a row can hold several). At their weakest use, 21 rows are guarded only by `__try` and 8 by nothing at all. Actors alone have 8 different "is it still the same object" rules, and a
+(a row can hold several). At their weakest use, 21 rows were guarded only by `__try` and 8 by nothing at all; since 2026-12-22 three are left on
+`__try` (the carpet's twin ride, whose guard waits for a carpet bench; `g_curArgs` and a debug command, both only for
+logs and tests) and one on nothing (reaction_sync's `g_info`, out of scope by your pick). Actors alone have 8 different "is it still the same object" rules, and a
 room change is detected through 5 different keys. The registry starts with the five weakest (your pick, 2026-12-04).
 
 ## 1. How to read the tables
@@ -43,7 +45,7 @@ every use, or the pointer is only compared.
 | :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R9 in the blend log (2026-12-22); R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; PuppetCopyDrawn (2026-12-10, TODO 1.388 / 1.402: motion_mirror's CopyHere, for an effect drawn at the copy during a clash's update pause) has the same checks without the frame stamp; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | N |
 | :238 g_cloneSeen | actor | ptr | R8 | - | :3693; load :3671 | N |
 | :237 g_removed | actor | ptr | R8+R7 | - | room or load :3685 | N |
-| :256 g_actor | actor (the copy we drive) | ptr | R10+R7 | Release :330 | Release | Y |
+| :256 g_actor | actor (the copy we drive) | ptr | R8+R7; R10 only with the test setting `KH2COOP_PUPPET_COLLIDE=0` | Release writes its no-collide flag back only if it was saved, which the default (1) never does | Release | N |
 | :251 g_holdActor | actor | ptr | R8+R7 | - | :3681, :3691 | N |
 | :246 g_lastPlayer, :244 g_exPlayers[] | actor (our old player bodies) | ptr | R8+R7 | WasPlayer :2713 | load :3672-3673 | N |
 | :535 g_eulerOn | actor (copy) | ptr | R8 | - | :559 only; not at a room change | N |
@@ -76,9 +78,9 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :260 g_grabber, g_grabberHeld | actor (the grabbing enemy) | ptr + stamp | R12 (`TakeActor` at the grab's start, StartGrab) + R8 (compares) | `live::Same` before Trace reads it and before the let go passes it to AggroBossActedOn; else no boss pick (logged) (2026-12-09); Model reads through ReadAt; `GrabSyncCopyHeldBy` only compares it with the actor `HookCanHit` was given (no read, 2026-12-10) | never (overwritten at the next grab) | N |
-| :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R10 (log Model) + R8 + R7a | - | :3296; free hook GrabSyncOnActorFree :3776 (:3781) | Y |
+| :283 g_cameraBy, :306 g_bothBy | actor (camera owner) | ptr | R9 (log Model) + R8 + R7a | - | :3296; free hook GrabSyncOnActorFree :3776 (:3781) | N |
 | :320 g_launchBy | actor | ptr + frame | R8+R5 (60 frames) | GrabSyncCopyLaunchedBy :3552 | never | N |
-| :326 g_parkedPlaceBy | actor | ptr + ms | R10 (log) + R5 | QueueParkedPlace :2519 | only its flag is cleared | Y |
+| :326 g_parkedPlaceBy | actor | ptr + ms | R9 (log) + R5 | QueueParkedPlace :2519 | only its flag is cleared | N |
 | g_captureBank, g_captureMotion (Roxas branch, R3) | motion file a replayed grab put on our Sora (`actor+0x2B8`) | ptr + motion | R8: compared with our Sora's `+0x2B8` read again at the let go, never read through | EndStuckGrab | the next grab overwrites it; a stale one only fails the compare | N |
 | :270 g_rideThread | thread (copy +0xD48) | ptr | R8+R4 | fresh read :4027 | :741, :4055 | N |
 | :317 g_flashes[].by, :690 g_early[].by, :2099 g_arenaBy, :2107 g_arenaParked, :2412 g_partyWarpBy | the script actor of one call | ptr + frame | R8+R5 (at most 1 frame) | ReleaseFlashes :658, SendEarlyMotions :714, ArenaCall :2118, SendParkedArena :2152, PartyWarpPlace :2424 | next frame | N |
@@ -104,7 +106,7 @@ every use, or the pointer is only compared.
 | g_block.by, g_block.copy (TODO 1.387, 2026-12-10) | actor (the kBothBlocks boss), actor (copy) | ptr + world sync epoch + frame | R8+R6+R5 (4 s) + R4 | InBlockWindow (the boss compared with the caller's live actor before its motion is read), BlockSoras (the copy compared with a fresh PuppetCloneActor, our Sora a fresh list-head read) | BlockFollowFrame after 4 s | N |
 | g_block.capture[], g_block.push[] | the act's call arguments (the boss tagged) | values | R8 (made again only inside that boss's own run, InBlockWindow) | RepeatOnOther: the other Sora's handle decoded again | with g_block | N |
 | g_strikeHit[].attack, g_strikeBy | attack, actor | ptr + frame | R8+R5 (2 frames) | only compared | overwritten | N |
-| g_flagHold (TODO 1.394) | the boss and its script's flag address | ptr + address + frame | R8+R5 (same frame) + R9 | PutFlagBack: the running script's actor compared, ReadAny before the write | the boss's next trap call, or the next frame | Y |
+| g_flagHold (TODO 1.394) | the boss and its script's flag address | ptr + address + frame | R8+R5 (same frame) + R9 | PutFlagBack: the running script's actor compared, ReadAny before the write | the boss's next trap call, or the next frame | N |
 | g_combo[2] (TODO 1.394) | boss, its combo thread, our Sora or the copy | ptr + thread's +0x60 + epoch + frame | R8+R5 (kComboFrames, 2 s) + epoch | GrabSyncComboPlayer: running thread and asker compared, +0x60 read again; ComboVictim: the Sora compared with ours / PuppetCloneActor() now | its Sora's next combo capture, or dropped at a failed check | N |
 
 **shared_move.cpp**
@@ -182,7 +184,7 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :820 g_owners[] .actor / .owner / .maker | made object / its maker | ptr + objId + stamp | actor R8+R6; owner R12 (`TakeSeen` at the make :837, its script running) | WorldCensusMadeBy :1431 returns the owner only while `live::Same`, else 0 (logged): the object has our Sora as its player (2026-12-09) | never (ring) | N |
-| :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R10 | MadeFor :870 | never | Y |
+| :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R9 (its name in a log) | MadeFor :870 | never | N |
 | :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
 | :435 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :438 | ages out | N |
 | :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 (reads through, every 10 s; on with DEV_LOGS) | a room change or a reload of the same room (load epoch beside the map id, step 5d) at the next think; until then HealTraceFrame skips them (their epoch is older) | N |
@@ -347,7 +349,7 @@ hand on 2026-12-04; none has been seen to crash.
    handler under `__try`; for a victim with no HP the only check is `!g_clone` (CloneAlive runs only when the victim
    has HP, :3312). :914 also reads it raw for a log (first 400 lines).
 
-Runners-up: crowd_sync.cpp:230-244 writes into crowd members guarded by `g_gone`, the layout and a `__try`; stand_in
+Runners-up (all settled since: 2026-12-09 and 2026-12-22, but the ride): crowd_sync.cpp:230-244 writes into crowd members guarded by `g_gone`, the layout and a `__try`; stand_in
 PlaceCopyRide (:358) reads and writes raw, checked once a frame; world_mirror.cpp:673-679 passes a combo-group value
 kept for the whole session back to the game; shared_move.cpp:296 reads `g_own` under `__try` only;
 world_census.cpp:1425 handed a maker pointer that is never cleared to aggro.cpp:666 (`__try` only; checked by `live::Same` since 2026-12-09).
@@ -370,6 +372,6 @@ world_census.cpp:1425 handed a maker pointer that is never cleared to aggro.cpp:
 - What the game does with a stale handle we planted.
 - Whether StandInFrame runs before or after the actors' updates.
 - Whether every actor free goes through `exe+0x3B4E80`.
-- What kind of value `g_groups` holds; whether `g_recAttacker`'s callers have a `__try`.
+- Whether `g_recAttacker`'s callers have a `__try`. (`g_groups` holds plain numbers: L2457.)
 - Covered by search only, not read: grab_sync lines 1-145, 1050-1102 and 1118-1206; the bodies of scene_sync and
   follow.

@@ -6548,3 +6548,40 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1520 and `actor+0x30` (new),
   L2456 (new, confirmed in part).
 - 5.42: you tried the tool and the mirrored characters (2026-12-22): works well. Next is going through the scenes.
+
+## Session 118 (2026-12-22): the code debt night (TODO 8.11, 8.12, 8.13, 8.16)
+
+You approved four jobs for the night, up to 20 bench runs on Monitor 1, local commits of what passes and no push.
+- **Repeated offsets (8.13):** 141 private copies of 36 actor, thread and stat sheet offsets now use one name in
+  `game.hpp`, in 20 commits (bfa1f58 to 0263ca6, then 836fb83 to bd08466). Each step was built and its `.text`, `.data`, `.pdata` and
+  `.reloc` are byte-identical to the build before. One copy (`shared_move`'s `kHook`) was used nowhere: gone.
+- **Weak guards (8.16 and the inventory's rows with only `__try`, or nothing):** `live::Kept` asks if a kept actor is still the
+  one taken, and each guard has a bit in `KH2COOP_TEST_HELD_GONE` that refuses it every time. A script's strike
+  (f68384e), a waiting grab capture (6ecd10a), Final Xemnas's shared move (462adc7), the Light Cycle rider given to scripts
+  (4e37fd5), the 1000 Heartless members (985e584), two log reads (5e239e7) and a research log (f80ff01).
+- **Benches (usual simulated lag, Monitor 1), DLL 8e1509890153, normal runs, all PASS:** `xend` 41360 / 4808,
+  `room_smoke` Light Cycle 37332 / 2952, `rc_lords` 13844 / 14736, `limit` 24948 / 21812, `apart --done` 12120 / 17072,
+  `groundshaker` 40804 / 12376 and `--gs fend-lose` 15044 / 16040, `cerberus` 31624 / 39068, `rc_dusk` 29048 / 32192,
+  `ended_loop` 19684 / 38584, `hud2` 9324 / 40932. No guard refused anything in them; the crowd: 12,066 runs, none
+  with another list.
+- **FORCED FAILURE runs, no crash in any:** strike not sent, its 26 damage still arrives (29684 / 37408); capture's grabber gone:
+  2 sent as they are (5352 / 22196); target gone: 2 dropped (28936 / 32000); Light Cycle: no enemy rides beside the other
+  player's cycle (11632 / 25056); crowd: no member sent or written, 1000 kills in both (6992 / 20460); shared move: ended in
+  its first frame, both games reach the ending (30476 / 21564; the bench says FAIL there, since the friend plays no laser
+  part). A first forced Groundshaker run (16888 / 33908) landed no strike: it tested nothing.
+- **Not covered:** the carpet's twin ride has the same gap. Its guard is written (`build/ride_guard_s118.patch`), but no
+  approved bench has a carpet, so it isn't in.
+- **What the runs showed:** an attack's value from `trap_attack_new` comes back (5 of 275 in the crowd, 1 of 45 at Xemnas, 2 of 14 at
+  Groundshaker): a strike could have named the older attack's enemy (F1521). A combo group is a counter (Ghidra, L2457).
+- **The friend's code (8.12), the 19 unchecked places:** read by two agents, the one fault checked by hand in the logs. New:
+  a boss that comes off the friend's Sora with no 1/102 stays on it in the friend's game (1.428, F1522). 1.214 again,
+  1 repeat of the first pass, 2 by design, 13 with no effect in play. The list: `build/audits/2026-12-22/8.12_rest.md` (local).
+- **The 80 `shortcut:` notes (8.11):** all read against the code; seven were out of date (4f0d6da), one is no shortcut any more.
+- **The last DLL:** 9ab321d146e4, installed here (deploy exit 0, hash checked): its code is 8e1509890153's without the ride's guard, with
+  the research log's read and the byte-identical moves. The Light Cycle room (28516 / 28024) and `hud2` (3028 / 27264) PASS on it.
+- Not checked: two PCs; the guards' refusals in a real case (none happened in 13 normal runs).
+- Debt: `__try` 387 (-5), hooks 196 (=), private `Read` 0, `shortcut:` 79 (-1), lines 59,732, no copied address. Kept across
+  frames: nothing new; eleven rows of `LIVENESS_INVENTORY.md` have a real check or a safe read now, eight more were
+  older than their code.
+- Rows touched: TODO 1.428 (new), 8.12, 8.13, 8.16; VERIFIED_OFFSETS F1521, F1522, L2457, L2458 (new); LIVENESS_INVENTORY,
+  LIVENESS_REGISTRY (`Kept`), DEBT_REVIEW 7; README's counts. Next numbers: F1523, L2459, session 119.

@@ -1117,6 +1117,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1396 | A player's target slot `+0xBF8` (what 2/23 answers) holds its locked-on enemy already when its cast returns (`exe+0x3C5170`) and still when its spell asks 2/23; in one run with no enemy left it was empty at both. Thunder aims its bolts at that target's position (1/120). | two-copy bench with a research log, Thundaga | 2026-12-18 |
 | F1398 | With Magic Lock-On (403) equipped and no lock-on, a shortcut Thunder cast had an enemy in the slot `+0xBF8` (mode 6) when it returned; in one run the lock-on stayed off. A Cure cast holds the caster itself there, even locked on, at the cast and at 2/23. | two-copy bench, pad shortcut casts, save 59 | 2026-12-18 |
 | F1399 | 1/120 `trap_target_pos` (`exe+0x430350`) answers a vector the game reuses at `exe+0x756B48`: the target's body point, 100-200 above its place in bench runs. A target info built with `exe+0x3BEE60` on an enemy with part 0 makes it answer that enemy's point (other parts not tried). | two-copy bench, trap log, Thundaga | 2026-12-18 |
+| F1521 | The value `trap_attack_new` (2/10) returns can be the same as an earlier attack's: an attack can end with no `trap_attack_free` (2/13), and its value is given out again. Don't key a table on it alone. | two-copy benches: the 1000 Heartless, Final Xemnas | 2026-12-22 |
 
 ### RCs and grabs
 
@@ -1415,6 +1416,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1381 | In one two-PC run (Twilight Town 02/0C) the moving sack `F_TT110` offered Jump on 507 with `trap_command_override` (1/165) only to the host's Sora, which pressed it; our DLL sent the friend no offer. The trashcan `F_TT100` offered Jump 508 for the sack the same way. | two-PC run 2026-12-16, host trap log | 2026-12-17 |
 | F1392 | Data Lexaeus's attach (1/18, part 16386) leaves the held Sora's place `+0x670` at (0, 0, 0) in the host's game; during an attach it is the offset from his bone. Our client's held stream wrote the pre-grab place there while waiting for the first sample: body drawn 238 and ~510 off (our DLL). | two-copy bench, guard on/off runs | 2026-12-17 |
 | F1393 | In the kept host logs' grab traces (17 grabbers), a held copy drawn away from its place `+0x670` always had that place at (0, 0, 0), its attach offset, except `B_LK120`'s at (70, 0, 0); no offset changed within a hold. | host log survey, grab traces | 2026-12-17 |
+| F1522 | A boss can come off the Sora it is attached to with no `trap_obj_detach` (1/102): in one fight Data Roxas (`B_EX390`) made six attaches (1/18) on a Sora and no 1/102. How he comes off is not known. The attach handle, `actor+0x6A0` (F243), does show it. | two-PC logs of 2026-12-05, both games | 2026-12-22 |
 
 ### Party, companions and Limits
 
@@ -2714,6 +2716,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Motion-trigger attacks and clashes:** (L2329): a motion trigger's attack has vtable `exe+0x5CE6C0`, constructor `exe+0x40F1C0`, sweep `exe+0x40F610`. Attack-against-attack clashes run `exe+0x3D08E0` then `exe+0x3D10C0` / `exe+0x3D2140`, each noting the other attack in its owner's `+0xC98` (the once-per-actor bits, `exe+0x3CF7D0`). Source: Ghidra (an agent), 2026-12-10. To verify: a hook on `exe+0x3D10C0` during a block.
 - **Knockback by hit kind:** (L2332): `exe+0x3CED30(hit)` maps the kind `hit+0x27` to a class: 3, 6, 8, 10, 13, 16, 18 give 3; 4, 7, 9, 11, 15, 17 give 4; 1 and 12 give 1. Class 4: `exe+0x3CEAB0` and `exe+0x3CEA00` read the record's +0xC / +0xE unless both are 0; others: `exe+0x3CEAB0` reads +0xC unless 0x7FFF, `exe+0x3CEA00` takes defaults (`*(exe+0x2AE5760)+0x24`). Source: Ghidra, 2026-12-10. To verify: a hit at kind 3 and at 4, its push read.
 - **The hit apply never takes more than the hit's damage:** (L2382): Confirmed: no more than `hit+0x28`, see F1367. It lowers it to the channel's floor when the class check +0xA8 agrees, or to 1 under the victim's bit 15 states; the boss entry `exe+0x3F8CE0` (via `exe+0x3DBB90`) writes no `hit+0x28` first. Source: Ghidra, 2026-12-16. To verify: a hit on an enemy at its channel's floor.
+- **Combo groups are plain numbers:** (L2457): `trap_attack_new_combo_group` (2/67, `exe+0x432B80`) returns the next value of a counter at `exe+0x2A24AFC` (`exe+0x3CF490` adds 1; past 0x10000000 it restarts at 0x100). No object is behind it, so an old one can be passed back. Source: Ghidra, 2026-12-22. To verify: log two calls in a row and compare the values.
+- **What `trap_attack_new` returns:** (L2458): 2/10 (`exe+0x432250`) allocates a 0x138-byte attack and returns its handle (`exe+0x4AD240`), so a value comes back when the memory is used again (F1521). Source: Ghidra, 2026-12-22. To verify: log the value and its decoded address at two attacks with the same value.
 
 ### RCs and grabs
 
