@@ -59,7 +59,7 @@ namespace {
 constexpr std::uintptr_t kTrapTables = 0x753490;     // u64[12] -> tables of {fn, u32 flags} (16 bytes each)
 constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
-constexpr std::uintptr_t kSpawnRecord = 0x9F0, 
+constexpr std::uintptr_t 
                          kThreads = 0x5B8,
                          kFlags120 = 0x120, kFade = 0xA08;
 constexpr std::size_t kActorBytes = 0xD50;  // a field actor's allocation (event actors: 0xBB0)
@@ -164,7 +164,7 @@ void Info(std::uintptr_t a, ActorInfo& out) {
             std::memcpy(out.model, reinterpret_cast<const void*>(row + 8), sizeof(out.model) - 1);
             out.model[sizeof(out.model) - 1] = 0;
         }
-        std::uintptr_t rec = ReadAt<std::uintptr_t>(a + kSpawnRecord);
+        std::uintptr_t rec = ReadAt<std::uintptr_t>(a + game::kActorSpawnRecord);
         if (rec && Readable(rec + 0x1E, 2)) out.serial = ReadAt<std::uint16_t>(rec + 0x1E);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }

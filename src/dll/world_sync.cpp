@@ -75,7 +75,6 @@ constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floa
 // w scales the whole body (F1364).
 constexpr std::uintptr_t kActorScaleY = 0x34, kActorScaleW = 0x3C;
 constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many frames off the host's = set to the host's
-constexpr std::uintptr_t kActorSpawnRecord = 0x9F0;  // -> 0x40-byte spawn record; u16 serial @+0x1E
 // Fade-out removal (bench 2026-10-08, Ghidra exe+0x3BFD30): fade {f32 value, f32 speed per step} at +0xA08,
 // stepped by exe+0x3B77C0; once the value is 0 with +0x9B8 bit 4 set, the actor update calls class slot +0x38
 // (Shadow: exe+0x3B4700 ends the AI script, sets +0x120 bit 28), then the removal check and disposal.
@@ -264,7 +263,7 @@ bool Readable4(std::uintptr_t address) {
 }
 
 std::uint16_t Serial(std::uintptr_t actor) {
-    std::uintptr_t rec = ReadAt<std::uintptr_t>(actor + kActorSpawnRecord);
+    std::uintptr_t rec = ReadAt<std::uintptr_t>(actor + game::kActorSpawnRecord);
     return rec && Readable4(rec + 0x1C) ? ReadAt<std::uint16_t>(rec + 0x1E) : 0;
 }
 
@@ -2626,7 +2625,7 @@ bool WorldSyncHostPresent() { return g_on && !g_host && HostFresh(); }
 std::uint16_t WorldSyncSpawnSerial(std::uintptr_t actor) {
     std::uintptr_t record = 0;
     std::uint16_t serial = 0;
-    if (!actor || !ReadAny(actor + kActorSpawnRecord, &record) || !record || !ReadAny(record + 0x1E, &serial)) return 0;
+    if (!actor || !ReadAny(actor + game::kActorSpawnRecord, &record) || !record || !ReadAny(record + 0x1E, &serial)) return 0;
     return serial;
 }
 
