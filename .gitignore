@@ -11,4 +11,6 @@ tools/make_roxas/obj/
 tools/scene_editor/bin/
 tools/scene_editor/obj/
 tools/scene_editor/pictures/
+tools/scene_editor/checked.txt
 /MakeRoxas.log
+*.lnk
