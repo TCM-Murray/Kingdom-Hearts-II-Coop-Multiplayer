@@ -91,7 +91,6 @@ constexpr std::uint8_t kCastBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89,
 constexpr std::uintptr_t kHitEffect = 0x3F6410;
 constexpr std::uint8_t kHitEffectBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57,
                                             0x48, 0x83, 0xEC, 0x30};
-constexpr std::uintptr_t kWeapons = 0xD60;        // u64[2]: an actor's weapon actors
 constexpr std::uintptr_t kCastSpell = 0x3A9DD0;  // (actor, spell id): the command's cast (also sets +0xDA0); debug only
 constexpr std::uintptr_t kAttackNew = 0x3CF830;  // YS::ATTACK constructor (self, owner, ...) -> self
 constexpr std::uint8_t kAttackNewBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
@@ -1050,7 +1049,7 @@ void SendThrownWeapon() {
     std::uintptr_t body = OurBody(), weapon = 0;
     float v[8];
     std::int32_t motion = 0;
-    if (!body || !LimitSyncOurLimitEffects() || !ReadAny(body + kWeapons, &weapon) || !weapon ||
+    if (!body || !LimitSyncOurLimitEffects() || !ReadAny(body + game::kActorWeapons, &weapon) || !weapon ||
         !GrabSyncWeaponThrown(weapon, body, v, &motion))
         return;
     StateOut out{kListWeapon, 0};
@@ -1101,7 +1100,7 @@ void OnFormTrap(int table, int index, const std::uint64_t* args, int argc, std::
                 return;
             std::uintptr_t weapon = 0;  // 1/149 (actor, id, other, a, b): only onto our own Keyblade
             arg = onWeapon ? DecodeHandle(static_cast<std::uint32_t>(args[2])) : 0;
-            if (onWeapon && (!arg || !ReadAny(arg + 4, &ah) || !ReadAny(body + kWeapons, &weapon) || !weapon ||
+            if (onWeapon && (!arg || !ReadAny(arg + 4, &ah) || !ReadAny(body + game::kActorWeapons, &weapon) || !weapon ||
                              DecodeHandle(ah) != weapon))
                 return;
         }
@@ -1347,7 +1346,7 @@ std::uintptr_t CompanionOf(std::uintptr_t inst, std::uint32_t& part) {
         part = 0;
         if (inst == c + 0x80) return c;
         for (std::uint32_t w = 0; w < 2; ++w) {
-            std::uintptr_t weapon = ReadAt<std::uintptr_t>(c + kWeapons + 8 * w);
+            std::uintptr_t weapon = ReadAt<std::uintptr_t>(c + game::kActorWeapons + 8 * w);
             part = w + 1;
             if (weapon && inst == weapon + 0x80) return c;
         }
@@ -1361,7 +1360,7 @@ std::uint32_t BodyPart(std::uintptr_t body, std::uintptr_t inst) {
     if (inst == body + 0x80) return 1;
     for (std::uint32_t w = 0; w < 2; ++w) {
         std::uintptr_t weapon = 0;
-        if (ReadAny(body + kWeapons + 8 * w, &weapon) && weapon && inst == weapon + 0x80) return w + 2;
+        if (ReadAny(body + game::kActorWeapons + 8 * w, &weapon) && weapon && inst == weapon + 0x80) return w + 2;
     }
     return 0;
 }
@@ -1585,7 +1584,7 @@ std::uintptr_t __fastcall HookHitEffect(std::uintptr_t inst, std::uint64_t mask,
     // Our thrown weapon's landed hits (Strike Raid): the copy's stays where we move it and swings nothing.
     std::uintptr_t weapon = 0;
     float where[8];
-    bool thrown = body && !shot && ReadAny(body + kWeapons, &weapon) && weapon && inst == weapon + 0x80 &&
+    bool thrown = body && !shot && ReadAny(body + game::kActorWeapons, &weapon) && weapon && inst == weapon + 0x80 &&
                   GrabSyncWeaponThrown(weapon, body, where);
     // Our own Sora's (friend): not a Wisdom shot's, which only its own holder makes (kHitForm, F497).
     std::uintptr_t ours = soraFx && !g_host && !limit && !shot && !thrown ? OurBody() : 0;
@@ -2414,7 +2413,7 @@ void PlayFormFx(const Event& e) {
                           : !EffectsInField() ? "the effects aren't in their field mode"
                                                                                : nullptr;
         std::uintptr_t weapon = 0;  // 1/149: bound to our copy's Keyblade, read now from the live copy
-        if (!why && e.source == kShotStartWeapon && (!ReadAny(copy + kWeapons, &weapon) || !weapon))
+        if (!why && e.source == kShotStartWeapon && (!ReadAny(copy + game::kActorWeapons, &weapon) || !weapon))
             why = "our copy has no Keyblade";
         std::uintptr_t fx = 0, record = 0, part = 0;
         float *place = nullptr, *rot = nullptr;
@@ -2544,7 +2543,7 @@ void ShotStatesAndTimeouts() {
         }
         if (p.list == kListWeapon) {  // the other player's thrown Keyblade: ours leaves the copy's hand and goes there
             std::uintptr_t copy = PuppetCloneActor(), weapon = 0;
-            if (copy && p.room == Room() && ReadAny(copy + kWeapons, &weapon) && weapon) {
+            if (copy && p.room == Room() && ReadAny(copy + game::kActorWeapons, &weapon) && weapon) {
                 GrabSyncThrownWeapon(weapon, copy, p.e.place, p.e.rot, static_cast<std::int32_t>(p.e.n) - 1);
                 g_weaponAt = now;
                 ++g_weaponApplied;
@@ -2572,7 +2571,7 @@ void ShotStatesAndTimeouts() {
     }
     if (g_weaponAt && now - g_weaponAt > 200) {  // no state for 0.2 s: caught again, back in the copy's hand
         std::uintptr_t copy = PuppetCloneActor(), weapon = 0;
-        if (copy && ReadAny(copy + kWeapons, &weapon) && weapon) GrabSyncThrownWeapon(weapon, copy, nullptr, nullptr);
+        if (copy && ReadAny(copy + game::kActorWeapons, &weapon) && weapon) GrabSyncThrownWeapon(weapon, copy, nullptr, nullptr);
         g_weaponAt = 0;
     }
     for (TheirShot& t : g_theirShots) {
@@ -2661,7 +2660,7 @@ void PlayHit(const Event& e) {
     if (e.source == kHitForm) return g_formShots ? PlayFormHit(e) : Skip(e, "KH2COOP_FORM_FX_SHOTS is off here");
     if (e.source == kHitWeapon) {  // the other player's thrown Keyblade's hit, from our copy's Keyblade's own effects
         std::uintptr_t copy = PuppetCloneActor(), weapon = 0;
-        if (!g_formShots || !copy || !ReadAny(copy + kWeapons, &weapon) || !weapon || !EffectsInField())
+        if (!g_formShots || !copy || !ReadAny(copy + game::kActorWeapons, &weapon) || !weapon || !EffectsInField())
             return Skip(e, "no Keyblade on our copy to make it from");
         g_replaying = true;
         g_realHitEffect(weapon + 0x80, e.hitMask, e.place, e.hitA, e.hitB, e.hitC);
@@ -2671,7 +2670,7 @@ void PlayHit(const Event& e) {
     }
     if (e.source >= kHitSora && e.source < kHitSora + 3) {  // the friend's own Sora's hit, from our copy or its weapon
         std::uintptr_t owner = g_host && g_soraHitFx && WorldSyncPlaysFriendHits() ? PuppetCloneActor() : 0;
-        if (owner && e.source > kHitSora && !ReadAny(owner + kWeapons + 8 * (e.source - kHitSora - 1), &owner)) owner = 0;
+        if (owner && e.source > kHitSora && !ReadAny(owner + game::kActorWeapons + 8 * (e.source - kHitSora - 1), &owner)) owner = 0;
         if (!owner || !EffectsInField()) return Skip(e, "no copy or weapon of it to make it from");
         g_replaying = true;
         g_realHitEffect(owner + 0x80, e.hitMask, e.place, e.hitA, e.hitB, e.hitC);
@@ -2681,7 +2680,7 @@ void PlayHit(const Event& e) {
     }
     std::uintptr_t companion = Resolve(kRoleCompanion, 0, e.targetObj), owner = companion;
     if (!companion) return Skip(e, "no mirrored companion");
-    if (e.source) owner = ReadAt<std::uintptr_t>(companion + kWeapons + 8 * (e.source - 1));
+    if (e.source) owner = ReadAt<std::uintptr_t>(companion + game::kActorWeapons + 8 * (e.source - 1));
     if (!owner) return Skip(e, "our companion has no such weapon");
     if (ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode) != 1) return Skip(e, "the effects aren't in their field mode");
     std::uintptr_t fx = 0;

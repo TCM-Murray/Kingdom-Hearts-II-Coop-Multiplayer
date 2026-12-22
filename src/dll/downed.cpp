@@ -93,7 +93,6 @@ constexpr float kGetUpFrom = 119.0f, kGetUpBlend = 8.0f;
 // 253 has 288 frames (F1302) and stops on its last one: done there, not at the 5.5 s cap (which ended every get-up
 // before, 0.7 s after he stood still).
 constexpr float kGetUpLast = 287.0f;
-constexpr std::uintptr_t kWeapons = 0xD60;         // u64[2] weapon actors
 constexpr std::uintptr_t kWeaponFlags = 0x124;     // 0x400 set = put away
 constexpr std::uint8_t kDecodeHandleBytes[] = {0x85, 0xC9, 0x75, 0x03, 0x33, 0xC0, 0xC3};
 constexpr std::uintptr_t kWeaponAppearFx = 0x3D6A90;  // (owner actor): every weapon appears with its effect
@@ -209,7 +208,7 @@ bool WeaponsOut(std::uintptr_t actor, bool putAway) {
     using PFN_Hide = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
     bool out = false;
     for (int i = 0; i < 2; ++i) {
-        std::uintptr_t w = *reinterpret_cast<const volatile std::uintptr_t*>(actor + kWeapons + 8 * i);
+        std::uintptr_t w = *reinterpret_cast<const volatile std::uintptr_t*>(actor + game::kActorWeapons + 8 * i);
         if (!w || (*reinterpret_cast<const volatile std::uint32_t*>(w + kWeaponFlags) & 0x400)) continue;
         out = true;
         if (!putAway) continue;
@@ -421,7 +420,7 @@ std::uint64_t __fastcall HookEffectStart(std::uintptr_t actor, std::uint64_t id,
         // The list head this frame, compared through ReadAt: no stamp here. Our Sora's own update hides the Keyblade
         // each frame even with the stamp refused, and each re-show would start this flash (MODLOG 640; review 2026-12-06).
         g_actor == Sora() &&  // else the effect starts as usual
-        (actor == ReadAt<std::uintptr_t>(g_actor + kWeapons) || actor == ReadAt<std::uintptr_t>(g_actor + kWeapons + 8))) {
+        (actor == ReadAt<std::uintptr_t>(g_actor + game::kActorWeapons) || actor == ReadAt<std::uintptr_t>(g_actor + game::kActorWeapons + 8))) {
         ++g_flashesSkipped;
         return 0;  // the caller ignores the result
     }
@@ -607,7 +606,7 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         // through our Sora, so only while it's the list head with its stamp (TODO 8.15); the down's own steps below
         // run in our Sora's own update, on the game's own argument.
         if (g_weaponHold && g_weaponCalls && g_actor == Sora() && live::Same(g_actorHeld) &&
-            (actor == ReadAt<std::uintptr_t>(g_actor + kWeapons) || actor == ReadAt<std::uintptr_t>(g_actor + kWeapons + 8)))
+            (actor == ReadAt<std::uintptr_t>(g_actor + game::kActorWeapons) || actor == ReadAt<std::uintptr_t>(g_actor + game::kActorWeapons + 8)))
             WeaponsOut(g_actor, true);
         return;
     }
@@ -779,7 +778,7 @@ live::Held CopyToHold(int down) {
         return {};
     if (down == kMotionRescueGetUp && clock >= kWeaponBackFrame) return {};
     for (int i = 0; i < 2; ++i)
-        if (!ReadAny(h.at + kWeapons + 8 * i, &g_copyBlades[i])) return {};
+        if (!ReadAny(h.at + game::kActorWeapons + 8 * i, &g_copyBlades[i])) return {};
     return h;
 }
 

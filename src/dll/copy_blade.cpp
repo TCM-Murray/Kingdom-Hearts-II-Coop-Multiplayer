@@ -57,7 +57,7 @@ constexpr std::uintptr_t kPlacePass = 0x39D590;     // (): works out every file'
 constexpr std::uint8_t kPlacePassBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
                                             0x24, 0x18, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56};
 using game::kReaderBusy;
-constexpr std::uintptr_t kWeapon0 = 0xD60, kWeapon1 = 0xD68, kMotionCtx = 0x158, kWeaponFlags = 0x124;
+constexpr std::uintptr_t kWeapon1 = game::kActorWeapons + 8, kMotionCtx = 0x158, kWeaponFlags = 0x124;
 constexpr std::uint32_t kPutAway = 0x400;
 constexpr std::uint64_t kLoadTimeoutMs = 15000;
 // The crash review's 5.2.3: a build waits for a quiet moment of the copy (PuppetCopyBusy) and 1 s after the last; one
@@ -175,7 +175,7 @@ std::uintptr_t WeaponReads(std::uintptr_t w, Pick pick) {
 // (W_EX010_BTLF_R.mset in Valor), which our own Drive into another form moves (bench form_share 2026-10-26 20:04:19,
 // the same crash).
 void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool moving = false) {
-    std::uintptr_t w = ReadAt<std::uintptr_t>(copy + kWeapon0);
+    std::uintptr_t w = ReadAt<std::uintptr_t>(copy + game::kActorWeapons);
     if (!w) return;
     constexpr std::uintptr_t kByPlace[] = {0x920, 0x928, 0x930, kMotionCtx};
     for (std::uintptr_t off : kByPlace) {
@@ -211,7 +211,7 @@ void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool mo
     // read its files).
     int stopped = FormLookStopEffectsOf(w);
     Fn<void(__fastcall*)(std::uintptr_t)>(kDestroyWeapon)(w);
-    if (ReadAt<std::uintptr_t>(copy + kWeapon0) == w) *reinterpret_cast<std::uintptr_t*>(copy + kWeapon0) = 0;
+    if (ReadAt<std::uintptr_t>(copy + game::kActorWeapons) == w) *reinterpret_cast<std::uintptr_t*>(copy + game::kActorWeapons) = 0;
     g_ended = true;
     g_endedAt = GetTickCount64();
     Log("copy blade: the copy's Keyblade %p ended (%s: %.40s, group %d)%s, %d of its effects stopped",
@@ -232,7 +232,7 @@ void __fastcall HookGroupFree(int group) {
     MotionMirrorFileChange(group);  // our holder of the other player's Limit's effects, if that group holds its file
     __try {
         if (std::uintptr_t copy = Copy()) {
-            std::uintptr_t w = ReadAt<std::uintptr_t>(copy + kWeapon0);
+            std::uintptr_t w = ReadAt<std::uintptr_t>(copy + game::kActorWeapons);
             std::uintptr_t file = w ? WeaponReads(w, [group](std::uintptr_t r) {
                 return ReadAt<int>(r + 0x48) == group;
             }) : 0;
@@ -250,7 +250,7 @@ void __fastcall HookPlacePass() {
     std::uintptr_t copy = 0;
     __try {
         copy = Copy();
-        std::uintptr_t w = copy ? ReadAt<std::uintptr_t>(copy + kWeapon0) : 0;
+        std::uintptr_t w = copy ? ReadAt<std::uintptr_t>(copy + game::kActorWeapons) : 0;
         std::uintptr_t file = w ? WeaponReads(w, [](std::uintptr_t r) {
             return ReadAt<int>(r + 0x48) >= 10000 || (ReadAt<std::uint32_t>(r + 0x44) & 2) != 0;
         }) : 0;
@@ -263,7 +263,7 @@ void __fastcall HookPlacePass() {
     MotionMirrorFileChange(-2);  // its file about to move: it ends while the data is still there
     FormLookAfterLayout();  // the file census and the negative files' watch (form_look.cpp)
     __try {
-        std::uintptr_t w = copy ? ReadAt<std::uintptr_t>(copy + kWeapon0) : 0;
+        std::uintptr_t w = copy ? ReadAt<std::uintptr_t>(copy + game::kActorWeapons) : 0;
         std::uintptr_t file = w ? WeaponReads(w, [](std::uintptr_t r) {
             std::uintptr_t now = ReadAt<std::uintptr_t>(r + 0x60);
             return now && ReadAt<std::uintptr_t>(r + 0x58) != now && ReadAt<int>(r + 0x48) < 10000;
@@ -294,7 +294,7 @@ std::uintptr_t Build(std::uintptr_t copy, std::uintptr_t weaponEntry, int kind, 
         game::kNewWeapon)(mem, weaponEntry, copy, kind, 0, group);
     FormLookCopyFilesFill(false);
     if (!w) return 0;
-    *reinterpret_cast<std::uintptr_t*>(copy + kWeapon0) = w;
+    *reinterpret_cast<std::uintptr_t*>(copy + game::kActorWeapons) = w;
     Fn<void(__fastcall*)(std::uintptr_t, std::uint32_t)>(game::kMotionSync)(w + kMotionCtx, ReadAt<std::uint32_t>(copy + 0x188));
     Fn<void(__fastcall*)(std::uintptr_t, int, float, float)>(game::kSetMotion)(w + kMotionCtx, motion, 0.0f,
                                                                          ReadAt<float>(copy + 0x19C));
@@ -497,12 +497,12 @@ void CopyBladeSpawnStep() {
         }
         if (g_afterBuild > 0) {  // breadcrumbs: the steps right after a build (the friend's crash 2026-10-25 21:59:48)
             --g_afterBuild;
-            std::uintptr_t w = ReadAt<std::uintptr_t>(copy + kWeapon0);
+            std::uintptr_t w = ReadAt<std::uintptr_t>(copy + game::kActorWeapons);
             Log("copy blade:   a step after the build: Keyblade %p, flags %#x, the copy's motion %d", reinterpret_cast<void*>(w),
                 w ? ReadAt<std::uint32_t>(w + kWeaponFlags) : 0, ReadAt<int>(copy + 0x180));
         }
         std::uint16_t want = g_peerKnown ? g_peerMain : 0;
-        bool has = ReadAt<std::uintptr_t>(copy + kWeapon0) != 0;
+        bool has = ReadAt<std::uintptr_t>(copy + game::kActorWeapons) != 0;
         if (!g_ended && (!has || want == g_builtItem || (want && want == g_failedItem))) return;
         Rebuild(copy, want);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -531,7 +531,7 @@ std::uint32_t CopyBladeWeaponOf(int kind, std::uint16_t item, std::uint8_t want)
 
 std::uintptr_t CopyBladeOurWeapon() {
     std::uintptr_t sora = 0, weapon = 0;
-    return ReadAny(ExeBase() + game::kListHead, &sora) && sora && ReadAny(sora + kWeapon0, &weapon) ? weapon : 0;
+    return ReadAny(ExeBase() + game::kListHead, &sora) && sora && ReadAny(sora + game::kActorWeapons, &weapon) ? weapon : 0;
 }
 
 std::uint16_t CopyBladePeerFormItem(int form) {
