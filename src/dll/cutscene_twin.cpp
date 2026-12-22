@@ -152,6 +152,7 @@ int ActorField(const std::uint8_t* cmd) {
     // (a Keyblade in Sora's hand); kind 0 attaches an effect, and +0x0A is then an effect id, not an actor.
     case 0x0A: return U16(cmd) >= 0x12 && S16(cmd + 0x10) == 1 ? 0x0A : -1;
     case 0x0B: return 0x08;  // SeqKage (shadow)
+    case 0x0C: return 0x08;  // SeqBgcol: the map's floor and walls on or off for it; an actor starts with them off (F1544)
     case 0x0D: return 0x08;  // SeqPart
     case 0x0E: return 0x0C;  // SeqAlpha
     case 0x19: return 0x06;  // SeqTextureAnim (eyes, mouth)
@@ -336,6 +337,7 @@ struct Placed {
     float along;               // degrees: the facing the actor's place counts along now
     const Move* now;           // what its place has in it (whole or one of shots)
     bool held = false;         // in a hand: its place is an offset there
+    float height = 0.0f;       // at the end of the last step, while out of sight (UndoFall)
 };
 std::vector<Placed> g_placed;  // of the running scene; HookStart fills it, HookPaths follows it
 int g_placedFrame = 0;
@@ -1370,14 +1372,25 @@ void PlaceOwn(const Placed& p, int frame) {
     const float side = on.mirror ? -1.0f : 1.0f;
     add({"", "", side * s.side, s.forward, 0.0f, side * s.turn, 0, 0});
     add(Carried(actor));
+    std::uint32_t flags = 1;
+    if (ReadAny(actor + 0x120, &flags) && !(flags & 1)) ReadAny(actor + 0x674, at + 1);  // on the floor: its own height, not Sora's
     reinterpret_cast<void(__fastcall*)(std::uintptr_t, const float*)>(ExeBase() + game::kPlace)(actor, at);
     reinterpret_cast<void(__fastcall*)(std::uintptr_t, float)>(ExeBase() + game::kSetFacing)(actor, facing * kDegree);
     if (o->state == Own::kOver) MoveLoopPlace(SlotOf(o->of), SlotOf(p.id), p.along, off, on);
 }
+// Out of sight is far below the map's floor. An actor that has the floor on falls there, 32 a frame at most (F1543), and would
+// come back that much too low: undone each step. More than that is the script's own place. shortcut: if the ground rises over
+// 115 while it's hidden, it comes back under it, until the script places it; give the twin Sora's height if a scene shows it.
+void UndoFall(const Placed& p, std::uintptr_t actor) {
+    float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    if (p.held || p.now->up != kOutOfSight.up || !ReadPlace(actor, at) || at[1] <= p.height || at[1] > p.height + 64.0f) return;
+    at[1] = p.height;
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, const float*)>(ExeBase() + game::kPlace)(actor, at);
+}
 void __fastcall HookPaths() {
     std::vector<std::array<float, 3>> was(g_placed.size());
     for (std::size_t i = 0; i < g_placed.size(); ++i)
-        if (std::uintptr_t actor = SceneActor(g_placed[i].id)) ReadPlace(actor, was[i].data());
+        if (std::uintptr_t actor = SceneActor(g_placed[i].id)) UndoFall(g_placed[i], actor), ReadPlace(actor, was[i].data());
     g_realPathStep();
     const int frame = ReadExe<std::int32_t>(game::kSceneFrame);
     if (!g_owns.empty()) OwnFrame(frame), PoolRoom(frame);
@@ -1409,6 +1422,8 @@ void __fastcall HookPaths() {
     if (!g_owns.empty())
         for (const Placed& p : g_placed)
             if (!p.held) PlaceOwn(p, frame);
+    for (Placed& p : g_placed)
+        if (std::uintptr_t actor = SceneActor(p.id)) ReadAny(actor + 0x674, &p.height);
     g_placedFrame = frame;
 }
 

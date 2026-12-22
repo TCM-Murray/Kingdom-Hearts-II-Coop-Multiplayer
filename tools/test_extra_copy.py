@@ -19936,7 +19936,12 @@ ANIM_CASES = {
 al_event_114 roxas play body 551 652 anm_ca/ECA11501A 2.6 7.9 -1.5 -9 214.5
 al_event_114 roxas play closeup 1170 1310 anm_al/EAL20306E 44.4 7.5 -43.4 10.7 -32.2
 """),
-    "walk": ("lk_event_104", 0x0A, 0x05, 1, 185, "")}
+    "walk": ("lk_event_104", 0x0A, 0x05, 1, 185, ""),
+    "floor": ("lk_event_104", 0x0A, 0x05, 1, 740, ""),
+    "floor_own": ("lk_event_104", 0x0A, 0x05, 1, 420, "lk_event_104 roxas play body 60 131 anm_lk/ELK00009E 0 0 0 0 0\nlk_event_104 roxas hide 222 293\n"),
+    "floor_hide": ("lk_event_104", 0x0A, 0x05, 1, 420, "lk_event_104 roxas hide 222 293\n"),
+    "floor_boss": ("lk_event_212", 0x0A, 0x0F, 10, 245, "")}
+FLOOR_SHOTS = {"floor": (100, 180, 300, 450, 560, 735), "floor_own": (100, 180, 320), "floor_hide": (320,), "floor_boss": (135, 180, 235)}
 WALK_END = (-3324, -2901)  # where the editor has Sora from 130 on, 213 units from the start; the game's hill takes 6 off (L2476)
 
 
@@ -19952,7 +19957,11 @@ def cutscene_anim(copies, a, out):
     units of where the editor has it. Every frame's place goes to cutscene_anim_<case>_<copy>.txt, to compare with the
     editor's. Screenshots cutscene_moves_<copy>_<case>_<frame>.png.
     walk (--slot 23), lk_event_104, no lines: Sora the lion walks from 60 to 130, then his next animation begins. PASS =
-    in both games his place moves over 100 units, then stays where the walk ended (F1540), within 10 of the editor's."""
+    in both games his place moves over 100 units, then stays where the walk ended (F1540), within 10 of the editor's.
+    floor, floor_own, floor_hide (the same hill), floor_boss (lk_event_212, the boss's room), all --slot 23: Roxas on the map's floor
+    whenever the scene puts Sora on it (F1544). floor_own: on an animation of his own, then hidden and back; floor_hide: only hidden and back. PASS = in both
+    games his switch is Sora's at every frame, and both touch the ground in 90 % of the looks with it on. The DLL before
+    the fix must FAIL floor."""
     name = a.moves_case
     scene, world, room, evt, last, text = ANIM_CASES[name]
     ex, eh, al = "anm_ex/EEX0", "anm_eh/EEH1", "anm_al/EAL"
@@ -19972,7 +19981,7 @@ def cutscene_anim(copies, a, out):
     if name == "anim_tight":
         checks = [(530, 0, ex + "0024E", al + "20901E", None), (600, 0, ex + "0001C", "anm_ca/ECA11501A", None),
                   (1250, 1, al + "11407E", al + "20306E", None), (2200, 0, al + "11422E", al + "11422E", None)]
-    if name == "walk":
+    if name == "walk" or name in FLOOR_SHOTS:
         checks = []
     for path in MOVES_FILES.values():
         with open(path, "w", encoding="utf-8", newline="") as fh:
@@ -20008,16 +20017,17 @@ def cutscene_anim(copies, a, out):
                 b = struct.unpack("<3f", peek.read(c.game.h, pointer(c, pointer(c, actor + 0x7B0) + 0x50) + 0x30, 12))
                 x, y, z = b[0], -b[1], -b[2]
                 at = struct.unpack("<8f", peek.read(c.game.h, actor + 0x670, 32))
+                off, air = (struct.unpack("<I", peek.read(c.game.h, actor + k, 4))[0] & 1 for k in (0x120, 0x744))
                 return (*(round(x * m[k] + y * m[4 + k] + z * m[8 + k] + m[12 + k], 1) for k in (0, 2)),
-                        round(at[0], 1), round(at[2], 1), round(math.degrees(at[7]), 1))
+                        round(at[0], 1), round(at[2], 1), round(math.degrees(at[7]), 1), round(at[1], 1), 1 - off, 1 - air)
         return None
 
     seen, done = {c.name: {} for c in copies}, []
 
     def watch(c):  # the last steady look at each frame
         while not done:
-            for rid in (0,) if name == "walk" else (0, 1):
-                who = rid if name == "walk" else first[c.name] + rid
+            for rid in (0,) if name == "walk" else (0, 1):  # floor: 0 Sora, 1 Roxas; else Roxas's two models
+                who = rid if name == "walk" else first[c.name] * rid if name in FLOOR_SHOTS else first[c.name] + rid
                 try:
                     f, got = frame(c), body(c, who)
                     if got and got == body(c, who) and f == frame(c):
@@ -20045,6 +20055,10 @@ def cutscene_anim(copies, a, out):
             out.append(f"{name} {c.name} frame {f}: Sora {sora}, Roxas {roxas}, wanted {sora_wants} and {roxas_wants}; "
                        f"his body at {near and near[1]}: {place and place[:2]}, wanted {spot}: {'ok' if fits else 'WRONG'}")
             bench.screenshot(c.hwnd, os.path.join(OUT, f"cutscene_moves_{c.name}_{name}_{at}.png"))
+    for at in FLOOR_SHOTS.get(name, ()):
+        bench.wait(f"scene frame {at}", lambda: all(frame(c) >= at for c in copies), 120, copies, step=0.01)
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"cutscene_moves_{c.name}_{name}_{at}.png"))
     bench.wait(f"scene frame {last}", lambda: all(frame(c) >= last for c in copies), 180, copies, step=0.05)
     done.append(1)
     for c in copies:
@@ -20062,7 +20076,23 @@ def cutscene_anim(copies, a, out):
             ok = ok and fits
             out.append(f"walk {c.name}: Sora's place at {[(f, at[f]) for f in sorted(at) if f in (62, 90) or 127 <= f <= 136]}; {len(stays)} looks from "
                        f"134 to 185, at most {moved:.1f} from where he stopped; {off:.1f} from the editor's: {'ok' if fits else 'WRONG'}")
+        if name in FLOOR_SHOTS:
+            fits, why = floor_fits(seen[c.name])
+            ok = ok and fits
+            out.append(f"{name} {c.name}: {why}: {'ok' if fits else 'WRONG'}")
     return ok and all(c.alive() and not c.crash for c in copies)
+
+
+def floor_fits(looks):
+    """looks: (0 Sora | 1 Roxas, frame) -> (..., height, floor on, touches the ground). Roxas hidden (20,000 down) isn't counted."""
+    both = [(f, s, looks[1, f]) for (who, f), s in sorted(looks.items()) if who == 0 and (1, f) in looks]
+    differ = [f for f, s, r in both if s[6] != r[6]]
+    on = [(f, s, r) for f, s, r in both if s[6] and abs(r[5] - s[5]) < 5000]
+    touch = [sum(x[k][7] for x in on) / max(1, len(on)) for k in (1, 2)]
+    apart = [abs(r[5] - s[5]) for _, s, r in on]
+    return len(on) > 25 and not differ and min(touch) >= 0.9, (
+        f"{len(both)} looks at both, {len(on)} with Sora's floor on; switch differs at {len(differ)} {differ[:3]}; touching the ground: "
+        f"Sora {touch[0]:.0%}, Roxas {touch[1]:.0%}; heights apart {min(apart, default=0):.1f} to {max(apart, default=0):.1f}")
 
 
 def cutscene_moves(copies, a, out):
