@@ -50,6 +50,12 @@ public class SceneLines
 
     public Placing OfScene(string who) => Whole.GetValueOrDefault(who, who == "roxas" ? Placing.Automatic : Placing.None);
     public Placing Of(string who, int frame) => Shots.Find(s => s.Has(who, frame))?.Move ?? OfScene(who);
+    // What a character's line for the whole scene does now, for one shot alone; the scene gets the line from before (null: none).
+    public void OnlyIn(string who, int from, int to, Placing before)
+    {
+        Shots.Add(new(who, from, to, OfScene(who)));
+        if (before == null) Whole.Remove(who); else Whole[who] = before;
+    }
     public bool Any => Whole.Count + Shots.Count > 0 || CloseUps != "";
     public SceneLines Copy() => new() { Whole = new(Whole, Whole.Comparer), Shots = new(Shots), CloseUps = CloseUps };
 

@@ -43,6 +43,7 @@ class Editor : Form
     SceneLines moves = new();
     int[] cuts = Array.Empty<int>();
     (int From, int To) shot;
+    readonly Dictionary<string, ((int, int) Shot, Placing Before)> moved = new();  // the last shot a whole-scene move was made in, and the line until then
     readonly Stack<(string Who, SceneLines Moves)> undo = new();
     double lastEdit = -1, now;  // seconds; edits close together are one undo step
     Checker checker;
@@ -173,6 +174,12 @@ class Editor : Form
         var back = new MovesFile(path).Of("c");
         if (back.Of("roxas", 29).Side != 90 || back.Of("roxas", 30).Side != -70 || back.Of("roxas", 60).Side != 90 || !back.Of("roxas", 30).Mirror || back.Of("roxas", 29).Mirror || back.CloseUps != "sora")
             throw new Exception("the shot's line isn't read back");
+        // Ticked after the move, "Only this shot" takes it out of the others.
+        var late = new SceneLines { Whole = { ["roxas"] = new(70, 0, 0, 0), ["sora"] = new(5, 0, 0, 0) } };
+        late.OnlyIn("roxas", 30, 60, new(80, 0, 0, 0));
+        late.OnlyIn("sora", 30, 60, null);
+        if (late.Of("roxas", 29).Side != 80 || late.Of("roxas", 30).Side != 70 || late.Of("sora", 30).Side != 5 || late.Of("sora", 60) != Placing.None)
+            throw new Exception("a move made only for a shot stays in the others");
         // The motion's clock: played once and held, back to its return frame, a wait while it blends in, the command's own loop.
         var play = new OpenKh.Kh2.Ard.Event.SeqPlayAnimation { FrameStart = 100, MotionStartFrame = 5, LoopStart = -1, LoopEnd = -1, BlendFrame = 10 };
         var loop = new OpenKh.Kh2.Ard.Event.SeqPlayAnimation { FrameStart = 100, LoopStart = 40, LoopEnd = 130 };
@@ -234,6 +241,7 @@ class Editor : Form
         foreach (var b in boxes) b.ValueChanged += (_, _) => Moved();
         mirror.CheckedChanged += (_, _) => { if (!filling && who.SelectedItem != null) Change(stage.Flip(Who, Now)); };
         only.CheckedChanged += (_, _) => ShowMove();
+        only.Click += (_, _) => OnlyHere();
         closeUps.Items.AddRange(new object[] { "Both", "Sora only", "Roxas only" });
         closeUps.SelectedIndexChanged += (_, _) => { if (!filling) Edit(m => m.CloseUps = new[] { "", "sora", "roxas" }[closeUps.SelectedIndex]); };
         free.CheckedChanged += (_, _) => stage.FreeCamera = free.Checked;
@@ -318,6 +326,7 @@ class Editor : Form
         shot = (0, 0);
         closeUps.Enabled = CloseUp(s);
         undo.Clear();
+        moved.Clear();
         changed = false;
         checker = stage.Check(s);
         overlaps = checker.Overlaps(moves);
@@ -361,16 +370,30 @@ class Editor : Form
     Placing Now => only.Checked ? moves.Of(Who, shot.From) : moves.OfScene(Who);
 
     // The selected character's numbers, for the scene or this shot only; null: no line of its own.
-    void Change(Placing to) => Edit(m =>
+    void Change(Placing to)
     {
-        if (!only.Checked)
+        if (!only.Checked && (!moved.TryGetValue(Who, out var last) || last.Shot != shot)) moved[Who] = (shot, moves.Whole.GetValueOrDefault(Who));
+        Edit(m =>
         {
-            if (to == null) m.Whole.Remove(Who); else m.Whole[Who] = to;
-            return;
-        }
-        m.Shots.RemoveAll(s => s.Has(Who, shot.From));
-        if (to != null) m.Shots.Add(new(Who, shot.From, shot.To, to));
-    });
+            if (!only.Checked)
+            {
+                if (to == null) m.Whole.Remove(Who); else m.Whole[Who] = to;
+                return;
+            }
+            m.Shots.RemoveAll(s => s.Has(Who, shot.From));
+            if (to != null) m.Shots.Add(new(Who, shot.From, shot.To, to));
+        });
+    }
+
+    // "Only this shot" ticked after the move: the move goes along, out of the other shots.
+    void OnlyHere()
+    {
+        if (!only.Checked || who.SelectedItem == null || !moved.TryGetValue(Who, out var last) || last.Shot != shot
+            || last.Before == moves.Whole.GetValueOrDefault(Who) || moves.Shots.Any(s => s.Has(Who, shot.From))) return;
+        lastEdit = -1;  // its own undo step
+        Edit(m => m.OnlyIn(Who, shot.From, shot.To, last.Before));
+        moved.Remove(Who);
+    }
 
     // Every edit goes through here: undo, the numbers, the check once they rest.
     void Edit(Action<SceneLines> edit)
