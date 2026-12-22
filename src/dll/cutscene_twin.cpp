@@ -14,11 +14,11 @@
 // offset from the hand (TODO 5.20: without the hold it lay at the room's origin). An effect the scene ties only to Sora
 // or his Keyblade (a shine after the summon) gets a twin effect under a new id, tied to the twin; a guard on SeqEffect
 // (HookEffect) keeps the game's plays, which check nothing, from running one whose row or twin is missing.
-// Spline moves (SeqSpline) aren't copied: their path can't be moved aside, and the same path would put
-// both Soras in one spot.
+// Spline moves (SeqSpline): the twin walks Sora's own path, and right after the game placed it there (each frame,
+// exe+0x2D7850) HookPaths steps it aside.
 //
 // TODO 5.42: cutscene_moves.txt (next to the DLL) places the twin, Sora or any other actor by hand, one line per
-// scene and character; the file's own header has the format. No line for the twin: the side step above.
+// scene and character, or per camera shot; the file's own header has the format. No line for the twin: the side step above.
 //
 // The scene's actors are created by their first animation command (exe+0x2D2160, SeqPlayAnimation) with
 // the actor factory; if that fails for a twin (no memory) or the twin's SetActor didn't make it into the
@@ -31,11 +31,11 @@
 #include <windows.h>
 #include <share.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <utility>
 #include <vector>
 
 #include "avatar_link.hpp"
@@ -76,7 +76,7 @@ PFN_Command g_realEffect = nullptr;
 bool g_sceneLog = false;  // SCENE_LOG: log each cutscene start and its caller
 
 constexpr std::uint16_t kSetActor = 0x01, kActorPosition = 0x02, kEffect = 0x09, kAttach = 0x0A, kSpline = 0x1F,
-                        kReadAssets = 0x24, kReadActor = 0x38, kCacheClear = 0x40, kPosMove = 0x47;
+                        kReadAssets = 0x24, kTurn = 0x29, kReadActor = 0x38, kCacheClear = 0x40, kPosMove = 0x47;
 constexpr int kEffectRows = 0x80;  // the scene effect table's rows, freed only all at once (exe+0x2D9680)
 constexpr int kMaxFxTwins = 32;    // the busiest scene has 27 (survey of all 951 scenes, 2026-11-12)
 constexpr std::uint16_t kNoOp = 0x03;      // SetMap: neither of the game's two tasks acts on it
@@ -87,6 +87,7 @@ constexpr std::size_t kMaxScript = 1 << 20;
 constexpr float kSideStep = 90.0f;         // how far beside Sora the twin stands
 constexpr std::uint32_t kPeerFreshMs = 5000;
 constexpr int kMaxTwins = 8;
+constexpr int kPathRows = 0x40;  // the paths running at once (exe+0x2D6F70 drops one that finds no free row)
 
 bool g_on = false;
 // Our script copies: the current one and the one before (a pointer into the previous script may still be
@@ -198,6 +199,7 @@ bool IsSora(const char* name) {
 bool IsKeyblade(const char* name) {
     return std::strncmp(name, "SORA_WEAPON", 11) == 0 || std::strncmp(name, "W_EX010", 7) == 0;
 }
+bool IsCloseUp(const char* name) { return std::strncmp(name, "H_", 2) == 0 || std::strncmp(name, "ACTOR_SORA_H", 12) == 0; }
 // Agrabah's carpet (N_AL010_MATSU in the scenes, L2144): twinned only where it carries Sora (AtSorasSpot).
 bool IsCarpet(const char* name) { return std::strncmp(name, "N_AL010", 7) == 0; }
 
@@ -219,6 +221,20 @@ bool AtSorasSpot(const std::uint8_t* src, std::size_t len, int id, const int* so
             for (std::size_t s = 0; pass == 1 && who == id && s < spots.size(); s += 12)
                 if (std::memcmp(spots.data() + s, cmd + 8, 12) == 0) return true;
         }
+    }
+    return false;
+}
+
+// Whether this place command (a carpet's) comes with one of these close-ups: same frame, same spot.
+bool WithCloseUp(const std::uint8_t* src, std::size_t len, const std::uint8_t* cmd, const std::vector<int>& closeUps) {
+    if (closeUps.empty() || U16(cmd + 2) != kActorPosition || U16(cmd) < 0x28) return false;
+    for (std::size_t at = 0; at < len; at += U16(src + at)) {
+        const std::uint8_t* c = src + at;
+        if (U16(c + 2) != kActorPosition || U16(c) < 0x28 || S16(c + 0x26) != S16(cmd + 0x26) ||
+            std::memcmp(c + 8, cmd + 8, 12) != 0)
+            continue;
+        for (int id : closeUps)
+            if (S16(c + ActorField(c)) == id) return true;
     }
     return false;
 }
@@ -292,14 +308,57 @@ void PickFxTwins(const std::uint8_t* src, std::size_t len) {
 struct Move {
     char scene[24], who[32];          // "roxas" (the twin), "sora" (the scene's own) or an actor's model name
     float side, forward, up, turn;  // along the facing the command gives; turn in degrees
+    int from, to;                   // scene frames: only in this shot, up to but not including `to`; 0, 0 = the whole scene
 };
-constexpr Move kSideStepMove = {"", "", kSideStep, 0.0f, 0.0f, 0.0f};
+constexpr Move kNoMove = {};
+constexpr Move kSideStepMove = {"", "", kSideStep, 0.0f, 0.0f, 0.0f, 0, 0};
+constexpr Move kOutOfSight = {"", "", 0.0f, 0.0f, -20000.0f, 0.0f, 0, 0};  // far below the floor
+constexpr char kCloseUp[] = "closeup";  // a line's character: who the scene's close-ups show, in `from` (1 Sora, 2 Roxas)
 std::vector<Move> g_moves;
 std::uint32_t g_movesHash = 0;  // of the lines in use: the two PCs compare it (avatar_link.cpp)
 
-const Move* FindMove(const char* scene, const char* who) {
-    for (const Move& m : g_moves)
-        if (std::strcmp(m.scene, scene) == 0 && _stricmp(m.who, who) == 0) return &m;
+bool Names(const Move& m, const char* scene, const char* who) {
+    return std::strcmp(m.scene, scene) == 0 && _stricmp(m.who, who) == 0;
+}
+
+// An actor of this scene that lines, the side step or a path move: what applies at a frame, and what it stands by now.
+struct Placed {
+    int id;
+    Move whole;
+    std::vector<Move> shots;
+    struct Given {
+        int frame;
+        float facing;  // degrees
+    };
+    std::vector<Given> given;  // the script's own place commands, for a shot that begins between two of them
+    float along;               // degrees: the facing the actor's place counts along now
+    const Move* now;           // what its place has in it (whole or one of shots)
+    bool held = false;         // in a hand: its place is an offset there
+};
+std::vector<Placed> g_placed;  // of the running scene; HookStart fills it, HookPaths follows it
+int g_placedFrame = 0;
+bool g_pathsOn = false;
+
+const Move& MoveAt(const Placed& p, int frame) {
+    for (const Move& m : p.shots)
+        if (frame >= m.from && frame < m.to) return m;
+    return p.whole;
+}
+// The lines for `who`; false if there are none.
+bool FindMoves(const char* scene, const char* who, const Move& none, int id, Placed& p) {
+    p = {id, none, {}, {}, 0.0f, nullptr};
+    bool any = false;
+    for (const Move& m : g_moves) {
+        if (!Names(m, scene, who)) continue;
+        any = true;
+        if (m.to) p.shots.push_back(m);
+        else p.whole = m;
+    }
+    return any;
+}
+Placed* PlacedOf(int id) {
+    for (Placed& p : g_placed)
+        if (p.id == id) return &p;
     return nullptr;
 }
 
@@ -327,11 +386,19 @@ void LoadMoves() {
         text += std::strspn(text, " \t\r\n");
         if (!*text || *text == '#') continue;
         Move m {};
-        char more;
-        bool ok = whole && sscanf_s(text, "%23s %31s %f %f %f %f %c", m.scene, 24u, m.who, 32u, &m.side, &m.forward,
-                                       &m.up, &m.turn, &more, 1u) == 6;
+        char more, pick[8];
+        int fields = sscanf_s(text, "%23s %31s %f %f %f %f %d %d %c", m.scene, 24u, m.who, 32u, &m.side, &m.forward,
+                              &m.up, &m.turn, &m.from, &m.to, &more, 1u);
+        bool ok = whole && (fields == 6 || (fields == 8 && m.from >= 0 && m.to > m.from && m.to <= 0x7FFF));
+        if (_stricmp(m.who, kCloseUp) == 0) {
+            ok = whole && sscanf_s(text, "%*s %*s %7s %c", pick, 8u, &more, 1u) == 1;
+            m.from = ok && _stricmp(pick, "sora") == 0 ? 1 : ok && _stricmp(pick, "roxas") == 0 ? 2 : 0;
+            m.to = 0;
+            ok = m.from != 0;
+        }
         for (float v : {m.side, m.forward, m.up, m.turn}) ok = ok && std::isfinite(v) && std::fabs(v) <= 5000.0f;
-        for (const Move& o : moves) ok = ok && (std::strcmp(o.scene, m.scene) != 0 || _stricmp(o.who, m.who) != 0);
+        for (const Move& o : moves)  // one line for the whole scene, and one for each shot
+            ok = ok && (!Names(o, m.scene, m.who) || (o.to != 0) != (m.to != 0) || (m.to && (m.from >= o.to || o.from >= m.to)));
         if (ok) {
             moves.push_back(m);
         } else {
@@ -355,26 +422,41 @@ void LoadMoves() {
     g_movesHash = hash;
 }
 
+// Adds a move, `times` over (-1 takes it off), to a place in the game's axes, along a facing in degrees; -y is up.
+void Shift(float* p, float along, const Move& m, float times) {
+    float r = along * 3.14159265f / 180.0f;
+    p[0] += times * (std::cos(r) * m.side + std::sin(r) * m.forward);
+    p[1] -= times * m.up;
+    p[2] += times * (std::cos(r) * m.forward - std::sin(r) * m.side);
+}
 // Moves a position command's spots (x, y, z floats at `at`, and at `at2` when >= 0) along the facing at `rot`
-// (degrees about y; -y is up), then turns it.
-// shortcut: SeqTurn (0x29) and splines keep the game's values, handle them if a scene to adjust uses them.
+// (degrees about y), then turns it.
 void Place(std::uint8_t* cmd, int at, int at2, int rot, const Move& m) {
-    float r = F32(cmd + rot) * 3.14159265f / 180.0f;
     for (int spot : {at, at2}) {
         if (spot < 0) continue;
         float p[3];
         std::memcpy(p, cmd + spot, sizeof(p));
-        p[0] += std::cos(r) * m.side + std::sin(r) * m.forward;
-        p[1] -= m.up;
-        p[2] += std::cos(r) * m.forward - std::sin(r) * m.side;
+        Shift(p, F32(cmd + rot), m, 1.0f);
         std::memcpy(cmd + spot, p, sizeof(p));
     }
     float turned = F32(cmd + rot) + m.turn;
     std::memcpy(cmd + rot, &turned, sizeof(turned));
 }
-void PlaceCommand(std::uint8_t* cmd, const Move& m) {
-    if (U16(cmd + 2) == kActorPosition && U16(cmd) >= 0x28) Place(cmd, 0x08, -1, 0x18, m);
-    if (U16(cmd + 2) == kPosMove && U16(cmd) >= 0x2C) Place(cmd, 0x08, 0x14, 0x24, m);
+// A command of a placed actor, with what applies at the command's own frame.
+// shortcut: a PosMove that goes on into another shot keeps its first shot's move (14 of 681 scenes have one that crosses
+// a cut), split it there if a scene to adjust needs it.
+void PlaceCommand(std::uint8_t* cmd, Placed& p) {
+    const std::uint16_t size = U16(cmd), type = U16(cmd + 2);
+    if (type == kActorPosition && size >= 0x28) {
+        p.given.push_back({S16(cmd + 0x26), F32(cmd + 0x18)});
+        Place(cmd, 0x08, -1, 0x18, MoveAt(p, S16(cmd + 0x26)));
+    } else if (type == kPosMove && size >= 0x2E) {
+        p.given.push_back({S16(cmd + 6), F32(cmd + 0x24)});
+        Place(cmd, 0x08, 0x14, 0x24, MoveAt(p, S16(cmd + 6)));
+    } else if (type == kTurn && size >= 0x10) {  // the game turns it to 180 - this (exe+0x2D17B0)
+        float end = F32(cmd + 0x0C) - MoveAt(p, S16(cmd + 4)).turn;
+        std::memcpy(cmd + 0x0C, &end, sizeof(end));
+    }
 }
 
 // The other player's Keyblade object as this scene's Sora takes it (the body kind SORA_WEAPON_R uses, L1987); 0 = not
@@ -493,9 +575,15 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
     int maxId = -1, actors = 0;
     char scene[24] = {};
     std::memcpy(scene, src + 10, 20);  // as the game: the name in the scene's first command
-    const Move* twinMove = FindMove(scene, "roxas");
-    const Move* soraMove = FindMove(scene, "sora");
-    std::vector<std::pair<int, const Move*>> others;  // the scene's other actors with a line of their own
+    int closeUps = 0;  // who the close-ups show: 0 both, 1 Sora, 2 Roxas
+    for (const Move& m : g_moves)
+        if (Names(m, scene, kCloseUp)) closeUps = m.from;
+    Placed line;
+    const bool twinMove = FindMoves(scene, "roxas", kSideStepMove, 0, line), soraMove = FindMoves(scene, "sora", kNoMove, 0, line);
+    std::vector<int> picked;  // Sora's close-ups, when closeUps names one player
+    int others = 0, paths = 0;  // the scene's other actors with a line of their own; its path commands
+    g_placed.clear();
+    g_placedFrame = -1;
     int soras[kMaxTwins], soraCount = 0, carpets[kMaxTwins], carpetCount = 0, carpetTwins = 0;
     bool sora = false;
     g_twinCount = 0;
@@ -515,8 +603,11 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
             bool soraObj = IsSora(name);
             if (soraObj && soraCount < kMaxTwins) soras[soraCount++] = id;
             if (IsCarpet(name) && carpetCount < kMaxTwins) carpets[carpetCount++] = id;
-            if (!soraObj && !IsKeyblade(name))
-                if (const Move* m = FindMove(scene, name)) others.push_back({id, m});
+            const bool closeUp = soraObj && IsCloseUp(name);
+            if (closeUp && closeUps) picked.push_back(id);
+            if (!soraObj && !IsKeyblade(name) && FindMoves(scene, name, kNoMove, id, line)) g_placed.push_back(line), ++others;
+            if (closeUp && closeUps == 2) g_placed.push_back({id, kOutOfSight, {}, {}, 0.0f, nullptr});
+            else if ((soraObj || IsKeyblade(name)) && FindMoves(scene, "sora", kNoMove, id, line)) g_placed.push_back(line);
             if (soraObj || IsKeyblade(name)) {
                 if (g_twinCount == kMaxTwins) return why = "too many Sora actors", false;
                 sora = sora || soraObj;
@@ -532,6 +623,7 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
                                                 false};
             }
         }
+        if (U16(src + len + 2) == kSpline) ++paths;
         len += size;
     }
     if (!sora) return why = "no Sora in this scene", false;
@@ -542,6 +634,13 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
         }
     if (actors + g_twinCount > kMaxSceneActors) return why = "the scene's actor table would be full", false;
     for (int i = 0; i < g_twinCount; ++i) g_twins[i].id = static_cast<std::int16_t>(maxId + 1 + i);
+    for (int i = 0; i < g_twinCount; ++i) {
+        const int of = g_twins[i].of;
+        FindMoves(scene, "roxas", kSideStepMove, g_twins[i].id, line);
+        for (int id : picked)  // Roxas alone, in Sora's own spot, or out of sight
+            if (id == of) line = {g_twins[i].id, closeUps == 1 ? kOutOfSight : kNoMove, {}, {}, 0.0f, nullptr};
+        g_placed.push_back(line);
+    }
     bool host = AvatarLinkIsHost();
     int kept = 0;
     for (int i = 0; i < g_bladeCount; ++i)
@@ -576,9 +675,8 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
         if (g_bladeCount) readActors += BladeEdit(out, own);
         int field = type == kSetActor ? 6 : ActorField(cmd);
         int twin = field >= 0 && field + 2 <= size ? TwinOf(S16(cmd + field)) : -1;
-        if (twin >= 0 && soraMove && !inHand[twin - g_twins[0].id]) PlaceCommand(out.data() + own, *soraMove);
-        for (const auto& [id, move] : others)
-            if (field >= 0 && field + 2 <= size && S16(cmd + field) == id) PlaceCommand(out.data() + own, *move);
+        if (field >= 0 && field + 2 <= size && (twin < 0 || !inHand[twin - g_twins[0].id]))
+            if (Placed* p = PlacedOf(S16(cmd + field))) PlaceCommand(out.data() + own, *p);
         int fxField = EffectField(cmd);
         int fxTwin = fxField >= 0 ? FxTwinOf(S16(cmd + fxField)) : -1;
         if (fxTwin >= 0) {
@@ -588,9 +686,10 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
             PutS16(copy + fxField, static_cast<std::int16_t>(fxTwin));
             if (type == kAttach) PutS16(copy + 8, static_cast<std::int16_t>(TwinOf(S16(cmd + 8))));  // on the twin
             ++effects;
-        } else if (twin >= 0 && type == kSpline) {
+        } else if (twin >= 0 && type == kSpline && (!g_pathsOn || paths >= kPathRows)) {
             ++splines;
         } else if (twin >= 0) {
+            if (type == kSpline) ++paths;
             std::size_t c = out.size();
             out.insert(out.end(), cmd, cmd + size);
             std::uint8_t* copy = out.data() + c;
@@ -603,9 +702,13 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
                 int holder = TwinOf(S16(cmd + 8));
                 if (holder >= 0) PutS16(copy + 8, static_cast<std::int16_t>(holder));
                 inHand[twin - g_twins[0].id] = true;
+                for (Placed& p : g_placed) p.held = p.held || p.id == twin || p.id == S16(cmd + field);
                 ++held;
             }
-            if (aside) PlaceCommand(copy, twinMove ? *twinMove : kSideStepMove);
+            if (Placed* p = aside ? PlacedOf(twin) : nullptr) PlaceCommand(copy, *p);
+            // One player in the close-up needs one carpet: the twin's would hover empty beside it.
+            if (twin - g_twins[0].id >= g_twinCount - carpetTwins && WithCloseUp(src, len, cmd, picked))
+                Place(copy, 0x08, -1, 0x18, kOutOfSight);
             ++added;
         }
         at += size;
@@ -616,9 +719,11 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
         "holds), %u spline moves not copied; %d effects twinned, %u effect commands added",
         reinterpret_cast<const char*>(src + 10), g_twinCount, g_twins[0].id, g_twins[g_twinCount - 1].id, added, held,
         splines, g_fxCount, effects);
-    if (twinMove || soraMove || !others.empty())
-        Log("cutscene moves: scene '%s': %s%s%d other actors moved by hand", scene, twinMove ? "Roxas, " : "",
-            soraMove ? "Sora, " : "", static_cast<int>(others.size()));
+    for (Placed& p : g_placed) p.now = &MoveAt(p, 0);  // g_placed grows no more: the pointers stay good for the scene
+    if (twinMove || soraMove || others || closeUps)
+        Log("cutscene moves: scene '%s': %s%s%d other actors moved by hand%s", scene, twinMove ? "Roxas, " : "",
+            soraMove ? "Sora, " : "", others,
+            closeUps == 1 ? "; close-ups show Sora only" : closeUps == 2 ? "; close-ups show Roxas only" : "");
     if (carpetTwins)
         Log("cutscene twin: Sora's carpet twinned (%d actor%s, the last of the ids above; TODO 5.38)", carpetTwins,
             carpetTwins > 1 ? "s" : "");
@@ -848,6 +953,7 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
     __try {
         std::uint32_t age = AvatarLinkPeerAgeMs();
         g_bladeCount = 0;
+        g_placed.clear();
         if (script && age < kPeerFreshMs) {
             g_peerBlade = PeerBladeObject();
             PeerForms();
@@ -860,6 +966,7 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
                 use = reinterpret_cast<std::uintptr_t>(g_scripts[next].data());
             } else {
                 g_twinCount = g_fxCount = g_bladeCount = 0;
+                g_placed.clear();
                 Log("cutscene twin: scene '%.20s' left as is (%s)", reinterpret_cast<const char*>(script + 10), why);
             }
         } else {
@@ -867,10 +974,61 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_twinCount = g_fxCount = g_bladeCount = 0;
+        g_placed.clear();
         use = script;
         Log("cutscene twin: exception while reading the scene's script; left as is");
     }
     return g_realStart(use, a2, a3, a4, a5, a6, a7);
+}
+
+// TODO 5.42: each scene frame, the game's own path step. An actor it just placed on a path gets its move; one whose shot
+// begins between two place commands gets the difference. The actor comes from the scene's own table through its handle
+// each frame, so a gone one is null; none is kept.
+constexpr std::uintptr_t kPathStep = 0x2D7850;
+constexpr std::uint8_t kPathStepBytes[] = {0x48, 0x83, 0xEC, 0x58, 0x48, 0x83, 0x3D, 0x64, 0xDB, 0x88, 0x00, 0x00};
+using PFN_PathStep = void(__fastcall*)();
+PFN_PathStep g_realPathStep = nullptr;
+
+bool ReadPlace(std::uintptr_t actor, float* at) {
+    return ReadAny(actor + 0x670, at) && ReadAny(actor + 0x674, at + 1) && ReadAny(actor + 0x678, at + 2);
+}
+void PutActor(std::uintptr_t actor, float along, const Move& off, const Move& on) {
+    constexpr float kDegree = 3.14159265f / 180.0f;
+    float at[4] = {0.0f, 0.0f, 0.0f, 1.0f}, facing = 0.0f;
+    if (!ReadPlace(actor, at) || !ReadAny(actor + 0x68C, &facing)) return;
+    Shift(at, along, off, -1.0f);
+    Shift(at, along, on, 1.0f);
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, const float*)>(ExeBase() + game::kPlace)(actor, at);
+    if (on.turn != off.turn)
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, float)>(ExeBase() + game::kSetFacing)(
+            actor, facing + (on.turn - off.turn) * kDegree);
+}
+void __fastcall HookPaths() {
+    std::vector<std::array<float, 3>> was(g_placed.size());
+    for (std::size_t i = 0; i < g_placed.size(); ++i)
+        if (std::uintptr_t actor = SceneActor(g_placed[i].id)) ReadPlace(actor, was[i].data());
+    g_realPathStep();
+    const int frame = ReadExe<std::int32_t>(game::kSceneFrame);
+    for (std::size_t i = 0; i < g_placed.size(); ++i) {
+        Placed& p = g_placed[i];
+        const Move& on = MoveAt(p, frame);
+        bool given = false;  // a place command since the last step, or due now: it has this frame's move in it
+        for (const Placed::Given& g : p.given)
+            if (g.frame > g_placedFrame && g.frame <= frame) p.along = g.facing, given = true;
+        std::uintptr_t actor = SceneActor(p.id);
+        std::array<float, 3> is{};
+        if (p.held) continue;
+        if (actor && ReadPlace(actor, is.data()) && is != was[i]) {  // the game put it on its path in this very call
+            float facing = 0.0f;
+            ReadAny(actor + 0x68C, &facing);
+            p.along = facing * 180.0f / 3.14159265f;
+            PutActor(actor, p.along, kNoMove, on);
+        } else if (actor && !given && &on != p.now) {
+            PutActor(actor, p.along, *p.now, on);
+        }
+        p.now = &on;
+    }
+    g_placedFrame = frame;
 }
 
 // 5.20a's net: the scene's model lookup has no null check (L1988), so an actor about to be made with the other
@@ -1055,6 +1213,8 @@ void CutsceneTwinInit() {
     g_fxOn = g_on && HookFunction(kEffectCmd, kEffectCmdBytes, sizeof(kEffectCmdBytes),
                                   reinterpret_cast<void*>(HookEffect), reinterpret_cast<void**>(&g_realEffect),
                                   "CutsceneEffect");
+    g_pathsOn = g_on && HookFunction(kPathStep, kPathStepBytes, sizeof(kPathStepBytes), reinterpret_cast<void*>(HookPaths),
+                                     reinterpret_cast<void**>(&g_realPathStep), "CutscenePaths");
     if (g_on) LoadMoves();
     g_sceneLog = g_on && EnvInt("KH2COOP_SCENE_LOG", 1) == 1;
     Log("cutscene twin: %s%s", g_on ? "on (the other player's Sora shows in story cutscenes while connected)"

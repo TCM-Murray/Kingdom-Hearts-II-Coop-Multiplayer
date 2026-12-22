@@ -521,7 +521,9 @@ Scenarios:
            ~2.4 min at 30 scene frames a second) and its effect (4338); PASS = in both games Sora's Keyblade is held by Sora and the twin's by the
            twin, on the same bone, an effect is tied to each Keyblade, and no twin effect was skipped.
   cutscene_moves  TODO 5.42 (cutscene_twin.cpp): characters placed by hand in the same walk-in scene, --moves-case
-           none / roxas / goofy / broken (a broken file, FORCED FAILURE CASE); places checked in memory.
+           none / roxas / goofy / broken (a broken file, FORCED FAILURE CASE); places checked in memory. paths, closeup_sora,
+           closeup_roxas: al_event_204 instead (save 11, the warp to 07/0E programs 0/0/10): Roxas on Sora's path, a
+           turn, adjustments for a shot only, and who the close-up shows.
   same_room  TODO 5.23: save 11, the warp to 02/1B programs 1/0/1 (tt_event_805 ends with a jump into the same room),
            PAUSE_SYNC=0; --by A (default) pauses the host's scene so the friend's ends first, --by B the friend's.
            --then resume (default) / skip (the host picks Skip Scene) / close (the host's game is killed while the
@@ -19820,6 +19822,80 @@ def twin_blade(copies, a, out):
 MOVES_FILES = {n: os.path.join(OUT, f"cutscene_moves_{n}.txt") for n in ("A", "B")}  # cutscene_moves: a file per game
 
 
+def moved(p, facing, side, fwd, up):
+    """A place moved along a facing in degrees, as cutscene_twin.cpp's Shift."""
+    r = math.radians(facing)
+    return (p[0] + math.cos(r) * side + math.sin(r) * fwd, p[1] - up, p[2] + math.cos(r) * fwd - math.sin(r) * side)
+
+
+def cutscene_shots(copies, a, out):
+    """TODO 5.42, al_event_204 (actor 0 Sora: a path 0-160, places at 161, 283, 344, 475 and 714, a turn 457-467; actor
+    9 his close-up, placed at 751). paths: Roxas's place is Sora's plus his line's move along Sora's facing, his facing
+    Sora's plus the line's turn, at frames on the path, in a shot of its own that begins with a place command (283-344),
+    after the turn, and in one that begins and ends without (500-580). closeup_*: the one not picked is out of
+    sight, the picked one at the script's spot. Screenshots cutscene_moves_<copy>_<case>_<frame>.png."""
+    name = a.moves_case
+    whole, second, third = (-80, 60, 40, 45), (120, 0, 0, 0), (-60, -40, 0, 0)
+    row = lambda m, *shot: " ".join(map(str, ("al_event_204 roxas", *m, *shot))) + "\n"
+    text = {"paths": row(whole) + row(second, 283, 344) + row(third, 500, 580),
+            "closeup_sora": "al_event_204 closeup sora\n", "closeup_roxas": "al_event_204 closeup roxas\n"}[name]
+    for path in MOVES_FILES.values():
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+    bench.load_slot_both(copies, a.slot, a.room)
+    bench.wait("both in the save's room", lambda: all(c.room() == a.room for c in copies), 60, copies)
+    time.sleep(3)
+    marks = {c.name: c.mark() for c in copies}
+    bench.debug("A", 12, 0x07, 0x0E, 0, 0, 0, 0, 10, 0, fmt="<IiBBBBHHHH")
+    twinned = lambda c: next(iter(find(c.since(marks[c.name]), "cutscene twin: scene 'al_event_204'")), None)
+    bench.wait("al_event_204 twinned in both", lambda: all(twinned(c) for c in copies), 90, copies, step=0.02)
+    frame = lambda c: struct.unpack("<i", peek.read(c.game.h, c.game.base + 0xB64F98, 4))[0]  # scene frame (F129)
+
+    def actor(c, rid):  # (place, facing in degrees)
+        table = struct.unpack("<Q", peek.read(c.game.h, c.game.base + 0xB653E0, 8))[0]
+        for i in range(0x60):
+            obj, got, hd = struct.unpack("<iiI", peek.read(c.game.h, table + i * 40, 12))
+            if got == rid and obj != -1 and hd:
+                raw = struct.unpack("<8f", peek.read(c.game.h, bench.decode(c, hd) + 0x670, 32))
+                return raw[:3], math.degrees(raw[7])
+        return None
+
+    checks = ([(80, whole, 8), (300, second, 3), (400, whole, 3), (470, whole, 3), (540, third, 3), (605, whole, 3)]
+              if name == "paths" else [(765, None, 3)])
+    ok = True
+    for at, move, slack in checks:
+        bench.wait(f"scene frame {at}", lambda: all(frame(c) >= at for c in copies), 60, copies, step=0.01)
+        for c in copies:
+            first = int(twinned(c).split("(ids ")[1].split("..")[0])
+            ids = (0, first) if move else (9, first + 2)  # the twins: Sora, his Keyblade, his close-up, his carpet
+            f, sora, roxas = frame(c), actor(c, ids[0]), actor(c, ids[1])
+            if not sora or not roxas:
+                out.append(f"{name} {c.name} frame {f}: actor missing: Sora {sora}, Roxas {roxas}: WRONG")
+                ok = False
+                continue
+            near = lambda p, q: max(abs(x - y) for x, y in zip(p, q)) <= slack
+            show = lambda x: (tuple(round(v) for v in x[0]), round(x[1]))
+            if move:
+                want = moved(sora[0], -125 if at == 470 else sora[1], *move[:3])  # a turn doesn't move him
+                turn = (roxas[1] - sora[1] - move[3] + 180) % 360 - 180
+                fits = near(roxas[0], want) and abs(turn) <= 4
+                said = f"Roxas wanted at {tuple(round(v) for v in want)} turned {move[3]}"
+            else:
+                shown, hidden = (sora, roxas) if name == "closeup_sora" else (roxas, sora)
+                carpet = actor(c, first + 3)
+                fits = near(shown[0], (13620, -3150, -9560)) and hidden[0][1] > 10000 and carpet[0][1] > 10000
+                said = f"one at the script's spot, the other far below, and Roxas's carpet too {show(carpet)}"
+            ok = ok and fits
+            out.append(f"{name} {c.name} frame {f}: Sora {show(sora)}, Roxas {show(roxas)}; {said}: "
+                       f"{'ok' if fits else 'WRONG'}")
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"cutscene_moves_{c.name}_{name}_{at}.png"))
+    for c in copies:
+        out.append(f"{name} {c.name}: {[l[13:200] for l in c.since(marks[c.name]) if 'cutscene moves:' in l]}")
+        out.append(f"{name} {c.name}: {twinned(c)[13:260]}")
+        ok = ok and "; 0 spline moves not copied" not in twinned(c) and ", 0 spline moves not copied" in twinned(c)
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
 def cutscene_moves(copies, a, out):
     """TODO 5.42: characters placed by hand (cutscene_moves.txt), in the Pete walk-in (tt_event_802, save 11), one
     case a launch, --moves-case: none, no lines (Roxas at his automatic spot, Goofy at the script's); roxas, Roxas moved;
@@ -19828,9 +19904,12 @@ def cutscene_moves(copies, a, out):
     cutscene_moves_<copy>_<case>.png."""
     good = "tt_event_802 P_EX030 0 100 0 0\n"
     broken = ("\ufefftt_event_802 roxas 90\ntt_event_802 roxas nan 0 0 0\ntt_event_802 roxas 0 99999 0 0\n"
-              "tt_event_802 roxas 0 0 0 0 0\n" + "x" * 700 + "\n\n# fine\n" + good + good)
+              "tt_event_802 roxas 0 0 0 0 0\n" + "x" * 700 + "\n\n# fine\n" + good + good +
+              "tt_event_802 roxas 0 0 0 0 50 50\ntt_event_802 closeup nobody\n")
     # the host's file, the friend's, the scene frame to look at, Roxas (side, forward, up), Goofy's per game
     name = a.moves_case
+    if name in ("paths", "closeup_sora", "closeup_roxas"):
+        return cutscene_shots(copies, a, out)
     host_file, friend_file, at, roxas, goofy = {
         "none": ("", "", 700, (90, 0, 0), (0, 0)),
         "roxas": ("tt_event_802 roxas -80 60 40 45\r\n", None, 200, (-80, 60, 40), (0, 0)),
@@ -19878,7 +19957,7 @@ def cutscene_moves(copies, a, out):
         differ = any("CUTSCENE MOVES DIFFER" in l for l in said)
         ok = ok and differ == (name == "broken")
         if name == "broken" and c is copies[0]:
-            ok = ok and "6 bad or repeated lines skipped, line numbers: 1 2 3 4 5 9" in " ".join(said)
+            ok = ok and "8 bad or repeated lines skipped, line numbers: 1 2 3 4 5 9 10 11" in " ".join(said)
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
@@ -23393,7 +23472,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
-    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "broken"), default="none")  # cutscene_moves
+    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "broken", "paths", "closeup_sora", "closeup_roxas"), default="none")  # cutscene_moves
     ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; fx_sync1 --specials: Strike Raid's
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)

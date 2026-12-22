@@ -1,13 +1,18 @@
 # Characters placed by hand in story cutscenes (KH2 Coop, TODO 5.42). Both PCs need the same file.
-# One line per scene and character, for the whole scene:
+# One line per scene and character, for the whole scene, or with two frame numbers for one camera shot only:
 #
 #   scene  character  side  forward  up  turn
+#   scene  character  side  forward  up  turn  from  to
+#   scene  closeup  sora | roxas
 #
 # scene      as the log names it: tt_event_802
 # character  roxas (the other player's), sora (the scene's own), or a model name: P_EX030 is Goofy, P_EX020 Donald
 # side       to the character's side, forward the way it faces, up into the air, in game units; roxas counts from
 #            Sora's spot (his automatic spot is 90 0 0 0), everyone else from their own
 # turn       degrees added to the way it faces
+#
+# from, to   the shot's first frame, and the frame it ends before; the shot's line replaces the whole scene's there
+# closeup    who the scene's close-ups show, alone; no such line: both
 #
 # No line: the game's own place, and Roxas at his automatic spot. Lines count only while the other player is connected.
 # The file is read again at every scene start.

@@ -120,6 +120,7 @@ constexpr std::uint8_t kHoverBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x70, 0x0F
 // until trap_obj_idle's action 0). Same prologue bytes as kHover's.
 constexpr std::uintptr_t kFly = 0x421CE0;
 constexpr std::uintptr_t kPlace = 0x3B64D0;  // (actor, float[4]): trap_obj_set_pos (1/148, exe+0x42B800)
+constexpr std::uintptr_t kSetFacing = 0x3B6560;  // (actor, float radians): trap_obj_set_rot; the angle is at +0x68C
 // 1/217 trap_obj_set_pos_trans's body (exe+0x42B900 -> here; TODO 1.171): (actor, float vec[4]) stops its action,
 // sets the place (+0x670, w 1), rebuilds its matrix (exe+0x3CCB90) and sets +0x9B8 bit 0x1000: a teleport.
 constexpr std::uintptr_t kSetPosTrans = 0x3B6510;
