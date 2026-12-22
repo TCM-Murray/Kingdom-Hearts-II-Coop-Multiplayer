@@ -70,6 +70,27 @@ class Editor : Form
             return 0;
         }
         using var stage = new Stage(Program.OpenKh) { OffScreen = args.Length > 0 };
+        if (args.FirstOrDefault() == "--speed")
+        {
+            var (from, gaps, shown, clock, last) = (int.Parse(args[2]), new List<double>(), new HashSet<int>(), new System.Diagnostics.Stopwatch(), 0.0);
+            int rest = 0;
+            stage.BeforeFrame = () =>
+            {
+                if (stage.Scene == null) { stage.Load(scenes.First(s => s.Name == args[1])); stage.Frame = from; return; }
+                if (!clock.IsRunning && ++rest < 60) return;  // as someone who looks first, then presses Play
+                double now = clock.Elapsed.TotalSeconds;
+                if (clock.IsRunning) gaps.Add((now - last) * 1000);
+                clock.Start();
+                (last, stage.Playing) = (now, true);
+                shown.Add(stage.Frame = from + (int)(now * 30));
+                if (now < 10) return;
+                Console.WriteLine($"{args[1]}: {shown.Count / now:0.0} of 30 scene frames a second shown, {gaps.Count / now:0} pictures a second, " +
+                    $"{gaps.Count(g => g > 50)} waits over 50 ms, the longest {gaps.Max():0} ms");
+                stage.Exit();
+            };
+            stage.Run();
+            return 0;
+        }
         if (args.FirstOrDefault() == "--shot")
         {
             var frames = new Queue<int>(args[2].Split(',').Select(int.Parse));
@@ -422,6 +443,7 @@ class Editor : Form
             ShowScope();
         }
         stage.Moves = before.Checked ? new() : moves;
+        stage.Playing = playing;
         stage.Marked = playing ? "" : Who;
         now += passed;
         if (checkAt >= 0 && now >= checkAt)

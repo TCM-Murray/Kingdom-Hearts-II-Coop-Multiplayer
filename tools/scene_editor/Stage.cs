@@ -65,11 +65,17 @@ public class Stage : OpenKhGame
     {
         base.Initialize();
         Window.Title = "Cutscene stage";
+        // 60 pictures a second at most; a late one is dropped, not worked out again to catch up.
+        MaxElapsedTime = TargetElapsedTime;
+        InactiveSleepTime = TimeSpan.Zero;  // or every picture waits 20 ms while the panel is in front, as after a click on Play
+        var screen = (GraphicsDeviceManager)Services.GetService(typeof(IGraphicsDeviceManager));
+        screen.SynchronizeWithVerticalRetrace = false;
+        screen.ApplyChanges();
         if (OffScreen) Window.Position = new(-20000, 0);
         state = Get<MapState>(this, typeof(OpenKhGame), "state");
         field = (Kh2Field)state.Field;
         kernel = state.Kernel;
-        poser = new(kernel.DataContent);
+        poser = new(kernel.DataContent) { Motions = 3 };
         actors = Get<Dictionary<int, ObjectEntity>>(field, typeof(Kh2Field), "_actorIds");
         field.RemoveAllActors();
         typeof(Kh2Field).GetField("_isFading", Hidden).SetValue(field, false);
@@ -95,6 +101,7 @@ public class Stage : OpenKhGame
     public void Load(Scene scene)
     {
         Scene = null;
+        ahead?.Wait();
         poser.Clear();
         parts.Clear();
         if (room != scene.Room)
@@ -191,13 +198,15 @@ public class Stage : OpenKhGame
 
     void Pose()
     {
-        foreach (var (id, a) in actors)
+        // All at once: working the poses out one by one took most of a frame.
+        Parallel.ForEach(actors, actor =>
         {
+            var (id, a) = actor;
             var spot = Scene.At(id % TwinIds, Frame);
             a.IsVisible = spot.Shown && a.Model != null;
             var move = MoveFor(id, spot.Holder >= 0);
             a.IsVisible = a.IsVisible && move != null;
-            if (!a.IsVisible) continue;
+            if (!a.IsVisible) return;
             var (at, facing) = move.Place(spot);
             a.Position = new(at.X, -at.Y, -at.Z);  // the script's axes, turned half around x
             a.Rotation = new(0, (180 - facing) * MathF.PI / 180, 0);  // checked against the game, tt_event_802
@@ -208,7 +217,7 @@ public class Stage : OpenKhGame
                 for (int i = 0; i < a.Model.MeshDescriptors.Count; ++i)
                     if (!shown.Contains(parts[id][i])) a.Model.MeshDescriptors[i] = Nothing;
             }
-        }
+        });
         foreach (var (id, a) in actors)  // after everyone's pose: what a hand holds
         {
             var spot = Scene.At(id % TwinIds, Frame);
@@ -223,6 +232,31 @@ public class Stage : OpenKhGame
         var drawn = Get<MeshGroup>(Get<object>(field, typeof(Kh2Field), "_map"), typeof(Kh2Map), "_mapMeshGroup");
         drawn.MeshDescriptors = hidden.Count == 0 ? map : map.Where((_, i) => !hidden.Contains(i)).ToList();
     }
+    // While it plays, or once it has stood still for a moment: the poses of the next frames, worked out in the
+    // background, new motions' slow start included.
+    const int Next = 20;
+    public bool Playing;
+    Task ahead;
+    int still, stillAt;
+    void LookAhead()
+    {
+        still = Frame == stillAt ? still + 1 : 0;
+        stillAt = Frame;
+        if (!Playing && still != 20 || ahead is { IsCompleted: false }) return;
+        var (scene, from) = (Scene, Frame);
+        var cast = actors.Where(a => a.Value.Model != null).Select(a => (Id: a.Key, Model: a.Value.ObjectName)).ToArray();
+        ahead = Task.Run(() =>
+        {
+            for (int frame = from + 1; frame <= from + Next && frame < scene.End; ++frame)
+                Parallel.ForEach(cast, new() { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, a =>
+                {
+                    var spot = scene.At(a.Id % TwinIds, frame);
+                    try { if (spot.Shown) poser.Bones(a.Id, a.Model, scene.AnimationFolder(a.Id % TwinIds), spot); }
+                    catch (Exception) { }  // Pose meets the same one when it gets there
+                });
+        });
+    }
+
     static readonly MeshDescriptor Nothing = new() { Vertices = Array.Empty<PositionColoredTextured>(), Indices = Array.Empty<int>() };
 
     OpenKh.Engine.Camera View => Get<OpenKh.Engine.Camera>(state, typeof(MapState), "_camera");
@@ -256,6 +290,7 @@ public class Stage : OpenKhGame
         BeforeFrame();
         if (Scene == null) return;
         Pose();
+        LookAhead();
         Look();
     }
 

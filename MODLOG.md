@@ -6528,3 +6528,9 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   across frames: `g_placed`, the scene's actor ids, looked up in the scene's table and through the handle each frame.
 - Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1516-F1519, L2452-L2455 (new);
   LIVENESS_INVENTORY's cutscene_twin row.
+- **5.42, smooth playback in the tool (2026-12-22, you saw it was choppy):** the poses, worked out one after another in
+  OpenKH's emulated PS2 code, took 30 of a frame's 37 ms; late frames were worked out again to catch up; and a click on Play
+  puts the panel in front, which made every picture of the stage window wait 20 ms. Now the poses run in parallel, the next 20
+  frames are worked out ahead, late frames are dropped and the wait is off. `--speed <scene> <frame>` measures 10 s:
+  eh_event_116, tt_event_802, al_event_101 and al_event_204 all show 30.1 of 30 scene frames a second, 59-60 pictures a
+  second, no wait over 50 ms (longest 20-23 ms). Six pictures compared with the old build's: identical.
