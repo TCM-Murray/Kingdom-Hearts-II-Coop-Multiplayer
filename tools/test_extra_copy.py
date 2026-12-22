@@ -19921,6 +19921,134 @@ def cutscene_shots(copies, a, out):
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
+# Each line and the numbers in it as the cutscene editor writes them. (scene, world, room, evt program, last frame to see, lines)
+ANIM_WALK = """eh_event_116 roxas play body 345 385 anm_ex/EEX00012C -1.2 -126.4 0.1 2.6 7.9
+eh_event_116 roxas play body 430 539 anm_eh/EEH12901E 2.9 7.9 1.7 -2 -610.5
+eh_event_116 roxas play body 539 630 anm_ex/EEX00001C 23.8 614.1 52.9 2.6 7.9
+eh_event_116 roxas play closeup 630 760 anm_al/EAL20306E 2.6 7.9 0 10.7 -32.2
+eh_event_116 roxas play body 840 900 anm_ex/EEX00012C 1.8 2.1 0 2.6 7.9
+"""
+ANIM_CASES = {
+    "anim": ("eh_event_116", 0x12, 0x0B, 1, 1000, ANIM_WALK),
+    "anim_mirror": ("eh_event_116", 0x12, 0x0B, 1, 1000, "eh_event_116 roxas 90 0 0 0 mirror\n" + ANIM_WALK),
+    "anim_missing": ("eh_event_116", 0x12, 0x0B, 1, 700, ANIM_WALK.replace("EEH12901E", "EEH99998E").replace("ex/EEX00001C", "ex/EEX99999C")),
+    "anim_tight": ("al_event_114", 0x07, 0x03, 2, 4300, """al_event_114 roxas play body 490 551 anm_al/EAL20901E -2 -610.5 -92.6 76.8 -0.7
+al_event_114 roxas play body 551 652 anm_ca/ECA11501A 2.6 7.9 -1.5 -9 214.5
+al_event_114 roxas play closeup 1170 1310 anm_al/EAL20306E 44.4 7.5 -43.4 10.7 -32.2
+""")}
+
+
+def cutscene_anim(copies, a, out):
+    """The friend's idea (2026-12-22): Roxas in animations of his own, from the lines `roxas play`. anim,
+    eh_event_116: one that begins and ends while Sora walks in (345-385); one that walks 600 units, from the middle of
+    an animation of Sora's; the standing loop where it stopped, a file Sora plays too (from 530); on the close-up, one
+    over a cut at which Sora's own goes on (760); one that begins with a play of Sora's at a cut (840) and ends inside
+    it (900). anim_mirror: the same, mirrored. anim_tight, al_event_114: 3 KB of the scene's memory left by the
+    editor's count, over its fullest moment (3944). anim_missing [FORCED FAILURE CASE]: the walk and the loop aren't
+    in the game: Sora's stay on the twin, no crash. PASS = the file each actor plays is the wanted one in both games,
+    the scene goes on past the last frame, and in anim and anim_mirror his body (bone 0, F561's lead) is within 3
+    units of where the editor has it. Every frame's place goes to cutscene_anim_<case>_<copy>.txt, to compare with the
+    editor's. Screenshots cutscene_moves_<copy>_<case>_<frame>.png."""
+    name = a.moves_case
+    scene, world, room, evt, last, text = ANIM_CASES[name]
+    ex, eh, al = "anm_ex/EEX0", "anm_eh/EEH1", "anm_al/EAL"
+    # frame, Sora's actor, his file, Roxas's file, Roxas's body on the ground as the editor has it
+    checks = [(368, 0, ex + "0021E", ex + "0012C", (170.2, -1861.3)),
+              (420, 0, ex + "0010E", ex + "0010E", (35.8, -1879.3)), (445, 0, ex + "0010E", eh + "2901E", None),
+              (520, 0, ex + "0010E", eh + "2901E", (-565.0, -1964.1)), (560, 0, ex + "0001C", ex + "0001C", (-564.5, -1964.0)),
+              (620, 0, ex + "0001C", ex + "0001C", (-564.6, -1964.0)), (700, 1, eh + "1602E", al + "20306E", None),
+              (775, 1, eh + "1602E", eh + "1602E", (41.9, -1879.4)), (870, 0, eh + "1603E", ex + "0012C", None),
+              (930, 0, eh + "1603E", eh + "1603E", (41.9, -1879.4))]
+    if name == "anim_missing":
+        checks = [(f, s, his, his if s == 0 and 400 < f < 630 else ours, None) for f, s, his, ours, _ in checks if f < 700]
+    if name == "anim_mirror":
+        mirrored = {368: (169.3, -1856.1), 420: (36.9, -1885.2), 520: (-556.8, -2011.0), 560: (-556.4, -2010.9), 620: (-556.6, -2011.0),
+                    775: (42.8, -1882.9), 930: (42.6, -1882.9)}
+        checks = [(*c[:4], mirrored.get(c[0])) for c in checks]
+    if name == "anim_tight":
+        checks = [(530, 0, ex + "0024E", al + "20901E", None), (600, 0, ex + "0001C", "anm_ca/ECA11501A", None),
+                  (1250, 1, al + "11407E", al + "20306E", None), (2200, 0, al + "11422E", al + "11422E", None)]
+    for path in MOVES_FILES.values():
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+    bench.load_slot_both(copies, a.slot, a.room)
+    bench.wait("both in the save's room", lambda: all(c.room() == a.room for c in copies), 60, copies)
+    time.sleep(3)
+    marks = {c.name: c.mark() for c in copies}
+    bench.debug("A", 12, world, room, 0, 0, 0, 0, evt, 0, fmt="<IiBBBBHHHH")
+    twinned = lambda c: next(iter(find(c.since(marks[c.name]), f"cutscene twin: scene '{scene}'")), None)
+    bench.wait(f"{scene} twinned in both", lambda: all(twinned(c) for c in copies), 90, copies, step=0.02)
+    frame = lambda c: struct.unpack("<i", peek.read(c.game.h, c.game.base + 0xB64F98, 4))[0]
+    pointer = lambda c, at: struct.unpack("<Q", peek.read(c.game.h, at, 8))[0]
+    first = {c.name: int(twinned(c).split("(ids ")[1].split("..")[0]) for c in copies}
+
+    def plays(c, rid):  # (file, clock) from the actor's slot: +4 its id, +0x10 the motion entry (path at +0x3C), +0x18 clock
+        slots = peek.read(c.game.h, pointer(c, c.game.base + 0xB653D8), 0x40 * 0x38)
+        for i in range(0x40):
+            obj, got = struct.unpack_from("<ii", slots, i * 0x38)
+            if obj != -1 and got == rid:
+                entry, clock = struct.unpack_from("<Qf", slots, i * 0x38 + 0x10)
+                path = peek.read(c.game.h, entry + 0x3C, 0x40).split(b"\0")[0].decode("ascii", "replace")
+                return path.replace("#", "a"), round(clock, 1)  # our DLL's mark on Roxas's own
+        return None, 0
+
+    def body(c, rid):  # where the actor's bone 0 is drawn, x and z, and its place and facing; None: not there
+        table = peek.read(c.game.h, pointer(c, c.game.base + 0xB653E0), 0x60 * 40)
+        for i in range(0x60):
+            obj, got, hd = struct.unpack_from("<iiI", table, i * 40)
+            if got == rid and obj != -1 and hd:
+                actor = bench.decode(c, hd)
+                m = struct.unpack("<16f", peek.read(c.game.h, actor + 0x808, 64))
+                b = struct.unpack("<3f", peek.read(c.game.h, pointer(c, pointer(c, actor + 0x7B0) + 0x50) + 0x30, 12))
+                x, y, z = b[0], -b[1], -b[2]
+                at = struct.unpack("<8f", peek.read(c.game.h, actor + 0x670, 32))
+                return (*(round(x * m[k] + y * m[4 + k] + z * m[8 + k] + m[12 + k], 1) for k in (0, 2)),
+                        round(at[0], 1), round(at[2], 1), round(math.degrees(at[7]), 1))
+        return None
+
+    seen, done = {c.name: {} for c in copies}, []
+
+    def watch(c):  # the last steady look at each frame
+        while not done:
+            for rid in (0, 1):
+                try:
+                    f, got = frame(c), body(c, first[c.name] + rid)
+                    if got and got == body(c, first[c.name] + rid) and f == frame(c):
+                        seen[c.name][rid, f] = got
+                except Exception:  # the actor is being made or taken out
+                    pass
+            time.sleep(0.004)
+
+    for c in copies:
+        threading.Thread(target=watch, args=(c,), daemon=True).start()
+    ok, clocks = True, {}
+    for at, sora_id, sora_wants, roxas_wants, spot in checks:
+        bench.wait(f"scene frame {at}", lambda: all(frame(c) >= at for c in copies), 120, copies, step=0.01)
+        for c in copies:
+            rid = first[c.name] + sora_id
+            f, sora, roxas = frame(c), plays(c, sora_id), plays(c, rid)
+            runs = clocks.get((c.name, rid, roxas[0])) != roxas[1]
+            clocks[c.name, rid, roxas[0]] = roxas[1]
+            time.sleep(0.05)
+            near = min((k for k in seen[c.name] if k[0] == sora_id), key=lambda k: abs(k[1] - at), default=None)
+            place = seen[c.name].get(near)
+            fits = sora[0] == sora_wants and roxas[0] == roxas_wants and runs
+            fits = fits and (spot is None or place is not None and max(abs(p - q) for p, q in zip(place, spot)) <= 3)
+            ok = ok and fits
+            out.append(f"{name} {c.name} frame {f}: Sora {sora}, Roxas {roxas}, wanted {sora_wants} and {roxas_wants}; "
+                       f"his body at {near and near[1]}: {place and place[:2]}, wanted {spot}: {'ok' if fits else 'WRONG'}")
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"cutscene_moves_{c.name}_{name}_{at}.png"))
+    bench.wait(f"scene frame {last}", lambda: all(frame(c) >= last for c in copies), 180, copies, step=0.05)
+    done.append(1)
+    for c in copies:
+        with open(os.path.join(OUT, f"cutscene_anim_{name}_{c.name}.txt"), "w") as fh:
+            fh.writelines(f"{rid} {f} {' '.join(map(str, got))}\n" for (rid, f), got in sorted(seen[c.name].items()))
+        said = [l[13:230] for l in c.since(marks[c.name]) if "cutscene animation:" in l or "cutscene moves:" in l]
+        out += [f"{name} {c.name}: scene frame {frame(c)} at the end, {len(seen[c.name])} places", *(f"{name} {c.name}: {l}" for l in said)]
+        ok = ok and sum("isn't loaded" in l for l in said) == (2 if name == "anim_missing" else 0)
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
 def cutscene_moves(copies, a, out):
     """TODO 5.42: characters placed by hand (cutscene_moves.txt), in the Pete walk-in (tt_event_802, save 11), one
     case a launch, --moves-case: none, no lines (Roxas at his automatic spot, Goofy at the script's); roxas, Roxas moved;
@@ -19936,6 +20064,8 @@ def cutscene_moves(copies, a, out):
     name = a.moves_case
     if name in ("paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi", "hide"):
         return cutscene_shots(copies, a, out)
+    if name in ANIM_CASES:
+        return cutscene_anim(copies, a, out)
     host_file, friend_file, at, roxas, goofy = {
         "none": ("", "", 700, (90, 0, 0), (0, 0)),
         "roxas": ("tt_event_802 roxas -80 60 40 45\r\n", None, 200, (-80, 60, 40), (0, 0)),
@@ -23500,7 +23630,7 @@ def main():
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
     ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
-    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "shot_loop", "broken", "paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi", "hide"), default="none")  # cutscene_moves
+    ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "shot_loop", "broken", "paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi", "hide", *ANIM_CASES), default="none")  # cutscene_moves
     ap.add_argument("--record", type=int, default=0)  # twin_form: seconds of both windows recorded from the scene's start; fx_sync1 --specials: Strike Raid's
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
@@ -23867,6 +23997,7 @@ def main():
             ["--kit-loop (the friend's game keeps undoing the host's battle style)"] if a.scenario == "kit_share" and getattr(a, "kit_loop", False) else []) + (
             ["KH2COOP_TEST_AP_UNKNOWN=1 (the friend's free AP sent unknown)"] if a.scenario == "kit_share" and any("AP_UNKNOWN=1" in e for e in a.env) else []) + (
             ["--moves-case broken (a broken cutscene_moves.txt in the host's game)"] if a.scenario == "cutscene_moves" and a.moves_case == "broken" else []) + (
+            ["--moves-case anim_missing (two of Roxas's animations aren't in the game)"] if a.scenario == "cutscene_moves" and a.moves_case == "anim_missing" else []) + (
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
             ["KH2COOP_TEST_GO_NO_LIST=1 (the friend's Game Over menu never seen reading its list)"]
             if a.scenario == "xcontinue" and any("GO_NO_LIST=1" in e for e in a.env) else []) + (

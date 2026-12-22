@@ -31,6 +31,7 @@
 #include <windows.h>
 #include <share.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -76,7 +77,7 @@ PFN_Command g_realEffect = nullptr;
 bool g_sceneLog = false;  // SCENE_LOG: log each cutscene start and its caller
 
 constexpr std::uint16_t kSetActor = 0x01, kActorPosition = 0x02, kEffect = 0x09, kAttach = 0x0A, kSpline = 0x1F,
-                        kReadAssets = 0x24, kTurn = 0x29, kReadActor = 0x38, kCacheClear = 0x40, kPosMove = 0x47;
+                        kCamera = 0x06, kActorLeave = 0x1A, kReadAssets = 0x24, kReadMotion = 0x25, kTurn = 0x29, kPlay = 0x2C, kReadActor = 0x38, kCacheClear = 0x40, kPosMove = 0x47;
 constexpr int kEffectRows = 0x80;  // the scene effect table's rows, freed only all at once (exe+0x2D9680)
 constexpr int kMaxFxTwins = 32;    // the busiest scene has 27 (survey of all 951 scenes, 2026-11-12)
 constexpr std::uint16_t kNoOp = 0x03;      // SetMap: neither of the game's two tasks acts on it
@@ -363,6 +364,133 @@ Placed* PlacedOf(int id) {
     return nullptr;
 }
 
+// The friend's idea (your pick 2026-12-22): a line gives the twin another of Sora's scene animations for some frames,
+//   scene roxas play body|closeup from to animation [side forward turn side0 forward0]
+// It's loaded with the scene's own (a ReadMotion added to the block that loads what Sora plays then) and kept until the
+// scene ends. The five numbers are the cutscene editor's, so he goes on from where he stood: where his body is as it
+// begins, how far the animation is turned for that, and where the animation itself begins (OwnStand).
+struct PlayLine {
+    char scene[24], path[32];  // "anm_ex/EEX00001C"
+    int closeUp, from, to;
+    float side, forward, turn, side0, forward0;
+};
+std::vector<PlayLine> g_plays;
+struct Stand {  // beside and before an actor's place, along its facing; turn in degrees
+    float side, forward, turn;
+};
+constexpr int kOwnBlend = 10;  // scene frames, for a start or an end that no camera cut hides
+struct Own {
+    PlayLine line;
+    int of, twin;        // Sora's actor and the twin
+    int blend, leave;    // frames it blends in, and what follows it does
+    std::size_t at;      // the twin's copy of a play Sora begins at `from` too, 0 = none: ours starts right after it
+    bool asked;          // its load is in the script
+    bool rejoins;        // nothing starts at `to`: the twin takes up what Sora plays then
+    enum { kWaits, kPlays, kMirrors, kOver } state;  // kMirrors: it isn't loaded, the twin plays Sora's
+    bool on;             // it did play
+    Stand was;           // where the motion before had the place, that this one blends out of
+};
+std::vector<Own> g_owns;  // the running scene's, by `from`
+
+// Sora's play that runs at a frame, null if he isn't in the scene then: the block that loads it is in time for ours too.
+const std::uint8_t* PlayAt(const std::uint8_t* src, std::size_t len, int actor, int frame) {
+    const std::uint8_t* found = nullptr;
+    int left = -1;
+    for (std::size_t at = 0; at < len; at += U16(src + at)) {
+        const std::uint8_t* c = src + at;
+        if (U16(c + 2) == kPlay && U16(c) > 0x12 && S16(c + 0x0E) == actor && S16(c + 4) <= frame &&
+            (!found || S16(c + 4) >= S16(found + 4)))
+            found = c;
+        if (U16(c + 2) == kActorLeave && U16(c) >= 8 && S16(c + 6) == actor && S16(c + 4) <= frame && S16(c + 4) > left)
+            left = S16(c + 4);
+    }
+    return found && left <= S16(found + 4) ? found : nullptr;
+}
+
+// The scene's lines for one Sora actor, with what the script says about their first and last frames.
+void FindOwns(const std::uint8_t* src, std::size_t len, const char* scene, int of, int twin, bool closeUp) {
+    auto cut = [&](int frame) {
+        for (std::size_t at = 0; at < len; at += U16(src + at))
+            if (U16(src + at + 2) == kCamera && U16(src + at) >= 8 && S16(src + at + 6) == frame) return true;
+        return false;
+    };
+    for (const PlayLine& l : g_plays) {
+        if (std::strcmp(l.scene, scene) != 0 || (l.closeUp != 0) != closeUp || !PlayAt(src, len, of, l.from)) continue;
+        Own o{l, of, twin};
+        for (std::size_t at = 0; at < len; at += U16(src + at))  // until he leaves the scene
+            if (U16(src + at + 2) == kActorLeave && U16(src + at) >= 8 && S16(src + at + 6) == of &&
+                S16(src + at + 4) > l.from && S16(src + at + 4) < o.line.to)
+                o.line.to = S16(src + at + 4);
+        const std::uint8_t* next = PlayAt(src, len, of, o.line.to);
+        const bool starts = next && S16(next + 4) == o.line.to;
+        o.blend = cut(l.from) ? 0 : kOwnBlend;
+        o.rejoins = next && !starts;
+        o.leave = starts ? S16(next + 0x10) : cut(o.line.to) ? 0 : kOwnBlend;
+        g_owns.push_back(o);
+    }
+    std::sort(g_owns.begin(), g_owns.end(), [](const Own& a, const Own& b) { return a.line.from < b.line.from; });
+    for (Own& o : g_owns)
+        for (const Own& n : g_owns)
+            if (n.twin == o.twin && n.line.from == o.line.to) o.rejoins = false, o.leave = 0;
+}
+
+// Adds our ReadMotions to the ReadAssets block just added at `at`, when it loads what Sora plays then: a copy of that
+// item for the twin, with our path. Its object finds the model name (L2195).
+std::uint32_t OwnReads(const std::uint8_t* src, std::size_t len, std::vector<std::uint8_t>& out, std::size_t at) {
+    std::uint8_t* cmd = out.data() + at;
+    const std::uint16_t size = U16(cmd);
+    if (U16(cmd + 2) != kReadAssets || size < 0x0C) return 0;
+    std::vector<std::uint8_t> extra;
+    std::uint32_t added = 0;
+    const int count = S16(cmd + 4);
+    int n = 0;
+    std::size_t p = 0x0C;
+    for (; n < count && p + 4 <= size; ++n) {
+        const std::uint16_t itemType = U16(cmd + p), itemSize = U16(cmd + p + 2);
+        if (itemSize < 4 || (itemSize & 1) || p + itemSize > size) return 0;
+        for (Own& o : g_owns) {
+            if (o.asked || itemType != kReadMotion || itemSize <= 0x0A || S16(cmd + p + 6) != o.of) continue;
+            const std::uint8_t* sora = PlayAt(src, len, o.of, o.line.from);
+            if (!sora || std::strncmp(reinterpret_cast<const char*>(sora + 0x12), reinterpret_cast<const char*>(cmd + p + 0x0A),
+                                      itemSize - 0x0A) != 0)
+                continue;
+            for (const Own& same : g_owns) o.asked = o.asked || (same.asked && same.twin == o.twin && std::strcmp(same.line.path, o.line.path) == 0);
+            if (o.asked) continue;
+            o.asked = true;
+            std::vector<std::uint8_t> item((0x0A + std::strlen(o.line.path) + 2) & ~std::size_t{1});
+            std::memcpy(item.data(), cmd + p, 6);
+            PutS16(item.data() + 2, static_cast<std::int16_t>(item.size()));
+            PutS16(item.data() + 6, static_cast<std::int16_t>(o.twin));
+            PutS16(item.data() + 8, 1);  // kept until the scene ends
+            std::memcpy(item.data() + 0x0A, o.line.path, std::strlen(o.line.path));
+            extra.insert(extra.end(), item.begin(), item.end());
+            ++added;
+        }
+        p += itemSize;
+    }
+    if (n != count || !added || size + extra.size() > 0x7FFE) return 0;
+    PutS16(cmd, static_cast<std::int16_t>(size + extra.size()));
+    PutS16(cmd + 4, static_cast<std::int16_t>(count + added));
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(at + p), extra.begin(), extra.end());
+    return added;
+}
+
+// A `play` line's words, into `l`; false: not one we can use.
+bool ReadPlay(const char* text, PlayLine& l) {
+    char what[8], more;
+    int n = sscanf_s(text, "%23s %*s %*s %7s %d %d %31s %f %f %f %f %f %c", l.scene, 24u, what, 8u, &l.from, &l.to, l.path, 32u,
+                     &l.side, &l.forward, &l.turn, &l.side0, &l.forward0, &more, 1u);
+    const bool body = _stricmp(what, "body") == 0;
+    l.closeUp = _stricmp(what, kCloseUp) == 0;
+    const char* slash = n >= 5 ? std::strchr(l.path, '/') : nullptr;  // the game reads the path up to it, with no end check
+    bool ok = (n == 10 || (n == 5 && sscanf_s(text, "%*s %*s %*s %*s %*s %*s %*s %7s", what, 8u) < 1)) && (l.closeUp || body) && l.from >= 0 && l.to > l.from && l.to <= 0x7FFF &&
+              std::strncmp(l.path, "anm_", 4) == 0 && slash && slash > l.path + 4 && slash[1] && !std::strchr(slash + 1, '/');
+    for (float v : {l.side, l.forward, l.turn, l.side0, l.forward0}) ok = ok && std::isfinite(v) && std::fabs(v) <= 5000.0f;
+    for (const PlayLine& o : g_plays)
+        ok = ok && (std::strcmp(o.scene, l.scene) != 0 || o.closeUp != l.closeUp || l.from >= o.to || o.from >= l.to);
+    return ok;
+}
+
 // Read again at every scene start, so a saved change shows when the scene is played again.
 void LoadMoves() {
     char path[MAX_PATH];
@@ -375,6 +503,7 @@ void LoadMoves() {
         if (!slash || strcpy_s(slash + 1, MAX_PATH - (slash + 1 - path), "cutscene_moves.txt") != 0) return;
     }
     std::vector<Move> moves;
+    g_plays.clear();
     char bad[160] = "";
     int badCount = 0, n = 0;
     std::FILE* f = _fsopen(path, "r", _SH_DENYNO);
@@ -388,6 +517,12 @@ void LoadMoves() {
         if (!*text || *text == '#') continue;
         Move m {};
         char more, pick[8];
+        PlayLine play{};
+        const bool plays = sscanf_s(text, "%*s %31s %7s", m.who, 32u, pick, 8u) == 2 && _stricmp(m.who, "roxas") == 0 && _stricmp(pick, "play") == 0;
+        if (plays && whole && ReadPlay(text, play)) {
+            g_plays.push_back(play);
+            continue;
+        }
         for (std::size_t len = std::strlen(line); len && std::strchr(" \t\r\n", line[len - 1]);) line[--len] = 0;
         const char* last = text + std::strlen(text);  // the last word
         while (last > text && !std::strchr(" \t", last[-1])) --last;
@@ -398,7 +533,7 @@ void LoadMoves() {
         int words = fields == 2 ? sscanf_s(text, "%*s %*s %7s %d %d %c", pick, 8u, &m.from, &m.to, &more, 1u) : 0;
         const bool hide = (words == 1 || words == 3) && !m.mirror && _stricmp(pick, "hide") == 0;
         const bool shot = fields == 8 || words == 3;
-        bool ok = whole && (fields == 6 || fields == 8 || hide) &&
+        bool ok = whole && !plays && (fields == 6 || fields == 8 || hide) &&
                   (!shot || (m.from >= 0 && m.to > m.from && m.to <= 0x7FFF));
         if (_stricmp(m.who, kCloseUp) == 0) {
             ok = whole && !m.mirror && sscanf_s(text, "%*s %*s %7s %c", pick, 8u, &more, 1u) == 1;
@@ -420,12 +555,15 @@ void LoadMoves() {
     }
     if (f) std::fclose(f);
     std::uint32_t hash = 2166136261u;  // FNV-1a
-    auto bytes = reinterpret_cast<const unsigned char*>(moves.data());
-    for (std::size_t i = 0; i < moves.size() * sizeof(Move); ++i) hash = (hash ^ bytes[i]) * 16777619u;
+    auto add = [&hash](const void* data, std::size_t size) {
+        for (std::size_t i = 0; i < size; ++i) hash = (hash ^ static_cast<const unsigned char*>(data)[i]) * 16777619u;
+    };
+    add(moves.data(), moves.size() * sizeof(Move));
+    add(g_plays.data(), g_plays.size() * sizeof(PlayLine));
     static std::uint32_t s_said = 0;  // hash and bad lines of the last log line
     if (s_said != hash + static_cast<std::uint32_t>(badCount)) {
         s_said = hash + static_cast<std::uint32_t>(badCount);
-        Log("cutscene moves: %d lines in use (%08X)%s", static_cast<int>(moves.size()), hash,
+        Log("cutscene moves: %d lines in use (%08X)%s", static_cast<int>(moves.size() + g_plays.size()), hash,
             f ? "" : "; no cutscene_moves.txt");
         if (badCount) Log("cutscene moves: %d bad or repeated lines skipped, line numbers:%s", badCount, bad);
     }
@@ -601,6 +739,7 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
     g_fxCount = 0;
     g_fxSkipped = 0;
     g_bladeCount = 0;
+    g_owns.clear();
     for (;;) {
         if (len + 4 > kMaxScript) return why = "no end found", false;
         std::uint16_t size = U16(src + len);
@@ -671,12 +810,18 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
         }
     }
     if (g_fxOn) PickFxTwins(src, len);
+    for (int i = 0; i < soraCount; ++i) {
+        bool closeUp = false;
+        for (std::size_t at = 0; at < len; at += U16(src + at))
+            if (U16(src + at + 2) == kSetActor && U16(src + at) >= 8 && S16(src + at + 6) == soras[i]) closeUp = IsCloseUp(ObjName(S16(src + at + 4)));
+        FindOwns(src, len, scene, soras[i], TwinOf(soras[i]), closeUp);
+    }
 
     // Pass 2: every command, and after each one that names a Sora/Keyblade actor or one of their effects, its twin's
     // copy.
     out.clear();
     out.reserve(len * 2 + 2);
-    std::uint32_t added = 0, splines = 0, held = 0, effects = 0, readActors = 0;
+    std::uint32_t added = 0, splines = 0, held = 0, effects = 0, readActors = 0, ownReads = 0;
     bool inHand[kMaxTwins] = {};  // by twin slot: its Keyblade is held, so its position is an offset from the hand
     for (std::size_t at = 0; at < len;) {
         const std::uint8_t* cmd = src + at;
@@ -684,6 +829,7 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
         std::size_t own = out.size();
         out.insert(out.end(), cmd, cmd + size);
         if (g_bladeCount) readActors += BladeEdit(out, own);
+        if (!g_owns.empty()) ownReads += OwnReads(src, len, out, own);
         int field = type == kSetActor ? 6 : ActorField(cmd);
         int twin = field >= 0 && field + 2 <= size ? TwinOf(S16(cmd + field)) : -1;
         if (field >= 0 && field + 2 <= size && (twin < 0 || !inHand[twin - g_twins[0].id]))
@@ -707,6 +853,17 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
             PutS16(copy + field, static_cast<std::int16_t>(twin));
             for (int i = 0; type == kSetActor && i < g_bladeCount; ++i)
                 if (g_blades[i].holder == twin) PutS16(copy + 4, static_cast<std::int16_t>(g_blades[i].obj));
+            bool ours = false;  // a play of Sora's in the middle of a line of ours
+            for (Own& o : g_owns) {
+                if (type != kPlay || o.twin != twin) continue;
+                if (S16(cmd + 4) == o.line.from) o.at = c;
+                ours = ours || (S16(cmd + 4) > o.line.from && S16(cmd + 4) < o.line.to);
+            }
+            if (ours) {
+                out.resize(c);
+                at += size;
+                continue;
+            }
             bool aside = !inHand[twin - g_twins[0].id];
             if (type == kAttach) {
                 // The twin's Keyblade in the twin's hand. A holder with no twin (Roxas, a form's close-up) holds both.
@@ -735,6 +892,9 @@ bool BuildTwinScript(const std::uint8_t* src, std::vector<std::uint8_t>& out, co
         Log("cutscene moves: scene '%s': %s%s%d other actors moved by hand%s", scene, twinMove ? "Roxas, " : "",
             soraMove ? "Sora, " : "", others,
             closeUps == 1 ? "; close-ups show Sora only" : closeUps == 2 ? "; close-ups show Roxas only" : "");
+    for (const Own& o : g_owns)
+        Log("cutscene animation: twin %d plays %s from %d to %d%s; %u loads added in all", o.twin, o.line.path, o.line.from, o.line.to,
+            o.asked ? "" : " (no block to load it in)", ownReads);
     if (carpetTwins)
         Log("cutscene twin: Sora's carpet twinned (%d actor%s, the last of the ids above; TODO 5.38)", carpetTwins,
             carpetTwins > 1 ? "s" : "");
@@ -965,6 +1125,7 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
         std::uint32_t age = AvatarLinkPeerAgeMs();
         g_bladeCount = 0;
         g_placed.clear();
+        g_owns.clear();
         if (script && age < kPeerFreshMs) {
             g_peerBlade = PeerBladeObject();
             PeerForms();
@@ -986,6 +1147,7 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_twinCount = g_fxCount = g_bladeCount = 0;
         g_placed.clear();
+        g_owns.clear();
         use = script;
         Log("cutscene twin: exception while reading the scene's script; left as is");
     }
@@ -1014,8 +1176,59 @@ void PutActor(std::uintptr_t actor, float along, const Move& off, const Move& on
         reinterpret_cast<void(__fastcall*)(std::uintptr_t, float)>(ExeBase() + game::kSetFacing)(
             actor, facing + (on.turn - off.turn) * kDegree);
 }
-// The scene's animation slots (F97).
+// The scene's motion entries (F1533) and animation slots (F97). An entry of ours gets '#' for its path's first letter as
+// soon as it's asked for: the play command finds a motion by its path, so Sora's own play of the same file could take ours,
+// and the game would free it under him. Nobody else reads the path (exe+0x2CE760 has one caller).
+constexpr std::uintptr_t kSceneMotions = 0xB653D0;  // -> 0x80 entries of 0x80 bytes: +0 type (1 motion), +4 state (3 loaded), +0xC actor, +0x18 data, +0x3C path
 constexpr std::uintptr_t kSceneSlots = 0xB653D8;    // -> 0x40 slots of 0x38 bytes: +0 object (-1 free), +4 actor, +0x10 entry
+constexpr std::uintptr_t kStartMotion = 0x3C8730;   // (actor+0x158, data, blend, start), both in 60ths; as the play command's end
+constexpr std::uintptr_t kScenePool = 0xB65548;     // the scene's memory: +0x10 its first node {next, prev, u8 used, +0x14 u32 size}
+bool IsOwnTwin(int id) {
+    for (const Own& o : g_owns)
+        if (o.twin == id) return true;
+    return false;
+}
+void MarkOwnLoads() {
+    const auto entries = ReadExe<std::uintptr_t>(kSceneMotions);
+    for (std::uintptr_t e = entries; entries && e < entries + 0x80 * 0x80; e += 0x80)
+        if (ReadAt<std::int32_t>(e) == 1 && ReadAt<std::int32_t>(e + 4) != 0 && IsOwnTwin(ReadAt<std::int32_t>(e + 0xC)) &&
+            ReadAt<char>(e + 0x3C) == 'a')
+            *reinterpret_cast<char*>(e + 0x3C) = '#';
+}
+// Its loaded entry, or 0. A file the game doesn't have counts as loaded too, with empty data: only a "BAR" is played (F1534).
+std::uintptr_t OwnEntry(const Own& o) {
+    const auto entries = ReadExe<std::uintptr_t>(kSceneMotions);
+    for (std::uintptr_t e = entries; entries && e < entries + 0x80 * 0x80; e += 0x80)
+        if (ReadAt<std::int32_t>(e) == 1 && ReadAt<std::int32_t>(e + 4) == 3 && ReadAt<std::int32_t>(e + 0xC) == o.twin &&
+            std::strcmp(reinterpret_cast<const char*>(e + 0x3D), o.line.path + 1) == 0 &&
+            (ReadAt<std::uint32_t>(ReadAt<std::uintptr_t>(e + 0x18)) & 0xFFFFFF) == 0x524142)
+            return e;
+    return 0;
+}
+// The game takes a walk's way out of the pose and puts it into the actor's place, step by step (the motion's root, F1536).
+// With the flag at the root's +0xC at 0 it does neither: the body walks, the place stays, as the editor has it. Every
+// ReadMotion loads its own copy of the file, so Sora's play of the same one keeps its root.
+bool StayInPlace(std::uintptr_t data) {
+    for (int i = 0; i < ReadAt<std::int32_t>(data + 4); ++i) {
+        const std::uintptr_t item = data + 0x10 * (i + 1);
+        if (ReadAt<std::uint16_t>(item) != 9) continue;  // BAR: the motion
+        const std::uintptr_t motion = reinterpret_cast<PFN_DecodeHandle>(ExeBase() + game::kDecodeHandle)(ReadAt<std::uint32_t>(item + 8));
+        const auto head = motion ? ReadAt<std::uintptr_t>(motion + 8) : 0;
+        std::int32_t root = 0;
+        if (!head || !ReadAny(head + 0x2C, &root) || root <= 0) return false;
+        *reinterpret_cast<std::int32_t*>(head + root + 0xC) = 0;
+        return true;
+    }
+    return false;
+}
+// How far the motion an actor plays has carried its place and facing by now: nothing in a blend, nor before its first step.
+Move Carried(std::uintptr_t actor) {
+    Move m = kNoMove;
+    if (ReadAt<std::uint32_t>(actor + 0x18C) & 1) return m;
+    m.side = -ReadAt<float>(actor + 0x244), m.up = -ReadAt<float>(actor + 0x248), m.forward = -ReadAt<float>(actor + 0x24C);
+    m.turn = ReadAt<float>(actor + 0x250) * 180.0f / 3.14159265f;
+    return m;
+}
 std::uintptr_t SlotOf(int id) {
     const auto slots = ReadExe<std::uintptr_t>(kSceneSlots);
     for (std::uintptr_t s = slots; slots && s < slots + 0x40 * 0x38; s += 0x38)
@@ -1034,13 +1247,140 @@ void MoveLoopPlace(std::uintptr_t from, std::uintptr_t to, float along, const Mo
     *reinterpret_cast<float*>(to + 0x30) = 1.0f;
     *reinterpret_cast<std::uint8_t*>(to + 0x34) = 0;
 }
+// Starts an entry on the twin as the play command does (exe+0x2D2160), at a clock in 60ths. rest: the slot's clock, start
+// and the command's own loop, to copy from Sora's slot; 0: from the start, with the motion's own loop.
+bool StartEntry(int twin, std::uintptr_t entry, int blend, float clock, std::uintptr_t rest) {
+    const std::uintptr_t actor = SceneActor(twin), slot = SlotOf(twin);
+    if (!actor || !slot || !entry) return false;
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uintptr_t, float, float)>(ExeBase() + kStartMotion)(
+        actor + 0x158, ReadAt<std::uintptr_t>(entry + 0x18), blend * 2.0f, clock);
+    *reinterpret_cast<std::uintptr_t*>(slot + 0x10) = entry;
+    *reinterpret_cast<float*>(slot + 0x18) = rest ? ReadAt<float>(rest + 0x18) : -2.0f * blend;
+    *reinterpret_cast<float*>(slot + 0x1C) = rest ? ReadAt<float>(rest + 0x1C) : 0.0f;
+    *reinterpret_cast<std::uint32_t*>(slot + 0x20) = rest ? ReadAt<std::uint32_t>(rest + 0x20) : 0xFFFFFFFF;
+    *reinterpret_cast<std::uint8_t*>(slot + 0x34) = 1;
+    return true;
+}
+// The twin takes up what Sora plays now. Sora's clock still has this frame's step to come and a motion just started takes none
+// in it, so it starts one on; after a blend, where he'll be by then (F1525).
+bool TakeUpSoras(const Own& o, int blend) {
+    const std::uintptr_t sora = SceneActor(o.of), slot = SlotOf(o.of);
+    if (!sora || !slot) return false;
+    const float clock = ReadAt<float>(sora + 0x1A0) > 0.0f ? ReadAt<float>(sora + 0x1A4) : ReadAt<float>(sora + 0x19C);  // F1523
+    return StartEntry(o.twin, ReadAt<std::uintptr_t>(slot + 0x10), blend, clock + 2.0f * std::max(blend, 1), slot);
+}
 
+// Where the twin's place goes, from the one the scene gives it, for his body to stay where it was: `share` of the way
+// from the motion before into this one (the game mixes the two bodies; this takes back what the mix moves).
+Stand Turned(float side, float forward, float turn) {
+    const float r = turn * 3.14159265f / 180.0f;
+    return {std::cos(r) * side + std::sin(r) * forward, std::cos(r) * forward - std::sin(r) * side, turn};
+}
+Stand OwnStand(const Own& o, float share) {
+    const PlayLine& l = o.line;
+    const Stand from = Turned(l.side - o.was.side, l.forward - o.was.forward, -o.was.turn);  // his body in the motion before
+    const float turn = o.was.turn + share * (l.turn - o.was.turn);
+    const Stand body = Turned(from.side + share * (l.side0 - from.side), from.forward + share * (l.forward0 - from.forward), turn);
+    return {l.side - body.side, l.forward - body.forward, turn};
+}
+// The line of ours that has a part in a twin's place at a frame, and that part; null: none. After its end it's worked out
+// from Sora's a few frames more, for what the two of them start then.
+const Own* StandNow(int id, int frame, Stand& s) {
+    for (const Own& o : g_owns)
+        if (o.twin == id && o.state == Own::kPlays) {
+            s = OwnStand(o, o.blend ? std::fmin(1.0f, (frame - o.line.from + 1.0f) / o.blend) : 1.0f);
+            return &o;
+        }
+    for (const Own& o : g_owns)
+        if (o.twin == id && o.state == Own::kOver && o.on && frame >= o.line.to && frame <= o.line.to + o.leave + 2) {
+            const float left = o.leave > 1 ? std::fmax(0.0f, 1.0f - (frame - o.line.to + 1.0f) / o.leave) : 0.0f;
+            s = OwnStand(o, 1.0f);
+            s = {s.side * left, s.forward * left, s.turn * left};
+            return &o;
+        }
+    return nullptr;
+}
+
+void StartOwn(Own& o, int frame) {
+    o.was = {};
+    if (const std::uintptr_t actor = o.blend ? SceneActor(o.twin) : 0) {  // out of a walk, or of the line that ends here
+        const Move walked = Carried(actor);
+        o.was = {walked.side, walked.forward, walked.turn};
+        for (const Own& before : g_owns)
+            if (before.twin == o.twin && before.line.to == o.line.from && before.on) o.was = OwnStand(before, 1.0f);
+    }
+    const std::uintptr_t entry = OwnEntry(o);
+    o.on = entry && StayInPlace(ReadAt<std::uintptr_t>(entry + 0x18)) && StartEntry(o.twin, entry, o.blend, 0.0f, 0);
+    o.state = o.on ? Own::kPlays : Own::kMirrors;
+    Log("cutscene animation: scene frame %d: %s on twin %d %s", frame, o.line.path, o.twin, o.on ? "starts" : "isn't loaded: Sora's instead");
+}
+// Logs the scene memory's largest free piece whenever it's 64 KB smaller than ever: a scene that runs out crashes (L2467).
+void PoolRoom(int frame) {
+    static std::uint32_t s_piece;
+    if (frame <= 1) s_piece = 0xFFFFFFFF;
+    std::uint32_t piece = 0;
+    std::uintptr_t node = ReadExe<std::uintptr_t>(kScenePool + 0x10);
+    for (int i = 0; node && i < 512; ++i) {
+        std::uint8_t used = 1;
+        std::uint32_t size = 0;
+        if (!ReadAny(node + 0x10, &used) || !ReadAny(node + 0x14, &size)) return;
+        if (!used && size > piece) piece = size;
+        if (!ReadAny(node, &node)) return;
+    }
+    if (s_piece != 0xFFFFFFFF && piece + 0x10000 > s_piece) return;
+    s_piece = piece;
+    Log("cutscene animation: scene frame %d: %u KB of scene memory free in one piece", frame, piece >> 10);
+}
+// Each scene frame: the starts no play of Sora's comes with, and the ends.
+void OwnFrame(int frame) {
+    for (Own& o : g_owns) {
+        if (g_twinsOff) o.state = Own::kOver, o.on = false;
+        if (o.state == Own::kWaits && !o.at && frame >= o.line.from) StartOwn(o, frame);
+        if ((o.state == Own::kPlays || o.state == Own::kMirrors) && frame >= o.line.to) {
+            o.state = Own::kOver;
+            if (o.rejoins && o.on)
+                Log("cutscene animation: scene frame %d: twin %d %s Sora's animation", frame, o.twin,
+                    TakeUpSoras(o, o.leave) ? "takes up" : "can't take up");
+        }
+        if (o.state == Own::kMirrors) {  // Sora's plays in this stretch aren't in the twin's script
+            const std::uintptr_t his = SlotOf(o.of), twins = SlotOf(o.twin);
+            if (his && twins && ReadAt<std::uintptr_t>(his + 0x10) != ReadAt<std::uintptr_t>(twins + 0x10)) TakeUpSoras(o, 0);
+        }
+    }
+}
+// A twin's place while a line of ours has a part in it, each scene frame from Sora's: the script, a path and his own walks
+// move that one. His walk and his lines' move come off; the twin's move, our part and the twin's own walk go on.
+void PlaceOwn(const Placed& p, int frame) {
+    constexpr float kDegree = 3.14159265f / 180.0f;
+    Stand s;
+    const Own* o = StandNow(p.id, frame, s);
+    const std::uintptr_t sora = o ? SceneActor(o->of) : 0, actor = o ? SceneActor(p.id) : 0;
+    float at[4] = {0.0f, 0.0f, 0.0f, 1.0f}, facing = 0.0f;
+    if (!sora || !actor || !ReadPlace(sora, at) || !ReadAny(sora + 0x68C, &facing)) return;
+    facing /= kDegree;
+    const Placed* his = PlacedOf(o->of);
+    const Move &off = his ? *his->now : kNoMove, &on = *p.now;
+    auto add = [&](const Move& m) { Shift(at, facing, m, 1.0f), facing += m.turn; };
+    const Move walked = Carried(sora);
+    facing -= walked.turn;
+    Shift(at, facing, walked, -1.0f);
+    Shift(at, p.along, off, -1.0f);
+    Shift(at, p.along, on, 1.0f);
+    facing += on.turn - off.turn;
+    const float side = on.mirror ? -1.0f : 1.0f;
+    add({"", "", side * s.side, s.forward, 0.0f, side * s.turn, 0, 0});
+    add(Carried(actor));
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, const float*)>(ExeBase() + game::kPlace)(actor, at);
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, float)>(ExeBase() + game::kSetFacing)(actor, facing * kDegree);
+    if (o->state == Own::kOver) MoveLoopPlace(SlotOf(o->of), SlotOf(p.id), p.along, off, on);
+}
 void __fastcall HookPaths() {
     std::vector<std::array<float, 3>> was(g_placed.size());
     for (std::size_t i = 0; i < g_placed.size(); ++i)
         if (std::uintptr_t actor = SceneActor(g_placed[i].id)) ReadPlace(actor, was[i].data());
     g_realPathStep();
     const int frame = ReadExe<std::int32_t>(game::kSceneFrame);
+    if (!g_owns.empty()) OwnFrame(frame), PoolRoom(frame);
     for (std::size_t i = 0; i < g_placed.size(); ++i) {
         Placed& p = g_placed[i];
         const Move& on = MoveAt(p, frame);
@@ -1066,6 +1406,9 @@ void __fastcall HookPaths() {
             *reinterpret_cast<float*>(actor + 0x30) = on.mirror ? -std::fabs(across) : std::fabs(across);
         p.now = &on;
     }
+    if (!g_owns.empty())
+        for (const Placed& p : g_placed)
+            if (!p.held) PlaceOwn(p, frame);
     g_placedFrame = frame;
 }
 
@@ -1153,7 +1496,11 @@ void __fastcall HookPlayAnimation(std::uintptr_t cmd, std::uintptr_t task) {
         if (g_trace)
             TracedCall(g_realPlayAnimation, "play", cmd, task, id, *reinterpret_cast<const std::int16_t*>(cmd + 4));
         else
-            g_realPlayAnimation(cmd, task);
+            g_realPlayAnimation(cmd, task);  // waits for its frame, unless the scene ends
+        const int frame = ReadExe<std::int32_t>(game::kSceneFrame);
+        for (Own& o : g_owns)
+            if (o.at && cmd == reinterpret_cast<std::uintptr_t>(g_scripts[g_current].data()) + o.at && frame >= o.line.from) StartOwn(o, frame);
+        if (const Placed* p = g_owns.empty() ? nullptr : PlacedOf(id); p && !p->held) PlaceOwn(*p, frame);  // this frame's step may be over
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         TwinsOff(cmd, "creating the twin failed");
         return;
@@ -1267,6 +1614,7 @@ void CutsceneTwinInit() {
 }
 
 void CutsceneTwinFrame() {
+    if (!g_owns.empty()) MarkOwnLoads();
     if (g_bladeCount) {
         __try {
             BladeFrame();
