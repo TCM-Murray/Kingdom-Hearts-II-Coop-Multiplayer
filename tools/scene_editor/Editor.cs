@@ -37,6 +37,7 @@ class Editor : Form
     readonly CheckBox before = new() { Text = "Show without changes (B)", AutoSize = true };
     readonly Dictionary<string, Overlaps.Row> scanned = Overlaps.Read();
     bool playing, filling, changed;
+    int rate = 1;  // of Play: 1, 2 or 4
     double at;
     readonly CheckBox mirror = new() { Text = "Mirrored", AutoSize = true };
     readonly CheckBox hide = new() { Text = "Hide", AutoSize = true };
@@ -77,7 +78,7 @@ class Editor : Form
         using var stage = new Stage(Program.OpenKh) { OffScreen = args.Length > 0 };
         if (args.FirstOrDefault() == "--speed")
         {
-            var (from, gaps, shown, clock, last) = (int.Parse(args[2]), new List<double>(), new HashSet<int>(), new System.Diagnostics.Stopwatch(), 0.0);
+            var (from, times, gaps, shown, clock, last) = (int.Parse(args[2]), int.Parse(args.ElementAtOrDefault(3) ?? "1"), new List<double>(), new HashSet<int>(), new System.Diagnostics.Stopwatch(), 0.0);
             int rest = 0;
             stage.BeforeFrame = () =>
             {
@@ -87,9 +88,9 @@ class Editor : Form
                 if (clock.IsRunning) gaps.Add((now - last) * 1000);
                 clock.Start();
                 (last, stage.Playing) = (now, true);
-                shown.Add(stage.Frame = from + (int)(now * 30));
+                shown.Add(stage.Frame = Math.Min(stage.Scene.End - 1, from + (int)(now * 30 * times)));
                 if (now < 10) return;
-                Console.WriteLine($"{args[1]}: {shown.Count / now:0.0} of 30 scene frames a second shown, {gaps.Count / now:0} pictures a second, " +
+                Console.WriteLine($"{args[1]}: {shown.Count / now:0.0} of {30 * times} scene frames a second shown, {gaps.Count / now:0} pictures a second, " +
                     $"{gaps.Count(g => g > 50)} waits over 50 ms, the longest {gaps.Max():0} ms");
                 stage.Exit();
             };
@@ -298,7 +299,9 @@ class Editor : Form
         bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before));
         bottom.Controls.Add(Row(free));
         bottom.Controls.Add(Row(fine, Button("Save", Save), Button("Next scene", NextScene)));
-        bottom.Controls.Add(Row(Button("Play / pause", () => playing = !playing), Button("<", () => Step(-1)), Button(">", () => Step(1)),
+        Button fast = null;
+        fast = Button("x1", () => fast.Text = $"x{(rate = rate == 4 ? 1 : rate * 2)}");
+        bottom.Controls.Add(Row(Button("Play / pause", () => playing = !playing), fast, Button("<", () => Step(-1)), Button(">", () => Step(1)),
             Button("Shot before", () => Cut(-1)), Button("Next shot", () => Cut(1)), Button("Next overlap", NextOverlap)));
         bottom.Controls.Add(where);
         bottom.Controls.Add(time);
@@ -516,7 +519,7 @@ class Editor : Form
         double passed = Math.Min(0.1, clock.Elapsed.TotalSeconds);
         clock.Restart();
         if (IsDisposed || stage.Scene == null) return;
-        if (playing) at = Math.Min(time.Maximum, at + passed * 30);
+        if (playing) at = Math.Min(time.Maximum, at + passed * 30 * rate);
         stage.Frame = (int)at;
         if (time.Value != stage.Frame) { filling = true; time.Value = stage.Frame; filling = false; }
         var says = $"Frame {stage.Frame} of {time.Maximum}, shot {shot.From} to {shot.To}{(changed ? "   (not saved)" : "")}"
