@@ -6585,3 +6585,37 @@ You approved four jobs for the night, up to 20 bench runs on Monitor 1, local co
   older than their code.
 - Rows touched: TODO 1.428 (new), 8.12, 8.13, 8.16; VERIFIED_OFFSETS F1521, F1522, L2457, L2458 (new); LIVENESS_INVENTORY,
   LIVENESS_REGISTRY (`Kept`), DEBT_REVIEW 7; README's counts. Next numbers: F1523, L2459, session 119.
+
+## Session 119 (2026-12-22): the cutscene editor's repeated animations (TODO 5.42)
+
+Your reports: animations play twice in Play / pause, models still look broken at times (`po_event_504`, frame 1120), 'Only this
+shot' leaves the move in the other shots; your friend's idea: a list by world. Only `tools/scene_editor` changed, not the DLL.
+- **Animations played twice (general, the tool):** it went back to a motion's first frame at its end. The game goes to the
+  header's 'frame return' (OpenKH calls it `FrameCount` in its reader), and a return equal to the end holds the last frame
+  (F1524). 6,796 animations in 535 of the 681 scenes were replayed; 531 more looped from the wrong frame. 2,345 of the 2,431
+  script loops that end at a motion's end start at its return frame, which fits.
+- **Blends (general, the tool):** the game waits at a motion's start frame while it blends in (F1525); the tool ran it at once,
+  up to 100 frames early, and popped. Now it waits and blends (3,035 animations).
+- **Broken models, two causes.** At frame 1120 the model is right: the game's own file bends Sora's spine and neck, off camera
+  (L2461). Of 600 body animations of Sora solved at three frames, two bend his head to his chest (the other: `hb_event_106`,
+  4797), both during a close-up. The tool's own fault: OpenKH's emulator lacks pieces of the PS2 code (not in its memory image
+  either), so 73 of 8,534 animations fail and the character stands in the model's stiff pose, most of them Belle's
+  close-ups. It can't be fixed here; the panel now says who is stiff for that reason.
+- **'Only this shot':** ticked after a move, it only changed which numbers were shown. Now the move becomes the shot's and the
+  scene gets its line from before; undo takes back the tick alone. It works in the shot of that character's last move.
+- **By world:** a checkbox groups the list by world, by name inside one (worst first in the first list); the search finds world
+  names; after a save, Next scene goes on from the same place in the list.
+- Tests: `--check` PASS (new: the clock, the late tick). The real panel driven hidden on scratch copies: PASS; 21 of 21 one-shot
+  animations of Sora, Donald and Goofy in seven scenes stand still past their end, 54 loops go on, no bone moves over 1.2 units a frame in
+  11 blends. `--speed` in three scenes: 30.1 of 30 frames, no wait over 50 ms. Before / after videos of `hb_event_902`, `eh_event_129`,
+  `he_event_214`, `tt_event_802` sent to you. `overlaps.txt` scanned again: 162 scenes (161), 119 for a second or more (121).
+- **Against the running game** (one game, co-op off, a scratch bench that only reads; `eh_event_116`, 04/06 save, scene frames 1-1700):
+  the motion clock of every actor at every scene frame, 5,161 reads, against the editor's number for that frame. All match (first
+  passes 4,086, loops from the return frame 467, from the start 437, blends 31 and after them 66, script loops 58, held 16); the old
+  rule missed 691. It found one more fault: a script loop shows its end frame and turns to the one after its start, and after a blend
+  one frame later still (F1526); the tool turned a frame early. Fixed, `--check` has the case.
+- On screen: the real panel opened, By world ticked, a world searched, `bb_event_114` opened: nothing cut off, the stiff note reads
+  well. You looked at the videos: right.
+- Not checked in the game: the blended pose itself (only its clock), and other scenes than `eh_event_116`.
+- Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1523-F1526, L2461 and `actor+0x198`, `+0x1A0`, `+0x1A4` (new), L1564. `src` unchanged,
+  so no debt counts. Next numbers: F1527, L2462, session 120.
