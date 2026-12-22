@@ -191,6 +191,16 @@ class Editor : Form
             || Scene.Clock(loop, 230, false) != (130, 1) || Scene.Clock(loop, 231, false) != (41, 1) || Scene.Clock(loop, 320, false) != (130, 1)
             || Scene.Clock(mixed, 180, true) != (76, 1) || Scene.Clock(mixed, 181, true) != (27, 1))
             throw new Exception("the motion's clock");
+        Matrix4x4[] Pose(string anb, string mdlx, double frame)
+        {
+            var data = Path.Combine(Program.OpenKh, "data", "kh2");
+            using var a = File.OpenRead(new[] { "fm", "us" }.Select(l => Path.Combine(data, "anm", l, anb + ".anb")).First(File.Exists));
+            using var m = File.OpenRead(Path.Combine(data, "obj", mdlx + ".mdlx"));
+            return new Ps2Motion(a, m).At(frame);
+        }
+        // One animation for each piece of the PS2 code that OpenKH lacks: solved, bones of a sane size and place.
+        foreach (var (anb, mdlx) in new[] { ("bb/n_ex850/EBB11405E", "N_EX850"), ("bb/h_bb010/EBB11401E", "H_BB010_TSURU"), ("lm/n_lm050/ELM90318E", "N_LM050_RTN"), ("lk/b_lk120/ELK21301E", "B_LK120"), ("he/n_he010/EHE13908E", "N_HE010_RTN"), ("eh/n_ex820/EEH10395A", "N_EX820") })
+            if (Pose(anb, mdlx, 10).Any(b => !(b.Translation.Length() < 10000) || !(Math.Abs(b.GetDeterminant()) < 10))) throw new Exception($"{anb} isn't solved");
         // A flip leaves the body's middle where it was, and flipping twice gives the line back.
         var spot = new Spot { At = new(10, 0, 20), Facing = -125, Along = 30 };
         var (line, middle) = (new Placing(80, 40, 0, 15), new Vector3(60, 0, -25));

@@ -2,9 +2,6 @@ using System.Collections.Concurrent;
 using System.Numerics;
 using OpenKh.Common;
 using OpenKh.Game.Infrastructure;
-using OpenKh.Kh2;
-using OpenKh.Kh2Anim.Mset;
-using OpenKh.Kh2Anim.Mset.Interfaces;
 
 namespace SceneEditor;
 
@@ -14,8 +11,7 @@ public class Poser
     // One motion of one actor: an emulated PS2 of its own (32 MB), so few are kept. A pose takes up to 15 ms.
     class Clip
     {
-        public IAnimMatricesProvider Pose;
-        public double At;
+        public Ps2Motion Pose;
         public long Used;
         public readonly ConcurrentDictionary<double, Matrix4x4[]> Done = new();  // the last poses, by motion frame
         public readonly Queue<double> Order = new();
@@ -47,12 +43,12 @@ public class Poser
         var file = w.Length < 2 ? "" : $"{w[0]}/{folder}/{w[1]}.anb";
         file = new[] { "anm/fm/", "anm/us/" }.Select(p => p + file).FirstOrDefault(content.FileExists);
         if (file == null) { if (!Quiet) Console.WriteLine($"no animation: {motion} for {folder}"); return clip; }
-        try { clip.Pose = new AnbIndir(Bar.Read(Open(file))).GetAnimProvider(Open($"obj/{model}.mdlx")); }
+        try { clip.Pose = new(Open(file), Open($"obj/{model}.mdlx")); }
         catch (Exception e) { if (!Quiet) Console.WriteLine($"animation {file} on {model}: {e.Message}"); }
         return clip;
     }
 
-    // null: no such file, or one OpenKH's emulator can't play (73 of the 8534 in Sora's scenes: it lacks a piece of the code).
+    // null: no such file, or one the emulator can't play.
     public Matrix4x4[] Bones(int id, string model, string folder, Spot spot)
     {
         var bones = Solve(id, model, folder, spot.Motion, spot.MotionFrame);
@@ -78,13 +74,12 @@ public class Poser
             foreach (var old in clips.Where(c => c.Key.Actor == id && c.Value.IsValueCreated).OrderByDescending(c => c.Value.Value.Used).Skip(Motions))
                 clips.TryRemove(old.Key, out _);
         if (clip.Pose == null) return null;
-        t = Wrap(t, clip.Pose.FrameEnd, clip.Pose.FrameCount);  // FrameCount is the file's "frame return" (OpenKH's anb.md)
+        t = Wrap(t, clip.Pose.End, clip.Pose.Return);
         if (clip.Done.TryGetValue(t, out var bones)) return bones;
         lock (clip)
         {
             if (clip.Done.TryGetValue(t, out bones)) return bones;
-            bones = clip.Pose.ProvideMatrices(t - clip.At);
-            clip.At = t;
+            bones = clip.Pose.At(t);
             clip.Done[t] = bones;
             clip.Order.Enqueue(t);
             if (clip.Order.Count > Poses) clip.Done.TryRemove(clip.Order.Dequeue(), out _);
