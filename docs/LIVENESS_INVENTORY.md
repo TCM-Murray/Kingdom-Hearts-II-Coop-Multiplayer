@@ -228,7 +228,7 @@ every use, or the pointer is only compared.
 | menu_sora.cpp:123 g_roomFor | menu object | ptr | R8+R4 | MakeOurModel :355, HookCreate :415 | :397 | N |
 | target_row.cpp:52 g_listSeen | command table | ptr (caches the answer) | R8 | :61 (InList :58) | never | N |
 | watch.cpp:33 g_enemy, :34 g_armBase | actor (research; debug registers armed on it) | ptr + frame | R8+R5 / R5 | 60 frames | :310, :312 | N |
-| watch.cpp:46 g_hits[].lastOther | actor (research) | ptr | R10 | DescribeOther :205 | never | Y |
+| watch.cpp:46 g_hits[].lastOther | actor (research) | ptr | R9 | DescribeOther (`ReadAny`, 2026-12-22) | never | N |
 | companion_sync.cpp:361 g_move (.actor, .row) | our Sora + command row | ptr + load epoch + seq + ms | R8+R4+R6+R5 | TurnFrame :376 (compared, never read) | :381; not carried out after a room change or reload (step 5d) | N |
 | aggro.cpp:135 g_bossPicks[].boss | actor (boss) | ptr | R8+R5 (holdUntil only) | FindPick :366 | never (oldest overwritten) | N |
 | aggro.cpp:395 g_marks[] (.boss, .fx, .sora) | actor (boss), effect, actor (the copy it's bound onto) | ptr + model; handle + part; ptr | boss R1+R6 (model); fx R3+R6 (its part, F268); copy R8 (compared with the copy now, or the paused copy; our Sora isn't compared: a Drive swaps its actor, F78) | LiveMark :408 (BossOnCopy, AggroBossActedOn, AggroMarkedOf; TODO 1.370) | its script's end (AggroEffectEnded :574), any failed check (that Sora down only pauses it) | N |

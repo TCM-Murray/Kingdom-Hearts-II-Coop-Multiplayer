@@ -207,12 +207,10 @@ void DescribeOther(std::uintptr_t v) {
     std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
     char model[33] = "?";
     std::uint32_t team = 0xFFFFFFFF;
-    __try {
-        auto row = *reinterpret_cast<const std::uintptr_t*>(v + 0x918);
-        if (row > exe && row < exe + 0x3000000) std::memcpy(model, reinterpret_cast<const void*>(row + 8), 32);
-        team = *reinterpret_cast<const std::uint32_t*>(v + 0x4DC);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
+    std::uintptr_t row = 0;  // ReadAny, not a try block: the value may be no actor at all (F335)
+    if (ReadAny(v + game::kObjRow, &row) && row > exe && row < exe + 0x3000000)
+        std::memcpy(model, reinterpret_cast<const void*>(row + 8), 32);
+    ReadAny(v + 0x4DC, &team);
     model[32] = 0;
     Log("      last other value 0x%llX (exe%+lld, Sora%+lld): model \"%s\", team %d",
         static_cast<unsigned long long>(v), static_cast<long long>(v - exe), static_cast<long long>(v - sora), model,
