@@ -54,7 +54,6 @@ constexpr std::uint8_t kRecordAttackerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0
 constexpr std::uintptr_t kSetTarget = 0x3BE2B0;
 constexpr std::uint8_t kSetTargetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57};
 using game::kIsActorValid;                           // (actor) -> bool: in the entity list, not dying
-constexpr std::uintptr_t kActorPos = 0x640 + 0x30;  // entity position x, y, z
 constexpr std::uintptr_t kTargetSlot = 0xBF8;        // {cptr target, u32 point, cptr, u32 mode}
 
 // Enemies near the other player vanish on the host (TODO 1.4): an enemy's AI script checks how far
@@ -212,8 +211,8 @@ void __fastcall HookRecordAttacker(std::uintptr_t enemy, std::uintptr_t attacker
 }
 
 float Dist2(std::uintptr_t a, std::uintptr_t b) {
-    auto pa = reinterpret_cast<const float*>(a + kActorPos);
-    auto pb = reinterpret_cast<const float*>(b + kActorPos);
+    auto pa = reinterpret_cast<const float*>(a + game::kActorPlace);
+    auto pb = reinterpret_cast<const float*>(b + game::kActorPlace);
     float dx = pa[0] - pb[0], dy = pa[1] - pb[1], dz = pa[2] - pb[2];
     return dx * dx + dy * dy + dz * dz;
 }
@@ -374,7 +373,7 @@ void NoteRideFollows(std::uintptr_t actor) {
 // Where an actor is: its place, or for one attached to another (+0x6A0) where it is drawn (world matrix row 3).
 const float* Where(std::uintptr_t a) {
     if (*reinterpret_cast<const std::uint32_t*>(a + game::kActorParent)) return reinterpret_cast<const float*>(a + 0x40 + 48);
-    return reinterpret_cast<const float*>(a + kActorPos);
+    return reinterpret_cast<const float*>(a + game::kActorPlace);
 }
 float DrawnDist(std::uintptr_t a, std::uintptr_t b) {
     const float *pa = Where(a), *pb = Where(b);
@@ -835,7 +834,7 @@ void __fastcall HookCrowdRun(std::uintptr_t controller) {
     __try {
         copy = g_nearestPlayerAi && AvatarLinkIsHost() ? PuppetCloneActor() : 0;
         if (copy) {
-            std::memcpy(g_crowdCopy, reinterpret_cast<const void*>(copy + kActorPos), sizeof(g_crowdCopy));
+            std::memcpy(g_crowdCopy, reinterpret_cast<const void*>(copy + game::kActorPlace), sizeof(g_crowdCopy));
             std::uintptr_t exe = ExeBase();
             int count = *reinterpret_cast<const std::int32_t*>(exe + game::kCrowdAreaCount);
             float reach2 = *reinterpret_cast<const float*>(exe + kCrowdAreaReach2);

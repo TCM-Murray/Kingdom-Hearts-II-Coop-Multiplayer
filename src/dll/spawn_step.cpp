@@ -33,7 +33,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kActorPos = 0x670;      // f32 x, y, z (= entity +0x30)
 constexpr std::uintptr_t kActorAngle = game::kActorEntity + game::kEntityAngle;  // f32 facing (entity +0x4C): forward = (sin, cos)
 constexpr std::uintptr_t kActorStepIn = 0xA48;   // f32 x, y, z: one-frame displacement, cleared by the move
 constexpr float kClear = 110.0f;                 // closer than this, the two Soras may push each other apart
@@ -87,7 +86,7 @@ void Add(std::uintptr_t actor, float dx, float dz) {
 }
 
 void Start(std::uintptr_t actor, Why why) {
-    const auto* pos = reinterpret_cast<const float*>(actor + kActorPos);
+    const auto* pos = reinterpret_cast<const float*>(actor + game::kActorPlace);
     float a = *reinterpret_cast<const float*>(actor + kActorAngle);
     g_sideDir[0] = std::cos(a) * g_side;
     g_sideDir[1] = -std::sin(a) * g_side;
@@ -122,7 +121,7 @@ void Step(std::uintptr_t actor) {
         g_active = false;
         return;
     }
-    const auto* pos = reinterpret_cast<const float*>(actor + kActorPos);
+    const auto* pos = reinterpret_cast<const float*>(actor + game::kActorPlace);
     PeerPose peer {};
     if (PeerHere(peer)) {
         float vx = pos[0] - peer.pos[0], vz = pos[2] - peer.pos[2], d = std::hypot(vx, vz);

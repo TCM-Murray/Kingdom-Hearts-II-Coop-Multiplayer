@@ -122,7 +122,7 @@ using game::kObjectPreloadBytes;
 constexpr std::uint8_t kFilePassBytes[] = {0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0x5C, 0x24, 0x30};
 constexpr std::uint8_t kObjectLoadedBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x57, 0xA0, 0xFF, 0xFF,
                                                0xA9, 0xF3, 0xFF, 0xFF, 0xFF};
-constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C;
+constexpr std::uintptr_t kActorAngle = 0x68C;
 // The battle state (Ghidra 2026-10-24, lead L132): u32 0 calm, 1 a fight (the frame update sets it from the enemies
 // around), 2 forced (rooms flagged 'always battle' set it on load; the frame update leaves 2 alone). Limits are
 // greyed while it is 0.
@@ -747,7 +747,7 @@ void DebugSpawn() {
     }
     Log("spawn test: object %#x's files are in (%llu frames after the command); making %d in front of our Sora", id,
         static_cast<unsigned long long>(g_frame - g_spawnAskFrame), g_spawnCount);
-    const float* p = reinterpret_cast<const float*>(sora + kActorPos);
+    const float* p = reinterpret_cast<const float*>(sora + game::kActorPlace);
     float a = ReadAt<float>(sora + kActorAngle);
     float fwd[2] = {std::sin(a), std::cos(a)}, side[2] = {std::cos(a), -std::sin(a)};
     for (int i = 0; i < g_spawnCount; ++i) {

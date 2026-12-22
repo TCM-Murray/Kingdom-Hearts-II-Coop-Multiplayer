@@ -61,7 +61,7 @@ constexpr std::uint8_t kFactoryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x
 // Actor fields (world_sync.cpp, VERIFIED_OFFSETS.md).
 constexpr std::uintptr_t kSpawnRecord = 0x9F0, kTeam = 0x4DC,
                          kStats = 0x5C0, kThreads = 0x5B8,
-                         kPos = 0x640 + 0x30, kFlags120 = 0x120, kFade = 0xA08;
+                         kFlags120 = 0x120, kFade = 0xA08;
 constexpr std::size_t kActorBytes = 0xD50;  // a field actor's allocation (event actors: 0xBB0)
 constexpr std::uint32_t kTagInt = 0x544E4940, kTagFloat = 0x544C4640, kTagAddr = 0x52444140;  // "@INT" "@FLT" "@ADR"
 constexpr std::uint32_t kReturns = 0x40000000;
@@ -910,7 +910,7 @@ void Describe(std::uintptr_t a, char* out, int size) {
                           i.objId, i.type);
     __try {
         std::uintptr_t stats = ReadAt<std::uintptr_t>(a + kStats);
-        const float* pos = reinterpret_cast<const float*>(a + kPos);
+        const float* pos = reinterpret_cast<const float*>(a + game::kActorPlace);
         std::uintptr_t cls = DecodeHandle(ReadAt<std::uint32_t>(a));
         n += std::snprintf(out + n, size - n,
                            " team %u hp %d pos (%.0f %.0f %.0f) mot %d%s thr %u f120 0x%X 9b8 0x%X fade %.2f cls %s0x%llX "

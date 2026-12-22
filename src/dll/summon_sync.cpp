@@ -49,7 +49,7 @@ namespace {
 
 constexpr std::uint8_t kPartyBrainBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x60, 0xF7, 0x81,
                                              0x18, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20};
-constexpr std::uintptr_t kActorPos = 0x670, kActorAngle = 0x68C;
+constexpr std::uintptr_t kActorAngle = 0x68C;
 constexpr std::uintptr_t kActorCos = 0x688;  // of the facing, beside it in the entity (+0x640)
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kPartySlot = 0xDD0;    // i32: the party slot its constructor took (L1507)
@@ -247,7 +247,7 @@ void Build() {
     g_ask = 0;
     LogSlots("before the build");
     float at[3] = {}, yaw = 0.0f;
-    for (int k = 0; k < 3; ++k) ReadAny(copy + kActorPos + 4 * k, &at[k]);
+    for (int k = 0; k < 3; ++k) ReadAny(copy + game::kActorPlace + 4 * k, &at[k]);
     ReadAny(copy + kActorAngle, &yaw);
     float pos[4] = {at[0] + std::cos(yaw) * 120.0f, at[1], at[2] - std::sin(yaw) * 120.0f, 1.0f};  // beside the copy
     SummonPose theirs{};
@@ -315,7 +315,7 @@ void SummonSyncSpawnStep() {
             int motion = -1;
             float y = 0.0f;
             ReadAny(actor + game::kActorMotion, &motion);
-            ReadAny(actor + kActorPos + 4, &y);
+            ReadAny(actor + game::kActorPlace + 4, &y);
             Log("summon sync: 1.5 s after the build: motion %d, y %.0f, %u brain calls skipped", motion, y, g_brainSkips);
             LogSlots("1.5 s after the build");
         }
@@ -393,7 +393,7 @@ void SummonSyncAfterUpdate(std::uintptr_t actor) {
     SummonPose p{};
     bool fresh = false;
     if (!CompanionSyncPeerSummon(0, &p, &fresh) || !fresh || p.obj != g_ours.obj) return;
-    auto* pos = reinterpret_cast<float*>(actor + kActorPos);
+    auto* pos = reinterpret_cast<float*>(actor + game::kActorPlace);
     float dx = p.pos[0] - pos[0], dy = p.pos[1] - pos[1], dz = p.pos[2] - pos[2];
     float t = dx * dx + dy * dy + dz * dz > 300.0f * 300.0f ? 1.0f : 0.5f;  // far: at once, else smoothed
     pos[0] += dx * t;
