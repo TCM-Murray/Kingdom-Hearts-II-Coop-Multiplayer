@@ -39,6 +39,7 @@ class Editor : Form
     bool playing, filling, changed;
     double at;
     readonly CheckBox mirror = new() { Text = "Mirrored", AutoSize = true };
+    readonly CheckBox hide = new() { Text = "Hide", AutoSize = true };
     readonly CheckBox only = new() { Text = "Only this shot", AutoSize = true };
     readonly ComboBox closeUps = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     SceneLines moves = new();
@@ -173,9 +174,13 @@ class Editor : Form
         var f = new MovesFile(path);
         f.Save("a", new SceneLines { Whole = { ["P_EX030"] = new(0, 1.5f, 0, -10) } });
         f.Save("c", new SceneLines { Whole = { ["roxas"] = new(90, 0, 0, 0) }, Shots = { new("roxas", 30, 60, new(-70, 0, 0, 0, true)) }, CloseUps = "sora" });
+        f.Save("d", new SceneLines { Whole = { ["sora"] = Placing.Hidden }, Shots = { new("roxas", 5, 9, Placing.Hidden) } });
         var back = new MovesFile(path).Of("c");
         if (back.Of("roxas", 29).Side != 90 || back.Of("roxas", 30).Side != -70 || back.Of("roxas", 60).Side != 90 || !back.Of("roxas", 30).Mirror || back.Of("roxas", 29).Mirror || back.CloseUps != "sora")
             throw new Exception("the shot's line isn't read back");
+        var gone = new MovesFile(path).Of("d");
+        if (gone.Shown("sora", 0) != null || gone.OfSora(false, "P_EX100", 0) != null || gone.OfSora(true, "P_EX100", 4) == null || gone.OfSora(true, "P_EX100", 5) != null || gone.OfSora(true, "P_EX100", 9) == null)
+            throw new Exception("a hidden character shows, or one that isn't doesn't");
         // Ticked after the move, "Only this shot" takes it out of the others.
         var late = new SceneLines { Whole = { ["roxas"] = new(70, 0, 0, 0), ["sora"] = new(5, 0, 0, 0) } };
         late.OnlyIn("roxas", 30, 60, new(80, 0, 0, 0));
@@ -225,7 +230,7 @@ class Editor : Form
             throw new Exception($"the flip moves the body: {flipped}");
         var text = File.ReadAllText(path);
         File.Delete(path);
-        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60 mirror\nc closeup sora\n") throw new Exception(text);
+        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60 mirror\nc closeup sora\nd sora hide\nd roxas hide 5 9\n") throw new Exception(text);
         Console.WriteLine("check: OK");
         return 0;
     }
@@ -264,6 +269,8 @@ class Editor : Form
         who.SelectedIndexChanged += (_, _) => ShowScope();
         foreach (var b in boxes) b.ValueChanged += (_, _) => Moved();
         mirror.CheckedChanged += (_, _) => { if (!filling && who.SelectedItem != null) Change(stage.Flip(Who, Now)); };
+        // Shown again: as in the rest of the scene, or where the mod puts it.
+        hide.CheckedChanged += (_, _) => { if (!filling && who.SelectedItem != null) Change(hide.Checked ? Placing.Hidden : only.Checked && moves.OfScene(Who).Hide ? new SceneLines().OfScene(Who) : null); };
         only.CheckedChanged += (_, _) => ShowMove();
         only.Click += (_, _) => OnlyHere();
         closeUps.Items.AddRange(new object[] { "Both", "Sora only", "Roxas only" });
@@ -286,7 +293,7 @@ class Editor : Form
         bottom.Controls.Add(Row(note));
         bottom.Controls.Add(Row(Name("Close-ups show"), closeUps));
         bottom.Controls.Add(Row(Name("Character"), who, only));
-        bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1], mirror));
+        bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1], mirror, hide));
         bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => Change(null))));
         bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before));
         bottom.Controls.Add(Row(free));
@@ -382,7 +389,9 @@ class Editor : Form
         if (filling || who.SelectedItem == null) return;
         filling = true;
         var m = only.Checked ? moves.Of(Who, shot.From) : moves.OfScene(Who);
-        mirror.Checked = m.Mirror;
+        (mirror.Checked, hide.Checked, mirror.Enabled) = (m.Mirror, m.Hide, !m.Hide);
+        foreach (var b in boxes) b.Enabled = !m.Hide;
+        if (m.Hide) m = Placing.None;
         closeUps.SelectedIndex = moves.CloseUps switch { "sora" => 1, "roxas" => 2, _ => 0 };
         foreach (var (box, v) in boxes.Zip(new[] { m.Side, m.Forward, m.Up, m.Turn })) box.Value = Math.Clamp((decimal)v, box.Minimum, box.Maximum);
         filling = false;
@@ -585,7 +594,7 @@ class Editor : Form
         {
             playing = false;
             if (l && stage.Pick(m.X, m.Y) is { Length: > 0 } name) Select(name);
-            start = Now;
+            start = Now.Hide ? null : Now;
             (from, fromX) = (stage.Ground(Who, m.X, m.Y)?.At ?? new(float.NaN), m.X);
             lastEdit = -1;  // its own undo step
         }

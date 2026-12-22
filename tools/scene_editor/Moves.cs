@@ -8,6 +8,8 @@ namespace SceneEditor;
 public record Placing(float Side, float Forward, float Up, float Turn, bool Mirror = false)
 {
     public static readonly Placing None = new(0, 0, 0, 0), Automatic = new(90, 0, 0, 0);  // kSideStep: Roxas with no line
+    public static readonly Placing Hidden = new(0, 0, -20000, 0);  // kOutOfSight: a line with hide for its numbers
+    public bool Hide => Up == Hidden.Up;
 
     // In the script's axes: -y is up, the facing is degrees about y.
     public (Vector3 At, float Facing) Place(Vector3 at, float facing)
@@ -50,6 +52,7 @@ public class SceneLines
 
     public Placing OfScene(string who) => Whole.GetValueOrDefault(who, who == "roxas" ? Placing.Automatic : Placing.None);
     public Placing Of(string who, int frame) => Shots.Find(s => s.Has(who, frame))?.Move ?? OfScene(who);
+    public Placing Shown(string who, int frame) => Of(who, frame) is { Hide: false } p ? p : null;  // null: hidden
     // What a character's line for the whole scene does now, for one shot alone; the scene gets the line from before (null: none).
     public void OnlyIn(string who, int from, int to, Placing before)
     {
@@ -64,13 +67,13 @@ public class SceneLines
     {
         (true, "sora", true) or (true, "roxas", false) => null,
         (true, "roxas", true) => Placing.None,  // alone, in Sora's own spot
-        _ => Of(twin ? "roxas" : "sora", frame),
+        _ => Shown(twin ? "roxas" : "sora", frame),
     };
 
     public IEnumerable<string> Lines(string scene)
     {
-        static string N(Placing p) => string.Create(CultureInfo.InvariantCulture, $"{p.Side} {p.Forward} {p.Up} {p.Turn}");
-        static string M(Placing p) => p.Mirror ? " mirror" : "";
+        static string N(Placing p) => p.Hide ? "hide" : string.Create(CultureInfo.InvariantCulture, $"{p.Side} {p.Forward} {p.Up} {p.Turn}");
+        static string M(Placing p) => p.Mirror && !p.Hide ? " mirror" : "";
         foreach (var (who, move) in Whole) yield return $"{scene} {who} {N(move)}{M(move)}";
         foreach (var s in Shots.OrderBy(s => s.Who).ThenBy(s => s.From)) yield return $"{scene} {s.Who} {N(s.Move)} {s.From} {s.To}{M(s.Move)}";
         if (CloseUps != "") yield return $"{scene} closeup {CloseUps}";
@@ -102,6 +105,7 @@ public class MovesFile
         }
         bool mirror = w[^1].Equals("mirror", StringComparison.OrdinalIgnoreCase);
         if (mirror) w = w[..^1];
+        else if (w[2].Equals("hide", StringComparison.OrdinalIgnoreCase)) w = new[] { w[0], w[1], "0", "0", Placing.Hidden.Up.ToString(CultureInfo.InvariantCulture), "0" }.Concat(w[3..]).ToArray();
         if (w.Length is not (6 or 8)) return null;
         var v = new float[4];
         for (int i = 0; i < 4; ++i)

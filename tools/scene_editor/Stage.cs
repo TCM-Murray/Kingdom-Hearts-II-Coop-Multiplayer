@@ -188,13 +188,13 @@ public class Stage : OpenKhGame
     }
 
     // Who a line's name means, as in the DLL: the twin, the scene's own Sora, or the model. A held Keyblade goes with its
-    // hand. null: not shown (the close-up pick).
+    // hand. null: not shown (hidden, or the close-up pick).
     Placing MoveFor(int id, bool held)
     {
         bool twin = id >= TwinIds;
         var model = Scene.NameOf(id % TwinIds);
         if (held && Scene.IsKeyblade(model)) return Placing.None;
-        return twin || Scene.IsSora(model) || Scene.IsKeyblade(model) ? Moves.OfSora(twin, model, Frame) : Moves.Of(model, Frame);
+        return twin || Scene.IsSora(model) || Scene.IsKeyblade(model) ? Moves.OfSora(twin, model, Frame) : Moves.Shown(model, Frame);
     }
 
     public readonly ConcurrentDictionary<string, bool> Stiff = new();  // who is drawn in the model's own pose: no animation (Poser.Bones)

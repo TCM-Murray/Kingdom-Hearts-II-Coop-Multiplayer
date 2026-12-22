@@ -62,7 +62,7 @@ public class Checker
     }
     static Vector3[] World(Body b, (Vector3 At, Matrix4x4 Turn) s) => b.Points.Select(p => Vector3.Transform(p, s.Turn) + s.At).ToArray();
 
-    static Placing Of(Body b, SceneLines moves, int frame) => b.Sora ? moves.OfSora(false, b.Name, frame) : moves.Of(b.Name, frame);
+    static Placing Of(Body b, SceneLines moves, int frame) => b.Sora ? moves.OfSora(false, b.Name, frame) : moves.Shown(b.Name, frame);
 
     // The worst overlap of a moment, on camera or not. roxas: tried instead of his lines, or null.
     static (string Who, float Share, bool Seen) Worst(Moment m, SceneLines moves, Placing roxas = null)
@@ -70,9 +70,9 @@ public class Checker
         var worst = ("", 0f, false);
         foreach (var sora in m.Bodies.Where(b => b.Sora))
         {
-            var move = moves.OfSora(true, sora.Name, m.Frame);
-            if (move == null) continue;
-            var here = Stand(sora, Scene.IsCloseUp(sora.Name) && moves.CloseUps != "" ? move : roxas ?? move);
+            bool picked = Scene.IsCloseUp(sora.Name) && moves.CloseUps != "";  // his lines don't count there
+            if ((picked ? null : roxas) is not { } move && (move = moves.OfSora(true, sora.Name, m.Frame)) == null) continue;
+            var here = Stand(sora, move);
             Vector3[] mine = null;
             foreach (var other in m.Bodies)
             {

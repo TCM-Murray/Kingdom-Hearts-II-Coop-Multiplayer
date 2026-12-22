@@ -313,7 +313,7 @@ struct Move {
 };
 constexpr Move kNoMove = {};
 constexpr Move kSideStepMove = {"", "", kSideStep, 0.0f, 0.0f, 0.0f, 0, 0};
-constexpr Move kOutOfSight = {"", "", 0.0f, 0.0f, -20000.0f, 0.0f, 0, 0};  // far below the floor
+constexpr Move kOutOfSight = {"", "", 0.0f, 0.0f, -20000.0f, 0.0f, 0, 0};  // far below the floor; a line's `hide` too
 constexpr char kCloseUp[] = "closeup";  // a line's character: who the scene's close-ups show, in `from` (1 Sora, 2 Roxas)
 std::vector<Move> g_moves;
 std::uint32_t g_movesHash = 0;  // of the lines in use: the two PCs compare it (avatar_link.cpp)
@@ -394,7 +394,12 @@ void LoadMoves() {
         if (_stricmp(last, "mirror") == 0) line[last - line] = 0, m.mirror = 1;
         int fields = sscanf_s(text, "%23s %31s %f %f %f %f %d %d %c", m.scene, 24u, m.who, 32u, &m.side, &m.forward,
                               &m.up, &m.turn, &m.from, &m.to, &more, 1u);
-        bool ok = whole && (fields == 6 || (fields == 8 && m.from >= 0 && m.to > m.from && m.to <= 0x7FFF));
+        // `hide` in place of the four numbers, alone or with a shot's two frames.
+        int words = fields == 2 ? sscanf_s(text, "%*s %*s %7s %d %d %c", pick, 8u, &m.from, &m.to, &more, 1u) : 0;
+        const bool hide = (words == 1 || words == 3) && !m.mirror && _stricmp(pick, "hide") == 0;
+        const bool shot = fields == 8 || words == 3;
+        bool ok = whole && (fields == 6 || fields == 8 || hide) &&
+                  (!shot || (m.from >= 0 && m.to > m.from && m.to <= 0x7FFF));
         if (_stricmp(m.who, kCloseUp) == 0) {
             ok = whole && !m.mirror && sscanf_s(text, "%*s %*s %7s %c", pick, 8u, &more, 1u) == 1;
             m.from = ok && _stricmp(pick, "sora") == 0 ? 1 : ok && _stricmp(pick, "roxas") == 0 ? 2 : 0;
@@ -402,6 +407,7 @@ void LoadMoves() {
             ok = m.from != 0;
         }
         for (float v : {m.side, m.forward, m.up, m.turn}) ok = ok && std::isfinite(v) && std::fabs(v) <= 5000.0f;
+        if (hide) m.up = kOutOfSight.up;
         for (const Move& o : moves)  // one line for the whole scene, and one for each shot
             ok = ok && (!Names(o, m.scene, m.who) || (o.to != 0) != (m.to != 0) || (m.to && (m.from >= o.to || o.from >= m.to)));
         if (ok) {
