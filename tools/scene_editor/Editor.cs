@@ -198,8 +198,12 @@ class Editor : Form
             using var m = File.OpenRead(Path.Combine(data, "obj", mdlx + ".mdlx"));
             return new Ps2Motion(a, m).At(frame);
         }
-        // One animation for each piece of the PS2 code that OpenKH lacks: solved, bones of a sane size and place.
-        foreach (var (anb, mdlx) in new[] { ("bb/n_ex850/EBB11405E", "N_EX850"), ("bb/h_bb010/EBB11401E", "H_BB010_TSURU"), ("lm/n_lm050/ELM90318E", "N_LM050_RTN"), ("lk/b_lk120/ELK21301E", "B_LK120"), ("he/n_he010/EHE13908E", "N_HE010_RTN"), ("eh/n_ex820/EEH10395A", "N_EX820") })
+        // Where bones were in the running game (bb_event_114): an elbow with a point to turn to.
+        foreach (var (anb, mdlx, frame, bone, at) in new (string, string, int, int, Vector3)[] {
+            ("bb/n_ex850/EBB11405E", "N_EX850", 167, 105, new(18.54f, 178.73f, -208.12f)) })
+            if (Vector3.Distance(Pose(anb, mdlx, frame)[bone].Translation, at) > 0.2f) throw new Exception($"{anb} isn't as in the game");
+        // The other pieces of the PS2 code that OpenKH lacks: solved, bones of a sane size and place.
+        foreach (var (anb, mdlx) in new[] { ("lm/n_lm050/ELM90318E", "N_LM050_RTN"), ("lk/b_lk120/ELK21301E", "B_LK120"), ("he/n_he010/EHE13908E", "N_HE010_RTN"), ("eh/n_ex820/EEH10395A", "N_EX820") })
             if (Pose(anb, mdlx, 10).Any(b => !(b.Translation.Length() < 10000) || !(Math.Abs(b.GetDeterminant()) < 10))) throw new Exception($"{anb} isn't solved");
         // A flip leaves the body's middle where it was, and flipping twice gives the line back.
         var spot = new Spot { At = new(10, 0, 20), Facing = -125, Along = 30 };

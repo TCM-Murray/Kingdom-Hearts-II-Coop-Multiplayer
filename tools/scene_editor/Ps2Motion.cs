@@ -13,9 +13,9 @@ public class Ps2Motion
 {
     readonly Mlink link = new();
     readonly AnimReader head;
-    // FrameCount is the file's "frame return" (OpenKH's motion.md).
-    public float End => head.FrameEnd;
-    public float Return => head.FrameCount;
+    // In scene frames (30 a second). FrameCount is the file's "frame return" (OpenKH's motion.md).
+    public float End => head.FrameEnd * 30 / head.FramePerSecond;
+    public float Return => head.FrameCount * 30 / head.FramePerSecond;
 
     public Ps2Motion(Stream animation, Stream model)
     {
@@ -27,7 +27,8 @@ public class Ps2Motion
         Fill();
     }
 
-    public Matrix4x4[] At(double frame) => Solve(frame, null, null);
+    // The PS2 code counts 60ths of a second, as the game's own clock does.
+    public Matrix4x4[] At(double frame) => Solve(frame * 2, null, null);
 
     Matrix4x4[] Solve(double tick, Stream model, Stream motion)
     {
