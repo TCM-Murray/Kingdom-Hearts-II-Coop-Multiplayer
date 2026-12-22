@@ -155,6 +155,12 @@ bool Same(const Held& h);
 // Same less the floor, for a value kept to its end that can't be taken again (an effect, a weapon we built): after a
 // full map empties, only the holder's own check decides. Refused by a new epoch or an event at its address.
 bool Unmoved(const Held& h);
+// An actor kept with its take: still the one taken (Unmoved), or, when nothing could be taken then ({}), one the game
+// still lists. `test`: its bit in KH2COOP_TEST_HELD_GONE (benches only), which refuses it every time.
+bool Kept(const Held& h, std::uintptr_t actor, int test = 0);
+bool TestGone(int test);
+constexpr int kTestStrike = 1, kTestCaptureSource = 2, kTestCaptureTarget = 4, kTestSharedMove = 8, kTestStandIn = 16,
+              kTestCrowd = 64;
 // The game's own check (exe+0x3BA720): in the actor list and not going. A list walk.
 bool ActorValid(std::uintptr_t actor);
 // ActorValid, and not being removed (+0x9B8 bit 4, set by the game's fade-out removal exe+0x400990): a party member

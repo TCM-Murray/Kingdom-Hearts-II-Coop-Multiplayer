@@ -131,10 +131,10 @@ every use, or the pointer is only compared.
 |---|---|---|---|---|---|---|
 | :346 g_queue[].actor | actor | ptr + frame | R8+R5 (6 frames) | SendQueued :609 | :620 | N |
 | :368 g_hostEffects, :371 g_hostEffectParts | effect instance | handle + part | R3+R6 (no take: host side, its part decides a send; 8.15) | EffectPart :529 (used :1590) | :2155 | N |
-| :471 g_effects[] (.held) | effect instance (our copy of the host's) | handle + part + stamp | R10 in the research loop :2410; otherwise R6+R3, plus R12 (`live::SameEffect`, taken after its start) that only counts a remake: the call still runs (`46b657d`, your pick) | OurEffect :1430, EndedNotFinished :554 | :1111; not at a room change | Y |
+| :471 g_effects[] (.held) | effect instance (our copy of the host's) | handle + part + stamp | R9 in the research loop (2026-12-22); otherwise R6+R3, plus R12 (`live::SameEffect`, taken after its start) that only counts a remake: the call still runs (`46b657d`, your pick) | OurEffect :1430, EndedNotFinished :554 | :1111; not at a room change | N |
 | :391 g_vacuums[] | vacuum record | ptr | R2 | VacuumListed :703 | :749 | N |
-| :456 g_attacks[].owner | actor | ptr | R10+R7 | only `live::Listed` when made (:2051, in OnAttackCall :2049) | :2061; not at a room change | Y |
-| :488 g_groups[].ours | combo-group value from the game | script value | R10 | - (passed to the game's attack maker :673-679 inside a `__try`) | ring only | Y |
+| :456 g_attacks[].owner | actor | ptr + stamp (`held`) | R12 | taken when made; `live::Kept` before a strike is sent and before the attack is put down as its enemy's (2026-12-22); gone: the strike isn't sent, and is logged. An older entry with the same value is dropped first (the game gives a value again, F1521) | :2061; not at a room change | N |
+| :488 g_groups[].ours | a plain number | script value | - (no object) | none needed: a combo group is a counter the game adds 1 to (`exe+0x3CF490`, L2457) | ring only | N |
 | :781 g_pictures[] | HUD picture | handle | R6+R3+R2 | PictureAlive :808 | picture gone | N |
 | :945 g_ownFx[] (.fx, .actor) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin :1002 (LivePart :540, `live::HolderHolds`), OwnFxGone :956 | :1719 | N |
 | :437 g_toggles[].actor | actor | ptr | R8 | RepeatedCall :1657 | ring | N |

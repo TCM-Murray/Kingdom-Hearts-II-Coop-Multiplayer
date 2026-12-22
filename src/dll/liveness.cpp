@@ -85,6 +85,19 @@ std::uint32_t RoomEpoch() { return g_book.Epoch(); }
 bool Same(const Held& h) { return InField() && g_book.Same(h); }
 bool Unmoved(const Held& h) { return g_book.Unmoved(h); }
 
+bool TestGone(int test) {
+    static const int bits = [] {
+        const int v = EnvInt("KH2COOP_TEST_HELD_GONE", 0);
+        if (v) Log("live: TEST (KH2COOP_TEST_HELD_GONE=%d): these kept objects are always refused as gone", v);
+        return v;
+    }();
+    return (bits & test) != 0;
+}
+
+bool Kept(const Held& h, std::uintptr_t actor, int test) {
+    return actor && !TestGone(test) && (h.at ? h.at == actor && Unmoved(h) : Listed(actor));
+}
+
 bool ActorValid(std::uintptr_t actor) {
     // It walks the list for the address and reads the actor only once found: any value is safe to pass (the section 1
     // row of exe+0x3BA720; step 1's benches called it on 545 freed addresses, F1153).

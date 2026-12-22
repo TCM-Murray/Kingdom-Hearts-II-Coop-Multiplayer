@@ -37,6 +37,10 @@ then the advisor's review (its five fixes are in). Benched: step 1 (section 2), 
 4. **The check** `live::Same(h)`: `kInField != 0` (one byte), `h.epoch == RoomEpoch()`, `h.stamp >= floor`, and no
    address event at `h.at` since `h.stamp`. O(1), no list walk: fit for hot hooks (`HookEffectStart`,
    `HookPerEntityUpdate`).
+   `live::Kept(h, actor)` (2026-12-22) is the question for an actor kept with its take: `Unmoved`, or, when nothing
+   could be taken then, still in the actor list. Its last argument is a bit of `KH2COOP_TEST_HELD_GONE` (benches only):
+   1 a script's strike, 2 / 4 a waiting capture's grabber / target, 8 the shared move, 16 the Light Cycle rider, 64 the
+   crowd. That one is then refused every time, so its not-there branch runs.
 5. **Takes, per kind:**
    - Actors: `live::TakeActor(a)` only if `game::kIsActorValid(a)` (a list walk, at take only). An actor seen in its
      own update hook is live, so the copy is taken where it is seen, without the walk.

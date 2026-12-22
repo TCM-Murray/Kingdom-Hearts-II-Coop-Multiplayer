@@ -457,9 +457,11 @@ struct HostAttack {
     std::uintptr_t owner;
     std::uint64_t id, group, flags;  // trap_attack_new's arguments as the script passed them
     std::int32_t pc;                 // the script's pc at that call (F140), as the trap log shows it
+    live::Held held;                 // the owner, taken at the make
 };
 HostAttack g_attacks[32];
 int g_attackNext = 0;
+std::uint32_t g_attacksMade = 0, g_attacksStale = 0, g_attacksOwnerGone = 0;
 std::uint32_t g_strikesSent = 0;
 
 // Friend.
@@ -2195,12 +2197,16 @@ void OnVacuumCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
 
 void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t result) {
     if (index == 10) {  // (actor, attack id, combo group, flags) -> the attack
+        // An older entry with this value: its attack ended with no 2/13, and a strike would name its owner instead.
+        for (HostAttack& h : g_attacks)
+            if (result && h.attack == result) h = {}, ++g_attacksStale;
         std::uintptr_t owner = argc >= 4 ? ActorArg(args[0]) : 0;
         if (!owner || !result) return;
         if (!WorldSyncShared(owner)) return;  // enemies, field objects and NPCs only
         std::int32_t pc = -1;
         if (const std::uintptr_t thread = WorldCensusScriptThread()) ReadAny(thread + 8, &pc);
-        g_attacks[g_attackNext++ % 32] = {result, owner, args[1], args[2], args[3], pc};
+        g_attacks[g_attackNext++ % 32] = {result, owner, args[1], args[2], args[3], pc, live::TakeActor(owner)};
+        ++g_attacksMade;
         return;
     }
     int i = 0;
@@ -2213,7 +2219,14 @@ void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
     // trap_attack_strike(attack, target, ?, ?)
     std::uintptr_t clone = PuppetCloneActor();
     std::uintptr_t target = argc >= 3 ? ActorArg(args[1]) : 0;
-    const HostAttack& a = g_attacks[i];
+    const HostAttack a = g_attacks[i];
+    if (!live::Kept(a.held, a.owner, live::kTestStrike)) {  // no enemy to name to the friend, nor to aggro
+        g_attacks[i] = {};
+        if (g_attacksOwnerGone++ < 20)
+            Log("world mirror: a strike with attack %d not sent: the enemy that made it is gone",
+                static_cast<std::int32_t>(a.id));
+        return;
+    }
     if (target && target == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) AggroBossActedOn(a.owner, false, "struck");
     if (!clone || target != clone) return;
     AggroBossActedOn(a.owner, true, "struck");
@@ -2247,7 +2260,7 @@ void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
 bool WorldMirrorScriptAttack(std::uintptr_t attack, std::uintptr_t* owner, std::int32_t* id, std::int32_t* pc) {
     if (!g_on || !g_host || !attack) return false;
     for (const HostAttack& h : g_attacks)
-        if (h.attack && DecodeHandle(static_cast<std::uint32_t>(h.attack)) == attack) {
+        if (h.attack && DecodeHandle(static_cast<std::uint32_t>(h.attack)) == attack && live::Kept(h.held, h.owner)) {
             *owner = h.owner;  // only compared by the caller
             *id = static_cast<std::int32_t>(h.id);
             *pc = h.pc;
@@ -2569,11 +2582,7 @@ void WorldMirrorFrame() {
         ++p.checks;
         std::uint32_t flags = 0;
         std::uintptr_t part = 0;
-        __try {
-            std::uintptr_t fx = DecodeHandle(p.ours);
-            if (fx) flags = ReadAt<std::uint32_t>(fx + kEffectFlags), part = ReadAt<std::uintptr_t>(fx + kEffectPart);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
+        if (std::uintptr_t fx = DecodeHandle(p.ours)) ReadAny(fx + kEffectFlags, &flags), ReadAny(fx + kEffectPart, &part);
         static int logs = 0;
         if (logs++ < 80)
             Log("world mirror: %s %s after %llu s: %s, %s, flags 0x%X", g_host ? "the host's" : "our", p.what,
@@ -2599,9 +2608,10 @@ void WorldMirrorFrame() {
     if (g_host) {
         Log("world mirror: script calls sent so far %u (strikes on the copy %u, repeats left out %u, pictures %u, picture "
             "changes %u, lost to a full queue %u), states sent %u, ends of effects whose start wasn't sent %u (records "
-            "in use %d of %d, live ones overwritten %u)", g_sentEvents, g_strikesSent, g_repeatsSkipped, g_picturesSent,
+            "in use %d of %d, live ones overwritten %u); script attacks made %u (over an ended one's entry %u), strikes "
+            "whose maker was gone %u", g_sentEvents, g_strikesSent, g_repeatsSkipped, g_picturesSent,
             g_pictureChangesSent, g_queueOverwritten, g_statesSent, g_ownEndsSent, OwnFxInUse(), kEffectSlots,
-            g_ownFxLost);
+            g_ownFxLost, g_attacksMade, g_attacksStale, g_attacksOwnerGone);
         if (g_sentEvents - g_sentAtStats > 3000) {
             int bt = 0, bi = 0;
             for (int t = 0; t < 9; ++t)

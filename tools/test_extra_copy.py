@@ -23874,6 +23874,8 @@ def main():
             if any("TEST_MEDAL=2" in e for e in a.env) else []) + (
             ["KH2COOP_ZERO_RATE_TELL=0 (the friend's zero-rate hits not told to the boss's scripts, TODO 1.417)"]
             if any("ZERO_RATE_TELL=0" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_HELD_GONE (kept enemies, the other player's cycle or the crowd always taken for gone, TODO 8.16)"]
+            if any("TEST_HELD_GONE=" in e and not e.endswith("=0") for e in a.env) else []) + (
             ["KH2COOP_TEST_SHOT_WAIT (the friend's scene camera starts late on purpose, TODO 1.418)"]
             if any("TEST_SHOT_WAIT=" in e and not e.endswith("=0") for e in a.env) else []) + (
             [{"99": "the host's bag at 99 of the friend's gift",
