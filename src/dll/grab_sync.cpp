@@ -148,7 +148,6 @@ namespace {
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
 constexpr std::uint16_t kVersion = 17;  // v17: held place b = 1 attached, args[0..2] its offset; v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
 constexpr std::uintptr_t kTeam = 0x4DC;
-constexpr std::uintptr_t kHook = 0xD48;  // +0x18C bit 14: grab motion
 constexpr std::uint32_t kCaptured = 1u << 14;
 constexpr std::uintptr_t kFallMotion = 0x118, kLandMotion = 0x11C;  // what 1/179 and 1/180 set (F411)
 constexpr std::uintptr_t kJumpStart = 0x3CBB00;   // (actor, float[4] speed): method_obj_jump's jump (1/55, exe+0x42CC80)
@@ -503,7 +502,7 @@ bool Logs() {
 
 bool StillGrabbed(std::uintptr_t a) {
     __try {
-        return ReadAt<std::uintptr_t>(a + kHook) || (ReadAt<std::uint32_t>(a + game::kActorMotionFlags) & kCaptured) ||
+        return ReadAt<std::uintptr_t>(a + game::kActorHook) || (ReadAt<std::uint32_t>(a + game::kActorMotionFlags) & kCaptured) ||
                DecodeHandle(ReadAt<std::uint32_t>(a + game::kActorParent));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -808,7 +807,7 @@ void NoteVictim(std::uintptr_t grabber, std::uintptr_t actor, bool hooking = fal
     __try {
         // Enemies and NPCs (TODO 1.163: BC's wardrobe N_BB080_BTL, team 1, held the friend's copy unseen there)
         if ((ReadAt<std::uint32_t>(grabber + kTeam) != 2 && !WorldSyncIsNpc(grabber)) ||
-            (!hooking && !ReadAt<std::uintptr_t>(actor + kHook)))
+            (!hooking && !ReadAt<std::uintptr_t>(actor + game::kActorHook)))
             return;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
@@ -974,7 +973,7 @@ void EndStuckGrab() {
     int form = PuppetDriveForm();
     const char* when = g_freeStep == 1 ? "half a second after set idle" : "at the let go";
     Log("grab sync: our Sora %s: grab motion %d, attached %d, hook %d, motion %d, motion file %s, Drive Form %d", when,
-        captured ? 1 : 0, DecodeHandle(ReadAt<std::uint32_t>(sora + game::kActorParent)) ? 1 : 0, ReadAt<std::uintptr_t>(sora + kHook) ? 1 : 0,
+        captured ? 1 : 0, DecodeHandle(ReadAt<std::uint32_t>(sora + game::kActorParent)) ? 1 : 0, ReadAt<std::uintptr_t>(sora + game::kActorHook) ? 1 : 0,
         ReadAt<std::int32_t>(sora + 0x180), ReadAt<std::uintptr_t>(sora + 0x2B8) ? "a grabber's" : "its own", form);
     // Or still in the motion of a host jump with no grab motion after it (its grabber gone from our game in between).
     bool jumpLeft = g_jumpFrame > g_captureFrame && g_jumpFrame <= g_releaseFrame &&
@@ -1261,7 +1260,7 @@ bool FollowAttached(std::uintptr_t sora, std::uint32_t target) {
     if (motion != last && logs < 300) {
         ++logs;
         Log("grab sync: our Sora on our %s: motion %d -> %d, grab motion %d, hook %d", Model(parent), last, motion,
-            (ReadAt<std::uint32_t>(sora + game::kActorMotionFlags) & kCaptured) ? 1 : 0, ReadAt<std::uintptr_t>(sora + kHook) ? 1 : 0);
+            (ReadAt<std::uint32_t>(sora + game::kActorMotionFlags) & kCaptured) ? 1 : 0, ReadAt<std::uintptr_t>(sora + game::kActorHook) ? 1 : 0);
     }
     last = motion;
     return true;
@@ -2582,7 +2581,7 @@ void FreeJumpFollower() {
     } else {
         f = copy && copy == g_jump.copy ? copy : 0;
     }
-    if (!f || !ReadAny(f + kHook, &hook) || hook || !ReadAny(f + game::kActorMotionFlags, &flags) || !(flags & kCaptured)) return;
+    if (!f || !ReadAny(f + game::kActorHook, &hook) || hook || !ReadAny(f + game::kActorMotionFlags, &flags) || !(flags & kCaptured)) return;
     const char* who = g_jump.copyLeads ? "our Sora" : "the copy";
     __try {
         IdleUnlessCarpet(f, "the jump's follower, still in its capture");
@@ -2659,13 +2658,13 @@ void JumpFollowCall(int index, const std::uint64_t* args) {
         std::uintptr_t ours = 0, hook = 0, otherHook = 0;
         const std::uintptr_t copy = PuppetCloneActor();
         if (!copy || !ReadAny(ExeBase() + game::kListHead, &ours) || !ours || (actor != ours && actor != copy) ||
-            !ReadAny(actor + kHook, &hook) || !hook)
+            !ReadAny(actor + game::kActorHook, &hook) || !hook)
             return;
         const std::uintptr_t other = actor == ours ? copy : ours;
         PeerPose peer{};
         const bool otherDown = other == copy ? AvatarLinkPeerNow(peer) && peer.downed : DownedIsDown();
         const char* out = otherDown                                             ? "it is down"
-                          : !ReadAny(other + kHook, &otherHook) || otherHook   ? "a script holds it"
+                          : !ReadAny(other + game::kActorHook, &otherHook) || otherHook   ? "a script holds it"
                           : StillGrabbed(other)                                 ? "something else holds it"
                                                                                 : nullptr;
         if (out) {
@@ -2701,7 +2700,7 @@ void JumpFollowFrame() {
     }
     std::uintptr_t leader = 0, follower = 0, hook = 0;
     if (!JumpSoras(leader, follower)) return JumpFollowEnd("the room changed, or the copy is gone or was made again");
-    if (!ReadAny(leader + kHook, &hook) || !hook) return JumpFollowEnd("the script let go of the Sora it took");
+    if (!ReadAny(leader + game::kActorHook, &hook) || !hook) return JumpFollowEnd("the script let go of the Sora it took");
     if (g_frame - g_jump.frame > kJumpMaxFrames) return JumpFollowEnd("30 s: its end never came");
 }
 
@@ -3090,7 +3089,7 @@ void BlockFollowFrame() {
     std::uintptr_t leader = 0, follower = 0, hook = 0;
     std::uint32_t flags = 0;
     std::int32_t motion = -1;
-    if (!BlockSoras(leader, follower) || !ReadAny(follower + kHook, &hook) || hook ||
+    if (!BlockSoras(leader, follower) || !ReadAny(follower + game::kActorHook, &hook) || hook ||
         !ReadAny(follower + game::kActorMotionFlags, &flags) || !(flags & kCaptured) ||
         !ReadAny(follower + game::kActorMotion, &motion) || motion != g_block.block)
         return;
@@ -3140,7 +3139,7 @@ int RowFlashTo(std::uintptr_t by, std::int32_t index) {
     std::uintptr_t hooks[2] = {};
     for (int i = 0; i < 2; ++i) {
         const std::uintptr_t sora = i ? PuppetCloneActor() : ReadExe<std::uintptr_t>(game::kListHead);
-        if (sora) ReadAny(sora + kHook, &hooks[i]);
+        if (sora) ReadAny(sora + game::kActorHook, &hooks[i]);
         if (thread && hooks[i] == thread) {
             static std::uint32_t told = 0;
             if (told++ < 20)
@@ -3214,7 +3213,7 @@ void PartyWarpPlace(const std::uint64_t* args) {
     std::uintptr_t ours = 0, oursHook = 0, copyHook = 0;
     const std::uintptr_t copy = PuppetCloneActor(), member = ActorArg(args[0]);
     if (!ReadAny(ExeBase() + game::kListHead, &ours) || !ours || !copy || !member || member == ours || member == copy ||
-        !ReadAny(ours + kHook, &oursHook) || !ReadAny(copy + kHook, &copyHook))
+        !ReadAny(ours + game::kActorHook, &oursHook) || !ReadAny(copy + game::kActorHook, &copyHook))
         return;
     if (!oursHook == !copyHook) {
         Log("grab sync: %s's party warp: %s held, so the other Sora isn't known: left where it is (kBothJumps)",
@@ -3628,7 +3627,7 @@ void FollowerEnd(const char* why) {
 // the copy is up and held by nothing (your pick: no late join; 1.332's rule goes on for it then).
 void FollowerStart(std::uintptr_t boss, std::uintptr_t sora, const BothGrab* row, std::int32_t blendBits) {
     std::uintptr_t hook = 0;
-    if (!ReadAny(sora + kHook, &hook) || hook || !GrabSyncHostLeads(boss)) return;
+    if (!ReadAny(sora + game::kActorHook, &hook) || hook || !GrabSyncHostLeads(boss)) return;
     const std::uintptr_t copy = PuppetCloneActor();
     if (!copy) return;  // no friend in the room
     PeerPose peer{};
@@ -3736,7 +3735,7 @@ void FollowerFrame() {
     if (h && (!parent || !live::Listed(parent))) return FollowerEnd("the copy's parent is gone");
     if (!StillGrabbed(sora)) return FollowerEnd("our Sora is free: the grab let go of it");
     // The hold loop (script label 19413): only while our Sora keeps the grab's own hook, the first since the start.
-    if (g_follower.hooks != 1 || !ReadAny(sora + kHook, &hook) || !hook) return;
+    if (g_follower.hooks != 1 || !ReadAny(sora + game::kActorHook, &hook) || !hook) return;
     if (!ReadAny(copy + game::kActorMotionFlags, &flags) || !(flags & kCaptured) || !(flags & kMotionEnded) ||
         g_capturedBy[1] != boss || !ReadAny(copy + game::kActorMotion, &motion) || motion == g_follower.row->steps[0])
         return;
@@ -3814,7 +3813,7 @@ void NoteSecondCapture(const std::uint64_t* args) {
         return;
     const int holds = GrabSyncHolding(grabber);  // 1 our Sora, 2 the copy
     const std::uintptr_t held = holds == 2 ? copy : holds == 1 ? sora : 0;
-    if (!held || held == actor || !ReadAny(held + kHook, &hook) || !hook) return;
+    if (!held || held == actor || !ReadAny(held + game::kActorHook, &hook) || !hook) return;
     // A kBothBlocks boss's block capture while its combo holds the other Sora: the script's own, let go by its push
     // (F1266, TODO 1.394).
     const BothBlockRow* blockRow = BothBlockRowOf(grabber);
@@ -3842,7 +3841,7 @@ void CheckSecondCapture() {
         return;  // not that player any more (a room change, the copy remade)
     static std::uint32_t kept = 0, freed = 0;
     const char* who = s.copy ? "the copy" : "our Sora";
-    if (!ReadAny(s.actor + kHook, &hook) || hook) {
+    if (!ReadAny(s.actor + game::kActorHook, &hook) || hook) {
         if (kept++ < 40)
             Log("grab sync: %s's capture (motion %d) of %s while it held the other player kept: hooked since (its "
                 "script's own, TODO 1.332; %u so far)", s.by, s.motion, who, kept);
@@ -4240,7 +4239,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     // lands by itself, F412; a flag-0 one needs the let go to leave its motion 3, F413).
     bool launch = false;
     if (index == 55 && !g_grab && onCopy && ReadAt<std::uint32_t>(by + kTeam) == 3) {
-        std::uintptr_t hook = ReadAt<std::uintptr_t>(copy + kHook);
+        std::uintptr_t hook = ReadAt<std::uintptr_t>(copy + game::kActorHook);
         std::uint32_t flag = static_cast<std::uint32_t>(args[4]);
         launch = flag && hook;
         if (launch) g_launchBy = by, g_launchFrame = g_frame;  // from the jump seen, not its send (aggro waits on it)
@@ -4387,7 +4386,7 @@ int GrabSyncHolding(std::uintptr_t enemy) {
             if (v.grabber != enemy) continue;
             std::uintptr_t player = v.copy ? PuppetCloneActor() : ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
             if (!player) return 0;
-            if (ReadAt<std::uintptr_t>(player + kHook) != 0) return v.copy ? 2 : 1;
+            if (ReadAt<std::uintptr_t>(player + game::kActorHook) != 0) return v.copy ? 2 : 1;
             // Its hook ended, a capture it started still plays (F749): it holds that player until the capture ends.
             if (g_capturedBy[v.copy] == enemy && (ReadAt<std::uint32_t>(player + game::kActorMotionFlags) & kCaptured)) {
                 if (GetTickCount64() - g_heldByCaptureLog >= 1000 && (g_heldByCaptureLog = GetTickCount64()))
@@ -4476,7 +4475,7 @@ void GrabSyncLeadAgain(std::uintptr_t target, std::uint32_t command) {
 bool GrabSyncCopyHookedBy(std::uintptr_t actor) {
     if (!g_on || !g_host || !actor || !g_grab || g_grabber != actor) return false;  // a launch's hook is no grab
     std::uintptr_t copy = PuppetCloneActor(), thread = 0, owner = 0;
-    return copy && ReadAny(copy + kHook, &thread) && thread && ReadAny(thread + 0x60, &owner) && owner == actor;  // +0x60: a thread's owner (F670)
+    return copy && ReadAny(copy + game::kActorHook, &thread) && thread && ReadAny(thread + 0x60, &owner) && owner == actor;  // +0x60: a thread's owner (F670)
 }
 
 bool GrabSyncCopyHeldBy(std::uintptr_t actor) {
@@ -4757,7 +4756,7 @@ void GrabSyncRideTrace(std::uintptr_t copy, float stickSpeed) {
 void GrabSyncBeforeSetMovement(std::uintptr_t actor, std::uintptr_t vec, float speed) {
     if (!g_on || !g_host || !g_grab || !actor || actor != PuppetCloneActor() || vec != actor + game::kActorMove) return;
     std::uintptr_t thread = 0;
-    if (!ReadAny(actor + kHook, &thread)) return;
+    if (!ReadAny(actor + game::kActorHook, &thread)) return;
     g_rideSteered = true;  // GrabSyncFrame switches the copy to the friend's place
     g_setMovementFrame = g_frame;
     g_rideThread = thread;
@@ -4878,7 +4877,7 @@ void GrabSyncFrame() {
             // The ride's speed to the friend as it starts or changes, 0 once the copy's ride thread is gone (an
             // Eclipse's new thread, or its timer's end: the steering never restarts, L2206).
             if (g_ownPlace == 2) {
-                float speed = copy && ReadAt<std::uintptr_t>(copy + kHook) == g_rideThread ? g_rideSpeedSeen : 0.0f;
+                float speed = copy && ReadAt<std::uintptr_t>(copy + game::kActorHook) == g_rideThread ? g_rideSpeedSeen : 0.0f;
                 Event s{};
                 s.op = kOpRideSpeed;
                 s.v[0] = speed;

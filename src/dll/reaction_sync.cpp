@@ -241,7 +241,6 @@ struct Used {  // host: the last use of a command on a boss by each player, for 
     std::uint64_t pressed;  // the use's own frame (`frame` moves on while held)
     bool held;            // a script has held that player since (logged once)
 };
-constexpr std::uintptr_t kActorHook = 0xD48;  // the script thread holding this actor, or 0 (trap_obj_hook)
 Used g_hostUsed{}, g_friendUsed{};
 void KeepUseWhileHeld(Used& u, std::uintptr_t player, const char* who);
 std::uint32_t g_ownListRun = 0, g_firstPressDrops = 0;
@@ -1709,7 +1708,7 @@ std::uint32_t ReactionSyncHitMark() {
     // Grabs and captures keep the friend's void (your pick, TODO 1.395): no mark while one holds the copy.
     const std::uintptr_t copy = PuppetCloneActor();
     std::uintptr_t hook = 0;
-    if (!copy || !ReadAny(copy + kActorHook, &hook) || hook || g_friendUsed.held || GrabSyncCopyHeld() ||
+    if (!copy || !ReadAny(copy + game::kActorHook, &hook) || hook || g_friendUsed.held || GrabSyncCopyHeld() ||
         GrabSyncCapturesCopy(g_friendUsed.boss))
         return 0;
     return g_friendRanSeq;
@@ -1944,7 +1943,7 @@ namespace {
 void KeepUseWhileHeld(Used& u, std::uintptr_t player, const char* who) {
     if (!u.boss || !player || g_frame - u.frame > kUseFrames) return;
     __try {
-        if (!ReadAt<std::uintptr_t>(player + kActorHook)) return;
+        if (!ReadAt<std::uintptr_t>(player + game::kActorHook)) return;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }

@@ -35,7 +35,6 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x5832484B;  // "KH2X"
 constexpr std::uint16_t kVersion = 1;
-constexpr std::uintptr_t kHook = 0xD48;
 constexpr std::uintptr_t kActStart = 0x3CAE60;   // (actor + 0x390, act name): trap_obj_act_start's work
 constexpr std::uint64_t kMaxFrames = 60 * 180;   // the move took ~88 s on the bench
 // TODO 1.369: after its let-go our Xemnas keeps its own brain until its script's control_on, a frame later (F1104,

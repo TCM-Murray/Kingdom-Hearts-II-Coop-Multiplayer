@@ -701,7 +701,6 @@ void __fastcall HookFriendAi(void* typeHandler, void* actor) {
 // its own motion 10 frames into the grab, and the script dropped the steal before offering it (bench 2026-10-14
 // 00:50:10). So while it's set the copy's motion and place are the script's: no pose, no motion, no motion block.
 // Capped, in case something leaves +0xD48 set.
-constexpr std::uintptr_t kActorHook = 0xD48;
 // 60 s: Data Xemnas's skyscraper chains two reaction commands in one hold, past the old 15 s (F365).
 constexpr std::uint64_t kMaxHeldFrames = 3600;
 std::uint64_t g_heldSince = 0;  // frame the hold on the copy started (0 = not held)
@@ -712,7 +711,7 @@ std::uintptr_t g_hookedPlayerThread = 0;  // the hook its last line named: compa
 
 bool CopyHeldByScript(std::uintptr_t actor) {
     if (!actor || actor != g_clone) return false;
-    std::uintptr_t hook = *reinterpret_cast<const volatile std::uintptr_t*>(actor + kActorHook);
+    std::uintptr_t hook = *reinterpret_cast<const volatile std::uintptr_t*>(actor + game::kActorHook);
     // Also a grab without trap_obj_hook (Data Roxas's grab with motion 256: capture, move to space, attach; his throw
     // then hits the grabbed Sora): driving the copy freed it from the grab within 0.1 s (bench 2026-10-14 01:43:43).
     const bool jump = GrabSyncJumpCaptureMovesCopy(actor);
@@ -829,7 +828,7 @@ void PuppetAfterGetMovement(std::uintptr_t actor) {
 void PuppetAfterPadRead(std::uintptr_t thread, bool pressed, int bit, std::uint64_t* answer) {
     // The script thread running now is the one hooked on the copy (trap_obj_hook stores it at +0xD48, exe+0x3D76D0).
     std::uintptr_t hook = 0;
-    if (!AvatarLinkIsHost() || !g_clone || !thread || !ReadAny(g_clone + kActorHook, &hook) || hook != thread) return;
+    if (!AvatarLinkIsHost() || !g_clone || !thread || !ReadAny(g_clone + game::kActorHook, &hook) || hook != thread) return;
     std::uint64_t bits = pressed ? g_friendPressed : g_friendPad;
     std::uint32_t host = static_cast<std::uint32_t>(*answer), now = static_cast<std::uint32_t>(bits >> bit & 1);
     *answer = (*answer & 0xFFFFFFFF00000000ull) | now;  // the answer's type tag kept
@@ -847,7 +846,7 @@ void PuppetHookedPlayer(std::uintptr_t asker, std::uint64_t* answer) {
     // Same proof as PuppetAfterPadRead: the thread running now is the copy's hook. Field objects only: bosses keep
     // aggro.cpp's player (your pick 2026-12-15).
     std::uintptr_t hook = 0;
-    if (!AvatarLinkIsHost() || !g_clone || !asker || !ReadAny(g_clone + kActorHook, &hook) || !hook ||
+    if (!AvatarLinkIsHost() || !g_clone || !asker || !ReadAny(g_clone + game::kActorHook, &hook) || !hook ||
         hook != WorldCensusScriptThread())
         return;
     const char* model = ModelOf(asker);
@@ -2385,7 +2384,7 @@ std::uint32_t g_copyStepLogs = 0;
 void CountCopyStep(std::uintptr_t actor, int step) {
     if (!actor || actor != g_clone || !AvatarLinkIsHost()) return;
     std::uintptr_t hook = 0;
-    ReadAny(actor + kActorHook, &hook);
+    ReadAny(actor + game::kActorHook, &hook);
     ++g_copySteps[hook != 0][step];
     if (step || g_copyStepLogs >= 200 || g_frame - g_copyStepsFrom < (hook ? 60u : 600u)) return;
     ++g_copyStepLogs;
@@ -2595,7 +2594,7 @@ void HeldStepProbe(std::uintptr_t actor, std::uintptr_t thread, std::uintptr_t o
     ++g_probeCalls;
     if (flags >> 18 & 1) ++g_probeSkips;
     std::uintptr_t after = 0;
-    ReadAny(actor + kActorHook, &after);
+    ReadAny(actor + game::kActorHook, &after);
     if (g_probeLogs >= 60 || (g_probeCalls != 1 && g_probeCalls % 60 && after == thread)) return;
     ++g_probeLogs;
     Log("puppet: held step on the copy (TODO 1.288): thread %llX of %.32s, call %u, +0x18C %08X (bit 18 set on %u "
@@ -2625,7 +2624,7 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
             CopyOwnMovement(actor);  // TODO 1.246
         }
         std::uintptr_t thread =
-            copy || ours ? *reinterpret_cast<const volatile std::uintptr_t*>(actor + kActorHook) : 0;
+            copy || ours ? *reinterpret_cast<const volatile std::uintptr_t*>(actor + game::kActorHook) : 0;
         if (thread && copy && AvatarLinkIsHost()) {
             probe = thread;
             probeFlags = *reinterpret_cast<const std::uint32_t*>(actor + game::kActorMotionFlags);
