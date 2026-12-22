@@ -31,13 +31,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 73%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-21).
+**Progress: about 73%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-22).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 76 | 2 | 0 |
 | P1 (changes what happens) | 208 | 56 | 61 |
-| P2 (looks or sounds, or rare) | 52 | 27 | 88 |
+| P2 (looks or sounds, or rare) | 52 | 28 | 87 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -202,7 +202,7 @@ More on YouTube: [Twilight Town, Hollow Bastion and the Land of Dragons](https:/
 
 ## Layout
 - `src/dll/`: the C++ DLL. OpenKH Panacea loads it from the OpenKH mod in `openkh_mod/`. Hooks use MinHook.
-- `tools/`: Python helpers for building, launching test copies, packaging, and research; `tools/make_roxas/` (.NET) builds Roxas's model, rows and textures from the game's own files.
+- `tools/`: Python helpers for building, launching test copies, packaging, and research; `tools/make_roxas/` (.NET) builds Roxas's model, rows and textures from the game's own files. `tools/scene_editor/` (.NET) places characters by hand in cutscenes, without the game.
 - Settings: `kh2coop.ini` (shared, must match on both PCs; also holds the connection, `PEER`) and `kh2coop_player.ini` (personal, written by the DLL with defaults on first start; `DEV_LOGS=0` there turns the test logs off; `COPY_HUD_DRIVE=1` shows the other Sora's Drive number by its party face, a test look that is off by default).
 - `start_host.bat`: starts the host's game; `CONNECT=steam` or `CONNECT=local` picks how the second player connects.
 - `start_pair.bat`: two copies of the game on one PC with two controllers, for testing; its **Warp key** window picks any room or fight and the Delete key warps both games there.

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Places characters by hand in story cutscenes, without the game (TODO 5.42): this PC's OpenKH extraction, drawn with OpenKH's own engine. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OpenKh Condition="'$(OpenKh)' == ''">D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh</OpenKh>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The rest (and the native libraries) load from Apps at run time: Program.cs. -->
+    <Reference Include="OpenKh.Game;OpenKh.Engine;OpenKh.Engine.MonoGame;OpenKh.Kh2;OpenKh.Kh2AnimEmu;OpenKh.Common;OpenKh.Bbs;MonoGame.Framework">
+      <HintPath>$(OpenKh)\Apps\%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <AssemblyMetadata Include="OpenKh" Value="$(OpenKh)" />
+    <AssemblyMetadata Include="Repo" Value="$(MSBuildProjectDirectory)\..\.." />
+  </ItemGroup>
+</Project>

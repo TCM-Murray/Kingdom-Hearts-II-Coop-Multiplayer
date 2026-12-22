@@ -2296,6 +2296,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1463 | Sora's close-up rows: base `0x108` (`H_EX500`), Valor `0xC8`, Wisdom `0x5F9`, Master `0x5FA`, Final `0x5FB`, Limit `0x97F` (`H_EX500_<form>`). Each is type 2 with row `+0x48` bit 0 set (OpenKH's NoApdx: likely no `.a.` file asked). | table read with our script | 2026-12-19 |
 | F1466 | With twin rows `0x5A61`-`0x5A66` (`H_EX500[_<form>]_RX`, our table), one scene (eh_event_116) loads the host's close-up under Sora's name and the friend's under its `_RX` name in both games, in base and Limit Form. A missing close-up twin file falls back to Sora's close-up, no crash. | two-copy bench `twin_form --look`, both cases, plus a forced run | 2026-12-19 |
 | F1502 | In `tt_event_808` (02/1C, the fairies dye Sora's clothes) the dyed Sora is three models of their own: P_EX120_NPC_RED (object 0x878), P_EX120_NPC_GREEN (0x879) and P_EX120_NPC_BLUE (0x87A). | two-PC run (models in the log); ids from `00objentry.bin` | 2026-12-21 |
+| F1515 | A scene script's place commands can be edited per actor before the start: in 0x02 (SeqActorPosition) x, y, z at +0x08 and the facing in degrees at +0x18. The actor then stands there; -y is up, and side and forward follow F98. | Two-copy bench cutscene_moves, `tt_event_802` | 2026-12-22 |
 
 ### Title, saves and story progress
 
@@ -3265,6 +3266,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The drawn view:** (L2394): Confirmed: the record and its view mode, see F1384. The rest: the field camera's update `exe+0x165700` and a shot's `exe+0x1780D0` both write it through `exe+0x19D3D0` (the record from `exe+0x19CE40(1)`), roll at +0x78. Source: Ghidra 2026-12-17 (TODO 1.418). To verify: a screenshot that matches the record's view.
 - **A scene's base is the player's draw matrix:** (L2395): Confirmed: the base is copied from the scene's linked actor at frame 1, see F1389 and F1390. The rest: `exe+0x3AC630` sets the link to the player `exe+0x2A105D0` only in some scenes (not Lexaeus's, F1390); its condition is not read yet, and mode 3 (follow each frame) is not seen in a log. Source: Ghidra 2026-12-17. To verify: the condition in `exe+0x3AC630`, then a mode 7 scene.
 - **A cutscene's camera follows fixed points:** (L2447): SetCameraData (type 0x13) keys the camera's own place and look-at point; it names no actor. Its z has the opposite sign of the actors' positions (type 2): with it flipped, Sora sits near the centre of most shots of `hb_event_108`. So an actor set beside him can fall nearer the centre. Source: OpenKH `Event.cs`, scene files, 2026-12-21. To verify: a scene recorded with the twin on and off.
+- **What a scene hides:** (L2451): SeqPart (L72) lists the parts shown; a part's number is bits 6-10 of a model chain's attributes. BgGrupe {start frame, group, flag} shows or hides a map group; the group is bits 8-15 of the map octree's Entry2 flags. Source: OpenKH's readers, drawn in `tools/scene_editor`, 2026-12-22. To verify: compare a scene that uses each with the game's own picture.
 
 ### Title, saves and story progress
 

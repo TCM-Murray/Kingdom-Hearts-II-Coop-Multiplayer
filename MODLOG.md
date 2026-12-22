@@ -6489,3 +6489,23 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
 - Debt after 7.6: `__try` 392 (=), hooks unchanged (none added), private `Read` 0, `shortcut:` 79 (=), lines 59,470 (+55), no copied address (one
   copy of the message lookup's bytes gone). No game object kept across frames.
 - Rows touched by 7.6: TODO 7.6; DECISIONS 'One package for both players'; README 'Playing a session'. No game finding.
+- **5.42 (2026-12-22), the plan you approved.** Step 1: OpenKH's own engine loads the rooms, models, animations and cameras
+  of four scenes (`tt_event_802`, `tt_event_091`, `al_event_101`, `bb_event_101`), but its event player skips frame 0,
+  heights, held weapons, parts and hidden walls, and doesn't solve legs.
+- **5.42, the DLL (general, a packet change):** `cutscene_moves.txt` next to the DLL, one line per scene and character
+  (side, forward, up, turn), read at every scene start; bad lines are skipped and logged by number. The settings packet
+  carries the file's hash: a difference is logged in both games. The deploy, the mod and the friend package carry the file.
+- Benches `cutscene_moves`, DLL 07e53076f6db (installed here), usual simulated lag, Monitor 1, save 11, `tt_event_802`,
+  places read from the game within 3 units: `roxas`, `goofy`, `broken` (FORCED FAILURE: 6 bad lines and a different file
+  in one game) PASS. `none`'s places were right in both games, but that run ended FAIL on the script's own return to the
+  title in mid-scene (now one case a launch) and wasn't run again. `broken` FAILed once on its own log check, then PASS.
+- **5.42, the tool (`tools/scene_editor`, 'Cutscene editor.bat'):** a panel and OpenKH's window; the script worked out for any
+  frame, so the timeline jumps freely. Its `--check` uses the bench's places; its pictures of `tt_event_802` match the
+  game's screenshots (the facing was 180 degrees off until compared). A scripted run picked a scene, moved Roxas, saved to
+  both files and closed. Not drawn: paths (splines), SeqTurn, effects, HD textures.
+- It counts 681 scenes with Sora, 266 where Roxas may stand in someone (the script's positions only, a guess), 227 with a
+  close-up of Sora. In `tt_event_802` the automatic spot is 28 units from Goofy.
+- Debt after 5.42: `__try` 392 (=), hooks unchanged (none added), private `Read` 0, `shortcut:` 80 (+1: SeqTurn and splines
+  keep the game's values), lines 59,579 (+109), no copied address. No game object kept across frames.
+- Rows touched by 5.42: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1515, L2451 (new);
+  README's tools line and counts.

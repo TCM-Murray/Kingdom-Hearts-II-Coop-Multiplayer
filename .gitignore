@@ -8,4 +8,6 @@ tools/catalog/bin/
 tools/catalog/obj/
 tools/make_roxas/bin/
 tools/make_roxas/obj/
+tools/scene_editor/bin/
+tools/scene_editor/obj/
 /MakeRoxas.log
