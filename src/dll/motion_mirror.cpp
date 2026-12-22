@@ -100,7 +100,6 @@ constexpr std::uint8_t kCanHitBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x4
 constexpr std::uintptr_t kSpellSlots = 0x2A23A80;  // 6 x 0x50: +8 script, +0x18 effects, +0x48 data (+0x26 spell id)
 constexpr std::uintptr_t kMagicList = 0x2A23A70;   // first entry of the spells' threads {thread, actor, f32, next}
 constexpr std::uintptr_t kCastEntry = 0xDA0;
-constexpr std::uintptr_t kActorForm = 0xDE0;  // u32: bit 7 and the form give a spell's variant (L301)
 // shortcut: a played motion is kept 500 ms ('young') before the sender's pose shows it; a pose later than that under
 // lag drops it. Real state: the sender's motion at the event's playback time. TODO 8.11; 6.3.
 constexpr std::uint32_t kKeepMs = 500;      // how long a played motion waits for the sender's pose to show it
@@ -1333,7 +1332,7 @@ std::uintptr_t __fastcall HookCast(std::uintptr_t actor, std::uint32_t spell, st
             e.motion = static_cast<std::int32_t>(spell & 0xFFFF);
             e.source = air;
             std::uint32_t flags = 0, form = 0;  // what the cast just read for the variant (exe+0x3C5170, F513)
-            if (ReadAny(actor + game::kActorFlags6C8, &flags) && (flags & 0x80) && ReadAny(actor + kActorForm, &form))
+            if (ReadAny(actor + game::kActorFlags6C8, &flags) && (flags & 0x80) && ReadAny(actor + game::kActorForm, &form))
                 e.form = static_cast<std::uint8_t>(form);
             std::uint16_t aimNet = 0, aimInstance = 0;  // TODO 1.416 (locals: Event is packed)
             std::uint32_t aimPoint = 0, aimMode = 0;
@@ -2165,9 +2164,9 @@ void PlaySpell(const Event& e) {
     // The caster's form for the spell's variant (TODO 1.187): the copy is never in a form (+0xDE0 0, puppet.cpp), and
     // the cast hands the variant to the spell script there and then (exe+0x3C6150 doesn't read it): for the call only.
     std::uint32_t form = 0, flags = 0;
-    bool asForm = e.form && ReadAny(copy + kActorForm, &form) && ReadAny(copy + game::kActorFlags6C8, &flags);
+    bool asForm = e.form && ReadAny(copy + game::kActorForm, &form) && ReadAny(copy + game::kActorFlags6C8, &flags);
     if (asForm) {
-        *reinterpret_cast<std::uint32_t*>(copy + kActorForm) = e.form;
+        *reinterpret_cast<std::uint32_t*>(copy + game::kActorForm) = e.form;
         *reinterpret_cast<std::uint32_t*>(copy + game::kActorFlags6C8) = flags | 0x80;
     }
     ReactionSyncCopyAim(e.sourceNet, e.sourceInstance, e.hitA, e.hitB);  // before the cast: its 2/23 (TODO 1.416)
@@ -2186,7 +2185,7 @@ void PlaySpell(const Event& e) {
         ok = false;
     }
     if (asForm) {
-        *reinterpret_cast<std::uint32_t*>(copy + kActorForm) = form;
+        *reinterpret_cast<std::uint32_t*>(copy + game::kActorForm) = form;
         auto* f = reinterpret_cast<std::uint32_t*>(copy + game::kActorFlags6C8);
         *f = (*f & ~0x80u) | (flags & 0x80);
         if (g_playLogs < 40)

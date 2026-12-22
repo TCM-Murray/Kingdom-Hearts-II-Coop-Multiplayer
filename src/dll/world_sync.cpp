@@ -70,7 +70,6 @@
 namespace kh2coop {
 namespace {
 
-constexpr std::uintptr_t kEntityAirborne = 0x104;
 constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floats: row 2 facing, row 3 position
 // Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
 // w scales the whole body (F1364).
@@ -1558,7 +1557,7 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
         e.objId = objId;
         e.netId = netId;
         e.kind = kind;
-        e.flags = (ReadAt<std::uint32_t>(entity + kEntityAirborne) ? kFlagAirborne : 0) |
+        e.flags = (ReadAt<std::uint32_t>(entity + game::kEntityAirborne) ? kFlagAirborne : 0) |
                   (ReadAt<std::uintptr_t>(a + game::kActorMotionBank) ? kFlagOtherBank : 0);
         if (kind == kKindEnemy) {
             int target = AggroTargetOf(a);

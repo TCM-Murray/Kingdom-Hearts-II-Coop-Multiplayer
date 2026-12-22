@@ -49,8 +49,8 @@ namespace {
 
 constexpr std::uint8_t kPartyBrainBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x60, 0xF7, 0x81,
                                              0x18, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20};
-constexpr std::uintptr_t kActorAngle = 0x68C;
-constexpr std::uintptr_t kActorCos = 0x688;  // of the facing, beside it in the entity (+0x640)
+constexpr std::uintptr_t kActorAngle = game::kActorEntity + game::kEntityAngle;
+constexpr std::uintptr_t kActorCos = game::kActorEntity + game::kEntityCos;  // of the facing, beside it in the entity (+0x640)
 constexpr std::uintptr_t kPartySlot = 0xDD0;    // i32: the party slot its constructor took (L1507)
 constexpr std::uintptr_t kBrainFlags = 0xE18;   // u32: bit 29 = the brain's first-call set-up is done (L1515)
 constexpr std::uint32_t kBrainSetUp = 0x20000000;

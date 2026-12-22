@@ -68,7 +68,6 @@ bool g_setUp = false;   // PEER is set and valid: co-op can start (AvatarLinkIni
 bool g_locked = false;  // the role is set until the game closes (TODO 7.6)
 
 // Verified addresses: see VERIFIED_OFFSETS.md.
-constexpr std::uintptr_t kEntityAirborne = 0x104;   // u32 1 while airborne
 
 constexpr std::uint32_t kMagic = 0x4132484B;     // "KH2A"
 constexpr std::uint32_t kHitMagic = 0x4832484B;  // "KH2H"
@@ -524,7 +523,7 @@ bool Capture(AvatarPacket& p) {
         p.hudHit = PartyHudOwnHit();
         std::uintptr_t row = ReadAt<std::uintptr_t>(actor + 0x918);  // object table row: u32 object id at +0
         p.body = row > exe && row < exe + 0x3000000 ? static_cast<std::uint16_t>(ReadAt<std::uint32_t>(row)) : 0;
-        p.flags = kHasActor | (ReadAt<std::uint32_t>(entity + kEntityAirborne) ? kAirborne : 0) |
+        p.flags = kHasActor | (ReadAt<std::uint32_t>(entity + game::kEntityAirborne) ? kAirborne : 0) |
                   (DownedIsLying() ? kDowned : 0) | (DownedIsDown() && !DownedIsLying() ? kGettingUp : 0) |
                   (ReadAt<std::uintptr_t>(actor + game::kActorMotionBank) ? kOtherBank : 0) |
                   (StandInWeAreCaptured() ? kCaptured : 0) |
