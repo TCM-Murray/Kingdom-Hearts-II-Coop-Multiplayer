@@ -6547,3 +6547,4 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   new kept across frames (`g_placed`, as before).
 - Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1520 and `actor+0x30` (new),
   L2456 (new, confirmed in part).
+- 5.42: you tried the tool and the mirrored characters (2026-12-22): works well. Next is going through the scenes.
