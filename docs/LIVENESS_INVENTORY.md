@@ -40,7 +40,7 @@ every use, or the pointer is only compared.
 **puppet.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R11 at :914; R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; PuppetCopyDrawn (2026-12-10, TODO 1.388 / 1.402: motion_mirror's CopyHere, for an effect drawn at the copy during a clash's update pause) has the same checks without the frame stamp; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | none |
+| :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R9 in the blend log (2026-12-22); R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; PuppetCopyDrawn (2026-12-10, TODO 1.388 / 1.402: motion_mirror's CopyHere, for an effect drawn at the copy during a clash's update pause) has the same checks without the frame stamp; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | N |
 | :238 g_cloneSeen | actor | ptr | R8 | - | :3693; load :3671 | N |
 | :237 g_removed | actor | ptr | R8+R7 | - | room or load :3685 | N |
 | :256 g_actor | actor (the copy we drive) | ptr | R10+R7 | Release :330 | Release | Y |
@@ -207,8 +207,8 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :215 g_busy[] | actor (boss) | ptr + frame | R8+R5 | ReactionSyncBusy :1291 | never | N |
-| :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R10+R5 | KeepUseWhileHeld :1400 (Model `__try` :290); ReactionSyncHitMark only compares it (R8, `GrabSyncCapturesCopy`, TODO 1.395) | never (set :694, :1039) | Y |
-| :270 g_own | actor (NPC or enemy on its own brain) | ptr | R10 (log :1448) + R5+R6 | ReactionSyncOwnBrain :1275 | :1450 | Y |
+| :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R9+R5 | KeepUseWhileHeld (Model through `ReadAny`, 2026-12-22); ReactionSyncHitMark only compares it (R8, `GrabSyncCapturesCopy`, TODO 1.395) | never (set :694, :1039) | N |
+| :270 g_own | actor (NPC or enemy on its own brain) | ptr | R9 (log) + R5+R6 | ReactionSyncOwnBrain :1275 | :1450 | N |
 | :513 g_kept[].actor | actor (boss) | ptr + epoch | R8+R6 | :540 | never | N |
 | :905 static listed | actor | ptr + frame | R8+R5 | :919 | never | N |
 | :257 g_atk.attack | attack object | handle + cmd + netId | R2+R6 (only an attack still in the game's attack list counts) | AttackFor :844 | never (the next offer) | N |

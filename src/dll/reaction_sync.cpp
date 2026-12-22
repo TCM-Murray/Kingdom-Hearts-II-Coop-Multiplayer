@@ -282,12 +282,9 @@ std::uintptr_t ActorArg(std::uint64_t arg) {
 }
 
 const char* Model(std::uintptr_t a) {
-    __try {
-        std::uintptr_t row = a ? ReadAt<std::uintptr_t>(a + 0x918) : 0;
-        return row > ExeBase() && row < ExeBase() + 0x3000000 ? reinterpret_cast<const char*>(row + 8) : "?";
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return "?";
-    }
+    std::uintptr_t row = 0;  // ReadAny, not a try block: a kept boss may be gone (F335)
+    return a && ReadAny(a + game::kObjRow, &row) && row > ExeBase() && row < ExeBase() + 0x3000000
+               ? reinterpret_cast<const char*>(row + 8) : "?";
 }
 
 // A reaction command's target info for the log (TODO 1.83 / 1.85): {actor handle, part, handle, -1, ?}, each handle

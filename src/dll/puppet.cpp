@@ -962,10 +962,12 @@ std::uint8_t __fastcall HookMotionChainSet(void* motCtrl, int motion, float blen
     }
     if (ours && blendLogs < 400) {
         ++blendLogs;
+        std::uint8_t copyFlag = 0;
+        const bool copyRead = g_clone && ReadAny(g_clone + kActorMotCtrl + 0x168, &copyFlag);
         Log("blend log: our Sora motion %d -> %d, blend %.1f, start %.1f, blend flag %u, the copy's %d",
             *reinterpret_cast<const std::int32_t*>(actor + 0x180), motion, blendFrames, start,
             *reinterpret_cast<const std::uint8_t*>(actor + kActorMotCtrl + 0x168) & 1u,
-            g_clone ? *reinterpret_cast<const std::uint8_t*>(g_clone + kActorMotCtrl + 0x168) & 1 : -1);
+            copyRead ? copyFlag & 1 : -1);
     }
     return g_realMotionChainSet(motCtrl, motion, blendFrames, start);
 }
