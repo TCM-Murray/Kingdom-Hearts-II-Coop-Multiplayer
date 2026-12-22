@@ -36,7 +36,6 @@ namespace {
 constexpr std::uint32_t kMagic = 0x5832484B;  // "KH2X"
 constexpr std::uint16_t kVersion = 1;
 constexpr std::uintptr_t kHook = 0xD48;
-constexpr std::uintptr_t kActControl = 0x390;    // actor + 0x390: its act controller
 constexpr std::uintptr_t kActStart = 0x3CAE60;   // (actor + 0x390, act name): trap_obj_act_start's work
 constexpr std::uint64_t kMaxFrames = 60 * 180;   // the move took ~88 s on the bench
 // TODO 1.369: after its let-go our Xemnas keeps its own brain until its script's control_on, a frame later (F1104,
@@ -222,7 +221,7 @@ void Start() {
     g_controlOn = false;
     bool ok = true;
     __try {
-        reinterpret_cast<PFN_ActStart>(ExeBase() + kActStart)(actor + kActControl, g_ownAct);
+        reinterpret_cast<PFN_ActStart>(ExeBase() + kActStart)(actor + game::kActorActScript, g_ownAct);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ok = false;
     }
@@ -362,7 +361,7 @@ const char* SharedMoveStartAct(std::uintptr_t actor, const char* name) {
         std::uint8_t lock = 0;
         if (!ReadAny(actor + kActLock, &lock)) return "error: the act start faulted";
         if (lock & 1) return "busy: its act controller ignores starts (+0x4BC bit 0)";
-        reinterpret_cast<PFN_ActStart>(ExeBase() + kActStart)(actor + kActControl, name);
+        reinterpret_cast<PFN_ActStart>(ExeBase() + kActStart)(actor + game::kActorActScript, name);
         started = true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
