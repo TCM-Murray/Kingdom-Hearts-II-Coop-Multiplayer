@@ -338,6 +338,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x2D0BD0` | `kActorPositionCmd` | `48 89 5C 24 10 55 48 8B EC 48 83 EC 50` | hook | cutscene_twin.cpp |
 | `exe+0x2D1310` | `kSeqPart` | `40 57 48 83 EC 20 48 8B F9 0F BF 49 04` | hook | crown.cpp |
 | `exe+0x2D2160` | `kPlayAnimation` | `40 56 48 83 EC 30 48 8B F1 0F B7 49 04` | hook | cutscene_twin.cpp |
+| `exe+0x2D7850` | `kPathStep` | `48 83 EC 58 48 83 3D 64 DB 88 00 00` | hook | cutscene_twin.cpp |
 | `exe+0x2D9760` | `kEffectCmd` | `40 56 48 83 EC 20 48 8B F1 0F BF 49 04` | hook | cutscene_twin.cpp |
 | `exe+0x2E4950` | `kMenuOpenKind` | `40 56 41 56 41 57 48 83 EC 20` | checked | link_menu.cpp |
 | `exe+0x2E4C20` | `kOpenPause` | `48 89 5C 24 08 57 48 83 EC 20` | hook | link_menu.cpp |
@@ -2297,6 +2298,10 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1466 | With twin rows `0x5A61`-`0x5A66` (`H_EX500[_<form>]_RX`, our table), one scene (eh_event_116) loads the host's close-up under Sora's name and the friend's under its `_RX` name in both games, in base and Limit Form. A missing close-up twin file falls back to Sora's close-up, no crash. | two-copy bench `twin_form --look`, both cases, plus a forced run | 2026-12-19 |
 | F1502 | In `tt_event_808` (02/1C, the fairies dye Sora's clothes) the dyed Sora is three models of their own: P_EX120_NPC_RED (object 0x878), P_EX120_NPC_GREEN (0x879) and P_EX120_NPC_BLUE (0x87A). | two-PC run (models in the log); ids from `00objentry.bin` | 2026-12-21 |
 | F1515 | A scene script's place commands can be edited per actor before the start: in 0x02 (SeqActorPosition) x, y, z at +0x08 and the facing in degrees at +0x18. The actor then stands there; -y is up, and side and forward follow F98. | Two-copy bench cutscene_moves, `tt_event_802` | 2026-12-22 |
+| F1516 | `exe+0x2D7850` moves a scene's actors along their paths (SeqSpline, 0x1F) every scene frame. A place written right after it is what the scene shows for that frame. | Two-copy bench cutscene_moves, `al_event_204` | 2026-12-22 |
+| F1517 | A scene's Turn command (0x29) turns an actor to 180 - its end value (f32 at +0x0C) degrees; its place stays. The value can be edited before the start. | Two-copy bench cutscene_moves, `al_event_204` | 2026-12-22 |
+| F1518 | `exe+0x3B6560(actor, float radians)` sets a scene actor's facing; the angle is read back at `+0x68C`, in the same degrees as the place command's facing (F1515). | Two-copy bench cutscene_moves, `al_event_204` | 2026-12-22 |
+| F1519 | A scene actor whose place command is moved 20000 units down is out of the picture and the scene plays on. Sora's flying carpet has its own place commands beside his. | Two-copy bench cutscene_moves, `al_event_204` | 2026-12-22 |
 
 ### Title, saves and story progress
 
@@ -3267,6 +3272,10 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A scene's base is the player's draw matrix:** (L2395): Confirmed: the base is copied from the scene's linked actor at frame 1, see F1389 and F1390. The rest: `exe+0x3AC630` sets the link to the player `exe+0x2A105D0` only in some scenes (not Lexaeus's, F1390); its condition is not read yet, and mode 3 (follow each frame) is not seen in a log. Source: Ghidra 2026-12-17. To verify: the condition in `exe+0x3AC630`, then a mode 7 scene.
 - **A cutscene's camera follows fixed points:** (L2447): SetCameraData (type 0x13) keys the camera's own place and look-at point; it names no actor. Its z has the opposite sign of the actors' positions (type 2): with it flipped, Sora sits near the centre of most shots of `hb_event_108`. So an actor set beside him can fall nearer the centre. Source: OpenKH `Event.cs`, scene files, 2026-12-21. To verify: a scene recorded with the twin on and off.
 - **What a scene hides:** (L2451): SeqPart (L72) lists the parts shown; a part's number is bits 6-10 of a model chain's attributes. BgGrupe {start frame, group, flag} shows or hides a map group; the group is bits 8-15 of the map octree's Entry2 flags. Source: OpenKH's readers, drawn in `tools/scene_editor`, 2026-12-22. To verify: compare a scene that uses each with the game's own picture.
+- **A scene's paths:** (L2452): Confirmed: the per-frame call, see F1516. The rest: SeqSpline (`exe+0x2D6F70`) only adds a row to a table of 0x40 at `*(exe+0xB653C0)`, and one that finds no free row is dropped. Source: Ghidra 2026-12-22. To verify: a scene with more than 0x40 paths, or read the table on a path.
+- **Path layouts:** (L2453): SeqSpline {+4 actor, +6 start, +8 end, +0xA path id}. SplinePoint (0x1E) {+4 id, +6 count, +8 type, +0xC length, points of 0x28 from +0x10: place, right handle, left handle, length so far}. The 0x1D keys give the share of the length in percent. Types: 0 straight, 1 handles, 2 B-spline, 3 Catmull-Rom (all of Sora's 66 paths). Source: Ghidra and OpenKH `Event.cs`, 2026-12-22. To verify: read an actor's place each frame on a path and compare it with `tools/scene_editor`.
+- **A scene's Turn command:** (L2454): Confirmed: the end value, see F1517. The rest: Turn (`exe+0x2D17B0`) {+4 start, +6 actor, +8 type, +0xA frames}; type 0 always turns up, 1 always down, others the short way. Source: Ghidra 2026-12-22. To verify: read `+0x68C` each frame of a type 0 and a type 1 turn.
+- **An actor's facing setter:** (L2455): Confirmed: the angle, see F1518. The rest: `+0x680` holds (sin, 0, cos, angle), and it is copied to `+0x7A8`. Source: Ghidra 2026-12-22. To verify: read both after a call.
 
 ### Title, saves and story progress
 
@@ -3656,6 +3665,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3B6100` | `kSetPos` |  | F97, L176 |
 | `exe+0x3B6420` | `kSetDir` |  | F1085, L35 |
 | `exe+0x3B64D0` | `kPlace` |  | F298 |
+| `exe+0x3B6560` | `kSetFacing` |  | F1518 |
 | `exe+0x3B6510` | `kSetPosTrans` | section 1 | F1084, L295 |
 | `exe+0x3B6630` | `kEffectStartPlain` | section 1 | F496, F498, L288 |
 | `exe+0x3B6670` | `kEffectStart` | section 1 | F48, F49, F157, F394, row `exe+0x3EFA60`, row `exe+0x42D540`, F475, F494 |

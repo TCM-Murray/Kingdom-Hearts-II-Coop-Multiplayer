@@ -1,0 +1,159 @@
+using System.Numerics;
+using OpenKh.Engine;
+
+namespace SceneEditor;
+
+// Where Roxas stands in someone the camera shows, from the drawn poses, and a spot where he doesn't.
+public class Checker
+{
+    // Points: the bones, one per 12 units of room, around the character's place and before its facing.
+    record Body(string Name, bool Sora, Spot Spot, Vector3[] Points, float Radius);
+    record Moment(int Frame, Camera View, List<Body> Bodies);
+    public record Overlap(int Frame, string Who, float Share);
+
+    const float Touch = 10, Least = 0.15f;  // units between bones that count as one spot; the share of Roxas that makes an overlap
+    readonly List<Moment> moments = new();
+    public readonly float Step;  // seconds between two moments
+
+    public Checker(Scene scene, Poser poser, Func<string, string> wears)
+    {
+        int step = Math.Max(10, scene.End / 300);
+        Step = step / 30f;
+        for (int frame = step / 2; frame < scene.End; frame += step)
+        {
+            if (scene.Camera(frame) is not { } c) continue;
+            var bodies = new List<Body>();
+            foreach (var (id, name) in scene.Actors)
+            {
+                if (!"PNBMHA".Contains(name[0]) || name.Contains("WEAPON")) continue;  // people and monsters, not things
+                var spot = scene.At(id, frame);
+                if (!spot.Shown || spot.Holder >= 0 || spot.At.LengthSquared() < 1) continue;
+                var bones = poser.Bones(id, wears(name), scene.AnimationFolder(id), spot);
+                if (bones == null) continue;
+                var points = bones.Select(b => b.Translation).DistinctBy(p => ((int)(p.X / 12), (int)(p.Y / 12), (int)(p.Z / 12))).ToArray();
+                bodies.Add(new(name, Scene.IsSora(name), spot, points, points.Max(p => new Vector2(p.X, p.Z).Length())));
+            }
+            if (bodies.Any(b => b.Sora)) moments.Add(new(frame, See(c.At, c.Look, c.Fov), bodies));
+        }
+    }
+
+    static Camera See(Vector3 at, Vector3 look, float fov) => new()  // as Kh2Field.SetCamera
+    {
+        AspectRatio = 16 / 9f, IsEventMode = true, FieldOfView = fov * MathF.PI / 180,
+        CameraPosition = new(-at.X, at.Y, at.Z), CameraLookAt = new(-look.X, look.Y, look.Z),
+    };
+    static Vector3 Eye(Camera c) => new(-c.CameraPosition.X, c.CameraPosition.Y, c.CameraPosition.Z);
+    static bool Sees(Camera c, Vector3 p)
+    {
+        var v = Vector4.Transform(new Vector4(p, 1), c.World * c.Projection);
+        return v.W > 0 && Math.Abs(v.X) < v.W && Math.Abs(v.Y) < v.W;
+    }
+
+    static (Vector3 At, Matrix4x4 Turn) Stand(Body b, Placing p)  // as Stage.Pose draws it
+    {
+        var (at, facing) = p.Place(b.Spot);
+        return (new(at.X, -at.Y, -at.Z), Matrix4x4.CreateRotationY((180 - facing) * MathF.PI / 180));
+    }
+    static Vector3[] World(Body b, (Vector3 At, Matrix4x4 Turn) s) => b.Points.Select(p => Vector3.Transform(p, s.Turn) + s.At).ToArray();
+
+    static Placing Of(Body b, SceneLines moves, int frame) => b.Sora ? moves.OfSora(false, b.Name, frame) : moves.Of(b.Name, frame);
+
+    // The worst overlap of a moment, on camera or not. roxas: tried instead of his lines, or null.
+    static (string Who, float Share, bool Seen) Worst(Moment m, SceneLines moves, Placing roxas = null)
+    {
+        var worst = ("", 0f, false);
+        foreach (var sora in m.Bodies.Where(b => b.Sora))
+        {
+            var move = moves.OfSora(true, sora.Name, m.Frame);
+            if (move == null) continue;
+            var here = Stand(sora, Scene.IsCloseUp(sora.Name) && moves.CloseUps != "" ? move : roxas ?? move);
+            Vector3[] mine = null;
+            foreach (var other in m.Bodies)
+            {
+                if (Of(other, moves, m.Frame) is not { } its) continue;
+                var there = Stand(other, its);
+                if (Vector2.Distance(new(here.At.X, here.At.Z), new(there.At.X, there.At.Z)) > sora.Radius + other.Radius) continue;
+                mine ??= World(sora, here);
+                var theirs = World(other, there);
+                var inside = mine.Where(p => theirs.Any(q => Vector3.DistanceSquared(p, q) < Touch * Touch)).ToArray();
+                float share = inside.Length / (float)mine.Length;
+                if (share > worst.Item2) worst = (other.Name, share, inside.Any(p => Sees(m.View, p)));
+            }
+        }
+        return worst;
+    }
+
+    public List<Overlap> Overlaps(SceneLines moves)
+    {
+        var found = new List<Overlap>();
+        foreach (var m in moments)
+        {
+            var (who, share, seen) = Worst(m, moves);
+            if (seen && share >= Least) found.Add(new(m.Frame, who, share));
+        }
+        return found;
+    }
+
+    // Tries places around Sora; best first come those free of others, not hiding anyone, on Sora's floor and near him.
+    // blocked: whether a wall or a step is between Sora's place and the new one (Stage).
+    // shot: for these frames only; else for all that have no line of their own.
+    public Placing Suggest(SceneLines moves, (int From, int To)? shot, Func<Vector3, Vector3, bool> blocked)
+    {
+        var some = moments.Where(m => shot is { } s ? m.Frame >= s.From && m.Frame < s.To : !moves.Shots.Any(l => l.Has("roxas", m.Frame))).ToList();
+        var tries = from away in new[] { 70, 90, 110, 140, 170, 210 }
+                    from angle in Enumerable.Range(0, 24)
+                    let r = angle * 15 * MathF.PI / 180
+                    select new Placing(MathF.Round(MathF.Cos(r) * away), MathF.Round(MathF.Sin(r) * away), 0, shot is { } at ? moves.Of("roxas", at.From).Turn : moves.OfScene("roxas").Turn);
+        var walls = some.SelectMany(m => m.Bodies.Where(b => b.Sora).Select(b => b.Spot))
+            .DistinctBy(s => ((int)(s.At.X / 40), (int)(s.At.Z / 40), (int)(s.Along / 30))).Take(12).ToArray();
+        return tries.AsParallel().AsOrdered().Select(t => (Place: t, Bad: Badness(t, some, moves, walls, blocked))).MinBy(t => t.Bad).Place;
+    }
+
+    float Badness(Placing t, List<Moment> some, SceneLines moves, Spot[] walls, Func<Vector3, Vector3, bool> blocked)
+    {
+        float away = new Vector2(t.Side, t.Forward).Length();
+        float bad = Math.Abs(away - 90) * 0.004f + Math.Abs(t.Forward) * 0.002f;
+        foreach (var w in walls)
+        {
+            var (from, to) = (w.At, t.Place(w).At);
+            if (blocked(new(from.X, -from.Y, -from.Z), new(to.X, -to.Y, -to.Z))) bad += 20f / walls.Length;
+        }
+        foreach (var m in some)
+        {
+            var (_, share, seen) = Worst(m, moves, t);
+            if (share >= Least / 2) bad += share * Step * (seen ? 4 : 0.5f);
+            var eye = Eye(m.View);
+            foreach (var sora in m.Bodies.Where(b => b.Sora))
+            {
+                var chest = Stand(sora, t).At + new Vector3(0, 100, 0);
+                if (!Sees(m.View, chest)) continue;
+                if (Vector3.Distance(eye, chest) < 80) bad += 2 * Step;  // in the lens
+                foreach (var other in m.Bodies)
+                {
+                    if (Of(other, moves, m.Frame) is not { } its) continue;
+                    var head = Stand(other, its).At + new Vector3(0, 110, 0);
+                    var line = head - eye;
+                    float along = Vector3.Dot(chest - eye, line) / line.LengthSquared();
+                    if (along is > 0 and < 1 && Vector3.Distance(eye + line * along, chest) < 35) bad += (other.Sora ? 1 : 0.4f) * Step;
+                }
+            }
+        }
+        return bad;
+    }
+}
+
+// overlaps.txt: what --scan found with everyone at their automatic spots, so the list opens sorted. A line: scene, seconds, frame, who.
+public static class Overlaps
+{
+    public static readonly string File = Path.Combine(Program.Repo, "tools", "scene_editor", "overlaps.txt");
+    public record Row(float Seconds, int Frame, string Who);
+    public static Dictionary<string, Row> Read()
+    {
+        var rows = new Dictionary<string, Row>();
+        if (!System.IO.File.Exists(File)) return rows;
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var w in System.IO.File.ReadAllLines(File).Where(l => !l.StartsWith('#')).Select(l => l.Split(' ')))
+            if (w.Length == 4) rows[w[0]] = new(float.Parse(w[1], c), int.Parse(w[2], c), w[3]);
+        return rows;
+    }
+}

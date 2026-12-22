@@ -6509,3 +6509,22 @@ Your request: the other player shown on the World Map 1:1, with your own ship. O
   keep the game's values), lines 59,579 (+109), no copied address. No game object kept across frames.
 - Rows touched by 5.42: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1515, L2451 (new);
   README's tools line and counts.
+- **5.42, your 10 improvements (2026-12-22), the tool:** next overlap and a list sorted worst first, an overlap check on the
+  drawn poses and on camera only, a suggested spot, moving with the mouse, a marker, undo and shortcuts, paths and turns
+  drawn, an adjustment for one shot, and who the close-ups show. A scan of all 681 scenes (`overlaps.txt`): Roxas stands in
+  someone on camera in 161, for a second or more in 121; it replaces the 266 guessed above. Sora is on a path in 60, turns in
+  127, and has a plain move over a cut in 14. Every one of the 227 close-ups has a place command, so the pick can hide it.
+- **5.42, the DLL (general):** Sora's path commands are copied for Roxas, and a hook on the game's path step puts his move on
+  top each frame; Turn too; lines with two frame numbers for one shot; `closeup sora | roxas` puts the other one, and the
+  second carpet, far below the floor. A row of the game's path table each: over 0x40 paths they aren't copied.
+- Benches `cutscene_moves` (al_event_204; `roxas` and `broken` in tt_event_802), usual simulated lag, Monitor 1. DLL
+  525c2c6f2280: `roxas`, `broken` PASS; `paths` FAIL (the bench's made-up shot ended inside a plain move, the known limit);
+  `closeup_sora`, `closeup_roxas` FAIL (the bench read the carpet, not the close-up; it also showed Roxas's empty carpet
+  staying, fixed). DLL 08dff1a10409 (installed here): `paths`, `closeup_sora`, `closeup_roxas`, `roxas`, `broken` (FORCED
+  FAILURE: 8 bad lines, a different file in one game) all PASS. The editor's picture of frame 80 matches the game's.
+- Not checked: dragging and the shortcuts live (only that a click finds the right character and place); two PCs.
+- Debt: `__try` 392 (=), hooks +1 (the path step: the game moves actors on paths each frame, so the script can't be
+  edited), private `Read` 0, `shortcut:` 80 (=), lines 59,740 (+161), no copied address (`kPlace` moved to `game.hpp`). Kept
+  across frames: `g_placed`, the scene's actor ids, looked up in the scene's table and through the handle each frame.
+- Rows touched: TODO 5.42; DECISIONS 'A tool to adjust cutscenes by hand'; VERIFIED_OFFSETS F1516-F1519, L2452-L2455 (new);
+  LIVENESS_INVENTORY's cutscene_twin row.

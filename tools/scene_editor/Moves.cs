@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace SceneEditor;
 
-// A line of cutscene_moves.txt. Place must give what the DLL's Place gives (src/dll/cutscene_twin.cpp).
+// The numbers of a line of cutscene_moves.txt. Place must give what the DLL's Place gives (src/dll/cutscene_twin.cpp).
 public record Placing(float Side, float Forward, float Up, float Turn)
 {
     public static readonly Placing None = new(0, 0, 0, 0), Automatic = new(90, 0, 0, 0);  // kSideStep: Roxas with no line
@@ -14,9 +14,54 @@ public record Placing(float Side, float Forward, float Up, float Turn)
         float r = facing * MathF.PI / 180, sin = MathF.Sin(r), cos = MathF.Cos(r);
         return (at + new Vector3(cos * Side + sin * Forward, -Up, cos * Forward - sin * Side), facing + Turn);
     }
+
+    // Pulled by this much on the ground (x and z), for a character whose line counts along this facing.
+    public Placing Pull(Vector2 by, float facing)
+    {
+        float r = facing * MathF.PI / 180, sin = MathF.Sin(r), cos = MathF.Cos(r);
+        return this with { Side = MathF.Round(Side + cos * by.X - sin * by.Y), Forward = MathF.Round(Forward + sin * by.X + cos * by.Y) };
+    }
+
+    // A Turn of the script changes the facing after the place was given.
+    public (Vector3 At, float Facing) Place(Spot s) => (Place(s.At, s.Along).At, s.Facing + Turn);
 }
 
-// The file, one line per scene and character; every line this tool doesn't change stays as it is.
+// One adjustment for a camera shot only: from its first frame up to, not including, the last number.
+public record Shot(string Who, int From, int To, Placing Move)
+{
+    public bool Has(string who, int frame) => who.Equals(Who, StringComparison.OrdinalIgnoreCase) && frame >= From && frame < To;
+}
+
+// A scene's lines. What Of gives is what the DLL's MoveAt gives.
+public class SceneLines
+{
+    public Dictionary<string, Placing> Whole = new(StringComparer.OrdinalIgnoreCase);
+    public List<Shot> Shots = new();
+    public string CloseUps = "";  // "sora" or "roxas": only that one in the close-ups; "": both
+
+    public Placing OfScene(string who) => Whole.GetValueOrDefault(who, who == "roxas" ? Placing.Automatic : Placing.None);
+    public Placing Of(string who, int frame) => Shots.Find(s => s.Has(who, frame))?.Move ?? OfScene(who);
+    public bool Any => Whole.Count + Shots.Count > 0 || CloseUps != "";
+    public SceneLines Copy() => new() { Whole = new(Whole, Whole.Comparer), Shots = new(Shots), CloseUps = CloseUps };
+
+    // The model a Sora actor's twin or original stands at, with the close-up pick; null: not in the scene.
+    public Placing OfSora(bool twin, string model, int frame) => (Scene.IsCloseUp(model), CloseUps, twin) switch
+    {
+        (true, "sora", true) or (true, "roxas", false) => null,
+        (true, "roxas", true) => Placing.None,  // alone, in Sora's own spot
+        _ => Of(twin ? "roxas" : "sora", frame),
+    };
+
+    public IEnumerable<string> Lines(string scene)
+    {
+        static string N(Placing p) => string.Create(CultureInfo.InvariantCulture, $"{p.Side} {p.Forward} {p.Up} {p.Turn}");
+        foreach (var (who, move) in Whole) yield return $"{scene} {who} {N(move)}";
+        foreach (var s in Shots.OrderBy(s => s.Who).ThenBy(s => s.From)) yield return $"{scene} {s.Who} {N(s.Move)} {s.From} {s.To}";
+        if (CloseUps != "") yield return $"{scene} closeup {CloseUps}";
+    }
+}
+
+// The file; every line this tool doesn't change stays as it is.
 public class MovesFile
 {
     readonly string path;
@@ -27,32 +72,45 @@ public class MovesFile
         lines = File.ReadAllLines(path).ToList();
     }
 
-    static (string Scene, string Who, Placing Placing)? Parse(string line)
+    // The scene a line is for, and the line put into `into`; null for a comment or a bad line.
+    static string Read(string line, SceneLines into)
     {
         var w = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-        if (w.Length != 6 || w[0].StartsWith('#')) return null;
+        if (w.Length < 3 || w[0].StartsWith('#')) return null;
+        if (w[1].Equals("closeup", StringComparison.OrdinalIgnoreCase))
+        {
+            var pick = w[2].ToLowerInvariant();
+            if (w.Length != 3 || pick is not ("sora" or "roxas")) return null;
+            if (into.CloseUps == "") into.CloseUps = pick;  // the first line counts, as in the DLL
+            return w[0];
+        }
+        if (w.Length is not (6 or 8)) return null;
         var v = new float[4];
         for (int i = 0; i < 4; ++i)
             if (!float.TryParse(w[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i])) return null;
-        return (w[0], w[1], new Placing(v[0], v[1], v[2], v[3]));
+        var move = new Placing(v[0], v[1], v[2], v[3]);
+        if (w.Length == 6) into.Whole.TryAdd(w[1], move);
+        else if (!int.TryParse(w[6], out int from) || !int.TryParse(w[7], out int to) || from < 0 || to <= from) return null;
+        else if (!into.Shots.Any(s => s.Who.Equals(w[1], StringComparison.OrdinalIgnoreCase) && s.From < to && from < s.To)) into.Shots.Add(new(w[1], from, to, move));
+        return w[0];
     }
+    static string SceneOf(string line) => Read(line, new());
 
-    public Dictionary<string, Placing> Of(string scene)
+    public SceneLines Of(string scene)
     {
-        var found = new Dictionary<string, Placing>(StringComparer.OrdinalIgnoreCase);
-        foreach (var p in lines.Select(Parse))
-            if (p is { } l && l.Scene == scene) found.TryAdd(l.Who, l.Placing);  // the first counts, as in the DLL
+        var found = new SceneLines();
+        foreach (var l in lines)
+            if (SceneOf(l) == scene) Read(l, found);
         return found;
     }
 
-    public HashSet<string> Scenes() => lines.Select(Parse).Where(p => p != null).Select(p => p.Value.Scene).ToHashSet();
+    public HashSet<string> Scenes() => lines.Select(SceneOf).Where(s => s != null).ToHashSet();
 
-    public void Save(string scene, IEnumerable<KeyValuePair<string, Placing>> moves, params string[] copies)
+    public void Save(string scene, SceneLines now, params string[] copies)
     {
-        int at = lines.FindIndex(l => Parse(l)?.Scene == scene);
-        lines.RemoveAll(l => Parse(l)?.Scene == scene);
-        lines.InsertRange(at < 0 ? lines.Count : at, moves.Select(m => string.Create(CultureInfo.InvariantCulture,
-            $"{scene} {m.Key} {m.Value.Side} {m.Value.Forward} {m.Value.Up} {m.Value.Turn}")));
+        int at = lines.FindIndex(l => SceneOf(l) == scene);
+        lines.RemoveAll(l => SceneOf(l) == scene);
+        lines.InsertRange(at < 0 ? lines.Count : at, now.Lines(scene));
         foreach (var file in copies.Prepend(path)) File.WriteAllText(file, string.Join("\n", lines) + "\n");
     }
 }

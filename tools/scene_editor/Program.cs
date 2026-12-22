@@ -8,6 +8,8 @@ namespace SceneEditor;
 
 // "Cutscene editor.bat"              the editor
 //   --shot <scene> <frame,...> <out>  pictures of a scene, no window to click (out_<frame>.png)
+//   --scan <scene,...> | <k>/<n>      where Roxas stands in someone; overlaps.txt is all n parts' lines, sorted
+//   --survey                          counts: scenes with a path, a turn, a move over a cut
 //   --check                           self-test
 static class Program
 {

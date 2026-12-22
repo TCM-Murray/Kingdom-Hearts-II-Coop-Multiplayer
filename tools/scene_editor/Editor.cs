@@ -33,8 +33,20 @@ class Editor : Form
     readonly CheckBox fine = new() { Text = "This scene looks right", AutoSize = true };
     readonly Label note = new() { AutoSize = true, MaximumSize = new(420, 0) };
     readonly Stopwatch clock = Stopwatch.StartNew();
+    readonly CheckBox before = new() { Text = "Show without changes (B)", AutoSize = true };
+    readonly Dictionary<string, Overlaps.Row> scanned = Overlaps.Read();
     bool playing, filling, changed;
     double at;
+    readonly CheckBox only = new() { Text = "Only this shot", AutoSize = true };
+    readonly ComboBox closeUps = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
+    SceneLines moves = new();
+    int[] cuts = Array.Empty<int>();
+    (int From, int To) shot;
+    readonly Stack<(string Who, SceneLines Moves)> undo = new();
+    double lastEdit = -1, now;  // seconds; edits close together are one undo step
+    Checker checker;
+    List<Checker.Overlap> overlaps = new();
+    double checkAt = -1;  // when to look for overlaps again, once the numbers rest
 
     public static int Run(string[] args)
     {
@@ -49,8 +61,15 @@ class Editor : Form
         using var rows = File.OpenRead(Path.Combine(Program.OpenKh, "data", "kh2", "00objentry.bin"));
         var names = Objentry.Read(rows).ToDictionary(o => (int)o.ObjectId, o => o.ModelName);
         var scenes = Scene.All(Path.Combine(Program.OpenKh, "data", "kh2", "ard", "us"), names);
-        Console.WriteLine($"{scenes.Count} scenes with Sora, {scenes.Count(s => s.InSomeone != "")} where Roxas may stand in someone, {scenes.Count(CloseUp)} with a close-up of Sora");
-        using var stage = new Stage(Program.OpenKh);
+        Console.WriteLine($"{scenes.Count} scenes with Sora, {scenes.Count(CloseUp)} with a close-up of Sora");
+        if (args.FirstOrDefault() == "--survey")
+        {
+            Console.WriteLine($"of {scenes.Count}: Sora on a path {scenes.Count(s => s.PathsOfSora().Any())}, turning {scenes.Count(s => s.Turns() > 0)}, " +
+                $"a move over a cut {scenes.Count(s => s.MovesOverCuts() > 0)}; path types {string.Join(", ", scenes.SelectMany(s => s.PathsOfSora()).GroupBy(p => p.Split(' ')[^1]).Select(g => $"{g.Key}: {g.Count()}"))}");
+            foreach (var s in scenes.Where(s => s.ClosesWithoutPlace())) Console.WriteLine($"  {s.Name}: a close-up of Sora with no place of its own");
+            return 0;
+        }
+        using var stage = new Stage(Program.OpenKh) { OffScreen = args.Length > 0 };
         if (args.FirstOrDefault() == "--shot")
         {
             var frames = new Queue<int>(args[2].Split(',').Select(int.Parse));
@@ -64,15 +83,44 @@ class Editor : Form
             {
                 if (frames.Count == 0) return;
                 s.SavePicture($"{output}_{frames.Dequeue()}.png");
-                Console.WriteLine($"frame {s.Frame}: {s.Where("roxas")}; {s.Where("P_EX030")}; {s.Where("P_EX020")}");
+                Console.WriteLine($"frame {s.Frame}: {s.Where("roxas")}; {s.Where("P_EX030")}; {s.Where("P_EX020")}; {s.CheckMouse()}");
             };
             stage.Run();
             return 0;
         }
+        if (args.FirstOrDefault() == "--scan") return Scan(stage, scenes, args[1]);
         Application.EnableVisualStyles();
         using var form = new Editor(stage, scenes);
         form.Show();
         stage.BeforeFrame = form.Tick;
+        stage.Run();
+        return 0;
+    }
+
+    // --scan: with everyone at the automatic spots, prints overlaps.txt's lines.
+    static int Scan(Stage stage, List<Scene> scenes, string what)
+    {
+        var part = what.Split('/');
+        var some = part.Length == 2 ? scenes.Where((_, i) => i % int.Parse(part[1]) == int.Parse(part[0])).ToList()
+            : scenes.Where(s => what.Split(',').Contains(s.Name)).ToList();
+        int next = 0;
+        stage.BeforeFrame = () =>
+        {
+            if (next == some.Count) { stage.Exit(); return; }
+            var s = some[next++];
+            try
+            {
+                var c = stage.Check(s);
+                var found = c.Overlaps(new());
+                if (part.Length < 2) Console.WriteLine($"# {s.Name}: Sora's paths: {string.Join(", ", s.PathsOfSora())}; turns: {s.Turns()}; " +
+                    string.Join(", ", found.GroupBy(o => o.Who).Select(g => $"{g.Key} {g.Count() * c.Step:0.0} s, up to {g.Max(o => o.Share):0.00}")));
+                if (found.Count == 0) return;
+                var worst = found.MaxBy(o => o.Share);
+                Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{s.Name} {found.Count * c.Step:0.0} {worst.Frame} {worst.Who}"));
+            }
+            catch (Exception e) { Console.WriteLine($"# not checked: {s.Name}: {e.Message}"); }
+        };
         stage.Run();
         return 0;
     }
@@ -87,14 +135,25 @@ class Editor : Form
         Same(Placing.Automatic.Place(new(-39, 0, -69), 0).At, 51, 0, -69);
         Same(new Placing(-80, 60, 40, 45).Place(new(-39, 0, -69), 0).At, -119, -40, -9);
         Same(new Placing(0, 100, 0, 0).Place(new(74, 0, -86), -10).At, 57, 0, 12);
+        // Pulled along the ground, it ends under the cursor.
+        var pulled = new Placing(-80, 60, 40, 45).Pull(new(30, -50), 25);
+        var (was, got) = (new Placing(-80, 60, 40, 45).Place(default, 25).At, pulled.Place(default, 25).At);
+        Same(got, was.X + 30, was.Y, was.Z - 50);
+        // A quarter turn after the place was given: the spot stays, the facing goes on.
+        var turned = Placing.Automatic.Place(new Spot { At = new(-39, 0, -69), Along = 0, Facing = 90 });
+        Same(turned.At, 51, 0, -69);
+        if (turned.Facing != 90) throw new Exception($"facing {turned.Facing}");
         var path = Path.GetTempFileName();
         File.WriteAllText(path, "# note\na roxas 1 2 3 4\nb sora 5 6 7 8\n");
         var f = new MovesFile(path);
-        f.Save("a", new Dictionary<string, Placing> { ["P_EX030"] = new(0, 1.5f, 0, -10) });
-        f.Save("c", new Dictionary<string, Placing> { ["roxas"] = new(90, 0, 0, 0) });
+        f.Save("a", new SceneLines { Whole = { ["P_EX030"] = new(0, 1.5f, 0, -10) } });
+        f.Save("c", new SceneLines { Whole = { ["roxas"] = new(90, 0, 0, 0) }, Shots = { new("roxas", 30, 60, new(-70, 0, 0, 0)) }, CloseUps = "sora" });
+        var back = new MovesFile(path).Of("c");
+        if (back.Of("roxas", 29).Side != 90 || back.Of("roxas", 30).Side != -70 || back.Of("roxas", 60).Side != 90 || back.CloseUps != "sora")
+            throw new Exception("the shot's line isn't read back");
         var text = File.ReadAllText(path);
         File.Delete(path);
-        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\n") throw new Exception(text);
+        if (text != "# note\na P_EX030 0 1.5 0 -10\nb sora 5 6 7 8\nc roxas 90 0 0 0\nc roxas -70 0 0 0 30 60\nc closeup sora\n") throw new Exception(text);
         Console.WriteLine("check: OK");
         return 0;
     }
@@ -122,14 +181,17 @@ class Editor : Form
         }
         Label Name(string text) => new() { Text = text, AutoSize = true, Margin = new(3, 6, 0, 0) };
 
-        filter.Items.AddRange(new object[] { "Roxas may stand in someone, not looked at", "Not looked at", "Moved by hand", "Looks right", "Close-ups of Sora", "All with Sora" });
+        filter.Items.AddRange(new object[] { "Roxas stands in someone, worst first", "Not looked at", "Moved by hand", "Looks right", "Close-ups of Sora", "All with Sora" });
         list.Format += (_, e) => e.Value = Describe((Scene)e.ListItem);
         filter.SelectedIndexChanged += (_, _) => Fill();
         search.TextChanged += (_, _) => Fill();
         list.SelectedIndexChanged += (_, _) => { if (!filling && list.SelectedItem is Scene s && s != stage.Scene) Open(s); };
         time.ValueChanged += (_, _) => { if (!filling) { at = time.Value; playing = false; } };
-        who.SelectedIndexChanged += (_, _) => ShowMove();
+        who.SelectedIndexChanged += (_, _) => ShowScope();
         foreach (var b in boxes) b.ValueChanged += (_, _) => Moved();
+        only.CheckedChanged += (_, _) => ShowMove();
+        closeUps.Items.AddRange(new object[] { "Both", "Sora only", "Roxas only" });
+        closeUps.SelectedIndexChanged += (_, _) => { if (!filling) Edit(m => m.CloseUps = new[] { "", "sora", "roxas" }[closeUps.SelectedIndex]); };
         free.CheckedChanged += (_, _) => stage.FreeCamera = free.Checked;
         fine.CheckedChanged += (_, _) =>
         {
@@ -143,15 +205,17 @@ class Editor : Form
         Controls.Add(search);
         Controls.Add(filter);
         // Bottom rows stack upwards: the last one added is the lowest.
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 330 };
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 430 };
         bottom.Controls.Add(Row(note));
-        bottom.Controls.Add(Row(Name("Character"), who));
+        bottom.Controls.Add(Row(Name("Close-ups show"), closeUps));
+        bottom.Controls.Add(Row(Name("Character"), who, only));
         bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1]));
-        bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => { stage.Moves.Remove(Who); changed = true; ShowMove(); })));
+        bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => Change(null))));
+        bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before));
         bottom.Controls.Add(Row(free));
-        bottom.Controls.Add(Row(fine, Button("Save", Save)));
+        bottom.Controls.Add(Row(fine, Button("Save", Save), Button("Next scene", NextScene)));
         bottom.Controls.Add(Row(Button("Play / pause", () => playing = !playing), Button("<", () => Step(-1)), Button(">", () => Step(1)),
-            Button("Shot before", () => Cut(-1)), Button("Next shot", () => Cut(1))));
+            Button("Shot before", () => Cut(-1)), Button("Next shot", () => Cut(1)), Button("Next overlap", NextOverlap)));
         bottom.Controls.Add(where);
         bottom.Controls.Add(time);
         Controls.Add(bottom);
@@ -160,8 +224,8 @@ class Editor : Form
 
     string Who => ((KeyValuePair<string, string>)who.SelectedItem).Key;
 
-    string Describe(Scene s) => $"{s.Name}  ({s.Room})" + (file.Of(s.Name).Count > 0 ? "  moved" : looked.Contains(s.Name) ? "  right" : "")
-        + (s.InSomeone != "" ? "  in " + string.Join(", ", s.InSomeone.Split(' ').Select(n => Known.GetValueOrDefault(n, n))) : "");
+    string Describe(Scene s) => $"{s.Name}  ({s.Room})" + (file.Of(s.Name).Any ? "  moved" : looked.Contains(s.Name) ? "  right" : "")
+        + (scanned.TryGetValue(s.Name, out var o) ? $"  {o.Seconds:0.#} s in {Known.GetValueOrDefault(o.Who, o.Who)}" : "");
 
     static bool CloseUp(Scene s) => s.Actors.Values.Any(n => Scene.IsSora(n) && Scene.IsCloseUp(n));
 
@@ -171,7 +235,7 @@ class Editor : Form
         var moved = file.Scenes();
         bool Fits(Scene s) => filter.SelectedIndex switch
         {
-            0 => s.InSomeone != "" && !moved.Contains(s.Name) && !looked.Contains(s.Name),
+            0 => scanned.ContainsKey(s.Name) && !moved.Contains(s.Name) && !looked.Contains(s.Name),
             1 => !moved.Contains(s.Name) && !looked.Contains(s.Name),
             2 => moved.Contains(s.Name),
             3 => looked.Contains(s.Name),
@@ -179,7 +243,8 @@ class Editor : Form
             _ => true,
         };
         var show = scenes.Where(s => Fits(s) && (search.Text == "" || s.Name.Contains(search.Text, StringComparison.OrdinalIgnoreCase)
-            || s.Actors.Values.Any(n => n.Contains(search.Text, StringComparison.OrdinalIgnoreCase)))).ToArray();
+            || s.Actors.Values.Any(n => n.Contains(search.Text, StringComparison.OrdinalIgnoreCase))))
+            .OrderByDescending(s => filter.SelectedIndex == 0 ? scanned[s.Name].Seconds : 0).ToArray();
         list.BeginUpdate();
         list.Items.Clear();
         list.Items.AddRange(show);
@@ -204,8 +269,15 @@ class Editor : Form
         UseWaitCursor = true;
         stage.Load(s);
         UseWaitCursor = false;
-        stage.Moves = file.Of(s.Name);
+        moves = file.Of(s.Name);
+        cuts = s.CameraCuts().Append(0).Append(s.End).Distinct().Order().ToArray();
+        shot = (0, 0);
+        closeUps.Enabled = CloseUp(s);
+        undo.Clear();
         changed = false;
+        checker = stage.Check(s);
+        overlaps = checker.Overlaps(moves);
+        checkAt = -1;
         filling = true;
         (time.Maximum, time.Value, at, playing) = (Math.Max(1, s.End - 1), 0, 0, false);
         fine.Checked = looked.Contains(s.Name);
@@ -215,15 +287,22 @@ class Editor : Form
             who.Items.Add(KeyValuePair.Create(n, Known.TryGetValue(n, out var k) ? $"{k} ({n})" : n));
         filling = false;
         who.SelectedIndex = 0;
-        note.Text = s.Actors.Any(a => Scene.IsSora(a.Value) && s.OnPath(a.Key))
-            ? "Sora follows a path in part of this scene. This tool doesn't draw paths, and the mod leaves Roxas behind there: only trust the shots without it." : "";
+        Tell();
+    }
+
+    void ShowScope()
+    {
+        if (filling || who.SelectedItem == null) return;
+        only.Checked = moves.Shots.Any(s => s.Has(Who, shot.From));
+        ShowMove();
     }
 
     void ShowMove()
     {
         if (filling || who.SelectedItem == null) return;
         filling = true;
-        var m = stage.Moves.GetValueOrDefault(Who, Who == "roxas" ? Placing.Automatic : Placing.None);
+        var m = only.Checked ? moves.Of(Who, shot.From) : moves.OfScene(Who);
+        closeUps.SelectedIndex = moves.CloseUps switch { "sora" => 1, "roxas" => 2, _ => 0 };
         foreach (var (box, v) in boxes.Zip(new[] { m.Side, m.Forward, m.Up, m.Turn })) box.Value = Math.Clamp((decimal)v, box.Minimum, box.Maximum);
         filling = false;
     }
@@ -231,15 +310,87 @@ class Editor : Form
     void Moved()
     {
         if (filling || who.SelectedItem == null) return;
-        stage.Moves[Who] = new((float)boxes[0].Value, (float)boxes[1].Value, (float)boxes[2].Value, (float)boxes[3].Value);
-        changed = true;
+        Change(new((float)boxes[0].Value, (float)boxes[1].Value, (float)boxes[2].Value, (float)boxes[3].Value));
+    }
+
+    Placing Now => only.Checked ? moves.Of(Who, shot.From) : moves.OfScene(Who);
+
+    // The selected character's numbers, for the scene or this shot only; null: no line of its own.
+    void Change(Placing to) => Edit(m =>
+    {
+        if (!only.Checked)
+        {
+            if (to == null) m.Whole.Remove(Who); else m.Whole[Who] = to;
+            return;
+        }
+        m.Shots.RemoveAll(s => s.Has(Who, shot.From));
+        if (to != null) m.Shots.Add(new(Who, shot.From, shot.To, to));
+    });
+
+    // Every edit goes through here: undo, the numbers, the check once they rest.
+    void Edit(Action<SceneLines> edit)
+    {
+        if (stage.Scene == null) return;
+        if (now - lastEdit > 0.7 || undo.Count == 0 || undo.Peek().Who != Who) undo.Push((Who, moves.Copy()));
+        lastEdit = now;
+        edit(moves);
+        changed = !moves.Lines("").SequenceEqual(file.Of(stage.Scene.Name).Lines(""));
+        before.Checked = false;
+        checkAt = now + 0.3;
+        ShowMove();
+    }
+
+    void Undo()
+    {
+        if (undo.Count == 0) return;
+        (var name, moves) = undo.Pop();
+        Select(name);
+        lastEdit = -1;
+        changed = !moves.Lines("").SequenceEqual(file.Of(stage.Scene.Name).Lines(""));
+        checkAt = now;
+        ShowMove();
+    }
+
+    void Select(string name)
+    {
+        for (int i = 0; i < who.Items.Count; ++i)
+            if (((KeyValuePair<string, string>)who.Items[i]).Key == name) who.SelectedIndex = i;
+    }
+
+    void Suggest()
+    {
+        if (stage.Scene == null) return;
+        bool here = only.Checked;
+        Select("roxas");
+        only.Checked = here;
+        UseWaitCursor = true;
+        var place = checker.Suggest(moves, only.Checked ? shot : null, stage.Blocked);
+        UseWaitCursor = false;
+        lastEdit = -1;
+        Change(place);
+    }
+
+    void Tell() => note.Text = overlaps.Count == 0 ? "Roxas stands in nobody on camera." :
+        $"Roxas stands in someone for {overlaps.Count * checker.Step:0.#} s: " + string.Join(", ", overlaps.GroupBy(o => o.Who)
+            .Select(g => $"{(Scene.IsSora(g.Key) ? "Sora" : Known.GetValueOrDefault(g.Key, g.Key))} from frame {g.Min(o => o.Frame)}"));
+
+    void NextOverlap()
+    {
+        var next = overlaps.FirstOrDefault(o => o.Frame > (int)at) ?? overlaps.FirstOrDefault();
+        if (next != null) Step(next.Frame - (int)Math.Floor(at));
+    }
+
+    void NextScene()
+    {
+        int next = list.SelectedIndex + 1;  // -1 when saving took the scene off the list: the first one
+        if (next < list.Items.Count) list.SelectedIndex = next;
     }
 
     void Save()
     {
         if (stage.Scene == null) return;
         // The installed copy too: the mod reads it again at the next scene start.
-        file.Save(stage.Scene.Name, stage.Moves, Directory.Exists(Path.GetDirectoryName(InstalledPath)) ? new[] { InstalledPath } : Array.Empty<string>());
+        file.Save(stage.Scene.Name, moves, Directory.Exists(Path.GetDirectoryName(InstalledPath)) ? new[] { InstalledPath } : Array.Empty<string>());
         changed = false;
         Fill();
     }
@@ -263,8 +414,24 @@ class Editor : Form
         if (playing) at = Math.Min(time.Maximum, at + passed * 30);
         stage.Frame = (int)at;
         if (time.Value != stage.Frame) { filling = true; time.Value = stage.Frame; filling = false; }
-        var says = $"Frame {stage.Frame} of {time.Maximum}{(changed ? "   (not saved)" : "")}";
+        var says = $"Frame {stage.Frame} of {time.Maximum}, shot {shot.From} to {shot.To}{(changed ? "   (not saved)" : "")}";
         if (where.Text != says) where.Text = says;
+        if (stage.Frame < shot.From || stage.Frame >= shot.To)  // another shot: its own line, if it has one
+        {
+            shot = (cuts.Last(c => c <= stage.Frame), cuts.FirstOrDefault(c => c > stage.Frame, stage.Scene.End));
+            ShowScope();
+        }
+        stage.Moves = before.Checked ? new() : moves;
+        stage.Marked = playing ? "" : Who;
+        now += passed;
+        if (checkAt >= 0 && now >= checkAt)
+        {
+            overlaps = checker.Overlaps(moves);
+            checkAt = -1;
+            Tell();
+        }
+        Shortcuts();
+        if (stage.IsActive) Drag();
         // Only with the stage's window in front, so typing a number doesn't fly the camera.
         if (free.Checked && stage.IsActive)
         {
@@ -273,5 +440,68 @@ class Editor : Form
             stage.Fly((On(Keys.W) - On(Keys.S)) * speed, (On(Keys.D) - On(Keys.A)) * speed, (On(Keys.E) - On(Keys.Q)) * speed,
                 (On(Keys.Right) - On(Keys.Left)) * turn, (On(Keys.Up) - On(Keys.Down)) * turn);
         }
+    }
+
+    readonly HashSet<Keys> down = new();
+    bool Pressed(Keys k)
+    {
+        if (GetAsyncKeyState(k) >= 0) { down.Remove(k); return false; }
+        return down.Add(k);
+    }
+
+    // In either window; the plain keys not while a panel control uses them.
+    void Shortcuts()
+    {
+        bool mine = ActiveForm == this, ctrl = GetAsyncKeyState(Keys.ControlKey) < 0;
+        var keys = new[] { Keys.Space, Keys.Oemcomma, Keys.OemPeriod, Keys.PageUp, Keys.PageDown, Keys.N, Keys.B, Keys.Z, Keys.S, Keys.F6 }.Where(Pressed).ToArray();
+        if (!stage.IsActive && !mine) return;
+        bool plain = !ctrl && (stage.IsActive || ActiveControl is not (TextBox or NumericUpDown or ButtonBase or ListControl));
+        foreach (var k in keys)
+            switch (k)
+            {
+                case Keys.Space when plain: playing = !playing; break;
+                case Keys.Oemcomma when plain: Step(-1); break;
+                case Keys.OemPeriod when plain: Step(1); break;
+                case Keys.PageUp when plain: Cut(-1); break;
+                case Keys.PageDown when plain: Cut(1); break;
+                case Keys.N when plain: NextOverlap(); break;
+                case Keys.B when plain: before.Checked = !before.Checked; break;
+                case Keys.Z when ctrl: Undo(); break;
+                case Keys.S when ctrl: Save(); break;
+                case Keys.F6: NextScene(); break;
+            }
+    }
+
+    // Left button: pick a character and pull it along the ground; right button: turn the selected one.
+    bool left, right;
+    Placing start;
+    Vector2 from;
+    float fromX;
+    void Drag()
+    {
+        var m = Microsoft.Xna.Framework.Input.Mouse.GetState(stage.Window);
+        var size = stage.GraphicsDevice.Viewport;
+        bool inside = m.X >= 0 && m.Y >= 0 && m.X < size.Width && m.Y < size.Height;
+        bool l = m.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed, r = m.RightButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
+        if ((l && !left || r && !right) && inside)
+        {
+            playing = false;
+            if (l && stage.Pick(m.X, m.Y) is { Length: > 0 } name) Select(name);
+            start = Now;
+            (from, fromX) = (stage.Ground(Who, m.X, m.Y)?.At ?? new(float.NaN), m.X);
+            lastEdit = -1;  // its own undo step
+        }
+        else if (l && left && start != null && stage.Ground(Who, m.X, m.Y) is { } g && !float.IsNaN(from.X) && (g.At - from).Length() > 2)
+        {
+            var to = start.Pull(g.At - from, g.Along);
+            if (to != Now) Change(to);
+        }
+        else if (r && right && start != null && Math.Abs(m.X - fromX) > 3)
+        {
+            var to = start with { Turn = MathF.Round((start.Turn + (m.X - fromX) / 2) % 360) };
+            if (to != Now) Change(to);
+        }
+        if (!l && !r) start = null;
+        (left, right) = (l, r);
     }
 }

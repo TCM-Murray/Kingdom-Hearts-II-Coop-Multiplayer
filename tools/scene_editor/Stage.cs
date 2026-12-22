@@ -10,12 +10,11 @@ using OpenKh.Game.Field;
 using OpenKh.Game.Infrastructure;
 using OpenKh.Game.States;
 using OpenKh.Kh2;
-using OpenKh.Kh2Anim.Mset;
-using OpenKh.Kh2Anim.Mset.Interfaces;
 using Color = Microsoft.Xna.Framework.Color;
 using MeshGroup = OpenKh.Engine.MonoGame.MeshGroup;
 using Vector2 = System.Numerics.Vector2;
 using Vector3 = System.Numerics.Vector3;
+using Vector4 = System.Numerics.Vector4;
 
 namespace SceneEditor;
 
@@ -26,10 +25,8 @@ public class Stage : OpenKhGame
     const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance;
     const int TwinIds = 1000;  // the twin of actor n is n + 1000 here
 
-    class Clip { public string Motion; public IAnimMatricesProvider Pose; public double At; }
-    readonly Dictionary<int, Clip> clips = new();
+    Poser poser;
     readonly Dictionary<int, int[]> parts = new();  // per mesh of an actor: its part number
-    readonly Dictionary<string, byte[]> models = new();
     MapState state;
     Kh2Field field;
     Kernel kernel;
@@ -38,9 +35,10 @@ public class Stage : OpenKhGame
     List<(int Group, HashSet<int> Meshes)> groups;
     string room;
 
+    public bool OffScreen;  // for --shot and --scan
     public Scene Scene;
     public int Frame;
-    public Dictionary<string, Placing> Moves = new();
+    public SceneLines Moves = new();
     public bool FreeCamera;
     Vector3 eye;
     float yaw, pitch;
@@ -67,9 +65,11 @@ public class Stage : OpenKhGame
     {
         base.Initialize();
         Window.Title = "Cutscene stage";
+        if (OffScreen) Window.Position = new(-20000, 0);
         state = Get<MapState>(this, typeof(OpenKhGame), "state");
         field = (Kh2Field)state.Field;
         kernel = state.Kernel;
+        poser = new(kernel.DataContent);
         actors = Get<Dictionary<int, ObjectEntity>>(field, typeof(Kh2Field), "_actorIds");
         field.RemoveAllActors();
         typeof(Kh2Field).GetField("_isFading", Hidden).SetValue(field, false);
@@ -95,7 +95,7 @@ public class Stage : OpenKhGame
     public void Load(Scene scene)
     {
         Scene = null;
-        clips.Clear();
+        poser.Clear();
         parts.Clear();
         if (room != scene.Room)
         {
@@ -121,20 +121,47 @@ public class Stage : OpenKhGame
         a.Motion = null;  // the poses are ours
         a.IsVisible = false;
         if (a.Model == null) return;
-        using var s = Open($"obj/{a.ObjectName}.mdlx");
+        using var s = poser.Open($"obj/{a.ObjectName}.mdlx");
         var mdlx = Bar.Read(s).First(e => e.Type == Bar.EntryType.Model).Stream;
         // A chain's part number: bits 6-10 of its attributes (OpenKH ModelSkeletal); a mesh per DmaVif, in order.
         parts[id] = Mdlx.Read(mdlx).SubModels.First().DmaChains.SelectMany(c => c.DmaVifs.Select(_ => (c.RenderFlags >> 6) & 31)).ToArray();
     }
 
-    MemoryStream Open(string file)
+    public string WearsName(string model)
     {
-        if (!models.TryGetValue(file, out var bytes))
-        {
-            using var s = kernel.DataContent.FileOpen(file);
-            models[file] = bytes = s.ReadAllBytes();
-        }
-        return new MemoryStream(bytes);
+        int id = Wears(model, false);
+        return kernel.ObjEntries.FirstOrDefault(o => o.ObjectId == id)?.ModelName ?? model;
+    }
+    public Checker Check(Scene scene)
+    {
+        kernel.World = Array.IndexOf(Constants.WorldIds, scene.Room[..2]);  // for the world's costume
+        return new(scene, new Poser(kernel.DataContent) { Quiet = true }, WearsName);
+    }
+
+    // A wall between two places (at the chest), or no floor within a step of the first one's height. Against the drawn room.
+    public bool Blocked(Vector3 from, Vector3 to)
+    {
+        var (chest, down) = (new Vector3(0, 80, 0), new Vector3(0, -120, 0));
+        bool floor = false;
+        foreach (var m in map)
+            for (int i = 0; i + 2 < m.Indices.Length; i += 3)
+            {
+                Vector3 V(int k) { var v = m.Vertices[m.Indices[i + k]]; return new(v.X, v.Y, v.Z); }
+                Vector3 a = V(0), b = V(1), c = V(2);
+                if (Math.Min(a.X, Math.Min(b.X, c.X)) > Math.Max(from.X, to.X) || Math.Max(a.X, Math.Max(b.X, c.X)) < Math.Min(from.X, to.X)
+                    || Math.Min(a.Z, Math.Min(b.Z, c.Z)) > Math.Max(from.Z, to.Z) || Math.Max(a.Z, Math.Max(b.Z, c.Z)) < Math.Min(from.Z, to.Z)) continue;
+                if (Crosses(from + chest, to - from, a, b, c)) return true;
+                floor = floor || Crosses(to + chest, down, a, b, c);
+            }
+        return !floor;
+    }
+    static bool Crosses(Vector3 at, Vector3 way, Vector3 a, Vector3 b, Vector3 c)  // Möller-Trumbore, both sides
+    {
+        Vector3 e = b - a, f = c - a, p = Vector3.Cross(way, f), t = at - a, q = Vector3.Cross(t, e);
+        float d = Vector3.Dot(e, p);
+        if (Math.Abs(d) < 1e-6f) return false;
+        float u = Vector3.Dot(t, p) / d, v = Vector3.Dot(way, q) / d, n = Vector3.Dot(f, q) / d;
+        return u >= 0 && v >= 0 && u + v <= 1 && n is >= 0 and <= 1;
     }
 
     void LoadGroups()
@@ -152,14 +179,14 @@ public class Stage : OpenKhGame
             groups.Add(((int)(tree.Entry2List[i].Flags >> 8) & 0xFF, chunks[i].Select(c => (int)c).ToHashSet()));
     }
 
-    // Who a line's name means, as in the DLL: the twin, the scene's own Sora, or the model. A held Keyblade goes with its hand.
+    // Who a line's name means, as in the DLL: the twin, the scene's own Sora, or the model. A held Keyblade goes with its
+    // hand. null: not shown (the close-up pick).
     Placing MoveFor(int id, bool held)
     {
         bool twin = id >= TwinIds;
-        var model = Scene.NameOf(twin ? id - TwinIds : id);
+        var model = Scene.NameOf(id % TwinIds);
         if (held && Scene.IsKeyblade(model)) return Placing.None;
-        if (twin) return Moves.GetValueOrDefault("roxas", Placing.Automatic);
-        return Moves.GetValueOrDefault(Scene.IsSora(model) || Scene.IsKeyblade(model) ? "sora" : model, Placing.None);
+        return twin || Scene.IsSora(model) || Scene.IsKeyblade(model) ? Moves.OfSora(twin, model, Frame) : Moves.Of(model, Frame);
     }
 
     void Pose()
@@ -168,11 +195,13 @@ public class Stage : OpenKhGame
         {
             var spot = Scene.At(id % TwinIds, Frame);
             a.IsVisible = spot.Shown && a.Model != null;
+            var move = MoveFor(id, spot.Holder >= 0);
+            a.IsVisible = a.IsVisible && move != null;
             if (!a.IsVisible) continue;
-            var (at, facing) = MoveFor(id, spot.Holder >= 0).Place(spot.At, spot.Facing);
+            var (at, facing) = move.Place(spot);
             a.Position = new(at.X, -at.Y, -at.Z);  // the script's axes, turned half around x
             a.Rotation = new(0, (180 - facing) * MathF.PI / 180, 0);  // checked against the game, tt_event_802
-            a.Model.ApplyMotion(Bones(id, a, spot) ?? a.Model.InitialPose);
+            a.Model.ApplyMotion(poser.Bones(id, a.ObjectName, Scene.AnimationFolder(id % TwinIds), spot) ?? a.Model.InitialPose);
             if (spot.Parts != null)
             {
                 var shown = spot.Parts.Select(p => (int)p).ToHashSet();  // SeqPart lists the parts shown (L72)
@@ -196,26 +225,7 @@ public class Stage : OpenKhGame
     }
     static readonly MeshDescriptor Nothing = new() { Vertices = Array.Empty<PositionColoredTextured>(), Indices = Array.Empty<int>() };
 
-    // The PS2 game's own animation code (OpenKh.Kh2AnimEmu): solves the legs too.
-    System.Numerics.Matrix4x4[] Bones(int id, ObjectEntity a, Spot spot)
-    {
-        if (!clips.TryGetValue(id, out var clip) || clip.Motion != spot.Motion)
-        {
-            clips[id] = clip = new Clip { Motion = spot.Motion };
-            var w = spot.Motion.Split("anm_")[^1].Split('/');  // as OpenKH's EventPlayer.GetAnmPath
-            var file = w.Length < 2 ? "" : $"{w[0]}/{Scene.AnimationFolder(id % TwinIds)}/{w[1]}.anb";
-            file = new[] { "anm/fm/", "anm/us/" }.Select(p => p + file).FirstOrDefault(kernel.DataContent.FileExists);
-            if (file == null) { Console.WriteLine($"no animation: {spot.Motion} for {Scene.AnimationFolder(id % TwinIds)}"); return null; }
-            try { clip.Pose = new AnbIndir(Bar.Read(Open(file))).GetAnimProvider(Open($"obj/{a.ObjectName}.mdlx")); }
-            catch (Exception e) { Console.WriteLine($"animation {file} on {a.ObjectName}: {e.Message}"); return null; }
-        }
-        if (clip.Pose == null) return null;
-        double t = spot.MotionFrame, end = clip.Pose.FrameEnd, loop = clip.Pose.FrameLoop;
-        if (t > end) t = spot.Loops && end > loop ? loop + (t - loop) % (end - loop) : end;
-        var bones = clip.Pose.ProvideMatrices(t - clip.At);
-        clip.At = t;
-        return bones;
-    }
+    OpenKh.Engine.Camera View => Get<OpenKh.Engine.Camera>(state, typeof(MapState), "_camera");
 
     void Look()
     {
@@ -229,7 +239,7 @@ public class Stage : OpenKhGame
         }
         else
             field.SetCamera(eye, eye + Ahead(), 45, 0);
-        Get<OpenKh.Engine.Camera>(state, typeof(MapState), "_camera").IsEventMode = true;
+        View.IsEventMode = true;
     }
     Vector3 Ahead() => new(MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Sin(pitch), MathF.Cos(yaw) * MathF.Cos(pitch));
 
@@ -253,7 +263,111 @@ public class Stage : OpenKhGame
     {
         if (Scene == null) { GraphicsDevice.Clear(Color.Black); return; }
         base.Draw(time);
+        Mark();
         Drawn(this);
+    }
+
+    // The actors a line moves: the twin, the scene's own Sora, or everyone with that model.
+    IEnumerable<ObjectEntity> Of(string who) => actors.Where(a => a.Value.IsVisible && Named(a.Key) == who).Select(a => a.Value);
+    string Named(int id)
+    {
+        var model = Scene.NameOf(id % TwinIds);
+        if (Scene.IsKeyblade(model) || model.StartsWith("W_") || model.Contains("WEAPON")) return "";
+        return id >= TwinIds ? "roxas" : Scene.IsSora(model) ? "sora" : model;
+    }
+    static Vector3 Place(ObjectEntity a) => new(a.Position.X, a.Position.Y, a.Position.Z);
+
+    // The selected character: a ring on the ground, a line the way it faces and one above its head.
+    public string Marked = "";
+    BasicEffect lines;
+    void Mark()
+    {
+        var points = new List<VertexPositionColor>();
+        var see = View.World * View.Projection;
+        void Line(Vector3 a, Vector3 b)
+        {
+            var (p, q) = (Vector4.Transform(new Vector4(a, 1), see), Vector4.Transform(new Vector4(b, 1), see));
+            if (p.W < 1 || q.W < 1) return;
+            foreach (var v in new[] { p, q }) points.Add(new(new(v.X / v.W, v.Y / v.W, 0), Color.Yellow));
+        }
+        foreach (var a in Of(Marked))
+        {
+            var at = Place(a);
+            float r = a.Rotation.Y;
+            Vector3 Ring(float way, float far) => at + new Vector3(MathF.Sin(way) * far, 2, MathF.Cos(way) * far);
+            for (int i = 0; i < 24; ++i) Line(Ring(i * MathF.Tau / 24, 40), Ring((i + 1) * MathF.Tau / 24, 40));
+            Line(Ring(r, 40), Ring(r, 80));
+            Line(at + new Vector3(0, 190, 0), at + new Vector3(0, 230, 0));
+        }
+        if (points.Count == 0) return;
+        lines ??= new BasicEffect(GraphicsDevice) { VertexColorEnabled = true };
+        var (depth, blend, cull) = (GraphicsDevice.DepthStencilState, GraphicsDevice.BlendState, GraphicsDevice.RasterizerState);
+        (GraphicsDevice.DepthStencilState, GraphicsDevice.BlendState, GraphicsDevice.RasterizerState) = (DepthStencilState.None, BlendState.Opaque, RasterizerState.CullNone);
+        lines.CurrentTechnique.Passes[0].Apply();
+        GraphicsDevice.DrawUserPrimitives(PrimitiveType.LineList, points.ToArray(), 0, points.Count / 2);
+        (GraphicsDevice.DepthStencilState, GraphicsDevice.BlendState, GraphicsDevice.RasterizerState) = (depth, blend, cull);
+    }
+
+    // The cursor's ray, from the eye. x and y in the window.
+    (Vector3 From, Vector3 Way) Ray(float x, float y)
+    {
+        Matrix4x4.Invert(View.World * View.Projection, out var back);
+        var size = GraphicsDevice.Viewport;
+        Vector3 At(float z)
+        {
+            var p = Vector4.Transform(new Vector4(2 * x / size.Width - 1, 1 - 2 * y / size.Height, z, 1), back);
+            return new Vector3(p.X, p.Y, p.Z) / p.W;
+        }
+        var from = At(0);
+        return (from, Vector3.Normalize(At(0.9999f) - from));
+    }
+
+    public string Pick(float x, float y)  // who is under the cursor, or ""
+    {
+        var (from, way) = Ray(x, y);
+        var (who, near) = ("", 45f);
+        foreach (var (id, a) in actors)
+        {
+            if (!a.IsVisible || Named(id) == "") continue;
+            for (int up = 20; up <= 160; up += 20)
+            {
+                var p = Place(a) + new Vector3(0, up, 0);
+                float along = Vector3.Dot(p - from, way), off = Vector3.Distance(from + way * along, p);
+                if (along > 0 && off < near) (who, near) = (Named(id), off);
+            }
+        }
+        return who;
+    }
+
+    // Where the cursor points on the ground the character stands on, and the facing its line counts along; script axes.
+    // --shot's check: a click on each character on screen must pick it (or one drawn over it) and find its place, within a big map's rounding.
+    public string CheckMouse()
+    {
+        var size = GraphicsDevice.Viewport;
+        var (right, over, wrong) = (0, new List<string>(), new List<string>());
+        foreach (var (id, a) in actors.Where(a => a.Value.IsVisible && Named(a.Key) != ""))
+        {
+            Vector2? Seen(float up)
+            {
+                var p = Vector4.Transform(new Vector4(Place(a) + new Vector3(0, up, 0), 1), View.World * View.Projection);
+                var at = new Vector2((p.X / p.W + 1) / 2 * size.Width, (1 - p.Y / p.W) / 2 * size.Height);
+                return p.W > 0 && at.X >= 0 && at.Y >= 0 && at.X < size.Width && at.Y < size.Height ? at : null;
+            }
+            if (Seen(80) is { } body) { if (Pick(body.X, body.Y) == Named(id)) ++right; else over.Add($"{Named(id)} gives '{Pick(body.X, body.Y)}'"); }
+            if (Seen(0) is { } foot) { float off = Ground(Named(id), foot.X, foot.Y) is { } g ? (g.At - new Vector2(a.Position.X, -a.Position.Z)).Length() : -1; if (off is < 0 or > 10) wrong.Add($"{Named(id)} by {off:0.0}"); }
+        }
+        return $"mouse: {right} picked{(over.Count > 0 ? ", " + string.Join(", ", over) : "")}{(wrong.Count > 0 ? "; ground WRONG: " + string.Join(", ", wrong) : "; ground ok")}";
+    }
+
+    public (Vector2 At, float Along)? Ground(string who, float x, float y)
+    {
+        int id = actors.Where(a => a.Value.IsVisible && Named(a.Key) == who).Select(a => a.Key).FirstOrDefault(-1);
+        if (id < 0) return null;
+        var (from, way) = Ray(x, y);
+        float n = (actors[id].Position.Y - from.Y) / way.Y;
+        if (!float.IsFinite(n) || n <= 0 || n > 20000) return null;
+        var p = from + way * n;
+        return (new(p.X, -p.Z), Scene.At(id % TwinIds, Frame).Along);
     }
 
     public string Where(string who)  // for --shot's report
