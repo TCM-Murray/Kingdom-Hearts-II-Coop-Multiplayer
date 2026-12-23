@@ -131,6 +131,11 @@ bool OpenCoop() {
     char coopPath[2 * MAX_PATH], name[64];
     std::snprintf(coopPath, sizeof(coopPath), "%s%s", g_dir, Str(real, kFileOff));
     const bool fresh = GetFileAttributesA(coopPath) == INVALID_FILE_ATTRIBUTES;
+    const DWORD error = fresh ? GetLastError() : 0;
+    if (fresh && error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {  // never an empty file over real saves
+        Log("co-op save: %s can't be checked (error %lu); LOAD (CO-OP) can't be used now", coopPath, error);
+        return false;
+    }
     if (fresh) {
         char part[MAX_PATH];  // the folder and any missing parents
         strcpy_s(part, g_dir);
