@@ -6885,3 +6885,4 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
     padlock open and shut, 'Only this shot' ticked from the start, still ticked in the next shot, staying off once unticked. Dragging with the padlock shut not
     tried: it needs the real mouse. `cutscene-editor-0694751-uncommitted.zip`.
 - **Docs touched:** TODO 1.429, 5.42, What's next, After the Alpha; DECISIONS' editor row.
+- **Your word: commit and push everything (2026-12-23).** The editor's two changes are b71635c; the padlock's dragging is still to try.
