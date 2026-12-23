@@ -217,7 +217,7 @@ bool MayGive();
 // Host.
 std::uint8_t g_sent[kBlockSize];
 bool g_sentValid = false;
-std::uint32_t g_generation = 0;
+std::uint32_t g_generation = GetTickCount();  // not from 1: a restarted host's first block looked like one the friend had
 std::uint64_t g_lastSendFrame = 0;
 int g_changeLogs = 0;
 std::uint16_t g_friendChests[16];  // chests the friend opened, given here once we're in a room
@@ -365,6 +365,19 @@ void HostFrame() {
     if (g_sentValid && g_frame % kCompareFrames != 0 && g_frame - g_lastSendFrame < kResendFrames) return;
     static std::uint8_t now[kBlockSize];
     Gather(now);
+    if (g_sentValid && !InRoom()) {  // at the title the game's save is blank: never the friend's story
+        const std::uint32_t at = InBlock(kFlagsOffset);
+        int lost = 0, left = 0;
+        for (std::uint32_t i = 0; i < kFlagsSize; ++i) {
+            lost += Bits(g_sent[at + i] & ~now[at + i] & 0xFFu);
+            left += Bits(now[at + i]);
+        }
+        if (lost > kExtraFlags && left < lost) {  // a Continue's older save keeps most of them
+            Log("story sync: %d story flags fewer than in our last block, outside a room: nothing sent until we're in one", lost);
+            g_roomAt = 0;
+            return;
+        }
+    }
     if (!g_sentValid || std::memcmp(now, g_sent, kBlockSize) != 0) {
         std::uint32_t perArea[kAreaCount];
         std::uint32_t total = g_sentValid ? Differ(g_sent, now, perArea) : kBlockSize;
