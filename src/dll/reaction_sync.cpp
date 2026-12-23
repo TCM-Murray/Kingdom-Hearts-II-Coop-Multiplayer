@@ -1876,7 +1876,10 @@ void RcRowsTrace(std::uintptr_t sora) {
         if (a == sora || !WorldSyncShared(a) || !ReadAny(a + game::kActorCollision, &data) || !data ||
             !ReadAny(data, &count))
             continue;
-        const bool skipped = reinterpret_cast<PFN_ActorCheck>(exe + game::kRcListSkips)(a);
+        if (reinterpret_cast<PFN_ActorCheck>(exe + game::kRcListSkips)(a)) {  // the game doesn't ask about it: nor do we
+            n += std::snprintf(text + n, sizeof(text) - n, " %s left out;", Model(a));
+            continue;
+        }
         for (std::int32_t k = 0; k < count && k < 64 && n < static_cast<int>(sizeof(text)) - 80; ++k) {
             const std::uintptr_t row = data + 0x40 + 0x14 * k;
             std::uint8_t group = 0, kind = 0;
@@ -1899,8 +1902,8 @@ void RcRowsTrace(std::uintptr_t sora) {
             shape[9] = 0x3F800000;  // 1.0f, as exe+0x407DE0 sets it before the shape is made
             reinterpret_cast<PFN_ShapeOf>(exe + kShapeOf)(shape, a, row);
             const bool meets = body && reinterpret_cast<PFN_ShapesMeet>(exe + kShapesMeet)(shape, me);
-            n += std::snprintf(text + n, sizeof(text) - n, " %s%s part %u cmd %u on %d chain %d mode %d usable %d reach %d;",
-                               Model(a), skipped ? " (left out)" : "", group, cmd, on, chainOk, mode, usable, meets);
+            n += std::snprintf(text + n, sizeof(text) - n, " %s part %u cmd %u on %d chain %d mode %d usable %d reach %d;",
+                               Model(a), group, cmd, on, chainOk, mode, usable, meets);
         }
     }
     if (!std::strcmp(text, g_rowsLast)) return;
