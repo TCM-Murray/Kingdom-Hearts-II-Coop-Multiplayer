@@ -37,7 +37,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 82 | 3 | 0 |
 | P1 (changes what happens) | 217 | 60 | 60 |
-| P2 (looks or sounds, or rare) | 55 | 30 | 89 |
+| P2 (looks or sounds, or rare) | 55 | 30 | 90 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.

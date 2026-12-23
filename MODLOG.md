@@ -7047,3 +7047,7 @@ and the crash log now, then a package; the game's version check, hiding personal
     Ghidra: the follow mode works the eye out from Sora every frame, and the wall check can only bring it closer; the picture's camera looks farther than normal. So a mode left on is likelier (L2485).
     A read-only script reads this PC's camera from 23:36:50 on (mode, eye, Sora's place), in case it happens here.
   - 'Ask for Help' in 05/0B: the Host accepted 23:35:46, you 23:35:56, the scene started in the same moment.
+  - **Beast's fight (05/03, programs 69, 23:40:51 to 23:42:01), won; your question whether he had the wardrobe's trouble: no sign of it on the Client.** You failed the RC on purpose on both PCs, then the Client finished it.
+    The Client's 143 on Cogsworth 23:41:05 (let go after 1.4 s); 245 on Beast 23:41:19 with 3 presses, stopped on purpose, let go 23:41:24; 245 again 23:41:55, then 147 11 times and 146 8 times, 0.14 to 0.17 s apart with no gap, the end at 23:42:01. None of its hits was left out for an RC. Both failed tries end the same way: motion 253, then 6, no knock-down (the Host 23:41:39 to :46). What the Host refused is in its own log.
+  - Seen in the same log: first-chance 0xC0000005 at exe+0x3A7FE7 from our DLL, 23:42:08.017 to .081, 4 times, caught; bb_event_115 played on (1.447).
+  - The minigame in 05/0C was won too (23:39:03). F422, F425 and F428 called Cogsworth (`N_BB050_BTL`) Beast: corrected.
