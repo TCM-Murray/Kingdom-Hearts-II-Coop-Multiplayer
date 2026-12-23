@@ -357,10 +357,10 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
         Request(p, fade, mode, flag, extra);
         return;
     }
-    if (GameOverLoadScreenOpen()) {
+    if (GameOverLoadScreenOpen() || GameOverAlone()) {  // refused, the Continue's load never came, and follow waits for HP
         ++g_saveLoadsAllowed;
-        Log("follow: door lock: our save load to world 0x%02X room 0x%02X door 0x%02X allowed: picked on the Game "
-            "Over load screen; we follow the host to 0x%02X/0x%02X once it's loaded (%u allowed so far)", p->world,
+        Log("follow: door lock: our load to world 0x%02X room 0x%02X door 0x%02X allowed: picked by our player at "
+            "Game Over; we follow the host to 0x%02X/0x%02X once it's loaded (%u allowed so far)", p->world,
             p->room, p->door, g_hostWorld, g_hostRoom, g_saveLoadsAllowed);
         Request(p, fade, mode, flag, extra);
         return;

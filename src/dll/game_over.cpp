@@ -46,6 +46,8 @@
 #include "game.hpp"
 #include "game_over.hpp"
 #include "link_menu.hpp"
+#include "mickey_sync.hpp"
+#include "puppet.hpp"
 #include "scene_sync.hpp"
 
 namespace kh2coop {
@@ -113,6 +115,9 @@ int g_pressTries = 0;                // our own presses of a row that weren't ta
 std::int32_t g_myPick = 0, g_peerPick = 0;
 std::int32_t g_go = 0;               // the pick that runs: its press passes the hold
 std::uint64_t g_listSeen = 0;        // the frame the menu's list input last came through our hook
+std::uint64_t g_hostPlaysSince = 0;  // the host up and playing while our menu waits for its choice
+bool g_alone = false;                // it did, or may: its Continue's room load passes the door lock (GameOverAlone)
+constexpr std::uint64_t kHostPlaysFrames = 10 * 60;  // then our player chooses (your pick 2026-12-23, TODO 1.441)
 std::uint64_t g_blockFrame = 0;      // when our buttons were last blocked
 // shortcut: 10 frames guessed for a held Cross to read as let go before ours counts as a press. Real state: the
 // pad's pressed bits. TODO 8.11.
@@ -305,6 +310,8 @@ int GameOverSyncListInput(std::uintptr_t list, int row) {
     return -1;  // held: the menu stays up and usable
 }
 
+bool GameOverAlone() { return g_alone; }
+
 bool GameOverLoadScreenOpen() {
     bool open = false;
     __try {
@@ -327,6 +334,9 @@ void GameOverSyncFrame() {
         coming = !atMenu && LocalMenuComing();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+    if (g_alone && !atMenu && ReadExe<std::uintptr_t>(game::kGameOver) == 0 && ReadExe<std::uint8_t>(game::kInField) != 0 &&
+        static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot)) > 0)
+        g_alone = false;  // back in play
     g_atMenu = atMenu;
     g_menuSince = atMenu ? (g_menuSince ? g_menuSince : g_frame) : 0;
     g_coming = coming || (atMenu && g_listSeen < g_menuSince);  // a menu not reading its list yet can't pick yet
@@ -410,6 +420,7 @@ void GameOverSyncFrame() {
     if (!atMenu) {
         Unblock("the Game Over menu closed");
         g_step = 0;
+        g_hostPlaysSince = 0;
         return;
     }
     // Our menu is up: the host chooses, also while it's still playing (e.g. as Mickey).
@@ -424,6 +435,17 @@ void GameOverSyncFrame() {
     }
     if (g_blocking && !wait && !g_pending && g_step == 0) {
         Unblock(g_vote ? "both players pick at this Game Over" : "the host is gone: our player chooses");
+        return;
+    }
+    // The host has no Game Over to choose at: ours alone waited for good.
+    PeerPose host;
+    const bool hostPlays = wait && !peerAtMenu && !g_peerComing && !g_pending && !MickeyTheirsOut() &&
+                           AvatarLinkPeerNow(host) && host.hasActor && !host.downed && host.hp > 0;
+    g_hostPlaysSince = !hostPlays ? 0 : g_hostPlaysSince ? g_hostPlaysSince : g_frame;
+    if (g_blocking && hostPlays && g_frame - g_hostPlaysSince > kHostPlaysFrames) {
+        Unblock("the host has been up and playing for 10 s: our player chooses");
+        g_alone = true;
+        g_step = 2;  // not blocked again at this menu
         return;
     }
     if (!g_pending || !MenuReadsList() || g_frame - g_stepFrame < 20 ||
