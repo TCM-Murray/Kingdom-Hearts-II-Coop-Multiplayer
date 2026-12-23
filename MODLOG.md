@@ -6825,3 +6825,52 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
     same DLL inside; besides it and INSTALL.txt, `cutscene_moves.txt` is new in it, with its lines in `mod.yml` (it needs a Build).
   - The editor changed, so `cutscene-editor-215b769.zip` (188 KB), tested unzipped in an empty folder: the hill scene right. Still internal.
   - Git now ignores Windows shortcuts and the editor's `checked.txt`.
+- **Your report during the two-PC test (both PCs on `510d81a0cadf`, this PC the Client, kh2coop_24876): Shang's missions and the 'Help wanted!'
+  posts don't wait for the other player (TODO 1.429 new).** Read from logs only; no bench or install while you play.
+  - Shang's list, by the Client's log: the first two picks were held and agreed (settings 47 at 23:44:13, 48 at 23:45:19), both into 08/02. The third
+    (23:46:37, 08/01 on programs 70) came from the Host's game alone; ours only followed it. No Client pick of it is in this log.
+  - The posts, by the Host's logs of 12-15 (kh2coop_22576, five jobs in 02/06 and 02/07) and 12-17 (kh2coop_15780, 00:09:48, settings 64): 'jumps within
+    this room: runs here only until 1.238'. Same line for each. The list closes through the same call as Shang's (F1545).
+  - Cause: a move into the same room counted as a platform's jump (1.238), whatever version of the room it asked for. A limit noted in our own code.
+    Every room's script (catalog): the same holds for the Struggle, Phil's training, Pooh's games, the carpet and others when started with no scene.
+  - The Client's own pick 'does nothing': by our code (not seen in a log) its game loads the mission alone and, half a second later, room following
+    takes it back to the Host's version.
+  - Fix, general: `SettingsMovesHere` compares the versions (the entry's three programs, L1553) and only the same version, or the room's default one,
+    counts as a jump. Retry (same version) and platforms stay as they were. Built (`3172f01b8963`, a comment changed since), not installed.
+  - Bench: `talk_events` also takes an RC that opens a list, and `--expect-version` checks that nobody goes in after one pick and both do after two.
+  - Debt: `__try` 387, hooks 196, unchanged; `shortcut:` 79 (-1: this limit's note); lines 60,131; no new address.
+- **Your second report (2026-12-23, 00:04): the Client first at the top of the mountain climb locks the Host's game (TODO 1.430 new).** The Host's
+  log (kh2coop_23480) and ours (24876), 08/03 on programs 71.
+  - 23:58:51.761: our Sora walked into exit 19; our game played `mu_event_107` and our mission ended. The Host's game was asked to end its own, did so
+    (23:58:51.023 on its clock), and had no scene. Its log shows no move or scene after that until the title screen at 00:03:23.
+  - 00:00:43: our scene over (112 s), our move to 08/04 refused by the door lock (the Host's still in 08/03): the black screen. It lasted until you
+    closed the game at 00:03:17; the pauses you saw are the Host's, shown to us as the wait screen. Our game never got back in the log.
+  - The walk-in wait covered story areas (spawn group type 3) only, and an exit is type 1. Every room's script: ten exits play a scene; this is the
+    only one with a mission running, as you thought. At four others the old logs show each game playing it as its own Sora walks in, seconds apart.
+  - The Host first works on the version you have: in an older run (client kh2coop_9488, 02:39:49) the Host ended it, skipped the scene, and the
+    Client followed into 08/04 eight seconds later, without seeing the scene.
+  - Fix, general: such an exit counts as a walk-in scene. The game's own check stays (open, walked into); only its settings call is held, and once
+    both stand in it each game runs it. In a mission no black screen: a new line 'Waiting for the other player here.' for the one who waits.
+  - Built (`fd3987478190`, with 1.429), not installed. New bench `door_scene`; it had never run when this was written.
+  - Debt: `__try` 387, hooks 196, `shortcut:` 79, unchanged; lines 60,171 (+40); one new address, in one file.
+- **Your word: all eleven benches (1.429, 1.430) together; the other Sora waits as at the Timeless River's Pete (it did already).** Usual lag. The new
+  DLL on this PC for them; your friend's PC still has `510d81a0cadf`.
+  - FORCED FAILURE CASES on `510d81a0cadf`, both failing as they should: the climb's exit with the Client first (the Host's Sora stays locked), Shang's third
+    mission with the Host first.
+  - On `a927d4b775c0`: the exit with either player first, an exit without a mission (08/0A exit 18), Agrabah's Examine spots: PASS.
+  - A crash of ours: in Shang's third mission with the Host first, the Client's game crashed 16 ms after its own pick (kh2coop_21120, 01:14:09.361,
+    `exe+0x14F79A`, F666's place). This session's `KeepInfo` puts our text up at once when another line of ours was there ('The other player waits'), and the
+    menu's layer was still the current one with its list freed (F1550, L2479). F666's guard covered only the first to pick. `HudTakesBar` in `Info`: never into the
+    menus' layer or a freed list. From the code, `510d81a0cadf` could do it too if the bar closes while the Client is in the list; in no log.
+  - On `cfdaa3e4eaea` (with that guard): Shang's third mission in both orders, his first, a job in the Tram Common (save 7, settings 63 -> programs 198), an
+    ordinary walk-in area (08/0A area 22), and the climb's exit with the Client first again: PASS. The three others weren't run again on it.
+  - The bench's own faults on the way: the ticks came back at the room load (cleared after it now), Shang isn't in 08/01 on programs 4, save 8 is past the
+    jobs, a nudge on the spot doesn't turn Sora (`--walk-to`).
+  - Not covered: both players in the list at the same time.
+  - Debt: `__try` 387, hooks and `shortcut:` 79 unchanged; lines 60,193 (+22); one new address (`kHudMenuLayer`), in `game.hpp`. Commits cb86d3b, be886e7.
+- **Your friend's notes on the cutscene editor (2026-12-23).** 'Only this shot' on by default: done (it remembers being unticked; 'Back to automatic' works for
+  one shot too); self-test OK, not committed until one of you has looked. A camera change, shortcuts to assign, a lock on the picked character: new, so under 'After
+  the Alpha'. The camera should work in the game (a shot's camera is in the scene's script, which our DLL already rewrites); not tried.
+  - Your friend's `cutscene_moves.txt`: your 10 lines unchanged and 24 new ones (`tt_event_002`, `tt_event_007`), all valid, each on a real shot. Drawn with the
+    editor: right. In 2741 to 2816 (the first game's Sora) the second player shows as a second young Sora. Not put into the mod yet.
+- **Docs touched:** TODO 1.429, 1.430, 5.42, What's next, After the Alpha; VERIFIED_OFFSETS F1550, L2479 new; DECISIONS' two waiting rows; README's counts.
