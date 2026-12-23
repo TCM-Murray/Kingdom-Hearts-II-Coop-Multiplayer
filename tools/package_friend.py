@@ -101,25 +101,14 @@ His files are in the "KH2 Coop" folder (roxas\\ and roxas_objentry.yml) and reac
 game only through Mods Manager's Build: both players click Build after copying the
 folder, or that PC shows the joining player as Sora.
 
-New in this build (since the test of 2026-10-12 evening)
-- Shadows: yours no longer lie flat on the floor; they stand, sink and come back up
-  like on the host's screen. They also copy the host's Shadows instead of thinking for
-  themselves.
-- A third health gauge on the right: Donald, Goofy (or the world's allies) and the
-  other Sora now show at the same time.
-- The enemy HP bar on your screen follows the host's numbers.
-- Hits count once. Your hits reach the host's enemies only as your own hits: the
-  host's Sora, the companions and the Hollow Bastion turrets in your game no longer
-  add damage a second time, and the copy of you in the host's game no longer hits
-  for real there either.
-- Final Xemnas: the crash at the end of the game (effects piling up) is fixed on the
-  test bench, and the host's game no longer gets stuck on a white screen during his
-  laser attack.
-- Your Limit on the host's screen: your partner (Mulan, Aladdin, Donald...) now leaves
-  the host's Sora and plays the Limit with the copy of you, then goes back.
-- A crash guard for items used in a fight (seen once on the test bench).
-- Your log gets one line per enemy every quarter second (PARITY=1), to compare with
-  the host's log. Please send the log after playing, as usual.
+New in this build (since the package of 2026-12-22)
+- Shang's third mission and the "Help wanted!" jobs in Twilight Town wait until both
+  of you have picked the same one.
+- An exit that plays a cutscene waits until both of you have walked in, like the other
+  walk-in scenes. The end of the mountain climb in the Land of Dragons is one: it no
+  longer locks the host's game when you get there first.
+- The cutscene changes for the first woods scenes in Twilight Town are in
+  (cutscene_moves.txt).
 
 The host's Sora is an extra fighter beside the party, so Donald and Goofy (or the
 world's allies, like Riku at the end) stay with you.
@@ -130,46 +119,13 @@ the game crashes right away.
 
 What to check this time (together with the host)
 Play normally. When something looks wrong, note the time on your PC's clock and what
-you saw, so it can be found in the logs.
-New this time:
-0. Shadows: fight some (Hollow Bastion has many). On your screen they must stand,
-   sink and come back up when the host's do, and your hits must land. Note the time
-   if one stays flat, underground or in a puddle while it's up on the host's screen.
-A. Three gauges: with Donald and Goofy both in the party, the other Sora's portrait
-   and health show as a third gauge on the right, for each of you.
-B. Enemy HP bar: in a boss fight, the bar on your screen goes down when the host hits
-   too, and matches the host's bar.
-C. Damage: fight a few enemies and a boss together. Enemies shouldn't die
-   suspiciously fast (double damage), and your hits must still hurt them. Note the
-   time if an enemy takes no damage from you.
-D. Final Xemnas, if you get there: play it to the end. Your Xemnas may do his last
-   attacks later than the host's (known); note the time of a crash, a white or black
-   screen that stays, or anything stuck.
-E. Anti Form: if one of you turns into Anti Form (it happens by chance in Drive
-   Forms), note the time. It must end by itself and Donald and Goofy come back.
-F. Your Limit: use a Limit with a world ally (Mulan, Aladdin...). On the host's screen
-   that ally must do the Limit next to the copy of you, not stay with the host's Sora,
-   and go back to the host after it. Known: only one of you can use a Limit with the same
-   ally at a time; the other one's Limit starts once the first has ended.
-Fixed since the last test, please try each:
-1. Summons: in a fight, each of you summons once (Chicken Little, Genie, Stitch or
-   Peter Pan) and lets it end by itself, then once more and picks Dismiss. Before
-   the fix this crashed the host's game. Donald and Goofy must come back after it.
-2. Boss fights: play two or three. The boss must stay on your screen the whole fight
-   (before, with a laggy connection, a boss could vanish right at the start).
-3. Title Screen: the host closes the game during a cutscene; when "Connection lost"
-   shows, you pick Title Screen. You must reach the title screen without a crash.
-   Then the other way round (you close, the host picks Title Screen), then once
-   during normal play. Start again and join as usual.
-Still to look at:
-4. When you're low on health or down: does your Donald heal you, or only call "Sora!"?
-5. A Limit with Donald and one with Goofy, each of you.
-6. If you reach a world where Sora changes (lion in Pride Lands, Halloween Town,
-   Christmas Town, Space Paranoids, Timeless River): does the other Sora look and
-   move right?
-7. If you both go down: Game Over, the host picks Continue, both games go back in.
-Known, no need to report: no other Sora in the big ship fight of the last world; the
-other Sora's copy shows a normal Sora during a Drive Form (forms aren't shown on it).
+you saw, and send the log after playing, as usual.
+1. Shang's list and the "Help wanted!" jobs: one of you picks, the other sees "The
+   other player waits to start an event.", and you go in together once both have
+   picked. Try it with each of you first.
+2. The end of the mountain climb: each of you first, once. The one who waits sees
+   "Waiting for the other player here."; the cutscene then plays for both.
+3. Puzzle pieces: one of you picks one up, and the other's game counts it too.
 
 Who hosts (picked in game, the same files on both PCs)
 - The Host: LOAD (CO-OP) or a Co-op NEW GAME, without joining anyone first. They play
