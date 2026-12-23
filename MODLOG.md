@@ -6992,3 +6992,11 @@ and the crash log now, then a package; the game's version check, hiding personal
 - Commits: 47f4bd7 (symbols), b703c22 (the join code), 3ab48d7 (the crash log), 3a50e62 (version and package), each compiled by itself (59 files).
 - **Docs touched:** TODO 6.17, 6.18 (new), 'What's next', 'After the Alpha'; DECISIONS (the join code, the package's name and numbers); README
   (`JOIN_CODE`, counts); SECOND_RUN. VERIFIED_OFFSETS: nothing, no new game facts.
+- **Two-PC run over Steam on `0.1.0-pre1`, the Land of Dragons, you as the Client (kh2coop_21680 from 20:02; notes up to 20:43, no crash so far):**
+  - **Frame rate:** you saw drops to about 40 in the missions and in Twilight Town, looking down the stairs near the Usual Spot. The game's own steps stayed at 60 in both games. With VSync on
+    the picture was held at 60 on a 165 Hz monitor (Windows' Dynamic refresh rate off too); off, about 900 in the Encampment; you play at 120 now and it stays above 60.
+    At 900 pictures a second the mod still runs 60 steps and sends 17 KB/s. Not tried again: the stairs.
+  - **Short stops in the Client's steps without a room change:** 20:29:03 (08/00) 0.13 s, 20:38:35 (08/04) 0.17 s, 20:40:37 and 20:40:40 (08/05) 0.15 and 0.17 s; cause not known (TODO 6.19).
+    Three of about 6 s (20:06, 20:11, 20:15) are most likely the graphics settings being changed. The Host's game was silent for about 5 s at 20:21, not explained.
+  - The cutscene at 20:32 (`mu_event_106`) ran at about 31 steps a second in both games: likely the scene's own speed.
+  - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.
