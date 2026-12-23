@@ -230,8 +230,15 @@ bool PeerNotBackYet() {
 // Sora down or getting up and the other up, enemies neither wait by the downed one nor stay on it: every enemy's player
 // is the up one (two PCs 2026-12-10: Sephiroth's fire pillars stayed up while he waited). Free roam keeps the wait.
 // Host only (the friend's enemies don't think). 0: not that case; 1: our Sora up; 2: the copy up.
-int MissionUpSora() {
-    if (!AvatarLinkIsHost() || !PuppetCloneActor() || !SceneSyncMissionRunning()) return 0;
+// Not for Final Xemnas (always our Sora: his grab of the copy crashed this game, F196, F302) nor for an enemy holding
+// a Sora (it stays on the one it holds, F446).
+std::uintptr_t AttachedTo(std::uintptr_t a);
+int MissionUpSora(std::uintptr_t enemy) {
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (!AvatarLinkIsHost() || !copy || !SceneSyncMissionRunning()) return 0;
+    char model[33];
+    const std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead);
+    if (IsFinalXemnas(Model(enemy, model)) || AttachedTo(copy) == enemy || (sora && AttachedTo(sora) == enemy)) return 0;
     const bool soraDown = DownedIsDown(), copyDown = PeerNotBackYet();
     static bool told = false;
     if (soraDown == copyDown) {
@@ -301,7 +308,7 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     bool soraUp = !(g_downedAggro && DownedIsDown());
     bool copyUp = copy && !(g_downedAggro && PeerDowned());
     std::uintptr_t want = target;
-    if (g_downedStay && copy && soraUp != copyUp && !MissionUpSora() &&
+    if (g_downedStay && copy && soraUp != copyUp && !MissionUpSora(enemy) &&
         Dist2(enemy, soraUp ? sora : copy) >= kSwapMinDist * kSwapMinDist) {
         std::uintptr_t companion = NearUpCompanion(enemy);
         want = companion ? companion : soraUp ? copy : sora;
@@ -653,7 +660,7 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
         // In a running mission with one Sora down: the up one, for every enemy (TODO 5.5a; a boss of any model, not only
         // the B_ ones below: Sephiroth is N_HB630).
         if (Team(actor) == 2) {
-            if (const int up = MissionUpSora()) {
+            if (const int up = MissionUpSora(actor)) {
                 if (up == 1) return 0;
                 ++g_aiSwaps;
                 return PuppetCloneActor();
@@ -964,7 +971,7 @@ bool g_downedWait = false;
 std::uint32_t g_brainSkips = 0, g_idleSets = 0, g_oneBrainSkips = 0;
 
 bool WaitsForDowned(std::uintptr_t actor) {
-    if (Team(actor) != 2 || MissionUpSora()) return false;
+    if (Team(actor) != 2 || (AvatarLinkIsHost() && SceneSyncMissionRunning())) return false;  // TODO 5.5a: none waits
     auto stats = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorStats);
     if (!stats || *reinterpret_cast<const std::int32_t*>(stats) <= 0) return false;
     if (!reinterpret_cast<PFN_IsActorValid>(ExeBase() + kIsActorValid)(actor)) return false;
