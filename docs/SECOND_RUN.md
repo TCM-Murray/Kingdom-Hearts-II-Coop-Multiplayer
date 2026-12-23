@@ -10,11 +10,13 @@ can't move, or a lost save: stop there, and both send the log.
 
 ## Before you start
 - [ ] Both have the same package and both clicked Build in Mods Manager.
+- [ ] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
 - [ ] The Client joins with Steam's Join Game, once with the game closed and once from the title (7.6).
 - [ ] A new game: NEW GAME, Co-op; the first save shows up in LOAD (CO-OP) (5.40).
 
 ## Anywhere
-- [ ] A puzzle piece: one of you takes it, the other's journal counts it (both) (5.43).
+- [ ] A puzzle piece: one of you takes it; in the other's game its crown goes too, with the message, and the journal counts it
+  (both) (5.43).
 - [ ] A tutorial window closes for both once both have pressed (1.427).
 - [ ] The Party menu: open together, the Host closes first, the Client can still close theirs (1.220).
 - [ ] Both press the same Drive Form at the same moment: only one gets it (1.198).

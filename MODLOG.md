@@ -6933,3 +6933,21 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
 - **Docs touched:** TODO 1.237, 1.342, 1.420, 1.423, 1.431-1.443, What's next; DECISIONS (enemies and a downed player, silence, shared gear, chests, a lone Game
   Over); VERIFIED_OFFSETS F686, F688, F1551-F1553, L2093, L2480; `docs/LIVENESS_INVENTORY.md`; README's counts; new `docs/SECOND_RUN.md`.
 - **Your README edit (2026-12-23):** preparing the Alpha, the second run over Steam only; Prologue to Hollow Bastion 1 played, the Land of Dragons under way.
+- **Your answers (2026-12-23): the co-op saves into Documents, a taken crown gone in both games with a message; the editor's padlock waits for your friend.** Both count
+  as finishing built things (the Alpha's packaging, 5.43), not as new features. Your OK for 6 tests, a new package and the push. Version `78a8fec1c492`.
+  - **Crowns (98d44b3):** the game looks at a piece's bit only when it places the crown, so the one standing stayed. Our hook on the crown's own update (F1554)
+    runs the rest of the game's pickup once the bit is ours. In the logs it's gone 0.1-0.2 s after the other game notes the pickup; the other crown stays. Both
+    screens show 'OBTAINED Daylight Puzzle Piece' (`pieces` run twice: the first run's pictures came too late for the Client's). `other_save`: PASS (after
+    Continue Playing the Client has the Host's pieces only).
+  - **Saves (86165e2):** the first LOAD (CO-OP) copies the old file to Documents, compares it, flushes it to the disk and renames the old one to a backup. A skeptic
+    found no way to lose a save, but one to an empty list: the new file gone later (OneDrive switched off, say). Refused now, as long as the backup is there;
+    also a power cut right after the move, two copies moving at once, and a Windows name the game's paths can't hold.
+  - `moved`: moved, identical, nothing moved at the second start. FORCED FAILURE CASES: the new file taken away (refused, nothing made) and `move_fail`, the new
+    folder blocked (the old saves open, unchanged). The first version of these only opened the file; run again with save 10 loaded after the move. PASS.
+  - `where` (the title only, no test folder): the real Documents folder named, your files untouched. `save` (a co-op new game saved and loaded): PASS.
+  - A copy of your co-op file is in `build/backup_coop_saves/2026-12-23/`, checked byte for byte. Your real one moves at your next LOAD (CO-OP).
+  - Debt: lines 60,440 -> 60,579; hooks +1 (the crown's update: the game never looks at the bit again once a crown stands); `__try` 387, `shortcut:` 78, private
+    `Read` 0, addresses declared in 2+ files 0: unchanged.
+- **Friend package:** `dist/friend-pc-78a8fec1c492.zip` (73 MB), instead of `f023533c2cfc`; only the DLL and INSTALL differ. This PC has the same version. Pushed on your OK.
+- **Docs touched:** TODO 5.43, 5.45, What's next; DECISIONS (crowns, the save folder); VERIFIED_OFFSETS F1554, L2096, L2481 and their rows; README (LOAD (CO-OP),
+  counts); SECOND_RUN; INSTALL's text.

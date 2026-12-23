@@ -496,6 +496,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x4158C0` | `kSpawn` | `48 89 5C 24 10 48 89 6C 24 18` | hook | mickey_sync.cpp |
 | `exe+0x416030` | `kMickeyLastHpLeave` | `48 89 5C 24 08 57 48 83 EC 30 48 8B D9` | checked | mickey_sync.cpp |
 | `exe+0x416100` | `kMickeyLeave` | `48 89 5C 24 08 57 48 83 EC 30 48 8B F9` | hook | mickey_sync.cpp |
+| `exe+0x41AD30` | `kCrownUpdate` | `48 89 74 24 10 57 48 83 EC 50 48 8B 35` | hook | story_sync.cpp |
 | `exe+0x41B400` | `kAiRun` | `48 8B C4 55 53 56 57 41 54` | hook | aggro.cpp |
 | `exe+0x41DBF0` | `kScriptRoll` | `69 05 C6 59 33 00 CD 0D 01 00` | checked | gummi_flight.cpp |
 | `exe+0x41E1C0` | `kAiFxKill` | `40 53 48 83 EC 20 48 8B D9` | hook | downed.cpp |
@@ -2394,6 +2395,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1512 | World Map talks come from the world-flag queue: with flag 13 (talk 508) set in `save+0x4038` and queued at `save+0x4058`, the count `save+0x4157` read 0 about 3.8 s after the warp and the map played an event. A game without the queued id drained its queue and played none. | two-copy bench `test_world_share.py map_talk` | 2026-12-21 |
 | F1513 | A new game, right after the opening scenes, shows no command menu, and Triangle on a save point opens nothing (02/02, 04/06, 08/00). With a later save's `save+0x10` to `save+0x4200` written into it before a warp, the save menu opened. | bench `test_new_game.py save` | 2026-12-21 |
 | F1514 | A warp with door 0x63 puts the player on the room's save point, as a save's load does (02/02, 04/06, 08/00). | bench `test_new_game.py save` | 2026-12-21 |
+| F1554 | A standing puzzle crown runs `exe+0x41AD30(class, crown)` each frame. `crown+0xC00` = its row {u8 picture, u8 piece, u16 message}, `crown+0xBF8` = its shine. The rest of its pickup can be run from there with Sora far away: `exe+0x1595D0(text)` shows the 'OBTAINED' line, then the crown is gone. | two-copy bench test_world_share pieces, screenshot | 2026-12-23 |
 
 ### Gummi Ship and World Map
 
@@ -3402,7 +3404,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The room-start save snapshot:** (L2093): Confirmed: a Continue undoes the bag and the chests, see F1553. The code: at room start `exe+0x152CD0` / `exe+0x152F40` call `exe+0x3A0660`, which copies the whole save to `exe+0x29FB580` (`exe+0x39FF70`); the retry path `exe+0x152A90` restores it (`exe+0x3A0580`) and calls CommitLocation again. Source: Ghidra, 2026-12-23. To verify: a hook on both calls.
 - **What a new game clears:** (L2094): `exe+0x152030` zeroes `save+0x2400`-`0x243F`, `+0x24A0`-`0x24EF`, `+0x4038`-`0x4057` and `+0x4157`-`0x4197` (not the queue body `+0x4058`-`0x4156`); `exe+0x3DF060` then sets world flag 0; `exe+0x2E38D0` fills `+0x4E20`-`0x559F` with 0xFF. Source: Ghidra, 2026-11-25. To verify: a new game's save.
 - **The story script's u16 pairs:** (L2095): the setter's ops 2-5 write two u16 at `save+0x1EF8` + 4 x DSA index (`exe+0x3F0430`, only from `exe+0x39AFC0`), 146 DSA entries to `+0x213F`; the story copy's `{0x1EF0, 0xE0}` stops at `+0x1FCF` (DSA 0-53), and 40 differing bytes in the co-op saves are pairs of DSA 58-120. Source: Ghidra, co-op saves, 2026-11-25. To verify: copy to `+0x22F7` and diff the saves.
-- **Jigsaw pieces:** (L2096): Confirmed: the bits, and that a taken crown doesn't appear, see F1511. Lead: the pickup `exe+0x41AD30` sets the bit through `exe+0x3E7570(entry)`, trap 1/364 trap_jigsaw_get through `exe+0x3E7290(picture, piece)`; `exe+0x3E75A0` tests it at the crown's spawn (`exe+0x41AC80`). Source: Ghidra, OpenKH, 2026-11-25. To verify: hook the pickup.
+- **Jigsaw pieces:** (L2096): Confirmed: the bits, and that a taken crown doesn't appear, see F1511. Lead: the pickup `exe+0x41AD30` (L2481) sets the bit through `exe+0x3E7570(entry)`, trap 1/364 trap_jigsaw_get through `exe+0x3E7290(picture, piece)`; `exe+0x3E75A0` tests it at the crown's spawn (`exe+0x41AC80`). Source: Ghidra, OpenKH, 2026-11-25. To verify: hook the pickup.
 - **Jigsaw board and reward:** (L2097): the board is `save+0x4E20` + picture x 0xC0 + slot x 4 (piece id, rotation); a solved picture sets its bit in the u16 `save+0x4E1C`, and the menu (state 0x20, `exe+0x33E080`) gives the reward with `exe+0x3C3F00`. Per player, outside every area we copy. Source: Ghidra, co-op saves, 2026-11-25. To verify: solve one picture on a bench.
 - **The save CRC table:** (L2098): `exe+0x325E20` builds F119's table with 255 shifts per entry (poly 0x04C11DB7), as OpenKH's SaveDataFactory.cs does; with it all 98 records of both co-op files check offline, so a record copied between files can be re-signed. Source: Ghidra, OpenKH, offline check, 2026-11-25. To verify: load a re-signed file on a bench.
 - **The container's per-account block:** (L2099): file bytes 0x60-0x15F of a co-op save file differ in every byte between the two players' files and stay the same across one account's saves; our co-op loader refuses a file whose header isn't this account's (coop_save.cpp). Source: byte diff of the two co-op files, 2026-11-25. To verify: load the other account's file on a bench.
@@ -3416,6 +3418,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **NEW GAME's window: busy check and box:** (L2443): Confirmed: the busy check gates the teardown, and a third line fits, see F1500. Not checked: it checks only the game's six sprites and two lists; the box is fixed art (groups 0x1C open, 0x1D idle). Source: Ghidra 2026-12-21 (research agent). To verify: a log of the busy check's parts.
 - **The save's HUD row:** (L2450): `save+0x4199` (u8, 0 = none) is likely the id of the row that turns HUD parts on and off, the command menu among them: `exe+0x3F0B70` looks it up in `*exe+0x2AE5B58` without a null check, and `00progress.bin`'s op 15 writes it and applies the row (`exe+0x3F0C00`). Source: Ghidra, 2026-12-21. To verify: write the byte alone on a new game, then load a room.
 - **What the game does after a failed save:** (L2480): `exe+0x100340` leaves the size or a negative result at `exe+0x79CC20`; any other than success makes the save menu (`exe+0x2E8930`, `exe+0x2E9B00`) show its failure box. After a failed file write it takes the entry out (`exe+0x1004D0`), which with no such entry shifts the whole table by one. Source: Ghidra, 2026-12-23. To verify: a write made to fail on a copy of the file.
+- **A puzzle crown's update and pickup:** (L2481): Confirmed: see F1554.
 
 ### Gummi Ship and World Map
 
@@ -3572,6 +3575,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x156770` | `kRoomReady` | section 1 |  |
 | `exe+0x156C90` | `kFadeIn` |  | L26 |
 | `exe+0x159550` | `kItemWindow` | section 1 | L135 |
+| `exe+0x1595D0` | `kInfoLine` |  | F1554 |
 | `exe+0x159650` | `kSetParent` |  | L2189 |
 | `exe+0x164C60` | `kCameraSet` |  | F34, F207 |
 | `exe+0x166BA0` | `kSpriteShow` | section 1 | F1497, L2445 |
@@ -3670,6 +3674,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2B8D60` | `kSummaryBuild` | section 1 | F1500, L2436 |
 | `exe+0x2B9200` | `kWindowBusy` | section 1 | F1500, L2443 |
 | `exe+0x2BD510` | `kMakeEffect` |  | F49, F157, F394, L178, L260 |
+| `exe+0x2BE6A0` | `kEffectFade` |  | F1554, L2216 |
 | `exe+0x2BE8A0` | `kStopEffect` |  | F217, F268, F313, F315, F713, L13, L120, L259, L260 |
 | `exe+0x2BE8E0` | `kFadeEffect` |  | F217, F314, L1563 |
 | `exe+0x2C28E0` | `kFxStep` |  | F49, F50, L120 |
@@ -3896,6 +3901,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x416100` | `kMickeyLeave` |  | F33, F35, F47, F1160 |
 | `exe+0x419930` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
 | `exe+0x419D70` | `kRevengeEntries` | section 1 | F884, F885, L2052 |
+| `exe+0x41AD30` | `kCrownUpdate` |  | F1554 |
 | `exe+0x41B400` | `kAiRun` |  | F82, F107, F139, F140, L81, row `exe+0x42D540` |
 | `exe+0x41F768` | `kRecycleReturn` | section 1 | F1168 |
 | `exe+0x421CE0` | `kFly` | section 1 | F1083 |

@@ -6,7 +6,7 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-23)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **Both PCs on `f023533c2cfc`** (this PC has it): your friend installs `friend-pc-f023533c2cfc.zip` and clicks Build.
+1. **Both PCs on `78a8fec1c492`** (this PC has it): your friend installs `friend-pc-78a8fec1c492.zip` and clicks Build. The first LOAD (CO-OP) moves each PC's co-op saves to Documents (5.45).
 2. **Go on with the second run on two PCs,** from the Land of Dragons' second morale mission (1.426, fixed since), with `docs/SECOND_RUN.md` beside you: what to look at, world by world.
 3. **Fix what the run finds,** crashes, soft locks and lost saves first; then the Alpha.
 
@@ -640,8 +640,9 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [~] **5.40 P1. NEW GAME asks Single Player or Co-op** (your design 2026-12-21, DECISIONS): our Play Style page first, then Game Mode, Vibration and the summary with three lines; Co-op starts in the co-op save file, empty until a co-op save. `tools/test_new_game.py` PASS, a save from a Co-op NEW GAME landing in LOAD (CO-OP) included (MODLOG 117); video approved by you. **Next:** two PCs; THEATER's place is open.
 - [x] **5.41 P2. A damaged co-op save file freezes the game** (bench 2026-12-21, F1495): a cut-short file froze it for good once Co-op was picked. **Done** (97652f2): our DLL refuses a co-op file smaller than the save data (F1501) before the game opens it, for NEW GAME Co-op and LOAD (CO-OP); bench `test_new_game.py` PASS. Not covered: a full-size file with damaged bytes. A 0-byte file is refused too (the game would delete it): delete it by hand.
 - [~] **5.42 P2. A cutscene editor outside the game, to place Roxas by hand** (DECISIONS). **Built** (MODLOG 117 to 122; 3cf97cd to e68bfd4): place, mirror or hide anyone; spots and close-ups by picture; other animations for Roxas; characters on the map's floor, in the game too (F1544; benches PASS); a download, internal for now. 'Only this shot' starts on, a padlock keeps the mouse to one character (b71635c). **Next:** try the padlock. Limit: a move over a cut keeps its first place.
-- [~] **5.43 P1. Puzzle Pieces aren't shared** (your report, two PCs 2026-12-21). Built: shared both ways and never removed; after Continue Playing the host's replace the friend's (F1511, DECISIONS). Two-copy benches PASS (MODLOG 117). A crown the other player took stays until the next room load; picking it again gives nothing. **Next:** two PCs: one pickup each.
+- [~] **5.43 P1. Puzzle Pieces aren't shared** (your report, two PCs 2026-12-21). Built: shared both ways and never removed; after Continue Playing the host's replace the friend's (F1511, DECISIONS); two-copy benches PASS (MODLOG 117). Your word 2026-12-23: a crown one takes goes in both games at once, with the game's own message. **Built** (98d44b3), two-copy bench PASS (MODLOG 122). **Next:** two PCs, one crown each.
 - [x] **5.44 P2. A false 'CUTSCENE MOVES DIFFER' in the log** (bench `shot_loop`, MODLOG 122). After the file changed while both games run, one reads it about 0.1 s before the other as a cutscene starts, and the old hash that comes in between is logged as a difference. Only a log line. **Done** (b2c7e59): logged only when two packets in a row differ; `shot_loop` and `broken` PASS.
+- [~] **5.45 P1. The co-op saves live in the game's folder, apart from everything else** (your word 2026-12-23): now `Documents\My Games\KINGDOM HEARTS HD 1.5+2.5 ReMIX\KH2 Coop`. The first LOAD (CO-OP) copies the old file there, compares it and keeps the old one as a backup; if that fails the old folder stays in use. **Built** (86165e2), benches PASS (MODLOG 122). **Next:** both PCs' first LOAD (CO-OP).
 
 ---
 
