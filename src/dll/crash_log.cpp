@@ -1,7 +1,7 @@
 // Crash logger: when the game hits a fatal exception, write where it happened
 // to our log so a crash becomes a clue. A vectored handler sees exceptions
 // first (before the game's own handlers), so it also logs ones that something
-// later recovers from; those are marked "first-chance". Capped per run.
+// later recovers from; those are marked "first-chance". Each place once per 10 s.
 
 #include <windows.h>
 
@@ -21,8 +21,39 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace kh2coop {
 namespace {
 
-LONG g_logged = 0;
-constexpr LONG kMaxLogged = 20;
+// The places that faulted, each logged once per 10 s: a cap on all of them together was used up by one place the game
+// recovers from (36 kept logs), and a later crash of another kind left nothing. No lock, as g_ownSeen: two threads
+// faulting at the same moment can at worst log a place twice or lose a count.
+struct Place {
+    std::uintptr_t rip;
+    DWORD code;
+    std::uint64_t at;      // last logged
+    std::uint32_t since;   // times since then: the first few get one short line, as one of them can be the fatal one
+};
+Place g_places[64];
+constexpr std::uint64_t kPlaceQuietMs = 10000;
+constexpr std::uint32_t kShortLines = 5;
+
+// Whether to log this fault in full now; *before = how often its place faulted since the last time it was.
+bool LogPlace(std::uintptr_t rip, DWORD code, std::uint32_t* before) {
+    const std::uint64_t now = GetTickCount64();
+    Place* p = g_places;
+    for (Place& q : g_places) {
+        if (q.at && q.rip == rip && q.code == code) {
+            p = &q;
+            break;
+        }
+        if (q.at < p->at) p = &q;  // else the free one, or the one logged longest ago
+    }
+    const bool known = p->at && p->rip == rip && p->code == code;
+    if (known && now - p->at < kPlaceQuietMs) {
+        *before = ++p->since;
+        return false;
+    }
+    *before = known ? p->since : 0;
+    *p = {rip, code, now, 0};
+    return true;
+}
 
 // Stack overflow: the loop that ran away shows up as the same few return
 // addresses repeated thousands of times, so count exe return addresses over
@@ -244,8 +275,16 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
         code != EXCEPTION_PRIV_INSTRUCTION)
         return EXCEPTION_CONTINUE_SEARCH;
     if (!(own || clr || depth)) Describe(c->Rip, where, sizeof(where));
-    if (InterlockedIncrement(&g_logged) > kMaxLogged) return EXCEPTION_CONTINUE_SEARCH;
+    std::uint32_t before = 0;
+    if (!LogPlace(c->Rip, code, &before)) {
+        if (before <= kShortLines)
+            Log("  again at the same place: code 0x%08lX at %s, thread %lu, address 0x%llX", code, where, GetCurrentThreadId(),
+                info->ExceptionRecord->NumberParameters >= 2
+                    ? static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[1]) : 0ull);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     Log("CRASH (first-chance) code 0x%08lX at %s, thread %lu", code, where, GetCurrentThreadId());
+    if (before) Log("  the same place faulted %u more times since it was last logged", before);
     if (code == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2)
         Log("  %s address 0x%llX", info->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
             static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[1]));
@@ -428,6 +467,17 @@ void KeepCrashLoggerFirst() {
     if (g_handler) RemoveVectoredExceptionHandler(g_handler);
     g_handler = AddVectoredExceptionHandler(1, OnException);
     NoteClrLoaded();
+}
+
+// The test command `fault <times>` (tools/kh2cmd.py): one fault again and again, then another, all recovered from. Both
+// must be in the log. Not access violations: the .NET runtime can die on those (F335).
+void CrashLogTest(int times) {
+    for (int i = 0; i <= times; ++i) {
+        __try {
+            RaiseException(i < times ? EXCEPTION_ILLEGAL_INSTRUCTION : EXCEPTION_INT_DIVIDE_BY_ZERO, 0, 0, nullptr);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
 }
 
 void InstallCrashLogger() {

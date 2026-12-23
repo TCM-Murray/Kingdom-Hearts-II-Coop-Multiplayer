@@ -315,9 +315,12 @@ void DevCommand(const char* buf, int n, const sockaddr_in& from) {
         LinkMenuDebug(cmd + 4, CmdLine, &r);
     } else if (std::strncmp(cmd, "live", 4) == 0 && (cmd[4] == ' ' || !cmd[4])) {  // the liveness registry (8.15)
         live::Debug(cmd + 4, CmdLine, &r);
+    } else if (std::strncmp(cmd, "fault ", 6) == 0) {  // the crash log's test (crash_log.cpp)
+        CrashLogTest(std::atoi(cmd + 6));
+        CmdLine("raised", &r);
     } else {
         CmdLine("error: unknown command (ping, actors, actor <address hex>, act <address hex> <act name>, menu ..., "
-                "live ...)", &r);
+                "live ..., fault <times>)", &r);
     }
     std::snprintf(text, sizeof(text), "end %d", r.lines);
     CmdLine(text, &r);

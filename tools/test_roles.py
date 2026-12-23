@@ -19,6 +19,7 @@ Usage: py tools/test_roles.py <case> [<case> ...]
            packets are held back for 16 s: the stranger can't take the place with a wrong code, nor with the held ones,
            which the Host never had; and the friend is back by itself.
   restart  [normal run] the Client's game closes and comes back, then the Host's: linked again both times.
+  fault    [FORCED FAILURE CASE] one fault 25 times, then another one: both are in the crash log.
 B's LISTEN is the one line that differs besides LOCAL_IP: two copies on one PC can't share a port.
 Screenshots and verdicts: build/bench/roles/.
 """
@@ -36,6 +37,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench  # noqa: E402
+import kh2cmd  # noqa: E402
 import scene  # noqa: E402
 import test_new_game as ng  # noqa: E402
 
@@ -57,6 +59,7 @@ CASES = {
     "stranger": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1:27711", "KH2COOP_DIAG_HUD=1"], "[normal run]",
                  "a script plays a stranger who wants the friend's place"),
     "restart": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1"], "[normal run]", "each game closes once and comes back"),
+    "fault": (("A",), LOCAL, "[FORCED FAILURE CASE]", "faults made by a test command"),
     "bad_text": (("B",), ["KH2COOP_PEER=local", "KH2COOP_LOCAL_IP=not an address"], "[FORCED FAILURE CASE]", "the Host's IP is no address"),
 }
 
@@ -186,6 +189,20 @@ def restart(copies, checks):
                        last_number(other, "avatar link: ", " packets refused") < 500))
 
 
+def fault(c, checks):
+    answer = kh2cmd.query(bench.COPIES["A"]["debug"], "fault 25", 5)
+    checks.append(("the faults were made", answer == ["raised"]))
+    c.game.pad.send(ms=2000)
+    checks.append(("the repeated one is logged once, then 5 short lines", count(c, "CRASH (first-chance) code 0xC000001D") == 1
+                   and count(c, "again at the same place: code 0xC000001D") == 5))
+    checks.append(("the other one after it is logged too", count(c, "CRASH (first-chance) code 0xC0000094") == 1))
+    c.game.pad.send(ms=10500)
+    kh2cmd.query(bench.COPIES["A"]["debug"], "fault 3", 5)
+    c.game.pad.send(ms=1000)
+    checks.append(("10 s later the same place is logged again, with its count", count(c, "the same place faulted 24 more times") == 1))
+    c.crash = None if c.alive() else c.crash
+
+
 def roles(c):
     c.lines()
     return [line.rsplit("role ", 1)[1].split()[0] for line in c.all if "avatar link: role HOST" in line
@@ -289,6 +306,9 @@ def run(case):
             checks.append(("the link is off", said(c, "avatar link: OFF: JOIN_CODE in kh2coop.ini is empty", 5)))
             checks.append(("the Host is told", said(c, "scene sync: INFO line 13 shown", 40)))
             c.game.pad.send(ms=1500)
+        if case == "fault":
+            scene.load_slot(c.game, SLOT)
+            fault(c, checks)
         if case in ("bad_ip", "bad_text"):
             scene.load_slot(c.game, SLOT)
             c.game.pad.send(ms=20000)

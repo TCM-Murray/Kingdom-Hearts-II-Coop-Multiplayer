@@ -157,6 +157,7 @@ void* RealForegroundWindow();
 
 // Logs fatal exceptions (location, registers, rough call chain) to our log.
 void InstallCrashLogger();
+void CrashLogTest(int times);  // test command: the same fault `times` times, then another one
 void KeepCrashLoggerFirst();  // re-adds the handler in front of any added since
 void CrashLoggerFrame();  // from OnFrame: notes clr.dll once loaded; logs the frame thread and its stack, once
 
