@@ -70,6 +70,7 @@
 #include "common.hpp"
 #include "game.hpp"
 #include "link_menu.hpp"
+#include "scene_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -240,6 +241,8 @@ bool g_lastChestsValid = false;
 std::uint16_t g_owed[16];  // chest bits whose item we still give, once in a room (our own bit wasn't set when the
                            // block came; a room load's copy may set it before)
 int g_owedCount = 0;
+std::uint8_t g_late[kChestsSize];  // chests the host's save had open and ours didn't when its story was copied over ours:
+bool g_lateAny = false;            // opened while we weren't there, or lost with our unsaved game; items still to give
 std::uint32_t g_copies = 0, g_given = 0;
 struct Mine {
     std::uint16_t bit;
@@ -552,7 +555,7 @@ void OnBlock() {
                 n <= kMaxNewChests)
                 fresh[n++] = static_cast<std::uint16_t>(bit);
         if (n > kMaxNewChests) {
-            Log("story sync: the host's block %u has more than %d new chests (another save?): no items for them",
+            Log("story sync: the host's block %u has more than %d new chests (another save?): their items come at our next room load",
                 g_hostGeneration, kMaxNewChests);
         } else {
             for (int i = 0; i < n; ++i) {
@@ -653,6 +656,57 @@ void GiveOwed() {
     if (!g_owedCount || !MayGive()) return;
     for (int i = 0; i < g_owedCount; ++i) GiveChest(g_owed[i], "the host");
     g_owedCount = 0;
+}
+
+// Before the host's chests are copied over ours (your pick 2026-12-23, TODO 1.440).
+void OweLate(const std::uint8_t* ours) {
+    const std::uint8_t* chests = g_hostBlock + ChestsInBlock();
+    for (std::uint32_t bit = 1; bit < kChestsSize * 8; ++bit) {
+        if (!Has(chests, bit) || Has(ours, bit)) continue;
+        bool owed = false;
+        for (int i = 0; i < g_owedCount; ++i) owed |= g_owed[i] == bit;
+        if (owed) continue;
+        g_late[bit / 8] |= static_cast<std::uint8_t>(1 << (bit % 8));
+        g_lateAny = true;
+    }
+}
+
+// After the copy: a chest whose item is still to come stays shut in our save until it's given. The game keeps a copy of the
+// save at each room's start, and a Continue puts it back (L2093): with the chest open there and the item not, it was gone.
+void ShutUngiven() {
+    auto* chests = reinterpret_cast<std::uint8_t*>(Save() + kChestsOffset);
+    for (std::uint32_t i = 0; i < kChestsSize; ++i) chests[i] &= static_cast<std::uint8_t>(~g_late[i]);
+    for (int i = 0; i < g_owedCount; ++i) chests[g_owed[i] / 8] &= static_cast<std::uint8_t>(~(1 << (g_owed[i] % 8)));
+}
+
+// All at once into the bag, with one line: an item window each would take seconds per chest.
+void GiveLate() {
+    if (!g_lateAny || !MayGive() || !SceneSyncHudTakesBar()) return;
+    int given = 0, full = 0;
+    for (std::uint32_t bit = 1; bit < kChestsSize * 8; ++bit) {
+        if (!Has(g_late, bit)) continue;
+        bool unreadable = false;
+        std::uint16_t item = 0;
+        const std::uintptr_t row = ChestRow(static_cast<std::uint16_t>(bit), &unreadable);
+        if (unreadable || (row && !ReadAny(row + 2, &item))) return;  // next frame; those given are taken off below
+        g_late[bit / 8] &= static_cast<std::uint8_t>(~(1 << (bit % 8)));
+        if (OurChest(static_cast<std::uint16_t>(bit))) continue;  // another save of ours is loaded by now
+        MarkChest(static_cast<std::uint16_t>(bit));
+        if (!row) continue;  // no chest has this bit
+        const bool added = g_itemAdd && g_itemAdd(item, kToBag, 0);
+        if (const std::uintptr_t chest = ChestActor(row)) PlayOpening(chest);
+        ++(added ? given : full);
+        Log("story sync: chest %u, opened without us: its item 0x%X %s", bit, item, added ? "is ours" : "did NOT fit");
+    }
+    g_lateAny = false;
+    g_given += given;
+    if (!given || !g_infoBar) return;
+    static std::uint8_t text[64];
+    char line[64];
+    std::snprintf(line, sizeof(line), given == 1 ? "You got an item from a chest you missed." :
+                  "You got %d items from chests you missed.", given);
+    LinkMenuEncode(line, text, sizeof(text));
+    g_infoBar(text);
 }
 
 void SendChest(std::uint16_t bit) {
@@ -838,6 +892,7 @@ void __fastcall HookCommitLocation(void* packet) {
                 Gather(ours);
                 std::uint32_t perArea[kAreaCount];
                 std::uint32_t total = Differ(ours, g_hostBlock, perArea);
+                if (!g_accepted) OweLate(ours + ChestsInBlock());
                 std::uint32_t at = 0;
                 bool worldOk = WorldKnown(g_hostBlock + InBlock(kWorldOffset));
                 if (!worldOk) {
@@ -856,6 +911,7 @@ void __fastcall HookCommitLocation(void* packet) {
                     for (std::uint32_t i = 0; i < kPiecesSize; ++i) pieces[i] |= ours[InBlock(kPiecesOffset) + i];
                 }
                 for (int i = 0; i < g_mineCount; ++i) MarkChest(g_mine[i].bit);  // not in the host's block yet
+                ShutUngiven();
                 ++g_copies;
                 if (g_accepted) Log("story sync: Continue Playing: the host's story is ours now");
                 g_accepted = false;
@@ -1000,6 +1056,7 @@ void StorySyncFrame() {
             ShowNote();
         } else {
             GiveOwed();
+            GiveLate();
             ResendMine();
             SendPieces();
             if (g_frame % kCheckFrames == 0 && InRoom()) CheckSave();

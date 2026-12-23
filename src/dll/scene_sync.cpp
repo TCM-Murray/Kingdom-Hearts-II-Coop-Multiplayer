@@ -1317,6 +1317,8 @@ void SceneSyncFrame() {
             g_held, g_asks, g_eventHolds, g_eventRuns, g_eventCancels);
 }
 
+bool SceneSyncHudTakesBar() { return HudTakesBar(); }
+
 void SceneSyncOnPeerRestart() {
     g_sawGo = false;          // else a first go numbered as the last one is dropped (TODO 1.420)
     g_theirs.valid = false;  // it waits for nothing any more
