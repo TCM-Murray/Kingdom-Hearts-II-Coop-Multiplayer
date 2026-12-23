@@ -1451,6 +1451,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1392 | Data Lexaeus's attach (1/18, part 16386) leaves the held Sora's place `+0x670` at (0, 0, 0) in the host's game; during an attach it is the offset from his bone. Our client's held stream wrote the pre-grab place there while waiting for the first sample: body drawn 238 and ~510 off (our DLL). | two-copy bench, guard on/off runs | 2026-12-17 |
 | F1393 | In the kept host logs' grab traces (17 grabbers), a held copy drawn away from its place `+0x670` always had that place at (0, 0, 0), its attach offset, except `B_LK120`'s at (70, 0, 0); no offset changed within a hold. | host log survey, grab traces | 2026-12-17 |
 | F1522 | A boss can come off the Sora it is attached to with no `trap_obj_detach` (1/102): in one fight Data Roxas (`B_EX390`) made six attaches (1/18) on a Sora and no 1/102. How he comes off is not known. The attach handle, `actor+0x6A0` (F243), does show it. | two-PC logs of 2026-12-05, both games | 2026-12-22 |
+| F1559 | A push on Beast's Castle's wardrobe (`N_BB080_BTL`, command 53) lasts 64 frames in motion 253. Each further press sets what is left to at least 30 frames; at 0 its script detaches Sora. | Its script (OpenKh Bdxio) and a two-PC run, Client log | 2026-12-23 |
+| F1560 | The wardrobe answers command 68 (the failed 'Awake') about 0.2 s after the press with a hit of 0 damage and reaction 4 (knockback). | Two-PC run, Client log, 4 presses | 2026-12-23 |
 
 ### Party, companions and Limits
 

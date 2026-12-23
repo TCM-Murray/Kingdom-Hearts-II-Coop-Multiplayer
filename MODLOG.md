@@ -7009,4 +7009,8 @@ and the crash log now, then a package; the game's version check, hiding personal
   - Your friend's question while you play: Roxas's other models, read from the game's files only (F1420 corrected: it missed the coat bodies; F1556, F1557). Nothing converted or tried in the game.
   - **21:15:57: the Host's game gone (an AMD driver crash, your word, not the mod).** You had stayed in with the newer story, so you came back as the Host (kh2coop_25084, from 21:16:55) and your friend joined as the Client at
     21:19:40: the swap by hand works, and the story came across. Not the Gummi mission you had cleared together at 21:12 (route 1, Mission 1, Stardust Sweep): path open, mission not done in your friend's game (TODO 5.47, F1558).
+  - **The wardrobe (05/08, `N_BB080_BTL`, kh2coop_27876, you as the Client, 21:55 to 21:58; your report: the push breaks off, the Host's doesn't; no knockback after the failed 'Awake').** Nine of the Client's pushes: all
+    1.30 to 1.33 s long, 1.05 to 1.07 s of it in motion 253 (eight of nine), with 0 to 7 presses sent meanwhile: the script's 64 frames with no press counted (F1559). In the log of 2026-11-01 (host kh2coop_22300) such repeats ran.
+    `66c8d91` (2026-12-07) refuses repeats while held; the Host's log, not here yet, should say 'the friend's repeat of command 53 ... not run'. TODO 1.444.
+    'Awake' (68) four times: the hit came (0 damage, reaction 4), its knockback dropped by our own rules: once 'the host's script holds our Sora', three times 'the press came first' (TODO 1.445, F1560).
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.

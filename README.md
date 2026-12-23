@@ -36,8 +36,8 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 82 | 3 | 0 |
-| P1 (changes what happens) | 216 | 58 | 61 |
-| P2 (looks or sounds, or rare) | 55 | 29 | 89 |
+| P1 (changes what happens) | 216 | 58 | 62 |
+| P2 (looks or sounds, or rare) | 55 | 29 | 90 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
