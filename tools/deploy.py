@@ -16,6 +16,7 @@ printed until the built output has them.
 openkh_mod/cmd_other_sora.yml (TODO 3.17's two target-row commands) is a patch of the game's 03system.bin: only a
 Mods Manager Build makes it, so the built output can't get it from here (a reminder is printed when it's missing).
 """
+import hashlib
 import pathlib
 import shutil
 import subprocess
@@ -29,6 +30,11 @@ subprocess.run([CMAKE, "-S", ROOT, "-B", ROOT / "build", "-G", "Visual Studio 17
                check=True, stdout=subprocess.DEVNULL)
 subprocess.run([CMAKE, "--build", ROOT / "build", "--config", "Release"], check=True)
 dll = ROOT / "build" / "Release" / "kh2coop.dll"
+# This build's symbols, kept by its hash (the F3 panel's "build", the log and INSTALL.txt have it): they fit no other build.
+symbols = ROOT / "build" / "symbols" / hashlib.sha256(dll.read_bytes()).hexdigest()[:12]
+symbols.mkdir(parents=True, exist_ok=True)
+shutil.copy2(dll, symbols / dll.name)
+shutil.copy2(dll.with_suffix(".pdb"), symbols / "kh2coop.pdb")
 
 labels = ROOT / "build" / "mod_assets" / "labels"  # title LOAD (CO-OP) textures (tools/make_title_label.py)
 if labels.exists():
