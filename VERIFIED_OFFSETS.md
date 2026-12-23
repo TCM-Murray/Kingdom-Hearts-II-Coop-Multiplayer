@@ -20,6 +20,8 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 
 | Address | Name in code | What it does | Type | How verified | Date |
 |---|---|---|---|---|---|
+| `exe+0x100340(fd, data, size)` | `kCardWrite` | Writes one memory-card file into the open container (F119); hooked to refuse a save with no record left (F686) | fn | bench `test_new_game.py`, full co-op file | 2026-12-23 |
+| `exe+0x100E50(container, name)` | `kFindEntry` | The record with that name, else the first empty one, else -1 (F686) | fn | bench `test_new_game.py`, full co-op file | 2026-12-23 |
 | `exe+0x105810` / `*(exe+0x79CF00)` | `kInputCollector` | Input collector (takes the input struct) / input struct: raw slot i at +0x18 + i*0x44 (u16 buttons PS2 layout, u8 right X/Y, u8 left X/Y, 0x80 = centred), +0x14 controller count, +0x129C index of the controller swapped into slot 0 | fn / struct | MinHook on 0x105810 (prologue `4C 8B DC 56 48 81 EC F0 00 00 00`): pad assignment, virtual pads and input injection/blocking (pause and Game Over sync) all… | 2026-10-04 |
 | `exe+0x133480(out, x, y)` |  | The game's own stick read (called by the XInput pad callback `exe+0x134D10`, sticks as (v + 0.5) / 32767.5): stretches the circle to a square, x and y × length / max(abs x, abs y), clamped to ±1 (not under length 0.01575); `exe+0x132B50` then writes the byte s × 127.5 + 127.5, centre below ±0.2 | fn | Copied as `ToKh2Stick` (kh2coop.cpp): full diagonals reached the corner bytes and ran with both pads (start_pair, kh2coop_13860, kh2coop_18856) | 2026-11-07 |
 | `exe+0x151770(task)` | `kMenuSetTask` | Sets the open menu task `exe+0x900724` when no menu is busy, else the queued one `exe+0x716B48`; under our open pause, task 0 there opened the Start menu at the pause's close (F938) | fn | Bench menu_lab (copy A, trace) | 2026-11-26 |
@@ -151,6 +153,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x3B4460` enemy brain | `kBrain` | (actor): runs the actor's AI script (`+0x5B0`, VM exe+0x3E1C80) and then its action script (`actor+0x390`, exe+0x3CA550). 32 classes' think slot (`+0x20`, `48 8B CA E9 rel32` = `mov rcx,rdx; jmp`) jump to it, so it's one shared entry for every enemy type; each type's behaviour is its own script. | fn | Ghidra + exe scan 2026-10-08 (lead: Volpestyle ENEMY_PARITY.md, brain thunk +0x20); bench 2026-10-08 (aggro.cpp HookBrain, DOWNED_WAIT): 4 Shadows around a… | 2026-10-08 |
 | `exe+0x3BF5E0` |  | The actor update loop: per-actor update stacks in kept logs end inside it (`exe+0x3BF6C4`) | fn | Ghidra (its bounds), update stacks in kept logs | 2026-12-06 |
 | `exe+0x3CA470(action script, hit)` | `kActScriptHit` | The hit handler's tell to the running act: keeps the actor's and the hit's handles at `exe+0x2A24350` and runs the act's damage callback if it has one. The action script is `actor+0x390`. One caller, the hit handler; returns nothing (F879) | fn | Hook on this build: skipped on the friend's copy, 13 benches | 2026-11-24 |
+| `exe+0x3E1240(thread, program, globals, actor)` | `kThreadInit` | Sets up a script thread; with globals 0 it makes the work memory, not cleared (F1551) | fn | hook, two-copy bench in Halloween Town | 2026-12-23 |
 | `exe+0x3E1840(thread, event, args, count, parent)` | `kScriptEvent` | Runs a script's callback for an event at once (L188); the thread's owner actor is at thread `+0x60`. The hit handler `exe+0x410D60` calls it on the main script (`actor+0x5B0`) with event 6 and the hit's handle as one '@ADR' argument, returning to `exe+0x41102C` (F879) | fn | Hook on this build, all 5 arguments passed on: 13 benches | 2026-11-24 |
 | `exe+0x3ECF30(exp)` | `kLevelUp` | Adds EXP, raises levels and rebuilds the player pointer's sheet (L1979). Returns the EXP still needed for the next level, which the kill grant `exe+0x410AF0` draws on the HUD (F883) | fn | Hook on this build: bench twins, EXP during the player swap | 2026-11-24 |
 | `exe+0x3E1C80(thread, parent)` |  | Runs one script thread through `exe+0x41B400` unless it has ended (`+0x38` bit 1); any other result than 1 ends it (bit 1 set, owner `+0x5B8` - 1); then each child (list `+0x48`, next = handle `+0x44`) the same way; returns 1 when ended with no children. 1 = paused | fn | Ghidra; live: `SharedMoveHoldsThread` returns 1 for Xemnas's main thread, held 5272 runs, his acts and children ran (xend, kh2coop_34424) | 2026-11-04 |
@@ -236,6 +239,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | Address | Name in code | First bytes checked | Use | File |
 |---|---|---|---|---|
 | `exe+0xFEF80` | `kOpen` | `40 55 56 57 41 54 41 55 41 56 41 57` | checked | coop_save.cpp |
+| `exe+0x100340` | `kCardWrite` | `40 53 48 83 EC 20 83 3D` | hook | coop_save.cpp |
 | `exe+0x100810` | `kSaveWrite` | `48 8B C4 56 57 41 56 48 81 EC B0 05 00 00` | hook | coop_save.cpp |
 | `exe+0x103E40` | `kSavePath` | `48 89 5C 24 20 55 56 57 48 81 EC 60 01 00 00` | hook | coop_save.cpp |
 | `exe+0x105810` | `kInputCollector` | `4C 8B DC 56 48 81 EC F0 00 00 00` | hook | kh2coop.cpp |
@@ -451,6 +455,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x3DFEB0` | `kObjectEntry` | `40 53 48 83 EC 20 8B C1 8B D1` | checked | spawn_sync.cpp |
 | `exe+0x3E0460` | `kObjectPreload` | `48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20` | checked | spawn_sync.cpp |
 | `exe+0x3E0CC0` | `kWeaponObject` | `48 89 5C 24 08 57 48 83 EC 20` | hook | companion_sync.cpp |
+| `exe+0x3E1240` | `kThreadInit` | `48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 33` | hook | puppet.cpp |
 | `exe+0x3E1840` | `kScriptEvent` | `40 53 55 56 57 41 56 41 57 48 81 EC A8 00 00 00` | hook | puppet.cpp |
 | `exe+0x3E1970` | `kMakeThread` | `48 89 5C 24 08 48 89 6C 24 10` | hook | world_census.cpp |
 | `exe+0x3E39A0` | `kItemRecord` | `48 8B 15 C9 19 64 02 45 33 C0` | checked | story_sync.cpp |
@@ -519,6 +524,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x5C4248` | `kCountVtable` | `YS::MISSION_COUNT`'s vtable: [2] shows its widget, [3] hides it (L2105) | ptr[] | bench medals: the Reaper's three counters carry it; our copy of one was shown | 2026-11-25 |
 | `exe+0x623BAC` | `kBlend` | f32 8.0 in the exe's data; our chest opening (story_sync.cpp) passes it to SetMotion as the blend. Many game functions read it (L2277) | f32 | Read from the exe file; our chest opening plays, bench_chest (session 43) | 2026-12-07 |
 | `exe+0x713000`..`exe+0x2B83000` (`.data`); image size 0x2C2B000 |  | The exe image: `.text` 0x1000, `.rdata` 0x57B000, `.data` 0x713000 (0x246FEB8 bytes, read-write), `.pdata` 0x2B83000, `.reloc` 0x2C17000; all mapped for the whole run, no gaps. The 30 MB file heap (`exe+0xBF33C0`..`exe+0x29F33C0`) lies inside `.data`, so `KnownArea` (safe_read.cpp) is the image | PE | PE headers of this PC's exe read from disk; live: the image range logged as 0x2C2B000 long at `safe read: routine at` (bench `saferead`, two copies) | 2026-10-26 |
+| `exe+0x713398` | `kCardMode` | s32: the memory-card file open now; 1 = a save's entry (F686) | s32 | bench `test_new_game.py`, full co-op file | 2026-12-23 |
 | `exe+0x713450` | `kSoundBanks` | The sound banks' list head: +8 next, +0x48 bank number, +0x4C kind (-1 voice); our check found the added bank 3 there (F1483) | ptr | bench `voice_probe`: bank 3 listed after its add, never lost | 2026-12-20 |
 | `exe+0x716750` | `kVoiceLanguage` | s32: the voice language; battle voices come from voice/jp when 0 or 7, else voice/us (L2422; the jp values Ghidra only) | s32 | bench `voice_probe`: read as us on this English game, the file loaded | 2026-12-20 |
 | `exe+0x716884` | `kFieldScene` | The field's scene state: 1 while the world runs, 2 from the frame after a menu opens until its close ends (F939) | u32 | Bench menu_lab (copy A, trace) | 2026-11-26 |
@@ -549,6 +555,9 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x7535C0` | `kScriptRandom` (gummi_flight.cpp) | u32: the number scripts roll (`trap_random_get` `exe+0x41DBF0`, `getf` `exe+0x41DC40`, `range` `exe+0x41DC80`), stepped `x * 0x10DCD`, separate from `exe+0x783CA0`; set per enemy around its step | u32 | Bench runs kh2coop_15152 / 9156, 25972 / 13756, 30060 / 14564: the same rolls in both games, first three 968795A5, 02D13621, 1769056D | 2026-11-10 |
 | `exe+0x756B48` | `kGetMovementOut` | 1/113's answer (x, y, z, w), whose handle the script gets; a scratch ~17 vector traps share, so valid only right after the call | 4 floats | Ghidra xrefs; two-copy bench rodeo_steer (F794) | 2026-11-22 |
 | `exe+0x783CA0` | `kRandom` | u32 the game's random number: differs between two games from before the flight (C94A7409 against 7111A339) and changes rarely in one, at the same moments in both | u32 | Runs kh2coop_32108, kh2coop_37012: read in both games over a flight | 2026-11-08 |
+| `exe+0x79CC20` | `kCardResult` | s32: the last memory-card write's result: its size, or negative (L2480) | s32 | bench `test_new_game.py`, full co-op file: -1 there shows the failure box | 2026-12-23 |
+| `exe+0x79CC28` | `kCardLoose` | s32: not 0 = memory-card files are written loose, outside the container (F119) | s32 | read as 0 at each save, bench `test_new_game.py`, full co-op file | 2026-12-23 |
+| `exe+0x79CD40` | `kCardPath` | The memory-card path being written; what follows its last `/` is the record's name (F686) | char[0x104] | bench `test_new_game.py`, full co-op file: the refused save's name | 2026-12-23 |
 | `exe+0x900724` | `kMenuTask` | The open menu task: 8 the Start menu, 0x32 the pause, -1 none (F936, F937) | s32 | Bench menu_lab (copy A, trace) | 2026-11-26 |
 | `exe+0x9A8738` | `kMenuLock` | u8: while set, the pause opener `exe+0x2E4950` opens nothing | u8 | Ghidra; read by link_menu.cpp, whose 'Connection lost' screen opens and closes on two PCs (F134) | 2026-10-11 |
 | `exe+0x9A8788` | `kGummiRoute` | u32 Gummi route, its files `gm%02d` (L197): 0 → 2 in the frame of the World Map's Proceed for your route, whose flight ran on gm02's rail; kept after the return to the map | u32 | Probe run kh2coop_28128 | 2026-11-07 |
@@ -1046,6 +1055,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1363 | In one two-PC run, for the client's third Post the host's finisher loop got the host's Roxas from `trap_sysobj_player()` and quit in its first frame (`trap_sysobj_motion_push` at pc 533), so no `trap_bg_show`; the first two Posts placed theirs. | two-PC run, host log | 2026-12-15 |
 - **The texture fade a script starts:** (L2027): Confirmed: see F812.
 - **What a magic thread start returns:** (L2158): trap 2/20 (`exe+0x432CD0`) returns the handle of a 0x10 record whose first word is the new script thread's handle (`exe+0x3C5EC0`, `exe+0x3C4E90`); the thread's actor is at +0x60. Our rule B tag relies on it. Source: Ghidra 2026-11-29. To verify: a tagged object made inside such a thread, not in the callback itself.
+| F1551 | A script's work memory isn't cleared when it's made: with globals 0, `exe+0x3E1240(thread, program, globals, actor)` allocates program +0x10 times 2 bytes plus a 0x10 header, and thread +0x20 points past the header. In the Client's game Jack's and Goofy's started 98 to 100% full of leftovers. | Hook on this build, two-copy bench; size from the disassembly | 2026-12-23 |
 
 
 ### Hits, damage, spells and stats
@@ -1551,6 +1561,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1351 | In one two-copy run (save 69 of the comparison file), the 10/03 to 10/19 jump moved Jack Sparrow's armor 0x43 and accessory 0x8 to the bag, +1 each, in both games, with his items and all equipped abilities, as Goofy's strip (F1299). | interactive two-copy bench, Port Royal | 2026-12-14 |
 | F1473 | In one bench run (save 59) a world ally in the party limited the Drive menu: with Jack only Valor and Final, with Tron only Master and Final; Timeless River offered all five. | one-copy bench `roxas_client --warp` | 2026-12-20 |
 | F1487 | In the host's game the friend's copy was party slot 2 only while the friend was in Wisdom (in the logs, 9 picks: `P_EX100_MAGF` or its Roxas twin), and the Lords froze or burned it there as a companion. | host script-call logs, two-copy benches | 2026-12-20 |
+| F1552 | Sandy Claws Jack's (`P_NM000_SANTA`) motion callback tests work memory that only his own moves fill. The Client's game plays the Host's motions without the moves, so leftovers (F1551) read as a running move and its target call crashed at `exe+0x3BDE39`. Cleared at the start, it doesn't. | Two-copy bench: 6 of 6 runs crashed before, none after | 2026-12-23 |
 
 ### Drive Forms, bodies and Keyblades
 
@@ -2261,6 +2272,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1304 | Motion 253 doesn't wrap: Sora stays on its last frame (clock 288) until another motion is set. | getup bench, the clock read each frame | 2026-12-12 |
 | F1365 | The Game Over menu reads its list through `exe+0x2F9440` from 7 frames after the Game Over object `exe+0x2AE8050` reaches its menu state (+0x10 = 6), both the Continue / Load menu and a mission's Retry / Quit one; a press injected then is taken the first time. | xcontinue --early and cup_retry benches | 2026-12-16 |
 | F1366 | The Game Over object `exe+0x2AE8050` is made some time after both Soras are down (our downed module's 'both players are down'): in one bench run it was still absent seconds later, with our Sora's HP at `exe+0x2A23598` the only sign in between (likely 0, not read directly). | late-friend bench | 2026-12-16 |
+| F1553 | A Game Over's Continue puts the save back to the copy taken at the room's start, bag and chest bits included: eight items given after the room started were gone after it, and their chests shut again. | two-copy bench chest_late | 2026-12-23 |
 
 ### Cutscenes and cameras
 
@@ -2447,8 +2459,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F542 | In one two-PC run the friend's game crashed at `exe+0x417FF2` while updating the room's real `P_WI020_RTN`, in the frame after it made the four `_RTN` NPCs (F540) and its area script activated the real ones (F541). Likely cause: L311. | Two-PC run, the friend's crash log | 2026-11-12 |
 | F546 | Our made `_RTN` NPCs (F540) caused F542's crash: a two-copy bench (save 17, the friend late into 0D/00 programs 0/0/18) crashed at `exe+0x417FF2` 1 ms after the four makes; with no NPC made (TODO 1.192) there was no crash, and the friend's own four bound by serial about 30 ms later. | Two-copy bench, with and without the fix | 2026-11-13 |
 | F647 | 1/184 `trap_light_fadeout` with light 0 reads address 8 at `exe+0x3F76AA` and the game crashes: its function `exe+0x3F76A0(light, frames)` doesn't check the light. The friend's copy of a killed host enemy made that call from a script variable only the host's script had filled. Fixed in our DLL. | Crash log of a pair run; bench `barbossa` | 2026-11-16 |
-| F686 | The game's save file has 99 entry records of 0x158 bytes from file 0x1C8 (+0 name `BISLPM-66675FM-NN`, +0x40 made, +0x48 changed, +0x50 size). `exe+0x100E50` gives the record with that name or the first empty one, else -1; its caller `exe+0x101590` doesn't check and copies the name to the table - 0x158: a fault at `exe+0x101617`. | Two crashes of the host, their registers; the files read | 2026-11-17 |
-| F688 | Our co-op save file holds a record `BISLPM-66675FM-SYS` (1024 bytes, written at every save) that the real save file doesn't have, so it has room for 98 saves: the 99th crashed the host's game twice at F686's fault, each time 0.15 s after the file was written. Not fixed. The friend's chest in the first crash was not the cause. | Two-PC runs, the host's logs; both files read | 2026-11-17 |
+| F686 | A save file's table has 100 entry records of 0x158 bytes from file 0x70 (+0 name, +0x40 made, +0x48 changed, +0x50 size). `exe+0x100E50` gives the record with a name, else the first empty one, else -1. `exe+0x101590` doesn't check for -1 and faults at `exe+0x101617`. | Bench with a full co-op file: the crash; files read | 2026-12-23 |
+| F688 | The game's system file `BISLPM-66675FM-SYS`, written with every save, takes one record of F686. Our co-op save file's record 0 has a garbled name, so the game made a second one: 98 saves fit, not 99. Our DLL now refuses a save with no record left; the game shows 'Failed to save to system storage.' | Bench, full co-op file: refused, nothing changed; files read | 2026-12-23 |
 | F690 | The capture `exe+0x3C6CC0` doesn't check its motion: given -1 it plays a null entry and faults reading address 4 at `exe+0x3A648A` (Ghidra: any motion the set lacks). On Agrabah's skateboard our ride replay passed it the other Sora's -1, seen after an Air Walk. Fixed in our DLL. | Two-PC logs; two-copy bench, -1 injected: faults before the fix, none after | 2026-11-18 |
 | F697 | In the co-op save file, record i's slot (0x10FC0 bytes, magic `KH2J`, +0xC world, +0xD room, +0xE door) starts at file 0x19690 + i x 0x10FC0; record i's name `BISLPM-66675FM-NN` (at 0x1C8 + i x 0x158) is screen slot NN + 1. | Offline read matched the bench's slot list on 61 of 62 rows (one re-saved) | 2026-11-18 |
 | F820 | Over Radmin VPN the link drops and reorders almost nothing: 25 of 30 kept host logs count 3 gaps or fewer in up to 222,000 packets received, and 28 no late packet. After a stall of up to about 10 s the held packets arrive in one burst, in order. | 30 kept Radmin host logs, 11-01 to 11-22 | 2026-11-23 |
@@ -2915,7 +2927,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A party slot to its record id:** (L2354): Confirmed: see F1341.
 - **Goofy leaves 04's party entry at his strip:** (L2355): Demyx's event (04/04 program 55, SetMember 6: Sora and Donald only) likely removes Goofy from world 4's party entry (`exe+0x3E2E20`) before the jump that strips him (F1299), as Sparrow leaves 0x10's (F1345). Source: OpenKH's decode, 2026-12-11; no entry read on this build. To verify: the entry read after his strip with event 412 watched.
 - **World companions' level moves with the party's:** (L2356): In one played Port Royal run, record +0xF (the level, F1307) changed in every record 4-13 but Sparrow's, in both games, around the ship fight; likely the reserve companions' level follows Sora's level-up. Source: two-copy bench (bytes compared, values not read), 2026-12-14. To verify: read +0xF of a reserve record before and after one of Sora's level-ups.
-- **Jack's 2/23 crash:** (L2402): In five bench runs in Halloween Town (Jack as Sandy Claws), the client's game crashed at `exe+0x3BDE39` (`exe+0x3BDE30` reading +8 of 0xBF7) in Jack's 2/23 at pc 2406: its object's +4 handle decoded to -1. Each came after the host's Limit Form Limits sent the client's allies away and back, main's DLL too. Source: crash logs, Ghidra, 2026-12-20. To verify: what that object is (a freed spell?); a run, no Limit.
+- **Jack's 2/23 crash:** (L2402): Confirmed: see F1551 and F1552.
 
 ### Drive Forms, bodies and Keyblades
 
@@ -3387,7 +3399,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The World Map drains the world-flag queue:** (L2090): Confirmed: the drain and its talk, see F1512. Lead: the task `exe+0x38DC60` (set up by `exe+0x38CF20`) pops the ids (`exe+0x3DF010`), runs their ops (`exe+0x3DF870`) and plays each distinct talk id of `libretto-wm.bar` once through `exe+0x38FAE0` (Twilight Town flag 0x8AD: 502); an id with no row is read at null. Source: Ghidra, game files, 2026-12-21. To verify: hook the drain.
 - **What the world-flag ops write:** (L2091): `exe+0x3DEB40`: ops 1-7 the world record `save+0x3FEC` + 4n (op 7 adds 1, so it isn't idempotent); 8-11 the byte `save+0x4158` + (arg - 1) = 0-3; 12 sets bit arg in `+0x4178` and `+0x4188`; 13 clears the `+0x4188` one; 15 writes `+0x4199` and, in the World Map drain, calls `exe+0x3F0C00` (likely toggles DARK groups; callees unread). Source: Ghidra, 2026-11-25. To verify: a save diff around one drain.
 - **Per-save bytes at `save+0x419C`:** (L2092): the save writer `exe+0x2ED110` copies the live save into the file buffer, then sets `+0x419C` to a random pick (0-7) among story-gated rows of `exe+0x5BA910` and `+0x419D` bit 0 when the world is 4 and story flag 0x108B is set: per save, not story state. Source: Ghidra, co-op saves, 2026-11-25. To verify: two saves in a row in one room.
-- **The room-start save snapshot:** (L2093): at room start `exe+0x152CD0` / `exe+0x152F40` call `exe+0x3A0660`, which copies the live save to `exe+0x29FB580` through `exe+0x39FF70`; the retry path `exe+0x152A90` restores it (`exe+0x3A0580`) and calls CommitLocation again. `exe+0x39FF70` copies `+0x3FEC`-`0x419C` and `+0x1EF8`-`0x22F7` as blocks. Source: Ghidra, 2026-11-25. To verify: a Continue on a bench, then a save diff.
+- **The room-start save snapshot:** (L2093): Confirmed: a Continue undoes the bag and the chests, see F1553. The code: at room start `exe+0x152CD0` / `exe+0x152F40` call `exe+0x3A0660`, which copies the whole save to `exe+0x29FB580` (`exe+0x39FF70`); the retry path `exe+0x152A90` restores it (`exe+0x3A0580`) and calls CommitLocation again. Source: Ghidra, 2026-12-23. To verify: a hook on both calls.
 - **What a new game clears:** (L2094): `exe+0x152030` zeroes `save+0x2400`-`0x243F`, `+0x24A0`-`0x24EF`, `+0x4038`-`0x4057` and `+0x4157`-`0x4197` (not the queue body `+0x4058`-`0x4156`); `exe+0x3DF060` then sets world flag 0; `exe+0x2E38D0` fills `+0x4E20`-`0x559F` with 0xFF. Source: Ghidra, 2026-11-25. To verify: a new game's save.
 - **The story script's u16 pairs:** (L2095): the setter's ops 2-5 write two u16 at `save+0x1EF8` + 4 x DSA index (`exe+0x3F0430`, only from `exe+0x39AFC0`), 146 DSA entries to `+0x213F`; the story copy's `{0x1EF0, 0xE0}` stops at `+0x1FCF` (DSA 0-53), and 40 differing bytes in the co-op saves are pairs of DSA 58-120. Source: Ghidra, co-op saves, 2026-11-25. To verify: copy to `+0x22F7` and diff the saves.
 - **Jigsaw pieces:** (L2096): Confirmed: the bits, and that a taken crown doesn't appear, see F1511. Lead: the pickup `exe+0x41AD30` sets the bit through `exe+0x3E7570(entry)`, trap 1/364 trap_jigsaw_get through `exe+0x3E7290(picture, piece)`; `exe+0x3E75A0` tests it at the crown's spawn (`exe+0x41AC80`). Source: Ghidra, OpenKH, 2026-11-25. To verify: hook the pickup.
@@ -3403,6 +3415,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The title's LOAD row has no saves check:** (L2440): Confirmed: see F1499.
 - **NEW GAME's window: busy check and box:** (L2443): Confirmed: the busy check gates the teardown, and a third line fits, see F1500. Not checked: it checks only the game's six sprites and two lists; the box is fixed art (groups 0x1C open, 0x1D idle). Source: Ghidra 2026-12-21 (research agent). To verify: a log of the busy check's parts.
 - **The save's HUD row:** (L2450): `save+0x4199` (u8, 0 = none) is likely the id of the row that turns HUD parts on and off, the command menu among them: `exe+0x3F0B70` looks it up in `*exe+0x2AE5B58` without a null check, and `00progress.bin`'s op 15 writes it and applies the row (`exe+0x3F0C00`). Source: Ghidra, 2026-12-21. To verify: write the byte alone on a new game, then load a room.
+- **What the game does after a failed save:** (L2480): `exe+0x100340` leaves the size or a negative result at `exe+0x79CC20`; any other than success makes the save menu (`exe+0x2E8930`, `exe+0x2E9B00`) show its failure box. After a failed file write it takes the entry out (`exe+0x1004D0`), which with no such entry shifts the whole table by one. Source: Ghidra, 2026-12-23. To verify: a write made to fail on a copy of the file.
 
 ### Gummi Ship and World Map
 
@@ -3540,7 +3553,9 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | Address | Name in code | Keyed row | Mentioned in |
 |---|---|---|---|
 | `exe+0x1000` | `kTextStart` |  | F1145 |
+| `exe+0x100340` | `kCardWrite` | section 1 | F119, L2480 |
 | `exe+0x100810` | `kSaveWrite` |  | F116, L78, L80 |
+| `exe+0x100E50` | `kFindEntry` | section 1 | F686 |
 | `exe+0x103E40` | `kSavePath` |  | F116, L76 |
 | `exe+0x105810` | `kInputCollector` | section 1 |  |
 | `exe+0x133480` |  | section 1 | L213 |
@@ -3819,6 +3834,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3E0660` | `kAskFiles` |  | F351, L11, L16, L17 |
 | `exe+0x3E0A20` | `kAskWeapon` | section 1 | L5, L127 |
 | `exe+0x3E0CC0` | `kWeaponObject` |  | F315, L10, L11, L14, L127, L139 |
+| `exe+0x3E1240` | `kThreadInit` | section 1 | F1551, L337 |
 | `exe+0x3E1970` | `kMakeThread` |  | F386, L66, L99, L100, L188 |
 | `exe+0x3E2E20` | `kPartyEntry` | section 1 | F10, F622, F1341 |
 | `exe+0x3E31C0` | `kPlaceOf` |  | F43, L19, L46 |
@@ -3905,6 +3921,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x603F78` | `kSidecarVtable` |  | F1380, L2387 |
 | `exe+0x623BAC` | `kBlend` | section 2 | L2277 |
 | `exe+0x623BC0` | `kDriveFade` |  | F42 |
+| `exe+0x713398` | `kCardMode` | section 2 |  |
 | `exe+0x716884` | `kFieldScene` | section 2 | F937, F938, F939, L2117 |
 | `exe+0x716A54` | `kMenuScene` | section 2 | F940, L2119 |
 | `exe+0x716B48` | `kMenuQueued` | section 2 | F937, F938, L2116, L2118 |
@@ -3935,6 +3952,9 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x757250` | `kMissionCommands` |  | L81 |
 | `exe+0x783CA0` | `kRandom` | section 2 | F15, F173, F404, F430, F465, L240 |
 | `exe+0x79CB10` | `kContainer` |  | F116, F119, F210, L78 |
+| `exe+0x79CC20` | `kCardResult` | section 2 | L2480 |
+| `exe+0x79CC28` | `kCardLoose` | section 2 |  |
+| `exe+0x79CD40` | `kCardPath` | section 2 |  |
 | `exe+0x79CF00` | `kInputStructPtr` |  | row `exe+0x105810` / `*(exe+0x79CF00)` |
 | `exe+0x9006B0` | `kMenuBusy` |  | F114, L225 |
 | `exe+0x900724` | `kMenuTask` | section 2 | F936, L2116 |

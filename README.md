@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status:** Story completed once, tested over Steam and Radmin VPN. A second run is under way, re-checking that the fixes hold.
+**Status:** Preparing Alpha release. Starting second run over Steam connection only. Fixes hold on, checking nothing broke so far.
 There is no installer yet; see [Playing a session](#playing-a-session).
 
 ## What works
@@ -31,13 +31,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 73%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-23).
+**Progress: about 74%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-23).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 77 | 2 | 0 |
-| P1 (changes what happens) | 209 | 56 | 61 |
-| P2 (looks or sounds, or rare) | 53 | 28 | 88 |
+| P0 (blocks the start-to-finish run) | 82 | 3 | 0 |
+| P1 (changes what happens) | 216 | 56 | 59 |
+| P2 (looks or sounds, or rare) | 54 | 29 | 88 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -45,12 +45,12 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | # | Part | First story run | Second story run |
 |---|---|---|---|
 | | **Start** | | |
-| 0 | Prologue (Roxas) | ⬜ not tried | 🟡 under way: each player now keeps their own Struggle weapon and Dream Weapon pick |
-| 1 | Twilight Town (Sora wakes) | ✅ story played | ⬜ not tried |
-| 2 | Mysterious Tower (Yen Sid) | ✅ story played | ⬜ not tried |
-| 3 | Hollow Bastion 1 (the Bailey) | ✅ story played | ⬜ not tried |
+| 0 | Prologue (Roxas) | ⬜ not tried | ✅ story played |
+| 1 | Twilight Town (Sora wakes) | ✅ story played | ✅ story played |
+| 2 | Mysterious Tower (Yen Sid) | ✅ story played | ✅ story played |
+| 3 | Hollow Bastion 1 (the Bailey) | ✅ story played | ✅ story played |
 | | **First visits** | | |
-| 4 | Land of Dragons 1 (Mulan's missions, Shan-Yu) | ✅ story played | ⬜ not tried |
+| 4 | Land of Dragons 1 (Mulan's missions, Shan-Yu) | ✅ story played | 🟡 Under way: Ironing implementations |
 | 5 | Beast's Castle 1 (Thresholder, Beast, Shadow Stalker / Dark Thorn) | ✅ story played | ⬜ not tried |
 | 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played | ⬜ not tried |
 | 7 | Disney Castle (Minnie's escort) | ✅ story played | ⬜ not tried |
@@ -105,7 +105,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - **NEW GAME** first asks for a Play Style. **Single Player** uses your normal Steam saves with the mod off; **Co-op** starts a new game in the co-op save file with co-op on.
 - **LOAD** uses your normal Steam saves. The mod stays off, and the game plays as plain KH2.
 - Co-op saves never contain the second Sora, so they load like any other save. Playing in co-op never writes your normal saves.
-- The co-op save file holds 98 saves, not 99. Saving into the last empty slot crashes the game; saving over a slot works (1.237).
+- The co-op save file holds 98 saves, not 99 (99 in a new file). Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Playing a session
 > **No public download yet.** KH2 Coop is in development and tested by two players, with a package the host builds. The DLL, Sora's motion files, the title textures and Roxas's model are built on the host's PC, the last three from the game's own files, so they can't be shared here. A public release with an installer is on the list for later.

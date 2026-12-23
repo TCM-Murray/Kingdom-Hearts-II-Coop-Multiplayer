@@ -6886,3 +6886,50 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
     tried: it needs the real mouse. `cutscene-editor-0694751-uncommitted.zip`.
 - **Docs touched:** TODO 1.429, 5.42, What's next, After the Alpha; DECISIONS' editor row.
 - **Your word: commit and push everything (2026-12-23).** The editor's two changes are b71635c; the padlock's dragging is still to try.
+- **Your order for the rest of the week's usage (2026-12-23): the save crash, Halloween Town's crash, the checklist by world, a review for crashes and
+  soft locks.** Your OK for 8 benches, then for 11. Usual lag. The version before = `98c0cf927e59`, the review's = `94de664c0b92`.
+  - **1.237, the full save file.** (e3d2502) Your co-op file holds 98 saves: one record is the game's own, and the first one is damaged. A copy of it, slot 60 empty:
+    the version before crashed at `exe+0x101617` in the save; the new one refuses it with 'Failed to save to system storage.', no save changes, and a save
+    over slot 59 changes only that one. An ordinary save and an empty file's list: PASS. The damaged record stays: repairing it means writing to your saves.
+  - **1.423, Jack in Halloween Town** (5a92f91): the version before crashed in 6 of 6 runs at `exe+0x3BDE39`, the new one in none of 2 (276 s, 279 s). Its log
+    shows the memory Jack's and Goofy's scripts get was 98-100% leftovers, only in the Client's game. Limits in Hollow Bastion and the Twin Lords: PASS.
+  - **`docs/SECOND_RUN.md`:** the one-page checklist, from the `[~]` items and session 97's list.
+  - **The review:** nine read-only reviewers in two waves (one of them only on my own fixes), every strong claim checked against the code by me before a fix.
+    The kinds of mistake that came back: 'already seen' numbers kept when the other game restarts; 2 s of silence taken for 'gone'; state left
+    after Continue Alone; a newer rule placed before an older guard; a choice sent once and lost.
+  - The one on my fixes found two faults in them: a held area could start its scene in the frame Continue Alone reloads the room, and enemies could wait by
+    a downed player in missions again. Both corrected before the version was installed.
+  - **FORCED FAILURE CASES on `98c0cf927e59`:** Final Xemnas sent to the copy twice with the Host down (no crash in that run); the 1000 Heartless after Continue
+    Alone: 0 kills in 60 s; Mickey after the Host's restart: the Client held on the white screen until the bench gave up. The silence at the climb's exit
+    failed another way than the code said: the waiting player stood still, its wait was dropped and the scene never ran. Run again
+    later with that player walking all the time, the same as in the new version's run: the same failure.
+  - **On `94de664c0b92`:** the same four PASS (277 kills in the third), and Continue Alone picked with the pad while the Sora is down: PASS.
+  - A Gummi flight with the Host's Retry from the end list (09a7231): PASS; the lost pick itself not reproduced. The RC trace ran in Final Xemnas's grab (0fa4437).
+- **The second batch (2026-12-23), your OK for 14 tests, then 3 more; your picks 'Never lost' (gear), 'Give it the items' (chests), 'Client chooses after 10 s'.**
+  - The kept logs showed one of them on your two PCs: 2026-12-21, 21:51, the Host went to the title screen and the Client got the 'different save' screen five
+    seconds later ('191 story flags ahead'): the title's blank save had gone out as the Host's story. Continue Playing there could have blanked the Client's.
+  - A second skeptic, on these fixes before they were installed, found five faults, all corrected: the chest items lost at the next Game Over (the game
+    puts back the save from the room's start, L2093: chests open, items gone), the lone Continue refused by our door lock, a rescue stuck when the
+    winner comes back after 10 s, a mission failed in both games at once in a silence, and the blank-save guard stopping an ordinary Continue. The two
+    new benches couldn't have seen the first two: made harder.
+  - **FORCED FAILURE CASES on `98c0cf927e59`, all as predicted:** the Host's lethal hit in a 2.7 s silence: a Game Over alone. The Client's countdown run out in one (06/08):
+    its mission failed alone, at Game Over while the Host played on. The Host at the title: '1032 story flags ahead' and the 'different save' screen.
+    The winner's game closed in Mickey's rescue: still running 20 s later, no 'Connection lost' in a minute. The gear: the piece gone, the bag empty. The Client alone at Game Over: no button in 30 s, still
+    there a minute later.
+  - **On `f023533c2cfc`:** the four silences PASS (the hit is a down; the failure left out; nothing sent from the title; the rescue ended after 10 s and Continue
+    Alone picked with the pad), the gear in the Client's bag, `gear_share --title`, a save file that can't be checked refused, casts 6 of 6. PASS.
+  - `over_alone` and `chest_late` failed three times on a script fault: Second Chance left the Client 1 HP (in `over_alone` the save point
+    refilled it too), so it never fell. Now it's hit until it falls, away from the save point. Again: the buttons back after 10 s
+    and Continue ends in the Host's room (that Continue reloaded the room it fell in: the door lock's part hasn't run); eight chests missing, eight items
+    given at once, taken back by the Continue (F1553), given again, none at the next load. PASS.
+  - A fault of mine: a helper that stages part of a file put lines one or two off, so one commit wouldn't have compiled. Found before any push; the commits
+    were made again and each one compiled by itself.
+  - Debt: lines 60,193 -> 60,440; `__try` 387 unchanged; hooks 194 -> 196 (the save's write, refused when the file is full: 1.237; a script thread's start,
+    its memory cleared: 1.423); `shortcut:` 79 -> 78; private `Read` 0; addresses declared in 2+ files 0.
+  - Commits: 9c6bdc8 (1.438), 96bcb95 (1.439), 3b6fb2c (1.437), d7f80ce (1.436), 24ee8d1 (1.443), deb85a3 (1.440), af50c89 (1.441), each compiled by itself; the
+    benches 56563f1. From the code only: the Host's failure told in a two-way silence, a rescue's winner back after 10 s, the leftovers of 1.443.
+- **Friend package:** `dist/friend-pc-f023533c2cfc.zip` (73 MB, INSTALL's news d44e22f), your OK of tonight; only the DLL and INSTALL differ from the last one. This PC
+  has the same version.
+- **Docs touched:** TODO 1.237, 1.342, 1.420, 1.423, 1.431-1.443, What's next; DECISIONS (enemies and a downed player, silence, shared gear, chests, a lone Game
+  Over); VERIFIED_OFFSETS F686, F688, F1551-F1553, L2093, L2480; `docs/LIVENESS_INVENTORY.md`; README's counts; new `docs/SECOND_RUN.md`.
+- **Your README edit (2026-12-23):** preparing the Alpha, the second run over Steam only; Prologue to Hollow Bastion 1 played, the Land of Dragons under way.

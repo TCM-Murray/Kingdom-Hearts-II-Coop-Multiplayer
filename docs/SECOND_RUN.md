@@ -1,0 +1,77 @@
+# Second story run: what to look at, world by world
+
+For the Host and the Client. Play normally; this only lists the spots where something was fixed since the first run and
+two PCs haven't confirmed it yet. Nothing here asks you to replay a part.
+
+**When something is wrong,** write down the time on your PC's clock and what you saw, then go on. A crash, a player who
+can't move, or a lost save: stop there, and both send the log.
+
+**Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
+
+## Before you start
+- [ ] Both have the same package and both clicked Build in Mods Manager.
+- [ ] The Client joins with Steam's Join Game, once with the game closed and once from the title (7.6).
+- [ ] A new game: NEW GAME, Co-op; the first save shows up in LOAD (CO-OP) (5.40).
+
+## Anywhere
+- [ ] A puzzle piece: one of you takes it, the other's journal counts it (both) (5.43).
+- [ ] A tutorial window closes for both once both have pressed (1.427).
+- [ ] The Party menu: open together, the Host closes first, the Client can still close theirs (1.220).
+- [ ] Both press the same Drive Form at the same moment: only one gets it (1.198).
+- [ ] A Game Over and Continue: companions there for both, no chest opened in the lost fight still open (1.391, 1.342).
+- [ ] The item and Cure target list shows the other player as the fourth row (3.17).
+- [ ] The World Map: a new talk with Chip and Dale shows for both (5.32).
+- [ ] Both down and Mickey comes: both get up again, also after one of you restarted the game (1.433).
+- [ ] If one of you closes the game: Continue Alone works for the other, also while down (1.434).
+- [ ] If the game stutters while one waits at an exit with a cutscene: nobody is left on a black screen (1.431).
+- [ ] The Host goes to the title and back: the Client gets no 'different save' screen (1.439).
+- [ ] The Client joins from an older save: one line says how many items it got from missed chests (C) (1.440), and no gear of
+  Donald's or Goofy's is missing (1.437).
+- [ ] A Client alone at Game Over while the Host plays: after 10 s its buttons work (C) (1.441).
+- [ ] If 'Connection lost' opens: an attack press right then doesn't pick anything (6.15).
+
+## Already played in this run
+No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
+
+| Part | Look at |
+|---|---|
+| Prologue (Roxas) | [ ] Each keeps their own weapon in the Dream Weapons and the Struggle (1.410). [ ] One rides a skateboard as the other walks in: one board, not many (1.411). |
+| Hollow Bastion 1 | [ ] The Bailey: the gates' gauge falls only from hits (1.405). |
+
+## First visits
+| Part | Look at |
+|---|---|
+| Twilight Town, if you pass by | [ ] "Help wanted!" jobs start once both have picked the same one (both) (1.429). |
+| Land of Dragons 1 | [ ] Shang's missions wait for both picks (both) (1.429). [ ] The second morale mission ends (1.426). [ ] The end of the climb waits for both, then the cutscene plays (both) (1.430). [ ] Shan-Yu's hawk carries the one it grabs (C) (1.71). |
+| Olympus Coliseum 1 | [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
+| Disney Castle | [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [ ] The Bolt Tower's catch: both can shake it off (1.197). |
+| Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). |
+| Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
+| Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). |
+| Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [ ] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). |
+
+## Twilight Town 2 to the 1000 Heartless
+| Part | Look at |
+|---|---|
+| Hollow Bastion 2 | [ ] The 1000 Heartless: kills count for both (1.434). [ ] One waits at an event while the other walks into a scene: nobody freezes (1.270). [ ] The last cutscene plays once (5.31). |
+| Space Paranoids 1 | [ ] The energy core can be found (C) (1.269). [ ] Hostile Program: the Client's pickups fill the gauge (1.272); frozen in the middle of an attack, it stops hitting (1.273). |
+
+## Second visits
+| Part | Look at |
+|---|---|
+| Land of Dragons 2 | [ ] Storm Rider: the spikes break after the hits of both together (1.277). |
+| Beast's Castle 2 | [ ] Xaldin's Jump and Learn, several times (C): no crash for the Host (1.414, 1.380). |
+| Agrabah 2 | [ ] Genie Jafar's Roll Up runs to its end (C) (1.373). |
+| Pride Lands 2 | [ ] Groundshaker's stomp doesn't leave the Host stuck (1.332). |
+| Space Paranoids 2 | [ ] The MCP: walls there for both, no blinking, the RC's effects show (C) (1.351). |
+
+## The end
+| Part | Look at |
+|---|---|
+| Any Samurai | [ ] Its duel while the other player is down: they still get up afterwards (1.355). |
+| The World That Never Was | [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). |
+| Final fights | [ ] Final Xemnas with the Host down: he stays with the Host, no crash (1.432). [ ] Escablade and Sky Scraper: the buildings are there (C) (1.368). [ ] Xemnas's drain goes on with the one he marked (1.370). [ ] After the last desperation move both can move (1.369), also when one was down as it began (1.320). |
+
+## Known, no need to report
+- Atlantica's songs and the Gummi routes aren't shared yet.
+- The Client's Sora can show at the entrance for a moment before a cutscene in the same room (1.310).
