@@ -25,8 +25,8 @@ version, or for a first install, use the full package: kh2-coop-release-{new}.zi
 5. Start the game as usual. F3 now shows {new}, the same on both PCs.
 
 """
-INI = {True: 'Copy kh2coop.ini over the old one next to "KINGDOM HEARTS II FINAL MIX.exe". With\n'
-             "   PEER=local (Radmin VPN), write your JOIN_CODE in it again.",
+INI = {True: 'Copy kh2coop.ini over the old one next to "KINGDOM HEARTS II FINAL MIX.exe". It\n'
+             "   connects through Steam; for Radmin VPN set PEER=local, LOCAL_IP and JOIN_CODE in it again.",
        False: "Your kh2coop.ini stays as it is: the settings didn't change."}
 
 
@@ -52,7 +52,7 @@ def make(old_zip, new_zip):
     with zipfile.ZipFile(new_zip) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         top = f"kh2-coop-release-{new_v}/"
         install = src.read(top + "INSTALL.txt").decode("utf-8").replace("\r\n", "\n")
-        news = install[install.index("New in this version"):install.index("Who hosts (")]
+        news = install[install.index("New in this version"):install.index("Your own settings (")]
         how_to = HOW_TO.format(old=old_v, new=new_v, ini=INI["kh2coop.ini" in changed]) + news
         z.writestr(f"{name}/HOW TO UPDATE.txt", how_to.replace("\n", "\r\n"))
         for n in changed:
@@ -62,8 +62,9 @@ def make(old_zip, new_zip):
     keep = lambda d: {n: v for n, v in d.items() if not left_out(n)}
     assert keep({**old, **got}) == keep(new), "old package + update isn't the new package"
     print(f"{out} {out.stat().st_size / 1e6:.2f} MB: {changed}")
-    if "kh2coop.ini" in changed:
-        print("it holds kh2coop.ini, so the connection too: only for the other player")
+    with zipfile.ZipFile(out) as z:
+        if "kh2coop.ini" in changed and re.search(rb"^(STEAM_ID|LOCAL_IP)=\S", z.read(f"{name}/kh2coop.ini"), re.M):
+            print("its kh2coop.ini holds a connection: only for the other player")
     return out
 
 

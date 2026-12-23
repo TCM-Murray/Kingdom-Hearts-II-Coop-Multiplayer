@@ -158,7 +158,7 @@ void* RealForegroundWindow();
 // Logs fatal exceptions (location, registers, rough call chain) to our log.
 // The mod's version (your pick 2026-12-23): 0.1.0 is the Alpha, 0.1.0-preN the packages before it. Raised for each
 // package handed out (tools/package_friend.py names the zip by it); the build ID still tells two DLLs apart.
-inline constexpr char kModVersion[] = "0.1.0-pre2";
+inline constexpr char kModVersion[] = "0.1.0";
 
 void InstallCrashLogger();
 void CrashLogTest(int times);  // test command: the same fault `times` times, then another one

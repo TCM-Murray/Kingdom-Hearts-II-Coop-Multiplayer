@@ -5,19 +5,17 @@ Usage: py tools/package_friend.py <host ip> [host port=27701]   (Radmin VPN / IP
 Optional, to fill in the other connection too (then switching is one word, PEER=steam/local):
        --steam-id <host SteamID64>   --local-ip <host ip>[:port]
 
-Also copies the host's KH2 save container (read only) to host-save/, for the
-friend to re-key with Julumisan/kh-pc-save-transfer (MIT; script reviewed
-2026-10-05: local only, backs up their container first).
+"steam" with nothing else is the release, zipped too: no address, Steam ID, join code or save in it (private_in checks).
 
 Creates dist/kh2-coop-release-<version>/ (the version: kModVersion in src/dll/common.hpp, raised for each package) with:
   KH2 Coop/        the OpenKH mod (mod.yml + kh2coop.dll + P_EX100.mset + W_EX010.mset + title label textures +
                    cmd_other_sora.yml, a 03system.bin patch Mods Manager's Build applies + Send logs.bat, which
-                   zips the friend's newest logs onto its Desktop + Roxas's package when built: roxas/ and
+                   zips that PC's newest logs onto its Desktop + Roxas's package when built: roxas/ and
                    roxas_objentry.yml, which Mods Manager's Build installs), same build as this PC
   kh2coop.ini      settings for either player's game (how to connect, which features are on): who hosts is picked
                    in game (TODO 7.6), so one package serves both;
                    personal settings are in kh2coop_player.ini, which the DLL writes itself
-  INSTALL.txt      steps for the second PC
+  INSTALL.txt      the players' guide: install, play, known limits (TODO 7.5)
   licenses/        the mod's license (GPL-3.0-or-later) and MinHook's (BSD-2-Clause, it's inside the DLL)
 Both PCs must run the same kh2coop.dll: run deploy.py and this script after every change,
 then copy the folder again.
@@ -34,7 +32,6 @@ DLL = ROOT / "build" / "Release" / "kh2coop.dll"
 VERSION = re.search(r'kModVersion\[\] = "([^"]+)"', (ROOT / "src/dll/common.hpp").read_text(encoding="utf-8"))[1]
 NAME = f"kh2-coop-release-{VERSION}"
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
-SAVES = pathlib.Path.home() / "Documents/My Games/KINGDOM HEARTS HD 1.5+2.5 ReMIX/Steam"
 
 INI = """; KH2 Coop settings, the same file for both players (only LOCAL_IP differs, see below). Put it next to
 ; "KINGDOM HEARTS II FINAL MIX.exe". Rename it (e.g. kh2coop.ini.off) to play
@@ -96,148 +93,103 @@ DIRECT_COPY=1
 ; no longer set here: they follow DEV_LOGS in kh2coop_player.ini (1 = on, the default; 0 = play mode, small logs).
 """
 
-INSTALL = """KH2 Coop {version}: setup, the same for both players (build {build})
+INSTALL = """KH2 Coop {version}: online co-op for two players (build {build})
 =====================================================================
 
-Roxas: the joining player now plays as Roxas, in both games; the host stays Sora.
-His files are in the "KH2 Coop" folder (roxas\\ and roxas_objentry.yml) and reach the
-game only through Mods Manager's Build: both players click Build after copying the
-folder, or that PC shows the joining player as Sora.
+The first Alpha: Kingdom Hearts II Final Mix's story for two players, each on their own
+PC. The Host plays Sora, the Client plays Roxas, and each sees the other in the party
+beside Donald and Goofy. Both players use these same files.
+An Alpha is a test version: expect bugs, save often, and see "Known limits" below.
 
-New in this version (2026-12-23)
-- Both of you need this version: it doesn't link with 0.1.0-pre1.
-- A fight you both won no longer comes back for the joining player when a cutscene
-  follows it.
-- Joining from an older save: the Gummi missions the Host has cleared or unlocked count
-  in yours too, from your next room on. Your scores and ranks stay yours.
-- Beast's Castle's wardrobe: the joining player's push goes on for as long as they mash,
-  and the failed 'Awake' knocks them down again.
-From 0.1.0-pre1, in case you skipped it: over Radmin VPN or a local network both need the
-same JOIN_CODE in kh2coop.ini (over Steam nothing changes); your co-op saves move to your
-Documents folder by themselves; joining from an older save gives you the items of the
-chests opened since; Continue Alone works while your character is down; alone at a Game
-Over you can choose after 10 seconds.
+You need (both PCs)
+- KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, up to date (not the Epic version).
+- OpenKH Mods Manager, set up for KH2 with Panacea installed.
+- The same KH2 mods as the other player, if they change rooms, scripts or enemies.
+  Texture and voice mods may differ.
+- Each other on your Steam friends list, or a shared Radmin VPN or local network.
 
-The host's Sora is an extra fighter beside the party, so Donald and Goofy (or the
-world's allies, like Riku at the end) stay with you.
-
-Always start KH2 through Steam (Play) or Mods Manager (Build & Run), never by opening
-"KINGDOM HEARTS II FINAL MIX.exe" directly: then the game's Steam doesn't start and
-the game crashes right away.
-
-What to check this time (together with the host)
-Play normally. When something looks wrong, note the time on your PC's clock and what
-you saw, and send the log after playing, as usual.
-1. Fights that end in a cutscene: does the story go on for both, with no fight twice?
-2. The World Map: are the same Gummi missions marked as done on both screens?
-3. Beast's Castle's wardrobe: the joining player pushes it, then fails 'Awake' once.
-4. The camera stuck in one place: note the time, who had it, and whether the lock-on was
-   on. We're still looking for the cause.
-5. Puzzle pieces: one of you picks one up; the crown goes and counts in the other's too.
-6. If one of you has to restart the game: does everything go on as before for both?
-
-Who hosts (picked in game, the same files on both PCs)
-- The Host: LOAD (CO-OP) or a Co-op NEW GAME, without joining anyone first. They play
-  Sora, and their game leads: rooms, enemies and the story follow their save.
-- The Client, over Steam: once the Host is in their game, start KH2, use Join Game on the
-  Host in the Steam overlay while still on the title screen, then LOAD (CO-OP). They play
-  Roxas.
-- The Client, over Radmin VPN: the Host's IP in LOCAL_IP. The Host leaves LOCAL_IP empty.
-  Both write the same JOIN_CODE (6 characters or more; a few words are fine).
-- The role holds until the game is closed. To swap, both close the game.
-
-Switching connection later
-Open kh2coop.ini with Notepad and change PEER=steam to PEER=local (Radmin VPN) or
-back, on both PCs. With PEER=local, fill in JOIN_CODE too: agree on one between you (not
-in a public chat) and write it the same on both PCs, capitals included. An update
-replaces kh2coop.ini, so note it down. F3 in the game shows what is missing.
-
-The title menu: two kinds of saves
-- LOAD (CO-OP): your co-op save file, the mod on, playing together with the host.
-- LOAD: your normal Steam saves, the mod off: plain single-player KH2.
-- NEW GAME first asks for a Play Style: Single Player (your normal Steam saves, the
-  mod off) or Co-op (a new game in the co-op save file, the mod on).
-The co-op save file is KHIIFM_WW.png in this folder of your Documents:
-"My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop". If it is missing, the first
-LOAD (CO-OP) or Co-op NEW GAME makes an empty one. Before 0.1.0-pre1 it was in "KH2 Coop
-saves" in the game folder: leave it there, the first LOAD (CO-OP) moves your saves by
-itself and keeps the old file as a backup. (An older version of the mod doesn't look in
-Documents: tell the host before you go back to one.) Saves made in co-op go only
-there, never to your Steam save; saves made after a normal LOAD go only to your Steam
-save.
-
-Update (every new build)
-Got the small zip, kh2-coop-update-...? Follow the HOW TO UPDATE.txt in it, not these
-steps: they delete the old folder, and the small zip holds only what changed.
-Replace BOTH the "KH2 Coop" folder AND kh2coop.ini: the settings change too.
-Different settings on the two PCs make the game half-synced (the logs then say
-"SETTINGS DIFFER").
-1. Delete the old "KH2 Coop" folder in <OpenKH folder>\\mods\\kh2\\ and copy the new
-   one there. In Mods Manager keep "KH2 Coop" ticked and at the TOP of the list
-   (above texture mods such as Texture HD, or the title shows their labels instead
-   of LOAD (CO-OP)), then click Build (or Build & Run).
-2. Copy kh2coop.ini over the old one next to "KINGDOM HEARTS II FINAL MIX.exe"
-   (Steam > KH 1.5+2.5 > right click > Manage > Browse local files).
+Install, or update from an older version (both PCs)
+Got the small zip, kh2-coop-update-...? Follow the HOW TO UPDATE.txt in it instead: these
+steps delete the old folder, and the small zip holds only what changed.
+1. Close the game. Delete the old "KH2 Coop" folder in <OpenKH folder>\\mods\\kh2\\, if
+   there is one, and copy the new one there.
+2. In Mods Manager tick "KH2 Coop", move it to the TOP of the list, and click Build. A PC
+   that skips the Build shows the Client as Sora instead of Roxas; a mod above it can hide
+   LOAD (CO-OP) on the title screen.
+3. Copy kh2coop.ini next to "KINGDOM HEARTS II FINAL MIX.exe", over the old one (Steam >
+   KH 1.5+2.5 > right click > Manage > Browse local files).
    {where}
-3. Start KH2 from Steam (or Mods Manager) as usual, never the .exe directly.
+Both PCs need the same version, and the kh2coop.ini that came with it.
 
-First install (only once)
-- You need: KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, up to date (not the Epic
-  version); OpenKH Mods Manager with Panacea installed and the same KH2 mods as the
-  host (at least UncensoredPatchKH2, it changes room scripts; textures and voices
-  don't matter); the host on your Steam friends list. Only for the Radmin VPN
-  connection: Radmin VPN, joined to the host's Radmin network (the host gives you
-  its name and password).
-- Then do the update steps above. With Radmin VPN, the first time you start KH2, if
-  Windows Firewall asks about it, click Allow and tick both Private and Public
-  (Radmin VPN counts as a Public network).
+Play
+Always start KH2 from Steam (Play) or Mods Manager (Build & Run), never by opening
+"KINGDOM HEARTS II FINAL MIX.exe" directly: the game closes right away.
+1. The Host first: LOAD (CO-OP), or NEW GAME with Play Style Co-op, without joining anyone.
+   Their game leads: rooms, enemies and the story follow their save.
+2. The Client, over Steam: once the Host is in their game, start KH2. Still on the title
+   screen, open the Steam overlay (Shift+Tab), click Join Game on the Host in the friends
+   list (or accept their Invite to Game), then LOAD (CO-OP) or a Co-op NEW GAME.
+   Over Radmin VPN or a local network: see the next part, then LOAD (CO-OP) directly.
+Each player keeps their own level, items, Keyblades and abilities. A Client's save that is
+behind the Host's story catches up by itself.
+The roles hold until the game is closed. To swap, both close the game.
+F3 shows the connection, both versions and what is missing.
+
+Playing over Radmin VPN or a local network instead of Steam
+Open kh2coop.ini with Notepad, on both PCs: PEER=local, and the same JOIN_CODE (6
+characters or more, capitals count; agree on it in private). Only on the Client's PC:
+LOCAL_IP = the Host's address. If Windows Firewall asks, click Allow with both Private and
+Public ticked. An update replaces kh2coop.ini, so note these down.
+
+Your saves
+- LOAD (CO-OP) and a Co-op NEW GAME use the co-op save file, with the mod on. It is
+  KHIIFM_WW.png in your Documents: "My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop".
+  Copy it somewhere now and then: that is your backup.
+- LOAD and a Single Player NEW GAME are plain KH2 with your normal Steam saves, the mod off.
+  Co-op never writes to those.
+
+Known limits
+- Two players, no more. Steam version of the game only.
+- Atlantica's songs aren't synced: don't pause or Retry in one, it can split the two games
+  or crash the Host's.
+- Gummi missions can be flown together, but they're rough: the other ship and some shots
+  can look wrong.
+- Both players can't be in the same Drive Form; at the same time only Valor with Wisdom,
+  or Limit Form with any other.
+- Some special parts of a few bosses (mostly the Data Organization) work for the Host
+  only, or look different for the Client.
+- The camera can stop following a player for a while; walking away or changing rooms
+  frees it.
+- If one game closes, the other waits on "Connection lost": when that player loads
+  LOAD (CO-OP) again, co-op goes on. Or pick Continue Alone.
+
+New in this version
+- Everyone needs it: it doesn't link with 0.1.0-pre2.
+- Roxas's hair, eyes and pendant no longer float in some cutscenes (this needs the Build).
+- The gold crown on the Host's Sora is gone: with Roxas there, nobody needs it to tell the
+  two apart. It comes back by itself where Roxas can't be shown, and the three Proofs still
+  give Sora his own.
+- A small error as a cutscene started right after Beast's fight is fixed.
 
 Your own settings (kh2coop_player.ini)
-It sits next to kh2coop.ini. The mod writes it with the defaults on the first
-start; updates never replace it. Open it with Notepad:
+It sits next to kh2coop.ini; the mod writes it on the first start and updates never replace
+it. Open it with Notepad; the other player's may differ. Delete it for the defaults.
   DOWN_SECONDS=30   seconds you stay down before getting up by yourself
   ACHIEVEMENTS=0    Steam achievements during co-op: 0 = blocked, 1 = allowed
-  DEV_LOGS=1        the detailed test logs the host reads after a session: 1 = on,
-                    0 = off (small logs). Not in your file yet? Add the line; without
-                    it the logs are on. Keep it 1 for test sessions.
-  REVENGE_MULT=1    how much "revenge" each of your hits adds to an enemy (the hidden
-                    value that makes a boss break out of a combo), times this number:
-                    1 = the game's own, 1.2 = 1.2 times each hit's value, 0 = your
-                    hits add none. Not in your file yet? Add the line.
-  COPY_HUD_DRIVE=0  the host's Drive gauge number by their Sora's party face (a test
-                    look, custom art to come): 1 = on, 0 = off. Not in your file yet?
-                    Add the line to turn it on.
-These may differ from the host's. Delete the file to get the defaults back.
+  DEV_LOGS=1        detailed logs, needed to look into a bug: 1 = on, 0 = off (small logs)
+  REVENGE_MULT=1    how much each of your hits pushes a boss to break out of a combo:
+                    1 = the game's own, 1.2 = 1.2 times that, 0 = not at all
+A line that isn't in your file yet can be added.
 
-The host's save, for a single-player test (folder host-save, optional)
-This only changes your normal Steam saves (the ones LOAD shows). Your co-op save
-file is not touched.
-A save copied from another PC shows as "corrupted": each save file is tied to its
-Steam account. The free tool KH PC Save Transfer fixes that:
-  https://github.com/Julumisan/kh-pc-save-transfer
-1. First back up your own saves: copy the whole folder
-     Documents\\My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\
-   somewhere safe. The tool REPLACES ALL your KH2 save slots with the host's
-   (it also keeps its own backup, in its "backups" folder).
-2. Start KH 1.5+2.5 from Steam once (to the title screen), then close it.
-3. Drag host-save\\KHIIFM_WW.png onto KH_Save_Transfer.bat.
-4. Start the game; if Steam reports a cloud conflict, keep the LOCAL files.
-   Pick LOAD (the normal one) and load the Hollow Bastion save.
-To get your own saves back: copy your backup folder back.
+When something goes wrong
+Note the time on your PC's clock and what you saw. After playing, double-click "Send
+logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2 Coop: it zips the last 12 hours' logs onto
+your Desktop as kh2coop-logs-<date>.zip. Both players' logs help. They hold both players'
+Steam names and IDs: send them privately, don't post them.
 
-What the mod does on your PC
-- In co-op only: sends your Sora's position, animation and HP to the host and
-  receives theirs ({via}).
-- To remove the mod completely: rename kh2coop.ini to kh2coop.ini.off (or untick
-  the mod in Mods Manager and Build).
-- KH2 Coop is free software (GPL-3.0-or-later); the licenses are in the "licenses"
-  folder.
-
-After a test, please send the host your logs
-Double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2 Coop (make a desktop
-shortcut to it once: right click > Send to > Desktop). It zips the logs of the last
-12 hours onto your Desktop as kh2coop-logs-<date>.zip and shows the file: send that.
-By hand: the newest <OpenKH folder>\\mod\\kh2\\dll\\kh2coop_<number>.log
+To turn the mod off
+Untick it in Mods Manager and click Build, or rename kh2coop.ini to kh2coop.ini.off.
+KH2 Coop is free software (GPL-3.0-or-later); the licenses are in the "licenses" folder.
 """
 
 
@@ -264,6 +216,16 @@ def check_local_ip(value, port=None):
     return host if port == 27701 else f"{host}:{port}"  # the DLL adds :27701 itself
 
 
+PRIVATE = re.compile(rb"7656119\d{10}|(?<![\d.])(?!127\.0\.0\.1\b|0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}(?![\d.])|JOIN_CODE=[^\r\n]*[^\s]|"
+                     + re.escape(pathlib.Path.home().name.encode()), re.I)
+
+
+def private_in(folder):
+    """Files that must not go out: a save, or one of ours holding a Steam ID, an address, a join code or this PC's user name."""
+    return [str(f.relative_to(folder)) for f in sorted(folder.rglob("*")) if f.is_file() and (
+        f.name.startswith("KHIIFM_WW") or f.suffix in (".ini", ".txt", ".yml", ".bat", ".dll") and PRIVATE.search(f.read_bytes()))]
+
+
 def main():
     args, steam_id, local_ip = [], "", ""
     it = iter(sys.argv[1:])
@@ -281,14 +243,12 @@ def main():
         if len(args) > 1:
             steam_id = check_steam_id(args[1])
         where = ("It connects through Steam" + (" to the host's Steam account." if steam_id else ": Join Game on the host.")
-                 + " To use Radmin VPN instead, see the PEER line.")
-        via = "through Steam"
+                 + " For Radmin VPN, see below.")
     else:
         mode = "local"
         local_ip = check_local_ip(args[0], check_port(args[1]) if len(args) > 1 else None)
         where = (f"It points at the host: {local_ip}. If the host's address changes, edit the LOCAL_IP line."
                  + " To use Steam instead, see the PEER line.")
-        via = "UDP port 27701"
     connection = ("; how to connect: PEER=steam (through Steam) or PEER=local (Radmin VPN or a local network), the\n"
                   "; same word on both PCs. Who hosts is picked in game: over Steam, whoever uses Join Game before\n"
                   "; loading is the Client and the other one the Host; over PEER=local, the PC with the Host's IP in\n"
@@ -327,20 +287,17 @@ def main():
     if (roxas / "roxas_assets.yml").exists():
         shutil.copytree(roxas / "roxas", out / "KH2 Coop" / "roxas")
         shutil.copy2(roxas / "roxas_objentry.yml", out / "KH2 Coop" / "roxas_objentry.yml")
-    # one folder per Steam account (named by its Steam ID); only copy when there's exactly one
-    saves = sorted(SAVES.glob("*/KHIIFM_WW.png"))
-    if len(saves) == 1:
-        (out / "host-save").mkdir()
-        shutil.copy2(saves[0], out / "host-save" / "KHIIFM_WW.png")  # read only: never write the real save
-    else:
-        print(f"host save not copied: {len(saves)} KHIIFM_WW.png found under {SAVES}")
     (out / "licenses").mkdir()
     shutil.copy2(ROOT / "LICENSE", out / "licenses" / "KH2-Coop-LICENSE.txt")
     shutil.copy2(MINHOOK_LICENSE, out / "licenses" / "MinHook-LICENSE.txt")
     build = hashlib.sha256(DLL.read_bytes()).hexdigest()[:12]
     (out / "kh2coop.ini").write_text(INI.format(connection=connection), encoding="utf-8")
-    (out / "INSTALL.txt").write_text(INSTALL.format(where=where, via=via, build=build, version=VERSION), encoding="utf-8")
+    (out / "INSTALL.txt").write_text(INSTALL.format(where=where, build=build, version=VERSION), encoding="utf-8")
     print(f"{out}  (kh2coop.dll sha256 {build}...)")
+    if not steam_id and not local_ip:
+        if found := private_in(out):
+            raise SystemExit(f"not zipped, private data in: {found}")
+        print(shutil.make_archive(str(out), "zip", out.parent, NAME))
 
 
 if __name__ == "__main__":

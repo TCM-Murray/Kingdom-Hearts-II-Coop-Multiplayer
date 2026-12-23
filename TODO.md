@@ -4,11 +4,13 @@ Last updated: 2026-12-21 (session 116: 3.31 done and committed; session 115: 3.3
 
 This file is **the plan**: what's left, in what order, and what we're ignoring on purpose. `MODLOG.md` is the diary (what happened, with evidence), `VERIFIED_OFFSETS.md` the address book, `docs/DECISIONS.md` the rules we decided.
 
-## What's next (2026-12-23)
+## What's next (2026-12-24)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **The fixes waiting,** then their benches (your OK first): 1.447, 3.37, 3.38; and a look at 5.48. They go out as `0.1.0-pre3`; 3.37 needs a Build on both PCs.
-2. **Read your friend's logs of 2026-12-23 / 24** when they come: the stuck camera (1.446), refused presses in Beast's fight.
-3. **Go on with the second run on two PCs,** from Olympus Coliseum 1, with `docs/SECOND_RUN.md` beside you; what it finds comes first, then the Alpha.
+1. **Your look** at the cutscene without floating hair (3.37) and at the crown (3.38): then both are committed and the Alpha `0.1.0` in `dist/` is final. Both PCs need its files and a Build. Nothing goes on GitHub until you say so.
+2. **Two filmed Gummi flights,** at 60 and 120 FPS, for the shots that start behind their gun (5.48; already agreed).
+3. **TODO items that lose items, end a fight for one player or leave someone stuck:** 5.28 with 1.214, 5.34 with 1.342, 1.331, 1.210, 1.263, 1.386, 1.333.
+4. **Read your friend's logs of 2026-12-23 / 24** when they come: the stuck camera (1.446), refused presses in Beast's fight.
+5. **Go on with the second run on two PCs,** from Olympus Coliseum 1, with `docs/SECOND_RUN.md` beside you.
 
 ## The goal: what "playable" means
 Two players on two PCs play KH2FM **from Sora's first steps (right after the Roxas prologue) to the end of the final Xemnas fight**:
@@ -568,8 +570,8 @@ Each player's Sora lives in their own save, so items, gear, level, and munny are
 - [ ] **3.34 P2. The other Sora vanishes while the fairies dye the clothes** (two PCs 2026-12-21, 02/1C `tt_event_808`): the dyed bodies are the game's own models, P_EX120_NPC_RED / GREEN / BLUE (F1502), which `cutscene_twin.cpp` IsSora leaves out, so they get no twin. General fix: count them as Sora, with Roxas rows (with 3.32). The scene has 6 twins of `kMaxTwins` 8; past 8 it loses all, so raise it. **Next:** build with 3.32, then a bench.
 - [ ] **3.35 P2. Roxas's shirt and hair clip into his body when he walks** (your report, two PCs 2026-12-21, screenshots). Shirt: `make_roxas` puts the two front hem pieces on Sora's hip pieces, though they hang from his spine (F1503); likely fix: Sora's spine bone 66, as the middle one. Hair: the back pieces don't move on their own (L2446), cause not sure. **Next:** the hem first, then a walking bench for your look, then the hair.
 - [ ] **3.36 P2. Add Roxas where the script names Sora, Donald and Goofy together** (your ask 2026-12-21, DECISIONS): text only, voices stay. Your picks: spoken lines only, no Journal (`jm.bar`), not the prologue's line (tt 13520); English (33 lines) and Spanish (37) first, then German (40), French (34), Italian (34). Likely way: our message hook (`link_menu.cpp`), co-op only; not checked for subtitles. **Waits for the Beta, most likely** (your word 2026-12-21); then one line as a try.
-- [ ] **3.37 P2. Roxas's hair, eyes and pendant float in some cutscenes** (your report and picture, two PCs 2026-12-24, both games, `bb_event_119`): the game hides Sora's close-up head by a part number that Roxas's hair, eyes and pendant don't have (F1564, L2486), in 19 scenes, 12 of them Beast's Castle's. Not the cutscene editor. **Next:** after the run, `make_roxas` gives them Sora's number; then a bench of one such scene for your look.
-- [ ] **3.38 P2. The gold crown only when Roxas can't be shown** (your word 2026-12-24): it told two Soras apart, and Roxas does that now. Agreed: with Roxas's files there, the Host's Sora follows the game's own rule (its Proofs); without them, the gold crown as today (3.13). Items are each player's own, so the Client's screen shows the Host's Sora with no crown until his Proofs are sent. **Next:** after the run, `crown.cpp`; a bench with the files and one without.
+- [~] **3.37 P2. Roxas's hair, eyes and pendant float in some cutscenes** (your report, two PCs 2026-12-24, `bb_event_119`; 19 scenes, 12 of them Beast's Castle's): the game hides Sora's close-up by a part number they didn't have (F1564). **Built:** `make_roxas` gives them Sora's (F1565). Bench `scene_look` 2026-12-24 PASS: nothing floats in the whole scene, in both games. It needs a Build on both PCs. **Next:** your look at the recording, then the commit.
+- [~] **3.38 P2. The gold crown only when Roxas can't be shown** (your word 2026-12-24). **Built:** with Roxas's files there, the Host's Sora follows the game's own rule (its Proofs, F1566); without them, the gold crown as before (3.13). The Client's screen shows the Host's Sora with no crown, Proofs or not: they aren't sent. Bench `scene_look` 2026-12-24 PASS, with the files and with them missing (forced). **Next:** your look at the pictures, then the commit.
 
 ---
 
@@ -685,8 +687,8 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [ ] **7.2 P2. Easier friend updates** in one step. The version part is done by 8.6 (two PCs 2026-11-11/12): the link ID is the DLL's own hash, a different build is refused, the F3 panel shows both builds. **Next:** a one-step update for the friend (today: a new friend zip each time).
 - [~] **7.3 P2. Separate play and dev settings.** **Built** (e5220e9; your pick 2026-11-14): `DEV_LOGS` in `kh2coop_player.ini` (default 1) stands for the nine test logs. Every two-PC run since 2026-11-15 used it with the default. **Next:** one run with `DEV_LOGS=0`.
 - [ ] ~~**7.4 P2. A small launcher** (Host / Join buttons) instead of the .bat and ini.~~ Replaced by 7.6 (your pick 2026-12-07: the role is picked in game).
-- [ ] **7.5 P2. A short player README:** install, start, known limits.
-- [~] **7.6 P1. One package for both players, the role picked in game** (the Alpha's packaging; your picks 2026-12-07 to 12-22, DECISIONS): one `kh2coop.ini` for both, only `LOCAL_IP` differs over Radmin. Two PCs 2026-12-23, both on the same package: Steam's Join Game worked four times with the game open, and you swapped Host and Client by restarting. **Next:** Join Game with the game closed (L2435), and on a Host.
+- [x] **7.5 P2. A short player README:** done as the package's `INSTALL.txt` (session 123): what you need, install, play, Radmin, saves, known limits, settings, logs, turning it off.
+- [~] **7.6 P1. One package for both players, the role picked in game** (your picks 2026-12-07 to 12-22, DECISIONS). `package_friend.py steam` makes the release: no address, Steam ID, join code or save in it, checked before zipping; `0.1.0` built 2026-12-24, on this PC only. Two PCs 2026-12-23: Steam's Join Game worked four times with the game open, and you swapped Host and Client by restarting. **Next:** Join Game with the game closed (L2435), and on a Host.
 
 ---
 
