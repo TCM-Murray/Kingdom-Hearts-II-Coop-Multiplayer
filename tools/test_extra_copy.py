@@ -216,7 +216,7 @@ Scenarios:
            --expect-version N: a mission or job in the same room (Shang's 08/01 -> 70, a post in 02/06 -> 190-192):
            nobody is in version N after the first pick, both are after the second. --walk-to X,Z: runs there from the
            spot instead of turning on it. --clear-menu-flags: in both running games only (Shang's missions done: 3, 4 and
-           5, one each, and 6, all of them).
+           5, one each, and 6, all of them). --together: both have the list open before either picks (--keys 'open|pick').
   capacity  TODO 1.44 (NO_ENEMY_LIMIT): --warp W,R,P1,P2,P3 (hex; default the Borough 04,09,1,1,0, save 97; --slot
            for another world's save), the host's Sora put at --host-at X,Y,Z, the friend's at each --friend-at in turn
            (4 s each, it stays at the last); both lock on and attack (--stand: nobody presses) for --seconds (default
@@ -13350,7 +13350,9 @@ def talk_events(copies, a, out):
     second = friend if first is host else host
     versions = lambda: [struct.unpack("<H", peek.read(c.game.h, c.game.base + peek.NOW + 8, 2))[0] for c in copies]
     alone = None
-    for me in [first] + ([second] if a.both else []):
+    if a.together:
+        alone = both_in_list(copies, a, out, first, second, marks, versions)
+    for me in [] if a.together else [first] + ([second] if a.both else []):
         # --at-b: the second player's own spots (TODO 1.410: two different weapon picks); else the same spots
         examine_spots(copies, a, out, me, marks, w, a.at_b if me is second and a.at_b else a.at)
         time.sleep(3)
@@ -13370,7 +13372,7 @@ def talk_events(copies, a, out):
         out.append(f"  {c.name}'s character records changed: {len(diffs)} bytes")
         out.extend("    " + d for d in diffs[:40])
     ok = all(c.alive() and not c.crash for c in copies)
-    if a.at_b:  # two different picks of one kOwnPicks row: each game must run its own
+    if a.at_b and not a.together:  # two different picks of one kOwnPicks row: each game must run its own
         own = (find(host.since(marks["A"]), "each game runs its own pick"),
                find(friend.since(marks["B"]), "running our own pick"))
         out.append(f"own picks: host's line {len(own[0])}, friend's line {len(own[1])}")
@@ -13382,6 +13384,37 @@ def talk_events(copies, a, out):
                    f"held lines in the first player's game {len(held)}")
         ok = ok and bool(held) and a.expect_version not in alone and both == [a.expect_version] * 2
     return ok
+
+
+def both_in_list(copies, a, out, first, second, marks, versions):
+    """talk_events --together: both open the list before either picks; --keys 'opening steps|picking steps'. Returns the
+    room versions 6 s after the first pick, the second player's list still open."""
+    opening, picking = (k.split(",") for k in a.keys.split("|"))
+    for me, spot in ((first, a.at), (second, a.at_b or a.at)):
+        for _ in range(4):
+            bench.debug(me.name, 15, *(float(v) for v in spot.split(",")), fmt="<Iifff")
+            time.sleep(0.3)
+            me.game.pad.run(["stick", "0", "0.4", "120", "tap", "triangle", "wait", "900"])
+            me.lines()
+            if find(me.since(marks[me.name]), "(type 0x1F)"):
+                break
+        else:
+            raise bench.Failed(f"{me.name}: no Talk at {spot}")
+        me.game.pad.run(opening)
+    shot = lambda n: [bench.screenshot(c.hwnd, os.path.join(OUT, f"together_{n}_{c.name}.png")) for c in copies]
+    shot(1)
+    first.game.pad.run(picking)
+    time.sleep(6)
+    shot(2)
+    alone = versions()
+    second.game.pad.run(picking)
+    time.sleep(6)
+    shot(3)
+    for c in copies:
+        c.lines()
+        if c.crash or not c.alive():
+            raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+    return alone
 
 
 def examine_spots(copies, a, out, me, marks, w, spots):
@@ -23823,7 +23856,7 @@ def main():
     ap.add_argument("--demyx", action="store_true")  # gear_share: --human A --slot 26, you through story Demyx (C2)
     ap.add_argument("--strip", choices=("", "host", "friend", "99", "reload", "load", "alone", "late"), default="")  # gear_share: C2, scripted
     ap.add_argument("--bare", action="store_true")  # gear_share --strip --companion N: no gifts, his abilities on (3.29 D)
-    ap.add_argument("--together", action="store_true")  # chest_pose: both press Triangle at their own chest at once
+    ap.add_argument("--together", action="store_true")  # chest_pose: both press Triangle at their own chest at once; talk_events: both open the list first
     ap.add_argument("--limit-first", action="store_true")  # heal: the friend's Limit, then the friend held low (TODO 1.283)
     ap.add_argument("--bursts", type=int, default=1)
     ap.add_argument("--mark-bit", type=lambda s: int(s, 0), default=0)  # scene_wait: set in the host's save+0x3724 at its load  # scene_wait: the friend's suspension --gap s, this many times
