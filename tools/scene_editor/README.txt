@@ -22,7 +22,9 @@ How to use it
 - Pick a cutscene in the list. The search box finds it by name; "By world" sorts the list.
 - Play / pause plays it; the button beside it makes that 2 or 4 times as fast. The slider goes anywhere.
 - Pull a character along the ground with the left mouse button, turn the selected one with the right button. Or type the numbers.
-- "Only this shot" keeps a change to the camera shot you're looking at.
+- The padlock beside the character's name locks it: the mouse then moves only that one, whoever you click.
+- A change is for the camera shot you're looking at. Untick "Only this shot" to change the whole cutscene; it stays unticked
+  until you tick it again, except on shots that have their own change.
 - Hide, Mirrored: takes a character out, or swaps its left and right.
 - "Animation..." gives Roxas another of Sora's animations. Right-click one to give it a name of your own.
 - "Suggested spots..." and "Pick close-ups..." show many cutscenes as pictures: click the one you like, and it's saved.

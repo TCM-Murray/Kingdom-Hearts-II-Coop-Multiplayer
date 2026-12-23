@@ -26,6 +26,9 @@ class Editor : Form
     readonly CheckBox byWorld = new() { Text = "By world", Dock = DockStyle.Top, Height = 22 };
     readonly Label where = new() { Dock = DockStyle.Top, Height = 54, Text = "Pick a cutscene in the list above. It shows in the other window." };
     readonly ComboBox who = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+    const string Unlocked = "\uE785", Shut = "\uE72E";  // the icon font's open and shut padlock
+    readonly CheckBox locked = new() { Appearance = Appearance.Button, Text = Unlocked, Font = new("Segoe MDL2 Assets", 10), Size = new(28, 26),
+        TextAlign = ContentAlignment.MiddleCenter, AccessibleName = "Lock the selected character" };
     readonly NumericUpDown[] boxes = Enumerable.Range(0, 4).Select(i => new NumericUpDown
         { Minimum = i == 3 ? -360 : -5000, Maximum = i == 3 ? 360 : 5000, Increment = 5, Width = 80 }).ToArray();
     readonly CheckBox free = new() { Text = "Free camera (W A S D, Q E, arrows)", AutoSize = true };
@@ -39,7 +42,8 @@ class Editor : Form
     double at;
     readonly CheckBox mirror = new() { Text = "Mirrored", AutoSize = true };
     readonly CheckBox hide = new() { Text = "Hide", AutoSize = true };
-    readonly CheckBox only = new() { Text = "Only this shot", AutoSize = true };
+    readonly CheckBox only = new() { Text = "Only this shot", AutoSize = true, Checked = true };
+    bool byShot = true;  // as you left "Only this shot", kept from shot to shot
     readonly ComboBox closeUps = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     SceneLines moves = new();
     int[] cuts = Array.Empty<int>();
@@ -394,12 +398,14 @@ class Editor : Form
         list.SelectedIndexChanged += (_, _) => { if (!filling && list.SelectedItem is Scene s && s != stage.Scene) Open(s); };
         time.ValueChanged += (_, _) => { if (!filling) { at = time.Value; playing = false; } };
         who.SelectedIndexChanged += (_, _) => ShowScope();
+        locked.CheckedChanged += (_, _) => locked.Text = locked.Checked ? Shut : Unlocked;
+        new ToolTip().SetToolTip(locked, "Locked: the mouse moves only the character selected here, whoever you click.");
         foreach (var b in boxes) b.ValueChanged += (_, _) => Moved();
         mirror.CheckedChanged += (_, _) => { if (!filling && who.SelectedItem != null) Change(stage.Flip(Who, Now)); };
         // Shown again: as in the rest of the scene, or where the mod puts it.
         hide.CheckedChanged += (_, _) => { if (!filling && who.SelectedItem != null) Change(hide.Checked ? Placing.Hidden : only.Checked && moves.OfScene(Who).Hide ? new SceneLines().OfScene(Who) : null); };
         only.CheckedChanged += (_, _) => ShowMove();
-        only.Click += (_, _) => OnlyHere();
+        only.Click += (_, _) => { byShot = only.Checked; OnlyHere(); };
         closeUps.Items.AddRange(new object[] { "Both", "Sora only", "Roxas only" });
         closeUps.SelectedIndexChanged += (_, _) => { if (!filling) Edit(m => m.CloseUps = new[] { "", "sora", "roxas" }[closeUps.SelectedIndex]); };
         free.CheckedChanged += (_, _) => stage.FreeCamera = free.Checked;
@@ -419,9 +425,9 @@ class Editor : Form
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 462 };
         bottom.Controls.Add(Row(note));
         bottom.Controls.Add(Row(Name("Close-ups show"), closeUps));
-        bottom.Controls.Add(Row(Name("Character"), who, only));
+        bottom.Controls.Add(Row(Name("Character"), locked, who, only));
         bottom.Controls.Add(Row(Name("Side"), boxes[0], Name("Forward"), boxes[1], mirror, hide));
-        bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => Change(null))));
+        bottom.Controls.Add(Row(Name("Up"), boxes[2], Name("Turn"), boxes[3], Button("Back to automatic", () => { if (who.SelectedItem != null) Change(only.Checked && moves.Whole.ContainsKey(Who) ? new SceneLines().OfScene(Who) : null); })));
         bottom.Controls.Add(Row(Button("Suggest a spot", Suggest), Button("Undo", Undo), before, Button("Animation...", OpenPicks)));
         bottom.Controls.Add(Row(Button("Suggested spots...", () => OpenPages("spots")), Button("Pick close-ups...", () => OpenPages("closeups"))));
         bottom.Controls.Add(Row(free));
@@ -512,7 +518,7 @@ class Editor : Form
     void ShowScope()
     {
         if (filling || who.SelectedItem == null) return;
-        only.Checked = moves.Shots.Any(s => s.Has(Who, shot.From));
+        only.Checked = byShot || moves.Shots.Any(s => s.Has(Who, shot.From));
         ShowMove();
     }
 
@@ -820,7 +826,7 @@ class Editor : Form
         if ((l && !left || r && !right) && inside)
         {
             playing = false;
-            if (l && stage.Pick(m.X, m.Y) is { Length: > 0 } name) Select(name);
+            if (l && !locked.Checked && stage.Pick(m.X, m.Y) is { Length: > 0 } name) Select(name);
             start = Now.Hide ? null : Now;
             (from, fromX) = (stage.Ground(Who, m.X, m.Y)?.At ?? new(float.NaN), m.X);
             lastEdit = -1;  // its own undo step
