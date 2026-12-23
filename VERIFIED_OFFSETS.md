@@ -1454,6 +1454,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1559 | A push on Beast's Castle's wardrobe (`N_BB080_BTL`, command 53) lasts 64 frames in motion 253. Each further press sets what is left to at least 30 frames; at 0 its script detaches Sora. | Its script (OpenKh Bdxio) and a two-PC run, Client log | 2026-12-23 |
 | F1560 | The wardrobe answers command 68 (the failed 'Awake') about 0.2 s after the press with a hit of 0 damage and reaction 4 (knockback). | Two-PC run, Client log, 4 presses | 2026-12-23 |
 | F1561 | While a push holds Sora, the wardrobe (`N_BB080_BTL`, object type 9) keeps offering command 53: in one two-PC run the game's own list had it on in 23 of 25 presses that ran. | Two-PC run, Host log | 2026-12-23 |
+| F1563 | The wardrobe (`N_BB080_BTL`) offers the push (command 53) only while it sleeps (motion 152). Awake (154), by itself or when a Sora runs up, it takes 53 off its list and offers 68, 'Awake'; its hit plays in 156, then it falls asleep again (151, 152). | Two-copy benches `wardrobe`, both logs | 2026-12-23 |
 
 ### Party, companions and Limits
 

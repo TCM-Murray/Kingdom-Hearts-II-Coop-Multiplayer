@@ -50,6 +50,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 |---|---|
 | Twilight Town, if you pass by | [ ] "Help wanted!" jobs start once both have picked the same one (both) (1.429). |
 | Land of Dragons 1 | [x] Shang's missions wait for both picks (both) (1.429). [x] The second morale mission ends (1.426). [x] The end of the climb waits for both, then the cutscene plays (both) (1.430). [ ] Shan-Yu's hawk carries the one it grabs (C) (1.71). |
+| Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
 | Olympus Coliseum 1 | [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). |

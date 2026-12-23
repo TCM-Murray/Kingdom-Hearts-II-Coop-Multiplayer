@@ -242,6 +242,9 @@ Scenarios:
            moment later (as at a fight's end): the friend's stay through that load and the next. Then a flag only the friend has
            is gone after a load 7 s later (the host's story decides). And its Gummi mission marks: those only the host has are
            added, its own extra one and its score stay. --control: the version before the fix (FORCED FAILURE CASE).
+  wardrobe  TODO 1.444 and 1.445 (save 13, 05/08 programs 95): the friend walks up to the sleeping wardrobe and mashes Triangle for
+           10 s: one long push, no press refused before it wakes by itself. Then it mashes on while the host runs past and wakes it: the failed 'Awake'
+           knocks the friend's Sora down (motion 16).
   over_alone  TODO 1.441 (KH2COOP_DOWNED=0, so the friend's lethal hit is a Game Over for it alone): its buttons come back after
            10 s with the host playing, and Continue brings it back to the host's room, which isn't the one it fell in.
   silence  A short silence or a player gone in the middle of something (the 2026-12-23 review). --what hit: the friend's game
@@ -24011,6 +24014,58 @@ def story_late(copies, a, out):
         c.alive() and not c.crash for c in copies)
 
 
+def wardrobe(copies, a, out):
+    """See the usage text at the top."""
+    host, friend = copies
+    load_both(copies, 13, (0x05, 0x01))
+    bench.warp(0x05, 0x08, 95)
+    bench.wait("both in 05/08", lambda: all(c.room() == (0x05, 0x08) and c.game.sora() for c in copies), 90, copies)
+    time.sleep(6)
+    count = lambda c, m, text: len(find(c.since(m), text))
+
+    def up_to_it():  # on foot from close by: running up wakes it
+        bench.debug("B", 15, -2260.0, 0.0, 1820.0, fmt="<Iifff")
+        time.sleep(1.5)
+        return friend.game.goto(-2262, 1912, 14, 6)
+
+    walked = up_to_it()
+    m, h = friend.mark(), host.mark()
+    end = time.time() + 10
+    while time.time() < end:
+        friend.game.pad.run(bench.MASH_TRIANGLE)
+    time.sleep(2)
+    # Once it wakes (motion 154) its script takes the push away: only a refusal with a run after it is ours.
+    lines = [("ran" if "the friend used command 53" in l else "refused") for l in host.since(h)
+             if "the friend used command 53" in l or "repeat of command 53" in l]
+    ran = lines.count("ran")
+    refused = lines[:len(lines) - lines[::-1].index("ran")].count("refused") if ran else 0
+    ends = [l[:12] for l in find(friend.since(m), "ran the host's detach on our Sora")]
+    first = [l[:12] for l in find(friend.since(m), "we used command 53")][:1]
+    out.append(f"push ({walked}): first press {first}, let go {ends}; the host ran {ran} presses, refused {refused} during it, {lines.count('refused')} in all")
+    bench.screenshot(friend.hwnd, os.path.join(OUT, "wardrobe_push_B.png"))
+    knocks = 0
+    for k in range(4):
+        up_to_it()
+        m, h, done = friend.mark(), host.mark(), False
+        run = threading.Thread(target=lambda: [host.game.goto(x, z, 40, 3) for x, z in
+                                               ((-2050, 1800), (-2130, 1930), (-2050, 1800), (-2130, 1930))], daemon=True)
+        run.start()
+        end = time.time() + 8
+        while time.time() < end and not count(friend, m, "hit compare: on our Sora: 0 raw"):
+            friend.game.pad.run(bench.MASH_TRIANGLE)
+        time.sleep(1.5)
+        lines = friend.since(m)
+        hit = find(lines, "hit compare: on our Sora: 0 raw")
+        knocked = find(lines, "-> 16, blend")
+        knocks += bool(hit and knocked)
+        out.append(f"wake {k}: pushes run {count(host, h, 'the friend used command 53')}, 'Awake' {count(friend, m, 'we used command 68')}, hit "
+                   f"{[l[:12] + l[-12:] for l in hit]}, knocked down {[l[:12] for l in knocked]}, held and played later "
+                   f"{count(friend, m, 'played at its let go')}, dropped {count(friend, m, 'the press came first') + count(friend, m, 'decides)')}")
+        run.join(12)
+        time.sleep(6)  # it falls asleep again
+    return ran >= 15 and not refused and len(ends) <= 1 and knocks >= 2 and all(c.alive() and not c.crash for c in copies)
+
+
 def over_alone(copies, a, out):
     """See the usage text at the top."""
     host, friend = copies
@@ -24247,6 +24302,7 @@ SCENARIOS["crowd_alone"] = crowd_alone
 SCENARIOS["silence"] = silence
 SCENARIOS["chest_late"] = chest_late
 SCENARIOS["story_late"] = story_late
+SCENARIOS["wardrobe"] = wardrobe
 SCENARIOS["over_alone"] = over_alone
 SCENARIOS["xemnas_down"] = xemnas_down
 SCENARIOS["mickey_restart"] = mickey_restart

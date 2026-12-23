@@ -1024,11 +1024,15 @@ using PFN_ActorCheck = bool(__fastcall*)(std::uintptr_t actor);
 using PFN_CommandOn = bool(__fastcall*)(std::uintptr_t actor, std::uint32_t command, std::uint32_t group);
 std::uint32_t g_ownChecks = 0;
 
+bool ListSkips(std::uintptr_t boss) { return reinterpret_cast<PFN_ActorCheck>(ExeBase() + game::kRcListSkips)(boss); }
+bool ListHasOn(std::uintptr_t boss, std::uint32_t cmd, std::uint32_t group) {
+    return reinterpret_cast<PFN_CommandOn>(ExeBase() + game::kRcCommandOn)(boss, cmd, group);
+}
+
 void LogOwnListCheck(std::uintptr_t boss, std::uint32_t cmd, std::uint32_t group) {
     if (g_ownChecks++ >= 200) return;
-    std::uintptr_t exe = ExeBase(), data = 0;
-    bool skipped = reinterpret_cast<PFN_ActorCheck>(exe + game::kRcListSkips)(boss);
-    bool on = reinterpret_cast<PFN_CommandOn>(exe + game::kRcCommandOn)(boss, cmd, group);
+    std::uintptr_t data = 0;
+    const bool skipped = ListSkips(boss), on = ListHasOn(boss, cmd, group);
     char rows[96] = "no RC row of that group";  // its kind 5 / 14 rows of that group (L1581)
     std::int32_t count = 0;
     if (ReadAny(boss + game::kActorCollision, &data) && data && ReadAny(data, &count)) {
@@ -1234,8 +1238,12 @@ void RunUse() {
     // restarted the throw, bench rc_lords 2026-12-07; grab sync counts a playing capture as holding, F749), or that
     // never had one (Data Luxord's card: a second Flip 624 6 frames on restarted its capture of a card already
     // leaving, bench luxord_cards 2026-12-07; our game's list no longer offered it).
-    const bool held = (g_friendUsed.held && g_friendUsed.frame == g_frame) || GrabSyncHolding(boss) == 2 ||
-                      GrabSyncCapturesCopy(boss);
+    // Not an NPC's that our game would offer again right now: Beast's Castle's wardrobe holds its pusher and each press
+    // makes the push last (TODO 1.444, F1559); its script turns the RC off itself when a press no longer counts.
+    const std::uint32_t group = g_use.part ? g_use.part - 1 : 0;
+    const bool mash = repeat && WorldSyncIsNpc(boss) && !ListSkips(boss) && ListHasOn(boss, g_use.cmd, group);
+    const bool held = !mash && ((g_friendUsed.held && g_friendUsed.frame == g_frame) || GrabSyncHolding(boss) == 2 ||
+                                GrabSyncCapturesCopy(boss));
     if (repeat && held) {
         ++g_usesRefused;
         if (g_heldRepeats++ < 40)
@@ -1272,7 +1280,7 @@ void RunUse() {
             Model(boss));
         return;
     }
-    if (g_use.ownList) LogOwnListCheck(boss, g_use.cmd, g_use.part ? g_use.part - 1 : 0);  // TODO 1.255, before the run
+    if (g_use.ownList) LogOwnListCheck(boss, g_use.cmd, group);  // TODO 1.255, before the run
     // Noted before the script event: its script makes camera calls inside it (grab_sync.cpp asks whose they are;
     // Dark Thorn's trap_camera_watch at Step Vault, F389).
     Used before = g_friendUsed;
