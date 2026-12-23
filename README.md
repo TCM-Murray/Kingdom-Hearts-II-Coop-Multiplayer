@@ -37,7 +37,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 82 | 3 | 0 |
 | P1 (changes what happens) | 217 | 60 | 60 |
-| P2 (looks or sounds, or rare) | 55 | 30 | 89 |
+| P2 (looks or sounds, or rare) | 55 | 30 | 90 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -50,9 +50,9 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | 2 | Mysterious Tower (Yen Sid) | ✅ story played | ✅ story played |
 | 3 | Hollow Bastion 1 (the Bailey) | ✅ story played | ✅ story played |
 | | **First visits** | | |
-| 4 | Land of Dragons 1 (Mulan's missions, Shan-Yu) | ✅ story played | 🟡 Under way: Ironing implementations |
-| 5 | Beast's Castle 1 (Thresholder, Beast, Shadow Stalker / Dark Thorn) | ✅ story played | ⬜ not tried |
-| 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played | ⬜ not tried |
+| 4 | Land of Dragons 1 (Mulan's missions, Shan-Yu) | ✅ story played | ✅ story played |
+| 5 | Beast's Castle 1 (Thresholder, Beast, Shadow Stalker / Dark Thorn) | ✅ story played | ✅ story played |
+| 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played | 🟡 partly |
 | 7 | Disney Castle (Minnie's escort) | ✅ story played | ⬜ not tried |
 | 8 | Timeless River (the Windows of Time, Pete) | ✅ story played | ⬜ not tried |
 | 9 | Port Royal 1 (Barbossa) | ✅ story played | ⬜ not tried |

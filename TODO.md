@@ -6,9 +6,9 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-23)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **Go on with the second run on two PCs** (both on `0.1.0-pre2`), in Beast's Castle, with `docs/SECOND_RUN.md` beside you.
-2. **After it: read your friend's logs** (the stuck camera, 1.446; refused presses in Beast's fight), then the fixes waiting: 1.447, 3.37, 3.38. They go out as `0.1.0-pre3`; 3.37 needs a Build on both PCs.
-3. **Fix what else the run finds,** crashes, soft locks and lost saves first; then the Alpha.
+1. **The fixes waiting,** then their benches (your OK first): 1.447, 3.37, 3.38; and a look at 5.48. They go out as `0.1.0-pre3`; 3.37 needs a Build on both PCs.
+2. **Read your friend's logs of 2026-12-23 / 24** when they come: the stuck camera (1.446), refused presses in Beast's fight.
+3. **Go on with the second run on two PCs,** from Olympus Coliseum 1, with `docs/SECOND_RUN.md` beside you; what it finds comes first, then the Alpha.
 
 ## The goal: what "playable" means
 Two players on two PCs play KH2FM **from Sora's first steps (right after the Roxas prologue) to the end of the final Xemnas fight**:
@@ -651,6 +651,7 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [x] **5.45 P1. The co-op saves live in the game's folder, apart from everything else** (your word 2026-12-23): now `Documents\My Games\KINGDOM HEARTS HD 1.5+2.5 ReMIX\KH2 Coop`. The first LOAD (CO-OP) copies the old file there, compares it and keeps the old one as a backup; if that fails the old folder stays in use. 86165e2; on two PCs (2026-12-23) both PCs' saves moved there and loaded.
 - [~] **5.46 P1. After a won fight the Client got the scene before it again, then the fight** (two PCs 2026-12-23, the swarm, 08/07; F1555): the Host's new story came just after the Client's own room load, which had copied the older one. Now a load right after our own game's progress keeps our story while the Host's lacks it; the next one copies as usual. **Built,** bench `story_late` PASS, FAIL on the version before. **Next:** two PCs: any won fight that ends in a scene.
 - [~] **5.47 P1. A Client back with an older save lacked the Gummi missions cleared since** (two PCs 2026-12-23, Stardust Sweep; F1558, F1562): the story copy opened the path, not the missions' own records. Now the copy adds the Host's cleared and open marks and never removes one; score, rank and treasure stay each player's (`docs/GUMMI_COOP.md`). **Built,** bench `story_late` PASS, FAIL on the version before. **Next:** two PCs: your friend's save, then the mission list on both screens.
+- [ ] **5.48 P2. In a Gummi mission some of your own shots seem to start behind their gun** (your report, two PCs 2026-12-24, the mission before Olympus Coliseum, a newly fitted weapon). Our DLL leaves your own shots alone, and in the first 9 s logged every gun's shot starts at the ship (L2487). Not known: which weapon, and whether it's the game's own at 120 FPS. **Next:** that weapon's name, then one flight at 60 FPS and one at 120, filmed.
 
 ---
 
