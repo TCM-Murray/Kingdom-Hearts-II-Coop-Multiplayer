@@ -31,3 +31,27 @@ tt_event_806 P_EX030 40 20 0 -10 6338 6469
 tt_event_806 P_EX030 hide 6469 6800
 tt_event_806 roxas 39 24 0 0 6338 6469
 tt_event_806 sora -43 -8 0 0 6469 6800
+tt_event_002 roxas -47 -57 0 16 mirror
+tt_event_002 P_EX030 0 0 0 0
+tt_event_002 P_EX020 0 0 0 20 582 943
+tt_event_002 P_EX020 37 -45 0 85 943 1189
+tt_event_002 P_EX020 39 -94 0 0 3205 3376
+tt_event_002 P_EX030 -19 -7 0 0 3205 3376
+tt_event_002 roxas 391 127 0 -15 0 101
+tt_event_002 roxas -90 -50 0 0 101 235
+tt_event_002 roxas 1145 390 0 -40 235 582
+tt_event_002 roxas 1309 601 0 -50 582 943
+tt_event_002 roxas 1489 2779 0 -120 943 1189
+tt_event_002 roxas 96 -82 0 30 1189 1563 mirror
+tt_event_002 roxas -81 -56 0 30 1563 1720
+tt_event_002 roxas 95 -55 0 -25 2397 2540
+tt_event_002 roxas hide 2655 2741
+tt_event_002 roxas 91 0 0 0 2816 3205 mirror
+tt_event_002 roxas 33 -124 0 6 3205 3376 mirror
+tt_event_002 roxas 22 -142 0 16 3523 3651 mirror
+tt_event_002 roxas -65 93 0 -4 3651 3771 mirror
+tt_event_002 roxas -65 93 0 -4 4006 4107 mirror
+tt_event_002 sora -19 13 0 0 3523 3651
+tt_event_002 roxas play body 2465 2540 anm_ex/EEX00018E 2.2 8.3 0 2.6 7.9
+tt_event_002 roxas play closeup 943 1189 anm_tt/ETT00203E 31.6 1896.6 -1.1 31 1896.4
+tt_event_007 roxas 41 -50 0 0 0 270 mirror
