@@ -112,6 +112,10 @@ New in this build (2026-12-23)
 - Joining from an older save gives you the items of the chests opened since, all at
   once with one line, and none of Donald's or Goofy's gear goes missing.
 - Alone at a Game Over while the Host plays on: after 10 seconds you can choose.
+- A puzzle piece one of you takes: its crown goes in the other's game too, at once, with
+  the message.
+- Your co-op saves move to your Documents folder by themselves at the first LOAD (CO-OP)
+  (see 'The title menu' below).
 - The Host going to the title screen no longer shows you 'different save'.
 From the package before, in case you skipped it: Shang's missions and the "Help wanted!"
 jobs wait until both have picked the same one; an exit that plays a cutscene waits for
@@ -132,7 +136,7 @@ you saw, and send the log after playing, as usual.
    picked. Try it with each of you first.
 2. The end of the mountain climb: each of you first, once. The one who waits sees
    "Waiting for the other player here."; the cutscene then plays for both.
-3. Puzzle pieces: one of you picks one up, and the other's game counts it too.
+3. Puzzle pieces: one of you picks one up; the crown goes and counts in the other's too.
 4. If one of you has to restart the game: does everything go on as before for both?
 
 Who hosts (picked in game, the same files on both PCs)
@@ -153,11 +157,14 @@ The title menu: two kinds of saves
 - LOAD: your normal Steam saves, the mod off: plain single-player KH2.
 - NEW GAME first asks for a Play Style: Single Player (your normal Steam saves, the
   mod off) or Co-op (a new game in the co-op save file, the mod on).
-The co-op save file is "KH2 Coop saves\\KHIIFM_WW.png" in the game folder (next to
-"KINGDOM HEARTS II FINAL MIX.exe"). If it is missing, the first LOAD (CO-OP) or Co-op
-NEW GAME makes an empty one. You already have one from the last test: keep it, it
-holds your co-op progress. Saves made in co-op go only there, never to your Steam
-save; saves made after a normal LOAD go only to your Steam save.
+The co-op save file is KHIIFM_WW.png in this folder of your Documents:
+"My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop". If it is missing, the first
+LOAD (CO-OP) or Co-op NEW GAME makes an empty one. Until this build it was in "KH2 Coop
+saves" in the game folder: leave it there, the first LOAD (CO-OP) moves your saves by
+itself and keeps the old file as a backup. (An older version of the mod doesn't look in
+Documents: tell the host before you go back to one.) Saves made in co-op go only
+there, never to your Steam save; saves made after a normal LOAD go only to your Steam
+save.
 
 Update (every new build)
 Replace BOTH the "KH2 Coop" folder AND kh2coop.ini: the settings change too.

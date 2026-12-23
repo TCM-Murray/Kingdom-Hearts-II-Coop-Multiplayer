@@ -1,7 +1,8 @@
 // The co-op save file (TODO 5.7; user picks session 25, 2026-10-10): LOAD
 // (CO-OP) and a NEW GAME with Play Style Co-op (TODO 5.40) list and save to
-// "<game exe folder>\KH2 Coop saves\KHIIFM_WW.png", NEW GAME and LOAD to the
-// player's normal Steam save, on both PCs. A missing co-op file starts empty
+// "Documents\My Games\KINGDOM HEARTS HD 1.5+2.5 ReMIX\KH2 Coop\KHIIFM_WW.png" (your
+// pick 2026-12-23; before, "KH2 Coop saves" in the game exe's folder: MoveOldSaves), NEW GAME and
+// LOAD to the player's normal Steam save, on both PCs. A missing co-op file starts empty
 // (your word 2026-12-21; until then the first LOAD (CO-OP) copied the Steam save):
 // the game's own new-save path makes it, as on a first launch (L2439).
 //
@@ -22,13 +23,19 @@
 // own Steam key, so a copy only opens for the same Steam account.
 // A save the file has no entry left for crashed the game (F686): its write step doesn't check. We fail that step
 // before anything is stored, so the game shows its own 'save failed' and the file stays as it was (TODO 1.237).
-// KH2COOP_COOP_SAVE_DIR=<folder> uses another folder (our tests, two copies on one PC).
+// KH2COOP_COOP_SAVE_DIR=<folder> uses another folder (our tests, two copies on one PC), and with it
+// KH2COOP_COOP_SAVE_OLD=<folder> plays the old folder.
 
 #include <windows.h>
+
+#include <shlobj.h>
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 #include "common.hpp"
 #include "coop_save.hpp"
@@ -37,6 +44,7 @@
 namespace kh2coop {
 namespace {
 
+constexpr char kFolder[] = "\\My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop";  // under Documents
 constexpr std::uintptr_t kSavePath = 0x103E40;  // void(name, dir out, file out)
 constexpr std::uint8_t kSavePathBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57,
                                            0x48, 0x81, 0xEC, 0x60, 0x01, 0x00, 0x00};
@@ -73,10 +81,18 @@ PFN_CardWrite g_realCardWrite = nullptr;
 
 bool g_on = false;
 char g_dir[MAX_PATH] = {};  // our folder (ANSI, as the game's paths), no trailing backslash
+char g_old[MAX_PATH] = {};  // where the co-op saves were until 2026-12-23; empty = nothing to move from there
+char g_backup[MAX_PATH + 64] = {};  // the old folder's file once its saves were moved
 bool g_opening = false;     // our exe+0xFEF80 call is running
 char g_file[kFileSize] = {};  // the Steam save's file name ("\KHIIFM_WW.png"): ours has the same
 void* g_real = nullptr;     // the game's own container (the Steam save)
 void* g_coop = nullptr;     // ours
+
+// A path for the log: from "My Games" on, without the Windows user name.
+const char* Shown(const char* path) {
+    const char* from = std::strstr(path, "My Games\\");
+    return from ? from : path;
+}
 
 const char* Str(void* container, std::size_t off) { return static_cast<const char*>(container) + off; }
 
@@ -98,7 +114,7 @@ std::int32_t __fastcall HookSaveWrite(void* container) {
     const char* which = container == g_coop                                  ? "the CO-OP save file"
                         : container == (g_real ? g_real : ReadExe<void*>(kContainer)) ? "the Steam save"
                                                                              : "another save file";
-    Log("save: the game wrote %s (%s), result %d, co-op %s", which, container == g_coop ? g_dir : Str(container, kFileOff),
+    Log("save: the game wrote %s (%s), result %d, co-op %s", which, container == g_coop ? Shown(g_dir) : Str(container, kFileOff),
         result, CoopActive() ? "on" : "off");
     return result;
 }
@@ -120,6 +136,73 @@ std::int64_t __fastcall HookCardWrite(std::int32_t fd, void* data, std::uint32_t
     return g_realCardWrite(fd, data, size);
 }
 
+bool Missing(const char* path) {  // surely not there; any other error isn't 'missing'
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return false;
+    const DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+void SetBackup() {
+    if (*g_old) std::snprintf(g_backup, sizeof(g_backup), "%s\\old saves, moved to Documents (backup).png", g_old);
+}
+
+void MakeFolder(const char* dir) {  // and any missing parents
+    char part[MAX_PATH];
+    strcpy_s(part, dir);
+    for (char* p = part + 3; *p; ++p)
+        if (*p == '\\' || *p == '/') {
+            char c = *p;
+            *p = 0;
+            CreateDirectoryA(part, nullptr);
+            *p = c;
+        }
+    CreateDirectoryA(part, nullptr);
+}
+
+bool ReadWhole(const char* path, std::string* out) {
+    std::ifstream file(path, std::ios::binary);
+    out->assign(std::istreambuf_iterator<char>(file), {});
+    return file.is_open() && !file.bad() && !out->empty();
+}
+
+bool Flush(const char* path) {  // onto the disk, before anything counts on it
+    const HANDLE file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    const bool ok = FlushFileBuffers(file) != 0;
+    CloseHandle(file);
+    return ok;
+}
+
+// The first time in the new folder, the old one's file is copied there, the copy compared with it byte for byte, and the old
+// file only renamed, as a backup. If any step fails the old folder stays in use this session: never an empty list instead.
+void MoveOldSaves(const char* file) {
+    char from[2 * MAX_PATH], to[2 * MAX_PATH], part[2 * MAX_PATH];
+    std::snprintf(from, sizeof(from), "%s%s", g_old, file);
+    std::snprintf(to, sizeof(to), "%s%s", g_dir, file);
+    std::snprintf(part, sizeof(part), "%s.part", to);
+    if (!*g_old || Missing(from)) return;
+    if (!Missing(to)) {
+        Log("co-op save: %s is in use; the one in the old folder is left alone", Shown(to));
+        return;
+    }
+    std::string old, copy;
+    MakeFolder(g_dir);
+    if (!CopyFileA(from, part, FALSE) || !ReadWhole(from, &old) || !ReadWhole(part, &copy) || old != copy ||
+        !Flush(part) || !MoveFileExA(part, to, MOVEFILE_WRITE_THROUGH)) {
+        const DWORD error = GetLastError();
+        DeleteFileA(part);
+        if (!Missing(to)) return;  // another copy of the game moved them just now
+        Log("co-op save: the saves could NOT be moved to %s (error %lu, %zu of %zu bytes): the old folder stays in use",
+            Shown(g_dir), error, copy.size(), old.size());
+        strcpy_s(g_dir, g_old);
+        return;
+    }
+    const bool renamed = MoveFileExA(from, g_backup, MOVEFILE_WRITE_THROUGH) != 0;
+    Log("co-op save: the saves (%zu bytes) are in %s now; the old file is %s", old.size(), Shown(g_dir),
+        renamed ? "kept beside it as a backup" : "still in the old folder (it couldn't be renamed)");
+}
+
 // Opens our container the first time; a missing file starts empty (see the top).
 bool OpenCoop() {
     if (g_coop) return true;
@@ -128,25 +211,22 @@ bool OpenCoop() {
         Log("co-op save: the game has no save file open (no Steam save yet?); LOAD (CO-OP) can't be used");
         return false;
     }
+    MoveOldSaves(Str(real, kFileOff));
     char coopPath[2 * MAX_PATH], name[64];
     std::snprintf(coopPath, sizeof(coopPath), "%s%s", g_dir, Str(real, kFileOff));
     const bool fresh = GetFileAttributesA(coopPath) == INVALID_FILE_ATTRIBUTES;
     const DWORD error = fresh ? GetLastError() : 0;
     if (fresh && error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {  // never an empty file over real saves
-        Log("co-op save: %s can't be checked (error %lu); LOAD (CO-OP) can't be used now", coopPath, error);
+        Log("co-op save: %s can't be checked (error %lu); LOAD (CO-OP) can't be used now", Shown(coopPath), error);
+        return false;
+    }
+    if (fresh && *g_backup && !Missing(g_backup)) {
+        Log("co-op save: %s isn't there, but your saves were moved there before: no empty list is started. Put that file "
+            "back, or the backup %s under its name; to start over, delete the backup", Shown(coopPath), g_backup);
         return false;
     }
     if (fresh) {
-        char part[MAX_PATH];  // the folder and any missing parents
-        strcpy_s(part, g_dir);
-        for (char* p = part + 3; *p; ++p)
-            if (*p == '\\' || *p == '/') {
-                char c = *p;
-                *p = 0;
-                CreateDirectoryA(part, nullptr);
-                *p = c;
-            }
-        CreateDirectoryA(part, nullptr);
+        MakeFolder(g_dir);
     } else {
         // The game's open hands any non-empty file to its PNG reader, which froze on a cut-short one (F1495). A save
         // file holds the data raw, so one smaller than the data (the game's own size, exe+0xFEF80) is refused first.
@@ -162,10 +242,10 @@ bool OpenCoop() {
             if (file)
                 Log("co-op save: %s is too small to hold a save (%lld bytes, a save needs %lld): damaged or cut short; "
                     "LOAD (CO-OP) can't be used. Delete it: the next LOAD (CO-OP) starts a new, empty one",
-                    coopPath, size, need);
+                    Shown(coopPath), size, need);
             else
                 Log("co-op save: %s is not a file; LOAD (CO-OP) can't be used. Remove it: the next LOAD (CO-OP) "
-                    "starts a new, empty one", coopPath);
+                    "starts a new, empty one", Shown(coopPath));
             return false;
         }
     }
@@ -185,13 +265,13 @@ bool OpenCoop() {
         std::memcmp(coop, real, kHeaderSize) != 0 || std::memcmp(data, coop, kHeaderSize) != 0) {
         Log("co-op save: could not read %s (status %d, folder \"%s\", %s); LOAD (CO-OP) can't be used. If it was "
             "copied from another PC or Steam account, delete it: the next LOAD (CO-OP) starts a new, empty one",
-            coopPath, status, Str(coop, kDirOff),
+            Shown(coopPath), status, Shown(Str(coop, kDirOff)),
             std::memcmp(coop, real, kHeaderSize) != 0 ? "not this Steam account's save" : "no save data");
         return false;  // the container stays allocated: freeing it needs more of the game's code
     }
     g_real = real;
     g_coop = coop;
-    Log("co-op save: %s %s (slot size %d, %d slots)%s", fresh ? "started an empty" : "opened", coopPath,
+    Log("co-op save: %s %s (slot size %d, %d slots)%s", fresh ? "started an empty" : "opened", Shown(coopPath),
         ReadExe<std::int32_t>(kSlotSize), ReadExe<std::int32_t>(kSlotCount),
         !fresh ? "" : GetFileAttributesA(coopPath) != INVALID_FILE_ATTRIBUTES ? ", written now" : ", written at the first save");
     return true;
@@ -208,16 +288,28 @@ void CoopSaveInit() {
         wchar_t wide[MAX_PATH];
         MultiByteToWideChar(CP_UTF8, 0, custom, -1, wide, MAX_PATH);
         WideCharToMultiByte(CP_ACP, 0, wide, -1, g_dir, sizeof(g_dir), nullptr, nullptr);
+        EnvStr("KH2COOP_COOP_SAVE_OLD", g_old, sizeof(g_old));
+        SetBackup();
     } else {
-        DWORD len = GetModuleFileNameA(nullptr, g_dir, sizeof(g_dir));
-        char* slash = len && len < sizeof(g_dir) ? std::strrchr(g_dir, '\\') : nullptr;
-        if (slash) strcpy_s(slash, sizeof(g_dir) - (slash - g_dir), "\\KH2 Coop saves");
-        else g_dir[0] = 0;
+        DWORD len = GetModuleFileNameA(nullptr, g_old, sizeof(g_old));
+        char* slash = len && len < sizeof(g_old) ? std::strrchr(g_old, '\\') : nullptr;
+        if (slash) strcpy_s(slash, sizeof(g_old) - (slash - g_old), "\\KH2 Coop saves");
+        else g_old[0] = 0;
+        SetBackup();
+        char documents[MAX_PATH] = {};  // asked as the game asks for its own save folder (exe+0x103E40)
+        if (SHGetFolderPathA(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents) == S_OK &&
+            !std::strchr(documents, '?') && std::strlen(documents) + sizeof(kFolder) + kFileSize < kDirSize) {
+            std::snprintf(g_dir, sizeof(g_dir), "%s%s", documents, kFolder);
+        } else {
+            Log("co-op save: no usable Documents folder: the co-op saves stay in the game's folder");
+            strcpy_s(g_dir, g_old);
+            g_old[0] = 0;
+        }
     }
     std::size_t len = std::strlen(g_dir);
     while (len && (g_dir[len - 1] == '\\' || g_dir[len - 1] == '/')) g_dir[--len] = 0;
     if (!len || len + kFileSize >= kDirSize) {
-        Log("co-op save: OFF: the co-op save folder \"%s\" is empty or too long", g_dir);
+        Log("co-op save: OFF: the co-op save folder \"%s\" is empty or too long", Shown(g_dir));
         return;
     }
     if (!SameBytes(kOpen, kOpenBytes, sizeof(kOpenBytes)) || !SameBytes(game::kNew, kNewBytes, sizeof(kNewBytes))) {
@@ -230,7 +322,7 @@ void CoopSaveInit() {
                               reinterpret_cast<void*>(HookSaveWrite), reinterpret_cast<void**>(&g_realSaveWrite),
                               "save write (co-op save)");
     Log("co-op save: %s%s", g_on ? "LOAD (CO-OP) uses the co-op save file in " : "OFF (hooks failed)",
-        g_on ? g_dir : "");
+        g_on ? Shown(g_dir) : "");
 }
 
 bool CoopSavePrepare() { return g_on && OpenCoop(); }

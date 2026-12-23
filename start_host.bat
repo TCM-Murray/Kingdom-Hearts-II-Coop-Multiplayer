@@ -45,7 +45,7 @@ rem The test logs (the parity sampler for tools\parity_compare.py, script calls,
 rem heals, aggro) follow DEV_LOGS in kh2coop_player.ini: 1 = on (the default while we test), 0 = play mode, small logs.
 rem One alone: set KH2COOP_PARITY / FX_LOG / TRAP_LOG / ENEMY_TRACE / CLAIM_LOG / GRAB_TRACE / HEAL_TRACE / STAR_LOG /
 rem AGGRO_LOG to 1 or 0 here.
-rem Saves: LOAD (CO-OP) on the title = the co-op save file ("KH2 Coop saves" next to the game exe),
+rem Saves: LOAD (CO-OP) on the title = the co-op save file (Documents\My Games\...\KH2 Coop),
 rem NEW GAME / LOAD = your normal Steam save with the mod off. (Our tests set SAVE_GUARD=1 instead.)
 set KH2COOP_SAVE_GUARD=0
 rem --single: one game copy; --steam: friends join through Steam; --host-auto (Radmin): learn

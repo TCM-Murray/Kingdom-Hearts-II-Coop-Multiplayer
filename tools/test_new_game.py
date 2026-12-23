@@ -24,6 +24,14 @@ Usage: py tools/test_new_game.py <case> [<case> ...]   (each case in a fresh cop
   full      [FORCED FAILURE CASE] a save file with no entry left (the bench's co-op file: 98 saves and its own system
             record, slot 60 empty; TODO 1.237): save 59 loaded, a save into slot 60 through the game's own save menu.
             It is refused with the game's message, no save changes, the game goes on, and a save over slot 59 works.
+  moved     [normal run] the co-op saves still in the old folder (a copy of the bench's file), the new folder and its
+            parent missing: LOAD (CO-OP) moves them, the list opens (screenshot); the new file and the old one's backup are
+            byte for byte the old file. A second launch opens the new file and moves nothing. A third, with the new file taken
+            away [FORCED FAILURE CASE]: refused, no empty list started, the backup unchanged.
+  move_fail [FORCED FAILURE CASE] the same with a file where the new folder should go, so it can't be made: LOAD (CO-OP)
+            opens the old folder's saves, which stay as they were.
+  where     [normal run] no test folder at all: the title only, nothing opened. The log names the real Documents folder; your
+            real co-op file is where it was, unchanged, and nothing was made in Documents.
   reopen    [normal run] list, then a second launch: the game-made file is opened by name, unchanged.
 Screenshots, a video of each case (ffmpeg, if installed: the copy's window from the title on) and the verdicts go
 to build/bench/new_game/.
@@ -39,6 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench  # noqa: E402
 import coop_save_diff  # noqa: E402
+import launch_pair  # noqa: E402
 import peek  # noqa: E402
 import scene  # noqa: E402
 from test_extra_copy import write_mem  # noqa: E402
@@ -50,10 +59,15 @@ YES_NO = 0xB1D7E8  # ptr: the summary's Yes/No list; i16 +0 its cursor (1 Yes, w
 SAVE = "KHIIFM_WW.png"
 CASES = {"coop": "[normal run]", "single": "[normal run]", "existing": "[normal run]",
          "fail": "[FORCED FAILURE CASE]", "damaged": "[FORCED FAILURE CASE]", "damaged_list": "[FORCED FAILURE CASE]",
-         "unchecked": "[FORCED FAILURE CASE]",
+         "unchecked": "[FORCED FAILURE CASE]", "moved": "[normal run]", "move_fail": "[FORCED FAILURE CASE]",
+         "where": "[normal run]",
          "list": "[normal run]", "save": "[normal run]", "full": "[FORCED FAILURE CASE]", "reopen": "[normal run]"}
 DAMAGED = b"\x89PNG damaged on purpose by test_new_game.py"  # 43 bytes
-SETTING = {"save": "a later save's progress put in the new game",
+BACKUP = "old saves, moved to Documents (backup).png"
+REAL_OLD = os.path.join(launch_pair.GAME, "KH2 Coop saves")
+REAL_NEW = os.path.join(os.path.expanduser("~"), "Documents", "My Games", "KINGDOM HEARTS HD 1.5+2.5 ReMIX", "KH2 Coop")
+SETTING = {"moved": "saves in the old folder", "move_fail": "saves in the old folder, the new one can't be made",
+           "save": "a later save's progress put in the new game",
            "fail": "a co-op save file that can't be opened", "damaged": "a cut-short co-op file",
            "damaged_list": "a cut-short co-op file", "full": "a co-op save file with no room left"}
 
@@ -305,11 +319,12 @@ def full_file(c, case, path, checks):
     print("  screenshot:", shot(c, case, "over_after"))
 
 
-def run(case, coop_dir, tag=None, before=None):
+def run(case, coop_dir, tag=None, before=None, old=None):
     """`case` is what this launch does; `tag` names its files; `before` the file's hash from an earlier launch."""
     tag = tag or case
     checks, mark = [], 0
-    extra = [f"KH2COOP_COOP_SAVE_DIR={coop_dir}"]
+    extra = [f"KH2COOP_COOP_SAVE_DIR={coop_dir}"] + ([f"KH2COOP_COOP_SAVE_OLD={old}"] if old else [])
+    real = (sha(os.path.join(REAL_OLD, SAVE)), os.path.exists(REAL_NEW)) if case == "where" else None
     copies = bench.launch(extra, names=("A",))
     c = copies[0]
     bench.set_title(c.hwnd, f"{CASES[case]} NEW GAME Play Style: {case}"
@@ -330,6 +345,35 @@ def run(case, coop_dir, tag=None, before=None):
                 checks.append(("the game-made file was opened by name", wait_log(c, mark, "co-op save: opened")))
                 checks.append(("the game-made file is unchanged", before is not None and sha(path) == before))
             print("  screenshot:", shot(c, tag, "save_list"))
+            return checks
+        if case == "where":
+            line = next((x for x in c.since(0) if "LOAD (CO-OP) uses the co-op save file in" in x), "").strip()
+            print("  log:", line[13:])
+            checks.append(("the folder is the one in Documents", line.endswith(
+                "My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop") and "no usable Documents" not in "".join(c.since(0))))
+            checks.append(("your real files are untouched", (sha(os.path.join(REAL_OLD, SAVE)), os.path.exists(REAL_NEW)) == real))
+            return checks
+        if case in ("moved", "move_fail"):
+            mark, first = c.mark(), tag != "moved_second"
+            scene.open_save_list(c.game, coop=True)
+            if tag == "moved_gone":
+                checks.append(("the missing file is refused", wait_log(c, mark, "no empty list is started")))
+                checks.append(("nothing was made", not os.path.exists(path)))
+                checks.append(("the backup is still the old one", sha(os.path.join(old, BACKUP)) == before))
+                return checks
+            checks.append(("the saves were opened", wait_log(c, mark, "co-op save: opened")))
+            print("  screenshot:", shot(c, tag, "save_list"))
+            said = "".join(c.since(mark))
+            if case == "move_fail":
+                checks.append(("the move failed and said so", "could NOT be moved" in said))
+                checks.append(("the old file is unchanged", sha(os.path.join(old, SAVE)) == before))
+                checks.append(("no backup and no new file", not os.path.exists(os.path.join(old, BACKUP)) and not os.path.exists(path)))
+            else:
+                checks.append(("moved now" if first else "nothing moved again", ("kept beside it as a backup" in said) == first))
+                checks.append(("the new file is the old one", before is not None and sha(path) == before))
+                checks.append(("the backup is the old one", sha(os.path.join(old, BACKUP)) == before))
+                checks.append(("no file left under the old name or half made", os.listdir(old) == [BACKUP]
+                               and os.listdir(coop_dir) == [SAVE]))
             return checks
         if case == "damaged_list":
             mark = c.mark()
@@ -425,7 +469,18 @@ def main():
     for case in cases:
         coop_dir = os.path.join(ROOT, "build", "test_coop_saves", f"new_game_{case}")
         shutil.rmtree(coop_dir, ignore_errors=True)
-        if case == "unchecked":
+        old = coop_dir + "_old"
+        if case in ("moved", "move_fail"):
+            shutil.rmtree(old, ignore_errors=True)
+            os.makedirs(old)
+            shutil.copy(os.path.join(ROOT, "build", "test_coop_saves", "A", SAVE), old)
+            if case == "move_fail":
+                with open(coop_dir, "w") as fh:
+                    fh.write("a file in the folder's way")
+            coop_dir = os.path.join(coop_dir, "My Games", "KH2 Coop")
+        elif case == "where":
+            coop_dir = ""
+        elif case == "unchecked":
             coop_dir += "?"
         else:
             os.makedirs(coop_dir)
@@ -440,6 +495,13 @@ def main():
         if case == "reopen":  # the first launch makes the file, the second opens it
             checks = run("list", coop_dir, "reopen_first")
             checks += run("reopen", coop_dir, "reopen_second", sha(os.path.join(coop_dir, SAVE)))
+        elif case in ("moved", "move_fail"):
+            was = sha(os.path.join(old, SAVE))
+            checks = run(case, coop_dir, None, was, old)
+            if case == "moved":
+                checks += run(case, coop_dir, "moved_second", was, old)
+                os.remove(os.path.join(coop_dir, SAVE))
+                checks += run(case, coop_dir, "moved_gone", was, old)
         else:
             checks = run(case, coop_dir)
         for name, ok in checks:
