@@ -167,6 +167,8 @@ there, never to your Steam save; saves made after a normal LOAD go only to your 
 save.
 
 Update (every new build)
+Got the small zip, kh2-coop-update-...? Follow the HOW TO UPDATE.txt in it, not these
+steps: they delete the old folder, and the small zip holds only what changed.
 Replace BOTH the "KH2 Coop" folder AND kh2coop.ini: the settings change too.
 Different settings on the two PCs make the game half-synced (the logs then say
 "SETTINGS DIFFER").

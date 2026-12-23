@@ -6,7 +6,7 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-23)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **Your friend installs `0.1.0-pre2`** (`dist/kh2-coop-release-0.1.0-pre2.zip`; this PC has it): the run of 2026-12-23's fixes, benched (5.46, 5.47, 1.444, 1.445). It doesn't link with `0.1.0-pre1`.
+1. **Your friend installs `0.1.0-pre2`** (the small `dist/kh2-coop-update-0.1.0-pre1-to-0.1.0-pre2.zip`; this PC has it): the run of 2026-12-23's fixes, benched (5.46, 5.47, 1.444, 1.445). It doesn't link with `0.1.0-pre1`.
 2. **Go on with the second run on two PCs,** from Beast's Castle after the Possessor, with `docs/SECOND_RUN.md` beside you.
 3. **Fix what the run finds,** crashes, soft locks and lost saves first; then the Alpha.
 
