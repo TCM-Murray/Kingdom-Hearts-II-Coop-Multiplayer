@@ -723,14 +723,15 @@ std::int32_t PauseInput(std::uintptr_t list) {
 // Never answers anything but -1 or a real item: the game indexes its table with whatever isn't -1.
 std::int32_t EndListInput(std::uintptr_t list) {
     if (g_restart) return kEndRetry;
+    if (!AvatarLinkIsHost() && g_pick >= 0) return g_pick;  // first: the Host may have left the list by now
     if (!GummiMenuLinked() || g_peer == kOutside) return g_realListInput(list);
     if (g_peer != kAtList) {
         Note("at the end list first: held until the other player is there too");
         return kNoPress;
     }
     if (!AvatarLinkIsHost()) {
-        if (g_pick < 0) Note("at the end list, both there: waiting for the Host's pick");
-        return g_pick < 0 ? kNoPress : g_pick;
+        Note("at the end list, both there: waiting for the Host's pick");
+        return kNoPress;
     }
     Note("at the end list, both there: the Host picks");
     const std::int32_t r = g_realListInput(list);
