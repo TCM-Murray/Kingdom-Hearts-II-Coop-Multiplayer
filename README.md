@@ -31,12 +31,12 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 73%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-23).
+**Progress: about 74%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-23).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 82 | 3 | 0 |
-| P1 (changes what happens) | 216 | 58 | 63 |
+| P1 (changes what happens) | 217 | 57 | 63 |
 | P2 (looks or sounds, or rare) | 55 | 29 | 90 |
 
 ## Route checklist

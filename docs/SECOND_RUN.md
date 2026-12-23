@@ -9,10 +9,11 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [ ] Both have the same package (F3 shows the same version and build) and both clicked Build in Mods Manager.
+- [x] Both have the same package (F3 shows the same version and build) and both clicked Build in Mods Manager.
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
-- [ ] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
-- [ ] The Client joins with Steam's Join Game, once with the game closed and once from the title (7.6).
+- [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
+- [x] The Client joins with Steam's Join Game with the game open (7.6).
+- [ ] The same with the Client's game closed: Steam starts it (7.6).
 - [ ] A new game: NEW GAME, Co-op; the first save shows up in LOAD (CO-OP) (5.40).
 
 ## Anywhere
@@ -25,7 +26,8 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The item and Cure target list shows the other player as the fourth row (3.17).
 - [ ] The World Map: a new talk with Chip and Dale shows for both (5.32).
 - [ ] Both down and Mickey comes: both get up again, also after one of you restarted the game (1.433).
-- [ ] If one of you closes the game: Continue Alone works for the other, also while down (1.434).
+- [x] If one of you closes the game: Continue Alone works for the other (1.434).
+- [ ] The same while that other player is down (1.434).
 - [ ] If the game stutters while one waits at an exit with a cutscene: nobody is left on a black screen (1.431).
 - [ ] The Host goes to the title and back: the Client gets no 'different save' screen (1.439).
 - [ ] The Client joins from an older save: one line says how many items it got from missed chests (C) (1.440), and no gear of
