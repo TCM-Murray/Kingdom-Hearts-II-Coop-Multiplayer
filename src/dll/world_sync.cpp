@@ -2620,6 +2620,10 @@ void WorldSyncOnPeerRestart() {
     if (!g_host) UnbindAll("the other game restarted");
 }
 
+void WorldSyncOnSolo() {
+    if (g_on && !g_host) UnbindAll("we play on alone");
+}
+
 bool WorldSyncHostPresent() { return g_on && !g_host && HostFresh(); }
 
 std::uint16_t WorldSyncSpawnSerial(std::uintptr_t actor) {

@@ -33,6 +33,7 @@
 #include "common.hpp"
 #include "game.hpp"
 #include "liveness.hpp"
+#include "puppet.hpp"
 
 namespace kh2coop {
 namespace {
@@ -370,7 +371,7 @@ void CrowdSyncOnPacket(const char* buf, int n) {
 }
 
 bool CrowdSyncFriendMember(std::uintptr_t member, char& result) {
-    if (!g_sync || AvatarLinkIsHost() || !g_memberCount) return false;
+    if (!g_sync || AvatarLinkIsHost() || !g_memberCount || PuppetSolo()) return false;  // alone: the game's own crowd
     // shortcut: the game can run this list on worker threads (exe+0x411B90), where a member half written by a packet
     // would show for a frame. The 1000 Heartless ran on the thread our packets land on (aggro.cpp, F1157).
     int i = IndexOf(member);

@@ -44,6 +44,7 @@
 #include "puppet.hpp"
 #include "scene_sync.hpp"
 #include "story_sync.hpp"
+#include "world_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -75,6 +76,7 @@ void PlayOnWithCompanions() {
         Log("link watch: playing on with Donald and Goofy: this room reloads so they are here now");
         return;
     }
+    WorldSyncOnSolo();  // no load to let the shared enemies go: they'd stand still, unhurt, for good
     bool removed = PuppetRemoveCopy();
     Log("link watch: playing on with Donald and Goofy: no reload now (%s); %s; they come back at the next room "
         "change", why ? why : "?", removed ? "the Sora copy taken away" : "no Sora copy in this room");

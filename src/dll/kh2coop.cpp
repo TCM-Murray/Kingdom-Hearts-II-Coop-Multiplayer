@@ -73,6 +73,7 @@
 #include "crowd_sync.hpp"
 #include "crown.hpp"
 #include "skip_sync.hpp"
+#include "link_menu.hpp"
 #include "link_watch.hpp"
 #include "motion_mirror.hpp"
 #include "world_census.hpp"
@@ -820,11 +821,14 @@ std::uint16_t g_rawButtons = 0;
 
 void ApplyInjection(void* input) {
     std::memcpy(&g_rawButtons, static_cast<std::uint8_t*>(input) + 0x18, 2);
-    if (g_blockBits | g_waitBits | g_menuBits) {
+    // Not a down's block under our own screens: 'Connection lost' couldn't be answered by a downed player, for good (the
+    // down waits while a menu is open).
+    const std::uint16_t block = (kh2coop::LinkMenuUp() ? 0 : g_blockBits) | g_waitBits | g_menuBits;
+    if (block) {
         // Raw slot: u16 buttons, u8 right X/Y (camera), u8 left X/Y (movement). The camera stays
         // free so a downed player can look around (user request 2026-10-06).
         auto* slot = static_cast<std::uint8_t*>(input) + 0x18;
-        *reinterpret_cast<std::uint16_t*>(slot) &= static_cast<std::uint16_t>(~(g_blockBits | g_waitBits | g_menuBits));
+        *reinterpret_cast<std::uint16_t*>(slot) &= static_cast<std::uint16_t>(~block);
         std::memset(slot + 4, 0x80, 2);
     }
     if (g_injectFrames <= 0) return;
