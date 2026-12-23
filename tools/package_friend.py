@@ -101,14 +101,21 @@ His files are in the "KH2 Coop" folder (roxas\\ and roxas_objentry.yml) and reac
 game only through Mods Manager's Build: both players click Build after copying the
 folder, or that PC shows the joining player as Sora.
 
-New in this build (since the package of 2026-12-22)
-- Shang's third mission and the "Help wanted!" jobs in Twilight Town wait until both
-  of you have picked the same one.
-- An exit that plays a cutscene waits until both of you have walked in, like the other
-  walk-in scenes. The end of the mountain climb in the Land of Dragons is one: it no
-  longer locks the host's game when you get there first.
-- The cutscene changes for the first woods scenes in Twilight Town are in
-  (cutscene_moves.txt).
+New in this build (2026-12-23)
+- The game no longer crashes in Halloween Town when the Host uses Limit Form with Jack
+  in the party, nor when saving into a full co-op save file.
+- A short stutter of one game no longer leaves the other player alone at a Game Over or
+  on a black screen.
+- After one of you restarts the game, Mickey's rescue ends for both again.
+- Continue Alone (after 'Connection lost') works while your character is down, and in
+  the battle of the 1000 Heartless.
+- Joining from an older save gives you the items of the chests opened since, all at
+  once with one line, and none of Donald's or Goofy's gear goes missing.
+- Alone at a Game Over while the Host plays on: after 10 seconds you can choose.
+- The Host going to the title screen no longer shows you 'different save'.
+From the package before, in case you skipped it: Shang's missions and the "Help wanted!"
+jobs wait until both have picked the same one; an exit that plays a cutscene waits for
+both of you; your cutscene changes are in (cutscene_moves.txt).
 
 The host's Sora is an extra fighter beside the party, so Donald and Goofy (or the
 world's allies, like Riku at the end) stay with you.
@@ -126,6 +133,7 @@ you saw, and send the log after playing, as usual.
 2. The end of the mountain climb: each of you first, once. The one who waits sees
    "Waiting for the other player here."; the cutscene then plays for both.
 3. Puzzle pieces: one of you picks one up, and the other's game counts it too.
+4. If one of you has to restart the game: does everything go on as before for both?
 
 Who hosts (picked in game, the same files on both PCs)
 - The Host: LOAD (CO-OP) or a Co-op NEW GAME, without joining anyone first. They play
