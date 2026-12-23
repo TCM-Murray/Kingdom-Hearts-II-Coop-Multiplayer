@@ -115,9 +115,16 @@ void Gather() {
         if (otherBuild) {
             accent = kBad;
             Add(kBad, L"Connection: refused (different builds)");
+        } else if (l.noCode) {
+            accent = kBad;
+            Add(kBad, L"Connection: off (no JOIN_CODE in kh2coop.ini)");
+        } else if (waiting && l.wrongCode) {
+            accent = kBad;
+            Add(kBad, L"Connection: refused (another JOIN_CODE)");
         } else if (waiting) {
             accent = kWarn;
             Add(kWarn, L"Connection: waiting for the other player");
+            if (!l.steam) Add(kGrey, L"(both PCs need the same JOIN_CODE)");
         } else {
             accent = Worst(Worst(ageColor, lossColor), Worst(pingColor == kGrey ? kGood : pingColor, jitterColor));
             Add(accent, L"Connection: %s", accent == kBad ? (l.peerAgeMs > 2000 ? L"LOST" : L"BAD")

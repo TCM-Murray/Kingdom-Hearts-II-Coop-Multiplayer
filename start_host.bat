@@ -2,6 +2,7 @@
 rem Starts this PC's game as the co-op HOST.
 rem How the friend connects: CONNECT=steam = through Steam (they use Join Game on you in the
 rem Steam friends list once co-op is on); CONNECT=local = over Radmin VPN or a local network (their PEER=local, LOCAL_IP = your Radmin IP).
+rem CONNECT=local also needs the same JOIN_CODE in both players' kh2coop.ini (next to the game's .exe).
 set CONNECT=steam
 rem Double-click this file, or run it from a terminal. Close the game normally when done.
 rem Settings: same co-op features as the friend's kh2coop.ini (both PCs must match).

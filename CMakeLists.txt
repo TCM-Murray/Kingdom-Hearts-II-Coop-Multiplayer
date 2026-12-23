@@ -36,3 +36,8 @@ target_compile_options(reliable_test PRIVATE /W4 /permissive-)
 # The liveness registry's bookkeeping (src/dll/liveness.hpp, TODO 8.15), no game needed: exit 0 = PASS.
 add_executable(liveness_test tests/liveness_test.cpp)
 target_compile_options(liveness_test PRIVATE /W4 /permissive-)
+# The UDP link's join code and session key (src/dll/link_key.hpp), no game needed: exit 0 = PASS.
+add_executable(link_key_test tests/link_key_test.cpp)
+target_compile_options(link_key_test PRIVATE /W4 /permissive-)
+target_compile_definitions(link_key_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(link_key_test PRIVATE bcrypt)

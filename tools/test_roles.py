@@ -11,12 +11,27 @@ Usage: py tools/test_roles.py <case> [<case> ...]
   join_host [normal run] the made-up Join Game comes once this copy already hosts: refused, with the INFO bar's line.
   bad_ip   [FORCED FAILURE CASE] a Host IP where nobody answers: the Client plays on alone, no crash.
   bad_text [FORCED FAILURE CASE] a Host IP that isn't an address: no link, no crash.
+  wrong_code [FORCED FAILURE CASE] the two JOIN_CODEs differ: never linked, both play on alone, the Host is told.
+  no_code  [FORCED FAILURE CASE] the Host has no JOIN_CODE: the link stays off, the Host is told.
+  stranger [normal run] a relay between the two games records their packets; then a stranger's address sends them again,
+           asks to join with a wrong code, with the right one (the place is taken) and with junk, and the friend's own
+           address sends old and changed packets, and too long ones: all refused, the friend stays. Then the friend's
+           packets are held back for 16 s: the stranger can't take the place with a wrong code, nor with the held ones,
+           which the Host never had; and the friend is back by itself.
+  restart  [normal run] the Client's game closes and comes back, then the Host's: linked again both times.
 B's LISTEN is the one line that differs besides LOCAL_IP: two copies on one PC can't share a port.
 Screenshots and verdicts: build/bench/roles/.
 """
+import hashlib
+import hmac
 import os
+import re
+import select
 import shutil
+import socket
+import struct
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -36,8 +51,139 @@ CASES = {
     "join": (("A",), STEAM + ["KH2COOP_TEST_JOIN=1"], "[normal run]", "a made-up Join Game on the title"),
     "join_host": (("A",), STEAM + ["KH2COOP_TEST_JOIN=2"], "[normal run]", "a made-up Join Game while hosting"),
     "bad_ip": (("B",), ["KH2COOP_PEER=local", "KH2COOP_LOCAL_IP=127.0.0.9"], "[FORCED FAILURE CASE]", "nobody at the Host's IP"),
+    "wrong_code": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1", "B:KH2COOP_JOIN_CODE=another code", "KH2COOP_DIAG_HUD=1"],
+                   "[FORCED FAILURE CASE]", "the two join codes differ"),
+    "no_code": (("A",), LOCAL + ["KH2COOP_JOIN_CODE=", "KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "the Host has no join code"),
+    "stranger": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1:27711", "KH2COOP_DIAG_HUD=1"], "[normal run]",
+                 "a script plays a stranger who wants the friend's place"),
+    "restart": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1"], "[normal run]", "each game closes once and comes back"),
     "bad_text": (("B",), ["KH2COOP_PEER=local", "KH2COOP_LOCAL_IP=not an address"], "[FORCED FAILURE CASE]", "the Host's IP is no address"),
 }
+
+
+class Relay(threading.Thread):
+    """Between the two games, so it stands at the friend's address: passes every packet on and keeps a copy."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 27711))
+        self.kept = {27701: [], 27702: []}  # by the port of the game that sent them (A's, B's)
+        self.held = []  # the friend's, never passed on
+        self.keep = self.up = self.run_ = True
+
+    def run(self):
+        while self.run_:
+            if not select.select([self.sock], [], [], 0.2)[0]:
+                continue
+            try:
+                data, (_, port) = self.sock.recvfrom(2048)
+            except ConnectionResetError:  # a game that isn't listening yet
+                continue
+            if port not in self.kept:
+                continue
+            if not self.up:
+                if port == 27702:
+                    self.held.append(data)
+                continue
+            if self.keep:
+                self.kept[port].append(data)
+            self.sock.sendto(data, ("127.0.0.1", 27702 if port == 27701 else 27701))
+
+
+def hello(code, build, version, echo=bytes(16)):
+    """A Client's Hello as link_key.hpp writes it."""
+    key = hashlib.pbkdf2_hmac("sha256", code.encode(), b"kh2coop join code", 200000, 32)
+    body = struct.pack("<IHIB", 0x2332484B, version, build, 0) + os.urandom(16) + echo
+    return body + hmac.new(key, body, "sha256").digest()[:16]
+
+
+def count(c, text):
+    c.lines()
+    return sum(text in line for line in c.all)
+
+
+def last_number(c, before, after):
+    c.lines()
+    found = (re.search(re.escape(before) + r"(\d+)" + re.escape(after), line) for line in reversed(c.all))
+    return next((int(m[1]) for m in found if m), 0)
+
+
+def stranger(copies, relay, checks):
+    a, b = copies
+    pad = a.game.pad
+    pad.send(ms=15000)  # a normal stretch to record
+    relay.keep = False
+    host, friend = list(relay.kept[27701]), list(relay.kept[27702])
+    hellos = [p for p in friend if p[:4] == b"KH2#"]
+    sealed = [p for p in friend if p[:4] != b"KH2#"][-3000:]
+    print(f"  recorded: {len(host)} packets of the Host's, {len(friend)} of the friend's ({len(hellos)} hellos)")
+    checks.append(("recorded real packets and hellos", len(sealed) > 500 and len(hellos) > 5))
+    version, build = struct.unpack_from("<HI", hellos[0], 4)
+    late = [last_number(c, ", late ", ",") for c in copies]
+    refused = last_number(a, "avatar link: ", " packets refused")
+    evil = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    evil.bind(("127.0.0.1", 0))
+    evil.setblocking(False)
+    to_host, to_friend = ("127.0.0.1", 27701), ("127.0.0.1", 27702)
+    right = os.environ.get("KH2COOP_JOIN_CODE", "two copies here")
+
+    def knock():
+        for p in hellos[-5:] + [hello("not the code", build, version), hello(right, build, version),
+                                struct.pack("<IHI", 0x4132484B, version, build) + bytes(300)]:
+            evil.sendto(p, to_host)
+
+    for i, p in enumerate(sealed):  # from the stranger's address, then from the friend's own: again, changed, reflected
+        evil.sendto(p, to_host)
+        relay.sock.sendto(p, to_host)
+        relay.sock.sendto(p[:20] + bytes([p[20] ^ 1]) + p[21:], to_host)
+        relay.sock.sendto(host[-1 - i % len(host)], to_host)
+        relay.sock.sendto(host[-1 - i % len(host)], to_friend)
+        if i % 100 == 0:
+            knock()
+        if i % 10 == 0:
+            evil.sendto(bytes(3000), to_host)
+        time.sleep(0.004)
+    pad.send(ms=12000)  # past the next 10 s log line
+    try:
+        answer = evil.recv(2048)
+    except (BlockingIOError, ConnectionResetError):
+        answer = b""
+    checks.append(("the Host answered the stranger nothing", not answer))
+    checks.append(("the Host refused every one of them", last_number(a, "avatar link: ", " packets refused") - refused >= 3.9 * len(sealed)))
+    checks.append(("none was taken for a late packet", [last_number(c, ", late ", ",") for c in copies] == late))
+    checks.append(("the Host says the place is taken", count(a, "tried to join; refused (the friend is connected)") == 1))
+    checks.append(("one session in both all along", [count(c, "a new session") for c in copies] == [1, 1]))
+    in_order = last_number(b, ", received ", " in order")
+    relay.up = False  # the friend goes silent; the stranger asks for its place
+    for i in range(32):
+        knock()
+        for p in relay.held[-60:] + [p for p in relay.held if p[:4] == b"KH2#"][-5:] if i > 22 else []:
+            evil.sendto(p, to_host)
+        pad.send(ms=500)
+    held = sum(p[:4] == b"KH2#" for p in relay.held)
+    print(f"  held back: {len(relay.held)} packets of the friend's ({held} hellos)")
+    checks.append(("held real packets and hellos back", len(relay.held) > 500 and held > 5))
+    checks.append(("16 s of silence: the stranger without the code is refused", count(a, "tried to join; refused (its JOIN_CODE isn't ours)") == 1))
+    relay.up = True
+    pad.send(ms=25000)
+    checks.append(("the friend is back", last_number(b, ", received ", " in order") > in_order and
+                   last_number(a, "friend found at 127.0.0.1:", "") == 27711))
+
+
+def restart(copies, checks):
+    for i, who in ((1, "the Client"), (0, "the Host")):
+        other = copies[1 - i]
+        sessions = count(other, "a new session")
+        bench.close([copies[i]])
+        time.sleep(5)
+        copies[i] = bench.launch(CASES["restart"][1], names=(copies[i].name,), keep_running=True)[0]
+        scene.load_slot(copies[i].game, SLOT)
+        checks.append((f"{who} is back: linked again", said(copies[i], "avatar link: first packet from peer", 30) and
+                       count(other, "a new session") == sessions + 1))
+        copies[i].game.pad.send(ms=12000)
+        checks.append((f"... and stays: {other.name} refused nothing for long",
+                       last_number(other, "avatar link: ", " packets refused") < 500))
 
 
 def roles(c):
@@ -72,6 +218,9 @@ def run(case):
             os.makedirs(folder)
             extra = extra + [f"{n}:KH2COOP_COOP_SAVE_DIR={folder}"]
     checks = []
+    relay = Relay() if case == "stranger" else None
+    if relay:
+        relay.start()
     copies = bench.launch(extra, names=names)
     try:
         for c in copies:
@@ -123,6 +272,23 @@ def run(case):
                 bench.screenshot(c.hwnd, os.path.join(OUT, f"{case}_info{i}.png"))
                 c.game.pad.send(ms=1000)
             checks.append(("still the Host", roles(c) == ["HOST"]))
+        if case in ("stranger", "restart"):
+            bench.load_slot_both(copies, SLOT)
+            checks.append(("the two games link", linked(copies)))
+            stranger(copies, relay, checks) if relay else restart(copies, checks)
+        if case == "wrong_code":
+            bench.load_slot_both(copies, SLOT)
+            checks.append(("the Host is told", said(c, "scene sync: INFO line 14 shown", 40)))
+            c.game.pad.send(ms=1500)
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"{case}_info.png"))
+            c.game.pad.send(ms=20000)
+            checks.append(("never linked", not any(count(x, "first packet from peer") + count(x, "a new session") for x in copies)))
+            checks.append(("the Host logs why, once", count(c, "refused (its JOIN_CODE isn't ours)") == 1))
+        if case == "no_code":
+            scene.load_slot(c.game, SLOT)
+            checks.append(("the link is off", said(c, "avatar link: OFF: JOIN_CODE in kh2coop.ini is empty", 5)))
+            checks.append(("the Host is told", said(c, "scene sync: INFO line 13 shown", 40)))
+            c.game.pad.send(ms=1500)
         if case in ("bad_ip", "bad_text"):
             scene.load_slot(c.game, SLOT)
             c.game.pad.send(ms=20000)
@@ -138,6 +304,8 @@ def run(case):
             x.lines()
             checks.append((f"{x.name}: no crash", x.alive() and not x.crash))
         bench.close(copies)
+        if relay:
+            relay.run_ = False
     return checks
 
 

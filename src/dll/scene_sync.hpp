@@ -24,5 +24,6 @@ void SceneSyncSayClientInGummi();              // INFO bar: why the Host can't l
 void SceneSyncSaySettingsDiffer();             // INFO bar, once in a room: the PCs' co-op settings differ (TODO 6.2)
 void SceneSyncSayJoined(bool back);            // INFO bar, once in a room: the other player joined / is back (7.1)
 void SceneSyncSayRestartToJoin();  // INFO bar: Join Game used while we're the host (steam_link.cpp)
+void SceneSyncSayJoinCode(bool missing);  // INFO bar: our JOIN_CODE is missing / someone used another one
 
 }  // namespace kh2coop

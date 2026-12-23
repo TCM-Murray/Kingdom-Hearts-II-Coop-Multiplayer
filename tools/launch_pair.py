@@ -80,7 +80,7 @@ def hide_console(pid):
     return bool(hidden)
 
 
-def launch(name, pad, listen, peer, vpad=0, extra=()):
+def launch(name, pad, listen, peer, vpad=0, extra=(), pair=True):
     env = dict(os.environ, SteamAppId="2552430", SteamGameId="2552430",
                KH2COOP_PAD=str(pad), KH2COOP_BACKGROUND="1",
                KH2COOP_LISTEN=str(listen), KH2COOP_PEER=peer,
@@ -90,6 +90,8 @@ def launch(name, pad, listen, peer, vpad=0, extra=()):
                KH2COOP_SAVE_GUARD=os.environ.get("KH2COOP_SAVE_GUARD", "1"),
                KH2COOP_CLONE_TARGET=os.environ.get("KH2COOP_CLONE_TARGET", "1"),
                KH2COOP_VPAD=str(vpad))
+    if pair:  # two copies on this PC share a join code; your own game as the Host (--single) uses kh2coop.ini's
+        env.setdefault("KH2COOP_JOIN_CODE", "two copies here")
     env.update(kv.split("=", 1) for kv in extra)
     # Tests (SAVE_GUARD=1) never touch the real co-op save file: each copy gets its own under build/.
     if env["KH2COOP_SAVE_GUARD"] == "1" and "KH2COOP_COOP_SAVE_DIR" not in env:
@@ -165,7 +167,7 @@ def main():
         if (a.steam or a.steam_peer) and name == "A":
             peer_addr = f"steam:{a.steam_peer}" if a.steam_peer else "steam"
             extra = ["KH2COOP_ROLE=host"] + extra
-        proc = launch(name, pad, listen, peer_addr, vpad, extra)
+        proc = launch(name, pad, listen, peer_addr, vpad, extra, pair=not a.single)
         hwnd = wait_window(proc)
         if not wait_windowed(hwnd):
             print(f"copy {name}: still full screen after 15 s (KH2COOP_DISPLAY_MODE=2 starts it windowed)")

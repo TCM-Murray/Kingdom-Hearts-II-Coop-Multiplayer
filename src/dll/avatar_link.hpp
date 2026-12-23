@@ -6,6 +6,7 @@
 // Off unless set when the game starts:
 //   KH2COOP_LISTEN=<port>         UDP port this copy receives on
 //   KH2COOP_PEER=<ipv4>:<port>    where this copy sends its avatar (auto: learn it)
+//   KH2COOP_JOIN_CODE=<text>      the same on both PCs (link_key.hpp); not needed on 127.0.0.1
 // or over Steam (steam_link.hpp, no LISTEN needed):
 //   KH2COOP_PEER=steam / steam:<SteamID64>
 // kh2coop.ini's short form (PeerSetting in common.hpp): PEER=steam or PEER=local, with
@@ -79,6 +80,7 @@ struct LinkDiag {
     std::uint16_t otherVersion;     // the last peer packet from another build (ignored): its link version and build,
     std::uint32_t otherBuild;       // and how long ago it came (0xFFFFFFFF = never)
     std::uint32_t otherBuildAgeMs;
+    bool noCode, wrongCode;  // UDP: our JOIN_CODE is missing; someone with another one asked in the last 3 s
 };
 void AvatarLinkDiag(LinkDiag& out);
 

@@ -58,6 +58,7 @@
 #include "summon_sync.hpp"
 #include "world_census.hpp"
 #include "steam_link.hpp"
+#include "link_key.hpp"
 #include "reliable.hpp"
 
 namespace kh2coop {
@@ -76,6 +77,7 @@ constexpr std::uint32_t kWorldMagic = 0x5732484B;  // "KH2W" (world_sync.cpp)
 constexpr std::uint32_t kFeaturesMagic = 0x4632484B;  // "KH2F": which co-op features this PC has on
 constexpr std::uint32_t kPingMagic = 0x5132484B;  // "KH2Q": a ping (kind 0) and its answer (kind 1), for the round trip
 constexpr std::uint32_t kCmdMagic = 0x7632484B;  // "KH2v": test command v2 with a reply (TODO 2.1, tools/kh2cmd.py)
+constexpr std::uint32_t kDebugMagic = 0x4432484B;  // "KH2D": a test command (tools/debug_cmd.py)
 constexpr std::uint32_t kRelMagic = 0x2632484B;  // "KH2&": a reliable message (reliable.hpp) around another packet
 
 // Feature handshake: both PCs must run with the same features, or the game
@@ -118,7 +120,7 @@ struct PingPacket {
 };
 std::uint32_t g_featureBits = 0;
 std::uint32_t g_peerFeatureBits = 0xFFFFFFFF;  // unknown until the first announcement
-constexpr std::uint16_t kVersion = 18;  // v18: a hit names the friend's last RC press run before it; v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
+constexpr std::uint16_t kVersion = 19;  // v19: over UDP every packet is signed (link_key.hpp); v18: a hit names the friend's last RC press run before it; v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
 
 // Both PCs must run the same DLL; packets from another build are ignored.
 // Fallback only: the compile time changes only when this file is recompiled (TODO 8.6).
@@ -244,9 +246,16 @@ std::uint32_t NewEpoch() {
 }
 
 SOCKET g_socket = INVALID_SOCKET;
-sockaddr_in g_peer {};
+sockaddr_in g_peer {};         // UDP: where we send
+sockaddr_in g_from {};         // ... and where the peer's packets come from: a Host with two network cards (cable and
+                               // Wi-Fi) can answer from another address than the LOCAL_IP we send to
 bool g_peerKnown = false;      // false while a host waits to learn the friend's address
-bool g_learnPeer = false;      // KH2COOP_PEER=auto: take the address of whoever sends us valid packets
+bool g_learnPeer = false;      // KH2COOP_PEER=auto: take the address of whoever proves it has our join code (OnHello)
+link_key::Session g_key;       // UDP only: who may talk to us, by the join code
+bool g_noCode = false;         // no JOIN_CODE (or a too short one) for a link other PCs can reach: nobody can join
+std::uint32_t g_refused = 0;       // packets that weren't our peer's: another address, unsigned, changed or sent again
+std::uint32_t g_wrongCodeMs = 0;  // the last Hello signed with another code, for the F3 panel (0 = none)
+constexpr std::uint32_t kPeerSilentMs = 10000;  // a friend this quiet gives up its place, as over Steam (steam_link.cpp)
 std::uint32_t g_hitSendId = 0;
 std::uint32_t g_sendSeq = 0;
 std::uint64_t g_frames = 0;
@@ -259,7 +268,7 @@ bool g_debug = false;  // KH2COOP_DEBUG=1: accept test commands from this PC (to
 bool g_steam = false;  // PEER=steam...: packets go over Steam (steam_link.cpp) instead of the UDP socket
 
 bool LinkUp() { return g_socket != INVALID_SOCKET || g_steam; }
-bool PeerKnown() { return g_steam ? SteamLinkHasPeer() : g_peerKnown; }
+bool PeerKnown() { return g_steam ? SteamLinkHasPeer() : g_key.Ready(); }
 
 // Test command v2 (TODO 2.1): {u32 "KH2v", u32 seq, text} from this PC; the answer is one packet per line
 // {u32 "KH2v", u32 seq, text} back to the sender, the last one "end <lines>". Runs on the game thread (DrainReceive).
@@ -354,7 +363,8 @@ std::size_t g_simRateHead = 0;
 std::uint32_t g_simRate = 0, g_simRateQueued = 0, g_simRateMs = 0, g_simRateDropped = 0;
 std::int64_t g_simRateTokens = 0;
 
-// Our upload, payload + 28 B UDP a packet (Steam's own headers not counted): the most in one second of the last 10 s.
+// Our upload, payload + 28 B UDP a packet (Steam's own headers and link_key's trailer not counted): the most in one
+// second of the last 10 s.
 std::uint32_t g_upStart = 0, g_upBytes = 0, g_upMost = 0;
 
 void SendNow(const void* data, int len) {
@@ -363,7 +373,10 @@ void SendNow(const void* data, int len) {
     g_upBytes += static_cast<std::uint32_t>(len) + 28;
     g_upMost = (std::max)(g_upMost, g_upBytes);
     if (g_steam) return SteamLinkSend(data, len);
-    sendto(g_socket, static_cast<const char*>(data), len, 0, reinterpret_cast<const sockaddr*>(&g_peer), sizeof(g_peer));
+    char out[1500];
+    if (len > static_cast<int>(sizeof(out)) - link_key::kTrailer) return;  // none of ours is that long
+    std::memcpy(out, data, static_cast<std::size_t>(len));
+    sendto(g_socket, out, g_key.Seal(out, len), 0, reinterpret_cast<const sockaddr*>(&g_peer), sizeof(g_peer));
 }
 
 void SimWire(const void* data, int len) {  // the simulated wire: loss, then latency and jitter
@@ -914,14 +927,79 @@ bool SameBuild(std::uint16_t version, std::uint32_t build) {
     return false;
 }
 
-void LearnPeer(const sockaddr_in& from) {
-    if (!g_learnPeer) return;
-    if (g_peerKnown && from.sin_addr.s_addr == g_peer.sin_addr.s_addr && from.sin_port == g_peer.sin_port) return;
-    g_peer = from;
-    g_peerKnown = true;
+bool FromPeer(const sockaddr_in& from) {
+    return from.sin_addr.s_addr == g_from.sin_addr.s_addr && from.sin_port == g_from.sin_port;
+}
+
+void SendHello(const sockaddr_in& to, const link_key::Hello& h) {
+    sendto(g_socket, reinterpret_cast<const char*>(&h), sizeof(h), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+}
+
+// UDP: a game asks to be (or stay) our peer. It gets in only with our join code, and only while the place is free: the
+// Host keeps the friend it has until 10 s of silence, whatever address asks, as over Steam; so does the Client its Host.
+void OnHello(const char* buf, int n, const sockaddr_in& from) {
+    link_key::Hello h;
+    if (n != static_cast<int>(sizeof(h))) return;
+    std::memcpy(&h, buf, sizeof(h));
+    const bool ours = FromPeer(from);
+    static bool taken = false, wrong = false, sameRole = false;  // each said once: a stranger can't fill the log
     char ip[32];
     inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
-    Log("avatar link: friend found at %s:%d; sending to it from now on", ip, ntohs(from.sin_port));
+    if (!ours && g_key.Ready() && AvatarLinkPeerAgeMs() <= kPeerSilentMs) {
+        if (!taken) Log("avatar link: %s:%d tried to join; refused (the friend is connected)", ip, ntohs(from.sin_port));
+        taken = true;
+        return;
+    }
+    if (!SameBuild(h.version, h.build)) return;
+    const link_key::Heard heard = g_key.Check(h);
+    if (heard == link_key::Heard::kWrongCode) {
+        g_wrongCodeMs = NowMs() | 1;
+        if (!wrong) {
+            Log("avatar link: %s:%d tried to join; refused (its JOIN_CODE isn't ours)", ip, ntohs(from.sin_port));
+            if (g_isHost) SceneSyncSayJoinCode(false);
+        }
+        wrong = true;
+    } else if (heard == link_key::Heard::kSameRole) {
+        if (!sameRole)
+            Log("avatar link: %s:%d has our JOIN_CODE but is the %s too: only the Client's kh2coop.ini has a LOCAL_IP", ip,
+                ntohs(from.sin_port), g_isHost ? "Host" : "Client");
+        sameRole = true;
+    } else if (heard == link_key::Heard::kNotProven || (heard == link_key::Heard::kSame && !ours)) {
+        SendHello(from, g_key.Answer(kVersion, g_build, h));  // also this session's own, from another address: prove it
+    } else if (heard == link_key::Heard::kPeer && g_key.Accept(h)) {
+        if (!ours) Log("avatar link: friend found at %s:%d", ip, ntohs(from.sin_port));
+        g_from = from;
+        if (g_learnPeer) g_peer = from;
+        g_peerKnown = true;
+        Log("avatar link: the join codes match; a new session");
+        SendHello(g_peer, g_key.Say(kVersion, g_build));
+    }
+}
+
+// What a UDP packet holds for us: its length without the signature, 0 = drop it. Only a signed packet from our peer's
+// address goes on, and in a bench our own test commands from this PC.
+int Admit(const char* buf, int n, const sockaddr_in& from) {
+    std::uint32_t magic;
+    if (n < 10) return 0;
+    std::memcpy(&magic, buf, 4);
+    if ((magic == kCmdMagic || magic == kDebugMagic) && g_debug && ntohl(from.sin_addr.s_addr) == 0x7F000001) return n;
+    if (magic == link_key::kHelloMagic) {
+        OnHello(buf, n, from);
+        return 0;
+    }
+    if (g_key.Ready()) {
+        const int len = FromPeer(from) ? g_key.Open(buf, n) : 0;
+        if (!len) ++g_refused;
+        return len;
+    }
+    if (magic == kMagic) {  // a pose before any Hello: a build from before the join codes, named in the F3 panel
+        std::uint16_t version;
+        std::uint32_t build;
+        std::memcpy(&version, buf + 4, 2);
+        std::memcpy(&build, buf + 6, 4);
+        SameBuild(version, build);
+    }
+    return 0;
 }
 
 void DrainReceive() {
@@ -937,7 +1015,9 @@ void DrainReceive() {
         } else {
             int fromLen = sizeof(from);
             n = recvfrom(g_socket, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
+            if (n == SOCKET_ERROR && WSAGetLastError() == WSAEMSGSIZE) continue;  // too long to be ours: the next one
             if (n == SOCKET_ERROR) return;  // WSAEWOULDBLOCK: nothing left (or ICMP "port closed" noise)
+            n = Admit(buf, n, from);
         }
         std::uint32_t magic;
         if (n < 10) continue;
@@ -960,7 +1040,6 @@ void DrainReceive() {
             AvatarPacket p;
             std::memcpy(&p, buf, sizeof(p));
             if (!SameBuild(p.version, p.build)) continue;
-            LearnPeer(from);
             g_relSend.OnAck({p.ackEpoch, p.ackBase, p.ackBits});
             OnRemote(p);
         } else if (magic == kWorldMagic) {
@@ -1059,7 +1138,7 @@ void DrainReceive() {
             SkipSyncOnPacket(buf, n);
         } else if (magic == kCmdMagic && g_debug && ntohl(from.sin_addr.s_addr) == 0x7F000001) {
             DevCommand(buf, n, from);  // test command v2 with a reply (tools/kh2cmd.py, TODO 2.1)
-        } else if (magic == 0x4432484B && n == 12 && g_debug && ntohl(from.sin_addr.s_addr) == 0x7F000001) {
+        } else if (magic == kDebugMagic && n == 12 && g_debug && ntohl(from.sin_addr.s_addr) == 0x7F000001) {
             // "KH2D" {u32 magic, i32 who, i32 amount}: test command from tools/debug_cmd.py on this PC only
             std::int32_t who, amount;
             std::memcpy(&who, buf + 4, 4);
@@ -1167,7 +1246,7 @@ void DrainReceive() {
             }
             Log("debug command: damage %d to %d", amount, who);
             PuppetDebugDamage(who, amount);
-        } else if (magic == 0x4432484B && n == 20 && g_debug && ntohl(from.sin_addr.s_addr) == 0x7F000001) {
+        } else if (magic == kDebugMagic && n == 20 && g_debug && ntohl(from.sin_addr.s_addr) == 0x7F000001) {
             // "KH2D" warp {u32 magic, i32 12, u8 world, room, door, pad, u16 map, btl, evt, pad} (follow.cpp, TODO 2.2)
             // or teleport {u32 magic, i32 15, f32 x, y, z}: our Sora to that spot in this room (bench fixtures)
             std::int32_t who;
@@ -1316,6 +1395,22 @@ void AvatarLinkLockRole() {
         return;
     }
 
+    // Other PCs can reach this link: only one with our join code gets in (link_key.hpp; your pick 2026-12-23). Not
+    // needed between two copies on this PC; never written to the log.
+    char code[1024] = {};  // more than an ini line gives (EnvStr: 255 characters)
+    EnvStr("KH2COOP_JOIN_CODE", code, sizeof(code));
+    g_noCode = std::strcmp(bindIp, "127.0.0.1") != 0 && std::strlen(code) < link_key::kMinCode;
+    if (g_noCode) {
+        Log("avatar link: OFF: JOIN_CODE in kh2coop.ini is %s; both PCs need the same one, %d characters or more",
+            *code ? "too short" : "empty", link_key::kMinCode);
+        SceneSyncSayJoinCode(true);
+        return;
+    }
+    if (!g_key.Start(code, host)) {
+        Log("avatar link: OFF: Windows gave no random number or no hash for the session's key");
+        return;
+    }
+
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
     g_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -1402,7 +1497,8 @@ void AvatarLinkDiag(LinkDiag& out) {
     out = LinkDiag {g_isHost, g_steam, LinkUp() && PeerKnown(), g_sendSeq, g_remote.received, g_remote.lost,
                     g_remote.late, static_cast<int>(maxOff - minOff), g_interpMs, g_rttMs, AvatarLinkPeerAgeMs(),
                     g_remote.last.world, g_remote.last.room, g_build, g_otherVersion, g_otherBuild,
-                    g_otherSeen ? NowMs() - g_otherBuildMs : 0xFFFFFFFFu};
+                    g_otherSeen ? NowMs() - g_otherBuildMs : 0xFFFFFFFFu, g_noCode,
+                    g_wrongCodeMs && NowMs() - g_wrongCodeMs < 3000};
 }
 
 bool AvatarLinkPeerNow(PeerPose& out) {
@@ -1466,14 +1562,17 @@ void AvatarLinkIgnore() {
     }
     sockaddr_in from {};
     int fromLen = sizeof(from);
-    while (recvfrom(g_socket, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fromLen) != SOCKET_ERROR)
+    while (recvfrom(g_socket, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fromLen) != SOCKET_ERROR ||
+           WSAGetLastError() == WSAEMSGSIZE)
         fromLen = sizeof(from);
+    g_key.Forget();  // what we throw away here can't be sent to us again later
 }
 
 void AvatarLinkFrame() {
     if (!LinkUp()) return;
     g_frameThread = GetCurrentThreadId();
     if (g_steam) SteamLinkFrame(true);
+    if (!g_steam && g_peerKnown && g_frames % 30 == 5) SendHello(g_peer, g_key.Say(kVersion, g_build));  // twice a second
     SendOwnAvatar();
     if (PeerKnown()) {
         g_relSend.Pump(NowMs(), kRelResendMs, kRelGiveUpMs, [](std::uint32_t seq, std::uint32_t prev, const char* data,
@@ -1512,6 +1611,9 @@ void AvatarLinkFrame() {
             PeerKnown() ? "" : " (friend not found yet)", p.world, p.room, p.pos[0], p.pos[1], p.pos[2], p.angle,
             p.motion);
         g_upMost = 0;
+        static std::uint32_t refusedSaid = 0;
+        if (g_refused != refusedSaid) Log("avatar link: %u packets refused so far (not signed by our friend, or had before)", g_refused);
+        refusedSaid = g_refused;
         if (g_sim && (g_simDropped || g_simFull || g_simRateDropped || g_simRateQueued))
             Log("avatar link: simulator dropped %u of our packets so far (lost %u, its wire full %u, its rate queue full "
                 "%u; %u B waiting there)", g_simDropped + g_simFull + g_simRateDropped, g_simDropped, g_simFull,
