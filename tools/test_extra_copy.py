@@ -227,6 +227,10 @@ Scenarios:
            enemies come. --pick 0 the host presses first, 1 the friend, 2 both mash Cross from the start, 3 FORCED FAILURE
            CASE: the friend's game is killed while the host waits, and the host's window
            closes with its own press after Continue Alone (which reloads the room). Add --env KH2COOP_TRAP_LOG=1.
+  door_scene  TODO 1.430: an exit that plays a cutscene (default 08/03 programs 71, save 10: it ends its mission;
+           others by --warp W,R,P1,P2,P3 [--pick door id] --at X,Y,Z, in front of it; --area: an ordinary
+           walk-in area instead). The --by player walks into it first: for 8 s no scene, no mission end and no move in
+           either game; then the other walks in: the scene in both games within 1.5 s, both in the next room after it.
   morale_wave  TODO 1.426 (save 10, warp 08/02 programs 80): one-hit kills until the mission ends; nothing of wave 2 (group
            417) comes before the script enables it. M_EX570 is attacked first, so an early one dies uncounted.
   apart    TODO 1.146 (save 97, warp to the 1000 Heartless 04/11 programs 66): the Soras apart, both attack (one-hit kills);
@@ -5903,8 +5907,9 @@ def neg_group(copies, a, out):
 ENTRY_FORM_59 = {0: 1, 1: 2, 2: 3, 3: 4, 4: 5}  # save 59's Drive list: Valor, Wisdom, Limit, Master, Final
 
 
-def walk_in_box(c):
-    """The first type-3 spawn group (a walk-in story area) of the room with its first box: name, id and the box's
+def walk_in_box(c, kind=3, group_id=None):
+    """The first type-3 spawn group (a walk-in story area; kind 1: a door) of the room, or the one with this id, with
+    its first box: name, id and the box's
     centre in the world (the box test exe+0x421180 transforms the position by the matrix at box+8 and compares it to
     the half-sizes at +0x48, F5; the centre is where that transform gives 0; the convention is read from where the
     translation sits)."""
@@ -5916,7 +5921,7 @@ def walk_in_box(c):
         if not group:
             continue
         desc = read_u(c, group + 8, 8)
-        if not desc or read_u(c, desc, 1) != 3:
+        if not desc or read_u(c, desc, 1) != kind or group_id not in (None, read_u(c, desc + 2, 2)):
             continue
         box = read_u(c, group + 0x10, 8)
         if not box:
@@ -5938,7 +5943,7 @@ def walk_in_box(c):
                for i2 in range(3)]
         centre = [-sum(t[k] * inv[k][j] for k in range(3)) for j in range(3)]
         name = peek.read(c.game.h, entry, 4).split(b"\x00")[0].decode("latin-1")
-        return {"name": name, "id": read_u(c, desc + 2, 2), "centre": centre, "half": [round(v, 2) for v in half]}
+        return {"name": name, "id": read_u(c, desc + 2, 2), "group": group, "centre": centre, "half": [round(v, 2) for v in half]}
     return None
 
 
@@ -23690,6 +23695,107 @@ def morale_wave(copies, a, out):
     return bool(on and ended() and not early) and all(c.alive() and not c.crash for c in copies)
 
 
+def door_scene(copies, a, out):
+    """TODO 1.430: see the usage text at the top."""
+    host, friend = copies
+    first, second = (host, friend) if a.by == "A" else (friend, host)
+    load_both(copies, a.slot, a.room)
+    w = [int(x, 16) for x in (a.warp or "8,3,47,47,47").split(",")]
+    bench.debug("A", 12, w[0], w[1], 0, 0, *w[2:5], 0, fmt="<IiBBBBHHHH")
+    bench.wait("both in the room", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies), 90, copies)
+    time.sleep(12)  # the mission's start
+    # the exits with a scene: settings entry 1 (exe+0x2AE6ED0, 16 x 0x60) for one door id, or for any (-1)
+    table = peek.read(host.game.h, host.game.base + 0x2AE6ED0, 16 * 0x60)
+    doors = [struct.unpack_from("<i", table, i * 0x60 + 4)[0] for i in range(16)
+             if struct.unpack_from("<i", table, i * 0x60)[0] == 1 and struct.unpack_from("<I", table, i * 0x60 + 0x10)[0]]
+    if not doors and not a.area:
+        raise bench.Failed("no exit with a scene in this room")
+    marks = {c.name: c.mark() for c in copies}
+    new = lambda c, what: find(c.since(marks[c.name]), what)
+    scenes = lambda c: new(c, "scene log: cutscene '")
+    if a.area:  # an ordinary walk-in area, the regression
+        door, box = "(area)", walk_in_box(host)
+    else:
+        door = a.pick or (doors[0] if doors[0] >= 0 else None if a.warp else 19)  # 19: 08/03's way up (the other is locked)
+        box = walk_in_box(host, 1, door)
+    if not box:
+        raise bench.Failed(f"no door {door} in this room")
+    out.append(f"{'walk-in area' if a.area else f'doors with a scene {doors};'} used {box['id']} at "
+               f"{[round(v) for v in box['centre']]}, half {box['half']}")
+
+    # From a spot on the ground in front of it, walking: an exit opens only for a Sora on the ground who faces it.
+    spot = [float(v) for v in a.at.split(",")] if a.at else box["centre"] if a.area else [2335.0, 71.0, 1330.0]
+    into = (box["centre"][0], box["centre"][2]) if a.warp else (2740.0, 1680.0)  # the way a player's Sora took
+    for c in [] if a.area else copies:  # is the exit's room open in this save (exe+0x3F0560)? The story opens it before a player gets here
+        desc = read_u(c, box["group"] + 8, 8) if c is host else read_u(c, walk_in_box(c, 1, box["id"])["group"] + 8, 8)
+        to, rooms_ = read_u(c, desc + 0x1C, 1), read_u(c, c.game.base + 0x2AE5AB8, 8)
+        pairs = [tuple(peek.read(c.game.h, rooms_ + 2 + 2 * i, 2)) for i in range(read_u(c, rooms_, 2))]
+        lock = c.game.base + 0x9AB7A8 + 4 * pairs.index((w[0], to)) if (w[0], to) in pairs else 0
+        shut = bool(lock and read_u(c, lock, 2))
+        out.append(f"{c.name}: exit {box['id']} to {w[0]:02X}/{to:02X}, facing kind {read_u(c, desc + 0x1E, 1)}, battle "
+                   f"{read_u(c, c.game.base + 0x2A11404)}, room {'SHUT in this save: opened for the test' if shut else 'open'}")
+        if shut:
+            write_mem(c, lock, bytes(2))
+
+    def walk_in(me, done):
+        for n in range(3):
+            bench.debug(me.name, 15, *spot, fmt="<Iifff")
+            time.sleep(0.8)
+            end = time.time() + 6
+            while time.time() < end and not done():
+                me.game.goto(*into, 40, 0.5)
+                for c in copies:
+                    c.lines()
+                    if c.crash or not c.alive():
+                        raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            at = me.game.sora()
+            tries.append(f"{me.name} try {n + 1}: {[round(v) for v in at[:3]] if at else None}")
+            if done():
+                return True
+        return False
+
+    tries = []
+    held = walk_in(first, lambda: new(first, "our Sora walked into area") or scenes(first))
+    time.sleep(8)
+    alone = {c.name: len(scenes(c)) + len(new(c, "ended the fight")) for c in copies}
+    rooms = [c.room() for c in copies]
+    bench.screenshot(first.hwnd, os.path.join(OUT, f"door_scene_wait_{first.name}.png"))
+    bench.screenshot(second.hwnd, os.path.join(OUT, f"door_scene_wait_{second.name}.png"))
+    out.append(f"{first.name} in the exit: held {bool(held)}; scenes and mission ends in 8 s {alone} (must be 0), rooms {rooms}")
+    walk_in(second, lambda: scenes(second))
+    time.sleep(2)
+    stamp = lambda c: scenes(c)[0][:12] if scenes(c) else None
+    secs = lambda t: sum(float(v) * m for v, m in zip(t.split(":"), (3600, 60, 1)))
+    at = [stamp(c) for c in copies]
+    together = all(at) and abs(secs(at[0]) - secs(at[1])) <= 1.5
+    out.append(f"{second.name} walks in too: scene at {at}: {'together' if together else 'NOT TOGETHER'}")
+    moved = bool(a.area)  # an area's scene can stay in the room
+    if together and not a.area:
+        try:  # its length: 112 s in 08/03
+            shots = [time.time()]
+
+            def there():
+                if time.time() >= shots[-1] and len(shots) < 14:  # one of each game every 15 s, to see a stuck scene
+                    for c in copies:
+                        bench.screenshot(c.hwnd, os.path.join(OUT, f"door_scene_{len(shots):02d}_{c.name}.png"))
+                    shots.append(time.time() + 15)
+                for c in copies:  # the scene's dialogue waits for Cross
+                    c.game.pad.run(["tap", "cross"])
+                return all(c.room() != (w[0], w[1]) and c.game.sora() for c in copies) and host.room() == friend.room()
+
+            bench.wait("both in the next room", there, 160, copies)
+            moved = True
+        except bench.Failed as e:
+            out.append(f"after the scene: {e}")
+    out.append(f"after the scene: rooms {[c.room() for c in copies]}")
+    out.append("; ".join(tries))
+    for c in copies:
+        out.append(f"{c.name}:")
+        out.extend("  " + l[:200] for l in new(c, "scene sync:")[:14])
+    return bool(held) and not any(alone.values()) and together and moved and all(c.alive() and not c.crash for c in copies)
+
+
+SCENARIOS["door_scene"] = door_scene
 SCENARIOS["morale_window"] = morale_window
 SCENARIOS["cutscene_moves"] = cutscene_moves
 SCENARIOS["morale_wave"] = morale_wave
@@ -23809,6 +23915,7 @@ def main():
     ap.add_argument("--at", default="")  # talk_events: the Examine spots, 'X,Y,Z;X,Y,Z'
     ap.add_argument("--walk-to", default="")  # talk_events: X,Z of the thing to use, run at from the --at spot
     ap.add_argument("--clear-menu-flags", default="")  # talk_events: a mission done in the save, to pick again
+    ap.add_argument("--area", action="store_true")  # door_scene: an ordinary walk-in area of --warp's room instead of an exit
     ap.add_argument("--expect-version", type=int, default=0)  # talk_events --both: the room version both picks lead to
     ap.add_argument("--at-b", default="")  # talk_events --both: the second player's own spots (TODO 1.410)
     ap.add_argument("--rc-shots", default="")  # room_smoke: commands (612,619) to screenshot both games through, once
@@ -23933,7 +24040,7 @@ def main():
         a.slot = 25  # Space Paranoids 11/05, then the warp to 11/01 programs 51
     if a.scenario in ("gym_limit", "cup_retry", "barbossa", "barrels", "vexen_freeze", "pick_wait") and a.slot == 52:
         a.slot = 59  # high level, Donald + Goofy (Trinity)
-    if a.scenario in ("swarm", "valor_sheet", "morale_window", "morale_wave") and a.slot == 52:
+    if a.scenario in ("swarm", "valor_sheet", "morale_window", "morale_wave", "door_scene") and a.slot == 52:
         a.slot = 10  # Land of Dragons
     if a.scenario in ("fx_sync0", "apart", "capacity", "blend_actors") and a.slot == 52:
         a.slot = 97  # Hollow Bastion's Borough fight, Donald + Goofy

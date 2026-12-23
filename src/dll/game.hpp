@@ -360,6 +360,7 @@ constexpr std::uintptr_t kSheetPool = 0x2A17290, kSheetPoolEnd = 0x2A23810;  // 
 
 // The HUD.
 constexpr std::uintptr_t kHudSystem = 0xABCD20;  // -> the current HUD layer: +8 first 2D element (elements: +8 next handle)
+constexpr std::uintptr_t kHudMenuLayer = 0xABCDF0;  // the menus' own HUD layer; current until a frame after one closes (L2479)
 constexpr std::uintptr_t kHudParty = 0xABCFE8;   // u64[3] actors: the player, friend gauge 0, friend gauge 1
 constexpr std::uintptr_t kHudSet = 0x168850;     // (i, actor): kHudParty's entry i, and its changed bit
 constexpr std::uintptr_t kInfoBar = 0x17B710;    // (text): the top-left INFORMATION bar (L194)

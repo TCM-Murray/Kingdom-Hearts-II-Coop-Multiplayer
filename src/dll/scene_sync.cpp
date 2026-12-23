@@ -11,8 +11,9 @@
 // the cutscene (played in place, no load), then the move it asks for afterwards (here a reload of the
 // same room for the fight).
 //
-// Here (user's picks, session 24): only areas whose settings entry plays a cutscene are shared; doors
-// and talk/examine stay host-only, and areas that only move you elsewhere are left to the game.
+// Here (user's picks, session 24): only areas whose settings entry plays a cutscene are shared, a door that plays one
+// too (TODO 1.430: ten in the game, 08/03's ends its mission); other doors and talk/examine stay host-only, and areas
+// that only move you elsewhere are left to the game.
 //   host walks in:   the host's game runs it as usual and tells the friend's game (FIRE).
 //   friend walks in: the friend's game holds it and asks the host (ASK); the host's game runs it and
 //                    sends FIRE; the friend's game then runs its own the same way.
@@ -84,7 +85,11 @@ constexpr std::uintptr_t kSettings = 0x2AE6ED0;  // area settings: 16 x 0x60 {i3
 constexpr int kSettingsCount = 16, kSettingsSize = 0x60, kSettingsEvent = 0x10;
 // Group object: +4 flags (bit 0 done), +8 descriptor (u8 type, u16 id @2, u32 settings @0x1C), +0x10 first box.
 constexpr std::uintptr_t kGroupFlags = 4, kGroupDesc = 8, kGroupBoxes = 0x10;
-constexpr std::uint8_t kTypeEvent = 3;
+constexpr std::uint8_t kTypeEvent = 3, kTypeDoor = 1;
+// A door that opens runs the room's settings entry 1 with its own id, if the room has one, instead of its plain move
+// (exe+0x3FFB40; F1547); that call returns here.
+constexpr std::uint32_t kDoorSettings = 1;
+constexpr std::uintptr_t kDoorReturn = 0x3FFD35;
 
 constexpr std::uint8_t kGroupTriggerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x40};
 constexpr std::uintptr_t kGroupCheck = 0x3FF000;    // (group, const float pos[4]); SpawnTask, each group
@@ -290,6 +295,7 @@ struct Wait {
 };
 Wait g_mine {}, g_theirs {};
 std::uint64_t g_lastWant = 0, g_lastInfo = 0, g_keptInfo = 0;
+int g_infoText = -1;  // the line we put in the INFO bar last, -1 once a later one can't count on it
 std::uint32_t g_say = 0;  // INFO lines asked for elsewhere, by Info's number (TODO 6.2, 7.1)
 // When one of our menus was last open. The INFO bar opened from inside a menu's close crashed the game (two PCs
 // 2026-11-16, Port Royal: the bar's new task went into the closing menu's freed task list, exe+0x14F79A, F666), so
@@ -327,7 +333,10 @@ bool PeerConnected() { return AvatarLinkPeerAgeMs() < kPeerFreshMs; }
 
 std::uintptr_t Desc(std::uintptr_t group) { return ReadAt<std::uintptr_t>(group + kGroupDesc); }
 std::uint16_t GroupId(std::uintptr_t group) { return ReadAt<std::uint16_t>(Desc(group) + 2); }
-std::uint32_t GroupSettings(std::uintptr_t group) { return ReadAt<std::uint32_t>(Desc(group) + 0x1C); }
+bool IsDoor(std::uintptr_t group) { return ReadAt<std::uint8_t>(Desc(group)) == kTypeDoor; }
+std::uint32_t GroupSettings(std::uintptr_t group) {
+    return IsDoor(group) ? kDoorSettings : ReadAt<std::uint32_t>(Desc(group) + 0x1C);
+}
 
 // The event the area's settings entry plays (its 4-char name as a u32), 0 if none: the same entry
 // exe+0x3F60D0 picks (exact id + group, else id with either group negative).
@@ -398,12 +407,15 @@ bool OpensShopOrMenu(std::uint32_t n) {
     }
 }
 
-// A walk-in area this module handles: type 3 whose settings play a cutscene, here or in the room they move to.
+// A walk-in area this module handles: type 3 whose settings play a cutscene, here or in the room they move to, or a
+// door whose settings play one here.
 bool IsSceneArea(std::uintptr_t group, std::uint32_t* event) {
     std::uintptr_t desc = Desc(group);
-    if (!desc || ReadAt<std::uint8_t>(desc) != kTypeEvent) return false;
+    if (!desc) return false;
+    bool door = IsDoor(group);
+    if (door ? !g_eventsOn : ReadAt<std::uint8_t>(desc) != kTypeEvent) return false;
     *event = SettingsEvent(GroupSettings(group), GroupId(group));
-    return *event != 0 || SettingsMoves(GroupSettings(group), GroupId(group), true);
+    return *event != 0 || (!door && SettingsMoves(GroupSettings(group), GroupId(group), true));
 }
 
 void Send(std::uint8_t kind, const Place& where, std::uint16_t group, std::uint32_t settings, std::uint16_t seq) {
@@ -428,6 +440,28 @@ const char* EventName(std::uint32_t event, char (&buf)[5]) {
     return buf;
 }
 
+// A door with a scene: the game's own check first (open, and our Sora walks into it), its settings call held
+// (HookRunSettings) and the door left unused. True = it would have opened.
+bool g_tryDoor = false, g_doorTried = false;
+bool DoorOpens(std::uintptr_t group, std::uintptr_t box) {
+    g_doorTried = false;
+    g_tryDoor = true;
+    g_realTrigger(group, box);
+    g_tryDoor = false;
+    if (g_doorTried) *reinterpret_cast<std::uint32_t*>(group + kGroupFlags) &= ~1u;
+    return g_doorTried;
+}
+
+// The same for both players: the door's settings run at once, also where our Sora stands still in it or left it.
+bool RunDoor(std::uintptr_t group) {
+    g_realRunSettings(static_cast<std::int32_t>(kDoorSettings), GroupId(group));
+    *reinterpret_cast<std::uint32_t*>(group + kGroupFlags) |= 1u;
+    return true;
+}
+
+// No black screen then: a player who can't see would only be hit there, or lose the mission's time.
+bool InFight() { return ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0 || SceneSyncMissionRunning(); }
+
 bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
     std::uint32_t event = 0;
     bool scene = false;
@@ -446,8 +480,10 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
     bool allowed = g_allowed.valid && g_allowed.group == id && SamePlace(g_allowed.where, here);
     bool both = g_host && !g_calledOff && g_peerArea.valid && g_peerArea.group == id &&
                 SamePlace(g_peerArea.where, here) && GetTickCount64() - g_peerArea.ms < kAreaFreshMs;
+    bool door = connected && IsDoor(group);  // no other game connected: the game's own way
+    if (door && !allowed && g_heldGroup != id && !DoorOpens(group, box)) return false;
     if (allowed || both || !connected) {
-        bool result = g_realTrigger(group, box);
+        bool result = door ? RunDoor(group) : g_realTrigger(group, box);
         if ((ReadAt<std::uint32_t>(group + kGroupFlags) & 1) == 0) return result;  // not run: tested again next frame
         g_allowed.valid = g_peerArea.valid = g_calledOff = false;
         g_heldGroup = 0xFFFF;
@@ -494,8 +530,7 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
         ++g_asks;
         Send(kAsk, here, id, settings, 0);
     }
-    // Not in a fight: a player who can't see would only be hit there; the area still waits for both to stand in it.
-    if (g_blackOn && !g_black && ReadAt<std::uint32_t>(ExeBase() + game::kBattle) == 0) {
+    if (g_blackOn && !g_black && !InFight()) {  // in a fight the area still waits for both to stand in it
         g_black = true;
         g_circleArmed = false;
         // Start too: with no fight on it would open our own full menu, with every other button blocked. The other
@@ -731,6 +766,14 @@ int WaitText(const Wait& w, bool mine) {
     return mine ? 3 : g_host ? 4 : 5;
 }
 
+// The bar's task goes into the current HUD layer's task list. A menu's layer stays current until a frame after the menu
+// closed, its list freed by then (F666, F1550), and a bar opened under an open menu would go with that list.
+bool HudTakesBar() {
+    std::uintptr_t layer = 0, list = 0, vtable = 0;
+    return ReadAny(ExeBase() + game::kHudSystem, &layer) && layer != ExeBase() + game::kHudMenuLayer &&
+           ReadAny(layer, &list) && ReadAny(list, &vtable) && vtable != 0xEFACCAFEEFACCAFEull;
+}
+
 void Info(int which) {
     static const char* const kText[] = {"Waiting for the other player to accept.",
                                         "The other player waits to start an event.", "The event was called off.",
@@ -740,21 +783,33 @@ void Info(int which) {
                                         "The Client is still in the Gummi menu",
                                         "Waiting for the other player here. Circle: step back.",
                                         "Settings differ between the two PCs.", "The other player joined.",
-                                        "The other player is back.", "Restart the game to join as the Client."};
+                                        "The other player is back.", "Restart the game to join as the Client.",
+                                        "Waiting for the other player here."};
     static std::uint8_t text[sizeof(kText) / sizeof(kText[0])][64];
     g_lastInfo = g_frame;
     if (!g_infoBar || ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0) return;
+    if (!HudTakesBar()) {  // KeepInfo asks again in 30 frames
+        g_infoText = -1;
+        return;
+    }
     LinkMenuEncode(kText[which], text[which], sizeof(text[which]));
     g_infoBar(text[which]);
+    g_infoText = which;
 }
 
 // Keeps the bar up; shown again only if it closed (something else used it). Its frames left are the pause before the
 // text scrolls out (L222): text that fits stays put, topped up. Longer text scrolls so it can be read (you, 2026-11-08)
 // and starts over just before the game would close the bar.
 void KeepInfo(int which) {
+    // A new wait: what the bar shows can be the game's own text (a mission's first line), so ours goes up once.
+    if (g_frame - g_keptInfo > 30 && g_frame - g_lastInfo > 30) g_infoText = -1;
     g_keptInfo = g_frame;
+    if (g_infoText != which) {
+        if (g_frame - g_lastInfo >= 30) Info(which);
+        return;
+    }
     static float start = 0.0f;
-    static bool logged[8] = {};
+    static bool logged[16] = {};
     __try {
         std::uintptr_t bar = ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj);
         auto* left = bar ? reinterpret_cast<volatile float*>(bar + kInfoLeft) : nullptr;
@@ -881,6 +936,7 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
     if (theyWait) {
     } else if (inMenuClose) {
         g_lastInfo = g_frame;  // KeepInfo shows it 30 frames on, once the menu is gone for good (F666)
+        g_infoText = -1;
     } else {
         Info(0);
     }
@@ -980,6 +1036,10 @@ bool TalkIsOurs() {
 
 std::uint64_t __fastcall HookRunSettings(std::int32_t settings, std::int32_t arg) {
     std::uintptr_t ret = reinterpret_cast<std::uintptr_t>(_ReturnAddress()), from = ret - ExeBase();
+    if (g_tryDoor && from == kDoorReturn) {  // DoorOpens only asks
+        g_doorTried = true;
+        return 1;  // done: no plain move either
+    }
     MissionSyncSignal(settings, from);  // signal 17: a medal pickup (TODO 1.292)
     bool choice = from == kChoiceReturn, menu = from == kMenuCloseReturn;
     bool talk = from == kTalkSignalReturn && TalkIsOurs();  // the talk task's actor isn't cleared after (F695)
@@ -1224,12 +1284,13 @@ void SceneSyncFrame() {
         const char* why = loading                                         ? "a room load started"
                           : g_heldGroup == 0xFFFF                         ? "our Sora is no longer in the area"
                           : !PeerConnected()                              ? "the other game is gone"
-                          : ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0 ? "a fight started"
+                          : InFight()                                     ? "a fight started"
                           : off                                           ? "our player called it off"
                                                                           : nullptr;
-        if (why) EndBlack(why, off && !loading && g_heldGroup != 0xFFFF && PeerConnected() &&
-                                   ReadAt<std::uint32_t>(ExeBase() + game::kBattle) == 0, loading);
+        if (why) EndBlack(why, off && !loading && g_heldGroup != 0xFFFF && PeerConnected() && !InFight(), loading);
         else if (!MenuLately()) KeepInfo(7);
+    } else if (!loading && !MenuLately() && g_heldGroup != 0xFFFF) {
+        KeepInfo(12);  // our wait in a fight: no black screen, nothing to call off
     } else if (!loading && !MenuLately() && g_heldGroup == 0xFFFF && g_peerArea.valid &&
                GetTickCount64() - g_peerArea.ms < kAreaFreshMs && SamePlace(g_peerArea.where, Here())) {
         KeepInfo(1);  // the other player waits at an area we aren't in
