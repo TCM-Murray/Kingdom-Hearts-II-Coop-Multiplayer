@@ -5,6 +5,7 @@ namespace kh2coop {
 
 void GummiFlightInit();   // from AvatarLinkInit
 void GummiFlightFrame();  // from OnFrame (game thread)
+void GummiFlightOnPeerRestart();  // the other game restarted: it needs our ship again
 void GummiFlightOnPacket(const char* buf, int n);  // "KH2f"
 bool GummiFlightFlying();                          // our ship is flying (the flight's pause can open)
 

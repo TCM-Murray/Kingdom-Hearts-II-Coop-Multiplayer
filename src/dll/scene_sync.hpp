@@ -7,6 +7,7 @@ namespace kh2coop {
 
 void SceneSyncInit(bool host);                 // from AvatarLinkInit, after WorldSyncInit (spawn sync checks bytes)
 void SceneSyncOnPacket(const char* buf, int n);  // a "KH2T" packet from the peer
+void SceneSyncOnPeerRestart();                 // the other game restarted: its go orders count from 1 again
 void SceneSyncFrame();                         // from OnFrame (game thread)
 // TODO 5.4: our RC of type 0x7F would run this settings entry; true = held until both players accepted it.
 bool SceneSyncHoldEventRc(std::uint32_t settings);

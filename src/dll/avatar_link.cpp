@@ -679,6 +679,11 @@ void OnRemote(const AvatarPacket& p) {
         WorldSyncOnPeerRestart();
         PauseSyncOnPeerRestart();
         GameOverSyncOnPeerRestart();
+        MickeySyncOnPeerRestart();
+        SceneSyncOnPeerRestart();
+        ReactionSyncOnPeerRestart();
+        CrowdSyncOnPeerRestart();
+        GummiFlightOnPeerRestart();
     }
     g_offsets[g_offsetNext] = static_cast<std::int32_t>(now - p.senderMs);
     g_offsetNext = (g_offsetNext + 1) % 128;

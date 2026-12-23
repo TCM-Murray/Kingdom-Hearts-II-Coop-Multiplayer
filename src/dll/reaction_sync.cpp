@@ -1749,6 +1749,8 @@ bool ReactionSyncBusy(std::uintptr_t boss) {
     return false;
 }
 
+void ReactionSyncOnPeerRestart() { g_peerLock = {}; }
+
 void ReactionSyncOnPacket(const char* buf, int n) {
     if (!g_on || n != static_cast<int>(sizeof(Packet))) return;
     Packet p;

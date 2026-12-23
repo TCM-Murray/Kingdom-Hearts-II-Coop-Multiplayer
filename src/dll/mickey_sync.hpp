@@ -7,6 +7,7 @@ namespace kh2coop {
 
 void MickeySyncInit(bool host);                   // from AvatarLinkInit
 void MickeySyncOnPacket(const char* buf, int n);  // a "KH2Z" packet from the peer
+void MickeySyncOnPeerRestart();                   // the other game restarted: its rolls count from 1 again
 void MickeySyncFrame();                           // from OnFrame (game thread)
 // While our Mickey is out: our own Sora (lying), for the pose we send instead of Mickey; else 0.
 std::uintptr_t MickeyRescueSora();

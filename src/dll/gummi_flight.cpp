@@ -795,8 +795,6 @@ std::uint16_t PartCount(const std::uint8_t* data) {
 }
 
 // Our ship and the Teeny Ships we bring, sent again whenever any of them changes (the Teeny Ships are picked after the ship).
-// shortcut: a game restarted after our pick doesn't get our ship. The package has the ships on, so it can show in play: send
-// them again on a peer restart then.
 void ShipFrame() {
     std::uint8_t chosen = 0;
     if (!ReadAny(ExeBase() + kShipChosen, &chosen) || !chosen || !GummiMenuLinked()) return;
@@ -2324,6 +2322,8 @@ void GummiFlightFrame() {
     else if (now != g_mine || ++g_frame % kStatusEvery == 0) Send(kStatus, now);
     g_mine = now;
 }
+
+void GummiFlightOnPeerRestart() { g_shipSentValid = false; }  // ShipFrame sends it again
 
 void GummiFlightOnPacket(const char* buf, int n) {
     if (g_on && n == static_cast<int>(sizeof(ShipPacket))) {

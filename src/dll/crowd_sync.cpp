@@ -336,6 +336,8 @@ void CrowdSyncHostAfterRun() {
 }
 
 // ---- friend ----
+void CrowdSyncOnPeerRestart() { g_lastSeq = 0; }
+
 void CrowdSyncOnPacket(const char* buf, int n) {
     if (!g_sync || AvatarLinkIsHost() || n < static_cast<int>(sizeof(Header))) return;
     Header h;

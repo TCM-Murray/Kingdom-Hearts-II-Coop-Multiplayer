@@ -14,6 +14,7 @@ bool CrowdSyncFriendMember(std::uintptr_t member, char& result);
 void CrowdSyncHostMember(std::uintptr_t member, char result);  // host: after the game ran it
 void CrowdSyncHostBeforeRun(std::uintptr_t controller);         // host: the friend's knock-aways (step 4)
 void CrowdSyncHostAfterRun();                                   // host: after the controller ran its members
+void CrowdSyncOnPeerRestart();  // the other game restarted: its counts' numbers start again
 void CrowdSyncOnPacket(const char* buf, int n);                 // "KH2r", from avatar_link.cpp
 void CrowdSyncOnKnock(const char* buf, int n);                  // "KH2k", from avatar_link.cpp
 

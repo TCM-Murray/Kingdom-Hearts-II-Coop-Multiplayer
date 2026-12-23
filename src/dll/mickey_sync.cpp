@@ -842,6 +842,12 @@ void MickeySyncInit(bool host) {
                                                                                                "in the loser's game") : "");
 }
 
+void MickeySyncOnPeerRestart() {
+    std::memset(g_handled, 0, sizeof(g_handled));  // else the loser waits for a choice dropped as old, for good
+    g_peerChoiceEpoch = 0;
+    g_peerChoice = 0;
+}
+
 void MickeySyncOnPacket(const char* buf, int n) {
     if (g_on && n == static_cast<int>(sizeof(PosePacket))) {
         PosePacket p;
