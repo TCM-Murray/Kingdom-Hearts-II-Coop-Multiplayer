@@ -7007,4 +7007,6 @@ and the crash log now, then a package; the game's version check, hiding personal
   - The second morale mission (`MU02_MS103B`, kh2coop_11584) ended for both at 19:59:48 (1.426).
   - Your word: Shang's missions (1.429) and the exit at the top of the climb (1.430) wait for both of you.
   - Your friend's question while you play: Roxas's other models, read from the game's files only (F1420 corrected: it missed the coat bodies; F1556, F1557). Nothing converted or tried in the game.
+  - **21:15:57: the Host's game gone (an AMD driver crash, your word, not the mod).** You had stayed in with the newer story, so you came back as the Host (kh2coop_25084, from 21:16:55) and your friend joined as the Client at
+    21:19:40: the swap by hand works, and the story came across. Not the Gummi mission you had cleared together at 21:12 (route 1, Mission 1, Stardust Sweep): path open, mission not done in your friend's game (TODO 5.47, F1558).
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.
