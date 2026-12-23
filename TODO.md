@@ -6,7 +6,7 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-23)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **Fix what the run of 2026-12-23 found:** the fight that comes back (5.46), the Gummi missions (5.47), the wardrobe (1.444, 1.445); then package `0.1.0-pre2` for both PCs.
+1. **Package `0.1.0-pre2` for both PCs:** the run of 2026-12-23's fixes are in and benched (5.46, 5.47, 1.444, 1.445). This PC already runs them and doesn't link with `0.1.0-pre1`.
 2. **Go on with the second run on two PCs,** from Beast's Castle after the Possessor, with `docs/SECOND_RUN.md` beside you.
 3. **Fix what the run finds,** crashes, soft locks and lost saves first; then the Alpha.
 

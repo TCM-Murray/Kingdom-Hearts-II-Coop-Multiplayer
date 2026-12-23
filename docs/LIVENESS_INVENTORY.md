@@ -262,7 +262,7 @@ every use, or the pointer is only compared.
   `g_replayTarget`, spawn_sync.cpp:203 `g_spawnGroup`, watch.cpp:25 `g_swapFrom` (set and cleared around one game call,
   puppet.cpp:2729 and aggro, with no try/finally).
 - Only ids, netIds or serials: copy_blade `g_wait[]`, form_look `g_ask` / `g_wearing`, grab_sync `g_attached` /
-  `g_inbox`, reaction_sync `g_offers` / `g_use` / `g_peerLock` / `g_book` / `g_copyBook` (netId + room epoch) / `g_copyAim` (netId + room instance, resolved by world sync at each 2/23, TODO 1.416), world_sync `g_remote` / `g_claims`, spawn_sync `g_spawned`,
+  `g_inbox`, reaction_sync `g_offers` / `g_ourUseNet` / `g_use` / `g_peerLock` / `g_book` / `g_copyBook` (netId + room epoch) / `g_copyAim` (netId + room instance, resolved by world sync at each 2/23, TODO 1.416), world_sync `g_remote` / `g_claims`, spawn_sync `g_spawned`,
   cutscene_twin `g_peerBlade` / `g_peerBody`, solo_copy `g_rides`, scene_sync's wait and place, follow `g_trail`.
 - Our own memory: fx_pool `g_buffer`, event_block `g_block` / `g_pool`, form_look `g_negBuf`, gummi_flight
   `g_standLockon` / `g_standObj`, party_hud `g_drive*`, coop_save `g_coop`.

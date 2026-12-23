@@ -7026,3 +7026,13 @@ and the crash log now, then a package; the game's version check, hiding personal
   - **The link:** 20:21 (5 s): the Host's game kept running (no gap over 0.8 s in its log). 22:00:54 and 22:09:07 (3 s): both games lost each other at once, back in 3 to 4 s by themselves (6.16). Steam's 'connection closed' lines all fall in restarts.
   - Seen working: both PCs' saves moved to Documents (5.45), Join Game four times with the game already open (7.6), Continue Alone after the crash (1.434).
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.
+- **After the run: four fixes and eight benches (your OK for the list, and for committing each fix that passes).** All on `9f5757bc5a75`, lag as always (30, 20 ms), run 22:49 to 23:15; no crash, no exception in any log.
+  1. `story_late --control` on `893289fb119a` (0.1.0-pre1), FORCED FAILURE CASE: FAIL as it should: the flag and program set right before the load came back as 0 (block copied, 2 bytes), Gummi marks 0/0/0. 106 s.
+  2. `story_late`: PASS. 'our story stays (TODO 5.46)' at that load, the next copy differed by 0 bytes; a flag only the Client had, 7 s old, gone; 3 Gummi marks added, its own EX mark and score kept.
+  3. `wardrobe` (new). `test_census.py bc_wardrobe` ran twice before it and proved nothing about the push (its PASS is 'no crash'): the Client never got the RC, then running up woke the wardrobe. The new script walks up. First run: FAIL on my check alone:
+     3 presses refused after the wardrobe had woken by itself (motion 154, its list no longer offers 53): right, as for the Host's own Sora. With that check fixed and 80, 20 ms of lag: PASS, one push of 3.9 s, 35 presses run, 0 refused before it woke.
+     'Awake': the Client's Sora 0 -> 16 -> 17 -> 0, 8 of 8 in the two runs. Not reached: the knock while the wardrobe still holds our Sora ('played at its let go'), 1 of 4 in your run.
+  4. `chest_late` (111 s), 5. `door_scene` (151 s), 6. `silence --what title` (159 s), 7. `storm_rider --what rc` (116 s), 8. `rc_lords` (74 s): PASS.
+  - Commits: 0751dcb (5.46), 9c59b99 (5.47), 2937796 (1.444), 81803b2 (1.445), each compiled by itself. Debt counts (HEAD before -> now): `__try` 388 (=), hooks 199 (=), `shortcut:` 78 (=), lines 60,919 -> 61,025.
+  - This PC has `9f5757bc5a75` installed: it doesn't link with your friend's `0.1.0-pre1`. deploy.py's reminder to Build is only about a comment changed in `cmd_other_sora.yml`: no Build needed.
+  - Touched: TODO 1.444, 1.445, 5.45, 5.46, 5.47, 7.6; VERIFIED_OFFSETS F1555, F1558, F1560 to F1563, L199.
