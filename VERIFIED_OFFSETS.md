@@ -3288,6 +3288,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A 2D list's cursor:** (L2444): Confirmed: see F1496.
 - **2D sprites, making one:** (L2445): Confirmed: see F1497.
 - **The menus' own HUD layer:** (L2479): the current HUD layer `*(exe+0xABCD20)` points at one of a row of 0x80-byte layers from `exe+0xABCD70`: the first is the field's (built by `exe+0x166C10`), `exe+0xABCDF0` the menus' (`exe+0x1670B0`). +0 is its task list. Each layer's update `exe+0x1666F0` makes itself the current one. Source: Ghidra, 2026-12-23. To verify: read `*(exe+0xABCD20)` with a menu open and closed.
+- **The Journal's Character Links:** (L2482): `menu/<language>/jiminy.bar`, table `JMCH` (338 rows of 36 bytes, OpenKH `Jiminy/Char.cs`), gives each entry its object. Sora's is the player's own `P_EX100` (0x54) in most worlds. Roxas has entries only in Twilight Town (`P_EX110`), The World That Never Was and the general list (`N_EX830`). Source: the game's file, 2026-12-23. To verify: add a row and see it in the Journal.
 
 ### Downed, Game Over and Mickey
 
