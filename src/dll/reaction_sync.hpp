@@ -39,6 +39,8 @@ bool ReactionSyncOwnBrain(std::uintptr_t actor);
 // in one-player play has its user already (puppet.cpp: no reaction, no HP; TODO 1.279). Not for a host hit whose
 // mark (ReactionSyncHitMark) says the host had run a press of our mash before it (TODO 1.395).
 bool ReactionSyncOurUseWaits(std::uint32_t mark = 0);
+// Friend: this NPC's hit answers our RC on it (Beast's Castle's wardrobe, the failed Awake: TODO 1.445).
+bool ReactionSyncAnswersUs(std::uintptr_t attacker);
 // Host: for a hit on the friend's copy now, the number of the friend's last use our game ran before it; 0 when none,
 // or while a grab or capture holds the copy (TODO 1.395).
 std::uint32_t ReactionSyncHitMark();

@@ -1541,6 +1541,7 @@ struct PendingReaction {
     std::uint32_t info;
     HitShape shape;
     std::uint32_t mark;  // the hit's mark from the host (ReactionSyncOurUseWaits, TODO 1.395)
+    bool answer;         // our own game's: an NPC's answer to our RC, played once its hold lets go (TODO 1.445)
 };
 constexpr int kMaxReactions = 8;
 PendingReaction g_reactions[kMaxReactions];
@@ -1572,9 +1573,9 @@ void ReadHitShape(std::uintptr_t h, HitShape& out) {
     push(reinterpret_cast<void*>(h), &out.push[0], &out.push[1]);
 }
 
-void QueueReaction(int damage, std::uint32_t info, const HitShape& shape, std::uint32_t mark) {
+void QueueReaction(int damage, std::uint32_t info, const HitShape& shape, std::uint32_t mark, bool answer = false) {
     if (!(info & kHitInfoValid) || g_reactionCount >= kMaxReactions) return;
-    g_reactions[g_reactionCount++] = PendingReaction {GetTickCount64(), damage, info, shape, mark};
+    g_reactions[g_reactionCount++] = PendingReaction {GetTickCount64(), damage, info, shape, mark, answer};
 }
 
 // The victim's states applied to a hit's reaction (hit+0x26, looked up by its kind hit+0x27), as the game's OnHit
@@ -1635,12 +1636,16 @@ void ReactionFrame() {
     const bool always = ReplayAlways();
     for (int i = 0; i < g_reactionCount; ++i) {
         PendingReaction& r = g_reactions[i];
-        if (!always && ReactionSyncOurUseWaits(r.mark)) {
+        if (r.answer && GrabSyncOurSoraHeld() && GetTickCount64() - r.arrivedMs < 1000) {
+            g_reactions[kept++] = r;
+            continue;
+        }
+        if (!always && !r.answer && ReactionSyncOurUseWaits(r.mark)) {
             ++g_reactionsSkipped;
             Log("hit reaction: the host's hit (-%d) not played: our RC press came before it reached us", r.damage);
             continue;
         }
-        if (!always && g_lastOwnHitMs + kOwnHitBeforeMs >= r.arrivedMs) {
+        if (!always && !r.answer && g_lastOwnHitMs + kOwnHitBeforeMs >= r.arrivedMs) {
             ++g_reactionsOwn;  // our own game hit our Sora around then and played its reaction
             Log("hit reaction: the host's hit (-%d) not played: our own game hit our Sora too (%lld ms from its due time)",
                 r.damage, static_cast<long long>(g_lastOwnHitMs) - static_cast<long long>(r.arrivedMs));
@@ -1861,19 +1866,21 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     // game's hit by a host enemy would cut the held motion here only (Thresholder's RC, two PCs 2026-11-01 18:51:28).
     // TODO 1.318: our own Xemnas's hits in his shared desperation move are ours: the host's game never lands them on
     // the copy (F986), so they count here (g_ownMoveHit) and aren't held for the host's game.
-    bool held = false, moveHit = false;
+    bool held = false, moveHit = false, answer = false;
     if (own && !AvatarLinkIsHost()) {
         __try {
             std::uint16_t inst = 0;
             std::uintptr_t attacker = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10));
             moveHit = SharedMoveOwnBrain(attacker);
             held = !moveHit && GrabSyncOurSoraHeld() && attacker && WorldSyncBoundTo(attacker, &inst) != 0;
+            // The host sends only hits that take HP, and an NPC's answer to our RC takes none: ours plays (TODO 1.445).
+            answer = ReactionSyncAnswersUs(attacker);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
     // Our RC press came first (F871): this hit's reaction isn't played below, so it isn't one our game played, and the
     // host's hit after our press still plays its reaction (TODO 1.395).
-    const bool pressed = own && !AvatarLinkIsHost() && ReactionSyncOurUseWaits();
+    const bool pressed = own && !AvatarLinkIsHost() && !answer && ReactionSyncOurUseWaits();
     const std::uint64_t hitMs = GetTickCount64();
     // An own hit with no reaction (+0x26 is 0 after our states: Sephiroth's strike out of its RC, F1263) played none,
     // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11).
@@ -1986,7 +1993,17 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
             if (!(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 1)) {
                 *reinterpret_cast<std::uint32_t*>(h + 0x18) |= 1;
                 ++g_ownReactionsBlocked;
-                if (held)
+                if (held && answer) {
+                    HitShape knock {};
+                    ReadHitShape(h, knock);
+                    QueueReaction(*reinterpret_cast<const std::int32_t*>(h + 0x28),
+                                  kHitInfoValid | *reinterpret_cast<const std::uint8_t*>(h + 0x25) |
+                                      (static_cast<std::uint32_t>(*reinterpret_cast<const std::uint8_t*>(h + 0x26)) << 8) |
+                                      (static_cast<std::uint32_t>(*reinterpret_cast<const std::uint8_t*>(h + 0x27)) << 16),
+                                  knock, 0, true);
+                    Log("hit reaction: %s's answer to our RC while it holds our Sora: played at its let go",
+                        ModelOf(HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10))));
+                } else if (held)
                     Log("hit reaction: our own game's hit while the host's script holds our Sora: not played (the "
                         "host's game decides)");
                 else if (pressed)

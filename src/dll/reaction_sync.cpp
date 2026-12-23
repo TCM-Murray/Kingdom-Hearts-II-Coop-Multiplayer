@@ -735,20 +735,24 @@ bool KeptActCleared(int table, int index, const std::uint64_t* args) {
 // later, and its enemy, or our own copy of it, can still land a hit in between (Storm Rider's pass 35 to 85 ms
 // after the Slide press: its knock-back's landing then took over the Vertigo Toss, F871).
 std::uint64_t g_ourUseMs = 0;
+constexpr std::uint64_t kAnswerMs = 1000;  // an NPC's hit this soon after our RC on it is its answer (0.2 s, F1560)
 constexpr std::uint64_t kOurUseWaitMs = 400;  // the press, the way to the host, its hit's way back, the playback delay
 // Our mash (TODO 1.395, your pick 2026-12-08): presses of one command, each within kOurUseWaitMs of the last, count as
 // one press for the host's hit mark; its first press's packet number.
 std::uint32_t g_mashSeq = 0;
 std::uint16_t g_mashCmd = 0;
+std::uint16_t g_ourUseNet = 0, g_ourUseInst = 0;  // whose RC it was: the host's number, not our pointer
 
 // Friend: a use of ours just went to the host (Send set g_seq to its number).
-void NoteOurUse(std::uint32_t command) {
+void NoteOurUse(std::uint32_t command, std::uint16_t netId, std::uint16_t instance) {
     const std::uint64_t now = GetTickCount64();
     if (command != g_mashCmd || now - g_ourUseMs >= kOurUseWaitMs) {
         g_mashSeq = g_seq;
         g_mashCmd = static_cast<std::uint16_t>(command);
     }
     g_ourUseMs = now;
+    g_ourUseNet = netId;
+    g_ourUseInst = instance;
 }
 
 std::uintptr_t NextAttack(std::uintptr_t a);  // below
@@ -822,7 +826,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             InfoText(info, text, sizeof(text));
             Log("reaction sync: our target info for command %u: %s", command, text);
             Send(kUse, netId, instance, 0, cmds, hostOffered ? from->no : 0);
-            NoteOurUse(command);
+            NoteOurUse(command, netId, instance);
             if (hostOffered && from->call == 165 && !from->cmds[3]) from->used = true;  // a script's, not an attack's
             ++g_usesSent;
             Log("reaction sync: we used command %u of our %s (bound to host#%u)%s: sent to the host, whose boss "
@@ -847,7 +851,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
                                      static_cast<std::uint16_t>(part < 0xFFFF ? part + 1 : 0),
                                      static_cast<std::uint16_t>((ReadAt<std::uint32_t>(user + 0x18C) >> 17) & 1)};
             Send(kUse, 0, serial, 0, cmds, 0);  // netId 0: `instance` is the spawn serial
-            NoteOurUse(command);
+            NoteOurUse(command, 0, 0);
             ++g_usesSent;
             Log("reaction sync: we used command %u of our %s (serial %u, not one the host's game lists): sent to the "
                 "host by its serial; its game runs it (kHostRcs), ours doesn't", command, Model(target), serial);
@@ -1708,6 +1712,12 @@ bool ReactionSyncOurUseWaits(std::uint32_t mark) {
     if (!g_on || g_host || !g_ourUseMs || GetTickCount64() - g_ourUseMs >= kOurUseWaitMs) return false;
     // The host had run a press of our mash before its hit: its game hit our copy after our press (TODO 1.395).
     return !mark || static_cast<std::int32_t>(mark - g_mashSeq) < 0;
+}
+
+bool ReactionSyncAnswersUs(std::uintptr_t attacker) {
+    std::uint16_t inst = 0;
+    return g_on && !g_host && g_ourUseNet && GetTickCount64() - g_ourUseMs < kAnswerMs && WorldSyncIsNpc(attacker) &&
+           WorldSyncBoundTo(attacker, &inst) == g_ourUseNet && inst == g_ourUseInst;
 }
 
 std::uint32_t ReactionSyncHitMark() {
