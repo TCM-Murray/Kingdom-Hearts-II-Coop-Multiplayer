@@ -33,6 +33,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The Host goes to the title and back: the Client gets no 'different save' screen (1.439).
 - [ ] The Client joins from an older save: one line says how many items it got from missed chests (C) (1.440), and no gear of
   Donald's or Goofy's is missing (1.437).
+- [ ] The Client joins from an older save: the Gummi missions done since are marked as done (C) (5.47).
 - [ ] A Client alone at Game Over while the Host plays: after 10 s its buttons work (C) (1.441).
 - [ ] If 'Connection lost' opens: an attack press right then doesn't pick anything (6.15).
 

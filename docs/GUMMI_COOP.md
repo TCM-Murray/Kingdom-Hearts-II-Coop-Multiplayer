@@ -235,7 +235,8 @@ All of these are leads until a run confirms them (VERIFIED_OFFSETS L195-L203).
   the same mission at the same progress therefore have the same enemies alive.
 - **Each save keeps its Gummi records** (L199): 64 bytes per mission at save `+0x100E0`, holding a flag, a
   rank and what looks like a high score. That place answers 'both must have it' (answer 3) and 'clear shared'
-  (answer 18). Story sync doesn't touch it.
+  (answer 18). Story sync adds the
+  Host's cleared and open marks to the Client's, nothing else (TODO 5.47).
 - **The game already has friendly ships in a flight** (L200): the classes `gb::FRIEND` and
   `gb::FRIEND_FORMATION`, likely the Teeny Ships (`tinyset`). The other player's ship in stage 2 may be one of
   them, much as the Sora copy is a real Sora.

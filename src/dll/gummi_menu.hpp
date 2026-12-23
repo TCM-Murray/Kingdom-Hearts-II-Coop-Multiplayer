@@ -5,6 +5,8 @@
 
 namespace kh2coop {
 
+constexpr int kGummiRecords = 54;  // the save's mission records: 9 routes x 3, then their EX (L199)
+
 void GummiMenuInit();   // from AvatarLinkInit, after LinkMenuInit (the message lookup hook)
 void GummiMenuFrame();  // from OnFrame (game thread)
 void GummiMenuOnPacket(const char* buf, int n);  // "KH2g"
@@ -15,6 +17,8 @@ bool GummiMenuPartnerThere(std::int32_t route);
 bool GummiMenuLinked();              // the other game is on the link right now
 std::uint64_t* GummiMenuPressed();   // the pad's pressed bits this frame, nullptr while the module is off
 void GummiMenuCountClear();          // the other player cleared the mission we're on: our save counts it too
+void GummiMenuMarks(std::uint8_t* out);  // our save's kGummiRecords marks: bit 0 cleared, bit 1 open (TODO 5.47)
+int GummiMenuAddMarks(const std::uint8_t* marks);  // the other save's marks ours lacks are set; how many
 bool GummiMenuRouteMission(std::int32_t* route, std::int32_t* mission);  // the route and mission being flown; false while off
 
 }  // namespace kh2coop

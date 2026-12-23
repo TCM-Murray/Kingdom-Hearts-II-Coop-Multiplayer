@@ -60,6 +60,8 @@
 // Our own game's fresh progress (TODO 5.46, F1555): a flag our game set in the last 5 s that the host's block lacks
 //           means that block is from before it (both games end a fight in the same moment, the block comes after the
 //           load): that room load keeps our story, the next one copies as usual.
+// Gummi missions (TODO 5.47, F1558): the block ends with a byte per mission record, cleared and open; the copy adds the
+//           host's marks to ours and never removes one (gummi_menu.cpp). Score, rank and treasure stay each player's.
 
 #include "story_sync.hpp"
 
@@ -72,6 +74,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
+#include "gummi_menu.hpp"
 #include "link_menu.hpp"
 #include "liveness.hpp"
 #include "scene_sync.hpp"
@@ -150,12 +153,13 @@ constexpr std::uint32_t kHudRow = 0x161;           // from kWorldOffset: save+0x
 constexpr std::uintptr_t kHudTable = 0x2AE5B58;    // ptr: s32 count at +4, rows of 0x18 from +8, s32 id at +0
 constexpr std::uint32_t kFlagsOffset = 0x1C90, kFlagsSize = 0x260, kWorldFlags = 0x20;
 
-constexpr std::uint32_t BlockSize() {
+constexpr std::uint32_t AreasSize() {
     std::uint32_t n = 0;
     for (const Area& a : kAreas) n += a.size;
     return n;
 }
-constexpr std::uint32_t kBlockSize = BlockSize();
+constexpr std::uint32_t kGummiInBlock = AreasSize();  // the Gummi marks, after the areas
+constexpr std::uint32_t kBlockSize = kGummiInBlock + kGummiRecords;
 constexpr std::uint32_t kPartSize = 1024;
 constexpr std::uint32_t kParts = (kBlockSize + kPartSize - 1) / kPartSize;
 static_assert(kParts <= 32, "one bit per part");
@@ -303,6 +307,7 @@ void Gather(std::uint8_t* out) {
         std::memcpy(out + at, reinterpret_cast<const void*>(Save() + a.offset), a.size);
         at += a.size;
     }
+    GummiMenuMarks(out + kGummiInBlock);
 }
 
 // Bytes that differ between two blocks, per area; returns the total.
@@ -992,6 +997,8 @@ void __fastcall HookCommitLocation(void* packet) {
                     std::uint8_t* pieces = reinterpret_cast<std::uint8_t*>(Save() + kPiecesOffset);
                     for (std::uint32_t i = 0; i < kPiecesSize; ++i) pieces[i] |= ours[InBlock(kPiecesOffset) + i];
                 }
+                if (const int marks = GummiMenuAddMarks(g_hostBlock + kGummiInBlock))
+                    Log("story sync: %d Gummi mission mark(s) of the host's added to our save", marks);
                 for (int i = 0; i < g_mineCount; ++i) MarkChest(g_mine[i].bit);  // not in the host's block yet
                 ShutUngiven();
                 std::memcpy(g_flagsSeen, reinterpret_cast<const void*>(Save() + kFlagsOffset), kFlagsSize);

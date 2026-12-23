@@ -691,6 +691,23 @@ void GummiMenuCountClear() {
     Log("gummi menu: the other player's clear counts here: route %d mission %d%s", route, mission, ex ? " EX" : "");
 }
 
+// The marks work with the menus off too: they are the save's.
+void GummiMenuMarks(std::uint8_t* out) {
+    const auto* record = reinterpret_cast<const std::uint8_t*>(ExeBase() + kRecords);
+    for (int i = 0; i < kGummiRecords; ++i, record += 0x40)
+        out[i] = static_cast<std::uint8_t>((record[kRecCleared] ? 1 : 0) | (record[kRecOpen] ? 2 : 0));
+}
+
+int GummiMenuAddMarks(const std::uint8_t* marks) {
+    auto* record = reinterpret_cast<std::uint8_t*>(ExeBase() + kRecords);
+    int added = 0;
+    for (int i = 0; i < kGummiRecords; ++i, record += 0x40) {
+        if ((marks[i] & 1) && !record[kRecCleared]) record[kRecCleared] = 1, ++added;
+        if ((marks[i] & 2) && !record[kRecOpen]) record[kRecOpen] = 1, ++added;
+    }
+    return added;
+}
+
 void GummiMenuFrame() {
     if (!g_on) return;
     const std::uintptr_t base = ExeBase();
