@@ -6,9 +6,9 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-23)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **Your friend installs `0.1.0-pre2`** (the small `dist/kh2-coop-update-0.1.0-pre1-to-0.1.0-pre2.zip`; this PC has it): the run of 2026-12-23's fixes, benched (5.46, 5.47, 1.444, 1.445). It doesn't link with `0.1.0-pre1`.
-2. **Go on with the second run on two PCs,** from Beast's Castle after the Possessor, with `docs/SECOND_RUN.md` beside you.
-3. **Fix what the run finds,** crashes, soft locks and lost saves first; then the Alpha.
+1. **Go on with the second run on two PCs** (both on `0.1.0-pre2`), in Beast's Castle, with `docs/SECOND_RUN.md` beside you.
+2. **After it: read your friend's logs** (the stuck camera, 1.446; refused presses in Beast's fight), then the fixes waiting: 1.447, 3.37, 3.38. They go out as `0.1.0-pre3`; 3.37 needs a Build on both PCs.
+3. **Fix what else the run finds,** crashes, soft locks and lost saves first; then the Alpha.
 
 ## The goal: what "playable" means
 Two players on two PCs play KH2FM **from Sora's first steps (right after the Roxas prologue) to the end of the final Xemnas fight**:
@@ -542,9 +542,9 @@ Each player's Sora lives in their own save, so items, gear, level, and munny are
 - [x] **3.11 P1. A party HUD gauge for the copy:** its face, the other player's HP and the KO look (two PCs, session 20).
 - [ ] **3.12 P2. The copy keeps the original Sora look when a player uses a Sora model or texture mod.** Plan: give the copy its own object row built from the player's own game files.
 - [x] **3.13 P2. The host's Sora wears the gold crown, the friend's none,** in the field and in cutscenes (session 26).
-  - [ ] **3.13b P2.** Option: the friend's own crown shows again (a setting).
-  - [ ] **3.13c P2.** The crown on the cutscene close-up Sora (needs a model edit).
-  - [ ] **3.13d P2.** The crown on the world costume models (same model edit); they have no crown block (Timeless River's `P_EX100_WI` re-read 2026-11-12, F122).
+  - [x] ~~**3.13b P2.** Option: the friend's own crown shows again (a setting).~~ Dropped: Roxas tells you apart (your word 2026-12-24, 3.38).
+  - [x] ~~**3.13c P2.** The crown on the cutscene close-up Sora (needs a model edit).~~ Dropped: Roxas tells you apart (your word 2026-12-24, 3.38).
+  - [x] ~~**3.13d P2.** The crown on the world costume models (same model edit); they have no crown block (Timeless River's `P_EX100_WI` re-read 2026-11-12, F122).~~ Dropped: Roxas tells you apart (your word 2026-12-24, 3.38).
 - [x] **3.14 P1. A third-party gauge,** so Donald, Goofy and the copy show at once (two PCs, session 33).
 - [~] **3.15 P2. The copy's gauge should take the first spot when it is the only one** (a TWTNW save with no party members). **Built** with 3.18 (session 71, 1edfb50): its place is the number of friend gauges in use, so 0 alone. Not looked at in a room with no companions. **Next:** your look.
 - [~] **3.17 P1. The other Sora in the item / Cure target list with a full party:** the list stopped at 3 party members (L271). Now a 4th row, 'Roxas' in the host's game and 'Sora' in the friend's (3.31), a 03system.bin patch plus our text; a Cure on it swaps the copy in for companion 2 (F551, F555). Committed on your word d01df79 (with the hook cap); bench `copy_row` passes (session 70). **Next:** a Mods Manager Build on both PCs, then two PCs.
@@ -569,6 +569,7 @@ Each player's Sora lives in their own save, so items, gear, level, and munny are
 - [ ] **3.35 P2. Roxas's shirt and hair clip into his body when he walks** (your report, two PCs 2026-12-21, screenshots). Shirt: `make_roxas` puts the two front hem pieces on Sora's hip pieces, though they hang from his spine (F1503); likely fix: Sora's spine bone 66, as the middle one. Hair: the back pieces don't move on their own (L2446), cause not sure. **Next:** the hem first, then a walking bench for your look, then the hair.
 - [ ] **3.36 P2. Add Roxas where the script names Sora, Donald and Goofy together** (your ask 2026-12-21, DECISIONS): text only, voices stay. Your picks: spoken lines only, no Journal (`jm.bar`), not the prologue's line (tt 13520); English (33 lines) and Spanish (37) first, then German (40), French (34), Italian (34). Likely way: our message hook (`link_menu.cpp`), co-op only; not checked for subtitles. **Waits for the Beta, most likely** (your word 2026-12-21); then one line as a try.
 - [ ] **3.37 P2. Roxas's hair, eyes and pendant float in some cutscenes** (your report and picture, two PCs 2026-12-24, both games, `bb_event_119`): the game hides Sora's close-up head by a part number that Roxas's hair, eyes and pendant don't have (F1564, L2486), in 19 scenes, 12 of them Beast's Castle's. Not the cutscene editor. **Next:** after the run, `make_roxas` gives them Sora's number; then a bench of one such scene for your look.
+- [ ] **3.38 P2. The gold crown only when Roxas can't be shown** (your word 2026-12-24): it told two Soras apart, and Roxas does that now. Agreed: with Roxas's files there, the Host's Sora follows the game's own rule (its Proofs); without them, the gold crown as today (3.13). Items are each player's own, so the Client's screen shows the Host's Sora with no crown until his Proofs are sent. **Next:** after the run, `crown.cpp`; a bench with the files and one without.
 
 ---
 

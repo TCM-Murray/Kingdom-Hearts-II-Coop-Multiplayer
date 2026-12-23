@@ -7053,3 +7053,4 @@ and the crash log now, then a package; the game's version check, hiding personal
   - The minigame in 05/0C was won too (23:39:03). F422, F425 and F428 called Cogsworth (`N_BB050_BTL`) Beast: corrected.
   - **Roxas's hair, eyes and pendant floating in a cutscene (3.37), your picture of both games, sent 00:00:11 on 2026-12-24.** Scene bb_event_119 (05/0E, from 23:57:51). It hides the close-up head at frames 120, 565, 1194, 4535 and 4912; 1194 to 3291 (about 23:58:44 to 23:59:54) fits the picture, bodies shown and the head hidden.
     The hidden head keeps its part 1 drawn: 2 clothes pieces (32 polygons), 2 face pieces (the eyes, 320), 20 hair strips. All nine Roxas close-ups of ours have it, the lion's doesn't. No line of the cutscene editor touches this scene.
+  - Your word 2026-12-24 on the crown: only a safeguard for when Roxas's model can't be loaded, else the Proofs' (3.38, DECISIONS). 3.13b, 3.13c and 3.13d dropped with it.
