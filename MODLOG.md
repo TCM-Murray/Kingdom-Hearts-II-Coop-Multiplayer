@@ -7006,4 +7006,5 @@ and the crash log now, then a package; the game's version check, hiding personal
   - 20:45:36: nothing from the Host's game for 6 s over Steam, back by itself: from your PC, not the mod (your word; 6.16).
   - The second morale mission (`MU02_MS103B`, kh2coop_11584) ended for both at 19:59:48 (1.426).
   - Your word: Shang's missions (1.429) and the exit at the top of the climb (1.430) wait for both of you.
+  - Your friend's question while you play: Roxas's other models, read from the game's files only (F1420 corrected: it missed the coat bodies; F1556, F1557). Nothing converted or tried in the game.
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.
