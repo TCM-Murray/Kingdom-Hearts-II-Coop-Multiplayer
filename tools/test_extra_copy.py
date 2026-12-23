@@ -213,6 +213,10 @@ Scenarios:
   talk_events  TODO 1.236 (save 20): --warp W,R,P1,P2,P3 (hex; none: the save's room), the --by player examines
            each --at spot ('--at=X,Y,Z;...'), --keys: vpad steps after it (a choice's other option); --both: then
            the other player does the same (it agrees). Both games' settings calls (caller, depth), holds, cutscenes.
+           --expect-version N: a mission or job in the same room (Shang's 08/01 -> 70, a post in 02/06 -> 190-192):
+           nobody is in version N after the first pick, both are after the second. --walk-to X,Z: runs there from the
+           spot instead of turning on it. --clear-menu-flags: in both running games only (Shang's missions done: 3, 4 and
+           5, one each, and 6, all of them).
   capacity  TODO 1.44 (NO_ENEMY_LIMIT): --warp W,R,P1,P2,P3 (hex; default the Borough 04,09,1,1,0, save 97; --slot
            for another world's save), the host's Sora put at --host-at X,Y,Z, the friend's at each --friend-at in turn
            (4 s each, it stays at the last); both lock on and attack (--stand: nobody presses) for --seconds (default
@@ -13327,16 +13331,26 @@ def talk_events(copies, a, out):
     bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies),
                90, copies)
     time.sleep(10)  # the room's start scene
+    for f in (int(x) for x in a.clear_menu_flags.split(",") if x):  # after the load: the friend's sets them again from the story
+        for c in copies:
+            at = c.game.base + 0x9ABC40 + f // 8
+            old = read_u(c, at, 1)
+            write_mem(c, at, bytes([old & ~(1 << (f & 7))]))
+            out.append(f"{c.name}: menu flag {f} was {old >> (f & 7) & 1}, cleared for the test")
     marks = {c.name: c.mark() for c in copies}
     import peek
     span = 13 * 0x114  # the 13 character records: what a pick changed in each game (TODO 1.410)
     recs = {c.name: peek.read(c.game.h, c.game.base + RECORDS, span) for c in copies}
     first = host if a.by == "A" else friend
     second = friend if first is host else host
+    versions = lambda: [struct.unpack("<H", peek.read(c.game.h, c.game.base + peek.NOW + 8, 2))[0] for c in copies]
+    alone = None
     for me in [first] + ([second] if a.both else []):
         # --at-b: the second player's own spots (TODO 1.410: two different weapon picks); else the same spots
         examine_spots(copies, a, out, me, marks, w, a.at_b if me is second and a.at_b else a.at)
         time.sleep(3)
+        if me is first:
+            alone = versions()
     time.sleep(6)
     for c in copies:
         c.lines()
@@ -13356,6 +13370,12 @@ def talk_events(copies, a, out):
                find(friend.since(marks["B"]), "running our own pick"))
         out.append(f"own picks: host's line {len(own[0])}, friend's line {len(own[1])}")
         ok = ok and all(own)
+    if a.expect_version:  # a mission or job in this room: nobody goes in alone, both once the second picked it too
+        held = find(first.since(marks[first.name]), "held, waiting for the other player")
+        both = versions()
+        out.append(f"room versions after the first pick {alone}, after the second {both}; expected {a.expect_version}; "
+                   f"held lines in the first player's game {len(held)}")
+        ok = ok and bool(held) and a.expect_version not in alone and both == [a.expect_version] * 2
     return ok
 
 
@@ -13363,18 +13383,23 @@ def examine_spots(copies, a, out, me, marks, w, spots):
     dirs = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
     for n, spot in enumerate(s for s in spots.split(";") if s):
         x, y, z = (float(v) for v in spot.split(","))
-        before = len(find(me.since(marks[me.name]), "(type 0x1E)") + find(me.since(marks[me.name]), "(type 0x1F)"))
+        # Examine, Talk, and an RC that opens a list (a 'Help wanted!' post)
+        used = lambda: [l for t in ("1E", "1F", "7F") for l in find(me.since(marks[me.name]), f"(type 0x{t})")]
+        before = len(used())
         hit = None
         for lx, ly in dirs:
             bench.debug(me.name, 15, x, y, z, fmt="<Iifff")
             time.sleep(0.3)
-            me.game.pad.run(["stick", str(lx * 0.4), str(ly * 0.4), "120", "tap", "triangle", "wait", "900"])
+            if a.walk_to:  # run at the thing from the spot, as a player does: the nudges below may not turn him
+                me.game.goto(*(float(v) for v in a.walk_to.split(",")), 90, 2.0)
+                me.game.pad.run(["tap", "triangle", "wait", "900"])
+            else:
+                me.game.pad.run(["stick", str(lx * 0.4), str(ly * 0.4), "120", "tap", "triangle", "wait", "900"])
             for c in copies:
                 c.lines()
                 if c.crash or not c.alive():
                     raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
-            got = find(me.since(marks[me.name]), "(type 0x1E)") + find(me.since(marks[me.name]), "(type 0x1F)")
-            if len(got) > before:
+            if len(used()) > before:
                 hit = (lx, ly)
                 break
         if a.keys:  # --keys: vpad steps for what follows, e.g. another option of a choice
@@ -23782,6 +23807,9 @@ def main():
     ap.add_argument("--spawn-count", type=int, default=1)  # room_smoke: how many --spawn (Magnet Burst needs 2+ near, TODO 1.363)
     ap.add_argument("--tri", choices=("both", "host", "friend"), default="both")  # room_smoke: who presses triangle
     ap.add_argument("--at", default="")  # talk_events: the Examine spots, 'X,Y,Z;X,Y,Z'
+    ap.add_argument("--walk-to", default="")  # talk_events: X,Z of the thing to use, run at from the --at spot
+    ap.add_argument("--clear-menu-flags", default="")  # talk_events: a mission done in the save, to pick again
+    ap.add_argument("--expect-version", type=int, default=0)  # talk_events --both: the room version both picks lead to
     ap.add_argument("--at-b", default="")  # talk_events --both: the second player's own spots (TODO 1.410)
     ap.add_argument("--rc-shots", default="")  # room_smoke: commands (612,619) to screenshot both games through, once
     ap.add_argument("--fade", action="store_true")  # zero_rate: phase 2 holds the enemy's +0x120 bit 3 (TODO 1.389)

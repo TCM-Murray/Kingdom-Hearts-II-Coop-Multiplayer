@@ -165,6 +165,7 @@ constexpr std::uintptr_t kMenuCloseReturn = 0x2F5EDC;  // a menu's close (exe+0x
 constexpr std::uintptr_t kTalkSignalReturn = 0x3EC2AF;  // a talk program's op 3 (exe+0x3EC2AA) returns here (L1547)
 constexpr std::uintptr_t kTalkActor = 0x2AE97D8;        // *: the actor an Examine / Talk task runs for (L1548)
 constexpr std::uintptr_t kMoveTo = 0x40;                // settings entry: a kind 1 / 2 move's u8 world, room (L1553)
+constexpr std::uintptr_t kMovePrograms = 4;             // from a move's target: u16 map, btl, evt programs (L1553)
 constexpr std::uintptr_t kMoveBack = 0x717028;          // u8 world, room: where a kind 3 move goes (L1553)
 constexpr ULONGLONG kAreaFreshMs = 1000;   // the other player's ASK counts this long
 constexpr std::uint64_t kLeftFrames = 30;  // an area not tested for this long: our Sora has left it
@@ -367,15 +368,18 @@ std::uintptr_t MoveTarget(std::uintptr_t entry, std::int32_t* kind) {
     return *kind == 1 || *kind == 2 ? entry + kMoveTo : *kind == 3 ? ExeBase() + kMoveBack : 0;
 }
 
-// The entry's move stays in this room (another door, as F689's platform): 1.238's case, not held until it's built
-// (your pick 2026-11-18: 'Later, with 1.238').
-// shortcut: world and room only, so a reload of this room on other programs counts as a jump too; compare the
-// programs (+0x44, L1553) if a log shows such a move from a Talk, an Examine or a choice.
+// The entry's move stays in this version of the room (another door, as F689's platform): 1.238's case, not held until
+// it's built (your pick 2026-11-18: 'Later, with 1.238'). A move into another version of it (a 'Help wanted!' job,
+// Shang's third mission; F1545, F1546) is a room change like any other. The default programs (0xFFFF) count as this
+// version.
 bool SettingsMovesHere(std::uint32_t settings, std::int32_t arg) {
     std::int32_t kind = 0;
     std::uintptr_t to = MoveTarget(SettingsEntry(settings, arg), &kind);
     Place here = Here();
-    return to && ReadAt<std::uint8_t>(to) == here.world && ReadAt<std::uint8_t>(to + 1) == here.room;
+    if (!to || ReadAt<std::uint8_t>(to) != here.world || ReadAt<std::uint8_t>(to + 1) != here.room) return false;
+    bool same = true;
+    for (int i = 0; i < 3; ++i) same &= ReadAt<std::uint16_t>(to + kMovePrograms + 2 * i) == here.programs[i];
+    return same || ReadAt<std::uint16_t>(to + kMovePrograms + 4) == 0xFFFF;
 }
 
 // No scene, and a move that stays in this room.
