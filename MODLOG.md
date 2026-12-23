@@ -6951,3 +6951,44 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
 - **Friend package:** `dist/friend-pc-78a8fec1c492.zip` (73 MB), instead of `f023533c2cfc`; only the DLL and INSTALL differ. This PC has the same version. Pushed on your OK.
 - **Docs touched:** TODO 5.43, 5.45, What's next; DECISIONS (crowns, the save folder); VERIFIED_OFFSETS F1554, L2096, L2481 and their rows; README (LOAD (CO-OP),
   counts); SECOND_RUN; INSTALL's text.
+
+## Session 123 (2026-12-23): a join code against strangers, crash logs that say where, and the first release package (TODO 6.17, 6.18)
+
+Advice you got from outside before the Alpha, checked against the code and the logs: all of it was right. Your picks: symbols, the join code
+and the crash log now, then a package; the game's version check, hiding personal data in the logs and `DEV_LOGS` off after the Alpha.
+
+- **What was wrong.** Over Radmin or a LAN the Host sent its game to whoever wrote to it last with the same build of the mod, so a third
+  person on that network could take the friend's place. Over Steam that wasn't possible (a friend only, one at a time, 10 s of silence).
+- **The join code** (`link_key.hpp`, link v19): both games prove they know the code by signing a number the other just made up. A new key for
+  every session, a counter and a signature on every packet (13 bytes more, 1.3 µs for a big one). It isn't encryption: someone on the
+  network can still read or hold back packets. `tests/link_key_test.cpp`: 39 checks PASS.
+- **Read by a second pair of eyes** (one read-only reviewer): six faults, all corrected before the final version:
+  - packets recorded while the Host was at the title still counted as new, so a stranger could have come in with them after 10 s of silence;
+  - a crash at a place already logged in the last 10 s left nothing in the log (now five short lines);
+  - a Host with cable and Wi-Fi could answer from its other address, which the Client ignored;
+  - a friend whose place someone else with the code had taken couldn't come back until a restart;
+  - packets that were too long stopped the reading of that frame's other ones (an old fault);
+  - the list of callers in a crash line had lost its limit of two a run (it can fault by itself, F335).
+- **Crash log:** 36 of about 4,340 kept logs had reached the old limit of 20 faults, so a later crash would have left nothing. Now each place is
+  logged once per 10 s, with how often it came back. Every build's symbols stay on this PC in `build/symbols/<build>/`;
+  `py tools/crash_symbol.py <build> <address>` gives the function and the line. The DLL with symbols isn't byte for byte the old one (`.text` 16 bytes
+  longer, another order), so the benches had to cover it.
+- **Benches, your OK for six (two copies, [normal run] unless said), on the final version `893289fb119a`:**
+  1. Normal join, a room change and a fight: `room_smoke --slot 17 --warp D,2,34,34,34 --seconds 60` (Pete's steamboat, Timeless River): PASS (128 s), no packet refused.
+  2. [FORCED FAILURE CASE] `wrong_code`, `no_code`: never linked, the INFO bar says why, both PASS. The first text was too long for the bar; shortened.
+  3. `stranger`: 2,016 real packets sent again from a stranger's address and from the friend's own, changed, reflected and too long: all refused, the friend stays.
+     Then the friend's packets held back for 16 s (1,802 the Host never had) and sent by the stranger: refused; the friend came back by itself. PASS.
+  4. `restart`: the Client's game closed and came back, then the Host's: linked again both times. PASS.
+  5. [FORCED FAILURE CASE] `fault`: one fault 25 times is one full entry and five short lines, the other kind after it is there too. PASS.
+  6. The Twin Lords (`rc_lords`, save 20): the friend's RC ran on the Host and its follow-up hit both Lords. PASS (74 s), no packet refused.
+  - One `stranger` run stood still in the save list (you saw it): the script's 42 quick taps lost three and it ended on an empty save; run again. Not the mod.
+- **Before that:** `48162538967a` (fault, no code, wrong code PASS) and `12390c03c475` (stranger, restart PASS); both replaced after the review. Two script faults of
+  mine in `test_roles.py`: a number read from the wrong line, and a check that looked for a log line's old wording.
+- **Not seen or tried:** a real Radmin session, a real Steam join on this version, F3's new lines (its window isn't in the bench's pictures).
+- **Package:** `dist/kh2-coop-release-0.1.0-pre1.zip` (73 MB), the same for both players; against `friend-pc-78a8fec1c492.zip` only the DLL, INSTALL and
+  `kh2coop.ini` differ (an empty `JOIN_CODE`). It doesn't link with older versions. This PC has the same version. Not pushed.
+- Debt: lines 60,579 -> 60,919 (the join code); `__try` 387 -> 388 (the test command that makes faults on purpose has to catch them); hooks,
+  `shortcut:` 78, private `Read` 0, addresses declared in 2+ files 0: unchanged.
+- Commits: 47f4bd7 (symbols), b703c22 (the join code), 3ab48d7 (the crash log), 3a50e62 (version and package), each compiled by itself (59 files).
+- **Docs touched:** TODO 6.17, 6.18 (new), 'What's next', 'After the Alpha'; DECISIONS (the join code, the package's name and numbers); README
+  (`JOIN_CODE`, counts); SECOND_RUN. VERIFIED_OFFSETS: nothing, no new game facts.

@@ -6,7 +6,7 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-23)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **Both PCs on `78a8fec1c492`** (this PC has it): your friend installs `friend-pc-78a8fec1c492.zip` and clicks Build. The first LOAD (CO-OP) moves each PC's co-op saves to Documents (5.45).
+1. **Both PCs on version `0.1.0-pre1`** (this PC has it): your friend installs `kh2-coop-release-0.1.0-pre1.zip` and clicks Build; it doesn't link with older ones. The first LOAD (CO-OP) moves each PC's co-op saves to Documents (5.45).
 2. **Go on with the second run on two PCs,** from the Land of Dragons' second morale mission (1.426, fixed since), with `docs/SECOND_RUN.md` beside you: what to look at, world by world.
 3. **Fix what the run finds,** crashes, soft locks and lost saves first; then the Alpha.
 
@@ -665,6 +665,8 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [x] **6.14 P1. Full diagonal pushes walked instead of running** in every game with the pad filter (`start_host.bat`, both `start_pair.bat` copies), worst with a PS4 pad (YouTube report, Xbox One pads). Cause: our stick map skipped the game's circle-to-square step (VERIFIED `exe+0x133480`, `exe+0x39C180`). **Done** 2026-11-07: `ToKh2Stick` copies it; your `start_pair.bat` test with both pads ran in every direction (kh2coop_13860, kh2coop_18856, MODLOG 59). **Next:** in the next release.
 - [~] **6.15 P1. The 'Connection lost' screen takes a press at once** (two PCs 2026-11-22): an attack press picked Continue Alone 0.3 s after it opened, twice in that run. **Built** (session 85, 25ccaf8): no pick for 1.5 s, then once Cross and Circle are released (your picks, DECISIONS); the 'different save' screen too. Benched (`pick_wait` PASS). **Next:** two PCs, how the wait feels.
 - [ ] **6.16 P1. The link goes silent for 6 to 7 s now and then** (two PCs 2026-11-24): over Steam 4 times in 45 minutes, both games losing each other at the same moment; over Radmin once, one way. Between them the link is clean. Not the transport's own; which PC's network: not known. **Next:** `ping -t` to the router and to a public address on both PCs during a session.
+- [~] **6.17 P1. Over Radmin or a LAN, anyone on the network could take the friend's place** (advice from outside, 2026-12-23): the Host sent to whoever wrote last. Now both PCs write the same `JOIN_CODE` in `kh2coop.ini` (your pick, DECISIONS) and every packet is signed (`link_key.hpp`); without it nobody gets in. Steam: unchanged, only a friend, one at a time. **Built** (b703c22), benches PASS (MODLOG 123). **Next:** one session over Radmin.
+- [x] **6.18 P2. Crash logs that say where** (advice from outside, 2026-12-23): the log stopped at 20 faults, which one harmless repeating fault could use up (36 kept logs). Now each place is logged once per 10 s, with its count. Every build keeps its symbols, and `tools/crash_symbol.py` turns a crash line into a function and a line. **Done** (47f4bd7, 3ab48d7), bench PASS (MODLOG 123).
 
 ---
 
@@ -713,7 +715,7 @@ Ideas from you and Aomi. Each gameplay rule gets a switch in an ini file.
 ---
 
 ## Parked: ignore these for now
-- **After the Alpha** (new ideas during the feature freeze, one line each): Roxas's name in the script's lines (3.36); the cutscene editor changes a shot's camera (your friend's idea, 2026-12-23; L2447); keyboard shortcuts you assign yourself in the cutscene editor (your friend's, 2026-12-23).
+- **After the Alpha** (new ideas during the feature freeze, one line each): Roxas's name in the script's lines (3.36); the cutscene editor changes a shot's camera (your friend's idea, 2026-12-23; L2447); keyboard shortcuts you assign yourself in the cutscene editor (your friend's, 2026-12-23); `Send logs.bat` hides personal data (Steam names and IDs, IPs, the Windows user name; before strangers send logs); `DEV_LOGS` off by default, after one session with it off (7.3); a message at the start when the game's version isn't ours (you're sure it won't update soon).
 - **8.7** Old sandbox folders kept when Windows reuses the process number: harmless, no fix.
 - **Optional content:** 100 Acre Wood minigames, Olympus tournaments, Lingering Will, Mushroom XIII, Cavern of Remembrance, optional Gummi missions, journal completion. (The Data Organization fights are used on the bench; Sephiroth unparked 2026-12-07, your word: 1.387-1.392.)
 - **Roxas or other characters for player 2,** more than two players, the Roxas prologue in co-op. (Playing as Roxas: validated 2026-11-12 in `docs/Roxas_Model.md`; open: your call on using the Roxas Mod's files from each player's own download, the Roxas row in DECISIONS.)

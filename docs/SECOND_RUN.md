@@ -9,7 +9,8 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [ ] Both have the same package and both clicked Build in Mods Manager.
+- [ ] Both have the same package (F3 shows the same version and build) and both clicked Build in Mods Manager.
+- [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [ ] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
 - [ ] The Client joins with Steam's Join Game, once with the game closed and once from the title (7.6).
 - [ ] A new game: NEW GAME, Co-op; the first save shows up in LOAD (CO-OP) (5.40).
