@@ -20,6 +20,8 @@
 // a save could be written with, so an existing file takes a named open and a
 // missing one the no-name path. The file stays encrypted with the player's
 // own Steam key, so a copy only opens for the same Steam account.
+// A save the file has no entry left for crashed the game (F686): its write step doesn't check. We fail that step
+// before anything is stored, so the game shows its own 'save failed' and the file stays as it was (TODO 1.237).
 // KH2COOP_COOP_SAVE_DIR=<folder> uses another folder (our tests, two copies on one PC).
 
 #include <windows.h>
@@ -44,6 +46,12 @@ constexpr std::uint8_t kSaveWriteBytes[] = {0x48, 0x8B, 0xC4, 0x56, 0x57, 0x41, 
 constexpr std::uintptr_t kOpen = 0xFEF80;  // container*(memory, slot size, slot count, name; null = the Steam save)
 constexpr std::uint8_t kOpenBytes[] = {0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57};
 constexpr std::uint8_t kNewBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};  // game::kNew
+constexpr std::uintptr_t kCardWrite = 0x100340;  // i64(i32 fd, void* data, u32 size): stores one entry, writes the file
+constexpr std::uint8_t kCardWriteBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x3D};
+constexpr std::uintptr_t kFindEntry = 0x100E50;  // i32(container, name): its entry, else the first empty one, else -1
+constexpr std::uint8_t kFindEntryBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57};
+constexpr std::uintptr_t kCardMode = 0x713398, kCardLoose = 0x79CC28;  // i32: 1 = a save entry; not 0 = loose files
+constexpr std::uintptr_t kCardPath = 0x79CD40, kCardResult = 0x79CC20;  // char[0x104]; i32: the size, negative = failed
 constexpr std::uintptr_t kContainer = 0x79CB10;                         // container*: the KH2 save in use
 constexpr std::uintptr_t kSlotSize = 0x79CC2C, kSlotCount = 0x79CD34;  // i32, set by exe+0x101000
 
@@ -55,10 +63,13 @@ constexpr std::size_t kContainerSize = 0x178, kHeaderSize = 16, kDataOff = 0x10,
 
 using PFN_SavePath = void(__fastcall*)(const char*, char*, char*);
 using PFN_SaveWrite = std::int32_t(__fastcall*)(void*);
+using PFN_CardWrite = std::int64_t(__fastcall*)(std::int32_t, void*, std::uint32_t);
+using PFN_FindEntry = std::int32_t(__fastcall*)(void*, const char*);
 using PFN_Open = void*(__fastcall*)(void*, std::int32_t, std::int32_t, const char*);
 using PFN_New = void*(__fastcall*)(std::size_t);
 PFN_SavePath g_realSavePath = nullptr;
 PFN_SaveWrite g_realSaveWrite = nullptr;
+PFN_CardWrite g_realCardWrite = nullptr;
 
 bool g_on = false;
 char g_dir[MAX_PATH] = {};  // our folder (ANSI, as the game's paths), no trailing backslash
@@ -90,6 +101,23 @@ std::int32_t __fastcall HookSaveWrite(void* container) {
     Log("save: the game wrote %s (%s), result %d, co-op %s", which, container == g_coop ? g_dir : Str(container, kFileOff),
         result, CoopActive() ? "on" : "off");
     return result;
+}
+
+// Refused here and not in the store or the file write: after a failed file write the game takes the entry out again,
+// and with no entry that moves the whole table (exe+0x1004D0, Ghidra).
+std::int64_t __fastcall HookCardWrite(std::int32_t fd, void* data, std::uint32_t size) {
+    void* container = ReadExe<void*>(kContainer);
+    if (data && container && ReadExe<std::int32_t>(kCardMode) == 1 && ReadExe<std::int32_t>(kCardLoose) == 0) {
+        const char* path = reinterpret_cast<const char*>(ExeBase() + kCardPath);
+        const char* slash = std::strrchr(path, '/');
+        const char* name = slash ? slash + 1 : path;  // as exe+0x101590 names the entry
+        if (reinterpret_cast<PFN_FindEntry>(ExeBase() + kFindEntry)(container, name) < 0) {
+            Log("save: REFUSED %s: the save file has no entry left for it; nothing written. Save over another slot", name);
+            *reinterpret_cast<std::int32_t volatile*>(ExeBase() + kCardResult) = -1;
+            return 0;
+        }
+    }
+    return g_realCardWrite(fd, data, size);
 }
 
 // Opens our container the first time; a missing file starts empty (see the top).
@@ -167,6 +195,9 @@ bool OpenCoop() {
 }  // namespace
 
 void CoopSaveInit() {
+    if (SameBytes(kFindEntry, kFindEntryBytes, sizeof(kFindEntryBytes)))
+        HookFunctionAlways(kCardWrite, kCardWriteBytes, sizeof(kCardWriteBytes), reinterpret_cast<void*>(HookCardWrite),
+                           reinterpret_cast<void**>(&g_realCardWrite), "save entry write (full save file)");
     char custom[MAX_PATH];
     if (EnvStr("KH2COOP_COOP_SAVE_DIR", custom, sizeof(custom))) {
         wchar_t wide[MAX_PATH];

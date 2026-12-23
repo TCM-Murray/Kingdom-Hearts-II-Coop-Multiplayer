@@ -14,11 +14,16 @@ Usage: py tools/test_new_game.py <case> [<case> ...]   (each case in a fresh cop
             file isn't used: the game's own PNG reader froze on one, 2026-12-21.)
   damaged   [FORCED FAILURE CASE] a cut-short co-op file (43 bytes, as the run that froze the game, F1495): the guard
             refuses it before the game's open (TODO 5.41); the page stays, the file is left alone, Single Player to Yes.
+  unchecked [FORCED FAILURE CASE] the co-op folder's name is one Windows refuses ('?' in it): the file can't be checked, which
+            isn't 'no file yet'. Refused, no empty file started; Single Player to Yes.
   damaged_list [FORCED FAILURE CASE] the same file through LOAD (CO-OP): refused, nothing opens, and the title still
             answers the pad.
   list      [normal run] LOAD (CO-OP) on an empty co-op folder: an empty co-op file and the save list's screenshot.
   save      [normal run] a Co-op NEW GAME, save 8's progress put in its memory (a new game has
             no Save command yet), a warp onto the save point, a save through the game's own save menu, then the title and LOAD (CO-OP): the save is listed and loads back to that room with co-op on.
+  full      [FORCED FAILURE CASE] a save file with no entry left (the bench's co-op file: 98 saves and its own system
+            record, slot 60 empty; TODO 1.237): save 59 loaded, a save into slot 60 through the game's own save menu.
+            It is refused with the game's message, no save changes, the game goes on, and a save over slot 59 works.
   reopen    [normal run] list, then a second launch: the game-made file is opened by name, unchanged.
 Screenshots, a video of each case (ffmpeg, if installed: the copy's window from the title on) and the verdicts go
 to build/bench/new_game/.
@@ -45,11 +50,12 @@ YES_NO = 0xB1D7E8  # ptr: the summary's Yes/No list; i16 +0 its cursor (1 Yes, w
 SAVE = "KHIIFM_WW.png"
 CASES = {"coop": "[normal run]", "single": "[normal run]", "existing": "[normal run]",
          "fail": "[FORCED FAILURE CASE]", "damaged": "[FORCED FAILURE CASE]", "damaged_list": "[FORCED FAILURE CASE]",
-         "list": "[normal run]", "save": "[normal run]", "reopen": "[normal run]"}
+         "unchecked": "[FORCED FAILURE CASE]",
+         "list": "[normal run]", "save": "[normal run]", "full": "[FORCED FAILURE CASE]", "reopen": "[normal run]"}
 DAMAGED = b"\x89PNG damaged on purpose by test_new_game.py"  # 43 bytes
 SETTING = {"save": "a later save's progress put in the new game",
            "fail": "a co-op save file that can't be opened", "damaged": "a cut-short co-op file",
-           "damaged_list": "a cut-short co-op file"}
+           "damaged_list": "a cut-short co-op file", "full": "a co-op save file with no room left"}
 
 
 ARRIVALS = {}  # case -> (the Vibration cursor when that page came up, before any press; the last Vibration picked)
@@ -249,6 +255,56 @@ def save_and_load(c, case, path, checks):
     checks.append(("with co-op on", bool(switches) and "co-op: ON" in switches[-1]))
 
 
+def save_over(c, case, path, slot, tag, done):
+    """The save point's menu, Save, slot `slot`, then confirm until done(). Leaves the menus open."""
+    c.game.pad.run(["tap", "triangle", "wait", "2500"])
+    if exe(c, 0x7435D0, "<B")[0] != 1:
+        raise Fail("the save point's menu didn't open")
+    c.game.pad.run(["tap", "cross", "wait", "3500", "hold", "down", "8000", "wait", "500"]
+                   + ["tap", "up", "wait", "100"] * (99 - slot) + ["wait", "500"])  # as scene.load_slot
+    print("  screenshot:", shot(c, case, f"{tag}_list"))
+    for i in range(6):
+        if done() or c.crash:
+            break
+        c.game.pad.run(["tap", "cross", "wait", "1500"])
+        if not c.crash:
+            print("  screenshot:", shot(c, case, f"{tag}_step{i + 1}"))
+            c.game.pad.run(["tap", "left", "wait", "400"])  # 'Overwrite existing file?' starts on No
+
+
+def leave_menus(c):
+    for _ in range(8):
+        if exe(c, 0x7435D0, "<B")[0] == 0xFF:
+            return True
+        c.game.pad.run(["tap", "circle", "wait", "1500"])
+    return exe(c, 0x7435D0, "<B")[0] == 0xFF
+
+
+def full_file(c, case, path, checks):
+    saves = lambda: {k: v for k, v in coop_save_diff.records(path).items() if k <= 99}
+    before = saves()
+    if len(before) != 98 or 60 in before:
+        raise Fail(f"the co-op file isn't the full one: {len(before)} saves")
+    scene.load_slot(c.game, 59, expect=(0x04, 0x06))
+    c.game.pad.send(ms=4000)
+    mark = c.mark()
+    save_over(c, case, path, 60, "full", lambda: any("save: REFUSED" in line for line in c.since(mark)))
+    if c.crash:
+        raise Fail(f"the game crashed: {c.crash[:120]}")
+    c.game.pad.send(ms=2500)
+    print("  screenshot:", shot(c, case, "full_after"))
+    checks.append(("slot 60 is refused", any("save: REFUSED" in line for line in c.since(mark))))
+    checks.append(("no save in the file changed", saves() == before))
+    checks.append(("the menus close", leave_menus(c)))
+    c.game.pad.send(ms=1500)
+    save_over(c, case, path, 59, "over", lambda: saves()[59] != before[59])
+    after = saves()
+    checks.append(("a save over slot 59 works", after[59] != before[59]))
+    checks.append(("and only slot 59 changed", all(after.get(k) == v for k, v in before.items() if k != 59)
+                   and len(after) == 98))
+    print("  screenshot:", shot(c, case, "over_after"))
+
+
 def run(case, coop_dir, tag=None, before=None):
     """`case` is what this launch does; `tag` names its files; `before` the file's hash from an earlier launch."""
     tag = tag or case
@@ -285,6 +341,9 @@ def run(case, coop_dir, tag=None, before=None):
             checks.append(("the title still answers the pad", row == 1))
             checks.append(("the file is unchanged", sha(path) == before))
             print("  screenshot:", shot(c, tag, "title_after"))
+            return checks
+        if case == "full":
+            full_file(c, case, path, checks)
             return checks
         mark = c.mark()
         open_new_game(c)
@@ -329,12 +388,15 @@ def run(case, coop_dir, tag=None, before=None):
                 checks.append(("the existing co-op file is unchanged", sha(path) == before))
             else:
                 checks.append(("no co-op file made", not os.path.exists(path)))
-        elif case in ("fail", "damaged"):
+        elif case in ("fail", "damaged", "unchecked"):
             choose(c, 1, 1)
             checks.append(("the file is refused", wait_log(c, mark, "co-op save file can't be used (above); the page stays")))
             if case == "damaged":
                 checks.append(("by the guard, before the game's open", any("is too small to hold a save" in line
                                                                            for line in c.since(mark))))
+            if case == "unchecked":
+                checks.append(("because it can't be checked", any("can't be checked (error" in line for line in c.since(mark))))
+                checks.append(("no empty file started", not any("co-op save: started an empty" in line for line in c.since(mark))))
             wait_page(c, 1, "Play Style after the refusal")
             print("  screenshot:", shot(c, case, "play_style_again"))
             checks.append(("it is still a folder", os.path.isdir(path)) if case == "fail"
@@ -346,7 +408,8 @@ def run(case, coop_dir, tag=None, before=None):
         checks.append((f"stopped: {e}", False))
         return checks
     finally:
-        print("  screenshot (end):", shot(c, tag, "end"))
+        if not c.crash:
+            print("  screenshot (end):", shot(c, tag, "end"))
         time.sleep(2)  # the video's last seconds
         stop(rec)
         checks.append(("no crash", not c.crash))
@@ -362,8 +425,11 @@ def main():
     for case in cases:
         coop_dir = os.path.join(ROOT, "build", "test_coop_saves", f"new_game_{case}")
         shutil.rmtree(coop_dir, ignore_errors=True)
-        os.makedirs(coop_dir)
-        if case == "existing":
+        if case == "unchecked":
+            coop_dir += "?"
+        else:
+            os.makedirs(coop_dir)
+        if case in ("existing", "full"):
             shutil.copy(os.path.join(ROOT, "build", "test_coop_saves", "A", SAVE), coop_dir)
         elif case == "fail":
             os.makedirs(os.path.join(coop_dir, SAVE))
