@@ -155,6 +155,7 @@ std::uint16_t g_echo[kCompanions] = {}, g_epoch[kCompanions] = {};
 // Client.
 std::uint16_t g_edits[kCompanions] = {}, g_synced[kCompanions] = {};
 bool g_syncedKnown[kCompanions] = {}, g_resync[kCompanions] = {};
+bool g_syncedOnce[kCompanions] = {};  // since our game started: a restarted host clears g_syncedKnown, not this
 Block g_refused[kCompanions] = {};  // the host's block last refused (one log line each)
 // 3.27, the kits. Ours.
 kit::Kit g_lastKit[kCompanions] = {};  // each kit as we last saw or wrote it
@@ -991,8 +992,10 @@ void WriteBlock(int c, const Block& b, bool counts, std::uint32_t theirTags) {
 }
 
 // Our own pieces in `ours` (within its counts, tags `tags`) that `theirs` lacks, as a multiset: into our bag. The
-// shared set's pieces are matched against our pieces of the other player first, so a doubt refunds ours.
-void Refund(int c, const Block& ours, std::uint32_t tags, const Block& theirs) {
+// shared set's pieces are matched against our pieces of the other player first, so a doubt refunds ours. The other
+// player's piece is refunded only when it's our save that was just loaded: we may have swapped it out into a bag that
+// load threw away (your pick 2026-12-23: never lost, a doubled piece is accepted). Else the host took it back itself.
+void Refund(int c, const Block& ours, std::uint32_t tags, const Block& theirs, bool ourLoad) {
     std::uint16_t keep[kPieces];
     bool matched[kPieces] = {};
     for (int k = 0; k < kPieces; ++k) keep[k] = Piece(theirs, k);
@@ -1008,7 +1011,7 @@ void Refund(int c, const Block& ours, std::uint32_t tags, const Block& theirs) {
         }
     for (int k = 0; k < kPieces; ++k) {
         if (!Piece(ours, k) || matched[k]) continue;
-        if (tags >> k & 1) {
+        if ((tags >> k & 1) && !ourLoad) {
             Note("gear share: %s's 0x%X isn't in the host's set: the host's piece, gone with its revert", Name(c),
                  Piece(ours, k));
             continue;
@@ -1336,9 +1339,9 @@ void ClientFrame() {
                  "the host's %05X", Name(c), e->epoch, g_syncedKnown[i] ? "" : ", the first",
                  g_resync[i] ? ", changed here" : "", lost ? ", our edits not taken" : "", Hex(b).s, Hex(h).s, tags,
                  e->tags);
-            Refund(c, b, tags, h);
+            Refund(c, b, tags, h, !g_syncedOnce[i] || g_resync[i]);
             g_synced[i] = e->epoch;
-            g_syncedKnown[i] = true;
+            g_syncedKnown[i] = g_syncedOnce[i] = true;
             g_resync[i] = false;
             g_edits[i] = e->echo;
         } else {
