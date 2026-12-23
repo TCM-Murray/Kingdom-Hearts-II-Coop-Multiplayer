@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -2550,6 +2551,35 @@ void __fastcall HookActScriptHit(std::uintptr_t act, void* hit) {
     if (!HitTellCut(actor, kTellAct, true)) g_realActScriptHit(act, hit);
 }
 
+// ---- A script's memory starts clean in the friend's game (TODO 1.423, F1551) ----
+// The game makes a script's work memory without clearing it. A move's block is filled when the move starts, and the
+// motion callbacks test it. Here the host's companions and enemies play the host's motions without the moves, so the
+// block is whatever the memory held: leftovers read as 'running' and crashed Jack's 193 (his target call, 2/23).
+constexpr std::uintptr_t kThreadInit = 0x3E1240;  // (thread, program, globals or 0, actor): 0 = makes the work memory
+constexpr std::uint8_t kThreadInitBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74,
+                                             0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x33};
+using PFN_ThreadInit = std::uintptr_t(__fastcall*)(std::uintptr_t thread, std::uintptr_t program, std::uintptr_t globals,
+                                                   std::uintptr_t actor);
+PFN_ThreadInit g_realThreadInit = nullptr;
+bool g_cleanScripts = true;  // KH2COOP_CLEAN_SCRIPTS=0: as before
+std::uint32_t g_dirtyScripts = 0;
+
+std::uintptr_t __fastcall HookThreadInit(std::uintptr_t thread, std::uintptr_t program, std::uintptr_t globals,
+                                         std::uintptr_t actor) {
+    std::uintptr_t made = g_realThreadInit(thread, program, globals, actor);
+    if (globals || AvatarLinkIsHost()) return made;
+    const std::uintptr_t work = ReadAt<std::uintptr_t>(thread + 0x20);  // F1230; 0 = the program has none
+    const std::int32_t size = ReadAt<std::int32_t>(program + 0x10) * 2;  // the size the game just allocated
+    if (!work || size <= 0) return made;
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(work);
+    const auto used = size - std::count(bytes, bytes + size, std::uint8_t{0});
+    if (used && ++g_dirtyScripts <= 20)
+        Log("script memory: %.32s's started with leftovers (%lld of %d bytes): %s", actor ? ModelOf(actor) : "no actor",
+            static_cast<long long>(used), size, g_cleanScripts ? "cleared" : "left (KH2COOP_CLEAN_SCRIPTS=0)");
+    if (g_cleanScripts) std::memset(reinterpret_cast<void*>(work), 0, size);
+    return made;
+}
+
 std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count, std::uint64_t fifth);
 
 std::uint64_t __fastcall HookScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count,
@@ -3271,6 +3301,9 @@ void PuppetInit() {
                  reinterpret_cast<void**>(&g_realScriptEvent),
                  g_ownHitTell ? "script event (counted only: KH2COOP_OWN_HIT_TELL=1)"
                               : "script event (friend: no event 6 from a hit on its copy of a host enemy)");
+    g_cleanScripts = EnvInt("KH2COOP_CLEAN_SCRIPTS", 1) == 1;
+    HookFunction(kThreadInit, kThreadInitBytes, sizeof(kThreadInitBytes), reinterpret_cast<void*>(HookThreadInit),
+                 reinterpret_cast<void**>(&g_realThreadInit), "script memory (friend: starts clean)");
     g_sheetFix = EnvInt("KH2COOP_SORA_SHEET_FIX", 1) == 1;
     if (g_sheetFix) {
         HookFunction(kSheetRefresh, kSheetRefreshBytes, sizeof(kSheetRefreshBytes),
