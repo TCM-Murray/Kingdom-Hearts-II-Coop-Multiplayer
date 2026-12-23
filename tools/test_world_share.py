@@ -2,8 +2,9 @@
 
 Usage: py tools/test_world_share.py [case ...] (default: pieces other_save)
   pieces      [normal run] TODO 5.43, save 10 in Land of Dragons 08/0B (two crowns): the friend picks one up, then the
-              host the other. PASS = the friend's piece reaches the host's save within 5 s, the host's piece the
-              friend's at the next room load, neither loses one, and no crown stands when both come back.
+              host the other. PASS = each piece reaches the other's save and its crown there is gone within 3 s, by the
+              game's own pickup (message, burst; screenshots pieces_friend, pieces_host), only that crown; neither loses
+              one, and no crown stands when both come back.
   other_save  [normal run] the friend's save made another playthrough's in memory (extra story flags and 5 pieces):
               the 'different save' screen, then Continue Playing. PASS = none of the 5 ever reaches the host, and the
               friend ends with the host's pieces only.
@@ -98,21 +99,19 @@ def run_pieces(copies, ok):
     start = pieces(host)
     print(f"  crowns: host {len(crowns(host))}, friend {len(crowns(friend))}; pieces {len(start)}, {len(pieces(friend))}")
     shots(copies, "pieces_start")
+    gone = lambda c, m: [l for l in c.since(m) if "is gone: the other player took it" in l]
+    n, marks = len(crowns(host)), [c.mark() for c in copies]
     f = take(friend, copies, "the friend")
-    ok["the friend's piece reaches the host's save"] = soon(lambda: f <= pieces(host), 5)
-    shots(copies, "pieces_friend")
-    left = [x for x in crowns(host)]
-    print(f"  the host's room still shows {len(left)} crown(s)")
-    h = set()
-    for a, at in left:  # the host's other crown: the one whose piece it lacks
-        before = pieces(host)
-        bench.debug("A", 15, at[0], at[1] - 5, at[2], fmt="<Iifff")
-        if soon(lambda: pieces(host) != before, 4):
-            h = pieces(host) - before
-            break
-    print(f"  the host picked up piece(s) {sorted(h)}")
-    ok["the host picked up the other crown"] = len(h) == 1
-    time.sleep(1.5)
+    ok["the friend's piece reaches the host's save"] = soon(lambda: f <= pieces(host), 3)
+    ok["its crown is gone in the host's game too"] = soon(lambda: len(crowns(host)) == n - 1, 3) and len(gone(host, marks[0])) == 1
+    shots([host], "pieces_friend")  # at once: the line is gone after about 1.9 s
+    time.sleep(4)
+    ok["the other crown still stands in both"] = len(crowns(host)) == n - 1 == len(crowns(friend))
+    h = take(host, copies, "the host")
+    ok["the host's piece reaches the friend's save"] = soon(lambda: h <= pieces(friend), 3)
+    ok["its crown is gone in the friend's game too"] = soon(lambda: len(crowns(friend)) == n - 2, 3) and len(gone(friend, marks[1])) == 1
+    shots([friend], "pieces_host")
+    time.sleep(4)
     go(copies, 0x08, 0x0C)
     want = start | f | h
     ok["both have both pieces after a room load"] = pieces(host) == want and pieces(friend) == want
