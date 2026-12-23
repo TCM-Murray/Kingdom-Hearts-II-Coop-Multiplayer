@@ -238,6 +238,10 @@ Scenarios:
   chest_late  TODO 1.440: eight chests both saves have open are closed again in the friend's memory (an older save of its): at the
            next room load it gets their items, once each; then both get a Game Over and Continue in that room, which puts the save
            from its start back: the items must be there after it; and none again at the load after.
+  story_late  TODO 5.46 and 5.47: the friend's game sets a story flag and a room program right before a room load, the host's a
+           moment later (as at a fight's end): the friend's stay through that load and the next. Then a flag only the friend has
+           is gone after a load 7 s later (the host's story decides). And its Gummi mission marks: those only the host has are
+           added, its own extra one and its score stay. --control: the version before the fix (FORCED FAILURE CASE).
   over_alone  TODO 1.441 (KH2COOP_DOWNED=0, so the friend's lethal hit is a Game Over for it alone): its buttons come back after
            10 s with the host playing, and Continue brings it back to the host's room, which isn't the one it fell in.
   silence  A short silence or a player gone in the middle of something (the 2026-12-23 review). --what hit: the friend's game
@@ -23953,6 +23957,60 @@ def chest_late(copies, a, out):
         c.alive() and not c.crash for c in copies)
 
 
+def story_late(copies, a, out):
+    """See the usage text at the top."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    byte = lambda c, off: peek.read(c.game.h, c.game.base + 0x9A98B0 + off, 1)[0]
+    put = lambda c, off, v: write_mem(c, c.game.base + 0x9A98B0 + off, bytes([v]))
+    blank = lambda lo, hi: [o for o in range(hi - 1, lo - 1, -1) if not byte(host, o) and not byte(friend, o)]
+    flag, drift = blank(0x1C90 + 0x240, 0x1EF0)[:2]  # bytes no save here uses
+    prog = blank(0x1C00, 0x1C90)[0]
+    rec = lambda i, f: 0x100E0 + i * 0x40 + f
+    # The host cleared route 0's Mission 1 (Mission 2 open with it); the friend's older save hasn't, but has an EX of its own.
+    for c, on in ((host, 1), (friend, 0)):
+        for off in (rec(0, 0x1D), rec(0, 0x1E), rec(1, 0x1E)):
+            put(c, off, on)
+    put(host, rec(27, 0x1E), 0)
+    put(friend, rec(27, 0x1E), 1)
+    write_mem(friend, friend.game.base + 0x9A98B0 + rec(0, 0x20), struct.pack("<f", 1234.5))
+    time.sleep(4)  # the host's block with its marks is there
+
+    def go(room, m):
+        bench.wait(f"both in {room[0]:02X}/{room[1]:02X}", lambda: all(c.room() == room and c.game.sora() for c in copies), 90, copies)
+        time.sleep(6)
+        return [l[13:190] for l in friend.since(m) if "our story stays" in l or "copied before our load" in l or "Gummi mission mark" in l]
+
+    m = friend.mark()
+    put(friend, flag, 1)
+    put(friend, prog, 7)
+    bench.warp(0x04, 0x09)
+    decided = lambda: [l for l in friend.since(m) if "our story stays" in l or "copied before our load" in l]
+    bench.wait("the friend's room load", decided, 20, copies)
+    put(host, flag, 1)
+    put(host, prog, 7)
+    said = go((0x04, 0x09), m)
+    first = (byte(friend, flag), byte(friend, prog))
+    m = friend.mark()
+    time.sleep(3)
+    bench.warp(0x04, 0x06)
+    said2 = go((0x04, 0x06), m)
+    second = (byte(friend, flag), byte(friend, prog))
+    marks = [byte(friend, o) for o in (rec(0, 0x1D), rec(0, 0x1E), rec(1, 0x1E), rec(27, 0x1E))]
+    score = struct.unpack("<f", peek.read(friend.game.h, friend.game.base + 0x9A98B0 + rec(0, 0x20), 4))[0]
+    put(friend, drift, 1)
+    time.sleep(7)
+    m = friend.mark()
+    bench.warp(0x04, 0x09)
+    said3 = go((0x04, 0x09), m)
+    gone = not byte(friend, drift)
+    out.append(f"flag and program after the load they were set at {first}, after the next {second} (want (1, 7) twice); a flag only the friend had, "
+               f"7 s old, gone {gone}; Gummi marks {marks} (want four 1s), its score {score} (1234.5), the host's EX mark {byte(host, rec(27, 0x1E))} (0)")
+    out.extend(f"  {l}" for l in said + said2 + said3)
+    return first == second == (1, 7) and gone and marks == [1] * 4 and score == 1234.5 and not byte(host, rec(27, 0x1E)) and all(
+        c.alive() and not c.crash for c in copies)
+
+
 def over_alone(copies, a, out):
     """See the usage text at the top."""
     host, friend = copies
@@ -24188,6 +24246,7 @@ SCENARIOS["door_scene"] = door_scene
 SCENARIOS["crowd_alone"] = crowd_alone
 SCENARIOS["silence"] = silence
 SCENARIOS["chest_late"] = chest_late
+SCENARIOS["story_late"] = story_late
 SCENARIOS["over_alone"] = over_alone
 SCENARIOS["xemnas_down"] = xemnas_down
 SCENARIOS["mickey_restart"] = mickey_restart
@@ -24616,15 +24675,16 @@ def main():
               "late": "the friend's party entry dropped 3 s after its strip"}[a.strip].join((f"--strip {a.strip} (", ")"))]
             if getattr(a, "strip", "") in ("99", "reload", "load", "alone", "late") and not (
                 a.strip == "load" and getattr(a, "companion", 0)) else [])
-        if a.scenario in ("crowd_alone", "xemnas_down", "mickey_restart", "silence", "chest_late", "over_alone") or a.scenario == "door_scene" and a.gap:
+        if a.scenario in ("crowd_alone", "xemnas_down", "mickey_restart", "silence", "chest_late", "story_late", "over_alone") or a.scenario == "door_scene" and a.gap:
             if a.control:
-                forced = forced + ["the version before the 2026-12-23 review's fixes"]
+                forced = forced + ["the version before the fix"]
             tests = tests + [{"crowd_alone": "the Host's game is closed, the Client picks Continue Alone",
                               "silence": {"hit": "the Client's game stands still 2.7 s and the Host is knocked out in it",
                                           "fail": "the Host's game stands still 2.7 s and the Client's countdown runs out in it",
                                           "title": "the Host goes to the title screen",
                                           "gone": "the Host's game is closed in the middle of Mickey's rescue"}.get(a.what, ""),
                               "chest_late": "eight chests closed again in the Client's save",
+                              "story_late": "story flags and Gummi missions written into both saves",
                               "over_alone": "no knocked-out state, so the Client gets a Game Over alone",
                               "xemnas_down": "the Host's Sora knocked out", "mickey_restart": "the Host's game closed and started again",
                               "door_scene": f"the other game stands still {a.gap} s while one player waits"}[a.scenario]]

@@ -29,6 +29,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [x] If one of you closes the game: Continue Alone works for the other (1.434).
 - [ ] The same while that other player is down (1.434).
 - [ ] If the game stutters while one waits at an exit with a cutscene: nobody is left on a black screen (1.431).
+- [ ] A won fight that ends in a cutscene in the same room: the fight doesn't come back (C) (5.46).
 - [ ] The Host goes to the title and back: the Client gets no 'different save' screen (1.439).
 - [ ] The Client joins from an older save: one line says how many items it got from missed chests (C) (1.440), and no gear of
   Donald's or Goofy's is missing (1.437).

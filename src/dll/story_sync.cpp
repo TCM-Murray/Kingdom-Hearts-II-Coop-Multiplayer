@@ -57,6 +57,9 @@
 //           (exe+0x17B710, L135). Only the first check after a save load opens the screen at once; later (mid-session)
 //           our save must stay ahead for 5 s (your pick 2026-10-25): at a boss's end our game set 6 flags a second
 //           before the host's block had them and the screen flashed up for half a second.
+// Our own game's fresh progress (TODO 5.46, F1555): a flag our game set in the last 5 s that the host's block lacks
+//           means that block is from before it (both games end a fight in the same moment, the block comes after the
+//           load): that room load keeps our story, the next one copies as usual.
 
 #include "story_sync.hpp"
 
@@ -267,6 +270,11 @@ std::uint8_t g_acceptedFlags[kFlagsSize];  // our story flags at that pick: anot
 bool g_leftToLoad = false;  // Load picked: no check until the next room load (the other save's first)
 NotePacket g_note {};     // our last note, resent for a while
 std::uint64_t g_noteUntil = 0;
+
+std::uint8_t g_flagsSeen[kFlagsSize];  // our story flags at the last look
+bool g_flagsSeenValid = false;
+std::uint8_t g_gained[kFlagsSize];  // those our own game set since; they count for kAheadMs after the last one
+ULONGLONG g_gainedAt = 0;
 
 std::uintptr_t Save() { return ExeBase() + game::kSave; }
 
@@ -827,6 +835,29 @@ void SharePieces() {
     lastLacks = lacks;
 }
 
+// Friend: the flags our own game set since the last look. Not across a save load (StorySyncOnLeave) or our own copy.
+void NoteGains() {
+    const std::uint8_t* now = reinterpret_cast<const std::uint8_t*>(Save() + kFlagsOffset);
+    const ULONGLONG t = GetTickCount64();
+    if (!g_flagsSeenValid || t - g_gainedAt >= kAheadMs) std::memset(g_gained, 0, kFlagsSize);
+    for (std::uint32_t i = 0; g_flagsSeenValid && i < kFlagsSize; ++i) {
+        const std::uint8_t set = static_cast<std::uint8_t>(now[i] & ~g_flagsSeen[i]);
+        g_gained[i] |= set;
+        if (set) g_gainedAt = t;
+    }
+    std::memcpy(g_flagsSeen, now, kFlagsSize);
+    g_flagsSeenValid = true;
+}
+
+// Of those, how many the host's block lacks: it is from before our own game's progress.
+int GainedAhead() {
+    if (GetTickCount64() - g_gainedAt >= kAheadMs) return 0;
+    const std::uint8_t* host = g_hostBlock + InBlock(kFlagsOffset);
+    int n = 0;
+    for (std::uint32_t i = 0; i < kFlagsSize; ++i) n += Bits(g_gained[i] & g_flagsSeen[i] & ~host[i] & 0xFFu);
+    return n;
+}
+
 void SendNote() { AvatarLinkSendRaw(&g_note, sizeof(g_note)); }
 
 void Note(std::uint8_t state, const Gap& g) {
@@ -914,6 +945,8 @@ void __fastcall HookOpenChest(std::uintptr_t chest, std::uintptr_t user) {
 void __fastcall HookCommitLocation(void* packet) {
     if (g_on && !g_host && CoopActive()) {
         __try {
+            if (g_leftToLoad) g_flagsSeenValid = false;  // another save: its flags aren't our game's progress
+            NoteGains();
             g_leftToLoad = false;
             if (g_accepted) {
                 const std::uint8_t* now = reinterpret_cast<const std::uint8_t*>(Save() + kFlagsOffset);
@@ -931,6 +964,11 @@ void __fastcall HookCommitLocation(void* packet) {
                 if (logged++ < 10)
                     Log("story sync: room load while our save differs from the host's: our story stays (the player's "
                         "pick first)");
+            } else if (const int ahead = g_haveHost && !g_accepted ? GainedAhead() : 0) {
+                static int logged = 0;
+                if (logged++ < 40)
+                    Log("story sync: room load with %d story flag(s) our own game just set and the host's block %u lacks: "
+                        "that block is older, our story stays (TODO 5.46)", ahead, g_hostGeneration);
             } else if (g_haveHost && GetTickCount64() - g_hostAt < kFreshMs && SaveReady()) {
                 static std::uint8_t ours[kBlockSize];
                 Gather(ours);
@@ -956,6 +994,8 @@ void __fastcall HookCommitLocation(void* packet) {
                 }
                 for (int i = 0; i < g_mineCount; ++i) MarkChest(g_mine[i].bit);  // not in the host's block yet
                 ShutUngiven();
+                std::memcpy(g_flagsSeen, reinterpret_cast<const void*>(Save() + kFlagsOffset), kFlagsSize);
+                g_gainedAt = 0;  // the host's flags, not our game's
                 ++g_copies;
                 if (g_accepted) Log("story sync: Continue Playing: the host's story is ours now");
                 g_accepted = false;
@@ -1106,6 +1146,7 @@ void StorySyncFrame() {
             GiveLate();
             ResendMine();
             SharePieces();
+            if (g_frame % kCompareFrames == 0 && InRoom() && !g_leftToLoad) NoteGains();
             if (g_frame % kCheckFrames == 0 && InRoom()) CheckSave();
             if (g_frame < g_noteUntil && g_frame % kNoteResendFrames == 0) SendNote();
         }
