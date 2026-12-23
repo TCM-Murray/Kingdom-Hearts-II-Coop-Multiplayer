@@ -549,8 +549,10 @@ bool Capture(AvatarPacket& p) {
         ReadAny(exe + game::kPad0, &buttons);
         p.buttons = buttons;
         // A host's script holds our Sora: it steers the copy there by this (the claymore's ride; puppet.cpp HeldSteer).
+        // Only a field player: for some frames of a starting scene the list head is its placeholder F_EX000, whose
+        // +0xDD0 is no menu, and the stick call faulted there (TODO 1.447).
         std::uintptr_t sora = 0;
-        if (GrabSyncOurSoraHeld() && ReadAny(exe + game::kListHead, &sora) && sora) {
+        if (GrabSyncOurSoraHeld() && ReadAny(exe + game::kListHead, &sora) && sora && PuppetIsFieldPlayer(sora)) {
             bool ok = true;
             for (int i = 0; ok && i < 4; ++i) ok = ReadAny(sora + game::kActorMove + 4 * i, &p.move[i]);
             if (ok) p.flags |= kSteer;

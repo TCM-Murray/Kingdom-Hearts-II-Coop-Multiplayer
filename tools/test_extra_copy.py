@@ -242,6 +242,16 @@ Scenarios:
            moment later (as at a fight's end): the friend's stay through that load and the next. Then a flag only the friend has
            is gone after a load 7 s later (the host's story decides). And its Gummi mission marks: those only the host has are
            added, its own extra one and its score stay. --control: the version before the fix (FORCED FAILURE CASE).
+  scene_look TODO 3.37 and 3.38, two copies, scripted, --look, save 13 (05/01): who wears which crown with Roxas there (the
+           game's own pick for the host, none on its copy in the client's game), again with the host's three Proofs written
+           into its bag in memory (gold on the host in its own game only), then 05/0E programs 0/0/1 (bb_event_119): both
+           windows recorded and screenshots just after the first three frames that hide the close-up heads (--shots:
+           all five, 164 s); your look decides.
+           --look-case no-model: FORCED FAILURE CASE, Roxas can't be shown: the gold crown on the host in both games, in
+           the field and in the scene's first 25 s. PASS = the crown lines as expected, no crash.
+  beast_end TODO 1.447, two copies, scripted, --look, save 13: 05/03 program 69, Beast at 1 HP; the friend uses
+           Cogsworth's RC and mashes until he wakes Beast, which ends the fight with our Sora still held. PASS = held as
+           bb_event_115 starts, no caught error in either game after it, no crash.
   wardrobe  TODO 1.444 and 1.445 (save 13, 05/08 programs 95): the friend walks up to the sleeping wardrobe and mashes Triangle for
            10 s: one long push, no press refused before it wakes by itself. Then it mashes on while the host runs past and wakes it: the failed 'Awake'
            knocks the friend's Sora down (motion 16).
@@ -9505,8 +9515,6 @@ def groundshaker(copies, a, out):
     import re
     import netbench
     host, friend = copies
-    if a.gs == "retry-mid":  # TODO 1.323 (F1001): the friend's stick read for a held Sora, caught, at the reload
-        bench.KNOWN_CAUGHT.add("exe+0x3A7FE7")
     load_both(copies, a.slot, a.room)
     bench.debug("A", 12, 0x0A, 0x0F, 0, 0, 0, 0, 10, 0, fmt="<IiBBBBHHHH")
     bench.wait("both in 0A/0F", lambda: all(c.room() == (0x0A, 0x0F) and c.game.sora() for c in copies), 90, copies)
@@ -9725,7 +9733,6 @@ def room_smoke(copies, a, out):
     objects with no host match, the friend's hits that counted and the ones dropped, by model, the mission lines,
     exceptions. PASS = no crash (the lists are the finding). --human A|B: after the warp that copy is yours (its
     script pad stays silent, MP kept full), e.g. Agrabah's switches (TODO 1.301)."""
-    bench.KNOWN_CAUGHT.add("exe+0x3A7FE7")  # TODO 1.323 (F1001): caught at a boss's ending scene (the MCP, 2026-12-01)
     import collections
     import re
     host, friend = copies
@@ -24014,6 +24021,97 @@ def story_late(copies, a, out):
         c.alive() and not c.crash for c in copies)
 
 
+PROOFS = 0x9A98B0 + 0x36B2  # the bag's three Proofs, a byte each (items 0x251-0x253)
+
+
+def scene_look(copies, a, out):
+    """See the usage text at the top."""
+    host, friend = copies
+    roxas = a.look_case == "normal"
+    frame = lambda c: struct.unpack("<i", peek.read(c.game.h, c.game.base + 0xB64F98, 4))[0]  # scene frame (F129)
+    marks = {c.name: 0 for c in copies}
+    ok = True
+
+    def crowns(what, own):  # each game's last word on its own Sora and on the copy
+        nonlocal ok
+        time.sleep(3)
+        for c, want in zip(copies, own):
+            said = [l for l in c.since(marks[c.name]) if "crown: our Sora:" in l], [
+                l for l in c.since(marks[c.name]) if "crown: the other player's Sora copy:" in l]
+            got = tuple(l[-1].split(": ", 2)[-1].strip() if l else "-" for l in said)
+            ok = ok and got == want
+            out.append(f"{what}, {c.name}: own Sora '{got[0]}', copy '{got[1]}' (want {want}): {'ok' if got == want else 'WRONG'}")
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"scene_look_{a.look_case}_{what}_{c.name}.png"))
+
+    game, none, gold = "the game's own pick (its Proofs)", "no crown", "gold crown"
+    want = ((game, none), (none, none)) if roxas else ((gold, none), (none, gold))
+    load_both(copies, 13, (0x05, 0x01))
+    crowns("field", want)
+    if roxas:
+        out.append(f"the host's Proofs in this save: {list(peek.read(host.game.h, host.game.base + PROOFS, 3))}")
+        write_mem(host, host.game.base + PROOFS, bytes([1, 1, 1]))
+        marks = {c.name: c.mark() for c in copies}
+        bench.warp(0x05, 0x02)
+        bench.wait("both in 05/02", lambda: all(c.room() == (0x05, 0x02) and c.game.sora() for c in copies), 60, copies)
+        crowns("proofs", want)
+    marks = {c.name: c.mark() for c in copies}
+    bench.debug("A", 12, 0x05, 0x0E, 0, 0, 0, 0, 1, 0, fmt="<IiBBBBHHHH")
+    bench.wait("bb_event_119 in both", lambda: all(find(c.since(marks[c.name]), "cutscene twin: scene 'bb_event_119'")
+                                                   for c in copies), 90, copies)
+    recs = [record_window(c, os.path.join(OUT, f"scene_look_{a.look_case}_{c.name}.mp4"), 168 if a.shots else 45)
+            for c in copies] if roxas else []
+    for at in (135, 580, 1210) + ((1500, 4550, 4925) if a.shots else ()):  # it hides them at 120, 565, 1194, 4535, 4912
+        bench.wait(f"scene frame {at}", lambda: all(frame(c) >= at for c in copies), 120, copies, step=0.02)
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"scene_look_{a.look_case}_{at}_{c.name}.png"))
+    for r in recs:
+        r.wait(60)
+    for c in copies:
+        said = [l[13:140] for l in c.since(marks[c.name]) if "crown: cutscene" in l]
+        out.append(f"scene, {c.name}: {said or 'no crown set by us'}")
+        ok = ok and bool(said) == (not roxas) and (roxas or any("gold crown" in l for l in said))
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
+def beast_end(copies, a, out):
+    """See the usage text at the top."""
+    host, friend = copies
+    load_both(copies, 13, (0x05, 0x01))
+    bench.warp(0x05, 0x03, 69)
+    there = lambda c, m: bench.actor_by_model(c, m)
+    bench.wait("Beast and Cogsworth in both", lambda: all(c.room() == (0x05, 0x03) and there(c, "P_BB000_BTL") and
+                                                          there(c, "N_BB050_BTL") for c in copies), 90, copies)
+    time.sleep(6)
+    marks = {c.name: c.mark() for c in copies}
+    scene = lambda c: find(c.since(marks[c.name]), "cutscene 'bb_event_115' starts")
+    end = time.time() + 100
+    while time.time() < end and not scene(friend) and all(c.alive() for c in copies):
+        if there(host, "P_BB000_BTL"):  # 1 HP: the wake-up ends the fight, as on two PCs
+            write_mem(host, read_u(host, there(host, "P_BB000_BTL") + 0x5C0, 8), struct.pack("<i", 1))
+        cog = there(friend, "N_BB050_BTL")
+        if cog and not find(friend.since(marks["B"])[-400:], "P_BB000_BTL killed"):
+            p = actor_pos(friend, cog)
+            bench.debug("B", 15, p[0] + 50.0, p[1], p[2], fmt="<Iifff")
+            time.sleep(0.3)
+        for _ in range(12):
+            friend.game.pad.run(bench.MASH_TRIANGLE)
+    bench.wait("bb_event_115 in both", lambda: all(scene(c) for c in copies), 20, copies)
+    time.sleep(6)
+    lines = friend.since(marks["B"])
+    at = lines.index(scene(friend)[-1])
+    held = [l for l in lines[:at] if "held trace" in l or "(in a grab)" in l][-1:]
+    freed = [l for l in lines[:at] if "our Sora motion 252 ->" in l or "let go" in l][-1:]
+    out.append(f"the friend's presses {len(find(lines, 'we used command'))}, last held {[l[:120] for l in held]}, last let go {[l[:120] for l in freed]}, "
+               f"scene {lines[at][:12]}")
+    ok = bool(held) and (not freed or freed[0][:12] < held[0][:12])
+    for c in copies:
+        bad = [l[:150] for l in c.since(marks[c.name]) if "first-chance" in l or "again at the same place" in l]
+        out.append(f"{c.name}: caught errors {bad or 'none'}")
+        ok = ok and not bad
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"beast_end_{c.name}.png"))
+    return ok and all(c.alive() and not c.crash for c in copies)
+
+
 def wardrobe(copies, a, out):
     """See the usage text at the top."""
     host, friend = copies
@@ -24304,6 +24402,8 @@ SCENARIOS["chest_late"] = chest_late
 SCENARIOS["story_late"] = story_late
 SCENARIOS["wardrobe"] = wardrobe
 SCENARIOS["over_alone"] = over_alone
+SCENARIOS["scene_look"] = scene_look
+SCENARIOS["beast_end"] = beast_end
 SCENARIOS["xemnas_down"] = xemnas_down
 SCENARIOS["mickey_restart"] = mickey_restart
 SCENARIOS["morale_window"] = morale_window
