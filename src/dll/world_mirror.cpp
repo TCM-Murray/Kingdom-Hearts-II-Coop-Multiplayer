@@ -730,6 +730,9 @@ void ApplyVacuum(const Event& e) {
             if (!*tail) *head = v;
             else *reinterpret_cast<std::uint32_t*>(*tail + 0x30) = encode(v);
             *tail = v;
+            // A room reloaded under a vacuum never sends its destroy, and the next one can get the same handle.
+            for (VacuumPair& old : g_vacuums)
+                if (old.host == e.target) old = {};
             g_vacuums[g_vacuumNext++ % 16] = {e.target, v};
             if (g_vacuumsMade++ < 30)
                 Log("world mirror: made the host's vacuum here at (%.0f, %.0f, %.0f), speed %.0f", f(0), f(1), f(2), f(3));

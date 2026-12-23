@@ -134,7 +134,7 @@ every use, or the pointer is only compared.
 | :346 g_queue[].actor | actor | ptr + frame | R8+R5 (6 frames) | SendQueued :609 | :620 | N |
 | :368 g_hostEffects, :371 g_hostEffectParts | effect instance | handle + part | R3+R6 (no take: host side, its part decides a send; 8.15) | EffectPart :529 (used :1590) | :2155 | N |
 | :471 g_effects[] (.held) | effect instance (our copy of the host's) | handle + part + stamp | R9 in the research loop (2026-12-22); otherwise R6+R3, plus R12 (`live::SameEffect`, taken after its start) that only counts a remake: the call still runs (`46b657d`, your pick) | OurEffect :1430, EndedNotFinished :554 | :1111; not at a room change | N |
-| :391 g_vacuums[] | vacuum record | ptr | R2 | VacuumListed :703 | :749 | N |
+| :391 g_vacuums[] | vacuum record | ptr | R2 | VacuumListed :703 | :749; also when the host's handle comes again (2026-12-23, TODO 1.443) | N |
 | :456 g_attacks[].owner | actor | ptr + stamp (`held`) | R12 | taken when made; `live::Kept` before a strike is sent and before the attack is put down as its enemy's (2026-12-22); gone: the strike isn't sent, and is logged. An older entry with the same value is dropped first (the game gives a value again, F1521) | :2061; not at a room change | N |
 | :488 g_groups[].ours | a plain number | script value | - (no object) | none needed: a combo group is a counter the game adds 1 to (`exe+0x3CF490`, L2457) | ring only | N |
 | :781 g_pictures[] | HUD picture | handle | R6+R3+R2 | PictureAlive :808 | picture gone | N |
@@ -168,7 +168,7 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :222 g_unnumbered[] .target, .source | actor | ptr + stamp each | R12 | taken when queued; `live::Kept` in SendNumbered (2026-12-22): target gone = the capture is dropped, source gone = it goes at once without a number, as when its 5 frames are over | :1246 (5 frames) | N |
-| :248 g_kept[] .actor, .bank | actor + motion bank | ptr | R8+R4 | PlaysSentMotion :1489, MotionMirrorKeeps :2706 | :2754, only when seen again; not at a room change | N |
+| :248 g_kept[] .actor, .bank | actor + motion bank | ptr | R8+R4 | PlaysSentMotion :1489, MotionMirrorKeeps :2706 | :2754 when seen again; at a room change too since 2026-12-23 (TODO 1.443) | N |
 | :248 g_kept[].ride (+ rideObj) | actor (board) | ptr + objId | R6+R2 | IsSource :1833 | :2522 (room or copy gone) | N |
 | :272 g_limitFxPax, g_limitFxEntry | PAX + file entry | ptr + entry + room + load epoch | R6 (map id and load epoch; `2e24145`)+R2+R9 | LimitFxLive :1617 | EndLimitFx :1643 | N |
 | :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9 (no take, as g_theirFx); record R2; owner R5: used only by its start, sent the frame it's noted or the next | FxPart :779, PollOurFx :936, HolderKeeps :1890 (`live::HolderKeeps`) | end calls; our Limit over | N |

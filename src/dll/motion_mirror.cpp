@@ -3035,11 +3035,12 @@ void MotionMirrorFrame() {
     std::uintptr_t copyNow = PuppetCloneActor();
     if (moved || copyNow || !PuppetCopyPaused())
         for (Kept& k : g_kept) {
-            if (!k.ride || (k.actor == copyNow && !moved)) continue;
-            if (moved)
-                GrabSyncForgetRide();
-            else
+            // Moved: a cast's entry goes too, or whoever comes at the old copy's address loses its own attacks.
+            if (!moved && (!k.ride || k.actor == copyNow)) continue;
+            if (!moved)
                 EndRide(k);
+            else if (k.ride)
+                GrabSyncForgetRide();
             k = {};
         }
     SendNumbered();
