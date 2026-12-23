@@ -80,7 +80,7 @@ void Gather() {
     ReadRoom(world, room);
     if (!CoopActive()) {
         Add(kWhite, L"KH2 CO-OP   (F3 hides)");
-        Add(kGrey, L"Build %08x", AvatarLinkBuild());
+        Add(kGrey, L"Version %hs   build %08x", kModVersion, AvatarLinkBuild());
         Add(kGrey, L"Co-op is off");
         Add(kGrey, L"Room %02X/%02X   FPS %d", world, room, g_fps);
     } else {
@@ -102,9 +102,9 @@ void Gather() {
         COLORREF pingColor = l.rttMs < 0 ? kGrey : l.rttMs > 300 ? kBad : l.rttMs > 150 ? kWarn : kGood;
         COLORREF jitterColor = l.jitterMs > 150 ? kBad : l.jitterMs > 80 ? kWarn : kGood;
         Add(kWhite, L"KH2 CO-OP   %s   %s   (F3 hides)", l.host ? L"HOST" : L"FRIEND", l.steam ? L"Steam" : L"UDP");
-        // Our build (the package's name), and the other PC's when its packets came from another one (all ignored).
+        // Our build, and the other PC's when its packets came from another one (all ignored).
         bool otherBuild = l.otherBuildAgeMs < 3000;
-        Add(otherBuild ? kBad : kGrey, L"Build %08x", l.build);
+        Add(otherBuild ? kBad : kGrey, L"Version %hs   build %08x", kModVersion, l.build);
         if (otherBuild) {
             if (l.otherBuild)
                 Add(kBad, L"Other PC: build %08x (link v%u), not the same", l.otherBuild, l.otherVersion);

@@ -1,4 +1,4 @@
-"""Build the folder to copy to the second PC (the "friend" side of a co-op session).
+"""Build the mod package, the same one for both players (your pick 2026-12-23: a release, named by its version).
 
 Usage: py tools/package_friend.py <host ip> [host port=27701]   (Radmin VPN / IP)
        py tools/package_friend.py steam [<host SteamID64>]      (Steam: Join Game, or that account directly)
@@ -9,7 +9,7 @@ Also copies the host's KH2 save container (read only) to host-save/, for the
 friend to re-key with Julumisan/kh-pc-save-transfer (MIT; script reviewed
 2026-10-05: local only, backs up their container first).
 
-Creates dist/friend-pc/ with:
+Creates dist/kh2-coop-release-<version>/ (the version: kModVersion in src/dll/common.hpp, raised for each package) with:
   KH2 Coop/        the OpenKH mod (mod.yml + kh2coop.dll + P_EX100.mset + W_EX010.mset + title label textures +
                    cmd_other_sora.yml, a 03system.bin patch Mods Manager's Build applies + Send logs.bat, which
                    zips the friend's newest logs onto its Desktop + Roxas's package when built: roxas/ and
@@ -25,11 +25,14 @@ then copy the folder again.
 import hashlib
 import ipaddress
 import pathlib
+import re
 import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DLL = ROOT / "build" / "Release" / "kh2coop.dll"
+VERSION = re.search(r'kModVersion\[\] = "([^"]+)"', (ROOT / "src/dll/common.hpp").read_text(encoding="utf-8"))[1]
+NAME = f"kh2-coop-release-{VERSION}"
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
 SAVES = pathlib.Path.home() / "Documents/My Games/KINGDOM HEARTS HD 1.5+2.5 ReMIX/Steam"
 
@@ -93,15 +96,19 @@ DIRECT_COPY=1
 ; no longer set here: they follow DEV_LOGS in kh2coop_player.ini (1 = on, the default; 0 = play mode, small logs).
 """
 
-INSTALL = """KH2 Coop: second PC setup (test build {build})
-=======================================================
+INSTALL = """KH2 Coop {version}: setup, the same for both players (build {build})
+=====================================================================
 
 Roxas: the joining player now plays as Roxas, in both games; the host stays Sora.
 His files are in the "KH2 Coop" folder (roxas\\ and roxas_objentry.yml) and reach the
 game only through Mods Manager's Build: both players click Build after copying the
 folder, or that PC shows the joining player as Sora.
 
-New in this build (2026-12-23)
+New in this version (2026-12-23)
+- Over Radmin VPN or a local network, both of you now need the same JOIN_CODE in
+  kh2coop.ini: nobody else on that network can join or take your place. Over Steam
+  nothing changes.
+- If the game crashes, its log says more about where. F3 shows the mod's version.
 - The game no longer crashes in Halloween Town when the Host uses Limit Form with Jack
   in the party, nor when saving into a full co-op save file.
 - A short stutter of one game no longer leaves the other player alone at a Game Over or
@@ -146,11 +153,14 @@ Who hosts (picked in game, the same files on both PCs)
   Host in the Steam overlay while still on the title screen, then LOAD (CO-OP). They play
   Roxas.
 - The Client, over Radmin VPN: the Host's IP in LOCAL_IP. The Host leaves LOCAL_IP empty.
+  Both write the same JOIN_CODE (6 characters or more; a few words are fine).
 - The role holds until the game is closed. To swap, both close the game.
 
 Switching connection later
 Open kh2coop.ini with Notepad and change PEER=steam to PEER=local (Radmin VPN) or
-back. The host switches too (the CONNECT line at the top of their start_host.bat).
+back, on both PCs. With PEER=local, fill in JOIN_CODE too: agree on one between you (not
+in a public chat) and write it the same on both PCs, capitals included. An update
+replaces kh2coop.ini, so note it down. F3 in the game shows what is missing.
 
 The title menu: two kinds of saves
 - LOAD (CO-OP): your co-op save file, the mod on, playing together with the host.
@@ -296,10 +306,13 @@ def main():
                   "; for Join Game (Steam overlay, right-click the host, Join Game) or the host's Invite to Game.\n"
                   f"STEAM_ID={steam_id}\n"
                   "; PEER=local: the Host's IP (its Radmin VPN or local network address); EMPTY on the Host's PC\n"
-                  f"LOCAL_IP={local_ip}\n")
+                  f"LOCAL_IP={local_ip}\n"
+                  "; PEER=local: a code you two agree on, the SAME on both PCs, 6 characters or more (a few words are\n"
+                  "; fine). Without it nobody can join; it is never sent and never in the logs.\n"
+                  "JOIN_CODE=\n")
     if not DLL.exists() or not MINHOOK_LICENSE.exists():
         raise SystemExit("build first: py tools/deploy.py")
-    out = ROOT / "dist" / "friend-pc"
+    out = ROOT / "dist" / NAME
     if out.exists():
         shutil.rmtree(out)
     (out / "KH2 Coop").mkdir(parents=True)
@@ -334,7 +347,7 @@ def main():
     shutil.copy2(MINHOOK_LICENSE, out / "licenses" / "MinHook-LICENSE.txt")
     build = hashlib.sha256(DLL.read_bytes()).hexdigest()[:12]
     (out / "kh2coop.ini").write_text(INI.format(connection=connection), encoding="utf-8")
-    (out / "INSTALL.txt").write_text(INSTALL.format(where=where, via=via, build=build), encoding="utf-8")
+    (out / "INSTALL.txt").write_text(INSTALL.format(where=where, via=via, build=build, version=VERSION), encoding="utf-8")
     print(f"{out}  (kh2coop.dll sha256 {build}...)")
 
 

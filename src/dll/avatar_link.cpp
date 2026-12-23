@@ -131,8 +131,8 @@ constexpr std::uint32_t CompileTimeId() {
     return h;
 }
 
-// The build ID: the first 4 bytes of this DLL file's SHA-256, the hash the friend package is named by
-// (tools/package_friend.py), so any change to the DLL changes it (TODO 8.6).
+// The build ID: the first 4 bytes of this DLL file's SHA-256, so any change to the DLL changes it (TODO 8.6). The hash
+// also names its symbols (tools/deploy.py) and stands in the package's INSTALL.txt.
 std::uint32_t FileBuildId() {
     HMODULE self = nullptr;
     wchar_t path[MAX_PATH];
@@ -152,7 +152,7 @@ std::uint32_t FileBuildId() {
         Log("avatar link: cannot hash kh2coop.dll; the build ID falls back to the compile time");
         return CompileTimeId();
     }
-    Log("avatar link: kh2coop.dll sha256 %02x%02x%02x%02x%02x%02x... (the friend package's name)", d[0], d[1], d[2],
+    Log("avatar link: kh2coop.dll sha256 %02x%02x%02x%02x%02x%02x...", d[0], d[1], d[2],
         d[3], d[4], d[5]);
     return (std::uint32_t{d[0]} << 24) | (std::uint32_t{d[1]} << 16) | (std::uint32_t{d[2]} << 8) | d[3];
 }

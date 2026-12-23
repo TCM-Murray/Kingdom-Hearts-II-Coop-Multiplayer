@@ -943,7 +943,7 @@ extern "C" __declspec(dllexport) void OnInit(const wchar_t* modFolder) {
     OpenLogNextToDll();
     HMODULE exe = GetModuleHandleA(kExeName);
     g_exeBase = reinterpret_cast<std::uintptr_t>(exe);
-    Log("kh2coop slice 3d loaded (pid %lu). mod folder: %ls", GetCurrentProcessId(), modFolder ? modFolder : L"(null)");
+    Log("kh2coop %s loaded (pid %lu). mod folder: %ls", kModVersion, GetCurrentProcessId(), modFolder ? modFolder : L"(null)");
     // How the game was started (Steam's Join Game on a closed game starts it with the host's connect text).
     const wchar_t* commandLine = GetCommandLineW();
     const wchar_t* args = std::wcsstr(commandLine, L".exe\"");
