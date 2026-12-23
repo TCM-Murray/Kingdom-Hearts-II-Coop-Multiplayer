@@ -25,11 +25,11 @@ Usage: py tools/test_new_game.py <case> [<case> ...]   (each case in a fresh cop
             record, slot 60 empty; TODO 1.237): save 59 loaded, a save into slot 60 through the game's own save menu.
             It is refused with the game's message, no save changes, the game goes on, and a save over slot 59 works.
   moved     [normal run] the co-op saves still in the old folder (a copy of the bench's file), the new folder and its
-            parent missing: LOAD (CO-OP) moves them, the list opens (screenshot); the new file and the old one's backup are
+            parent missing: LOAD (CO-OP) moves them and save 10 loads into its room; the new file and the old one's backup are
             byte for byte the old file. A second launch opens the new file and moves nothing. A third, with the new file taken
             away [FORCED FAILURE CASE]: refused, no empty list started, the backup unchanged.
   move_fail [FORCED FAILURE CASE] the same with a file where the new folder should go, so it can't be made: LOAD (CO-OP)
-            opens the old folder's saves, which stay as they were.
+            opens the old folder's saves (save 10 loads), which stay as they were.
   where     [normal run] no test folder at all: the title only, nothing opened. The log names the real Documents folder; your
             real co-op file is where it was, unchanged, and nothing was made in Documents.
   reopen    [normal run] list, then a second launch: the game-made file is opened by name, unchanged.
@@ -355,14 +355,18 @@ def run(case, coop_dir, tag=None, before=None, old=None):
             return checks
         if case in ("moved", "move_fail"):
             mark, first = c.mark(), tag != "moved_second"
-            scene.open_save_list(c.game, coop=True)
-            if tag == "moved_gone":
+            if tag != "moved_gone":  # a save from the list, not only the file opened
+                scene.load_slot(c.game, 10, (0x08, 0x00))
+                checks.append(("save 10 loads into its room, co-op on", c.room() == (0x08, 0x00)
+                               and any("now use the co-op save file" in line for line in c.since(mark))))
+            else:
+                scene.open_save_list(c.game, coop=True)
                 checks.append(("the missing file is refused", wait_log(c, mark, "no empty list is started")))
                 checks.append(("nothing was made", not os.path.exists(path)))
                 checks.append(("the backup is still the old one", sha(os.path.join(old, BACKUP)) == before))
                 return checks
             checks.append(("the saves were opened", wait_log(c, mark, "co-op save: opened")))
-            print("  screenshot:", shot(c, tag, "save_list"))
+            print("  screenshot:", shot(c, tag, "loaded"))
             said = "".join(c.since(mark))
             if case == "move_fail":
                 checks.append(("the move failed and said so", "could NOT be moved" in said))
