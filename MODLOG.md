@@ -7015,4 +7015,6 @@ and the crash log now, then a package; the game's version check, hiding personal
     'Awake' (68) four times: the hit came (0 damage, reaction 4), its knockback dropped by our own rules: once 'the host's script holds our Sora', three times 'the press came first' (TODO 1.445, F1560).
   - **Your report: the camera now and then stays in one spot during play, more often over time (TODO 1.446).** Not in the logs: outside RCs and scenes the camera isn't logged. The 766 'rc camera' lines of tonight's four logs and the last 160 kept ones
     show no camera standing still while its Sora moved (only the 5 s after an RC). Ghidra: the camera's modes and what ends each (L2483); at 120 FPS its smoothing gets stiffer, it doesn't stop.
+    Your answers: frozen, the right stick doesn't turn it; the lock-on may be up; in fights in tight spaces, at walls and mostly at their ends; one player at a time. So the camera's wall check first (L2484). The other player's body isn't
+    one of the blockers it looks for (no type 18 collision on Sora's or Roxas's body), and our code touches the camera only in grabs, RCs and Mickey's rescue.
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.

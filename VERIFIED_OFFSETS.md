@@ -3371,6 +3371,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A scene's walker follows the ground:** (L2476): Confirmed: see F1541 and F1542.
 - **A scene's floor switch:** (L2477): Confirmed: the switch and the fall, see F1543 and F1544. The rest: the play command `exe+0x2D2160` sets the bit as it makes the actor, `exe+0x2D09A0` is command 0x0C's handler, `exe+0x3BA940` tests the bit. Source: Ghidra, 2026-12-22. To verify: a hook on `exe+0x2D09A0` that logs actor and flag.
 - **The field camera's modes:** (L2483): `exe+0x166100` updates the camera (`exe+0x718C60`) only while no shot runs (`exe+0xAC1528` = 0), by its mode at +0x48: 0 follows Sora, 1 first person, 2 lock-on (until `exe+0x176A00`), 3 watches an actor (F390) until it is gone or Sora can act again (+0x18C & 0x1C), 4 stays on a talk's spot, 7 scope. Any of 2, 3, 4 or a shot left on would hold it. Source: Ghidra 2026-12-23 (TODO 1.446). To verify: read +0x48 and `exe+0xAC1528` while the camera is stuck.
+- **What blocks the field camera:** (L2484): `exe+0x164940` checks the line from the look-at point to the eye against the room's camera collision (`exe+0x171210`) and the spheres of actors with a type 18 collision (`exe+0x3B3E90`), and puts the eye at the hit. 15 of 2,238 models have type 18, mostly big bosses; no Sora or Roxas. Source: Ghidra and a model scan, 2026-12-23. To verify: log the eye and the hit while the camera is stuck.
 
 ### Title, saves and story progress
 
