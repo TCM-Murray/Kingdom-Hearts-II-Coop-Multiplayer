@@ -6874,3 +6874,14 @@ Your picks: Roxas only; an animation lasts until the end of the shot, then the s
   - Your friend's `cutscene_moves.txt`: your 10 lines unchanged and 24 new ones (`tt_event_002`, `tt_event_007`), all valid, each on a real shot. Drawn with the
     editor: right. In 2741 to 2816 (the first game's Sora) the second player shows as a second young Sora. Not put into the mod yet.
 - **Docs touched:** TODO 1.429, 1.430, 5.42, What's next, After the Alpha; VERIFIED_OFFSETS F1550, L2479 new; DECISIONS' two waiting rows; README's counts.
+- **Your four answers (2026-12-23): the package, your friend's cutscene file in it, the extra test, the padlock; the camera after the Alpha.**
+  - Your friend's `cutscene_moves.txt` is the mod's now (bdc36fb), on this PC and in the package.
+  - Extra test, `talk_events --together` (82b8a3d), both players in Shang's list before either picks, on `cfdaa3e4eaea`: with either player first the pick waits,
+    nobody goes in alone, and both enter after the second. No crash. Both runs ended in FAIL only by the weapon picks' own check (host's line 0, friend's line 0),
+    taken out for this case since; not run again. The one still in the list sees no waiting line until it closes.
+  - `friend-pc-cfdaa3e4eaea.zip`, 73.33 MB: against the last one only the DLL, `cutscene_moves.txt` and INSTALL.txt differ. Its 'New in this build' was from
+    2026-10-12: rewritten (0694751).
+  - Editor: the padlock (a click on the stage no longer picks another character; the mouse still moves the selected one). Seen in the panel's pictures: the
+    padlock open and shut, 'Only this shot' ticked from the start, still ticked in the next shot, staying off once unticked. Dragging with the padlock shut not
+    tried: it needs the real mouse. `cutscene-editor-0694751-uncommitted.zip`.
+- **Docs touched:** TODO 1.429, 5.42, What's next, After the Alpha; DECISIONS' editor row.
