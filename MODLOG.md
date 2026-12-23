@@ -7036,3 +7036,6 @@ and the crash log now, then a package; the game's version check, hiding personal
   - Commits: 0751dcb (5.46), 9c59b99 (5.47), 2937796 (1.444), 81803b2 (1.445), each compiled by itself. Debt counts (HEAD before -> now): `__try` 388 (=), hooks 199 (=), `shortcut:` 78 (=), lines 60,919 -> 61,025.
   - This PC has `9f5757bc5a75` installed: it doesn't link with your friend's `0.1.0-pre1`. deploy.py's reminder to Build is only about a comment changed in `cmd_other_sora.yml`: no Build needed.
   - Touched: TODO 1.444, 1.445, 5.45, 5.46, 5.47, 7.6; VERIFIED_OFFSETS F1555, F1558, F1560 to F1563, L199.
+- **Package `0.1.0-pre2` (you asked for it):** `dist/kh2-coop-release-0.1.0-pre2.zip` (73 MB), the same for both players, DLL `4a56eeb9e7ae`, installed on this PC. Against `0.1.0-pre1` only the DLL and INSTALL.txt differ.
+  - No new bench: against the benched `9f5757bc5a75` the code and data are the same bytes; only the version's last digit and 12 bytes of build time stamps differ.
+  - INSTALL.txt: what's new, and what to look at in the next run (fights that end in a scene, the Gummi missions, the wardrobe, the stuck camera). Not pushed.
