@@ -70,6 +70,7 @@
 #include "common.hpp"
 #include "game.hpp"
 #include "link_menu.hpp"
+#include "liveness.hpp"
 #include "scene_sync.hpp"
 
 namespace kh2coop {
@@ -116,6 +117,13 @@ using PFN_IconLoad = void(__fastcall*)(std::uint32_t);
 constexpr std::uint8_t kItemRecordBytes[] = {0x48, 0x8B, 0x15, 0xC9, 0x19, 0x64, 0x02, 0x45, 0x33, 0xC0};
 using PFN_ItemRecord = std::uintptr_t(__fastcall*)(std::uint32_t);
 using PFN_Message = std::uintptr_t(__fastcall*)(std::uint32_t);
+// (class, crown): every frame for a standing Puzzle Piece crown; with our Sora at it, the pickup (from exe+0x41ADD6 on).
+constexpr std::uintptr_t kCrownUpdate = 0x41AD30;
+constexpr std::uint8_t kCrownUpdateBytes[] = {0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x50, 0x48, 0x8B, 0x35};
+using PFN_CrownUpdate = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
+constexpr std::uintptr_t kInfoLine = 0x1595D0;    // (text): a line into the item window's queue
+constexpr std::uintptr_t kEffectFade = 0x2BE6A0;  // (effect, frames): ends it
+constexpr std::uintptr_t kCrownShine = 0xBF8, kCrownPiece = 0xC00;  // effect*; row*: u8 picture, u8 piece, u16 message
 constexpr std::uintptr_t kChestRow = 0xC00, kChestFlags = 0x120, kChestStateList = 0x540;
 constexpr std::uint32_t kChestOpened = 0x20;
 constexpr int kMotionOpening = 0x99;
@@ -204,6 +212,7 @@ PFN_CommitLocation g_commit = nullptr;
 PFN_ItemAdd g_itemAdd = nullptr;
 PFN_ChestTake g_chestTake = nullptr;
 PFN_InfoBar g_infoBar = nullptr;
+PFN_CrownUpdate g_crownUpdate = nullptr;
 PFN_OpenChest g_openChest = nullptr;
 PFN_SetMotion g_setMotion = nullptr;
 PFN_ChestState g_chestState = nullptr;
@@ -765,16 +774,51 @@ Gap CompareFlags() {
     return g;
 }
 
-// Friend: our pieces while the host's block lacks one of them. Not while our save may be another playthrough's.
-void SendPieces() {
+// A standing crown whose piece the other player just took goes as if our Sora had touched it: message, burst, gone (your
+// pick 2026-12-23, TODO 5.43). The game itself looks at the piece's bit only when it places the crown (F1511).
+void __fastcall HookCrownUpdate(std::uintptr_t cls, std::uintptr_t crown) {
+    std::uintptr_t row = 0, shine = 0;
+    std::uint8_t picture = 0, piece = 0;
+    std::uint16_t message = 0;
+    std::uint32_t handle = 0;
+    const bool read = g_on && CoopActive() && ReadAny(crown + kCrownPiece, &row) && row && ReadAny(row, &picture) &&
+                      ReadAny(row + 1, &piece) && ReadAny(row + 2, &message) && ReadAny(crown, &handle);
+    const std::uint32_t bit = picture * 64u + piece;
+    if (!read || bit >= kPiecesSize * 8 || !Has(reinterpret_cast<const std::uint8_t*>(Save() + kPiecesOffset), bit) ||
+        !live::ActorStaying(crown)) {
+        g_crownUpdate(cls, crown);
+        return;
+    }
+    const std::uintptr_t object = Decode(handle);
+    if (!object) return;
+    if (const std::uintptr_t text = reinterpret_cast<PFN_Message>(ExeBase() + game::kMessage)(message))
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + kInfoLine)(text);
+    if (ReadAny(crown + kCrownShine, &shine) && shine)
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, float)>(ExeBase() + kEffectFade)(shine, ReadExe<float>(kBlend));
+    *reinterpret_cast<std::uintptr_t*>(crown + kCrownShine) = 0;
+    reinterpret_cast<std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, std::uint8_t, std::uint32_t, std::uintptr_t)>(
+        ExeBase() + game::kEffectStart)(crown, 1, 1, 0, 0);
+    (*reinterpret_cast<void(__fastcall***)(std::uintptr_t, std::uintptr_t)>(object))[7](object, crown);  // its removal
+    Log("story sync: the crown of puzzle piece %u/%u here is gone: the other player took it", picture, piece);
+}
+
+// Friend: the host's pieces into our save as they come, and ours to the host while its block lacks one of them. Not while
+// our save may be another playthrough's.
+void SharePieces() {
     static int lastLacks = 0;
-    if (g_frame % kChestResendFrames != 0 || !InRoom() || !g_haveHost || GetTickCount64() - g_hostAt >= kFreshMs ||
+    if (g_frame % kCompareFrames != 0 || !InRoom() || !g_haveHost || GetTickCount64() - g_hostAt >= kFreshMs ||
         !SaveReady() || g_leftToLoad || CompareFlags().ours > kExtraFlags)  // compared now: CheckSave's answer is older
         return;
-    PiecesPacket p {kMagic, kVersion, AvatarLinkBuild(), 3, g_hostGeneration, {}};
-    std::memcpy(p.bits, reinterpret_cast<const void*>(Save() + kPiecesOffset), kPiecesSize);
     const std::uint8_t* host = g_hostBlock + InBlock(kPiecesOffset);
-    int lacks = 0;
+    std::uint8_t* ours = reinterpret_cast<std::uint8_t*>(Save() + kPiecesOffset);
+    int lacks = 0, added = 0;
+    for (std::uint32_t i = 0; i < kPiecesSize; ++i) {
+        added += Bits(host[i] & ~ours[i] & 0xFFu);
+        ours[i] |= host[i];
+    }
+    if (added) Log("story sync: %d puzzle piece(s) of the host's added to our save", added);
+    PiecesPacket p {kMagic, kVersion, AvatarLinkBuild(), 3, g_hostGeneration, {}};
+    std::memcpy(p.bits, ours, kPiecesSize);
     for (std::uint32_t i = 0; i < kPiecesSize; ++i) lacks += Bits(p.bits[i] & ~host[i] & 0xFFu);
     if (lacks) AvatarLinkSendRaw(&p, sizeof(p));
     if (lacks != lastLacks)
@@ -1030,6 +1074,9 @@ void StorySyncInit(bool host) {
     if (!HookFunction(kOpenChest, kOpenChestBytes, sizeof(kOpenChestBytes), reinterpret_cast<void*>(HookOpenChest),
                       reinterpret_cast<void**>(&g_openChest), "OpenChest (story sync)"))
         Log("story sync: the chest open could not be hooked: a chest the other player took can give a second item");
+    if (!HookFunction(kCrownUpdate, kCrownUpdateBytes, sizeof(kCrownUpdateBytes), reinterpret_cast<void*>(HookCrownUpdate),
+                      reinterpret_cast<void**>(&g_crownUpdate), "puzzle crown update (story sync)"))
+        Log("story sync: the puzzle crowns could not be hooked: one the other player took stays until the next room load");
     if (host) {
         Log("story sync: on (host): our story progress (%u bytes, %u parts) is sent to the friend's game; the friend's "
             "chests are opened here too", kBlockSize, kParts);
@@ -1058,7 +1105,7 @@ void StorySyncFrame() {
             GiveOwed();
             GiveLate();
             ResendMine();
-            SendPieces();
+            SharePieces();
             if (g_frame % kCheckFrames == 0 && InRoom()) CheckSave();
             if (g_frame < g_noteUntil && g_frame % kNoteResendFrames == 0) SendNote();
         }
