@@ -7003,5 +7003,7 @@ and the crash log now, then a package; the game's version check, hiding personal
   - **Then the Client got the scene before the fight again (TODO 5.46).** 20:49:07.286 'the host's block 40278642 copied before our load of 08/07 (8 bytes differed: room programs 6, story flags 2)' and the room came up
     with 0/0/1 and `mu_event_112`, while the Host was in 1/0/2. At its end, 20:49:49, the move into 73/73/73 passed ('the host is in another version already'): the fight from 20:49:57. Follow loaded 1/0/2 at 20:50:01,
     `mu_event_113` played. The next block (40278643) differed by the same 8 bytes, so the first one had undone the win. The Host's log isn't here yet.
-  - 20:45:36: nothing from the Host's game for 6 s over Steam, back by itself (6.16).
+  - 20:45:36: nothing from the Host's game for 6 s over Steam, back by itself: from your PC, not the mod (your word; 6.16).
+  - The second morale mission (`MU02_MS103B`, kh2coop_11584) ended for both at 19:59:48 (1.426).
+  - Your word: Shang's missions (1.429) and the exit at the top of the climb (1.430) wait for both of you.
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.
