@@ -6999,4 +6999,9 @@ and the crash log now, then a package; the game's version check, hiding personal
   - **Short stops in the Client's steps without a room change:** 20:29:03 (08/00) 0.13 s, 20:38:35 (08/04) 0.17 s, 20:40:37 and 20:40:40 (08/05) 0.15 and 0.17 s; cause not known (TODO 6.19).
     Three of about 6 s (20:06, 20:11, 20:15) are most likely the graphics settings being changed. The Host's game was silent for about 5 s at 20:21, not explained.
   - The cutscene at 20:32 (`mu_event_106`) ran at about 31 steps a second in both games: likely the scene's own speed.
+  - **The swarm (08/07, `MU07_MS106`), 20:47:58 to 20:49:02: won, 391 on both counters, no crash.** Your word: no issues; the mash against the Bolt Tower, twice at the same time, worked (1.197).
+  - **Then the Client got the scene before the fight again (TODO 5.46).** 20:49:07.286 'the host's block 40278642 copied before our load of 08/07 (8 bytes differed: room programs 6, story flags 2)' and the room came up
+    with 0/0/1 and `mu_event_112`, while the Host was in 1/0/2. At its end, 20:49:49, the move into 73/73/73 passed ('the host is in another version already'): the fight from 20:49:57. Follow loaded 1/0/2 at 20:50:01,
+    `mu_event_113` played. The next block (40278643) differed by the same 8 bytes, so the first one had undone the win. The Host's log isn't here yet.
+  - 20:45:36: nothing from the Host's game for 6 s over Steam, back by itself (6.16).
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.

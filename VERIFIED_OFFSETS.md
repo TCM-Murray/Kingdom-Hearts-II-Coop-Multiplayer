@@ -2115,6 +2115,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1548 | 08/03 (programs 71): exit 19 plays `mu_event_107`, which also completes the mission. In one two-PC run the Client went in first: its ending completed the Host's mission with no scene there, and the Host's game stayed stuck; the Client's waited on a black screen for the Host to change room. | Two-PC run, both logs | 2026-12-23 |
 | F1549 | Shang's mission list (08/01) ticks a mission off and refuses it while one of two menu flags is set: 3 or 6 for the first, 4 or 6 for the second, 5 or 6 for the third. Its picks run settings 47, 48 and 49, and its question starts on No. | Two-copy bench, third mission; the rest from the list's table | 2026-12-23 |
 | F1550 | A frame after Shang's mission list closes, the current HUD layer's task list is still the menu's, already freed (first word 0xEFACCAFEEFACCAFE). Opening the INFO bar (`exe+0x17B710`) then crashes at `exe+0x14F79A`, as from inside the close (F666). With that word tested first, the same pick works. | Two-copy bench: the crash, then the same steps with the test | 2026-12-23 |
+| F1555 | In one two-PC run (the swarm at 08/07, won) our story sync copied an older Host block over the Client's save right before its room load: the programs went back to 0/0/1, so the scene before the fight played again and then the fight (73/73/73). A bug in our DLL. | Two-PC run, the Client's log | 2026-12-23 |
 
 ### Menus, HUD and controller input
 
