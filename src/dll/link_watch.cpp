@@ -100,6 +100,8 @@ void LinkWatchInit(bool host) {
     Log("link watch: on: %s game counts as gone after %u s without a packet", Other(), kLostMs / 1000);
 }
 
+bool LinkWaits() { return CoopActive() && (g_state == State::kConnected || g_state == State::kLost); }
+
 bool LinkLost() { return g_state == State::kLost || g_state == State::kSolo; }
 
 namespace {

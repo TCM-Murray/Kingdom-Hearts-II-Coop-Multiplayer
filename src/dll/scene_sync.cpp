@@ -71,10 +71,13 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "follow.hpp"
 #include "game.hpp"
 #include "gummi_menu.hpp"
 #include "link_menu.hpp"
+#include "link_watch.hpp"
 #include "mission_sync.hpp"
+#include "puppet.hpp"
 #include "scene_sync.hpp"
 #include "world_sync.hpp"
 
@@ -330,6 +333,9 @@ bool SamePlace(const Place& a, const Place& b) {
 }
 
 bool PeerConnected() { return AvatarLinkPeerAgeMs() < kPeerFreshMs; }
+// For what runs in both games or in neither: a silence isn't 'gone'. Run alone, a scene's last move is refused once the
+// link is back, and that game froze.
+bool Together() { return PeerConnected() || LinkWaits(); }
 
 std::uintptr_t Desc(std::uintptr_t group) { return ReadAt<std::uintptr_t>(group + kGroupDesc); }
 std::uint16_t GroupId(std::uintptr_t group) { return ReadAt<std::uint16_t>(Desc(group) + 2); }
@@ -475,7 +481,8 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
     std::uint32_t settings = GroupSettings(group);
     Place here = Here();
     char name[5];
-    bool connected = PeerConnected();
+    bool connected = Together();
+    if (PuppetSolo() && FollowRoomChangeStarting()) return false;  // Continue Alone reloads the room: not under its scene
     // Friend: the host's FIRE. Host: the friend's Sora stands in it too (its ASK is fresh): the host's game decides.
     bool allowed = g_allowed.valid && g_allowed.group == id && SamePlace(g_allowed.where, here);
     bool both = g_host && !g_calledOff && g_peerArea.valid && g_peerArea.group == id &&
@@ -530,7 +537,7 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
         ++g_asks;
         Send(kAsk, here, id, settings, 0);
     }
-    if (g_blackOn && !g_black && !InFight()) {  // in a fight the area still waits for both to stand in it
+    if (g_blackOn && !g_black && !InFight() && !LinkLost()) {  // in a fight the area still waits for both to stand in it
         g_black = true;
         g_circleArmed = false;
         // Start too: with no fight on it would open our own full menu, with every other button blocked. The other
@@ -912,9 +919,9 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
         return false;
     }
     if (!event && !moves) return false;  // no cutscene and no move to another room: not ours to share
-    if (!PeerConnected() || ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0) {
+    if (!Together() || ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0) {
         Log("scene sync: our %s runs settings %u (scene %s) here only: %s", how, settings, EventName(event, name),
-            PeerConnected() ? "a fight is on" : "no other player connected");
+            Together() ? "a fight is on" : "no other player connected");
         return false;
     }
     if (g_heldGroup != 0xFFFF) {  // one wait per game (TODO 1.270): our area waits already; this press does nothing
@@ -948,7 +955,7 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
 
 // Our player picked Proceed at a key door: true = held.
 bool HoldProceed(std::int32_t route) {
-    if (!PeerConnected()) return false;
+    if (!Together()) return false;
     if (GummiMenuPartnerThere(route)) {
         Log("scene sync: our Proceed through Gummi route %d: the other player is in that Gummi menu: straight in", route);
         return false;
@@ -1070,7 +1077,7 @@ void EventsFrame() {
             CancelMine("we left the room", false);
         else if (ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0)
             CancelMine("a fight started", true);
-        else if (!PeerConnected())
+        else if (!Together() || LinkLost())
             CancelMine("the other game went quiet", true);
         else if (g_frame - g_lastWant >= kWantEvery) {
             g_lastWant = g_frame;
@@ -1283,11 +1290,11 @@ void SceneSyncFrame() {
         bool off = !menu && circle && g_circleArmed;
         const char* why = loading                                         ? "a room load started"
                           : g_heldGroup == 0xFFFF                         ? "our Sora is no longer in the area"
-                          : !PeerConnected()                              ? "the other game is gone"
+                          : LinkLost()                                    ? "the other game is gone"
                           : InFight()                                     ? "a fight started"
                           : off                                           ? "our player called it off"
                                                                           : nullptr;
-        if (why) EndBlack(why, off && !loading && g_heldGroup != 0xFFFF && PeerConnected() && !InFight(), loading);
+        if (why) EndBlack(why, off && !loading && g_heldGroup != 0xFFFF && !LinkLost() && !InFight(), loading);
         else if (!MenuLately()) KeepInfo(7);
     } else if (!loading && !MenuLately() && g_heldGroup != 0xFFFF) {
         KeepInfo(12);  // our wait in a fight: no black screen, nothing to call off
