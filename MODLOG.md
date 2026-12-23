@@ -7013,4 +7013,6 @@ and the crash log now, then a package; the game's version check, hiding personal
     1.30 to 1.33 s long, 1.05 to 1.07 s of it in motion 253 (eight of nine), with 0 to 7 presses sent meanwhile: the script's 64 frames with no press counted (F1559). In the log of 2026-11-01 (host kh2coop_22300) such repeats ran.
     `66c8d91` (2026-12-07) refuses repeats while held; the Host's log, not here yet, should say 'the friend's repeat of command 53 ... not run'. TODO 1.444.
     'Awake' (68) four times: the hit came (0 damage, reaction 4), its knockback dropped by our own rules: once 'the host's script holds our Sora', three times 'the press came first' (TODO 1.445, F1560).
+  - **Your report: the camera now and then stays in one spot during play, more often over time (TODO 1.446).** Not in the logs: outside RCs and scenes the camera isn't logged. The 766 'rc camera' lines of tonight's four logs and the last 160 kept ones
+    show no camera standing still while its Sora moved (only the 5 s after an RC). Ghidra: the camera's modes and what ends each (L2483); at 120 FPS its smoothing gets stiffer, it doesn't stop.
   - New on the After the Alpha list, your asks: the settings files in Documents, the Journal's Character Links (L2482), the Client taking over as the Host.
