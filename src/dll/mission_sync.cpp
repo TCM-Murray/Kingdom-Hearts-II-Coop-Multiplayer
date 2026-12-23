@@ -43,6 +43,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
+#include "link_watch.hpp"
 #include "puppet.hpp"
 #include "world_census.hpp"
 
@@ -482,8 +483,8 @@ void SendState() {
 }
 
 // ---- friend ----
-bool HostOwnsHere() {
-    if (!g_on || g_host || !g_haveHost || GetTickCount64() - g_hostAt > kFreshMs) return false;
+bool HostOwnsHere(bool throughSilence = false) {
+    if (!g_on || g_host || !g_haveHost || (!throughSilence && GetTickCount64() - g_hostAt > kFreshMs)) return false;
     const Packet& h = g_hostPacket;
     if (!h.present || (h.flags & kEnded)) return false;
     std::uintptr_t exe = ExeBase();
@@ -1069,7 +1070,7 @@ void MissionSyncOnPacket(const char* buf, int n) {
     g_hostAt = GetTickCount64();
 }
 
-bool MissionSyncHostOwnsHere() { return HostOwnsHere(); }
+bool MissionSyncHostOwnsHere() { return HostOwnsHere(LinkWaits()); }  // a silence isn't 'gone'
 
 void MissionSyncDebugDrop(int count) { g_debugDrop = count; }
 

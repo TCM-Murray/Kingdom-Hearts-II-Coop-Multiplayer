@@ -147,6 +147,7 @@ struct PosePacket {        // kMickeyPose, every frame while the sender's Mickey
 #pragma pack(pop)
 
 constexpr std::uint32_t kPeerSilentMs = 5000;     // a held loser gives up waiting (the normal Game Over)
+constexpr std::uint32_t kRescueSilentMs = 10000;  // over the link's own stalls (up to 7 s)
 
 using PFN_Ctor = int*(__fastcall*)(int*, std::intptr_t, int);
 using PFN_Void = void(__fastcall*)();
@@ -886,6 +887,18 @@ void MickeySyncFrame() {
     if (!g_on) return;
     ++g_frame;
     __try {
+        if (g_rescue && g_theirMickey && AvatarLinkPeerAgeMs() > kRescueSilentMs) {
+            // Only the winner's game ends a rescue: without it our Sora lay at 0 HP for good, and no screen of ours opens then.
+            Log("mickey: no word from the other player's game for %u s in the middle of its rescue: ended as at Mickey's last HP",
+                kRescueSilentMs / 1000);
+            Packet end{};
+            end.type = kRevived;
+            end.epoch = g_handled[kRevived] + 1;
+            end.value = kByLastHp;
+            const std::uint32_t handled = g_handled[kRevived];
+            OnEvent(end);
+            g_handled[kRevived] = handled;  // the winner's own can still come, if its game is back
+        }
         // A room change or a load (Continue reloads the same room): this Game Over and rescue are over.
         std::uint8_t room[2] = {ReadExe<std::uint8_t>(game::kNow), ReadExe<std::uint8_t>(game::kNow + 1)};
         bool inField = ReadExe<std::uint8_t>(game::kInField) != 0;

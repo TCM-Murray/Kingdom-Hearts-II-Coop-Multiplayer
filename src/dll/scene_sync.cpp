@@ -626,7 +626,7 @@ void EndCommand(int slot, std::uint64_t* args) {
         g_realEnd[slot](args);
         if (!g_sentEnd.valid || !SamePlace(g_sentEnd.where, here)) {  // this mission's first ending
             g_sentEnd = {here, slot, arg, ++g_seq, true};
-            bool told = PeerConnected();
+            bool told = Together();  // sent again for 10 s: in a silence the friend's game leaves its own failure out
             if (told) Send(kEnd, here, static_cast<std::uint16_t>(slot), arg, g_sentEnd.seq);
             Log("scene sync: our mission script ended the fight: %s (argument %u) in 0x%02X/0x%02X programs %u/%u/%u; "
                 "%s", kEnds[slot].name, arg, here.world, here.room, here.programs[0], here.programs[1],
@@ -634,7 +634,8 @@ void EndCommand(int slot, std::uint64_t* args) {
         }
         return;
     }
-    if (!PeerConnected()) {
+    // Not our failure in a silence: it left us alone at a Game Over whose choice is the host's, for good.
+    if (!PeerConnected() && !(slot == kFailedSlot && LinkWaits() && MissionSyncHostOwnsHere())) {
         Log("scene sync: our mission script ended the fight: %s (argument %u); no host connected", kEnds[slot].name, arg);
         g_realEnd[slot](args);
         return;

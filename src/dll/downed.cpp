@@ -72,6 +72,7 @@
 #include "common.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "link_watch.hpp"
 #include "liveness.hpp"
 #include "puppet.hpp"
 #include "shared_move.hpp"
@@ -187,7 +188,8 @@ int ReviveHp(int maxHp) {
 // The other player is in our room with a live Sora that isn't down or dead.
 bool PartnerUp() {
     PeerPose p;
-    if (!AvatarLinkPeerNow(p) || !p.hasActor) return false;
+    // A silence isn't 'gone' (LinkWaits): a lethal hit in one was a Game Over for this player alone.
+    if (!(LinkWaits() ? AvatarLinkPeerLast(p) : AvatarLinkPeerNow(p)) || !p.hasActor) return false;
     if (p.world != ReadExe<std::uint8_t>(game::kNow) || p.room != ReadExe<std::uint8_t>(game::kNow + 1)) return false;
     return !p.downed && p.hp > 0;
 }
