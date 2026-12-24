@@ -119,6 +119,9 @@ bool GrabSyncCopyPlacesItself();
 // (the motion mirror's): that capture moves it, as the host's moves theirs, not the host's pose 3-4 frames late (the
 // landing's ~800 units a frame left it off-screen, bench 2026-12-03; TODO 1.171).
 bool GrabSyncJumpCaptureMovesCopy(std::uintptr_t copy);
+// Friend, world_mirror.cpp: the room's pieces were just put right after a load of ours: our Sora goes where the host's
+// script last placed the players in this load of its room (`instance`), if it did (TODO 1.456).
+void GrabSyncArenaAgain(std::uint16_t instance);
 // Friend, the same jump: the host's last fly (1/58: no gravity or floor) and facing (1/79) on that copy too, as the
 // host's Sora has them (without them the copy sank and turned back, bench 2026-12-03). Bits: 1 the fly ran, 2 facing.
 int GrabSyncJumpCopyCalls(std::uintptr_t copy);

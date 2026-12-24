@@ -88,7 +88,7 @@ void Send(const char* scene) {
     strncpy_s(p.scene, scene, _TRUNCATE);
     // Once, over the reliable channel. A late one is still right: the scene the friend plays then is the host's skipped
     // chain (a lost one left the friend's scene to end by itself and its move refused: black screen, session 20).
-    AvatarLinkSendReliable(&p, sizeof(p));
+    AvatarLinkSendReliable(&p, sizeof(p), kMustArrive);
 }
 
 // The menu asks only while the scene is playing past its first frames, with no skip pending.

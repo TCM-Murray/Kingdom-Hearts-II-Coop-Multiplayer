@@ -603,10 +603,21 @@ void Queue(const Event& e, std::uintptr_t actor = 0) {
     q.frame = g_mirrorFrame;
 }
 
+// Told once and holding until the room's next load: a room piece hidden / shown, Final Xemnas's Escablade buildings (F1103),
+// a vacuum's end, the end of an RC's stop of everyone. Lost, the friend's Sora fell, was pulled or stood frozen (TODO 1.456).
+// How long such a call is kept (0: the link's 10 s). The pieces leave the waiting line's last places free: Oogie's belts
+// blink theirs about once a second.
+std::uint32_t KeepMs(const Event& e) {
+    if (e.table == 1 && (e.index == 36 || e.index == 37)) return kMustArrive - 1;
+    return (e.table == 1 && e.index == 264) || (e.table == 2 && e.index == 78) || (e.table == 6 && e.index == 47) ? kMustArrive : 0;
+}
+
 void SendQueued() {
     char buf[sizeof(Packet) + kPerPacket * sizeof(Event)];
     Packet p{kMagic, kVersion, AvatarLinkBuild(), 0};
     int n = 0;
+    std::uint32_t keep = 0;
+    bool more = false;
     for (int i = 0; i < 128 && n < kPerPacket; ++i) {  // oldest first
         Queued& q = g_queue[(g_queueNext + i) % 128];
         if (!q.e.id || q.sent) continue;
@@ -617,6 +628,9 @@ void SendQueued() {
             if (q.e.netId) q.actor = 0;
             else if (g_mirrorFrame - q.frame < 6) break;
         }
+        more = n && KeepMs(q.e) != keep;
+        if (more) break;  // those go in messages of their own, in the same order
+        keep = KeepMs(q.e);
         std::memcpy(buf + sizeof(Packet) + n * sizeof(Event), &q.e, sizeof(Event));
         q.sent = 1;
         ++n;
@@ -626,7 +640,8 @@ void SendQueued() {
     std::memcpy(buf, &p, sizeof(p));
     // Default give-up (the link's 10 s): an effect's end must still come late; a call for another room instance is
     // refused by the friend's number check.
-    AvatarLinkSendReliable(buf, static_cast<int>(sizeof(Packet) + n * sizeof(Event)), 0, kStreamWorld);
+    AvatarLinkSendReliable(buf, static_cast<int>(sizeof(Packet) + n * sizeof(Event)), keep, kStreamWorld);
+    if (more) SendQueued();
 }
 
 // Friend: our actor at the host caller's address, for a call with no bound copy of its own (one made in the same
@@ -2684,6 +2699,7 @@ void RoomPartsFrame() {
     // Not beside the host yet, or its data is of another try of the room: later (its next load forgets these).
     if (!WorldSyncHostPresent() || !WorldSyncHostInstanceNow(g_partsInstance)) return;
     g_partsDue = 0;
+    bool fixed = false;
     for (std::uint32_t part = 0; part < 64; ++part) {
         const std::uint64_t bit = 1ull << part, now = ReadExe<std::uint64_t>(kRoomParts);
         const bool hide = (g_partsHid & now & bit) != 0;
@@ -2696,10 +2712,12 @@ void RoomPartsFrame() {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return;
         }
+        fixed = true;
         if (g_partsFixed++ < 40)
             Log("world mirror: room piece %u %s, as in the host's game: its call came before our room was ready (TODO "
                 "1.233)", part, hide ? "hidden" : "shown");
     }
+    if (fixed) GrabSyncArenaAgain(g_partsInstance);
 }
 }  // namespace
 

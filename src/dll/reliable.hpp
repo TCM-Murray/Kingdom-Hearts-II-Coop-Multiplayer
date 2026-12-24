@@ -44,8 +44,8 @@ public:
     // bytes. First sends and first resends never wait for it. Small messages, those with their own give-up and the
     // window's first 32 may borrow down to -debt bytes; the others go oldest first while the balance is above 0.
     // TODO 1.351: a fixed 50 ms resend of a full window was ~2.6 MB/s, ten times what Steam sends (L2181).
-    // Messages with their own give-up (an RC press, a motion batch) share ownBytesPerSec instead, so neither kind can
-    // hold the other's resends back (the advisor's case in reliable_test).
+    // Messages with a shorter give-up of their own (an RC press, a motion batch) share ownBytesPerSec instead, so neither
+    // kind can hold the other's resends back (the advisor's case in reliable_test).
     void Budget(std::uint32_t bytesPerSec, std::int32_t burst, std::int32_t debt, std::uint32_t ownBytesPerSec) {
         rate_ = bytesPerSec;
         ownRate_ = ownBytesPerSec;
@@ -67,6 +67,7 @@ public:
             Enter(data, len, giveUpMs, stream, false, 0);
             return true;
         }
+        if (waitCount_ >= kWaitSlots - spare) DropLate();
         if (waitCount_ >= kWaitSlots - spare) {
             ++refused;
             return false;
@@ -87,6 +88,7 @@ public:
     template <typename Emit>
     void Pump(std::uint32_t nowMs, std::uint32_t resendMs, std::uint32_t giveUpMs, Emit emit) {
         lastPumpMs_ = nowMs;
+        lastGiveUpMs_ = giveUpMs;
         Refill(nowMs);
         Promote(nowMs, giveUpMs);
         for (int pass = 0; pass < 2; ++pass) {  // first sends and urgent resends, then the others
@@ -100,7 +102,8 @@ public:
                 }
                 // the window's first 32 count as urgent: a missing one there holds every confirmation after it (the
                 // ack's 32 bits), and small resends behind it took the whole budget (review 2026-11-30)
-                bool urgent = s.giveUpMs || s.len <= kSmall || seq - oldest_ < 32;
+                const bool own = s.giveUpMs && s.giveUpMs < giveUpMs;  // one kept longer than usual has no such hurry
+                bool urgent = own || s.len <= kSmall || seq - oldest_ < 32;
                 if (!s.sent) {
                     s.sent = true;
                     s.again = false;
@@ -110,8 +113,8 @@ public:
                     // its first resend is free, as before the budget: one lost copy still costs only resendMs
                     if ((urgent || !s.again) != (pass == 0) || nowMs - s.lastMs < resendMs) continue;
                     if (s.again) {
-                        std::int32_t& bucket = s.giveUpMs ? ownTokens_ : tokens_;
-                        if ((s.giveUpMs ? ownRate_ : rate_) && bucket <= (urgent ? -debt_ : 0)) {
+                        std::int32_t& bucket = own ? ownTokens_ : tokens_;
+                        if ((own ? ownRate_ : rate_) && bucket <= (urgent ? -debt_ : 0)) {
                             ++deferred;
                             continue;
                         }
@@ -186,6 +189,21 @@ private:
             bytes += w.len;
         }
     }
+    // The line is full: what waited past its give-up leaves it wherever it stands. Promote looks at the head only, and a
+    // message kept longer than the others can stand there (TODO 1.456).
+    void DropLate() {
+        int kept = 0;
+        for (int i = 0; i < waitCount_; ++i) {
+            const Wait& w = wait_[(waitHead_ + i) % kWaitSlots];
+            if (lastPumpMs_ - w.sinceMs >= (w.giveUpMs ? w.giveUpMs : lastGiveUpMs_)) {
+                ++givenUp;
+                continue;
+            }
+            if (kept != i) wait_[(waitHead_ + kept) % kWaitSlots] = w;
+            ++kept;
+        }
+        waitCount_ = kept;
+    }
     void Refill(std::uint32_t nowMs) {
         std::uint32_t dt = nowMs - refillMs_;
         refillMs_ = nowMs;
@@ -202,7 +220,7 @@ private:
     int waitHead_ = 0, waitCount_ = 0;
     std::uint32_t epoch_ = 0, next_ = 1, oldest_ = 1;
     std::uint32_t last_[kStreams] = {};  // each stream's newest number
-    std::uint32_t rate_ = 0, ownRate_ = 0, refillMs_ = 0, lastPumpMs_ = 0;
+    std::uint32_t rate_ = 0, ownRate_ = 0, refillMs_ = 0, lastPumpMs_ = 0, lastGiveUpMs_ = 0xFFFFFFFFu;
     std::int32_t burst_ = 0, debt_ = 0, tokens_ = 0, ownTokens_ = 0;
 };
 

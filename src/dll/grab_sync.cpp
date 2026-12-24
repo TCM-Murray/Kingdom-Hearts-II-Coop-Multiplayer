@@ -552,8 +552,13 @@ void SendEvents(const Event* e, int n, bool reliable) {
     std::memcpy(buf, &p, sizeof(p));
     std::memcpy(buf + sizeof(Packet), e, n * sizeof(Event));
     int len = static_cast<int>(sizeof(Packet) + n * sizeof(Event));
-    if (reliable) AvatarLinkSendReliable(buf, len, 0, kStreamGrab);
-    else AvatarLinkSendRaw(buf, len);
+    if (!reliable) return AvatarLinkSendRaw(buf, len);
+    // Lost, each of these left the friend's Sora held, a die or a card, in Data Xigbar's scope, or where the arena's floor
+    // is gone (TODO 1.456).
+    bool must = false;
+    for (int i = 0; i < n; ++i)
+        must |= e[i].op == kOpRelease || e[i].op == kOpArenaPlace || e[i].op == kOpScopeEnd || (e[i].op == kOpPlayerCall && e[i].a == 1 && e[i].b == 243);
+    AvatarLinkSendReliable(buf, len, must ? kMustArrive : 0, kStreamGrab);
 }
 
 // Host: each queued scene camera gets its owner's place at the end of our frame (args[0..2] its bits, args[3] = 1) for
@@ -4740,6 +4745,34 @@ bool GrabSyncCopyHeld() {
     return copy && StillGrabbed(copy);
 }
 
+// Friend (TODO 1.456): the last place the host's script gave the players in this load of its room. The room's own start has no
+// floor once a boss has changed the arena (Data Xigbar): our Sora fell there after a reload of ours, a Continue Alone.
+struct {
+    float v[4];
+    std::uint16_t instance;
+    std::uint32_t room, epoch;  // ours when it came: the same room, and the load it was made in
+    bool valid;
+} g_arenaPlace {};
+
+void GrabSyncArenaAgain(std::uint16_t instance) {
+    if (!g_arenaPlace.valid || g_arenaPlace.instance != instance || g_arenaPlace.room != RoomNow() ||
+        g_arenaPlace.epoch == live::RoomEpoch())
+        return;
+    const std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
+    if (!sora) return;
+    g_arenaPlace.epoch = live::RoomEpoch();
+    float v[4];
+    std::memcpy(v, g_arenaPlace.v, sizeof(v));
+    __try {
+        reinterpret_cast<PFN_Vec>(ExeBase() + game::kPlace)(sora, v);
+        IdleUnlessCarpet(sora, "our Sora placed in the arena the host's script had changed before our load");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    Log("grab sync: our Sora placed at (%.0f, %.0f, %.0f), where the host's script put the players in this arena (TODO "
+        "1.456)", v[0], v[1], v[2]);
+}
+
 void GrabSyncOnPacket(const char* buf, int n) {
     if (!g_on || g_host || n < static_cast<int>(sizeof(Packet))) return;
     Packet p;
@@ -4749,6 +4782,11 @@ void GrabSyncOnPacket(const char* buf, int n) {
     for (int i = 0; i < p.count; ++i) {
         Event e;  // the calls come once each, in order (reliable grab stream)
         std::memcpy(&e, buf + sizeof(Packet) + i * sizeof(Event), sizeof(e));
+        if (e.op == kOpArenaPlace && e.netId) {
+            std::memcpy(g_arenaPlace.v, e.v, sizeof(g_arenaPlace.v));
+            g_arenaPlace.instance = e.instance, g_arenaPlace.room = RoomNow(), g_arenaPlace.epoch = live::RoomEpoch();
+            g_arenaPlace.valid = true;
+        }
         if (e.op == kOpHeldPlace) AddHeldPlace(e);
         else if (g_inboxCount < 64) g_inbox[g_inboxCount++] = {e, g_frame, 0, 0};
     }
