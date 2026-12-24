@@ -78,7 +78,7 @@ constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many fra
 // Fade-out removal (bench 2026-10-08, Ghidra exe+0x3BFD30): fade {f32 value, f32 speed per step} at +0xA08,
 // stepped by exe+0x3B77C0; once the value is 0 with +0x9B8 bit 4 set, the actor update calls class slot +0x38
 // (Shadow: exe+0x3B4700 ends the AI script, sets +0x120 bit 28), then the removal check and disposal.
-constexpr std::uintptr_t kActorFade = 0xA08;
+using game::kActorFade;
 
 constexpr std::uint32_t kMagic = 0x5732484B;  // "KH2W"
 constexpr std::uint16_t kVersion = 9;  // v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
