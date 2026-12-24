@@ -3880,6 +3880,22 @@ void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uin
     FollowerAfterCall(table, index, args, result);
 }
 
+// Host: the friend went down on a ride it steers (a claymore): the ride's thread would run its full time with the copy on
+// it (TODO 1.364). Ended here, and the copy freed as a second capture is: the claymore lets go once its capture is over.
+// Only a steered ride: other holds' threads carry their RC's payoff.
+static void EndDownedRide(std::uintptr_t copy) {
+    PeerPose peer{};
+    std::uintptr_t thread = 0;
+    if (!g_grab || !g_rideSteered || !copy || !AvatarLinkPeerNow(peer) || !peer.downed ||
+        !ReadAny(copy + game::kActorHook, &thread) || !thread || thread != g_rideThread)
+        return;
+    std::int32_t motion = 0;
+    ReadAny(copy + game::kActorMotion, &motion);
+    reinterpret_cast<PFN_Actor>(ExeBase() + game::kReleaseHook)(copy);
+    g_second = {copy, true, g_frame, motion, "a downed friend's ride"};
+    Log("grab sync: the friend's Sora is down on its ride: the ride ended, the copy let go");
+}
+
 // The asking script's code right after its trap_event_is_exec (thread +0 its program, code at +0x10 in u16 words; +8 its
 // pc, already past the call: L2185) is a beqz over a camera cancel (1/223) or reset (1/295) within 4 instructions: it
 // ends its camera only if a scene runs (the MCP walls, F1043). Waits and other uses of the answer don't match (L2184).
@@ -4846,6 +4862,7 @@ void GrabSyncFrame() {
         std::uintptr_t copy = PuppetCloneActor();
         KeepCopyOnCarpet(copy);
         KeepCopyRiding(copy);
+        EndDownedRide(copy);
         if (g_grab) {
             Trace(copy);
             bool held = copy && StillGrabbed(copy);

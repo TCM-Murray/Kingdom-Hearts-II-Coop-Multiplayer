@@ -695,7 +695,9 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         return;
     }
     if (g_rescueMotions) {
-        if (motion != kMotionLying) PuppetSetMotion(actor, kMotionLying);  // ours; the game's own changes stay blocked
+        // Ours; the game's own changes stay blocked. From its own set: a claymore's ride is a 252 too, of the claymore's
+        // set, and Sora stayed in the riding pose (TODO 1.364).
+        if (motion != kMotionLying || ReadAt<std::uintptr_t>(actor + game::kActorMotionBank)) PuppetSetMotion(actor, kMotionLying);
         g_weaponHold = true;
         WeaponsOut(actor, true);  // put away while down (the game draws it in a fight)
         return;
