@@ -2514,7 +2514,6 @@ void __fastcall HookFormChange(std::uintptr_t actor, int form) {
 constexpr std::uintptr_t kHeldStep = 0x3D7280;
 constexpr std::uint8_t kHeldStepBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B,
                                            0xD9, 0x48, 0x8B, 0x89, 0x48, 0x0D, 0x00, 0x00};
-constexpr std::uintptr_t kReleaseHook = 0x3D6F80;  // (actor): ends the thread at +0xD48 and clears it
 using PFN_HeldStep = std::uint8_t(__fastcall*)(std::uintptr_t actor);
 PFN_HeldStep g_realHeldStep = nullptr;
 bool g_copyHookGuard = true, g_ownHookGuard = true;
@@ -2691,7 +2690,7 @@ std::uint8_t __fastcall HookHeldStep(std::uintptr_t actor) {
             seen = thread;
             if (end) {
                 ++g_copyHooksEnded;
-                reinterpret_cast<PFN_Void1>(ExeBase() + kReleaseHook)(reinterpret_cast<void*>(actor));
+                reinterpret_cast<PFN_Void1>(ExeBase() + game::kReleaseHook)(reinterpret_cast<void*>(actor));
                 return 1;
             }
         }

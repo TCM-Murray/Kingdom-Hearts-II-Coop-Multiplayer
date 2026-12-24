@@ -159,6 +159,8 @@ constexpr std::uintptr_t kActorDrawn = 0x808;
 // Bit 3 (kFlagTurnEuler): its turn at kActorRotVec is three angles x, y, z, tilt included (the carpet rails); clear, a
 // facing direction (sin, 0, cos) crossed with up (F952).
 constexpr std::uintptr_t kActorFlags = 0x9B8, kActorRotVec = 0x680;
+constexpr std::uint32_t kActorLeaving = 0x10;  // in kActorFlags (bit 4): it goes once its fade (+0xA08) is 0 (trap_obj_leave)
+constexpr std::uintptr_t kReleaseHook = 0x3D6F80;  // (actor): ends the script thread holding it (+0xD48) and clears it
 constexpr std::uint32_t kFlagTurnEuler = 0x8;
 
 // The object table.

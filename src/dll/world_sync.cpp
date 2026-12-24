@@ -79,7 +79,6 @@ constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many fra
 // stepped by exe+0x3B77C0; once the value is 0 with +0x9B8 bit 4 set, the actor update calls class slot +0x38
 // (Shadow: exe+0x3B4700 ends the AI script, sets +0x120 bit 28), then the removal check and disposal.
 constexpr std::uintptr_t kActorFade = 0xA08;
-constexpr std::uint32_t kFadeRemoveBit = 0x10;
 
 constexpr std::uint32_t kMagic = 0x5732484B;  // "KH2W"
 constexpr std::uint16_t kVersion = 9;  // v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
@@ -963,7 +962,7 @@ void ApplyPendingKill(LocalEnemy& le) {
         auto* fade = reinterpret_cast<float*>(le.actor + kActorFade);
         fade[0] = 0.0f;  // faded out
         fade[1] = 0.0f;  // no fade running
-        *reinterpret_cast<std::uint32_t*>(le.actor + game::kActorFlags) |= kFadeRemoveBit;
+        *reinterpret_cast<std::uint32_t*>(le.actor + game::kActorFlags) |= game::kActorLeaving;
         le.vanished = true;
         le.vanishedFrame = g_frame;
         ++g_vanished;
@@ -2639,7 +2638,7 @@ void WorldSyncFadeOut(std::uintptr_t actor) {
     auto* fade = reinterpret_cast<float*>(actor + kActorFade);
     fade[0] = 0.0f;  // faded out
     fade[1] = 0.0f;  // no fade running
-    *reinterpret_cast<std::uint32_t*>(actor + game::kActorFlags) |= kFadeRemoveBit;
+    *reinterpret_cast<std::uint32_t*>(actor + game::kActorFlags) |= game::kActorLeaving;
 }
 
 int WorldSyncHostEnemies(HostEnemy* out, int max) {
