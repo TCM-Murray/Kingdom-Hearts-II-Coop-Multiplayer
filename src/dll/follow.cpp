@@ -125,6 +125,15 @@ constexpr std::uint64_t kSkipWindowFrames = 900;  // 15 s
 std::uint64_t g_skipUntil = 0;
 std::uint32_t g_skipAllowed = 0;
 bool g_skipLoaded = false;  // a load started since the window opened (the window closes only after one)
+// After the host's skip our own chain may go through first (TODO 1.452). While the host is still seen in the skipped
+// scene's room and programs (g_skipFrom) we are ahead of it, not behind: we don't go back there, and until it has settled
+// somewhere its loads of the chain's rooms don't move us.
+// It ends once the host has settled anywhere else: a Continue can take it back to that very room soon after.
+// shortcut: at most 10 minutes, only a safety net (every skip in the kept logs led to a load); upgrade if one leads nowhere.
+constexpr std::uint64_t kAheadFrames = 36000;
+LocationPacket g_skipFrom {};
+std::uint64_t g_skipFromUntil = 0;
+bool g_skipAhead = false;
 // A save the friend picked on the Game Over load screen: the game asks for the save's room (door 0x63, the load
 // screen's own call). The door lock refused it while the host was elsewhere and the friend's game stayed on a
 // black screen for good (two-PC run 2026-10-16 19:58:30: host loaded 0x08/0x00 first, friend picked a save in
@@ -458,6 +467,12 @@ bool HostElsewhere() {
            OurProgramsDiffer();
 }
 
+// The host is still seen where the scene it skipped ran.
+bool HostAtSkip() {
+    return g_frame < g_skipFromUntil && g_hostWorld == g_skipFrom.world && g_hostRoom == g_skipFrom.room &&
+           g_hostPrograms[0] == g_skipFrom.map && g_hostPrograms[1] == g_skipFrom.btl && g_hostPrograms[2] == g_skipFrom.evt;
+}
+
 // The room we're in, same door and programs (a reload of it).
 LocationPacket OurRoom() {
     LocationPacket p {};
@@ -540,10 +555,20 @@ void GummiProbe() {
 
 bool FollowHostElsewhere() { return HostElsewhere(); }
 
-void FollowHostSkipped() {
+bool FollowAheadOfHost() {
+    if (HostAtSkip() && HostElsewhere()) g_skipAhead = true;
+    return g_skipAhead;
+}
+
+void FollowHostSkipped(bool ofHost) {
     if (!g_follow) return;
     bool opening = g_frame >= g_skipUntil;
     g_skipUntil = g_frame + kSkipWindowFrames;
+    if (ofHost && !HostElsewhere()) {  // both in the scene's room; a catch-up skip of ours runs in another one
+        g_skipFrom = OurRoom();
+        g_skipFromUntil = g_frame + kAheadFrames;
+        g_skipAhead = false;
+    }
     if (opening) {
         g_skipLoaded = false;
         Log("follow: the host skipped a cutscene: our own moves pass the door lock until we're in its room");
@@ -697,6 +722,7 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
         *why = "room following is off";
         return 0;
     }
+    const bool skipAhead = FollowAheadOfHost();  // by the host's place before this load
     // The host's destination counts as the host's room from now on (door lock, settle timer).
     if (world != g_hostWorld || room != g_hostRoom) TrailAdd(world, room);
     g_hostSeenFrame = g_frame;
@@ -725,6 +751,11 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     if (g_pending) {
         *why = "a follow request is still running";
         return 0;
+    }
+    if (skipAhead) {
+        Log("follow: we're through the skipped scene before the host: its load of 0x%02X/0x%02X (programs %u/%u/%u) doesn't "
+            "move us (TODO 1.452)", world, room, programs[0], programs[1], programs[2]);
+        return 2;
     }
     if (sameRoom && (programs[0] == 0xFFFF || !OurProgramsDiffer())) {
         if (!g_owed && (!g_shared || ahead || world == game::kWorldMap)) return 2;
@@ -795,7 +826,7 @@ void FollowFrame() {
     }
     std::uint8_t world = ReadExe<std::uint8_t>(game::kNow), room = ReadExe<std::uint8_t>(game::kNow + 1);
     if (LinkLost())
-        g_shared = false;
+        g_shared = g_skipAhead = false;
     else if (ReadExe<std::uint8_t>(game::kInField) != 0 && g_frame - g_hostSeenFrame < 120 && g_hostWorld == world &&
              g_hostRoom == room && !OurProgramsDiffer() && g_frame - g_hostSince > kSharedFrames)
         g_shared = true;
@@ -851,8 +882,10 @@ void FollowFrame() {
     // the Bailey fight 80 s after the host closed its game).
     if (!HostPresent() || g_frame - g_hostSince < 30) return;
     bool sameRoom = g_hostWorld == world && g_hostRoom == room;
+    if (!HostAtSkip()) g_skipAhead = false, g_skipFromUntil = 0;  // it has settled elsewhere: the skip is over
     if (sameRoom && !g_owed && (g_givenUp || g_hostPrograms[0] == 0xFFFF || !OurProgramsDiffer())) return;
     if (g_owed && GameOverSyncPausePick()) return;  // the game's own Retry loads it
+    if (FollowAheadOfHost()) return;  // going back would play the skipped scene again (TODO 1.452)
     if (MoveOnItsWay()) return;  // our game's own room change: let its load start first
     if (const char* why = NotSafeReason()) {
         if (g_frame - g_lastBlockLog > 300) {

@@ -12,10 +12,12 @@ void FollowOnHostLocation(std::uint8_t world, std::uint8_t room, std::uint8_t do
 void FollowFrame();          // from OnFrame (game thread)
 // Load barrier, friend side: start loading the host's new room at once (see follow.cpp).
 // Skip sync: the host skipped a cutscene; our skip chain's own moves may pass the door lock for a while.
-void FollowHostSkipped();
+void FollowHostSkipped(bool ofHost);  // ofHost: the host's own skip has just arrived (not one of ours for it)
 // Skip sync's catch-up (TODO 5.31): the host's game is known to be in another room than ours, or in ours with other
 // programs.
 bool FollowHostElsewhere();
+// We went through the host's skipped scene first: it is still in that scene's room, or on its way after us (TODO 1.452).
+bool FollowAheadOfHost();
 // Why no room change of ours may start this frame (loading, a menu, a cutscene, another one on its way), nullptr
 // when one may.
 const char* FollowNotSafeNow();

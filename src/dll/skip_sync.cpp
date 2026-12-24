@@ -115,7 +115,7 @@ void Apply(bool catchUp = false) {
     char scene[32];
     SceneName(scene, sizeof(scene));
     g_pending.valid = false;
-    FollowHostSkipped();  // the window runs from our own skip
+    FollowHostSkipped(false);  // the window runs from our own skip
     g_ourCall = true;
     g_real();
     g_ourCall = false;
@@ -135,7 +135,7 @@ bool CatchUpWants() {
         g_catchUpUntil = 0;
         return false;
     }
-    if (!behind) return false;
+    if (!behind || FollowAheadOfHost()) return false;  // elsewhere, but ahead: no intro of ours is to be skipped
     g_catchUpBehind = true;
     if (!Skippable() || ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF) return false;
     ++g_catchUpSkips;
@@ -173,7 +173,7 @@ void SkipSyncOnPacket(const char* buf, int n) {
     Log("skip sync: the host skipped '%s' (its skip %u); %s", p.scene, p.id,
         playing ? "skipping ours as soon as our pause menu is closed" : "we aren't in a cutscene yet: skipping it when it starts");
     if (playing && std::strcmp(ours, p.scene) != 0) Log("skip sync: (ours is '%s', not the same scene)", ours);
-    FollowHostSkipped();  // also replays a move refused a moment ago (our scene ended before the host skipped)
+    FollowHostSkipped(true);  // also replays a move refused a moment ago (our scene ended before the host skipped)
     g_catchUpUntil = g_frame + kCatchUpFrames;
     g_catchUpBehind = false;
     g_catchUpSkips = 0;
