@@ -16,7 +16,8 @@ const std::uint8_t* GummiMenuText();
 bool GummiMenuPartnerThere(std::int32_t route);
 bool GummiMenuLinked();              // the other game is on the link right now
 std::uint64_t* GummiMenuPressed();   // the pad's pressed bits this frame, nullptr while the module is off
-void GummiMenuCountClear();          // the other player cleared the mission we're on: our save counts it too
+int GummiMenuRecord();               // the save's record of the mission we're on (of kGummiRecords); -1 while off
+void GummiMenuCountClear(int index);  // the other player cleared the mission of that record: our save counts it too
 void GummiMenuMarks(std::uint8_t* out);  // our save's kGummiRecords marks: bit 0 cleared, bit 1 open (TODO 5.47)
 int GummiMenuAddMarks(const std::uint8_t* marks);  // the other save's marks ours lacks are set; how many
 bool GummiMenuRouteMission(std::int32_t* route, std::int32_t* mission);  // the route and mission being flown; false while off

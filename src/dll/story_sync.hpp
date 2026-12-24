@@ -17,6 +17,7 @@ void StorySyncDebugOpen(int bit);   // test command 'openchest' (both): 'Open' o
 bool StorySyncSaveDiffers();
 const char* StorySyncScreenLine();
 void StorySyncChoose(bool hostStory);  // the pick: true Continue Playing (the host's story), false Load
+void StorySyncNoteGummiClear(int record);  // friend: our game cleared that Gummi mission; the host is told until its save has it
 void StorySyncOnLeave();               // our game leaves to the title screen: a pick not used yet is dropped
 
 }  // namespace kh2coop

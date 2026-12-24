@@ -8,5 +8,6 @@ void GummiFlightFrame();  // from OnFrame (game thread)
 void GummiFlightOnPeerRestart();  // the other game restarted: it needs our ship again
 void GummiFlightOnPacket(const char* buf, int n);  // "KH2f"
 bool GummiFlightFlying();                          // our ship is flying (the flight's pause can open)
+bool GummiFlightPeerOut();                         // the other player's ship is out: at the tips, flying or paused
 
 }  // namespace kh2coop

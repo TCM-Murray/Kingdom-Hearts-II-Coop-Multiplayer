@@ -401,8 +401,15 @@ void SimWire(const void* data, int len) {  // the simulated wire: loss, then lat
     std::memcpy(p.data, data, len);
 }
 
+std::uint32_t g_debugMute = 0;  // test command 'silence': our packets are dropped until this time (0 = no)
+
 void Send(const void* data, int len) {
     if (!PeerKnown()) return;
+    if (g_debugMute) {
+        if (static_cast<std::int32_t>(NowMs() - g_debugMute) < 0) return;
+        g_debugMute = 0;
+        Log("debug command: the silence is over");
+    }
     if (!g_sim) {
         SendNow(data, len);
         return;
@@ -1152,6 +1159,11 @@ void DrainReceive() {
             if (who == 10) {  // link <choice>: the player's choice while the other game is gone (link_watch.cpp)
                 Log("debug command: link choice %d", amount);
                 LinkWatchChoose(amount);
+                continue;
+            }
+            if (who == 36) {  // silence <ms>: the link goes quiet from us that long, this game runs on
+                Log("debug command: nothing sent for %d ms", amount);
+                g_debugMute = (NowMs() + static_cast<std::uint32_t>(amount)) | 1u;
                 continue;
             }
             if (who == 11) {  // double: two room requests in one frame (follow.cpp, TODO 6.10)

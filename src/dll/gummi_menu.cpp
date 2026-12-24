@@ -27,6 +27,7 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "gummi_flight.hpp"
 #include "link_menu.hpp"
 #include "scene_sync.hpp"
 
@@ -454,7 +455,8 @@ std::int32_t TopInput(std::uintptr_t list, std::uintptr_t a2) {
 // The launch's Start / Abort. While held the list keeps running, so Abort can still be chosen (Abort wins).
 std::int32_t LaunchInput(std::uintptr_t list, std::uintptr_t a2) {
     if (!g_session || !Linked()) return g_realSelector(list, a2);
-    if (g_hold == kHoldLaunch && g_releaseHold) {
+    // Their ship is out already: the Host's word (sent once) was lost, or they launched alone while the link was gone.
+    if (g_hold == kHoldLaunch && (g_releaseHold || GummiFlightPeerOut())) {
         ClearHold();
         *reinterpret_cast<std::int32_t*>(list + kListCursor) = 0;
         Note("gummi menu: both pressed Start: the launch goes");
@@ -678,10 +680,15 @@ bool GummiMenuRouteMission(std::int32_t* route, std::int32_t* mission) {
     return true;
 }
 
-void GummiMenuCountClear() {
-    if (!g_on) return;
-    const std::int32_t route = g_getRoute(), mission = g_getMission();
-    const bool ex = (g_getEx() & 0xFF) != 0;
+int GummiMenuRecord() {
+    if (!g_on) return -1;
+    return static_cast<int>((Record(g_getRoute(), g_getMission(), (g_getEx() & 0xFF) != 0) - ExeBase() - kRecords) / 0x40);
+}
+
+void GummiMenuCountClear(int index) {
+    if (index < 0 || index >= kGummiRecords) return;
+    const std::int32_t route = index % 27 / 3, mission = index % 3 + 1;
+    const bool ex = index >= 27;
     auto* const record = reinterpret_cast<std::uint8_t*>(Record(route, mission, ex));
     if (record[kRecMission] == 1 && !record[kRecCleared]) {  // as the tally's own first clear does (exe+0x209B50)
         *reinterpret_cast<std::uint8_t*>(Record(route, 1, false) + kRecOpen) = 1;

@@ -203,7 +203,7 @@ struct NotePacket {  // kind 2: the friend's save check, for the host's informat
     std::uint8_t state;  // 0 no longer differs, 1 differs (the screen is up), 2 Continue Playing, 3 Load
     std::uint16_t ours, theirs;  // story flags only the friend's save / only the host's has
 };
-struct PiecesPacket {  // kind 3: the friend's Puzzle Pieces, and its chests the host lacks
+struct PiecesPacket {  // kind 3: the friend's Puzzle Pieces, and its chests and Gummi mission the host lacks
     std::uint32_t magic;
     std::uint16_t version;
     std::uint32_t build;
@@ -211,6 +211,7 @@ struct PiecesPacket {  // kind 3: the friend's Puzzle Pieces, and its chests the
     std::uint32_t generation;  // the host's block our save was checked against
     std::uint8_t bits[kPiecesSize];
     std::uint8_t chests[kChestsSize];
+    std::uint8_t gummi;  // a Gummi mission our game cleared: its record + 1, 0 = none
 };
 struct Packet {
     Header h;
@@ -389,6 +390,11 @@ void TakeFriendPieces() {
         ours[i] |= g_friendPieces.bits[i];
     }
     if (added) Log("story sync: %d puzzle piece(s) of the friend's added to our save", added);
+    if (const int gummi = g_friendPieces.gummi; gummi && gummi <= kGummiRecords) {
+        std::uint8_t marks[kGummiRecords];
+        GummiMenuMarks(marks);
+        if (!(marks[gummi - 1] & 1)) GummiMenuCountClear(gummi - 1);
+    }
     const auto* chests = reinterpret_cast<const std::uint8_t*>(Save() + kChestsOffset);
     g_lateAny = false;
     for (std::uint32_t i = 0; i < kChestsSize; ++i) {
@@ -848,8 +854,12 @@ int ChestsAhead(std::uint8_t (&out)[kChestsSize]) {
     return 0;
 }
 
+// Friend: the Gummi missions our game cleared since our save was loaded, a bit per record, until the host's block has them.
+// Not the save's other marks: they may be another playthrough's ('Continue Playing' leaves them).
+std::uint64_t g_gummiClears = 0;
+
 // Friend: the host's pieces into our save as they come, and ours to the host while its block lacks one of them; our chests
-// the same way. Not while our save may be another playthrough's.
+// and Gummi clears the same way. Not while our save may be another playthrough's.
 void SharePieces() {
     static int lastLacks = 0, lastChests = 0;
     if (g_frame % kCompareFrames != 0 || !InRoom() || !g_haveHost || GetTickCount64() - g_hostAt >= kFreshMs ||
@@ -863,11 +873,20 @@ void SharePieces() {
         ours[i] |= host[i];
     }
     if (added) Log("story sync: %d puzzle piece(s) of the host's added to our save", added);
-    PiecesPacket p {kMagic, kVersion, AvatarLinkBuild(), 3, g_hostGeneration, {}, {}};
+    PiecesPacket p {kMagic, kVersion, AvatarLinkBuild(), 3, g_hostGeneration, {}, {}, 0};
     const int chests = ChestsAhead(p.chests);
     std::memcpy(p.bits, ours, kPiecesSize);
     for (std::uint32_t i = 0; i < kPiecesSize; ++i) lacks += Bits(p.bits[i] & ~host[i] & 0xFFu);
-    if (lacks || chests) AvatarLinkSendRaw(&p, sizeof(p));
+    for (int i = 0; i < kGummiRecords; ++i) {
+        if (!(g_gummiClears >> i & 1)) continue;
+        if (g_hostBlock[kGummiInBlock + i] & 1) {
+            g_gummiClears &= ~(1ull << i);
+            Log("story sync: the host's save has our Gummi clear (record %d)", i);
+        } else {
+            p.gummi = static_cast<std::uint8_t>(i + 1);
+        }
+    }
+    if (lacks || chests || p.gummi) AvatarLinkSendRaw(&p, sizeof(p));
     if (chests != lastChests)
         Log(chests ? "story sync: the host lacks %d chest(s) we opened: sent until its block has them"
                    : "story sync: the host has all our chests (%d missing)", chests);
@@ -1286,6 +1305,7 @@ void StorySyncChoose(bool hostStory) {
     }
     if (hostStory) {
         g_accepted = true;
+        g_gummiClears = 0;  // cleared in the other playthrough: the host's story replaces that one
         std::memcpy(g_acceptedFlags, reinterpret_cast<const void*>(Save() + kFlagsOffset), kFlagsSize);
         Log("story sync: Continue Playing: the host's story is copied over ours at the next room load");
         Note(2, g);
@@ -1296,8 +1316,13 @@ void StorySyncChoose(bool hostStory) {
     }
 }
 
+void StorySyncNoteGummiClear(int record) {
+    if (g_on && !g_host && record >= 0 && record < kGummiRecords) g_gummiClears |= 1ull << record;
+}
+
 void StorySyncOnLeave() {
     if (!g_on || g_host) return;
+    g_gummiClears = 0;
     if (g_accepted || g_differs) Log("story sync: to the title screen: the 'different save' pick is dropped");
     g_accepted = g_differs = false;
     g_checkedSinceLoad = false;

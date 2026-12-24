@@ -53,6 +53,7 @@
 #include "link_menu.hpp"
 #include "pause_sync.hpp"
 #include "spawn_sync.hpp"
+#include "story_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -725,6 +726,11 @@ std::int32_t EndListInput(std::uintptr_t list) {
     if (g_restart) return kEndRetry;
     if (!AvatarLinkIsHost() && g_pick >= 0) return g_pick;  // first: the Host may have left the list by now
     if (!GummiMenuLinked() || g_peer == kOutside) return g_realListInput(list);
+    // Their flight is back at its tips: a Retry of theirs we were never told of (sent once; the link was gone for a while).
+    if (g_peer == kTips || g_peer == kTipsPressed) {
+        Log("gummi flight: the other player's flight started over while we are at the end list: ours does too");
+        return kEndRetry;
+    }
     if (g_peer != kAtList) {
         Note("at the end list first: held until the other player is there too");
         return kNoPress;
@@ -2306,13 +2312,16 @@ void GummiFlightFrame() {
         ++g_pauseFrames;
         if (InPause(g_peer)) g_peerSeenPaused = true;
     }
-    if (now == kAtList && PauseSyncOpenMenu() == kMenuResults && !g_clearSent && GummiMenuLinked()) {
-        g_clearSent = true;
-        Send(kCleared, 0);
+    if (now == kAtList && PauseSyncOpenMenu() == kMenuResults) {
+        StorySyncNoteGummiClear(GummiMenuRecord());  // kCleared is sent once, and a Host outside its flight drops it
+        if (!g_clearSent && GummiMenuLinked()) {
+            g_clearSent = true;
+            Send(kCleared, 0);
+        }
     }
     if (g_peerCleared && now == kAtList) {  // not before: our own tally, if any, still tells its player what it opened
         g_peerCleared = false;
-        GummiMenuCountClear();
+        GummiMenuCountClear(GummiMenuRecord());
     }
     if (g_quit && now == kFlying) {
         g_quit = false;
@@ -2323,6 +2332,8 @@ void GummiFlightFrame() {
     else if (now != g_mine || ++g_frame % kStatusEvery == 0) Send(kStatus, now);
     g_mine = now;
 }
+
+bool GummiFlightPeerOut() { return ShipOut(g_peer) || InPause(g_peer); }
 
 void GummiFlightOnPeerRestart() { g_shipSentValid = false; }  // ShipFrame sends it again
 
