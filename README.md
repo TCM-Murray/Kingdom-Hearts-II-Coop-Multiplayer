@@ -108,7 +108,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 98 saves, not 99 (99 in a new file). Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Playing a session
-> **No public download yet.** The Alpha (`0.1.1`) is being tested by two players. Its package holds none of the game's files: Roxas's model, Sora's motion files and the co-op labels are made on each player's PC from their own copy of the game. A public release, through OpenKH's Mods Manager, comes later.
+> **No public download yet.** The Alpha (`0.1.0`) is being tested by two players. Its package holds none of the game's files: Roxas's model, Sora's motion files and the co-op labels are made on each player's PC from their own copy of the game. A public release, through OpenKH's Mods Manager, comes later.
 
 ### What you need (both PCs)
 - Kingdom Hearts HD 1.5+2.5 ReMIX on Steam, up to date (the Steam release; not the Epic one).

@@ -6,9 +6,9 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-24)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **The Alpha `0.1.1` is built on this PC** (2026-12-24 evening): 5.50's fix, and nothing from the game in the package (7.9). Nothing goes on GitHub until you say so.
+1. **The Alpha `0.1.0` is built on this PC** (2026-12-24 evening, build `c9a004bd`; the 19:12 package had the same number and doesn't link with it): 5.50's fix, and nothing from the game in the package (7.9). Nothing goes on GitHub until you say so.
 2. **Your picks:** 1.306, 1.121, 1.249, 1.135, 5.21.
-3. **The second run goes on, on two PCs,** from Olympus Coliseum 1, with `docs/SECOND_RUN.md` beside you: both PCs need `0.1.1`: its `Prepare game files.bat`, then a Build.
+3. **The second run goes on, on two PCs,** from Olympus Coliseum 1, with `docs/SECOND_RUN.md` beside you: both PCs need `0.1.0`: its `Prepare game files.bat`, then a Build.
 
 ## The goal: what "playable" means
 Two players on two PCs play KH2FM **from Sora's first steps (right after the Roxas prologue) to the end of the final Xemnas fight**:
@@ -668,7 +668,7 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [~] **5.47 P1. A Client back with an older save lacked the Gummi missions cleared since** (two PCs 2026-12-23, Stardust Sweep; F1558, F1562): the story copy opened the path, not the missions' own records. Now the copy adds the Host's cleared and open marks and never removes one; score, rank and treasure stay each player's (`docs/GUMMI_COOP.md`). **Built,** bench `story_late` PASS, FAIL on the version before. **Next:** two PCs: your friend's save, then the mission list on both screens.
 - [x] **5.48 P2. In a Gummi mission a weapon's shots seem to start behind the ship** (your report, two PCs 2026-12-24). The game's own at 120 FPS (F1570): filmed with your ship on that mission, the glow floats behind it at 120 FPS, also with our gun and ship code off, and sits right at 60. Nothing of ours to fix; README says so.
 - [ ] **5.49 P2. After a scene with speech bubbles and no voices, the faster reader waits on a black screen** (the Host's log, two PCs 2026-12-23 / 24: 7.7 s before the lantern minigame, 6.2 s after Merlin's last scene). Each player closes the bubbles alone (likely: no press is logged), and the wait at the end is 5.30's, 15 s at most. **Next:** after the Alpha, a line that says who we wait for; closing them together would be your pick.
-- [~] **5.50 P2. After skipping a scene the Client went back to the room before, and the Host sat on black for 15 s** (your report, two PCs 2026-12-24, Hades' Chamber; F1618). The scene ends with 'on to where the exit led', a note only the player who walked into that exit has. **Fixed** (62f8c1a): the Host's note comes with its room load. Bench `scene_exit` PASS, skipped and played to its end; the old version fails both. **Next:** two PCs, `0.1.1`.
+- [~] **5.50 P2. After skipping a scene the Client went back to the room before, and the Host sat on black for 15 s** (your report, two PCs 2026-12-24, Hades' Chamber; F1618). The scene ends with 'on to where the exit led', a note only the player who walked into that exit has. **Fixed** (62f8c1a): the Host's note comes with its room load. Bench `scene_exit` PASS, skipped and played to its end; the old version fails both. **Next:** two PCs, `0.1.0`.
 
 ---
 
@@ -703,10 +703,10 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [x] **7.3 P2. Separate play and dev settings.** `DEV_LOGS` in `kh2coop_player.ini` (default 1) stands for the nine test logs (e5220e9; your pick 2026-11-14). Every two-PC run since 2026-11-15 used the default; `DEV_LOGS=0`: bench `rc_lords` PASS (2026-12-24, the Twin Lords' RC and its follow-up by the friend).
 - [ ] ~~**7.4 P2. A small launcher** (Host / Join buttons) instead of the .bat and ini.~~ Replaced by 7.6 (your pick 2026-12-07: the role is picked in game).
 - [x] **7.5 P2. A short player README:** done as the package's `INSTALL.txt` (session 123): what you need, install, play, Radmin, saves, known limits, settings, logs, turning it off.
-- [~] **7.6 P1. One package for both players, the role picked in game** (your picks 2026-12-07 to 12-22, DECISIONS). `package_friend.py steam` makes the release: no address, Steam ID, join code or save in it, checked before zipping; `0.1.1` built 2026-12-24, on this PC only. Two PCs 2026-12-23: Steam's Join Game worked four times with the game open, and you swapped Host and Client by restarting. **Next:** Join Game with the game closed (L2435), and on a Host.
+- [~] **7.6 P1. One package for both players, the role picked in game** (your picks 2026-12-07 to 12-22, DECISIONS). `package_friend.py steam` makes the release: no address, Steam ID, join code or save in it, checked before zipping; `0.1.0` built 2026-12-24, on this PC only. Two PCs 2026-12-23: Steam's Join Game worked four times with the game open, and you swapped Host and Client by restarting. **Next:** Join Game with the game closed (L2435), and on a Host.
 - [x] **7.7 P0. Normal progress could be lost if the title screen's row can't be made** (code review 2026-12-24, never seen): after a game update our title hook could fail; co-op then went on by itself, and a plain LOAD's saves went to a folder that the next start deletes. **Fixed** (ef0fd41): co-op stays off there, the game is plain KH2. Bench with the hook made to fail: PASS.
 - [~] **7.8 P2. A new player isn't told why nothing connects** (review 2026-12-24): another version on one PC, a skipped Build or a missing `kh2coop.ini`. **Built** (3fc2a1b): F3 names each on both PCs; `INSTALL.txt` and the README say what to do. Your pick 2026-12-24 (a0d5eac): another version is also said in the INFO bar, once, on both PCs; bench `other_build` PASS. **Next:** seen on two PCs.
-- [~] **7.9 P1. The package held files made from the game's own** (Sora's motion files, the title textures, Roxas's model), so it couldn't be public. **Done** (your pick A, 2026-12-24): the download holds only our files, 2.1 MB instead of 75; `Prepare game files.bat` makes the rest from the player's own game in half a minute. The same files byte for byte; tried in a player's folder, and four ways it can go wrong. **Next:** your friend installs `0.1.1` that way.
+- [~] **7.9 P1. The package held files made from the game's own** (Sora's motion files, the title textures, Roxas's model), so it couldn't be public. **Done** (your pick A, 2026-12-24): the download holds only our files, 2.1 MB instead of 75; `Prepare game files.bat` makes the rest from the player's own game in half a minute. The same files byte for byte; tried in a player's folder, and four ways it can go wrong. **Next:** your friend installs `0.1.0` that way.
 
 ---
 
@@ -754,7 +754,7 @@ Ideas from you and Aomi. Each gameplay rule gets a switch in an ini file.
 - **Difficulty for two players** (an enemy HP or damage setting): only once the route is playable.
 - **"Watch the host's screen"** during non-co-op parts: each player plays those solo (Q9).
 - **The friend starting bosses:** a fight runs from the host's game (one brain, 1.55). Either player starts walk-in scenes (5.16, 1.221) and Talk / Examine events (5.4, 1.236); RCs go to the nearer player (1.62).
-- **A public release** (Nexus etc.): through OpenKH's Mods Manager, no installer (your word 2026-12-05). Nothing of the game's is in the package since `0.1.1` (7.9), licenses checked. Needs your word to put it on GitHub, and a push first: the package links to the source.
+- **A public release** (Nexus etc.): through OpenKH's Mods Manager, no installer (your word 2026-12-05). Nothing of the game's is in the package since `0.1.0` (7.9), licenses checked. Needs your word to put it on GitHub, and a push first: the package links to the source.
 
 ---
 

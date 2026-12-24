@@ -172,8 +172,8 @@ Known limits
   LOAD (CO-OP) again, co-op goes on. Or pick Continue Alone.
 
 New in this version
-- The first Alpha. It doesn't link with the test versions before it (0.1.0 and older):
-  everyone needs it.
+- The first Alpha. It doesn't link with the test versions before it: everyone needs
+  this one, with the build number at the top of this file (F3 shows it in the game).
 - The download holds none of the game's files any more: "Prepare game files.bat" makes them
   from your own copy (step 2 above).
 - After a skipped scene the Client no longer goes back to the room before while the Host
