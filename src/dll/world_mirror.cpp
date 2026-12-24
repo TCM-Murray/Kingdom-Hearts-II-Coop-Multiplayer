@@ -48,6 +48,7 @@
 //           mission_sync.cpp's.
 // The script calls come through the call log's thunks (world_census.cpp), which go in when this is on.
 
+#include <algorithm>
 #include <windows.h>
 
 #include <cstdint>
@@ -940,6 +941,9 @@ struct OwnFx {
     std::uint32_t frame;  // g_mirrorFrame at its make
     bool script;          // made inside a script call (else by the game itself: a motion's effect trigger); logs only
     bool trigger;         // made by a motion trigger's callback (game::kEffectCallback), so no script holds it
+    std::uint8_t nth;     // 0 for the first its owner made of that entry in that frame, 1 for the next (Hercules's two
+                          // Aura Spheres, TODO 1.298): both games make them in the same order
+    bool early;           // friend: made by a script before its enemy was bound (HideEarlyTwin, TODO 1.361)
 };
 OwnFx g_ownFx[kEffectSlots];
 int g_ownFxNext = 0;
@@ -950,6 +954,10 @@ std::uint32_t g_ownEndsSent = 0, g_ownFxLost = 0;
 std::uint32_t g_twinRan = 0, g_twinRanScript = 0, g_twinGone = 0, g_twinNoRecord = 0, g_twinFar = 0, g_twinRefused = 0,
               g_twinFailed = 0, g_twinLeft = 0;
 std::uint32_t g_twinRanLogs = 0, g_twinMissLogs = 0;
+// Friend: what the host's start being run just now made (0 = nothing yet), for HideEarlyTwin and NoteHostStart.
+std::uintptr_t g_runActor = 0;
+std::int32_t g_runEntry = 0;
+std::uint32_t g_earlyHidden = 0;
 
 // Killed, its part gone (a kill, a fade's or a loop end's end) or freed: its place may go. Not by bit 0: some are born
 // with it (Roxas's pillars, L2240), and a full table then gave their places away at once, so the host had no record
@@ -1075,6 +1083,77 @@ void EndOwnTwin(const Event& e) {
 constexpr std::uintptr_t kMiniGameActive = 0x54, kPathState = 0x120;  // u8, s32 (L2387)
 bool g_testStageMiss = false;  // KH2COOP_TEST_STAGE_MISS=1 (bench only): each one refused, the not-there branch
 std::uint32_t g_stagesRun = 0;
+
+// Friend (TODO 1.322): a host-run enemy's own effect starts (hidden, rule D) that go on after the host's have stopped.
+// Genie Jafar's rain starts from his motion in both games, but only his main script, run by the host alone, ends it: unseen
+// bolts knocked the friend's Sora back for the rest of the fight. Keyed by the host's number of the enemy and the PAX entry,
+// so nothing of the game's is kept; made by our own starts only (the host's many flying objects would fill it).
+constexpr std::uint32_t kAloneFrames = 60;
+struct OwnStart {
+    std::uint16_t netId, instance;
+    std::uint16_t entry;
+    std::uint32_t host, alone, own;  // g_mirrorFrame: the host's last start (0 = none seen), ours alone since, our last
+};
+OwnStart g_ownStarts[32];
+std::uint32_t g_ownStartsEnded = 0;
+bool g_testOwnFx = false;  // KH2COOP_TEST_OWN_FX=1 (bench only): the old way, our own ones go on and keep their sound
+
+OwnStart* FindOwnStart(std::uint16_t netId, std::uint16_t instance, std::uint16_t entry) {
+    for (OwnStart& s : g_ownStarts)
+        if (s.netId == netId && s.instance == instance && s.entry == entry) return &s;
+    return nullptr;
+}
+
+// entry: the PAX entry it made, not the call's effect id (a table row turns one into the other, F1575).
+void NoteHostStart(const Event& e, std::int32_t entry) {
+    if (OwnStart* s = e.netId ? FindOwnStart(e.netId, e.instance, static_cast<std::uint16_t>(entry)) : nullptr)
+        s->host = g_mirrorFrame, s->alone = 0;
+}
+
+// Friend (TODO 1.361): a new enemy's script runs its first step before world sync binds it, so its start effects (auras,
+// winds, weapon glows) are there when the host's same starts come: two of each. The host's replaces ours: hidden as rule
+// D's, never ended (our script may hold it: F1120), the oldest first, one for each host start. The proof it is still that
+// effect: as EndOwnTwin's.
+void HideEarlyTwin() {
+    int old = -1;
+    for (int i = 0; i < kEffectSlots; ++i) {
+        const OwnFx& r = g_ownFx[i];
+        if (!r.fx || !r.early || r.actor != g_runActor || r.entry != g_runEntry || OwnFxGone(i)) continue;
+        if (old < 0 || r.frame < g_ownFx[old].frame || (r.frame == g_ownFx[old].frame && r.nth < g_ownFx[old].nth)) old = i;
+    }
+    if (old < 0) return;
+    const OwnFx was = g_ownFx[old];
+    g_ownFx[old] = {};
+    const std::uint32_t h = HandleOf(was.fx);
+    if (!h || !LivePart(h) || !live::HolderHolds(was.actor + game::kHolderAt, was.fx)) return;
+    WorldMirrorHideEffect(was.actor, h);
+    if (g_earlyHidden++ < 40)
+        Log("world mirror: early twin hidden: our %s's effect entry %d, made %u frames before the host's (TODO 1.361)",
+            Model(was.actor), was.entry, g_mirrorFrame - was.frame);
+}
+
+// Our own start of this entry on this enemy just now: true = the host stopped making it over a second ago.
+bool OwnStartRunsAlone(std::uintptr_t actor, std::uintptr_t fx) {
+    std::uint16_t instance = 0;
+    const std::uint16_t netId = WorldSyncBoundTo(actor, &instance);
+    const OwnFx* made = nullptr;
+    for (const OwnFx& r : g_ownFx)
+        if (r.fx == fx && r.actor == actor) made = &r;
+    if (!netId || !made) return false;
+    const auto entry = static_cast<std::uint16_t>(made->entry);
+    OwnStart* s = FindOwnStart(netId, instance, entry);
+    if (!s) {
+        s = std::min_element(std::begin(g_ownStarts), std::end(g_ownStarts),
+                             [](const OwnStart& a, const OwnStart& b) { return a.own < b.own; });
+        *s = {netId, instance, entry, 0, 0, g_mirrorFrame};
+        return false;
+    }
+    const std::uint32_t before = s->own;
+    s->own = g_mirrorFrame;
+    if (!s->host || g_mirrorFrame - s->host <= kAloneFrames) return false;
+    if (!s->alone || g_mirrorFrame - before > kAloneFrames) s->alone = g_mirrorFrame;
+    return g_mirrorFrame - s->alone > kAloneFrames;
+}
 }  // namespace
 
 // The ship fight's minigame runs here: the current one is Ti::MG_EHSidecar and active. Its constructor seats the first
@@ -1374,13 +1453,13 @@ void Run(const Event& e) {
             place[3] = 1.0f;
             auto start = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, float*, std::uint32_t,
                                                                       std::uint32_t)>(ExeBase() + kEffectStartAt);
-            g_inRun = true;
+            g_inRun = true, g_runActor = 0;
             std::uintptr_t fx = start(actor, static_cast<std::uint32_t>(e.args[0]), place,
                                       static_cast<std::uint32_t>(e.args[0] >> 32), static_cast<std::uint32_t>(e.args[2] >> 32));
             g_inRun = false;
             args[0] = fx ? encode(fx) : 0;
         } else {
-            g_inRun = true;
+            g_inRun = true, g_runActor = 0;
             fn(args);
             g_inRun = false;
         }
@@ -1418,6 +1497,10 @@ void Run(const Event& e) {
         }
     }
     if ((kind == kEffectStart || kind == kEffectStartPos) && e.result) {
+        if (g_runActor) {
+            NoteHostStart(e, g_runEntry);
+            HideEarlyTwin();
+        }
         // A handle is reused once its effect is gone, on either side: drop the old pair that has it.
         std::uint32_t ours = static_cast<std::uint32_t>(args[0]);
         for (EffectPair& p : g_effects)
@@ -1826,14 +1909,27 @@ void WorldMirrorEffectMade(std::uintptr_t holder, std::int32_t entry, std::uintp
     for (OwnFx& r : g_ownFx)
         if (r.fx == fx) r = {};  // the game made a new effect at that address: the old one is gone
     const std::uintptr_t actor = holder - game::kHolderAt;
-    // world sync's own lists (pointer compares) before anything is read through it
-    if (g_host ? !WorldSyncNetIdOf(actor, nullptr)
-               : g_inRun || !WorldSyncBoundTo(actor, nullptr) || !WorldSyncSkipsBrain(actor))
+    bool early = false;
+    if (!g_host && g_inRun) {
+        g_runActor = actor, g_runEntry = entry;
         return;
+    }
+    // world sync's own lists (pointer compares) before anything is read through it
+    if (g_host ? !WorldSyncNetIdOf(actor, nullptr) : !WorldSyncBoundTo(actor, nullptr)) {
+        // Not bound yet: only a script's, on an actor whose starts the host would send (WorldSyncShared, as its sender asks).
+        early = !g_host && inCall && g_hideOwnEffects && !WorldSyncBoundEver(actor) && !WorldSyncSkipsBrain(actor) &&
+                live::Listed(actor) && WorldSyncShared(actor);
+        if (!early) return;
+    } else if (!g_host && !WorldSyncSkipsBrain(actor)) {
+        return;
+    }
+    std::uint8_t nth = 0;
+    for (const OwnFx& r : g_ownFx)
+        if (r.fx && r.actor == actor && r.entry == entry && r.frame == g_mirrorFrame && r.nth >= nth) nth = r.nth + 1;
     const int slot = EffectSlot(g_ownFxNext, [](int i) { return !g_ownFx[i].fx; }, OwnFxGone);
     if (g_ownFx[slot].fx && !OwnFxGone(slot)) ++g_ownFxLost;  // all 256 live: the oldest in turn goes
     g_ownFx[slot] = {fx, actor, entry, g_mirrorFrame, inCall,
-                     maker >= game::kEffectCallback && maker < game::kEffectCallbackEnd};
+                     maker >= game::kEffectCallback && maker < game::kEffectCallbackEnd, nth, early};
 }
 
 float* WorldMirrorFxField(int index, std::uintptr_t effect) {
@@ -1845,6 +1941,7 @@ void WorldMirrorInit(bool host) {
     g_host = host;
     g_twinEnd = EnvInt("KH2COOP_TWIN_END", 1) != 0;
     g_testFxMiss = EnvInt("KH2COOP_TEST_FX_MISS", 0);
+    g_testOwnFx = EnvInt("KH2COOP_TEST_OWN_FX", 0) == 1;
     g_testMpDriveMiss = EnvInt("KH2COOP_TEST_MPDRIVE_MISS", 0) == 1;
     g_testStageMiss = EnvInt("KH2COOP_TEST_STAGE_MISS", 0) == 1;
     if (g_testStageMiss) Log("world mirror: TEST (KH2COOP_TEST_STAGE_MISS): the host's ship fight stage calls are refused");
@@ -1977,6 +2074,8 @@ bool DropsOwnRcZoneCall(int index, const std::uint64_t* args) {
 // Rule D's hidden effects (TODO 1.322): a count per object kind for the stats line, and a research check that the
 // first few stay hidden. A check keeps a handle 1 s; the same part is its proof that it is still that effect.
 constexpr std::uintptr_t kEffectFade = 0x38, kEffectFadeStep = 0x3C, kPartAlpha = 0x3C;  // L2156
+constexpr std::uintptr_t kRecordSound = 0x60, kRecordFlags = 0x70;  // s32 (-1 = none started), u32 (L2501)
+constexpr std::uint32_t kSoundPlayed = 0x40;
 struct HiddenKind {
     const char* model;  // Model() points into the exe's object table: one pointer per kind
     std::uint32_t n;
@@ -1985,7 +2084,7 @@ HiddenKind g_hiddenKinds[16];
 std::uint32_t g_ownFxHidden = 0;
 struct HiddenCheck {
     std::uint32_t h;
-    std::uintptr_t part;
+    std::uintptr_t part, holder, record;  // its record there (0 = not found): what the game plays its sound from
     std::uint64_t at;
 };
 HiddenCheck g_hiddenChecks[4];
@@ -2032,11 +2131,32 @@ void WorldMirrorHideEffect(std::uintptr_t actor, std::uint64_t result) {
         g_hiddenKinds[k].model = model;
         ++g_hiddenKinds[k].n;
     }
+    // Its sound comes from its record, not from the picture: marked as played, so only the host's is heard (L2501).
+    std::uintptr_t record = 0;
+    std::uint32_t recordFlags = 0;
+    const std::uintptr_t holder = actor + game::kHolderAt;
+    if (!ReadAny(holder + 0x18, &record) || !live::HolderKeeps(holder, record, fx) ||
+        !ReadAny(record + kRecordFlags, &recordFlags))
+        record = 0;
+    if (record && !g_testOwnFx) *reinterpret_cast<std::uint32_t*>(record + kRecordFlags) = recordFlags | kSoundPlayed;
     if (g_hiddenCheckNext < 4) {
         std::uintptr_t part = 0;
         ReadAny(fx + kEffectPart, &part);
-        g_hiddenChecks[g_hiddenCheckNext++] = {h, part, GetTickCount64()};
+        g_hiddenChecks[g_hiddenCheckNext++] = {h, part, holder, record, GetTickCount64()};
     }
+    std::uint32_t flags = 0;
+    if (!OwnStartRunsAlone(actor, fx) || g_testOwnFx || !ReadAny(fx + kEffectFlags, &flags) || (flags & 1)) return;
+    // Over 1 frame, with no kill, as EndOwnTwin's: its script finds it ended at its next look and makes no attack.
+    std::uint64_t args[16] = {kTagAddr | h, kTagFloat | 0x3F800000u, kTagInt};
+    const auto end = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(0, 52));
+    if (!end) return;
+    __try {
+        end(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    if (g_ownStartsEnded++ < 5)
+        Log("world mirror: our %s's own effect goes on after the host's stopped: ended (TODO 1.322)", model);
 }
 
 bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
@@ -2664,8 +2784,13 @@ void WorldMirrorFrame() {
         const bool same = fx && ReadAny(fx + kEffectFlags, &flags) && flags != kFreedFill &&
                           ReadAny(fx + kEffectPart, &part) && part && part == c.part;
         if (same) ReadAny(fx + kEffectFade, &fade), ReadAny(part + kPartAlpha, &alpha);
-        Log("world mirror: a hidden effect 1 s on: %s (fade %g, alpha %g, flags 0x%X)",
-            same ? "still playing" : part ? "another part" : "ended", fade, alpha, flags);
+        std::int32_t sound = -1;
+        std::uint32_t recordFlags = 0;
+        const bool kept = live::HolderKeeps(c.holder, c.record, fx) && ReadAny(c.record + kRecordSound, &sound) &&
+                          ReadAny(c.record + kRecordFlags, &recordFlags);
+        Log("world mirror: a hidden effect 1 s on: %s (fade %g, alpha %g, flags 0x%X); its record %s, sound started %d, "
+            "record flags 0x%X", same ? "still playing" : part ? "another part" : "ended", fade, alpha, flags,
+            kept ? "kept" : "gone", sound, recordFlags);
         c.h = 0;
     }
     if (now - g_statsTick < 10000) return;
@@ -2694,14 +2819,15 @@ void WorldMirrorFrame() {
             "%u; strikes on our Sora "
             "%u (failed %u); vacuums made %u, vacuum calls run %u; states set %u (no effect of ours %u, no actor %u); "
             "held for our copy's binding %u (bound in time %u), states held behind their start %u (run %u); own RC "
-            "zone calls dropped %u; own effects hidden %u%s; twin ends run %u (on our script's own %u), gone already %u, "
+            "zone calls dropped %u; own effects hidden %u%s, early ones %u, ended as the host's had stopped %u; twin ends run %u (on our script's own %u), gone already %u, "
             "no record %u, none that age %u, refused %u, born-bit-0 left %u, failed %u; own effect records in use %d "
             "of %d (live ones overwritten %u)",
             g_applied, g_byNumber, g_notOurs, g_noEffect, g_effectGone, g_effectFinished, g_effectRemade, g_fxHeld,
             g_fxNotHeld, g_failed, g_strikes,
             g_strikesFailed,
             g_vacuumsMade, g_vacuumCalls, g_statesApplied, g_statesNoEffect, g_statesNoActor, g_heldEvents, g_heldRan,
-            g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText(), g_twinRan, g_twinRanScript,
+            g_statesWaited, g_statesLate, g_ownZonesDropped, g_ownFxHidden, HiddenKindsText(), g_earlyHidden, g_ownStartsEnded,
+            g_twinRan, g_twinRanScript,
             g_twinGone, g_twinNoRecord, g_twinFar, g_twinRefused, g_twinLeft, g_twinFailed, OwnFxInUse(),
             kEffectSlots, g_ownFxLost);
     if (!g_host && (g_picPaired || g_scopeStates[0] || g_scopeStates[1] || g_scopeStates[2] || g_scopeNoView ||
