@@ -6,7 +6,7 @@
 //   Chip(): Chip's portrait in a free corner of the Gummi help bar's texture, for our co-op bar (src/dll/gummi_menu.cpp).
 //   Counter(): ROXAS under SORA in the Grim Reaper's counter (TODO 1.291, 3.31; src/dll/mission_sync.cpp's kPlayerCounters).
 // The source of each file is what the game would show without our mod: the highest mod in Mods Manager's list that has it,
-// else the game's own; so it works with or without texture mods. Run again after changing them.
+// else the game's own; so it works with or without texture mods. Prepare.cs makes them again after those change.
 using System.Text.RegularExpressions;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Png;
@@ -18,7 +18,15 @@ class Labels(string data, List<string> mods, string outDir)
 {
     const int Ink = 24;  // alpha over this counts as ink
 
-    string? Source(string rel) => mods.Append(data).Select(m => Path.Combine(m, rel)).FirstOrDefault(File.Exists);
+    // Each picture asked for and the file it came from: Prepare.cs makes them again when that changes.
+    public readonly Dictionary<string, string> Used = [];
+    public string? Source(string rel)
+    {
+        var path = mods.Append(data).Select(m => Path.Combine(m, rel)).FirstOrDefault(File.Exists);
+        Used[rel] = path ?? "";
+        return path;
+    }
+
     static int Round(double v) => (int)Math.Round(v);
     static double Median(IEnumerable<double> values)
     {
@@ -197,7 +205,7 @@ class Labels(string data, List<string> mods, string outDir)
             foreach (var p in Pngs(Path.GetDirectoryName(src)!, $"*{number}.png").Concat(folders.SelectMany(d => Pngs(d, $"*{number}.png"))))
                 if (p != src && TitleName.IsMatch(Path.GetFileName(p)) && Lang(Path.GetFileName(p)) is { } other) g.Add(p, other, primary: false);
             using var img = Image.Load<Rgba32>(src);
-            // Every file has to be made: mod.yml names it.
+            // Every file has to be made: in a language without it the row would still say THEATER.
             if (!Compose(img, g, Texts[lang].Label)) throw new InvalidDataException($"{src}: letters for {Texts[lang].Label} are missing in this texture set");
             Save(img, rel);
             ++made;

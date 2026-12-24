@@ -15,6 +15,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }" ^
   "New-Item -ItemType Directory $tmp | Out-Null;" ^
   "$new | Copy-Item -Destination $tmp;" ^
+  "$made = Join-Path $env:KH2COOP_LOGS '..\..\kh2coop_files\prepare.log'; if (Test-Path $made) { Copy-Item $made $tmp };" ^
   "$zip = Join-Path ([Environment]::GetFolderPath('Desktop')) ('kh2coop-logs-' + (Get-Date -Format 'yyyy-MM-dd_HHmm') + '.zip');" ^
   "Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $zip -Force;" ^
   "Remove-Item $tmp -Recurse -Force;" ^

@@ -10,7 +10,7 @@ Optional, to fill in the other connection too (then switching is one word, PEER=
 Creates dist/kh2-coop-release-<version>/ (the version: kModVersion in src/dll/common.hpp, raised for each package) with:
   KH2 Coop/        the OpenKH mod (mod.yml + kh2coop.dll + cmd_other_sora.yml, a 03system.bin patch Mods Manager's
                    Build applies + cutscene_moves.txt + Send logs.bat, which zips that PC's newest logs onto its
-                   Desktop), same build as this PC. Nothing from the game: "Prepare game files.bat" makes Roxas, the
+                   Desktop), same build as this PC. Nothing from the game: the game's first start makes Roxas, the
                    motion sets and the pictures on the player's PC (prepare/, tools/make_roxas/Prepare.cs)
   kh2coop.ini      settings for either player's game (how to connect, which features are on): who hosts is picked
                    in game (TODO 7.6), so one package serves both;
@@ -32,9 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DLL = ROOT / "build" / "Release" / "kh2coop.dll"
 VERSION = re.search(r'kModVersion\[\] = "([^"]+)"', (ROOT / "src/dll/common.hpp").read_text(encoding="utf-8"))[1]
 NAME = f"kh2-coop-release-{VERSION}"
-# The program that makes the files from the player's own game, and the libraries it uses (licenses in openkh_mod/licenses).
-PREPARE = ("PrepareFiles.dll", "PrepareFiles.runtimeconfig.json", "OpenKh.Kh2.dll", "OpenKh.Common.dll", "OpenKh.Imaging.dll",
-           "OpenKh.Ps2.dll", "Xe.BinaryMapper.dll", "YamlDotNet.dll", "SixLabors.ImageSharp.dll")
+TOOL = ROOT / "tools/make_roxas/bin/Release/net8.0-windows"  # makes the files that hold something of the game (Prepare.cs)
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
 
 INI = """; KH2 Coop settings, the same file for both players (only LOCAL_IP differs, see below). Put it next to
@@ -117,18 +115,21 @@ You need (both PCs)
 Install, or update from an older version (both PCs)
 1. Close the game. Delete the old "KH2 Coop" folder in <OpenKH folder>\\mods\\kh2\\, if
    there is one, and copy the new one there.
-2. In that folder, double-click "Prepare game files.bat" and wait for "Done", about a minute.
-   This download holds none of the game's files: Roxas, the co-op labels and two motions are
-   made here, from your own copy of the game. If Windows asks first, click More info, then
-   Run anyway. Do it again after each update, and after adding or removing texture mods.
-3. In Mods Manager tick "KH2 Coop", move it to the TOP of the list, and click Build. A PC
+2. In Mods Manager tick "KH2 Coop", move it to the TOP of the list, and click Build. A PC
    that skips the Build keeps running the old version, or no mod at all, and the two games
-   don't see each other. A mod above it can hide LOAD (CO-OP) on the title screen.
-   If the Build says the mod doesn't contain a file, step 2 wasn't done.
-4. Copy kh2coop.ini next to "KINGDOM HEARTS II FINAL MIX.exe", over the old one (Steam >
+   don't see each other.
+3. Copy kh2coop.ini next to "KINGDOM HEARTS II FINAL MIX.exe", over the old one (Steam >
    KH 1.5+2.5 > right click > Manage > Browse local files).
    {where}
 Both PCs need the same version, and the kh2coop.ini that came with it.
+
+The first start
+This download holds none of the game's files. The first time you start KH2 after installing
+or updating, a window "Preparing KH2 Coop" makes them from your own copy: Roxas, the co-op
+labels and two motions. It takes about half a minute, longer on a slower PC. Leave it open:
+the game starts by itself when it's done, and the next starts skip it until you update the
+mod or change texture mods. If something is missing, the window says what to do, and the
+game closes.
 
 Play
 Always start KH2 from Steam (Play) or Mods Manager (Build & Run), never by opening
@@ -160,6 +161,8 @@ Your saves
 
 Known limits
 - Two players, no more. Steam version of the game only.
+- Mods that change Sora's or the Keyblade's own moves don't work together with it: KH2 Coop
+  puts its own there, wherever it is in the list.
 - Atlantica: each player sings their own song, and the Host's result counts for both.
 - Gummi missions can be flown together, but they're rough: the other ship and some shots
   can look wrong.
@@ -174,8 +177,8 @@ Known limits
 New in this version
 - The first Alpha. It doesn't link with the test versions before it: everyone needs
   this one, with the build number at the top of this file (F3 shows it in the game).
-- The download holds none of the game's files any more: "Prepare game files.bat" makes them
-  from your own copy (step 2 above).
+- The download holds none of the game's files any more: the first start makes them from your
+  own copy, with a window that shows how far it is.
 - After a skipped scene the Client no longer goes back to the room before while the Host
   waits on a black screen.
 - Roxas's hair, eyes and pendant no longer float in some cutscenes (this needs the Build).
@@ -207,7 +210,9 @@ When something goes wrong
   hold both players' Steam names and IDs: send them privately, don't post them.
 
 To turn the mod off
-Untick it in Mods Manager and click Build, or rename kh2coop.ini to kh2coop.ini.off.
+Untick it in Mods Manager and click Build. To free its 250 MB too, delete
+<OpenKH folder>\\mod\\kh2coop_files after that Build. Renaming kh2coop.ini to
+kh2coop.ini.off also turns co-op off, but the first start's window can still come up.
 KH2 Coop is free software (GPL-3.0-or-later); the licenses are in the "licenses" folder.
 Its source code: https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer
 """
@@ -245,6 +250,15 @@ def private_in(folder):
     """Files that must not go out: a save, or one of ours holding a Steam ID, an address, a join code or this PC's user name."""
     return [str(f.relative_to(folder)) for f in sorted(folder.rglob("*")) if f.is_file() and (
         f.name.startswith("KHIIFM_WW") or f.suffix in (".ini", ".txt", ".yml", ".bat", ".dll") and PRIVATE.search(f.read_bytes()))]
+
+
+def mod_files():
+    """{name in the mod's folder: the file it comes from}: mod.yml, every source it names, and Send logs.bat (TODO 6.5).
+    Nothing from the game is among them (your pick 2026-12-24): the tool in prepare/ makes those on each player's PC."""
+    ours = ROOT / "openkh_mod"
+    named = re.findall(r"source:\n +- name: (.+)\n(?! +method)", (ours / "mod.yml").read_text(encoding="utf-8"))
+    files = {n: DLL if n == DLL.name else TOOL / n[8:] if n.startswith("prepare/") else ours / n for n in named}
+    return {"mod.yml": ours / "mod.yml", "Send logs.bat": ours / "Send logs.bat"} | files
 
 
 def main():
@@ -288,20 +302,9 @@ def main():
     out = ROOT / "dist" / NAME
     if out.exists():
         shutil.rmtree(out)
-    (out / "KH2 Coop").mkdir(parents=True)
-    shutil.copy2(ROOT / "build" / "mod_assets" / "mod.yml", out / "KH2 Coop" / "mod.yml")  # with the label entries
-    shutil.copy2(DLL, out / "KH2 Coop" / "kh2coop.dll")
-    shutil.copy2(ROOT / "openkh_mod" / "cmd_other_sora.yml", out / "KH2 Coop" / "cmd_other_sora.yml")  # TODO 3.17
-    shutil.copy2(ROOT / "openkh_mod" / "cutscene_moves.txt", out / "KH2 Coop" / "cutscene_moves.txt")  # TODO 5.42
-    shutil.copy2(ROOT / "openkh_mod" / "Send logs.bat", out / "KH2 Coop" / "Send logs.bat")  # TODO 6.5
-    # Nothing from the game is in the package (your pick 2026-12-24): "Prepare game files.bat" makes those files on each
-    # player's PC from their own copy, with this program, and mod.yml names them, so a Build without them stops.
-    if "roxas_objentry.yml" not in (out / "KH2 Coop" / "mod.yml").read_text(encoding="utf-8"):
-        raise SystemExit("mod.yml is without Roxas: dotnet run --project tools/make_roxas, then py tools/deploy.py")
-    shutil.copy2(ROOT / "openkh_mod" / "Prepare game files.bat", out / "KH2 Coop" / "Prepare game files.bat")
-    (out / "KH2 Coop" / "prepare").mkdir()
-    for name in PREPARE:
-        shutil.copy2(ROOT / "tools/make_roxas/bin/Release/net8.0" / name, out / "KH2 Coop" / "prepare" / name)
+    for rel, src in mod_files().items():
+        (out / "KH2 Coop" / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, out / "KH2 Coop" / rel)
     (out / "licenses").mkdir()
     shutil.copy2(ROOT / "LICENSE", out / "licenses" / "KH2-Coop-LICENSE.txt")
     shutil.copy2(MINHOOK_LICENSE, out / "licenses" / "MinHook-LICENSE.txt")

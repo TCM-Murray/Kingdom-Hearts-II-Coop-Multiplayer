@@ -182,7 +182,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     started = time.time()
 
-    settings = package_settings() + ["KH2COOP_DEBUG=1", "KH2COOP_GOD=1", "KH2COOP_DISPLAY_MODE=2"] + a.env
+    settings = package_settings() + ["KH2COOP_DEBUG=1", "KH2COOP_GOD=1", "KH2COOP_DISPLAY_MODE=2", "KH2COOP_PREPARE=0"] + a.env
     copies = []
     for i, (name, cfg) in enumerate(COPIES.items()):
         listen = cfg["debug"]

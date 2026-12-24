@@ -1,6 +1,6 @@
 title: "KH2 Coop"
 author: "TCM-Murray + Claude"
-description: "Online co-op for KH2FM (in development). Ships kh2coop.dll, which OpenKH Panacea loads from mod/kh2/dll/, two commands added to 03system.bin for the other player's Sora in the item and Cure target list (cmd_other_sora.yml), and the files Prepare game files.bat makes from your own copy of the game: Roxas's look for the client player, the LOAD (CO-OP) label textures, and Sora's and his Keyblade's motion sets with the Mickey-rescue motions added."
+description: "Online co-op for KH2FM (in development). The first start of the game takes about half a minute more: a window shows KH2 Coop making its files (Roxas, the co-op labels, two motions) from your own copy of the game."
 assets:
 - name: dll/kh2coop.dll
   method: copy
@@ -10,14 +10,42 @@ assets:
   method: copy
   source:
   - name: cutscene_moves.txt
-- name: obj/P_EX100.mset
+- name: coop_prepare/PrepareFiles.dll
   method: copy
   source:
-  - name: P_EX100.mset
-- name: obj/W_EX010.mset
+  - name: prepare/PrepareFiles.dll
+- name: coop_prepare/PrepareFiles.runtimeconfig.json
   method: copy
   source:
-  - name: W_EX010.mset
+  - name: prepare/PrepareFiles.runtimeconfig.json
+- name: coop_prepare/OpenKh.Kh2.dll
+  method: copy
+  source:
+  - name: prepare/OpenKh.Kh2.dll
+- name: coop_prepare/OpenKh.Common.dll
+  method: copy
+  source:
+  - name: prepare/OpenKh.Common.dll
+- name: coop_prepare/OpenKh.Imaging.dll
+  method: copy
+  source:
+  - name: prepare/OpenKh.Imaging.dll
+- name: coop_prepare/OpenKh.Ps2.dll
+  method: copy
+  source:
+  - name: prepare/OpenKh.Ps2.dll
+- name: coop_prepare/Xe.BinaryMapper.dll
+  method: copy
+  source:
+  - name: prepare/Xe.BinaryMapper.dll
+- name: coop_prepare/YamlDotNet.dll
+  method: copy
+  source:
+  - name: prepare/YamlDotNet.dll
+- name: coop_prepare/SixLabors.ImageSharp.dll
+  method: copy
+  source:
+  - name: prepare/SixLabors.ImageSharp.dll
 - name: 03system.bin
   method: binarc
   source:

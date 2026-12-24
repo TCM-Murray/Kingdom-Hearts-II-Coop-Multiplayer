@@ -7431,7 +7431,7 @@ def look_put_back(targets, who):
 
 @functools.cache  # once a run: it compares about 900 MB
 def look_installed():
-    """True when a Mods Manager Build put Roxas's package in mod/kh2 (tools/make_roxas step 6, TODO 3.30; your pick
+    """True when Roxas's files are in mod/kh2 (deploy.py or a first start, make_roxas's Prepare.cs, TODO 3.30; your pick
     2026-12-21: benches then run with it, as real play does): every look file there as roxas_look's and the table with
     every twin row (other mods may add theirs). None there: False. Anything else stops the run."""
     files = look_files()
@@ -7445,8 +7445,8 @@ def look_installed():
     bad = [f for f in files if f not in there] + [f for f in there[1:] if not same_tree(os.path.join(MOD_KH2, f), os.path.join(LOOK_SRC, f))]
     bad += [f"row {t[1]:#x}" for t in look_twins() if have.get(t[1]) != rows[t[1]]]
     if bad:
-        raise SystemExit(f"roxas_look: mod/kh2 holds Roxas files that aren't make_roxas's ({bad[:6]}): run make_roxas, "
-                         "deploy.py and a Mods Manager Build, or take them out")
+        raise SystemExit(f"roxas_look: mod/kh2 holds Roxas files that aren't make_roxas's ({bad[:6]}): run make_roxas "
+                         "and deploy.py, or take them out")
     return True
 
 
@@ -7515,6 +7515,7 @@ def roxas_look(copies, a, out):
         out.append(f"{c.name} look lines ({len(lines)}):")
         out.extend(f"    {l}" for l in lines[:20])
     alive = all(c.alive() and not c.crash for c in copies)
+    worn = worn or next((n for _, n in bench.actors(host) if n == LOOK_NAME), None)  # with his files installed he spawns so
     ok = bool(worn) and LOOK_NAME in (worn or "") and in_host and sora_kept and alive
     out.append(f"look worn {bool(worn)}, look model loaded in the host's game {in_host}, both players still Sora "
                f"{sora_kept}, no crash {alive} -> {'PASS' if ok else 'FAIL'}"

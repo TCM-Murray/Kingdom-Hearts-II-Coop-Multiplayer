@@ -96,6 +96,9 @@ def launch(name, pad, listen, peer, vpad=0, extra=(), pair=True):
     # Tests (SAVE_GUARD=1) never touch the real co-op save file: each copy gets its own under build/.
     if env["KH2COOP_SAVE_GUARD"] == "1" and "KH2COOP_COOP_SAVE_DIR" not in env:
         env["KH2COOP_COOP_SAVE_DIR"] = os.path.join(ROOT, "build", "test_coop_saves", name)
+    made = os.path.join(os.path.dirname(GAME), "KINGDOM HEARTS openkh", "mod", "kh2", "coop_prepare", "ready.txt")
+    if env.get("KH2COOP_PREPARE") == "0" and not os.path.exists(made):  # the game itself won't make them: no Roxas, no labels
+        raise SystemExit("mod/kh2 has no files made from the game (a Mods Manager Build empties it): run py tools/deploy.py")
     return subprocess.Popen([os.path.join(GAME, EXE)], cwd=GAME, env=env)
 
 
