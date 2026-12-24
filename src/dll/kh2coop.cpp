@@ -353,7 +353,10 @@ const char* g_coopWhy = "";
 bool CreateHook(std::uintptr_t rva, const std::uint8_t* expected, std::size_t size, void* detour, void** original,
                 const char* name, bool coop) {
     auto target = reinterpret_cast<void*>(g_exeBase + rva);
-    if (std::memcmp(target, expected, size) != 0) {
+    // KH2COOP_TEST_FAIL_HOOK=<a hook's name> (benches): that one fails, as on a game version whose code moved.
+    static char failing[64] = {};
+    static const bool failOne = EnvStr("KH2COOP_TEST_FAIL_HOOK", failing, sizeof(failing));
+    if ((failOne && std::strcmp(failing, name) == 0) || std::memcmp(target, expected, size) != 0) {
         Log("hook %s: bytes at exe+0x%llX differ (different game build?); NOT hooking", name,
             static_cast<unsigned long long>(rva));
         return false;

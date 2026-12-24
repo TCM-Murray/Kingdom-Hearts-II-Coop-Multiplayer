@@ -22,8 +22,9 @@
 // What each row does (user picks session 25): LOAD (CO-OP) shows and saves the
 // co-op save file (coop_save.cpp) and turns co-op on once a save is picked;
 // NEW GAME and LOAD use the normal Steam save and turn co-op off (RequestCoop):
-// the game then plays as normal KH2. Without the row (TITLE_COOP=0, or a hook
-// failed) co-op is always on, as before the row existed.
+// the game then plays as normal KH2. TITLE_COOP=0 (benches): no row, co-op always
+// on. A hook that fails (another game version) leaves co-op off: on, a plain LOAD's
+// saves would go to the sandbox, which the next start deletes.
 
 #include <windows.h>
 
@@ -138,9 +139,8 @@ void TitleMenuInit() {
               HookFunctionAlways(kTheaterCheck, kTheaterCheckBytes, sizeof(kTheaterCheckBytes),
                            reinterpret_cast<void*>(HookTheaterCheck), reinterpret_cast<void**>(&g_realTheaterCheck),
                            "title Theater check");
-    Log("title: LOAD (CO-OP) row %s", ok ? "on (4-row title)" : "OFF: a hook could not be installed");
-    if (!ok) RequestCoop(true, "no LOAD (CO-OP) row (a title hook failed): co-op always on");
-    else NewGameMenuInit();  // NEW GAME's Play Style page (TODO 5.40)
+    Log("title: LOAD (CO-OP) row %s", ok ? "on (4-row title)" : "OFF: a hook could not be installed; co-op stays off, the game plays as normal KH2");
+    if (ok) NewGameMenuInit();  // NEW GAME's Play Style page (TODO 5.40)
 }
 
 }  // namespace kh2coop
