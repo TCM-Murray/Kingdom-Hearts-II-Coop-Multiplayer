@@ -117,6 +117,9 @@ bool g_bossNearest = false;
 std::uint32_t g_xemnasOnUs = 0;
 constexpr float kBossMargin = 300.0f;
 constexpr std::uint64_t kBossHoldMs = 4000;
+// TODO 1.371: with nothing heard from the friend for this long its copy stands where it was last: no enemy or boss
+// changes to it for being nearer until the link is back.
+constexpr std::uint32_t kStalePlaceMs = 500;
 // shortcut: "the boss's move in steps is over" is guessed as 2 s after its last strike or grab (host only, no lag in
 // it); a longer chain of strikes switches player mid-move (a hold now uses the real hook, TODO 1.191). Real state:
 // the boss script's current attack or act. TODO 8.11.
@@ -323,7 +326,7 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
             want = copy;
         } else if (g_copyAggro && soraUp) {
             if (!copy) ++g_noCopy;
-            else if (!copyUp || Dist2(enemy, copy) >= Dist2(enemy, sora)) ++g_notCloser;
+            else if (!copyUp || AvatarLinkPeerAgeMs() > kStalePlaceMs || Dist2(enemy, copy) >= Dist2(enemy, sora)) ++g_notCloser;
             else want = copy;
         }
     } else if (!copyUp && soraUp) {
@@ -506,7 +509,8 @@ bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, c
         }
     }
     float ds = DrawnDist(boss, sora), dc = DrawnDist(boss, copy);
-    bool want = !soraUp && copyUp ? true : !copyUp && soraUp ? false : dc < ds;
+    const bool fresh = AvatarLinkPeerAgeMs() <= kStalePlaceMs;
+    bool want = !soraUp && copyUp ? true : !copyUp && soraUp ? false : fresh ? dc < ds : p && p->copy;
     if (!p) {
         p = oldest;
         *p = {boss, want, now, 0};
