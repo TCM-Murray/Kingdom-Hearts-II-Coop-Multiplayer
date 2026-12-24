@@ -113,7 +113,7 @@ constexpr std::uintptr_t kMenuOwner = 0xAE0;
 constexpr std::uintptr_t kCommandSet = 0x3DB140;
 constexpr std::uint8_t kCommandSetBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,
                                              0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
-constexpr std::uintptr_t kKeptSora = 0x2A11268;    // the Sora put aside while Mickey is the player
+using game::kKeptSora;
 constexpr std::uint16_t kStartButton = 0x0008;
 constexpr std::uint32_t kPoseFreshMs = 500;        // older poses don't move our Mickey
 

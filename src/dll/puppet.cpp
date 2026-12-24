@@ -96,6 +96,7 @@ constexpr std::uint32_t kHitInfoOnMickey = 1u << 26;
 // and the party manager.
 constexpr std::uintptr_t kGetFriend = 0x3C3270;     // (index) -> actor
 constexpr std::uint8_t kGetFriendBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D};
+constexpr std::uint32_t kCharacterLookup = 0x3D5C98;  // exe+0x3D5C70's return from its GetFriend(1)
 struct RvaRange {
     std::uint32_t lo, hi;
 };
@@ -2188,6 +2189,14 @@ std::uintptr_t __fastcall HookGetFriend(int index) {
             }
         }
     }
+    // Our Mickey is out: the game's 'which actor is Sora' lookup (exe+0x3D5C70: his Potion's sparkle) found the copy, not
+    // our own lying Sora, which the game keeps then (TODO 1.378). Not in the loser's game, where Mickey is a stand-in.
+    if (!friendActor && index == 1 &&
+        static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - ExeBase()) == kCharacterLookup &&
+        !MickeyOurStandIn())
+        if (const std::uintptr_t lying = ReadExe<std::uintptr_t>(game::kKeptSora);  // no room change clears it: only his exits
+            live::ActorValid(lying) && IsPlayerClass(lying))
+            return lying;
     if (friendActor || index != 1 || !CloneAlive()) return friendActor;
     // During a Limit (ours or the other player's) the copy is no party member: a Limit that sent the allies away
     // took the copy for its own (bench 2026-10-14: the host's copy in a T-pose on the friend's screen during the
