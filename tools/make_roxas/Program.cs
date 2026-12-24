@@ -45,7 +45,9 @@ CopyHd("P_EX100.mdlx", outDir + "_check");
 // nearest Sora bone is on one side (the crotch and seat took Sora's small hanging pieces, L2411, F1435) goes up its
 // parents to the first one Sora has (same place, parent at the same place), as Roxas's own rig hangs it, then up
 // Sora's parents to the first one his own mesh rides (his bone 3, where the legs hang, carries none: F1438). The head is
-// left out: the hair looks right. Bones on one side riding those pieces (18, 33, 224, 226) stay until a look says.
+// left out of that rule; its two lowest hair pieces ride the neck (Nape). Bones on one side riding those pieces (18, 33)
+// stay until a look says; the shirt's front hem (224, 226), which his rig hangs from the spine, goes to Sora's spine as its
+// middle does (F1503, TODO 3.35).
 soraBar = ReadBar(Obj("P_EX100.mdlx")); // fresh: the self-check's write replaced its model entry
 var sora = ReadModel(soraBar);
 var roxBar = ReadBar(Obj("P_EX110.mdlx"));
@@ -473,6 +475,7 @@ void FaceMap(ModelSkeletal sora, ModelSkeletal rox, Dictionary<int, int> map, (i
         lines[part].Add($"{r}->{map[r]}({Vector3.Distance(cr[r], cs[map[r]]):0.0})");
     }
     for (var i = 0; i < 3; i++) Console.WriteLine($"close-up {parts[i]}: {string.Join(" ", lines[i])}");
+    Nape(sora, rox, map);
     int Depth(ModelSkeletal m, int b) => b < 0 ? 0 : 1 + Depth(m, m.Bones[b].ParentIndex);
     // the bone resting at b's place mirrored left to right, as deep in the tree (a parent and child can rest at one place), or -1
     int Mirror(ModelSkeletal m, Matrix4x4[] mats, IEnumerable<int> bones, int b)
@@ -492,6 +495,21 @@ void FaceMap(ModelSkeletal sora, ModelSkeletal rox, Dictionary<int, int> map, (i
     Console.WriteLine($"{mirrored} face bones with a mirror, each mapped to its target's mirror");
     Console.WriteLine("Sora head bones none of Roxas's ride (their moves go unused): " +
                       string.Join(" ", soraHead.Except(map.Values).Order()));
+}
+
+// Roxas's two lowest hair pieces at the back (their vertices' centre behind and not above his head joint) ride the first bone
+// above Sora's head joint that his own mesh rides, the neck: on the head they sank into the collar as it nods in a run (3.35).
+void Nape(ModelSkeletal sora, ModelSkeletal rox, Dictionary<int, int> map)
+{
+    int headR = rox.BoneData.BoneReferences[0], neck = sora.Bones[sora.BoneData.BoneReferences[0]].ParentIndex;
+    var ridden = Weighted(sora);
+    while (neck >= 0 && !ridden.Contains(neck)) neck = sora.Bones[neck].ParentIndex;
+    var (centre, at) = (Carried(rox), ModelCommon.GetBoneMatrices(rox.Bones)[headR].Translation);
+    var nape = Under(rox, headR).Where(map.ContainsKey).Where(r => centre[r].Z < at.Z && centre[r].Y <= at.Y).Order().ToList();
+    Check(neck >= 0 && nape.Count == 2, $"{nape.Count} hair pieces at the nape, want 2; neck bone {neck}");
+    if (neck < 0) return;
+    Console.WriteLine("nape hair, off the head: " + string.Join(", ", nape.Select(r => $"{r}: {map[r]}->{neck}")));
+    foreach (var r in nape) map[r] = neck;
 }
 
 // Each weighted bone's carried vertices: their weighted centre at rest.
@@ -552,6 +570,15 @@ Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
         && roxVerts.Where(v => v.BPositions.Any(b => b.BoneIndex == r)).All(v => v.Position.Y < sm[femurL].Translation.Y)).Order().ToArray();
     foreach (var r in family) map[r] = hips;
     Console.WriteLine($"pieces under the pelvis {pelvis}: {string.Join(", ", family)}, all on {hips}");
+    // A piece his own rig hangs from the spine (the shirt's front hem, F1503) never rides Sora's waist, hip or leg bones,
+    // though one is nearer: they swing with each step and pulled the hem into the body (TODO 3.35).
+    var below = Under(sora, hips);
+    var hem = map.Keys.Where(r => !twins.ContainsKey(r) && !head.Contains(r) && below.Contains(map[r])
+        && Matched(r) is var a && a >= 0 && !below.Contains(a) && Skinned(a) >= 0).Order().ToList();
+    var from = hem.Select(r => map[r]).ToList();
+    foreach (var r in hem) map[r] = Skinned(Matched(r));
+    Console.WriteLine($"pieces hung from the spine, off Sora's waist, hip and leg bones: " + string.Join(", ", hem.Select((r, i) => $"{r}: {from[i]}->{map[r]}")));
+    Nape(sora, rox, map);
     foreach (var (r, s) in map) // every weight lands on a bone Sora's own mesh rides (F1438)
         Check(soraWeighted.Contains(s), $"Roxas bone {r} goes to Sora bone {s}, which none of his own vertices ride");
     if (failures > 0) return new();
