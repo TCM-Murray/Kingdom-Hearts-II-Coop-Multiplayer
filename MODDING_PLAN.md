@@ -1,5 +1,7 @@
 # MODDING_PLAN: Kingdom Hearts II Final Mix Online Co-op
 
+**This is the original plan of October 2026, kept as it was.** Today's plan and state: [`TODO.md`](TODO.md); what works: [`README.md`](README.md).
+
 Status: **decided 2026-10-04:** Option A (each player is the hero on their own PC); build our own code using Volpestyle's docs as re-verified leads (since 2026-10-08 their code may also be ported with credit, both projects being GPL-3.0-or-later); all §6 proposals accepted.
 
 ## Progress (updated 2026-10-05)

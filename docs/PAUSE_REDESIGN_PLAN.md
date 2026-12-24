@@ -1,10 +1,13 @@
 # Plan: the shared Start menu (TODO 1.286, step 2)
 
-**Temporary.** The build plan for your design of 2026-11-25 and your picks of 2026-11-26 (DECISIONS, the row 'The
+**Done:** steps 2a to 2c are built and committed (8d117a8), and the other game's menu followed on two PCs (2026-12-23, log);
+TODO 1.286 waits for your word. Kept because `pause_sync.cpp`'s comments point here. The plan as written:
+
+The build plan for your design of 2026-11-25 and your picks of 2026-11-26 (DECISIONS, the row 'The
 shared pause, redesigned'). Step 1 is done: the menu lab (`link_menu.cpp` LinkMenuDebug, bench `menu_lab`, F936-F940).
 Reviewed 2026-11-26 (session 90: four research agents and three skeptics, 7 agents; their Ghidra reads are leads
-L2114, L2116, L2118, L2121-L2127); this is the second version. Nothing of step 2 is built. Delete this file in the last
-step's commit.
+L2114, L2116, L2118, L2121-L2127); this is the second version. At that
+time nothing of step 2 was built.
 
 ## The rules (DECISIONS)
 1. When either player opens the Start menu, the other game opens its own Start menu too.

@@ -5,6 +5,9 @@ run, the plan, and the questions it raises, with your answers as they come. Answ
 `docs/DECISIONS.md` (the Atlantica row). Game facts carry their numbers in `VERIFIED_OFFSETS.md`: an **F**
 number is confirmed on this PC, an **L** number is still a lead (Ghidra, the game's files or one crash).
 
+**Status (2026-12-24):** set aside (your word). Of stage 0's five general fixes, A and B (5.28), C (1.214) and D (5.29) are done;
+E (1.236) is left. Stages 1 and up aren't started.
+
 ## Your design (2026-11-20)
 
 Atlantica has no combat: its story is six rhythm songs. For each song, in sync with the friend's game:

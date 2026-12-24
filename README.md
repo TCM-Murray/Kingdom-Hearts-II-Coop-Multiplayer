@@ -2,8 +2,8 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status:** Alpha release imminent. Stability fixed added.
-There is no installer yet; see [Playing a session](#playing-a-session).
+**Status:** Alpha release imminent. Stability fixes added.
+The story, from Twilight Town to the final fight, has been beaten in co-op on two PCs; a second run now looks for what broke since. It installs through OpenKH's Mods Manager, with no public download yet: see [Playing a session](#playing-a-session).
 
 ## What works
 - Two PCs linked over Steam (Join Game or an invite) or a LAN / VPN address, with a **Connection lost** screen, Continue Alone, and rejoining. Co-op saves are kept apart from your normal saves (see [Saves](#saves)).
@@ -22,7 +22,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Donald's, Goofy's and world companions' weapons, armor, accessories, equipped abilities and customization settings are one set shared by both players: either player equips them from their own Start menu, one player at a time, and a piece taken off goes back to its owner's bag.
   
 ## What doesn't yet
-- Gummi Ship missions: an experimental switch is built and several missions were completed on two PCs, but not enjoyable to play with yet.
+- Gummi Ship missions: both ships fly the same mission and several were completed on two PCs, but it's still rough: the other ship and some shots can look wrong.
 - Atlantica: each player sings their own song and doesn't see the other's presses; the host's result decides for both. Pauses, Retry and endings stay together (tested with two copies of the game on one PC). The plan for one shared song is in [`docs/ATLANTICA_COOP.md`](docs/ATLANTICA_COOP.md).
 - Some bosses' and scenes' special parts differ on the second player's side: see [Exceptions to general rules](#exceptions-to-general-rules).
 - Some particles are still missing in the second player's game (a few Limits' effects).
@@ -31,13 +31,13 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 83%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-24).
+**Progress: about 84%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-24).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 86 | 3 | 0 |
-| P1 (changes what happens) | 255 | 64 | 22 |
-| P2 (looks or sounds, or rare) | 97 | 31 | 56 |
+| P0 (blocks the start-to-finish run) | 87 | 2 | 0 |
+| P1 (changes what happens) | 255 | 67 | 19 |
+| P2 (looks or sounds, or rare) | 97 | 34 | 53 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -80,7 +80,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | 28 | Final fights | ✅ story played | ⬜ not tried |
 | | **Optional** | | |
 | — | Atlantica (songs) | 🟡 each player sings their own (5.27) | ⬜ not tried |
-| — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain single-player unless the test switch is on (5.2) | ⬜ not tried |
+| — | World Map and Gummi Ship | 🟡 World Map works; Gummi missions are flown together, still rough (5.2) | 🟡 World Map and the first missions flown together |
 | | **Data Organization (Final Mix, optional)** | | |
 | — | Data Xemnas | ✅ played | ⬜ not tried |
 | — | Data Xigbar | ✅ played | ⬜ not tried |
@@ -108,7 +108,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 98 saves, not 99 (99 in a new file). Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Playing a session
-> **No public download yet.** KH2 Coop is in development and tested by two players, with a package the host builds. The DLL, Sora's motion files, the title textures and Roxas's model are built on the host's PC, the last three from the game's own files, so they can't be shared here. A public release with an installer is on the list for later.
+> **No public download yet.** The Alpha (`0.1.0`) is being tested by two players, with a package the host builds. The DLL, Sora's motion files, the title textures and Roxas's model are built on the host's PC, the last three from the game's own files, so they can't be shared here. A public release, through OpenKH's Mods Manager, comes later.
 
 ### What you need (both PCs)
 - Kingdom Hearts HD 1.5+2.5 ReMIX on Steam, up to date (the Steam release; not the Epic one).
@@ -176,9 +176,9 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Port Royal, the burning barrels: the second player's throw runs in the host's game, not in the thrower's own.
 - Port Royal, the Grim Reaper: a fourth medal counter shows Roxas's medals below Sora's, in both games.
 - Christmas Town, Oogie Boogie: a belt jump no longer cancels his fall, escape, or return, which only a second player's jump can reach.
-- The Land of Dragons, Storm Rider: Hang On will work for both players at once.
+- The Land of Dragons, Storm Rider: Hang On will work for both players at once (to be made; for now one player at a time).
 - The Summit, the Great Maw, Pride Lands' Peak, Disney Castle's Audience Chamber and the Underdrome: their enemy crowds ignore the room's enemy limit, up to about 59 fighters (the Summit and the Great Maw tried on two PCs).
-- Pride Lands, Groundshaker: both players will go through its opening grab together and can climb onto its back at once (to be made).
+- Pride Lands, Groundshaker: both players go through its opening grab together and can climb onto its back at once.
 - The World That Never Was, Armored Xemnas II's buildings: the shield-breaking RC goes to the player the building carried, not the nearer one.
 - The World That Never Was, Roxas (story and Data): while one player has his Keyblades he goes only for that player, not for the nearer one, until he takes them back.
 - Hollow Bastion's Dark Depths, Sephiroth's opening RC: both players can block at once, each with their own block animation; his camera pan and the block's flash play in each held player's game, as in one-player play (tested on the bench).
@@ -186,10 +186,10 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
 - Final Xemnas's cylinders: both players make each cylinder's jump together, not only the one who pressed.
 - Final Xemnas's desperation move: a downed player gets up at once to take part, and neither Sora can drop below 1 HP in it.
-- Luxord, story and Data: his desperation move's arena change, with its cards and attacks, will play its camera in both games.
+- Luxord, story and Data: his desperation move's arena change, with its cards and attacks, plays its camera in both games (built, not seen in play yet).
 - Xigbar, story and Data: his sniper phase (cameras, scope view and overlay) plays in both games, so both players see where he aims.
 - Xaldin, story and Data: each player earns and spends their own Jumps with their own Learns (the game keeps one count, for one player); one Jump at a time.
-- Twilight Town (the prologue), the Struggle weapons and the Dream Weapons: each player keeps their own pick, so the two Soras can follow different ability paths (built, not yet tried on two PCs).
+- Twilight Town (the prologue), the Struggle weapons and the Dream Weapons: each player keeps their own pick, so the two players can follow different ability paths (the Dream Weapons on two PCs; the Struggle weapons not tried yet).
 
 ## Videos
 **Steam connection and gameplay** (October 11, 2026). Two PCs, host on the left, client on the right; the client joins through the Steam overlay. Combat and the downed/revive animation ([higher quality](https://www.youtube.com/watch?v=IJ1MecbHULk)).
@@ -212,7 +212,7 @@ More on YouTube: [Twilight Town, Hollow Bastion and the Land of Dragons](https:/
 - Settings: `kh2coop.ini` (shared, must match on both PCs; also holds the connection, `PEER`) and `kh2coop_player.ini` (personal, written by the DLL with defaults on first start; `DEV_LOGS=0` there turns the test logs off; `COPY_HUD_DRIVE=1` shows the other Sora's Drive number by its party face, a test look that is off by default).
 - `start_host.bat`: starts the host's game; `CONNECT=steam` or `CONNECT=local` picks how the second player connects.
 - `start_pair.bat`: two copies of the game on one PC with two controllers, for testing; its **Warp key** window picks any room or fight and the Delete key warps both games there.
-- Documents: [`TODO.md`](TODO.md) (the plan and what's left), [`MODLOG.md`](MODLOG.md) (the development diary), [`VERIFIED_OFFSETS.md`](VERIFIED_OFFSETS.md) (addresses, structures and game rules found on the Steam build), [`docs/DECISIONS.md`](docs/DECISIONS.md) (the co-op rules), [`docs/CRASH_RISK_REVIEW.md`](docs/CRASH_RISK_REVIEW.md) (where the DLL can crash the game), [`docs/FILE_HEAP.md`](docs/FILE_HEAP.md) (the game's file heap), [`docs/EFFECT_SYNC_PLAN.md`](docs/EFFECT_SYNC_PLAN.md) (particles in the other game), [`docs/GUMMI_COOP.md`](docs/GUMMI_COOP.md) (flying together), [`MODDING_PLAN.md`](MODDING_PLAN.md) (the original plan).
+- Documents: [`TODO.md`](TODO.md) (the plan and what's left), [`docs/SECOND_RUN.md`](docs/SECOND_RUN.md) (what to look at in the second story run), [`MODLOG.md`](MODLOG.md) (the development diary), [`VERIFIED_OFFSETS.md`](VERIFIED_OFFSETS.md) (addresses, structures and game rules found on the Steam build), [`docs/DECISIONS.md`](docs/DECISIONS.md) (the co-op rules), [`docs/CRASH_RISK_REVIEW.md`](docs/CRASH_RISK_REVIEW.md) (where the DLL can crash the game), [`docs/FILE_HEAP.md`](docs/FILE_HEAP.md) (the game's file heap), [`docs/EFFECT_SYNC_PLAN.md`](docs/EFFECT_SYNC_PLAN.md) (particles in the other game), [`docs/GUMMI_COOP.md`](docs/GUMMI_COOP.md) (flying together), [`MODDING_PLAN.md`](MODDING_PLAN.md) (the original plan).
 
 ## License
 Copyright (C) 2026 TCM-Murray

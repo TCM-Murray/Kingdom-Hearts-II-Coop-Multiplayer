@@ -3,8 +3,9 @@
 Your question: how hard would it be to show the friend's Sora as **Roxas**, in the friend's own game and as the Sora
 copy in the host's game, while keeping **Sora's moveset**? Only the look changes.
 
-**Status: resumed 2026-12-19 on branch `roxas-client-model`, with our own model built from the game's files (the
-community model authors declined); this page's model sources are superseded, see TODO 3.30 and MODLOG sessions 112-114.** Nothing here is built or tested in the game yet. File facts were read from this PC's OpenKH extraction and from the
+**Status: done another way.** Since December 2026 the client plays as Roxas with our own model, built from the game's files by
+`tools/make_roxas` (the community model authors declined): TODO 3.30, MODLOG sessions 112 to 115. This page is the first
+research, kept for what it says about the files; its model sources are not used. File facts were read from this PC's OpenKH extraction and from the
 community mods' files. Everything else is a lead.
 
 ## Short answer

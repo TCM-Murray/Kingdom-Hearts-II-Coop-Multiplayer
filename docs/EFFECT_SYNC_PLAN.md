@@ -1,7 +1,8 @@
 # Effect sync: the plan for the other game's missing particles
 
 Written 2026-10-28 (session 46), TODO 1.128. A plan, not a record: what happened goes to `MODLOG.md`, the facts found
-on the way to `VERIFIED_OFFSETS.md`, the rules picked to `docs/DECISIONS.md` (E1: by cause). Built: steps 0-2 (step 2: the companions' effects, E2). Round 2 (Keyblade, forms, Limits, summons): section 7, planned.
+on the way to `VERIFIED_OFFSETS.md`, the rules picked to `docs/DECISIONS.md` (E1: by cause). Built: steps 0-2 (step 2: the companions' effects, E2). Round 2: section 7; its
+Limits and Drive Forms are built (steps 0 to 2).
 
 ## 1. The problem
 
@@ -194,7 +195,7 @@ at the end of the frame with its place and owner, then its end calls; the other 
 the same effects in both games for both Limits. Behind `KH2COOP_LIMIT_FX_SCRIPT=1`, off by default until your two-PC
 look. Not sent: later moves (`shortcut:`), and the Limit's light dimming (F480).
 
-**Step 2, built: the Drive Forms (2026-11-11, session 68; DECISIONS E4; not committed).** The cause was the copy's own
+**Step 2, built: the Drive Forms (2026-11-11, session 68; DECISIONS E4).** The cause was the copy's own
 effect holder (`actor+0x80`, L283): motion triggers find effects by id (L284), and the copy kept Sora's
 `P_EX100.a.us` in it, so a form's ids hit other effects (Final's gave normal Sora's finishers). `form_look.cpp` now
 ends and refills it from the look's `.a.us` at each look change (`KH2COOP_FORM_LOOK_FX`, F493); the copy's own game

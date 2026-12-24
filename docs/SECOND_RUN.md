@@ -9,7 +9,8 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [x] Both have the same package (F3 shows the same version and build) and both clicked Build in Mods Manager.
+- [ ] Both have the package of 2026-12-24, 19:12 (F3 shows `0.1.0` and the same build on both) and both clicked Build in Mods
+  Manager.
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
 - [x] The Client joins with Steam's Join Game with the game open (7.6).
@@ -21,7 +22,13 @@ can't move, or a lost save: stop there, and both send the log.
   (both) (5.43).
 - [ ] A tutorial window closes for both once both have pressed (1.427).
 - [ ] The Party menu: open together, the Host closes first, the Client can still close theirs (1.220).
-- [ ] Both press the same Drive Form at the same moment: only one gets it (1.198).
+- [ ] Both press the same Drive Form at the same moment, or one a Drive Form and the other a Limit with the same companion: only
+  one gets it (1.198, 1.275).
+- [ ] Change rooms in a Drive Form, then run and attack: no stiff T-pose, the attacks work (both) (1.104).
+- [ ] The Start menu opens for both, and who leaves first waits. The logs say it works; say if anything looks off (1.286).
+- [ ] Roxas looks right everywhere: forms, menus, costume worlds, close-ups (both) (3.30).
+- [ ] Hits show their sparks on Sora and on Roxas, in both games (1.304, 1.402).
+- [ ] A Living Bone's Rodeo: only the rider steers it, and the rider is seen on its back (C) (1.266, 1.254).
 - [ ] A Game Over and Continue: companions there for both, no chest opened in the lost fight still open (1.391, 1.342).
 - [ ] The item and Cure target list shows the other player as the fourth row (3.17).
 - [ ] The World Map: a new talk with Chip and Dale shows for both (5.32).
@@ -42,17 +49,18 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] After a drop of some seconds: both go on together, nobody is left on a black screen or on the floor (1.453, 1.457).
 - [ ] The camera goes on following you while the other player hangs from a ledge (1.446).
 - [ ] A player who was hit while knocked out can move after getting up, also as a lion (1.263).
-- [ ] A minigame's Retry / Quit menu waits for both picks (1.240).
+- [ ] A mission's or minigame's Retry / Quit menu waits for both picks (1.228, 1.240).
 - [ ] The other player opened a chest or broke a crate before you came in: it's open or gone for you too (5.34, 1.233).
-- [ ] A Gummi mission: Retry and Start take both along, also right after a drop (1.455).
+- [ ] A Gummi mission: Retry and Start take both along, also right after a drop (1.455, 1.435).
+- [ ] A Gummi boss dies: no crash for the Host (5.2d).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
 
 | Part | Look at |
 |---|---|
-| Prologue (Roxas) | [ ] Each keeps their own weapon in the Dream Weapons and the Struggle (1.410). [ ] One rides a skateboard as the other walks in: one board, not many (1.411). |
-| Hollow Bastion 1 | [ ] The Bailey: the gates' gauge falls only from hits (1.405). |
+| Prologue (Roxas) | [x] Each keeps their own weapon in the Dream Weapons (the log of 12-17). [ ] The same in the Struggle (1.410). [ ] One rides a skateboard as the other walks in: one board, not many (1.411). |
+| Hollow Bastion 1 | [x] The Bailey: the gates' gauge falls only from hits (the log of 12-21) (1.405). |
 
 ## First visits
 | Part | Look at |
@@ -62,7 +70,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
 | Olympus Coliseum 1 | [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
-| Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). |
+| Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
 | Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
 | Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). |
 | Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [ ] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). [ ] The Toy Factory's shooting game: the Client's hits score (C) (1.331). [ ] Oogie's broken bags are gone at once (C) (1.251). |
@@ -78,7 +86,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 |---|---|
 | Land of Dragons 2 | [ ] Storm Rider: the spikes break after the hits of both together (1.277). |
 | Beast's Castle 2 | [ ] Xaldin's Jump and Learn, several times (C): no crash for the Host (1.414, 1.380). |
-| Agrabah 2 | [ ] Genie Jafar's Roll Up runs to its end (C) (1.373). [ ] No lightning hits you that you can't see (C) (1.322). |
+| Agrabah 2 | [ ] Genie Jafar's Roll Up runs to its end (C) (1.373). [ ] No lightning hits you that you can't see (C) (1.322). [ ] The carpet missions: you see each other fly, with the same enemies (both) (5.36). |
 | Pride Lands 2 | [ ] Groundshaker's stomp doesn't leave the Host stuck (1.332). |
 | Space Paranoids 2 | [ ] The MCP: walls there for both, no blinking, the RC's effects show (C) (1.351). |
 
@@ -86,8 +94,17 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Part | Look at |
 |---|---|
 | Any Samurai | [ ] Its duel while the other player is down: they still get up afterwards (1.355). |
-| The World That Never Was | [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). [ ] Roxas: once one of you has his Keyblades he goes only for that one until he has them back; the Client's hurt him too (both) (1.374). |
+| The World That Never Was | [ ] Xigbar's sniper camera shows for both (1.356). [ ] Luxord's change of arena shows for both (1.317). [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). [ ] Roxas: once one of you has his Keyblades he goes only for that one until he has them back; the Client's hurt him too (both) (1.374). |
 | Final fights | [ ] Final Xemnas with the Host down: he stays with the Host, no crash (1.432). [ ] Escablade and Sky Scraper: the buildings are there (C) (1.368). [ ] Xemnas's drain goes on with the one he marked (1.370). [ ] After the last desperation move both can move (1.369), also when one was down as it began (1.320). |
+
+## Optional fights, only if you go there
+| Part | Look at |
+|---|---|
+| Sephiroth | [ ] Both block his opening attack at once, with the block's motion and sparks (C) (1.387, 1.388). |
+| Data Zexion | [ ] The book's menu works (C) (1.382). |
+| Data Larxene | [ ] After her RC the clone can be seen (C) (1.383). |
+| Data Luxord | [ ] His last attack stands where it should (C) (1.316). |
+| Data Final Xemnas | [ ] No crash for the Client (1.113). |
 
 ## Known, no need to report
 - Atlantica: each of you sings your own song, and the Host's result counts for both. Gummi missions fly together but rough.
