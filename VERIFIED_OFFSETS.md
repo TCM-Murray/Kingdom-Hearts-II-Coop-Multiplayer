@@ -2316,6 +2316,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1598 | While Mickey is the player, the game's 'which actor is Sora' lookup `exe+0x3D5C70` took GetFriend(1)'s answer (return `exe+0x3D5C98`): the other player's copy. With the kept Sora `exe+0x2A11268` answered there, his item's sparkle started on that Sora. | sparkle's owner read live, bench `mickey_real --what potion` | 2026-12-24 |
 | F1599 | At his last HP Mickey uses item 4 on the Sora he revives: system effect 4 started on that Sora about 3 s after he reached 1 HP. | effect records read live, bench `mickey_real --what potion` | 2026-12-24 |
 | F1600 | The stars over a knocked-out Sora are system effect 0x11. Records of `exe+0x2AE7508` (+0x18 the newest): +0x40 the effect, +0x48 its entry (+2 the id), +0x50 the owner, +0x74 the next record's handle. One set stayed on it 12 s into motion 252's loop. | both games' memory, bench `mickey_coop --what stars`, two runs | 2026-12-24 |
+| F1614 | Motion 254 is the get-up after Mickey's last-HP item (half HP), about 3.5 s. Like 252 and 253 it exists only in `P_EX200.mset`: entry 1016, sub-motion 1 for Sora, 5 for the Keyblade, which shows again at frame 158 (trigger 29). | motion set read with OpenKH's format; bench `mickey_real` | 2026-12-24 |
 
 ### Cutscenes and cameras
 
@@ -2413,6 +2414,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1596 | The Grim Reaper's Hinder (RC 446): his script puts its user on (600, -2, 100) and turns it, its capture (252) moves the user to (600, -2, -100), and 're_b_ca050-00' takes its base at (600, -2, 100). In both games the eye starts at (740, -30, -725). | two-copy bench reaper_magic --what hinder, each player pressing | 2026-12-24 |
 | F1601 | At a song's end the event `exe+0x2A11478` stays set for up to about 1 s after the script's end. An ending started in the other game once it was 0 ran clean, whichever game's song ended first. | bench `song_retry --what end`, both orders | 2026-12-24 |
 | F1609 | A scene that ends a fight in its own room takes Anti Form off as it starts: that player's own game shows the base body, while a pose sent just before still says form 6. `hb_event_105` (04/09 programs 51) is such a scene. | bench `twin_form --what fightend`, two versions | 2026-12-24 |
+| F1615 | A boss's kill camera `re_deadboss-0a` stops the fight for about 1.75 s, in both games: no actor moves and no actor script runs. Then the boss starts to fall. A death motion logged about 105 frames after the kill is no delay. | two-PC run, both logs: Dark Thorn, Shadow Stalker | 2026-12-24 |
 
 ### Title, saves and story progress
 

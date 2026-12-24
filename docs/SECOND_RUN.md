@@ -26,6 +26,9 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The item and Cure target list shows the other player as the fourth row (3.17).
 - [ ] The World Map: a new talk with Chip and Dale shows for both (5.32).
 - [ ] Both down and Mickey comes: both get up again, also after one of you restarted the game (1.433).
+- [ ] Mickey loses all his HP and leaves a Potion: the one he picked is seen getting up in both games, the other stays at
+  0 HP with the KO face until picked up (both) (1.460, 1.461).
+- [ ] A boss's quick combo throws both of you as far (C) (1.459).
 - [x] If one of you closes the game: Continue Alone works for the other (1.434).
 - [ ] The same while that other player is down (1.434).
 - [ ] If the game stutters while one waits at an exit with a cutscene: nobody is left on a black screen (1.431).
