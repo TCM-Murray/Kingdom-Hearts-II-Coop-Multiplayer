@@ -47,6 +47,7 @@
 #include "game_over.hpp"
 #include "link_menu.hpp"
 #include "mickey_sync.hpp"
+#include "pause_sync.hpp"
 #include "puppet.hpp"
 #include "scene_sync.hpp"
 
@@ -59,11 +60,14 @@ constexpr std::uintptr_t kMenuAbove = 0x7435D4;  // i32: the menu opened over th
 constexpr std::int32_t kMenuLoad = 0x0C;
 // A choice is its row's kind: 2 Continue (the callback's argument), 1 Load, 3 Retry, 4 Quit.
 constexpr std::int32_t kOptionContinue = 2, kOptionLoad = 1, kOptionRetry = 3, kOptionQuit = 4;
+constexpr std::int32_t kKindResume = 6;     // a pause's own Continue
 constexpr std::int32_t kFromPause = 0x100;  // on a sent choice: made in the pause, no Game Over
 constexpr std::int32_t kJumpRetry = 0x8B, kJumpQuit = 0x8D;  // the room settings exe+0x3A3DD0 jumps by
 constexpr std::uintptr_t kChoice = 0x3FCBE0;     // (option): the Game Over menu's callback
 constexpr std::uint8_t kChoiceBytes[] = {0x48, 0x83, 0xEC, 0x58, 0x66, 0xC7, 0x44, 0x24, 0x30, 0xFF, 0xFF};
 constexpr std::uint8_t kMissionChoiceBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x50};
+// The menu a minigame's end opens by itself (exe+0x3A3540); a Start press takes its mission's pause list instead.
+constexpr int kEndList = 0x1A;
 constexpr std::uint16_t kCross = 0x4000, kDown = 0x0040;
 constexpr std::uint32_t kHostGoneMs = 3000;  // the host sends every 10 frames
 
@@ -134,9 +138,10 @@ bool MenuReadsList() {
 
 // The Continue / Load menu: state 6 on the normal branch; on Mickey's branch after 'It's all over' the white
 // screen's callback opens the same menu and sets state 8 (exe+0x3FCD0D), where the object stays while it is up.
+// A minigame's end menu (Retry / Quit, no Game Over object) is picked at the same way (your pick 2026-11-18, TODO 1.240).
 bool LocalAtMenu() {
     std::uintptr_t go = ReadExe<std::uintptr_t>(game::kGameOver);
-    if (!go) return false;
+    if (!go) return LinkMenuListId() == kEndList;
     std::int32_t state = *reinterpret_cast<const volatile std::int32_t*>(go + kGoState);
     bool mickey = *reinterpret_cast<const volatile std::uint8_t*>(go + kGoMickey) != 0;
     return mickey ? state == kStateMickeyMenu : state == kStateMenu;
@@ -295,15 +300,33 @@ void GameOverSyncOnPeerRestart() {
     g_peerComing = false;
 }
 
-bool GameOverSyncBothPick() {
+bool GameOverEndMenu() { return LinkMenuListId() == kEndList; }
+
+bool GameOverSyncBothPick(int list) {
     std::uintptr_t go = 0;
-    return g_on && g_inject && ReadAny(ExeBase() + game::kGameOver, &go) && go && g_peerMs &&
+    return g_on && g_inject && ReadAny(ExeBase() + game::kGameOver, &go) && (go || list == kEndList) && g_peerMs &&
            AvatarLinkNowMs() - g_peerMs < kHostGoneMs;
+}
+
+bool GameOverPauseNoContinue() {
+    std::uint8_t menu = 0xFF;
+    return ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu == 0x08 && !LocalAtMenu() && DownsTo(kOptionRetry) >= 0 &&
+           DownsTo(kOptionContinue) < 0 && DownsTo(kKindResume) < 0;
 }
 
 int GameOverSyncListInput(std::uintptr_t list, int row) {
     std::uintptr_t cursor = 0, kinds = 0;
     if (!ReadAny(ExeBase() + game::kMenuCursor, &cursor) || cursor != list) return row;  // another list
+    // The Client's Retry / Quit in a song's pause: held, as closing it alone would run on in one game only (your pick
+    // 2026-11-20, TODO 5.29). The Host's pick comes through GameOverSyncPausePick.
+    if (g_on && !g_host && row >= 0 && row <= 8 && !GameOverSyncPausePick() && PauseSyncBothPause() && GameOverPauseNoContinue()) {
+        std::int16_t k = -1;
+        if (ReadAny(ExeBase() + game::kMenuRowKinds, &kinds) && kinds && ReadAny(kinds + 2 * row, &k) &&
+            (k == kOptionRetry || k == kOptionQuit)) {
+            Log("game over: our player chose %s in a song's pause: held, the host decides there", OptionName(k));
+            return -1;
+        }
+    }
     g_listSeen = g_frame;
     LinkMenuVoteLineTick();
     std::int16_t kind = -1;
@@ -342,15 +365,17 @@ void GameOverSyncFrame() {
         coming = !atMenu && LocalMenuComing();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    if (g_alone && !atMenu && ReadExe<std::uintptr_t>(game::kGameOver) == 0 && ReadExe<std::uint8_t>(game::kInField) != 0 &&
-        static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot)) > 0)
-        g_alone = false;  // back in play
+    static bool aloneLoads = false;  // an end menu leaves our Sora standing: back in play only counts after the load
+    if (ReadExe<std::uint8_t>(game::kInField) == 0) aloneLoads = g_alone;
+    else if (aloneLoads && !atMenu && ReadExe<std::uintptr_t>(game::kGameOver) == 0 &&
+             static_cast<std::int32_t>(ReadExe<std::uint32_t>(game::kSoraSlot)) > 0)
+        g_alone = aloneLoads = false;  // back in play
     g_atMenu = atMenu;
     g_menuSince = atMenu ? (g_menuSince ? g_menuSince : g_frame) : 0;
     g_coming = coming || (atMenu && g_listSeen < g_menuSince);  // a menu not reading its list yet can't pick yet
     if (atMenu && g_readyLogged != g_menuSince && MenuReadsList()) {
         g_readyLogged = g_menuSince;
-        Log("game over: our menu reads its list, %llu frames after it showed",
+        Log("game over: our menu%s reads its list, %llu frames after it showed", GameOverEndMenu() ? " (a minigame's end)" : "",
             static_cast<unsigned long long>(g_frame - g_menuSince));
     }
     bool peerAtMenu = g_peerAtMenu && AvatarLinkNowMs() - g_peerMs < 1000;
@@ -434,6 +459,8 @@ void GameOverSyncFrame() {
             Log("game over: the host chose %s in its pause: %s", OptionName(kind),
                 jump ? "ours does the same" : "not run here (our room has no such jump)");
             if (jump) g_realMissionChoice(kind);
+        } else if (menu == 0xFF && ReadExe<std::uint8_t>(game::kSongFlag) && ReadExe<std::int32_t>(game::kSceneState) == 3) {
+            PauseSyncOpenOurs();  // a song: never safe to jump out of, so its pause's row is pressed
         }
     }
     if (!atMenu) {

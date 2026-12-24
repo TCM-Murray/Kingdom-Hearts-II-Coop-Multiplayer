@@ -278,8 +278,8 @@ void __fastcall HookFill() {
 }
 
 // Every pause-type menu opens through here (the Start watcher, Game Over, ours). A game list is opened from our copy
-// in two cases: it has a Skip Scene row while skips are the Host's (TODO 1.227), or it is a mission's Retry / Quit
-// Game Over where both players pick (TODO 1.228), whose line game_over.cpp writes through LinkMenuLine.
+// in two cases: it has a Skip Scene row while skips are the Host's (TODO 1.227), or it is a mission's Retry / Quit Game
+// Over or a minigame's end menu, where both players pick (TODO 1.228, 1.240): game_over.cpp writes its line (LinkMenuLine).
 void __fastcall HookOpenPause(void* list, void* def) {
     std::uint64_t copy[8];
     // Our one copy isn't overwritten under a menu still open from it.
@@ -295,12 +295,13 @@ void __fastcall HookOpenPause(void* list, void* def) {
         const int count = ours[2] < 4 ? ours[2] : 4;
         const bool hostSkips = SkipSyncHostOnly();
         int kept = 0;
-        bool skip = false, retry = false, quit = false;
+        bool skip = false, retry = false, quit = false, resume = false;
         for (int i = 0; i < count; ++i) {
             const bool row = hostSkips && (items[2 * i] == kKindSkip || items[2 * i] == kKindSkipAlt);
             skip = skip || row;
             retry = retry || items[2 * i] == 3;  // a mission's Retry and Quit rows (game.hpp, L1522)
             quit = quit || items[2 * i] == 4;
+            resume = resume || items[2 * i] == 2 || items[2 * i] == 6;
             if (row && !AvatarLinkIsHost()) continue;  // the Client can't skip: no row for it
             items[2 * kept] = items[2 * i];
             items[2 * kept + 1] = items[2 * i + 1];
@@ -309,17 +310,19 @@ void __fastcall HookOpenPause(void* list, void* def) {
         if (kept == 0) skip = false;  // a list of skip rows only: the game's own stays, never an empty menu
         const bool theirs = PauseSyncMatching();  // a press of ours = the other player paused
         const char* line = nullptr;
+        const bool both = retry && quit && GameOverSyncBothPick(*reinterpret_cast<std::uint16_t*>(ours));
+        const bool song = hostSkips && retry && quit && !resume && !both;  // it ends with the Host's pick (TODO 5.29)
         // Who paused is told only to the player who didn't (your pick 2026-11-17); the Client also that the Host decides.
-        if (skip)
+        if (skip || song)
             line = AvatarLinkIsHost() ? (theirs ? "The Client paused." : nullptr)
                           : (theirs ? "The Host paused.\nThe Host is deciding." : "The Host is deciding.");
-        else if (retry && quit && GameOverSyncBothPick())
+        else if (both)
             line = "";  // game_over.cpp writes it as the picks come in
         // A fight pause the other player opened: it says who (TODO 1.286, your pick 2026-11-25).
         const bool followed = !line && theirs && *reinterpret_cast<std::uint16_t*>(ours) == kCombatPauseList;
         if (followed) line = AvatarLinkIsHost() ? "The Client paused." : "The Host paused.";
         if (skip || line) {
-            g_sceneVote = !skip && !followed;
+            g_sceneVote = both && !skip;
             if (skip) {
                 ours[2] = static_cast<std::uint8_t>(kept);
                 if (ours[3] >= kept) ours[3] = 0;  // the cursor
@@ -337,8 +340,8 @@ void __fastcall HookOpenPause(void* list, void* def) {
                     *reinterpret_cast<std::uint16_t*>(ours), count, kept, AvatarLinkIsHost() != theirs ? "the Host" : "the Client",
                     g_sceneOurLine ? "our line shown" : "no line of ours");
             else
-                Log("link menu: a Retry / Quit Game Over (list %u, %d rows): %s", *reinterpret_cast<std::uint16_t*>(ours),
-                    count, g_sceneOurLine ? "the picks show in our line" : "the list has its own line, the picks aren't shown");
+                Log("link menu: %s (list %u, %d rows): %s", song ? "a pause with no Continue" : "a Retry / Quit menu both pick at",
+                    *reinterpret_cast<std::uint16_t*>(ours), count, g_sceneOurLine ? "the picks show in our line" : "the list has its own line, the picks aren't shown");
             list = g_sceneList;
         }
     }
@@ -485,6 +488,15 @@ void LinkMenuInit() {
 }
 
 bool LinkMenuOn() { return g_on; }
+
+int LinkMenuListId() {
+    std::uint8_t menu = 0xFF;
+    std::uintptr_t list = 0;
+    std::uint16_t id = 0;
+    const bool open = ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu == 0x08 && ReadAny(ExeBase() + kMenuList, &list) &&
+                      list && ReadAny(list, &id);
+    return open ? id : 0;
+}
 
 // Your ask 2026-11-17: the picks below Sora's feet, a bit smaller. The line sprite's own offset (ints: +0x1C8 x,
 // +0x1CC y, added to its layout's place at each draw) moves its frame and its text together; +0x20C is the text's

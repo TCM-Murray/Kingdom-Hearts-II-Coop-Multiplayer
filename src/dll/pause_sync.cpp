@@ -42,6 +42,7 @@
 #include "common.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "game_over.hpp"
 #include "gummi_flight.hpp"
 #include "link_menu.hpp"
 #include "link_watch.hpp"
@@ -72,9 +73,11 @@ enum : std::uint8_t { kPhaseOut = 0, kPhaseMenu = 1, kPhaseWaiting = 2, kPhaseHe
 bool g_on = false;
 std::uint64_t g_frame = 0;
 bool g_localPaused = false;
+std::uint64_t g_pausedSince = 0;       // the frame it opened
 std::uint32_t g_epoch = 0;             // our player's own pause changes
 std::uint32_t g_remoteEpoch = 0;       // newest peer epoch seen
 bool g_remotePaused = false;
+bool g_peerPausedNow = false;  // from every packet: a pause it opened to match ours never raises its epoch
 bool g_want = false, g_wantActive = false;  // a pending "match the peer" request
 int g_tries = 0;
 // Our Start press: the frame the next one may come, the window in which its effect is "ours", and the state it
@@ -432,6 +435,7 @@ void PauseSyncOnPacket(const char* buf, int n) {
     if (p.version != kVersion || p.build != AvatarLinkBuild()) return;
     g_lastPacketMs = GetTickCount64();
     g_remoteTutorial = p.tutorial;
+    g_peerPausedNow = p.paused != 0;
     if (p.menuSeq >= g_remoteMenuSeq && (p.phase != g_remotePhase || p.session != g_remoteSession)) {
         Log("pause sync: start menu: the other player's phase %u -> %u (session %u)", g_remotePhase, p.phase, p.session);
         g_remotePhase = p.phase;
@@ -453,7 +457,7 @@ void PauseSyncOnPeerRestart() {
     g_remoteEpoch = 0;  // its epochs start again from 0
     g_remoteTutorial = kTutorialNone;
     g_wantActive = false;
-    g_remotePaused = false;
+    g_remotePaused = g_peerPausedNow = false;
     g_remoteMenuSeq = 0;
     // Its sessions start again from 0 too: only ours still counts (TODO 1.286).
     g_remotePhase = kPhaseOut;
@@ -489,6 +493,17 @@ bool PauseSyncTutorialUp() {
     return ReadAny(ExeBase() + game::kTutorialOpen, &open) && open;
 }
 
+bool PauseSyncBothPause() {
+    // shortcut: 3 s guessed for the other game to open its pause for ours. Real state: its own word that it can't.
+    return g_on && GetTickCount64() - g_lastPacketMs <= kStaleMs && g_localPaused && (g_peerPausedNow || g_frame - g_pausedSince < 180);
+}
+
+void PauseSyncOpenOurs() {
+    if (!g_on || g_wantActive || g_localPaused) return;
+    g_want = g_wantActive = true;
+    g_tries = 0;
+}
+
 bool PauseSyncMatching() { return g_on && g_pressFor && g_frame <= g_expectUntil; }
 
 int PauseSyncTakeClose() {
@@ -512,9 +527,12 @@ void PauseSyncFrame() {
     bool gameOver = ReadExe<std::uint8_t>(game::kNow) != 0xFF && ReadExe<std::uint32_t>(game::kSoraSlot) == 0;
     // The 'Connection lost' screen is a pause menu too, but ours, not the player's (link_menu.cpp).
     // The World Map's own menu (Continue, Jiminy's Journal, Save) reads 0x08 too and stays local: the other player's
-    // close pressed Start on it (TODO 1.226).
-    bool mapMenu = menu == kMenuCombatPause && ReadExe<std::uint8_t>(game::kNow) == game::kWorldMap;
-    bool paused = (menu == kMenuCombatPause && !gameOver && !LinkMenuUp() && !mapMenu) || menu == kMenuFlightPause;
+    // close pressed Start on it (TODO 1.226). A minigame's end menu is no pause either: both pick there (TODO 1.240).
+    bool mapMenu = menu == kMenuCombatPause && (ReadExe<std::uint8_t>(game::kNow) == game::kWorldMap || GameOverEndMenu());
+    // A pause-type menu shows its list a frame or two after the menu byte: which menu it is isn't known before (a minigame's
+    // end was told as a pause for 0.03 s, bench 2026-12-24).
+    const bool known = g_localPaused || LinkMenuListId() != 0;
+    bool paused = (menu == kMenuCombatPause && known && !gameOver && !LinkMenuUp() && !mapMenu) || menu == kMenuFlightPause;
     if (paused != g_localPaused) {
         g_localPaused = paused;
         // Caused by our injected press: inside its window and the change it asked for. A press counts once: the
@@ -526,7 +544,7 @@ void PauseSyncFrame() {
             g_nextPress = g_frame + kReleaseFrames;  // it worked: no need to wait out the rest
         }
         g_close = 0;
-        if (paused) g_closeRetry = false;
+        if (paused) g_closeRetry = false, g_pausedSince = g_frame;
         if (ours) {
             Log("pause sync: %s our combat pause to match the other player", paused ? "opened" : "closed");
             // A newer request that came in while our press was taking effect stays (two-PC test 2026-10-09:
@@ -563,7 +581,7 @@ void PauseSyncFrame() {
                     ((ReadExe<std::uint32_t>(game::kBattle) != 0 && ReadExe<std::uint8_t>(game::kInField)) || scene || GummiFlightFlying());
     // Our wait screen (a pause menu too) is link_menu's to close, not a pause of ours to press shut.
     bool canUnpause = !g_want && !LinkMenuUp() &&
-                      (menu == kMenuFlightPause || (menu == kMenuCombatPause && !gameOver && !mapMenu));
+                      (menu == kMenuFlightPause || (menu == kMenuCombatPause && !gameOver && !mapMenu && !GameOverPauseNoContinue()));
     if (canUnpause && menu == kMenuFlightPause) {
         g_close = g_peerRetry ? 2 : 1;  // through its list: Start is the other player's to press there
         g_nextPress = g_expectUntil = g_frame + kPressFrames;

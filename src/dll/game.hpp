@@ -215,6 +215,7 @@ constexpr std::uintptr_t kAddMp = 0x3C0CD0;  // (stat block, mp, flag): an item'
 constexpr std::uintptr_t kSceneActors = 0xB653E0;   // -> 0x60 rows of 40 bytes {s32 object, s32 actor id, u32 handle, ...}
 constexpr std::uintptr_t kSceneEffects = 0xB653C8;  // -> 0x80 rows of 0x50 bytes {+0 pax, +4 effect id, +0x4C s16 tied actor row}
 constexpr std::uintptr_t kSceneState = 0xB65210;  // u32: 3 a story cutscene plays (its pause is menu 0x08 too), 4 it ends (skipped or done)
+constexpr std::uintptr_t kSongFlag = 0xB64FA5;  // u8: the running scene is one of Atlantica's songs (cleared as any scene starts or ends)
 constexpr std::uintptr_t kSceneFrame = 0xB64F98;  // s32: the scene's frame (exe+0x2C87F0 waits for it)
 constexpr std::uintptr_t kFindSceneActor = 0x2CB300;  // (actor id) -> int[10] {object, id, handle, ...} or 0
 

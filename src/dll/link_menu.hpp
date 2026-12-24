@@ -14,6 +14,7 @@ void LinkMenuInit();               // from AvatarLinkInit
 void LinkMenuFrame(int screen, const char* line);
 bool LinkMenuUp();                 // our screen is open (pause sync leaves it alone)
 bool LinkMenuOn();                 // the message lookup hook is in (gummi_menu.cpp answers its id through it)
+int LinkMenuListId();  // the id of the game list the open pause-type menu shows (0: none is open)
 void LinkMenuLine(const char* text);  // the line under the title of a game list opened from our copy (game_over.cpp)
 void LinkMenuVoteLineTick();  // each frame from inside the pause-type menu's update: the vote line's place and size
 void LinkMenuPauseContinue();      // inside a pause row's handler only: the pause's own Continue step (game_over.cpp)
