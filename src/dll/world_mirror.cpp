@@ -73,7 +73,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
-constexpr std::uint16_t kVersion = 6;  // v6: 1/353, the host's MP drain on its copy of the friend's Sora (TODO 1.390)
+constexpr std::uint16_t kVersion = 7;  // v7: an effect end names which of a frame's twins it is (args[3], TODO 1.298)
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
 constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
 constexpr std::uint64_t kTagFloat = 0x544C4640ull << 32;  // "@FLT"
@@ -311,7 +311,7 @@ struct Event {
     std::uint32_t target;  // the actor as an exe offset, or (EffectEnd) the host's effect handle (0: one whose
                            // start it never sent, for the friend's own one only)
     std::uint32_t objId;   // the actor's object (EffectEnd: its effect's owner's, or 0)
-    std::uint64_t args[4]; // the other arguments, as the script passed them (tagged)
+    std::uint64_t args[4]; // the other arguments, as the script passed them (tagged); [3] of an EffectEnd: OwnFx::nth
     std::uint32_t result;  // EffectStart: the host's effect handle; EffectEnd: its PAX entry | its age in frames << 16
     std::uint16_t netId;   // world sync's number for the actor on the host (0 = not tracked yet; EffectEnd: its owner)
     std::uint16_t instance;  // the host's room instance that number belongs to
@@ -1011,7 +1011,7 @@ void EndOwnTwin(const Event& e) {
     if (actor && ObjId(actor) == e.objId && WorldSyncSkipsBrain(actor))
         for (int i = 0; i < kEffectSlots; ++i) {
             const OwnFx& r = g_ownFx[i];
-            if (!r.fx || r.actor != actor || (r.entry & 0xFFFF) != entry) continue;
+            if (!r.fx || r.actor != actor || (r.entry & 0xFFFF) != entry || r.nth != e.args[3]) continue;
             const std::uint32_t ours = g_mirrorFrame - r.frame, d = ours > age ? ours - age : age - ours;
             if (d < nearest) nearest = d;
             if (d <= kTwinWindow && (best < 0 || d < gap || (d == gap && r.frame < g_ownFx[best].frame)))
@@ -2472,6 +2472,7 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
             e.netId = WorldSyncNetIdOf(own->actor, &e.instance);
             e.objId = ObjId(own->actor);
             e.result = static_cast<std::uint32_t>(own->entry & 0xFFFF) | (age > 0xFFFF ? 0xFFFFu : age) << 16;
+            e.args[3] = own->nth;  // the call itself has two at most (0/52's length and kill flag)
             if (!e.target && g_ownEndsSent++ < 40)
                 Log("world mirror: %s's 0/%d on its effect entry %d (made by %s, %u frames ago, its start not sent) sent "
                     "for the friend's own one", Model(own->actor), index, own->entry, own->script ? "its script" : "the game",

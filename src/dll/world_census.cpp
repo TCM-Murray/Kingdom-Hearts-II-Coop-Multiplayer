@@ -371,9 +371,16 @@ constexpr std::uintptr_t kFxPosAnswer = 0x2AEA810, kFxDirAnswer = 0x2AEA840;
 std::uint32_t g_goneReads = 0;
 
 bool ReadsGoneEffect(const TrapName& name, std::uint64_t* args) {
-    if (name.table != 0 || (name.index != 53 && name.index != 54)) return false;
+    if (name.table != 0 || (name.index != 50 && name.index != 53 && name.index != 54)) return false;
     const std::uintptr_t effect = DecodeHandle(static_cast<std::uint32_t>(args[0]));
     std::uint32_t flags = 0;
+    // 0/50 trap_effect_is_active: any part counts as playing, so a freed effect's fill pattern does too (F162, L2504) and
+    // its script goes on using it. Freed, or no effect at all: 0 (Hercules's thread on a sphere the twin end freed, 1.298).
+    if (name.index == 50) {
+        if (effect && !(ReadAny(effect + kFxFlags, &flags) && flags == 0xEFACCAFE)) return false;
+        args[0] = static_cast<std::uint64_t>(kTagInt) << 32;
+        return true;
+    }
     std::uintptr_t part = 0;
     if (effect && ReadAny(effect + kFxFlags, &flags) && flags != 0xEFACCAFE && ReadAny(effect + kFxPart, &part) && part)
         return false;  // it still plays: the game's own call
@@ -558,7 +565,7 @@ void Called(int k, std::uint64_t* args) {
         AvatarLinkIsHost())
         AggroEffectEnded(static_cast<std::uint32_t>(args[0]), name.index);
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
-    if (ReadsGoneEffect(name, args)) return;  // 0/53, 0/54 on an effect whose part is gone (TODO 1.295)
+    if (ReadsGoneEffect(name, args)) return;  // 0/50, 0/53, 0/54 on an effect that is gone (TODO 1.295, 1.298)
     if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
         std::uintptr_t rider = ActorOf(args[0]), vec = DecodeHandle(static_cast<std::uint32_t>(args[1]));
         std::uint32_t bits = static_cast<std::uint32_t>(args[2]);  // the speed's float bits, as the game reads them
