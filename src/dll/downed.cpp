@@ -87,6 +87,9 @@ constexpr int kMotionKnockedOut = 54, kMotionIdle = 0;
 constexpr int kMotionLying = 252, kMotionRescueGetUp = 253;  // the Mickey rescue's (see above)
 constexpr int kRescueGetUpMaxFrames = 330;         // 253 ran ~4.8 s in the rescue; stop by 5.5 s at the latest
 constexpr float kWeaponBackFrame = 238.0f;         // 253's frame trigger 29 (game frames, = the motion clock)
+// The get-up after Mickey's last-HP Potion (only the copy plays it from its own set) and its trigger 29 (TODO 1.460).
+constexpr int kMotionHalfGetUp = 254;
+constexpr float kHalfGetUpWeaponFrame = 158.0f;
 // TODO 1.407 (your picks 2026-12-12): 253 lies still to about frame 120 (F1302), so a get-up starts there, blended from
 // lying; from 119 the clock passes 120, where its voice and sound triggers are (heard after a start mid-way: not
 // checked yet). After the other player's Healing Light the
@@ -783,7 +786,7 @@ live::Held CopyToHold(int down) {
     if (!ReadAny(h.at + game::kActorMotion, &motion) || motion != down ||
         !ReadAny(h.at + game::kActorMotionBank, &bank) || bank)
         return {};
-    if (down == kMotionRescueGetUp && clock >= kWeaponBackFrame) return {};
+    if (down != kMotionLying && clock >= (down == kMotionHalfGetUp ? kHalfGetUpWeaponFrame : kWeaponBackFrame)) return {};
     for (int i = 0; i < 2; ++i)
         if (!ReadAny(h.at + game::kActorWeapons + 8 * i, &g_copyBlades[i])) return {};
     return h;

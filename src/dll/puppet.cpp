@@ -188,6 +188,8 @@ int g_forceMotion = -1, g_forceVariant = 0xFF;
 // its 8-frame blend first reads 0 to 8 there), so ours starts where their pose is, or catches up once when it is
 // more than this far behind. The Healing Light's whole get-up sends ~0 and stays whole here.
 constexpr int kMotionDownLying = 252, kMotionDownGetUp = 253;
+constexpr int kMotionHalfGetUp = 254;  // the get-up after Mickey's last-HP Potion (half HP, TODO 1.460)
+bool IsGetUp(int motion) { return motion == kMotionDownGetUp || motion == kMotionHalfGetUp; }
 constexpr float kGetUpBehind = 30.0f, kGetUpCatchBlend = 8.0f;
 int g_copyDown = -1;        // PuppetCopyDown
 bool g_getUpCaught = false;  // this get-up already started where their pose was
@@ -439,7 +441,7 @@ void SecondStart(std::uintptr_t actor, int motion) {
     if (motion != g_twiceMotion) return;
     g_twiceMotion = -1;
     g_settingMotion = true;
-    const float start = motion == g_copyDown && motion == kMotionDownGetUp ? g_pose.motionTime : 0.0f;
+    const float start = motion == g_copyDown && IsGetUp(motion) ? g_pose.motionTime : 0.0f;
     g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), motion, 0.0f, start);
     g_settingMotion = false;
     static int logs = 0;
@@ -519,11 +521,11 @@ void DriveMotion(std::uintptr_t actor) {
     const int variant = motion == g_pose.motion ? g_pose.motionVariant : 0xFF;
     if (static_cast<int>(motion) == g_lastMotion && !(again && restart) && (variant == 0xFF || variant == g_lastVariant)) {
         float clock = 0.0f;
-        if (g_copyDown == kMotionDownGetUp && !g_getUpCaught && ReadAny(actor + game::kActorMotionClock, &clock) &&
+        if (IsGetUp(g_copyDown) && !g_getUpCaught && ReadAny(actor + game::kActorMotionClock, &clock) &&
             g_pose.motionTime - clock > kGetUpBehind) {
             g_getUpCaught = true;
             g_settingMotion = true;
-            g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), kMotionDownGetUp, kGetUpCatchBlend, g_pose.motionTime);
+            g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), g_copyDown, kGetUpCatchBlend, g_pose.motionTime);
             g_settingMotion = false;
             Log("puppet: the copy's get-up caught up from frame %.0f to their %.0f", clock, g_pose.motionTime);
         }
@@ -542,8 +544,8 @@ void DriveMotion(std::uintptr_t actor) {
     g_forceCtrl = actor + game::kActorMotCtrl, g_forceMotion = static_cast<int>(motion), g_forceVariant = variant;
     g_lastVariant = variant;
     const bool down = !g_pose.otherBank && motion == g_pose.motion &&
-                      (static_cast<int>(motion) == kMotionDownLying || static_cast<int>(motion) == kMotionDownGetUp);
-    const float start = down && static_cast<int>(motion) == kMotionDownGetUp && g_pose.motionTime > kGetUpBehind
+                      (static_cast<int>(motion) == kMotionDownLying || IsGetUp(static_cast<int>(motion)));
+    const float start = down && IsGetUp(static_cast<int>(motion)) && g_pose.motionTime > kGetUpBehind
                             ? g_pose.motionTime
                             : 0.0f;
     g_settingMotion = true;

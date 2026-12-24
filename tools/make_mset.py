@@ -4,13 +4,14 @@ see src/dll/downed.cpp).
 Usage: py tools/make_mset.py [out folder]   (default: build/mod_assets/obj; writes P_EX100.mset, W_EX010.mset)
 
 Reads this PC's own extracted game files (OpenKH data folder); never ships game data in the repo.
-In the game, motions 252 (lying on the ground with stars) and 253 (getting up) exist only in
+In the game, motions 252 (lying on the ground with stars), 253 (getting up) and 254 (getting up with half HP, after
+Mickey's last-HP Potion) exist only in
 Mickey's motion set P_EX200.mset, as type-20 entries: small archives with per-character
 sub-motions. Group "0010" holds Sora's (228 bones, like every Sora motion), "0011" the
 Keyblade's. The game plays them on Sora through Mickey's motion bank during the rescue
 (exe+0x4158C0 -> exe+0x3C6CC0(bank, Sora, 252)). Here Sora's own two sub-motions become plain
-entries of Sora's set at the same slots (motion id * 4 + variant: 1008 and 1012), so the game's
-normal SetMotion finds them on Sora. The Keyblade's part of 253 (group "0011", 12 bones: it
+entries of Sora's set at the same slots (motion id * 4 + variant: 1008, 1012 and 1016), so the game's
+normal SetMotion finds them on Sora. The Keyblade's part of 253 and 254 (group "0011", 12 bones: it
 reappears in his hand at the end) goes into W_EX010.mset, the Keyblade set of normal Sora (same
 839-slot layout as his own), so the weapon plays it along (user test 2026-10-06: without it the
 Keyblade only showed once control was back).
@@ -27,8 +28,8 @@ TYPE_ANB = 17
 SORA_BONES, KEYBLADE_BONES = 0xE4, 12
 # file -> (bones, {motion id: (entry in Mickey's set, sub-motion index inside it)}), verified 2026-10-06 by bone count
 TARGETS = {
-    "P_EX100.mset": (SORA_BONES, {252: (1008, 2), 253: (1012, 1)}),
-    "W_EX010.mset": (KEYBLADE_BONES, {253: (1012, 5)}),
+    "P_EX100.mset": (SORA_BONES, {252: (1008, 2), 253: (1012, 1), 254: (1016, 1)}),
+    "W_EX010.mset": (KEYBLADE_BONES, {253: (1012, 5), 254: (1016, 5)}),
 }
 
 

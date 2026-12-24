@@ -67,7 +67,7 @@ void PuppetSetMotion(std::uintptr_t actor, int motion, float blend = 0.0f, float
 bool PuppetSystemFx(std::uintptr_t actor, int id, std::uint32_t order);
 void PuppetMotionAgain();
 bool PuppetHostOnlyHit();  // host: the hit being applied is of an attack only our game makes (MotionMirrorNoteHostOnly)
-// 252 / 253 while the copy lies or gets up in the other player's down (we set it from their pose, Sora's own set), else
+// 252 to 254 while the copy lies or gets up in the other player's down (we set it from their pose, Sora's own set), else
 // -1: never a capture's 252 / 253 from another set (TODO 1.407).
 int PuppetCopyDown();  // the copy's motion is set from the peer's pose again next frame (after a look change)
 // The other player's body started this motion twice in one frame (its form's script on top of the game's own start,

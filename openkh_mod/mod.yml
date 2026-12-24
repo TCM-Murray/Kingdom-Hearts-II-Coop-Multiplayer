@@ -1,6 +1,6 @@
 title: "KH2 Coop"
 author: "TCM-Murray + Claude"
-description: "Online co-op for KH2FM (in development). Ships kh2coop.dll, which OpenKH Panacea loads from mod/kh2/dll/, the title screen LOAD (CO-OP) label textures (tools/make_title_label.py; deploy.py adds their entries below), Sora's and his Keyblade's motion sets with the Mickey-rescue motions 252/253 added (built by tools/make_mset.py from the game's own files), two commands added to 03system.bin for the other player's Sora in the item and Cure target list (cmd_other_sora.yml), and Roxas's look for the client player (tools/make_roxas, built from the game's own files; deploy.py adds its entries and its 00objentry.bin rows, roxas_objentry.yml)."
+description: "Online co-op for KH2FM (in development). Ships kh2coop.dll, which OpenKH Panacea loads from mod/kh2/dll/, the title screen LOAD (CO-OP) label textures (tools/make_title_label.py; deploy.py adds their entries below), Sora's and his Keyblade's motion sets with the Mickey-rescue motions 252 to 254 added (built by tools/make_mset.py from the game's own files), two commands added to 03system.bin for the other player's Sora in the item and Cure target list (cmd_other_sora.yml), and Roxas's look for the client player (tools/make_roxas, built from the game's own files; deploy.py adds its entries and its 00objentry.bin rows, roxas_objentry.yml)."
 assets:
 - name: dll/kh2coop.dll
   method: copy
