@@ -623,6 +623,7 @@ void EndCommand(int slot, std::uint64_t* args) {
     std::uint32_t arg = static_cast<std::uint32_t>(args[0]);
     Place here = Here();
     if (g_host) {
+        g_endOrder.valid = false;  // the friend's ending waited for our scene; ours came first
         g_realEnd[slot](args);
         if (!g_sentEnd.valid || !SamePlace(g_sentEnd.where, here)) {  // this mission's first ending
             g_sentEnd = {here, slot, arg, ++g_seq, true};
@@ -702,7 +703,10 @@ void SetLastGimmick(const EndOrder& order) {
 void __fastcall HookMissionTask() {
     __try {
         Place here = Here();
-        if (g_endOrder.valid) {
+        // Not under a playing song: the ending's own scene started over it crashed the host (L1992). Any other scene may end in
+        // a room load, which would drop a waiting order and with it the mission's end (review 2026-12-24).
+        const bool song = ReadExe<std::uint8_t>(game::kSongFlag) && ReadExe<std::int32_t>(game::kSceneState) == 3;
+        if (g_endOrder.valid && !song) {
             EndOrder order = g_endOrder;
             g_endOrder.valid = false;
             if (SamePlace(order.where, here)) {
@@ -727,9 +731,9 @@ void __fastcall HookMissionTask() {
             ULONGLONG now = GetTickCount64();
             if (!SamePlace(g_heldEnd.where, here) || FollowOwesReload()) {
                 g_heldEnd.valid = false;
-            } else if (g_heldEnd.refused || !PeerConnected() || now - g_heldEnd.since > kEndCapMs) {
+            } else if (g_heldEnd.refused || !PeerConnected() || (!g_endOrder.valid && now - g_heldEnd.since > kEndCapMs)) {
                 HeldEnd held = g_heldEnd;
-                g_heldEnd.valid = false;
+                g_heldEnd.valid = g_endOrder.valid = false;  // an order waiting for a song would end it a second time
                 g_endedAt = here;
                 g_endedValid = true;
                 Log("scene sync: %s: our own ending runs (%s, argument %u, after %llu ms)",
