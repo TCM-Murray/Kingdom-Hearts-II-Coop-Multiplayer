@@ -365,6 +365,15 @@ void ResetRoom(std::uint16_t key) {
 
 bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t netId, std::uint8_t kind);
 
+// Host: a thing with no HP that has left (its fade at 0, taken off by exe+0x3B4700: +0x120 bit 28) stays in the game's
+// actor list about 2 s more. It isn't sent, so the friend's goes with it (Oogie's bags, TODO 1.251). One with HP is: its
+// kill or death still has to reach the friend.
+bool LeftWithNoHp(std::uintptr_t a, const Entry& e) {
+    std::uint32_t flags = 0;
+    float fade = 1.0f;
+    return g_host && e.hp < 0 && ReadAny(a + 0x120, &flags) && (flags & 0x10000000) && ReadAny(a + kActorFade, &fade) && fade <= 0.0f;
+}
+
 // Research (ENEMY_TRACE=1, both PCs): each enemy's motion and collision byte changes, and on the
 // friend the motions its own AI asked for that the mirror blocked. For the Shadows that came back
 // from underground unhittable on the friend's side (two-PC session 5).
@@ -412,7 +421,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
             if (g_trace) TraceEnemy(le);
             le.lastFrame = g_frame;
             le.cached = now;
-            le.cachedOk = nowOk;
+            le.cachedOk = nowOk && !LeftWithNoHp(actor, now);
             le.cachedScale = ScaleBits(actor, kActorScaleY), le.cachedScaleW = ScaleBits(actor, kActorScaleW);
             le.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
             return;
