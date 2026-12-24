@@ -587,6 +587,8 @@ void Called(int k, std::uint64_t* args) {
     // trap_damage_is_reaction (2/8): its hit, for after the game's call (PuppetQuietHitReaction, TODO 1.257 case B)
     bool isReaction = name.table == 2 && name.index == 8;
     std::uint64_t reactionHit = isReaction ? args[0] : 0;
+    // 2/66 trap_attack_get_reflect_count: its attack, for after the game's call (TODO 1.404)
+    const std::uint32_t barrier = name.table == 2 && name.index == 66 ? static_cast<std::uint32_t>(args[0]) : 0;
     std::uint64_t at[4] = {};
     if (after || bindOther) std::memcpy(at, args, sizeof(at));
     if (g_depth < 8) {
@@ -613,6 +615,7 @@ void Called(int k, std::uint64_t* args) {
         if (sharedThread) NoteCallbackThread(args[0], cbThread);
         if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
             args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept
+        if (barrier) MotionMirrorReflectCount(barrier, args);
         return;
     }
     std::uint64_t in[16];
@@ -642,6 +645,7 @@ void Called(int k, std::uint64_t* args) {
     if (sharedThread) NoteCallbackThread(args[0], cbThread);
     if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
         args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept (as above)
+    if (barrier) MotionMirrorReflectCount(barrier, args);
     if (mirror) WorldMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (limitFx) MotionMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (unsent) LogUnsent(k, owner, in, argc);

@@ -72,7 +72,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4D32484B;  // "KH2M"
-constexpr std::uint16_t kVersion = 11;  // v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
+constexpr std::uint16_t kVersion = 12;  // v12: a Reflect's block count (kHitBlocks, TODO 1.404); v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
 constexpr std::uintptr_t kFileMotion = 0x3C63E0;
 constexpr std::uint8_t kFileMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48,
                                              0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56,
@@ -386,6 +386,23 @@ constexpr std::uint32_t kHitClash = 11;
 // effect made for one, the friend makes it at its copy of the host's Sora and drops its own for a hit on that copy by an
 // enemy the host runs. KH2COOP_HOST_HITS_FX=0: off (both PCs); KH2COOP_HOST_HIT_LOG=1: a line per event.
 constexpr std::uint32_t kHitOnHost = 12, kHitOnHostOwn = 13;
+// The host's count of what a Sora's Reflect has blocked so far (TODO 1.404): hitA the count, hitB 1 = the friend's Sora
+// (the copy in the host's game), 0 = the host's; hitC the cast, by its caster's event id. Host projectiles have no attack
+// in the friend's game, so its own barrier counted 0 there and the script made no burst.
+constexpr std::uint32_t kHitBlocks = 14;
+struct Reflect {  // the barrier of one Sora's last cast here: [0] our own, [1] the copy's
+    std::uint32_t cast, tied, attack, count;  // the newest cast; the one `attack` (its barrier's handle) belongs to
+    std::uint64_t readAt;                     // the script's last look at the count
+};
+Reflect g_reflect[2];
+struct BlockCount {
+    std::uint32_t cast, count, epoch;  // the room load it came in
+    bool copy;
+};
+BlockCount g_blockCounts[8];  // friend: from the host; a cast on the copy waits for its moment, so its count can be first
+int g_blockCountNext = 0;
+std::uint32_t g_blocksSent = 0, g_blocksUsed = 0, g_blocksLate = 0;
+bool g_testNoBlocks = false;  // KH2COOP_TEST_NO_BLOCKS=1 (bench only): the host's counts are left out, the old way
 bool g_hostHitFx = false, g_hostHitLog = false;
 int g_testHostHitMiss = 0;  // KH2COOP_TEST_HOST_HIT_MISS=1 (bench, friend): as if no copy of the host's Sora were here
 // TODO 1.403: a motion started while another scene owns the effects (mode 3: the save menu, world_mirror.cpp's note) fires
@@ -1341,6 +1358,7 @@ std::uintptr_t __fastcall HookCast(std::uintptr_t actor, std::uint32_t spell, st
             ReactionSyncSpellAim(actor, &aimNet, &aimInstance, &aimPoint, &aimMode);
             e.sourceNet = aimNet, e.sourceInstance = aimInstance, e.hitA = aimPoint, e.hitB = aimMode;
             Queue(e, actor, kRoleSora);
+            g_reflect[0].cast = e.id;
             ++g_spellsSent;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1649,6 +1667,8 @@ std::uintptr_t __fastcall HookAttackNew(std::uintptr_t self, std::uintptr_t owne
         g_quietAttacks[g_quietNext++ % 32] = self;
         ++g_quietMade;
     }
+    for (Reflect& q : g_reflect)  // TODO 1.404
+        if (q.attack && DecodeHandle(q.attack) == self) q.attack = 0;
     return r;
 }
 
@@ -2210,6 +2230,7 @@ void PlaySpell(const Event& e) {
     g_castActor = copy;
     g_castEntry = entry;
     g_castTriggered = false;
+    g_reflect[1].cast = e.id;
     ++g_spellsCast;
     if (std::int32_t motion = 0; ReadAny(copy + game::kActorMotion, &motion)) Keep(copy, 0, motion, true, false);
     if (g_playLogs++ < 40)
@@ -2961,6 +2982,7 @@ void MotionMirrorInit(bool host) {
     g_clashFx = g_hitsOn && EnvInt("KH2COOP_CLASH_FX", 1) == 1;
     g_clashLog = EnvInt("KH2COOP_CLASH_LOG", 0) == 1;
     g_testPullRemovesCopy = EnvInt("KH2COOP_TEST_PULL_REMOVES_COPY", 0) == 1;
+    g_testNoBlocks = EnvInt("KH2COOP_TEST_NO_BLOCKS", 0) == 1;
     if (g_testPullRemovesCopy) Log("motion mirror: TEST (KH2COOP_TEST_PULL_REMOVES_COPY): the copy is removed as its first pull lands");
     g_testClashMiss = EnvInt("KH2COOP_TEST_CLASH_MISS", 0);
     if ((g_clashFx || g_clashLog) &&
@@ -2981,6 +3003,65 @@ void MotionMirrorInit(bool host) {
         g_formShots ? "on (KH2COOP_FORM_FX_SHOTS; made only while the copy's effects come from its form file)" : "off");
 }
 
+// After the game's own 2/66 trap_attack_get_reflect_count(attack): only Reflect's script asks, each frame its barrier is
+// up (L2502). The host tells the friend each time a count rises; the friend's script gets the larger of the two games'
+// counts (melee is blocked in both), so it sparkles, bursts and sizes the burst as it does alone.
+void MotionMirrorReflectCount(std::uint32_t attack, std::uint64_t* args) {
+    if (!g_on) return;
+    const std::uintptr_t by = ScriptActor(), copy = PuppetCloneActor();
+    std::uintptr_t sora = 0;
+    ReadAny(ExeBase() + game::kListHead, &sora);
+    if (!by || (by != sora && by != copy)) return;
+    const bool ofCopy = by == copy;
+    Reflect& r = g_reflect[ofCopy];
+    const std::uint32_t count = static_cast<std::uint32_t>(args[0]);
+    // A new cast's barrier is another attack (HookAttackNew forgets one whose memory is used again). Never by a count of 0:
+    // a barrier still up at the next cast reads 0 here too, and lost the host's count for its burst.
+    if (r.cast != r.tied && attack != r.attack) r.tied = r.cast, r.count = 0;
+    r.attack = attack;
+    r.readAt = GetTickCount64();
+    if (!r.tied) return;
+    if (g_host) {
+        if (count <= r.count) return;
+        r.count = count;
+        Event e{};
+        e.kind = kKindHit;
+        e.source = kHitBlocks;
+        e.hitA = count, e.hitB = ofCopy, e.hitC = r.tied;
+        Queue(e, by, kRoleSora);
+        if (g_blocksSent++ < 20)
+            Log("motion mirror: %s Reflect has blocked %u so far: sent (TODO 1.404)", ofCopy ? "the friend's" : "our", count);
+        return;
+    }
+    for (const BlockCount& b : g_blockCounts) {
+        if (b.cast != r.tied || b.copy != ofCopy || b.epoch != live::RoomEpoch() || b.count <= count) continue;
+        if (b.count > r.count && g_blocksUsed++ < 20)
+            Log("motion mirror: %s Reflect counts the host's %u blocks (ours alone: %u, TODO 1.404)",
+                ofCopy ? "the host's" : "our", b.count, count);
+        r.count = b.count;
+        args[0] = (args[0] & 0xFFFFFFFF00000000ull) | b.count;
+        return;
+    }
+}
+
+namespace {
+// shortcut: a block in the barrier's last ~0.15 s comes after the script's last look (no or a smaller burst); if players
+// miss bursts, let a late count start the burst itself.
+void OnBlockCount(const Event& e) {
+    if (g_host || g_testNoBlocks) return;
+    const bool ofCopy = !e.hitB;  // the host's own Sora is our copy
+    const Reflect& r = g_reflect[ofCopy];
+    if (r.tied == e.hitC && GetTickCount64() - r.readAt > 100 && g_blocksLate++ < 20)
+        Log("motion mirror: the host's count %u for %s Reflect came %llu ms after its barrier ended (TODO 1.404)", e.hitA,
+            ofCopy ? "the host's" : "our", static_cast<unsigned long long>(GetTickCount64() - r.readAt));
+    BlockCount* b = nullptr;
+    for (BlockCount& c : g_blockCounts)
+        if (c.cast == e.hitC && c.copy == ofCopy) b = &c;
+    if (!b) b = &g_blockCounts[g_blockCountNext++ % 8];
+    *b = {e.hitC, e.hitA, live::RoomEpoch(), ofCopy};
+}
+}  // namespace
+
 void MotionMirrorOnPacket(const char* buf, int n) {
     if (!g_on || n < static_cast<int>(sizeof(Packet))) return;
     Packet p;
@@ -2990,6 +3071,10 @@ void MotionMirrorOnPacket(const char* buf, int n) {
     for (int i = 0; i < p.count; ++i) {
         Event e;
         std::memcpy(&e, buf + sizeof(Packet) + i * sizeof(Event), sizeof(e));
+        if (e.kind == kKindHit && e.source == kHitBlocks) {  // now, not at its moment: a barrier lives under a second
+            OnBlockCount(e);
+            continue;
+        }
         if (g_pendingCount == kWaitMax) {  // full: the oldest of the most droppable kind waiting, else this one
             int drop = 0;
             for (int k = 1; k < kWaitMax; ++k)
