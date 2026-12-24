@@ -4649,6 +4649,8 @@ void GrabSyncOnActorFree(std::uintptr_t actor) {
     if (actor == g_scopeActor) EndScope("its actor is freed");
 }
 
+void GrabSyncIdleAction(std::uintptr_t actor, const char* what) { IdleUnlessCarpet(actor, what); }
+
 bool GrabSyncOurSoraHeld() {
     return g_on && !g_host && g_captureFrame > g_releaseFrame && g_frame - g_captureFrame < kMaxFrames;
 }

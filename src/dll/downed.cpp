@@ -72,6 +72,7 @@
 #include "common.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "grab_sync.hpp"
 #include "link_watch.hpp"
 #include "liveness.hpp"
 #include "puppet.hpp"
@@ -660,6 +661,9 @@ void DownedAfterUpdate(std::uintptr_t actor) {
             else PuppetSetMotion(actor, kMotionRescueGetUp, kGetUpBlend, kGetUpFrom);
             g_getUpCap = kRescueGetUpMaxFrames - (g_fullGetUp ? 0 : static_cast<int>(kGetUpFrom));
         } else {
+            // Still in the flight of its last hit (action 4, L2488; TODO 1.263). Only that one: a Light Cycle's action
+            // (0x17) drives it, and its rider has no get-up motion either.
+            if (GrabSyncActionId(actor) == 4) GrabSyncIdleAction(actor, "our Sora getting up");
             PuppetSetMotion(actor, kMotionIdle);
             g_standDone = true;
         }

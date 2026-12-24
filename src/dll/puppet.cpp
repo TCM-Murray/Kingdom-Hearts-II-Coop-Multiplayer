@@ -1912,11 +1912,13 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     // Our RC press came first (F871): this hit's reaction isn't played below, so it isn't one our game played, and the
     // host's hit after our press still plays its reaction (TODO 1.395).
     const bool pressed = own && !AvatarLinkIsHost() && !answer && ReactionSyncOurUseWaits();
+    // Read before the apply: the hit that downs our Sora still throws it (TODO 1.263).
+    const bool downed = own && DownedBlocksMotion(v);
     const std::uint64_t hitMs = GetTickCount64();
     // An own hit with no reaction (+0x26 is 0 after our states: Sephiroth's strike out of its RC, F1263) played none,
     // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11).
     const bool reacts = own && h && *reinterpret_cast<const std::uint8_t*>(h + 0x26) != 0;
-    if (own && !held && !pressed && reacts) g_lastOwnHitMs = hitMs;
+    if (own && !held && !pressed && !downed && reacts) g_lastOwnHitMs = hitMs;
     if (own && !held && !AvatarLinkIsHost()) {
         __try {
             if (g_ownHitNoteCount == 8) {  // full: the oldest goes
@@ -1999,6 +2001,14 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     g_hostOnlyHit = false;
     if (whole) WorldSyncClaimHitDone();
     else ScaleOwnRevenge(v, h);
+    // A downed Sora takes no hit: its knock-back outlived the down, and at the landing a lion Sora (no motion for it)
+    // froze until the next hit (TODO 1.263).
+    static std::uint32_t downedHits = 0;
+    std::uint32_t hitFlags = 0;
+    if (downed && ReadAny(h + 0x18, &hitFlags) && !(hitFlags & 1)) {
+        *reinterpret_cast<std::uint32_t*>(h + 0x18) = hitFlags | 1;
+        if (downedHits++ < 40) Log("downed: a hit on our Sora plays no reaction");
+    }
     // Research (TODO 1.413): what each hold check answers for a hit while a grab holds the copy. Capped.
     static std::uint32_t heldHitChecks = 0;
     if (v && AvatarLinkIsHost() && heldHitChecks < 20 && GrabSyncCopyHeld() && ++heldHitChecks)
@@ -3512,6 +3522,17 @@ void PuppetDebugLowHp(int hp) {
             g_god ? "" : " (no effect: KH2COOP_GOD is off)");
     else
         Log("debug: low-HP hold off");
+}
+
+void PuppetDebugKnock(int amount) {  // the reaction | its push << 8 (0: 12)
+    std::uintptr_t sora = 0;
+    if (!ReadAny(ExeBase() + game::kListHead, &sora) || !sora || !PuppetIsFieldPlayer(sora)) return;
+    const std::uint8_t attack[0x30] = {};
+    const float push = amount >> 8 ? static_cast<float>(amount >> 8) : 12.0f;
+    const HitShape shape {{0.0f, 0.0f, 1.0f, 1.0f}, 8.0f, {push, 12.0f}, 0};
+    const std::uint32_t r = static_cast<std::uint8_t>(amount);
+    Log("debug command: knock, reaction %u, push %.0f: %s", r, push,
+        PuppetPlayHit(sora, 1, kHitInfoValid | r << 8 | r << 16, shape, attack) ? "played" : "refused");
 }
 
 void PuppetDebugTeleport(float x, float y, float z) {

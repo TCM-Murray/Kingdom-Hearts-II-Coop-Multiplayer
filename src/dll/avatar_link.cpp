@@ -1246,6 +1246,10 @@ void DrainReceive() {
                 GearShareDebugStrip(amount);
                 continue;
             }
+            if (who == 35) {  // knock <reaction>: a hit with that reaction on our own Sora (puppet.cpp, TODO 1.263)
+                PuppetDebugKnock(amount);
+                continue;
+            }
             if (who == 16) {  // lowhp <hp>: god mode leaves our Sora at that HP (puppet.cpp, TODO 1.58 heal bench)
                 PuppetDebugLowHp(amount);
                 continue;

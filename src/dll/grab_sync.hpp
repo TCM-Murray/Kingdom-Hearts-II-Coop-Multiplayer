@@ -44,6 +44,7 @@ bool GrabSyncCopyHeld();
 // Friend: the host's grab of its copy is playing on our Sora now (a grab motion run since the last let go, within
 // kMaxFrames): world_sync.cpp sends no claims then, the host's game counts those hits (TODO 1.84).
 bool GrabSyncOurSoraHeld();
+void GrabSyncIdleAction(std::uintptr_t actor, const char* what);  // the ground idle as trap_obj_idle, not on a carpet
 // Friend: GrabSyncOurSoraHeld, by the host's enemy netId / instance (whose capture ran last; reaction_sync.cpp lets a
 // chain RC's repeats through for it, TODO 1.197). Ids, not an actor pointer: nothing kept to go stale.
 bool GrabSyncOurSoraHeldBy(std::uint16_t netId, std::uint16_t instance);
