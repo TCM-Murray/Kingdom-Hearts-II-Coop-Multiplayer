@@ -1967,6 +1967,14 @@ void Apply(const Event& e) {
                     Log("grab sync: the host's script place came after our held writes passed it: left out");
                     return;
                 }
+                // On a Sora still on its parent the game reads a place as an offset from the bone; the host's game had taken
+                // its copy off first (Grand Cross landing, the Living Bone's next motion: drawn up to 4667 off, TODO 1.260).
+                if (std::uintptr_t on = DecodeHandle(ReadAt<std::uint32_t>(sora + game::kActorParent))) {
+                    reinterpret_cast<PFN_Actor>(exe + kDetach)(sora);
+                    g_carryWait = {};
+                    g_attachMs = 0;
+                    Log("grab sync: our Sora taken off our %s before the host's script place (TODO 1.260)", Model(on));
+                }
                 // The game's call, not a bare +0x670 write: with the bare write our update drew our Sora ~480 off at
                 // the start and once 1568 at the throw (bench 2026-11-14). It rebuilds the draw matrix at once (L332),
                 // so until our Sora's update a memory read sees the old grab pose there; the update redraws it.
