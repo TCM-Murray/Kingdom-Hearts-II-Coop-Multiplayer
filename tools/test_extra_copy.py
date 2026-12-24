@@ -15044,6 +15044,55 @@ def early_twins(copies, a, out):
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
+def combo_knock(copies, a, out):
+    """TODO 1.459: a boss's quick combo on both Soras at once (story Roxas, 12/15 programs 65: four hits in 0.2 s as he
+    opens), both standing still for 30 s. Each of the host's hits on the friend must start a reaction in the friend's
+    game, its own or the host's. PASS = in every burst of 3 or more hits (gaps under 0.15 s) at least as many reactions
+    as hits, one burst or more seen, and where both Soras took one the friend's was thrown at least half as far as the
+    host's. The version before: one reaction for the four hits, 40 units against 950."""
+    host, friend = copies
+    marks = enter_boss(copies, 0x12, 0x15, 65, "B_EX390", out)
+    end = time.time() + 30
+    while time.time() < end:
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+        time.sleep(0.5)
+    at = lambda l: sum(float(x) * k for x, k in zip(l[:12].split(":"), (3600, 60, 1)))
+    fl, hl = friend.since(marks["B"]), host.since(marks["A"])
+    came = [at(l) for l in fl if "peer says our player was hit" in l]
+    replayed = [at(l) for l in fl if "hit reaction: the host's hit" in l and " played on our Sora" in l]
+    own, late = [at(l) for l in fl if "hit compare: on our Sora:" in l], [at(l) for l in fl if "not played (the same" in l]
+    own = [t for t in own if not any(0 <= x - t < 0.005 for x in late)]
+    his = [at(l) for l in hl if "hit compare: on our Sora:" in l]
+
+    def moved(lines, t):
+        p = [(at(l), int(m.group(1)), int(m.group(2))) for l in lines if (m := re.search(r"parity: .*? sora=(-?\d+),-?\d+,(-?\d+),", l))]
+        a0, b0 = [x for x in p if x[0] <= t], [x for x in p if t < x[0] < t + 1.5]
+        return round(math.dist(a0[-1][1:], b0[-1][1:])) if a0 and b0 else None
+
+    bursts, ok, k = [], True, 0
+    while k < len(came):
+        n = k + 1
+        while n < len(came) and came[n] - came[n - 1] < 0.15:
+            n += 1
+        if n - k >= 3:
+            bursts.append((came[k], came[n - 1], n - k))
+        k = n
+    for t0, t1, hits in bursts:
+        inside = lambda x: t0 - 0.3 < x < t1 + 0.3
+        re_, ow = sum(map(inside, replayed)), sum(map(inside, own))
+        far, his_far = moved(fl, t0), moved(hl, t0 - 0.05)
+        both = sum(t0 - 0.4 < x < t1 + 0.2 for x in his) >= hits
+        good = re_ + ow >= hits and (not both or not his_far or (far or 0) >= his_far / 2)
+        ok &= good
+        out.append(f"burst of {hits} hits in {t1 - t0:.2f} s: the friend played {re_} of the host's and {ow} of its own; thrown {far}"
+                   f" (the host's Sora {his_far}, {'hit as often' if both else 'not in it'}): {'ok' if good else 'WRONG'}")
+    out.append(f"{len(came)} host hits on the friend, {len(bursts)} bursts" + ("" if bursts else ": NOT TESTED"))
+    return ok and bool(bursts) and all(c.alive() and not c.crash for c in copies)
+
+
 def rc_lords(copies, a, out):
     """A boss's RC pressed by the friend: the Twin Lords' opening prompt. See the usage text at the top."""
     import re
@@ -26946,6 +26995,7 @@ SCENARIOS["old_clothes"] = old_clothes
 SCENARIOS["luxord_form"], SCENARIOS["claymore_down"], SCENARIOS["room_chain"] = luxord_form, claymore_down, room_chain
 SCENARIOS["skip_ahead"] = skip_ahead
 SCENARIOS["oogie_down"], SCENARIOS["early_twins"], SCENARIOS["broken_late"] = oogie_down, early_twins, broken_late
+SCENARIOS["combo_knock"] = combo_knock
 SCENARIOS["minigame_end"] = minigame_end
 SCENARIOS["chest_fight"] = chest_fight
 SCENARIOS["toy_shoot"] = toy_shoot

@@ -1541,7 +1541,15 @@ const void* g_replayHit = nullptr;
 // compared. TODO 8.11; lag-sensitive, and 6.3 closed without a bench of it.
 constexpr std::uint64_t kOwnHitBeforeMs = 300;  // our own hit up to this long before a replay: it played one
 constexpr std::uint64_t kOwnHitAfterMs = 300;   // our own game's reaction up to this long after a replay: not played
-std::uint64_t g_lastOwnHitMs = 0;  // our own game's last hit on our Sora
+// Our own game's hits on our Sora whose reaction played: each stands for one of the host's of its kind (TODO 1.459).
+// One time for all of them kept a quick combo's later hits from playing at all: an own hit that was itself not played
+// (right after a replay) still held back the host's next one.
+struct OwnPlayed {
+    std::uint64_t ms;  // 0 = free, or used up by a host's hit
+    std::uint8_t kind;  // hit +0x27
+};
+OwnPlayed g_ownPlayed[8] = {};
+constexpr std::uint8_t kHitFlinch = 3;  // 4 throws Sora
 std::uint64_t g_lastReplayMs = 0;  // our last replayed reaction
 // Once More (TODO 1.77): the game asks "in a hit reaction?" before the hit's own reaction starts. A forwarded hit is
 // applied ~100 ms after it arrives, when our own game has usually hit our Sora with the same attack and started that
@@ -1569,6 +1577,30 @@ constexpr int kMaxReactions = 8;
 PendingReaction g_reactions[kMaxReactions];
 int g_reactionCount = 0;
 std::uint32_t g_reactionsPlayed = 0, g_reactionsOwn = 0, g_reactionsSkipped = 0;
+
+void NoteOwnPlayed(std::uint64_t ms, std::uint8_t kind) {
+    *std::min_element(std::begin(g_ownPlayed), std::end(g_ownPlayed),  // a free place, else the oldest
+                      [](const OwnPlayed& a, const OwnPlayed& b) { return a.ms < b.ms; }) = {ms, kind};
+}
+
+// The oldest own hit that can be the same attack as a host's hit due at `due`, used up; 0 = our game played none. An
+// own flinch never stands for a throw; an own throw also covers a flinch, not used up: played over it, it'd cut it.
+std::uint64_t TakeOwnPlayed(std::uint64_t due, std::uint8_t kind) {
+    OwnPlayed* best = nullptr;
+    std::uint64_t covered = 0;
+    for (OwnPlayed& own : g_ownPlayed) {
+        if (!own.ms || own.ms + kOwnHitBeforeMs < due) continue;
+        if (own.kind == kind) {
+            if (!best || own.ms < best->ms) best = &own;
+        } else if (kind == kHitFlinch) {
+            covered = own.ms;
+        }
+    }
+    if (!best) return covered;
+    const std::uint64_t ms = best->ms;
+    best->ms = 0;
+    return ms;
+}
 
 float __fastcall HookHitSpeed(void* hit) {
     if (g_replayShape && hit == g_replayHit) return g_replayShape->speed;
@@ -1667,10 +1699,11 @@ void ReactionFrame() {
             Log("hit reaction: the host's hit (-%d) not played: our RC press came before it reached us", r.damage);
             continue;
         }
-        if (!always && !r.answer && g_lastOwnHitMs + kOwnHitBeforeMs >= r.arrivedMs) {
+        const std::uint64_t ownMs = !always && !r.answer ? TakeOwnPlayed(r.arrivedMs, static_cast<std::uint8_t>(r.info >> 16)) : 0;
+        if (ownMs) {
             ++g_reactionsOwn;  // our own game hit our Sora around then and played its reaction
             Log("hit reaction: the host's hit (-%d) not played: our own game hit our Sora too (%lld ms from its due time)",
-                r.damage, static_cast<long long>(g_lastOwnHitMs) - static_cast<long long>(r.arrivedMs));
+                r.damage, static_cast<long long>(ownMs) - static_cast<long long>(r.arrivedMs));
             continue;
         }
         __try {
@@ -1910,7 +1943,12 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     // An own hit with no reaction (+0x26 is 0 after our states: Sephiroth's strike out of its RC, F1263) played none,
     // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11).
     const bool reacts = own && h && *reinterpret_cast<const std::uint8_t*>(h + 0x26) != 0;
-    if (own && !held && !pressed && !downed && reacts) g_lastOwnHitMs = hitMs;
+    // Right after a replayed one it isn't played either (below), so the host's next hit still is (TODO 1.459).
+    const std::uint64_t since = hitMs - g_lastReplayMs;
+    const bool afterReplay = own && !AvatarLinkIsHost() && g_lastReplayMs && since < kOwnHitAfterMs;
+    // One that takes no HP stands for none: the host sends only hits that do.
+    if (own && !held && !pressed && !downed && !afterReplay && reacts && *reinterpret_cast<const std::int32_t*>(h + 0x28) > 0)
+        NoteOwnPlayed(hitMs, *reinterpret_cast<const std::uint8_t*>(h + 0x27));
     if (own && !held && !AvatarLinkIsHost()) {
         __try {
             if (g_ownHitNoteCount == 8) {  // full: the oldest goes
@@ -2024,8 +2062,7 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     }
     // Our own game's hit on our Sora right after we played the host's one: the same attack seen late, no second
     // reaction (see "Reaction replay").
-    std::uint64_t since = GetTickCount64() - g_lastReplayMs;
-    if (own && !AvatarLinkIsHost() && (held || pressed || (g_lastReplayMs && since < kOwnHitAfterMs))) {
+    if (own && !AvatarLinkIsHost() && (held || pressed || afterReplay)) {
         __try {
             if (!(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 1)) {
                 *reinterpret_cast<std::uint32_t*>(h + 0x18) |= 1;
