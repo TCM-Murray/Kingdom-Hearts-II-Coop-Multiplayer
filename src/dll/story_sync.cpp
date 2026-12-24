@@ -34,7 +34,9 @@
 //   A chest the friend opens: our hook on the chest take (exe+0x3A1B60, every chest's item and bit) tells the host
 //           ("KH2U" kind 1), again every second until the host's block has the bit (30 s at most). The host, in a
 //           room, gives itself the item and sets the bit unless it opened that chest too; its next block carries the
-//           bit back. Until then our copy before a room load keeps the bit set, so the chest doesn't close again.
+//           bit back. A chest either player opened never closes again (your pick 2026-12-24, TODO 5.34): our copy before
+//           a room load keeps ours set, and one the host still lacks after all that (opened before the session, or the
+//           30 s are over) goes with the pieces below until its block has it; the host gets its item too.
 //   Puzzle Pieces (your picks 2026-11-25 and 2026-12-21): the copy adds the host's to ours instead of replacing them;
 //           after 'Continue Playing' the host's replace ours, as another playthrough's must not reach the host's save.
 //           The friend sends its pieces ("KH2U" kind 3) every second while the host's block lacks one, with the number
@@ -201,13 +203,14 @@ struct NotePacket {  // kind 2: the friend's save check, for the host's informat
     std::uint8_t state;  // 0 no longer differs, 1 differs (the screen is up), 2 Continue Playing, 3 Load
     std::uint16_t ours, theirs;  // story flags only the friend's save / only the host's has
 };
-struct PiecesPacket {  // kind 3: the friend's Puzzle Pieces
+struct PiecesPacket {  // kind 3: the friend's Puzzle Pieces, and its chests the host lacks
     std::uint32_t magic;
     std::uint16_t version;
     std::uint32_t build;
     std::uint8_t kind;
     std::uint32_t generation;  // the host's block our save was checked against
     std::uint8_t bits[kPiecesSize];
+    std::uint8_t chests[kChestsSize];
 };
 struct Packet {
     Header h;
@@ -231,6 +234,7 @@ PFN_Message g_message = nullptr;
 std::uint64_t g_frame = 0;
 
 bool MayGive();
+void GiveLate();
 
 // Host.
 std::uint8_t g_sent[kBlockSize];
@@ -373,7 +377,8 @@ int Bits(std::uint32_t b) {
     return n;
 }
 
-// Host: the friend's pieces into our save. Only right after the compare below, so g_generation is the save we have now.
+// Host: the friend's pieces and chests into our save. Only right after the compare below, so g_generation is the save we
+// have now. Nothing waits here for later: the friend sends again, and by then we may have loaded another save.
 void TakeFriendPieces() {
     g_friendPiecesNew = false;
     if (g_friendPieces.generation != g_generation || !MayGive()) return;  // the friend sends again
@@ -384,6 +389,13 @@ void TakeFriendPieces() {
         ours[i] |= g_friendPieces.bits[i];
     }
     if (added) Log("story sync: %d puzzle piece(s) of the friend's added to our save", added);
+    const auto* chests = reinterpret_cast<const std::uint8_t*>(Save() + kChestsOffset);
+    g_lateAny = false;
+    for (std::uint32_t i = 0; i < kChestsSize; ++i) {
+        g_late[i] = static_cast<std::uint8_t>(g_friendPieces.chests[i] & ~chests[i]);
+        g_lateAny |= g_late[i] != 0;
+    }
+    GiveLate();
 }
 
 void HostFrame() {
@@ -746,7 +758,7 @@ void ResendMine() {
             Log("story sync: the host's block %u has our chest %u", g_hostGeneration, g_mine[i].bit);
             DropMine(i);
         } else if (now - g_mine[i].at > kChestGiveUpMs) {
-            Log("story sync: the host never confirmed our chest %u (30 s): the next room load may close it again",
+            Log("story sync: the host never confirmed our chest %u (30 s): it goes with the puzzle pieces from now on",
                 g_mine[i].bit);
             DropMine(i);
         } else {
@@ -816,10 +828,30 @@ void __fastcall HookCrownUpdate(std::uintptr_t cls, std::uintptr_t crown) {
     Log("story sync: the crown of puzzle piece %u/%u here is gone: the other player took it", picture, piece);
 }
 
-// Friend: the host's pieces into our save as they come, and ours to the host while its block lacks one of them. Not while
-// our save may be another playthrough's.
+// Friend: our chests the host's block lacks and that no ChestPacket is under way for; returns how many. Not at once: after
+// a Game Over the host's Continue puts its save back a moment before ours does, and a chest of the lost fight is shut in
+// both (TODO 1.342).
+// shortcut: kAheadMs guessed for our own Continue to follow the host's. Real state: the host's 'loaded back' mark in its block.
+int ChestsAhead(std::uint8_t (&out)[kChestsSize]) {
+    static ULONGLONG since = 0;
+    const std::uint8_t* host = g_hostBlock + ChestsInBlock();
+    const auto* ours = reinterpret_cast<const std::uint8_t*>(Save() + kChestsOffset);
+    int n = 0;
+    for (std::uint32_t i = 0; i < kChestsSize; ++i) out[i] = static_cast<std::uint8_t>(ours[i] & ~host[i]);
+    for (int i = 0; i < g_mineCount; ++i) out[g_mine[i].bit / 8] &= static_cast<std::uint8_t>(~(1 << (g_mine[i].bit % 8)));
+    for (const std::uint8_t b : out) n += Bits(b);
+    const ULONGLONG now = GetTickCount64();
+    if (!n || ReadExe<std::uintptr_t>(game::kGameOver)) since = 0;
+    else if (!since) since = now;
+    if (since && now - since >= kAheadMs) return n;
+    std::memset(out, 0, sizeof(out));
+    return 0;
+}
+
+// Friend: the host's pieces into our save as they come, and ours to the host while its block lacks one of them; our chests
+// the same way. Not while our save may be another playthrough's.
 void SharePieces() {
-    static int lastLacks = 0;
+    static int lastLacks = 0, lastChests = 0;
     if (g_frame % kCompareFrames != 0 || !InRoom() || !g_haveHost || GetTickCount64() - g_hostAt >= kFreshMs ||
         !SaveReady() || g_leftToLoad || CompareFlags().ours > kExtraFlags)  // compared now: CheckSave's answer is older
         return;
@@ -831,10 +863,15 @@ void SharePieces() {
         ours[i] |= host[i];
     }
     if (added) Log("story sync: %d puzzle piece(s) of the host's added to our save", added);
-    PiecesPacket p {kMagic, kVersion, AvatarLinkBuild(), 3, g_hostGeneration, {}};
+    PiecesPacket p {kMagic, kVersion, AvatarLinkBuild(), 3, g_hostGeneration, {}, {}};
+    const int chests = ChestsAhead(p.chests);
     std::memcpy(p.bits, ours, kPiecesSize);
     for (std::uint32_t i = 0; i < kPiecesSize; ++i) lacks += Bits(p.bits[i] & ~host[i] & 0xFFu);
-    if (lacks) AvatarLinkSendRaw(&p, sizeof(p));
+    if (lacks || chests) AvatarLinkSendRaw(&p, sizeof(p));
+    if (chests != lastChests)
+        Log(chests ? "story sync: the host lacks %d chest(s) we opened: sent until its block has them"
+                   : "story sync: the host has all our chests (%d missing)", chests);
+    lastChests = chests;
     if (lacks != lastLacks)
         Log(lacks ? "story sync: the host lacks %d of our puzzle pieces: sent until its block has them"
                   : "story sync: the host has all our puzzle pieces (%d missing)", lacks);
@@ -1009,9 +1046,11 @@ void __fastcall HookCommitLocation(void* packet) {
                     at += a.size;
                 }
                 if (worldOk && !g_accepted) KeepOwnQueued(ours + InBlock(kWorldOffset));
-                if (!g_accepted) {  // Continue Playing: the host's pieces replace ours (your pick 2026-12-21)
+                if (!g_accepted) {  // Continue Playing: the host's pieces and chests replace ours (your pick 2026-12-21)
                     std::uint8_t* pieces = reinterpret_cast<std::uint8_t*>(Save() + kPiecesOffset);
                     for (std::uint32_t i = 0; i < kPiecesSize; ++i) pieces[i] |= ours[InBlock(kPiecesOffset) + i];
+                    std::uint8_t* chests = reinterpret_cast<std::uint8_t*>(Save() + kChestsOffset);  // the same (TODO 5.34)
+                    for (std::uint32_t i = 0; i < kChestsSize; ++i) chests[i] |= ours[ChestsInBlock() + i];
                 }
                 if (const int marks = GummiMenuAddMarks(g_hostBlock + kGummiInBlock))
                     Log("story sync: %d Gummi mission mark(s) of the host's added to our save", marks);
