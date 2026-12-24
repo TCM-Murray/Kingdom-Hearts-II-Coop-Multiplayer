@@ -9,8 +9,8 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [ ] Both have the Alpha `0.1.0`, build `c9a004bd` (F3 shows both; the package of 19:12 is also `0.1.0`, but build `53b0a3f1`),
-  ran its `Prepare game files.bat` until "Done" (7.9) and clicked Build in Mods Manager.
+- [ ] Both have the Alpha `0.1.0`, build `2df4c009` (F3 shows both; other packages of 2026-12-24 are also `0.1.0`, but another build),
+  clicked Build in Mods Manager, and let the first start's window "Preparing KH2 Coop" finish, from Steam (7.9).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
 - [x] The Client joins with Steam's Join Game with the game open (7.6).

@@ -108,7 +108,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 98 saves, not 99 (99 in a new file). Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Playing a session
-> **No public download yet.** The Alpha (`0.1.0`) is being tested by two players. Its package holds none of the game's files: Roxas's model, Sora's motion files and the co-op labels are made on each player's PC from their own copy of the game. A public release, through OpenKH's Mods Manager, comes later.
+> **No public download yet.** The Alpha (`0.1.0`) is being tested by two players. Its package holds none of the game's files: Roxas's model, Sora's motion files and the co-op labels are made on each player's PC, at the game's first start, from their own copy of the game. A public release, through OpenKH's Mods Manager, comes later.
 
 ### What you need (both PCs)
 - Kingdom Hearts HD 1.5+2.5 ReMIX on Steam, up to date (the Steam release; not the Epic one).
@@ -118,15 +118,16 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The KH2 Coop package, the same for both players: the `KH2 Coop` mod folder and `kh2coop.ini`.
 
 ### For the host: building the mod
-Only needed to change the mod. `dotnet run --project tools/make_roxas` (the .NET 8 SDK) first builds Roxas's model, his twin rows and their textures from the game's files. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures, made as on a player's PC (`tools/make_roxas/Prepare.cs`). Roxas's files reach the game only through Mods Manager's **Build**. `py tools/package_friend.py` then makes the package, the same for both players, named by the mod's version (`kModVersion` in `src/dll/common.hpp`). These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_roxas/Program.cs` and `tools/launch_pair.py`: edit them for another PC.
+Only needed to change the mod. `dotnet run --project tools/make_roxas` (the .NET 8 SDK) makes Roxas's files on their own, for the benches that compare them. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the files made from the game, as a player's first start makes them (`tools/make_roxas/Prepare.cs`). `py tools/package_friend.py` then makes the package, the same for both players, named by the mod's version (`kModVersion` in `src/dll/common.hpp`). These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_roxas/Program.cs` and `tools/launch_pair.py`: edit them for another PC.
 
 ### Install (each new build)
 1. Copy the `KH2 Coop` folder into `<OpenKH folder>\mods\kh2\`. Delete the older `KH2 Coop` folder there first.
-2. In that folder, double-click `Prepare game files.bat` and wait for "Done" (about a minute). It makes Roxas, the co-op labels and two motions from your own copy of the game. Again after each update, and after adding or removing texture mods.
-3. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label. A PC that skips the Build keeps running the old version, or no mod at all, and the two games don't see each other. If the Build says the mod doesn't contain a file, step 2 wasn't done.
-4. Copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings. The developer's PC uses `start_host.bat` instead.
+2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. A PC that skips the Build keeps running the old version, or no mod at all, and the two games don't see each other.
+3. Copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings. The developer's PC uses `start_host.bat` instead.
 
 Both PCs need the same build of the mod: builds that differ ignore each other.
+
+**The first start** makes the files that hold something of the game (Roxas, the co-op labels, two motions) from your own copy: a window shows how far it is, for about half a minute, and then the game opens by itself. It comes back after an update of the mod, or after a Build with other texture mods. If something is missing, the window says what to do and the game closes.
 
 ### Start a session
 1. **Start the game** from Steam (**Play**) or Mods Manager (**Build & Run**). Never open the game's .exe directly: the mod uses the game's own Steam connection, which only starts that way, and the game closes at once.
