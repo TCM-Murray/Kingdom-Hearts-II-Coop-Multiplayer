@@ -505,9 +505,10 @@ void DriveMotion(std::uintptr_t actor) {
     // The pose is the playback sample (sender time only moves forward; a late packet never steps it back), so a fall
     // of more than a playback correction's frame or two is a restart.
     // Motions from 200 up too (TODO 1.183): Limit Form's Limit steps repeat theirs (Sonic Blade's Rave, 212, five
-    // times); one that loops wraps where our copy's does, so starting it again there shows nothing.
-    bool again = static_cast<int>(motion) == g_lastMotion && (IsAttackMotion(static_cast<int>(motion)) || motion >= 200) &&
-                 time + 4.0f < lastTime;
+    // times); one that loops wraps where our copy's does, so starting it again there shows nothing. Not the lying one: it
+    // loops by itself, and a new start would end the stars over a lying copy (TODO 1.95).
+    bool again = static_cast<int>(motion) == g_lastMotion && motion != kMotionDownLying &&
+                 (IsAttackMotion(static_cast<int>(motion)) || motion >= 200) && time + 4.0f < lastTime;
     lastTime = time;
     if (again && restartLogs < 300) {
         Log("puppet: the peer started motion %u again (time %.0f -> %.0f): %s", motion, lastTimeWas, time,
@@ -1173,18 +1174,8 @@ int ItemEffect(int item) {  // row +6: the sparkle's id in the system holder; 0 
     return row ? *reinterpret_cast<const std::uint16_t*>(row + 6) : 0;
 }
 
-// The item's sparkle on the actor, made as the item step makes it (L324). Only with the effects in their field mode
-// (F292) and the holder filled (L325); the effect pool's limits are the game's own, as for any item.
-bool ItemFxStart(std::uintptr_t actor, int item) {
-    int id = ItemEffect(item);
-    std::uint32_t mode = 0;
-    std::uintptr_t holder = ExeBase() + game::kSystemFx, pax = 0;
-    if (!actor || !id || !ReadAny(ExeBase() + game::kEffectMode, &mode) || mode != 1 || !ReadAny(holder, &pax) || !pax)
-        return false;
-    using PFN_Start = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uint32_t,
-                                                  std::uint32_t, std::uintptr_t);
-    return reinterpret_cast<PFN_Start>(ExeBase() + game::kHolderEffectStart)(holder, id, 1, 1, 0x2712, actor) != 0;
-}
+// The item's sparkle on the actor, made as the item step makes it (L324).
+bool ItemFxStart(std::uintptr_t actor, int item) { return PuppetSystemFx(actor, ItemEffect(item), 0x2712); }
 
 // An item used on the copy: the step just made its sparkle on our Sora, the holder's newest record (L325). It is
 // stopped there and made on the copy. Returns what happened, for the log.
@@ -3828,6 +3819,18 @@ void PuppetSetMotion(std::uintptr_t actor, int motion, float blend, float start)
     g_settingMotion = true;
     g_setMotion(reinterpret_cast<void*>(actor + game::kActorMotCtrl), motion, blend, start);
     g_settingMotion = false;
+}
+
+// Only with the effects in their field mode (F292) and the holder filled (L325); the effect pool's limits are the game's
+// own, as for any item.
+bool PuppetSystemFx(std::uintptr_t actor, int id, std::uint32_t order) {
+    std::uint32_t mode = 0;
+    std::uintptr_t holder = ExeBase() + game::kSystemFx, pax = 0;
+    if (!actor || !id || !ReadAny(ExeBase() + game::kEffectMode, &mode) || mode != 1 || !ReadAny(holder, &pax) || !pax)
+        return false;
+    using PFN_Start = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uint32_t,
+                                                  std::uint32_t, std::uintptr_t);
+    return reinterpret_cast<PFN_Start>(ExeBase() + game::kHolderEffectStart)(holder, id, 1, 1, order, actor) != 0;
 }
 
 int PuppetCopyDown() { return g_copyDown; }

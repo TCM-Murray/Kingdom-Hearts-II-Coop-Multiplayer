@@ -63,6 +63,8 @@ void PuppetOnPeerHit(int damage, int react, int info, const HitShape& shape, std
 void PuppetOnPeerHeal(int percent, int source, int info);
 // The game's SetMotion on `actor`: over `blend` frames, from frame `start` of the motion (default: at once, from 0).
 void PuppetSetMotion(std::uintptr_t actor, int motion, float blend = 0.0f, float start = 0.0f);
+// The game's own effect `id` of its system set (00effect.bar) on `actor`, as an item's sparkle is made; false = not made.
+bool PuppetSystemFx(std::uintptr_t actor, int id, std::uint32_t order);
 void PuppetMotionAgain();
 bool PuppetHostOnlyHit();  // host: the hit being applied is of an attack only our game makes (MotionMirrorNoteHostOnly)
 // 252 / 253 while the copy lies or gets up in the other player's down (we set it from their pose, Sora's own set), else

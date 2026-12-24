@@ -200,6 +200,7 @@ bool g_skipSpawn = false, g_ourChoiceCall = false;
 std::uintptr_t g_gaveUpObj = 0;
 // The rescue: Mickey is out in one of the two games.
 bool g_rescue = false;
+live::Held g_starCopy = {};  // the copy that has the stars on (StarsOnCopy)
 bool g_theirMickey = false;        // loser: the other player's Mickey is out (from their choice to their 'revived')
 std::uintptr_t g_rescueSora = 0;   // the winner's own Sora (lying) while its Mickey is out
 bool g_holdPending = false;        // loser: back in the field, put our Sora down (next frame)
@@ -407,7 +408,30 @@ void Reset(const char* why) {
     g_handBackSora = g_handBackMickey = 0;
     g_skipSpawn = false;
     g_gaveUpObj = 0;
+    g_starCopy = {};
     ForgetOurMickey();
+}
+
+// The stars over a lying Sora while Mickey fights: the game makes them only on its own Sora as he comes (exe+0x4158C0), so
+// the other player's copy lay with none (TODO 1.95). They end with the copy's next motion: made once it lies, and a rescue
+// that ends with the copy still down (Mickey's last HP) starts the lying motion again, as the get-up would.
+void StarsOnCopy() {
+    constexpr int kStars = 0x11;
+    if (g_starCopy.at && PuppetCopyPaused() == g_starCopy.at && PuppetCopyDown() == kLyingMotion) return;  // a pause: still on
+    const live::Held copy = PuppetCloneHeld();
+    std::int32_t motion = -1;
+    const bool lying = copy.at && PuppetCopyDown() == kLyingMotion && ReadAny(copy.at + game::kActorMotion, &motion) &&
+                       motion == kLyingMotion;
+    const bool has = lying && g_starCopy.at == copy.at && live::Unmoved(g_starCopy);
+    if (lying && g_rescue) {
+        if (has || !PuppetSystemFx(copy.at, kStars, 0)) return;
+        g_starCopy = copy;
+        Log("mickey: the stars over the other player's lying Sora are on");
+    } else if (g_starCopy.at) {
+        if (has) PuppetSetMotion(copy.at, kLyingMotion);
+        Log("mickey: the stars over the other player's Sora are over (%s)", has ? "still down" : "up, or gone");
+        g_starCopy = {};
+    }
 }
 
 // The loser's Mickey leaves the game's way (Healing Light's exe+0x416100): the player back to our Sora. False if he
@@ -987,6 +1011,7 @@ void MickeySyncFrame() {
             g_rescue = false;
             g_rescueSora = 0;
         }
+        StarsOnCopy();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
