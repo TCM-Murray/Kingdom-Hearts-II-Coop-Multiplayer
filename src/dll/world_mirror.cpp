@@ -1571,7 +1571,8 @@ struct Held {
     Event e;
     std::uint64_t arrived;
 };
-Held g_held[64];
+constexpr int kHeldMax = 256;
+Held g_held[kHeldMax];
 int g_heldCount = 0;
 std::uint32_t g_heldEvents = 0, g_heldRan = 0;
 
@@ -1596,10 +1597,17 @@ bool AfterHeldStart(const Event& e, int count) {
     return false;
 }
 
+// A fade or hide of an actor, or its way back (1/19, 1/20, 1/133, 1/134): run when its place of that moment is shown, not on
+// arrival, or Pete faded out before his run out of the shot was seen (TODO 1.218). The four wait alike: their order stays.
+bool WaitsForPlayback(const Event& e, std::uint64_t arrived) {
+    return e.table == 1 && (e.index == 19 || e.index == 20 || e.index == 133 || e.index == 134) &&
+           GetTickCount64() - arrived < static_cast<std::uint64_t>(AvatarLinkInterpMs());
+}
+
 void Apply(const Event& e) {
     bool vacuum = IsVacuumCall(e.table, e.index);
-    if (!(e.table == 2 && e.index == 17) && !vacuum && g_heldCount < 64 &&
-        (WaitsForBind(e) || WaitsForMode(e) || AfterHeldStart(e, g_heldCount))) {
+    if (!(e.table == 2 && e.index == 17) && !vacuum && g_heldCount < kHeldMax &&
+        (WaitsForBind(e) || WaitsForMode(e) || AfterHeldStart(e, g_heldCount) || WaitsForPlayback(e, GetTickCount64()))) {
         if (WaitsForMode(e) && g_effectModeHeld++ < 10)
             Log("world mirror: the host's effect start %u/%u waits: our effects are in mode %u, not the field's",
                 e.table, e.index, ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode));
@@ -1615,7 +1623,7 @@ void RunHeld() {
     int kept = 0;
     for (int i = 0; i < g_heldCount; ++i) {
         Held h = g_held[i];
-        bool wait = WaitsForBind(h.e) || WaitsForMode(h.e) || AfterHeldStart(h.e, kept);
+        bool wait = WaitsForBind(h.e) || WaitsForMode(h.e) || AfterHeldStart(h.e, kept) || WaitsForPlayback(h.e, h.arrived);
         // A room's conveyor call waits longer: the belts' start is one call, and the friend's room can load seconds
         // after the host's (TODO 1.252).
         bool conveyor = h.e.table == 1 && (h.e.index == 158 || h.e.index == 159);
