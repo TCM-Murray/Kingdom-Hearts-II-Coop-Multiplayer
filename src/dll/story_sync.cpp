@@ -74,6 +74,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "game.hpp"
+#include "game_over.hpp"
 #include "gummi_menu.hpp"
 #include "link_menu.hpp"
 #include "liveness.hpp"
@@ -947,6 +948,14 @@ void __fastcall HookOpenChest(std::uintptr_t chest, std::uintptr_t user) {
     g_openChest(chest, user);
 }
 
+// A Game Over's Continue: the load task (exe+0x152A90) has just put back the save of the room's start (its +0x20, the
+// request's 4th argument). Not a save picked at the Game Over: that one asks for the save's own programs (F278).
+bool ContinueLoad(const void* packet) {
+    const auto task = ReadExe<std::uintptr_t>(game::kLoadTask);
+    std::uint8_t back = 0;
+    return task && ReadAny(task + 0x20, &back) && back && static_cast<const std::uint16_t*>(packet)[2] != 0xFFFF;
+}
+
 void __fastcall HookCommitLocation(void* packet) {
     if (g_on && !g_host && CoopActive()) {
         __try {
@@ -964,7 +973,14 @@ void __fastcall HookCommitLocation(void* packet) {
                 }
             }
             CheckSave();
-            if (g_differs || g_aheadSince) {  // waiting out the 5 s too: the copy would erase our new flags
+            if (!g_accepted && !GameOverAlone() && ContinueLoad(packet)) {
+                // Our save has the story of the room's start, as the host's now; its last block may be from before its
+                // own Continue, with a chest of the lost fight open (TODO 1.342). Alone, the host didn't go back.
+                g_owedCount = g_mineCount = 0;
+                g_lateAny = false;
+                std::memset(g_late, 0, sizeof(g_late));
+                Log("story sync: a Continue put our save back: nothing copied, chests of the lost fight are shut again");
+            } else if (g_differs || g_aheadSince) {  // waiting out the 5 s too: the copy would erase our new flags
                 static int logged = 0;
                 if (logged++ < 10)
                     Log("story sync: room load while our save differs from the host's: our story stays (the player's "
