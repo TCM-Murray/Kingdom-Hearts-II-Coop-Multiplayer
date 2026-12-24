@@ -830,6 +830,9 @@ void ApplySlot(std::uintptr_t slot, const Slot& h, bool gauge, int i) {
         return;
     }
     if (!hostOn) return;
+    // In use with no maximum yet: the host's script hasn't filled it. Its 0 here would tell our script the gauge ran
+    // out (signal 0x88: the cylinders' countdown started in the friend's game only, TODO 1.362, F1091).
+    if (gauge && !h.max) return;
     Last& last = g_last[gauge][i];
     const bool own = last.valid && ours.value != last.value;  // our game changed it since our last set
     const bool picked = gauge && g_pickup[i] != 0.0f;
