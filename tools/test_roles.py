@@ -13,6 +13,11 @@ Usage: py tools/test_roles.py <case> [<case> ...]
   bad_text [FORCED FAILURE CASE] a Host IP that isn't an address: no link, no crash.
   wrong_code [FORCED FAILURE CASE] the two JOIN_CODEs differ: never linked, both play on alone, the Host is told.
   no_code  [FORCED FAILURE CASE] the Host has no JOIN_CODE: the link stays off, the Host is told.
+  title_fail, title_fail2 [FORCED FAILURE CASE] one of the two title screen hooks fails, as on another game version:
+           no LOAD (CO-OP) row, a plain LOAD plays as normal KH2 with co-op off (TODO 7.7).
+  no_ini   [FORCED FAILURE CASE] no PEER, as without kh2coop.ini: co-op loads, F3 says why nobody can join.
+  other_build [FORCED FAILURE CASE] a script asks to join with the right code but another version of the mod: the Host tells
+           it its own version (a Client's F3 names the cause then) and lets it in nowhere; with a wrong code, no answer.
   stranger [normal run] a relay between the two games records their packets; then a stranger's address sends them again,
            asks to join with a wrong code, with the right one (the place is taken) and with junk, and the friend's own
            address sends old and changed packets, and too long ones: all refused, the friend stays. Then the friend's
@@ -56,6 +61,10 @@ CASES = {
     "wrong_code": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1", "B:KH2COOP_JOIN_CODE=another code", "KH2COOP_DIAG_HUD=1"],
                    "[FORCED FAILURE CASE]", "the two join codes differ"),
     "no_code": (("A",), LOCAL + ["KH2COOP_JOIN_CODE=", "KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "the Host has no join code"),
+    "title_fail": (("A",), LOCAL + ["KH2COOP_TEST_FAIL_HOOK=title Theater check"], "[FORCED FAILURE CASE]", "the title row's hook fails"),
+    "title_fail2": (("A",), LOCAL + ["KH2COOP_TEST_FAIL_HOOK=title menu input"], "[FORCED FAILURE CASE]", "the title menu's hook fails"),
+    "no_ini": (("A",), ["KH2COOP_PEER=", "KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "no settings file"),
+    "other_build": (("A",), LOCAL + ["KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "a script asks to join with another version"),
     "stranger": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1:27711", "KH2COOP_DIAG_HUD=1"], "[normal run]",
                  "a script plays a stranger who wants the friend's place"),
     "restart": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1"], "[normal run]", "each game closes once and comes back"),
@@ -174,6 +183,26 @@ def stranger(copies, relay, checks):
                    last_number(a, "friend found at 127.0.0.1:", "") == 27711))
 
 
+def other_build(c, checks):
+    version = int(re.search(r"kVersion = (\d+);", open(os.path.join(bench.ROOT, "src", "dll", "avatar_link.cpp"), encoding="utf-8").read())[1])
+    right = os.environ.get("KH2COOP_JOIN_CODE", "two copies here")
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    answers = {}
+    for code in ("not the code", right):
+        s.settimeout(1.0)
+        for _ in range(5):
+            s.sendto(hello(code, 0x12345678, version), ("127.0.0.1", 27701))
+            try:
+                answers.setdefault(code, s.recv(2048))
+            except (TimeoutError, ConnectionResetError):
+                pass
+    checks.append(("a wrong code hears nothing", "not the code" not in answers))
+    got = answers.get(right, b"")
+    checks.append(("the right code hears the Host's own version", got[:4] == b"KH2#" and struct.unpack_from("<I", got, 6)[0] not in (0, 0x12345678)))
+    checks.append(("nobody is let in", not count(c, "first packet from peer") and not count(c, "a new session")))
+
+
 def restart(copies, checks):
     for i, who in ((1, "the Client"), (0, "the Host")):
         other = copies[1 - i]
@@ -271,10 +300,13 @@ def run(case):
         if case == "plain":
             load_plain(c)
             checks.append(("the save came through LOAD", any(x.endswith("save picked through LOAD") for x in c.since(0))))
+        if case.startswith("title_fail"):
+            checks.append(("the row is off, co-op stays off", said(c, "LOAD (CO-OP) row OFF: a hook could not be installed; co-op stays off", 5)))
+            load_plain(c)
         if case == "plain_new":
             new_game(c, checks, False)
             c.game.pad.send(ms=5000)
-        if case in ("plain", "plain_new"):
+        if case in ("plain", "plain_new") or case.startswith("title_fail"):
             checks.append(("no role, co-op off", not roles(c) and not any("co-op: ON" in x for x in c.all)))
         if case == "join":
             checks.append(("the made-up Join Game was taken", said(c, "a Join Game made up here", 30)))
@@ -306,6 +338,13 @@ def run(case):
             checks.append(("the link is off", said(c, "avatar link: OFF: JOIN_CODE in kh2coop.ini is empty", 5)))
             checks.append(("the Host is told", said(c, "scene sync: INFO line 13 shown", 40)))
             c.game.pad.send(ms=1500)
+        if case == "no_ini":
+            scene.load_slot(c.game, SLOT)
+            c.game.pad.send(ms=3000)
+            checks.append(("in the room, no role, nobody can join", bool(c.game.sora()) and not roles(c)))
+        if case == "other_build":
+            scene.load_slot(c.game, SLOT)
+            other_build(c, checks)
         if case == "fault":
             scene.load_slot(c.game, SLOT)
             fault(c, checks)
@@ -317,6 +356,7 @@ def run(case):
                           ("the bad address is logged, no role", said(c, "bad peer address", 1) and not roles(c)))
         for x in copies:
             bench.screenshot(x.hwnd, os.path.join(OUT, f"{case}_{x.name}.png"))
+            screen_grab(x.hwnd, os.path.join(OUT, f"{case}_{x.name}_f3.png"))
     except (ng.Fail, bench.Failed, SystemExit) as e:
         checks.append((f"stopped: {e}", False))
     finally:
@@ -335,6 +375,28 @@ def load_plain(c):
     c.game.pad.run(["tap", "cross"])
     scene.wait_for(c.game, lambda: c.game.room()[:2] not in ((0x01, 0x01), (0xFF, 0xFF)) and c.game.sora(), 90, "the save")
     c.game.pad.send(ms=5000)
+
+
+def screen_grab(hwnd, path):
+    """The window as the desktop shows it: the F3 panel is a window of its own over the game's, there only while that is in front."""
+    import ctypes
+    from ctypes import wintypes
+    from PIL import ImageGrab
+    import tkinter
+    user32 = ctypes.windll.user32
+    ours = tkinter.Tk()  # Windows lets only the program in front hand the front over: a new window of ours gets it first
+    ours.geometry("120x60+0+0")
+    ours.update()
+    user32.SetForegroundWindow(hwnd)
+    ours.destroy()
+    time.sleep(1)
+    r, at = wintypes.RECT(), wintypes.POINT(0, 0)
+    user32.GetClientRect(hwnd, ctypes.byref(r))
+    user32.ClientToScreen(hwnd, ctypes.byref(at))
+    if user32.GetForegroundWindow() == hwnd:  # never a picture of something else on the desktop
+        ImageGrab.grab((at.x, at.y, at.x + r.right, at.y + r.bottom), all_screens=True).save(path)
+    else:
+        print(f"  (no F3 picture: the window didn't come to the front)", flush=True)
 
 
 def main():

@@ -5,15 +5,19 @@ Usage: py tools/test_world_share.py [case ...] (default: pieces other_save)
               host the other. PASS = each piece reaches the other's save and its crown there is gone within 3 s, by the
               game's own pickup (message, burst; screenshots pieces_friend, pieces_host), only that crown; neither loses
               one, and no crown stands when both come back.
-  other_save  [normal run] the friend's save made another playthrough's in memory (extra story flags and 5 pieces):
-              the 'different save' screen, then Continue Playing. PASS = none of the 5 ever reaches the host, and the
-              friend ends with the host's pieces only.
+  chests      [normal run] TODO 5.34, the same room: eight chests open in both saves are closed in the host's memory, as
+              if the friend had opened them before the session. PASS = the host gets each item once and has them open,
+              the friend gets nothing more, and all stay open in both through two room loads.
+  other_save  [normal run] the friend's save made another playthrough's in memory (extra story flags, 5 pieces and
+              2 chests): the 'different save' screen, then Continue Playing. PASS = none of them ever reaches the host,
+              and the friend ends with the host's pieces and chests only.
   map_talk    [normal run] TODO 5.32: a World Map talk waits in the host's game only (a world flag set and queued by
               hand, as exe+0x3DF2E0 does; the friend has neither), then both go to the World Map. Prints the queue
               over time in both games. PASS = both games drain the talk and end with the same world flags.
   bad_queue   [FORCED FAILURE CASE] an id no table has in the host's queue at a load of a normal room, put right before
               any World Map: the friend must skip the world flags with a log line. Then a talk the friend's game queued
               itself, which the host's never gets: it must stay queued through the copy and leave on the World Map.
+--control: the run of a version before the fix (its title says FORCED FAILURE CASE).
 Every run uses the bench's own save copies (save guard on)."""
 import os
 import random
@@ -27,12 +31,14 @@ from test_extra_copy import write_mem
 
 SAVE = 0x9A98B0  # VERIFIED_OFFSETS: the save in memory
 PIECES, PIECES_N = 0x24A0, 0x50
+CHESTS, CHESTS_N = 0x23AC, 0x34
+BAG, BAG_N = 0x3580, 0x140  # item counts, one byte each
 FLAGS, QUEUE, COUNT, WORLD_END = 0x4038, 0x4058, 0x4157, 0x419C
 RECORDS = 0x3FEC
 WLDF = 0x2A24F48  # pointer to the world-flag table: +4 count, rows of 0x10 from +8
 MAP = (0x0F, 0x00)
 OUT = os.path.join(bench.ROOT, "build", "bench")
-TITLES = {"pieces": "[normal run]", "other_save": "[normal run]", "map_talk": "[normal run]",
+TITLES = {"pieces": "[normal run]", "chests": "[normal run]", "other_save": "[normal run]", "map_talk": "[normal run]",
           "bad_queue": "[FORCED FAILURE CASE]"}
 
 
@@ -50,6 +56,18 @@ def bits(b):
 
 def pieces(c):
     return bits(save(c, PIECES, PIECES_N))
+
+
+def chests(c):
+    return bits(save(c, CHESTS, CHESTS_N))
+
+
+def chest_bits(c, change):
+    """Writes c's chests anew: change(set) gives the new set."""
+    b = bytearray(CHESTS_N)
+    for i in change(chests(c)):
+        b[i // 8] |= 1 << i % 8
+    poke(c, CHESTS, bytes(b))
 
 
 def crowns(c):
@@ -121,6 +139,32 @@ def run_pieces(copies, ok):
     shots(copies, "pieces_end")
 
 
+def run_chests(copies, ok):
+    host, friend = copies
+    bench.load_slot_both(copies, 10, (0x08, 0x00))
+    time.sleep(4)
+    go(copies, 0x08, 0x0B)
+    ours = set(sorted(chests(host) & chests(friend))[:8])
+    bags = {c.name: save(c, BAG, BAG_N) for c in copies}
+    gain = lambda c: sum(max(0, y - x) for x, y in zip(bags[c.name], save(c, BAG, BAG_N)))
+    mark = host.mark()
+    chest_bits(host, lambda now: now - ours)
+    ok["the host gets the friend's chests"] = soon(lambda: ours <= chests(host), 15)
+    time.sleep(1)
+    shots(copies, "chests")
+    given = [l for l in host.since(mark) if "opened without us" in l]
+    first = gain(host)
+    print(f"  chests {sorted(ours)}: the host's bag gained {first}, the friend's {gain(friend)}")
+    for l in given:
+        print("   ", l[13:120])
+    ok["with their items"] = first > 0 and first == sum("is ours" in l for l in given)
+    go(copies, 0x08, 0x0C)
+    ok["the friend's are still open after a room load"] = ours <= chests(friend)
+    go(copies, 0x08, 0x0B, 8)
+    ok["all are open in both at the end"] = ours <= chests(friend) and ours <= chests(host)
+    ok["nobody got an item twice"] = gain(host) == first and gain(friend) == 0
+
+
 def run_other_save(copies, ok):
     host, friend = copies
     bench.load_slot_both(copies, 10, (0x08, 0x00))
@@ -128,6 +172,8 @@ def run_other_save(copies, ok):
     go(copies, 0x08, 0x0C)
     mine = pieces(host)
     foreign = set(sorted(set(range(64, 104)) - mine)[:5])
+    shut = chests(host)
+    odd = set(sorted(set(range(1, CHESTS_N * 8)) - shut - chests(friend))[:2])
     b = bytearray(save(friend, PIECES, PIECES_N))
     for i in foreign:
         b[i // 8] |= 1 << i % 8
@@ -135,10 +181,11 @@ def run_other_save(copies, ok):
     time.sleep(random.random())  # any moment of the checks' half second (a stale check let the pieces out, run 3)
     poke(friend, 0x1C90 + 0x20 * 0x11 + 0x18, b"\xff\xff\xff")  # the flags first: from here it's another playthrough
     poke(friend, PIECES, bytes(b))
-    leaked = soon(lambda: bool(pieces(host) & foreign), 9)
+    chest_bits(friend, lambda now: now | odd)
+    leaked = soon(lambda: bool(pieces(host) & foreign or chests(host) & odd), 9)
     lines = friend.since(mark)
     ok["the 'different save' screen opened"] = any("another playthrough" in l for l in lines)
-    ok["no piece reached the host while it was open"] = not leaked
+    ok["no piece or chest reached the host while it was open"] = not leaked
     shots(copies, "other_save")
     bench.debug("B", 10, 5)  # Continue Playing
     time.sleep(3)
@@ -146,6 +193,7 @@ def run_other_save(copies, ok):
     time.sleep(6)
     ok["the friend has the host's pieces only"] = pieces(friend) == mine
     ok["the host's pieces are as they were"] = pieces(host) == mine
+    ok["the same for the chests"] = chests(friend) == shut == chests(host)
 
 
 def talks(c):
@@ -251,10 +299,13 @@ def run_bad(copies, ok):
     ok["it left the queue on the World Map"] = any(flag in r[1] for r in seen["B"]) and not queue(friend)
 
 
-CASES = {"pieces": run_pieces, "other_save": run_other_save, "map_talk": run_map, "bad_queue": run_bad}
+CASES = {"pieces": run_pieces, "chests": run_chests, "other_save": run_other_save, "map_talk": run_map, "bad_queue": run_bad}
 
 
 def main():
+    if "--control" in sys.argv:
+        sys.argv.remove("--control")
+        TITLES.update(dict.fromkeys(TITLES, "[FORCED FAILURE CASE] the old version:"))
     cases = sys.argv[1:] or ["pieces", "other_save"]
     if any(k not in CASES for k in cases):
         raise SystemExit(__doc__)

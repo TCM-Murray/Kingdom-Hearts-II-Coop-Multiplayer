@@ -1,0 +1,56 @@
+# The checklist before every package (TODO 2.12): about 50 benches on two pairs of game copies, every one a [normal run].
+# After a build: py tools/bench_batch.py tools/smoke_list.txt build/Release build/bench/smoke
+# Any line that doesn't end in "exit 0" is a fault to look at (<label>.txt in that folder) before the zip goes out.
+# Room loads, scenes, saves, Game Over: what can soft lock or lose something
+kh2coop | s_chest_late | tools/test_extra_copy.py chest_late
+kh2coop | s_story_late | tools/test_extra_copy.py story_late
+kh2coop | s_chest_menu | tools/test_extra_copy.py chest_menu
+kh2coop | s_chests | tools/test_world_share.py chests other_save pieces
+kh2coop | s_over_alone | tools/test_extra_copy.py over_alone
+kh2coop | s_xcontinue | tools/test_extra_copy.py xcontinue
+kh2coop | s_cup_retry | tools/test_extra_copy.py cup_retry
+kh2coop | s_cup_pause | tools/test_extra_copy.py cup_retry --pause
+kh2coop | s_cup_late | tools/test_extra_copy.py cup_retry --late-friend
+kh2coop | s_same_room_a | tools/test_extra_copy.py same_room --by A
+kh2coop | s_same_room_b | tools/test_extra_copy.py same_room --by B
+kh2coop | s_scene_wait | tools/test_extra_copy.py scene_wait
+kh2coop | s_room_chain | tools/test_extra_copy.py room_chain
+kh2coop | s_door_scene | tools/test_extra_copy.py door_scene
+kh2coop | s_silence_fail | tools/test_extra_copy.py silence --what fail
+kh2coop | s_silence_hit | tools/test_extra_copy.py silence --what hit
+kh2coop | s_minigame_end | tools/test_extra_copy.py minigame_end
+kh2coop | s_song_retry | tools/test_extra_copy.py song_retry
+kh2coop | s_song_pause | tools/test_extra_copy.py song_retry --by B
+kh2coop | s_shared_pause | tools/test_extra_copy.py shared_pause
+# Going down, Mickey, companions, items
+kh2coop | s_downed | tools/test_extra_copy.py downed
+kh2coop | s_getup | tools/test_extra_copy.py getup
+kh2coop | s_downed_hits | tools/test_extra_copy.py downed_hits --slot 23
+kh2coop | s_downed_air | tools/test_extra_copy.py downed_hits --slot 23 --what air
+kh2coop | s_mickey | tools/test_extra_copy.py mickey_coop
+kh2coop | s_companion_ko | tools/test_extra_copy.py companion_ko
+kh2coop | s_companions | tools/test_extra_copy.py companions
+kh2coop | s_limit_back | tools/test_extra_copy.py limit_back
+kh2coop | s_heal | tools/test_extra_copy.py heal
+kh2coop | s_copy_row | tools/test_extra_copy.py copy_row
+kh2coop | s_costume | tools/test_extra_copy.py costume --slot 23
+# Fights with an RC, a grab or a rule of their own
+kh2coop | s_rc_lords | tools/test_extra_copy.py rc_lords
+kh2coop | s_rc_dusk | tools/test_extra_copy.py rc_dusk
+kh2coop | s_beast_end | tools/test_extra_copy.py beast_end
+kh2coop | s_wardrobe | tools/test_extra_copy.py wardrobe
+kh2coop | s_hydra | tools/test_extra_copy.py hydra
+kh2coop | s_cerberus | tools/test_extra_copy.py cerberus --slot 14
+kh2coop | s_storm_rc | tools/test_extra_copy.py storm_rider --slot 59 --what rc
+kh2coop | s_tornado | tools/test_extra_copy.py tornado_jump
+kh2coop | s_claymore | tools/test_extra_copy.py claymore
+kh2coop | s_claymore_down | tools/test_extra_copy.py claymore_down
+kh2coop | s_groundshaker | tools/test_extra_copy.py groundshaker --slot 90
+kh2coop | s_card_place | tools/test_extra_copy.py card_place
+kh2coop | s_luxord_race | tools/test_extra_copy.py luxord_cards --race
+kh2coop | s_facedown | tools/test_extra_copy.py facedown --by B
+kh2coop | s_xemnas_down | tools/test_extra_copy.py xemnas_down
+kh2coop | s_core_hit | tools/test_extra_copy.py core_hit
+kh2coop | s_ship_stage | tools/test_extra_copy.py ship_stage
+kh2coop | s_light_cycle | tools/test_extra_copy.py room_smoke --slot 17 --warp 11,2,3D,3D,3D --seconds 60
+kh2coop | s_presents | tools/test_extra_copy.py presents --slot 94

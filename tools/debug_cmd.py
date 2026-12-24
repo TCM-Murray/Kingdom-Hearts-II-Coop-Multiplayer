@@ -39,6 +39,9 @@ Usage: py tools/debug_cmd.py <copy's listen port, e.g. 27701> damage <who: 0 Sor
          (every boss in the room (model B_...) gets that HP; host side)
        py tools/debug_cmd.py <port> cast <slot 0-5>
          (our Sora casts the spell in that spell slot, without the menu or MP; the log lists the slots)
+       py tools/debug_cmd.py <port> knock <reaction> [push]
+         (a hit with that reaction on our Sora, 1 damage, pushed back by that much (12 by default): the knock-back a
+         debug damage doesn't give; TODO 1.263)
        py tools/debug_cmd.py <port> formlook <form or object id>
          (research, TODO 1.24: the Sora copy takes that Drive Form's model, texture and motions; 0 = back;
          above 10 an object id, e.g. 0x5A5A, the Roxas branch's look row)
@@ -171,6 +174,11 @@ if cmd == "lowhp":
     hp = int(sys.argv[3])
     socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(struct.pack("<Iii", 0x4432484B, 16, hp), ("127.0.0.1", port))
     print(f"sent: low-HP hold {hp}")
+    sys.exit(0)
+if cmd == "knock":
+    amount = int(sys.argv[3]) | (int(sys.argv[4]) << 8 if len(sys.argv) > 4 else 0)
+    socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(struct.pack("<Iii", 0x4432484B, 35, amount), ("127.0.0.1", port))
+    print(f"sent: knock {amount & 0xFF}, push {amount >> 8 or 12}")
     sys.exit(0)
 if cmd == "formlook":
     form = int(sys.argv[3], 0)

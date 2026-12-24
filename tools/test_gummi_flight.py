@@ -21,6 +21,9 @@ Usage: py tools/test_gummi_flight.py [main] [down] [lost]     (default: all thre
         Over list until the Host has finished, the Host's clear counts in the Client's save (its record is wiped first, in
         memory only), and the Host picks Gummi Menu for both.
   lost  the Host's game closes while the Client is held at the tips: the Client's flight starts alone.
+  silence_retry, silence_clear, silence_launch  TODO 1.455: the link goes quiet (test command 36, both games run on) while the
+        Host picks Retry on the end list / the Client clears the mission alone and both leave / the Host presses Start at
+        the launch. After it: both flights start over; the clear is in the Host's save; the Client's Start goes.
   GUMMI_SHIP_TEST=1 runs main, down or lost with the other player's ships on, as players fly.
   shots TODO 5.2e's measuring run, you at the pad on copy A (XInput slot 0), copy B scripted: from the flight's start you
         fire for 25 s while B is idle; then you stop and B holds Cross 8 s, then Square 8 s; then both fire until the goal
@@ -45,6 +48,10 @@ Usage: py tools/test_gummi_flight.py [main] [down] [lost]     (default: all thre
   treasure_fail  [FORCED FAILURE CASE] as treasure, A firing too, and A never matches B's carriers
         (A:KH2COOP_GUMMI_TREASURE_FAIL=1): each one's kill waits, then its treasure flies to A's ship; A's own kill of such
         a carrier gives orbs; no row taken twice, the same bits in both games.
+  ownship  TODO 5.48: copy A flies the ship of another save and fires for 40 s, filmed (build/bench/s105_5.2h/ownship_rate<n>.mp4).
+        GUMMI_SHIP_SAVE="<co-op save file>,<slot>"; KH2COOP_FRAME_RATE=1 for 60 frames a second, 2 for 120 (guessed values:
+        the overlay's FPS in the film says which it was).
+  ownship_alone  the same with our ship, gun and object hooks not installed: what the game does by itself.
   repick  TODO 5.2h: copy B takes the next ship in ship selection: A's flight loads B's new ship (its sum); both ships
         downed at HP 1, the Host's Gummi Menu; B goes back to the first ship: A's flight loads it again. Screenshot
         repick_A.png.
@@ -482,6 +489,92 @@ def run_down(copies):
     pick(host, friend, copies, GUMMI_MENU)
     wait("both on the Gummi menu", lambda: all(screen(c) == "top" for c in copies), 40, copies, step=0.2)
     check(True, "the Host's Gummi Menu took both there")
+
+
+def silence(copies, seconds):
+    for c in copies:
+        bench.debug(c.name, 36, int(seconds * 1000))
+    return time.time()
+
+
+def run_silence_retry(copies):
+    """The Host picks Retry in the 5th second of a silence: its pick is never sent."""
+    host, friend = copies
+    gummi.enter(copies)
+    gummi.scene_launch(host, friend, copies)
+    scene_tips(host, friend, copies)
+    for c in copies:
+        write_mem(c, ship(c) + SHIP_HP, struct.pack("<f", 1.0))
+    wait("both ships shot down", lambda: all(state(c) == SHOT_DOWN for c in copies), FLIGHT_S, copies, step=0.5)
+    both_menu(copies, GAME_OVER, "both on the Game Over list", 20)
+    time.sleep(OPEN_S)
+    print("--- 8 s of silence; the Host picks Retry in the 5th", flush=True)
+    m = marks(copies)
+    at = silence(copies, 8)
+    time.sleep(4.5)
+    tap(host, "cross", 0.3)
+    wait("the Host back at the tips", lambda: state(host) == STARTING and menu(host) == NO_MENU, 3.2, copies, step=0.05)
+    check(menu(friend) == GAME_OVER, f"the Client is still on its list ({time.time() - at:.1f} s into the silence)")
+    check(not logged(host, m[host.name], "the Host's pick is item"), "the Host's Retry was never sent")
+    restarted(copies, "the Client's flight started over too")
+    scene_tips(host, friend, copies)
+
+
+def run_silence_clear(copies):
+    """The Host is down and leaves its list, and the Client clears the mission, all in a silence."""
+    host, friend = copies
+    gummi.enter(copies)
+    gummi.scene_launch(host, friend, copies)
+    scene_tips(host, friend, copies)
+    forget_clear(host)
+    check(not clear_counted(host), "the Host's record starts wiped")
+    scene_quit(host, friend, copies)
+    keep_alive(friend, lambda: menu(host) == GAME_OVER, "the Host's Game Over list", copies)
+    keep_alive(friend, lambda: state(friend) == GOAL, "the Client's goal", copies)
+    print("--- silence from the Client's goal until both have left their lists", flush=True)
+    m = marks(copies)
+    silence(copies, 90)
+    press_until(friend, lambda: menu(friend) == RESULTS, "the results list", copies, TALLY_S, 1.5)
+    time.sleep(OPEN_S + 3)
+    for c in (host, friend):
+        for _ in range(WORLD_MAP):
+            tap(c, "down", 0.6)
+        tap(c, "cross", 0.3)
+    wait("both on the World Map", lambda: all(in_field(c) and not ship(c) for c in copies), 60, copies, step=0.2)
+    check(not clear_counted(host) and not logged(host, m[host.name], "the other player cleared the mission"),
+          "the Host was never told of the clear")
+    silence(copies, 0.1)
+    wait("the clear in the Host's save", lambda: clear_counted(host), 30, copies, step=0.2)
+    check(True, "the Client's clear counts in the Host's save")
+    until(friend, m, "the host's save has our Gummi clear", copies)
+
+
+def run_silence_launch(copies):
+    """The Host presses Start in the 5th second of a silence at the launch: it flies off alone."""
+    host, friend = copies
+    gummi.enter(copies)
+    m = marks(copies)
+    tap(friend, "cross")
+    gummi.said(host, m, "Client ready for the mission", copies)
+    gummi.open_list(host, copies)
+    m = marks(copies)
+    gummi.pick(host, 1)
+    gummi.both_in_ships(host, copies, m)
+    gummi.to_launch(copies)
+    print("--- 8 s of silence; the Host presses Start in the 5th, the Client after it", flush=True)
+    m = marks(copies)
+    at = silence(copies, 8)
+    time.sleep(4.5)
+    tap(host, "cross", 0.3)
+    until(host, m, "the silence is over", copies)
+    check(not logged(host, m[host.name], "our launch Start is held"), "the Host's Start went alone")
+    keep = 40 - (time.time() - at)
+    wait("the Host's flight at its tips", lambda: ship(host) and state(host) == STARTING, keep, copies, step=0.2)
+    time.sleep(1)
+    tap(friend, "cross")
+    until(friend, m, "both pressed Start: the launch goes", copies)
+    wait("the Client's flight at its tips", lambda: ship(friend) and state(friend) == STARTING, 60, copies, step=0.2)
+    scene_tips(host, friend, copies)
 
 
 def run_lost(copies):
@@ -1013,11 +1106,67 @@ LABELS = {"extras_fail1": "[FORCED FAILURE CASE: copy A has no memory for B's sh
           "lasers_start": "[TEST SETTING: measuring run, B taps Cross once 3 s into the flight]",
           "pause_nohold": "[FORCED FAILURE CASE: KH2COOP_TEST_NO_FLIGHT_HOLD=1, leaving the pause never waits]",
           "pause_net": "[normal run]  [TEST SETTING: the usual link simulated, KH2COOP_NET_SIM=30,20,0.3,256]",
+          "silence_retry": "[TEST SETTING: the connection goes quiet for 8 s; ships can be shot down, HP set to 1]",
+          "silence_clear": "[TEST SETTING: the connection goes quiet from the Client's goal until both have left the mission]",
+          "silence_launch": "[TEST SETTING: the connection goes quiet for 8 s at the launch]",
           "pause_lost": "[normal run]  [TEST SETTING: the Host's game is closed while the Client waits]"}
 
 
+OWN_SHIP_SAVE = os.environ.get("GUMMI_SHIP_SAVE", "")  # "<co-op save file>,<slot>"
+
+
+def run_ownship(copies, alone=False):
+    """TODO 5.48: copy A flies the custom ship of another save (GUMMI_SHIP_SAVE) on route GUMMI_SHIP_ROUTE (4: the mission of
+    the report) and fires for 40 s, filmed at 60 a second. Fails if another ship or route flew."""
+    import coop_save_diff
+    import test_extra_copy as extra
+    from test_gummi_door import WORLD_MENU
+    path, slot = OWN_SHIP_SAVE.rsplit(",", 1)
+    rec, route = coop_save_diff.records(path)[int(slot)], int(os.environ.get("GUMMI_SHIP_ROUTE", "4"))
+    ship_data = rec[0x5700:0x5F00]  # the save's custom ship, as exe+0x9A8880 holds it once picked (F1569)
+    host, friend = copies
+    for c in copies:  # the missions open in that save, in memory only
+        extra.write_mem(c, c.game.base + 0x9A98B0 + 0x100E0, rec[0x100E0:0x10E60])
+    real_proceed, real_launch = gummi.door.proceed, gummi.to_launch
+
+    def proceed(c, cs):  # the key door under the ship, taken as route's
+        c.game.pad.run(["tap", "triangle"])
+        wait(f"copy {c.name}'s World Menu", lambda: gummi.door.q(c, WORLD_MENU), 10, cs, step=0.1)
+        time.sleep(0.7)
+        extra.write_mem(c, gummi.door.q(c, WORLD_MENU) + 0x350, struct.pack("<i", route + 1))
+        c.game.pad.run(["tap", "cross"])
+
+    def to_launch(cs):
+        real_launch(cs)
+        extra.write_mem(host, host.game.base + 0x9A8880, ship_data)
+        time.sleep(0.5)
+
+    gummi.door.proceed, gummi.to_launch = proceed, to_launch
+    try:
+        flight_start(copies)
+    finally:
+        gummi.door.proceed, gummi.to_launch = real_proceed, real_launch
+    check(peek.read(host.game.h, host.game.base + 0x9A8880, len(ship_data)) == ship_data, "copy A flies the save's custom ship")
+    check(gummi.u32(host, 0x9A8788) == route, f"route {gummi.u32(host, 0x9A8788)} is flown")
+    rate = os.environ.get("KH2COOP_FRAME_RATE", "0") + ("_alone" if alone else "")
+    os.makedirs(SHOTS, exist_ok=True)
+    film = extra.record_window(host, os.path.join(SHOTS, f"ownship_rate{rate}.mp4"), 40, 60)
+    end = time.time() + 40
+    while time.time() < end and state(host) == FLYING:
+        for _ in range(12):
+            host.game.pad.run(["tap", "cross", "wait", "60"])
+        host.game.pad.run(["tap", "square", "wait", "300"])
+        host.game.pad.run(["hold", "cross", "1200", "wait", "400"])
+    film.wait(60)
+    check(all(c.alive() for c in copies), f"filmed at frame rate setting {rate}")
+
+
 RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (run_lost, []),
+        "silence_retry": (run_silence_retry, ["KH2COOP_GOD=0"]), "silence_clear": (run_silence_clear, ["KH2COOP_GOD=0"]),
+        "silence_launch": (run_silence_launch, []),
         "shots": (run_shots, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
+        "ownship": (run_ownship, ["KH2COOP_GUMMI_SHIP_TEST=1", f"KH2COOP_FRAME_RATE={os.environ.get('KH2COOP_FRAME_RATE', '0')}"]),
+        "ownship_alone": (lambda c: run_ownship(c, alone=True), ["KH2COOP_GUMMI_SHIP_TEST=0", f"KH2COOP_FRAME_RATE={os.environ.get('KH2COOP_FRAME_RATE', '0')}"]),
         "extras": (run_extras, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "extras_alone": (run_extras_alone, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "extras_fail1": (run_extras_fail1, ["KH2COOP_GUMMI_SHIP_TEST=1", "A:KH2COOP_GUMMI_EXTRA_FAIL=1"]),

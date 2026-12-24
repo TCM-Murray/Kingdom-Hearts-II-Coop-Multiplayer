@@ -10,6 +10,7 @@ Also: the co-op save list (read from a running copy's memory once the LOAD (CO-O
 import ctypes
 import ctypes.wintypes as wt
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -29,13 +30,19 @@ KNOWN_CAUGHT = set()  # a scenario's caught faults already in TODO (an address s
 DEBUG_MAGIC = 0x4432484B  # "KH2D", tools/debug_cmd.py
 # A copy a person plays once its script is silent (an interactive bench): name -> its XInput slot. Set before launch().
 HUMAN = {}
-COPIES = {"A": {"vpad": 27801, "debug": 27701, "peer": "auto"},
-          "B": {"vpad": 27802, "debug": 27702, "peer": "127.0.0.1:27701"}}
+# KH2COOP_BENCH_PAIR=2: a second pair of copies beside the first (your idea 2026-12-24): its own ports, save copies
+# (build/test_coop_saves/pair2/, made from A and B at its first run) and place on the screen (below the first pair). Both
+# pairs load the one installed DLL, so they test the same version. A run that changes files in the game folder, or uses
+# another save folder of its own, goes alone (tools/bench_batch.py's 'solo').
+PAIR = int(os.environ.get("KH2COOP_BENCH_PAIR", "1"))
+COPIES = {"A": {"vpad": 27791 + 10 * PAIR, "debug": 27691 + 10 * PAIR, "peer": "auto"},
+          "B": {"vpad": 27792 + 10 * PAIR, "debug": 27692 + 10 * PAIR, "peer": f"127.0.0.1:{27691 + 10 * PAIR}"}}
+PIDS = os.path.join(ROOT, "build", "bench", "pair{}.pids")  # each pair's running copies: another pair's aren't your game
 # Monitor 1 (the main screen, 2560x1440 at 0,0; back from Monitor 2 at your request 2026-11-10): side by side.
 # KH2COOP_BENCH_MONITOR=2: your Monitor 2 (the left screen, -2560,0) for a run you ask there (2026-12-06).
 # KH2COOP_BENCH_MONITOR=3: your Monitor 3 (the screen above, 313,-1080, 1920x1080): 960x570 windows to fit (2026-12-06).
 MONITOR_X, MONITOR_Y, WIDTH, HEIGHT = {"2": (-2560, 0, 1280, 760), "3": (313, -1080, 960, 570)}.get(
-    os.environ.get("KH2COOP_BENCH_MONITOR", ""), (0, 0, 1280, 760))
+    os.environ.get("KH2COOP_BENCH_MONITOR", ""), (0, 0, 1280, 760) if PAIR == 1 else (0, 680, 1280, 760))
 # Triangle mashed: 7 presses in ~0.5 s (70 ms slots, 35 on, 35 off). An RC offer is short and one tap mostly misses
 # it (you, 2026-11-05: mash wherever a test presses triangle).
 MASH_TRIANGLE = ["hold", "triangle", "35", "wait", "35"] * 7
@@ -185,10 +192,31 @@ def check_save_guard(c, timeout=30):
 NET_SIM = "KH2COOP_NET_SIM=30,20,0,256"
 
 
+def other_pairs():
+    """The pids of the copies other pairs' benches started."""
+    out = set()
+    for n in range(1, 4):
+        if n != PAIR and os.path.exists(PIDS.format(n)):
+            with open(PIDS.format(n)) as fh:
+                out |= {int(x) for x in fh.read().split()}
+    return out
+
+
+def pair_saves(name):
+    """This pair's save folder for a copy, seeded from the first pair's; None for the first pair (launch_pair's own)."""
+    if PAIR == 1:
+        return None
+    base = os.path.join(ROOT, "build", "test_coop_saves")
+    out = os.path.join(base, f"pair{PAIR}", name)
+    if not os.path.isdir(out):
+        shutil.copytree(os.path.join(base, name), out)
+    return out
+
+
 def launch(extra=(), names=("A", "B"), keep_running=False):
     """Starts the copies and waits until their pads answer and their save guards are on. A KH2 this run did not start
     stops it (it may be your game, with unsaved progress); ours still open are closed first unless keep_running."""
-    running = set(peek.find_pids(peek.EXE))
+    running = set(peek.find_pids(peek.EXE)) - other_pairs()
     if running - STARTED and not keep_running:
         raise SystemExit("KH2 is already running: close it first (a bench only closes the copies it started)")
     if running and not keep_running:
@@ -203,8 +231,12 @@ def launch(extra=(), names=("A", "B"), keep_running=False):
         cfg, i = COPIES[name], list(COPIES).index(name)
         own = [f"KH2COOP_VPAD_HUMAN=1", f"KH2COOP_PAD={HUMAN[name]}"] if name in HUMAN else []
         mine = [s for s in settings if s[1:2] != ":"] + [s[2:] for s in settings if s[:2] == name + ":"]  # "B:KEY=1": B only
+        if pair_saves(name) and not any(s.startswith("KH2COOP_COOP_SAVE_DIR=") for s in mine):
+            mine.append(f"KH2COOP_COOP_SAVE_DIR={pair_saves(name)}")
         proc = launch_pair.launch(name, 0 if name == "A" else 2, cfg["debug"], cfg["peer"], cfg["vpad"], mine + own)
         STARTED.add(proc.pid)
+        with open(PIDS.format(PAIR), "w") as fh:
+            fh.write(" ".join(map(str, STARTED)))
         if ON_START:
             ON_START(name, proc)
         hwnd = launch_pair.wait_window(proc)

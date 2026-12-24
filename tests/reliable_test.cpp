@@ -464,6 +464,35 @@ int main() {
         g_sender.Pump(120, 50, 10000, [](std::uint32_t, std::uint32_t, const char*, int) {});
         Check(g_sender.givenUp == upBefore + 1 && g_sender.Waiting() == kWaitSlots - 1,
               "a waiting message past its own give-up is dropped from the line");
+        // the mirrors leave the line's last places to the one-time events (TODO 1.453)
+        g_sender.Start(0xE080);
+        int mirrors = 0;
+        while (g_sender.Push(buf, 4, 0, 3, kEventSlots)) ++mirrors;
+        Check(mirrors == kWindow + kWaitSlots - kEventSlots && g_sender.Push(buf, 4),
+              "a line full of mirrors still takes an event");
+        // ... and one that must arrive outlives a stall that gives up everything else (TODO 1.456)
+        g_sender.Start(0xE101);
+        g_sender.Pump(0, 50, 10000, [](std::uint32_t, std::uint32_t, const char*, int) {});  // the clock starts at 0 again
+        while (g_sender.Push(buf, 4, 0, 3, kEventSlots)) {}
+        const char must[8] = "must";
+        g_sender.Push(must, sizeof(must), 60000, 3);
+        bool came = false;
+        int others = 0;
+        for (std::uint32_t t = 0; t <= 25000; t += 100) {
+            came = false, others = 0;
+            g_sender.Pump(t, 50, 10000, [&](std::uint32_t, std::uint32_t, const char* d, int len) {
+                len == sizeof(must) && !std::memcmp(d, must, sizeof(must)) ? came = true : ++others != 0;
+            });
+        }
+        Check(came && !others && g_sender.InFlight() == 1, "after 25 s of silence only the one that must arrive is still sent");
+        // ... and one kept at the head of a full line doesn't hold places for expired ones behind it
+        while (g_sender.InFlight() < kWindow) g_sender.Push(buf, 4, 60000);
+        g_sender.Push(must, sizeof(must), 60000);
+        while (g_sender.Push(buf, 4)) {}
+        const int full = g_sender.Waiting();
+        g_sender.Pump(36000, 50, 10000, [](std::uint32_t, std::uint32_t, const char*, int) {});
+        Check(full == kWaitSlots && g_sender.Waiting() == full && g_sender.Push(buf, 4) && g_sender.Waiting() == 2,
+              "a full line lets go of what expired behind one that is kept");
         // ... and once in the window its give-up still counts from the push
         auto nop = [](std::uint32_t, std::uint32_t, const char*, int) {};
         g_sender.Start(0xE100);
