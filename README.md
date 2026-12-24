@@ -31,13 +31,13 @@ The story, from Twilight Town to the final fight, has been beaten in co-op on tw
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 85%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-24).
+**Progress: about 84%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-24).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 87 | 2 | 0 |
-| P1 (changes what happens) | 257 | 65 | 19 |
-| P2 (looks or sounds, or rare) | 99 | 32 | 53 |
+| P1 (changes what happens) | 257 | 66 | 19 |
+| P2 (looks or sounds, or rare) | 99 | 33 | 53 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -108,22 +108,23 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 98 saves, not 99 (99 in a new file). Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Playing a session
-> **No public download yet.** The Alpha (`0.1.0`) is being tested by two players, with a package the host builds. The DLL, Sora's motion files, the title textures and Roxas's model are built on the host's PC, the last three from the game's own files, so they can't be shared here. A public release, through OpenKH's Mods Manager, comes later.
+> **No public download yet.** The Alpha (`0.1.1`) is being tested by two players. Its package holds none of the game's files: Roxas's model, Sora's motion files and the co-op labels are made on each player's PC from their own copy of the game. A public release, through OpenKH's Mods Manager, comes later.
 
 ### What you need (both PCs)
 - Kingdom Hearts HD 1.5+2.5 ReMIX on Steam, up to date (the Steam release; not the Epic one).
-- [OpenKH](https://github.com/OpenKH/OpenKh) Mods Manager, set up for KH2: the game's files extracted in its setup wizard (the remastered ones can be skipped), and Panacea installed.
+- [OpenKH](https://github.com/OpenKH/OpenKh) Mods Manager, set up for KH2: the game's files extracted in its setup wizard, with "Skip Extracting Remastered Files" not ticked, and Panacea installed. 2 GB free on that drive (about 250 MB stay in use).
 - The same KH2 mods as the host for anything that changes rooms or scripts. Texture and voice mods don't matter.
 - A way to connect: each other on Steam's friends list, or a shared Radmin VPN network or LAN.
 - The KH2 Coop package, the same for both players: the `KH2 Coop` mod folder and `kh2coop.ini`.
 
 ### For the host: building the mod
-`dotnet run --project tools/make_roxas` (the .NET 8 SDK) first builds Roxas's model, his twin rows and their textures from the game's files. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures it makes from the game's files (extracted with OpenKH). Roxas's files reach the game only through Mods Manager's **Build**. `py tools/package_friend.py` then makes the package, the same for both players, named by the mod's version (`kModVersion` in `src/dll/common.hpp`). These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_mset.py`, `tools/make_title_label.py` and `tools/launch_pair.py`: edit them for another PC.
+Only needed to change the mod. `dotnet run --project tools/make_roxas` (the .NET 8 SDK) first builds Roxas's model, his twin rows and their textures from the game's files. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the motion files and title textures, made as on a player's PC (`tools/make_roxas/Prepare.cs`). Roxas's files reach the game only through Mods Manager's **Build**. `py tools/package_friend.py` then makes the package, the same for both players, named by the mod's version (`kModVersion` in `src/dll/common.hpp`). These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_roxas/Program.cs` and `tools/launch_pair.py`: edit them for another PC.
 
 ### Install (each new build)
 1. Copy the `KH2 Coop` folder into `<OpenKH folder>\mods\kh2\`. Delete the older `KH2 Coop` folder there first.
-2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label. A PC that skips the Build keeps running the old version, or no mod at all, and the two games don't see each other.
-3. Copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings. The developer's PC uses `start_host.bat` instead.
+2. In that folder, double-click `Prepare game files.bat` and wait for "Done" (about a minute). It makes Roxas, the co-op labels and two motions from your own copy of the game. Again after each update, and after adding or removing texture mods.
+3. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label. A PC that skips the Build keeps running the old version, or no mod at all, and the two games don't see each other. If the Build says the mod doesn't contain a file, step 2 wasn't done.
+4. Copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings. The developer's PC uses `start_host.bat` instead.
 
 Both PCs need the same build of the mod: builds that differ ignore each other.
 
@@ -208,7 +209,7 @@ More on YouTube: [Twilight Town, Hollow Bastion and the Land of Dragons](https:/
 
 ## Layout
 - `src/dll/`: the C++ DLL. OpenKH Panacea loads it from the OpenKH mod in `openkh_mod/`. Hooks use MinHook.
-- `tools/`: Python helpers for building, launching test copies, packaging, and research; `tools/make_roxas/` (.NET) builds Roxas's model, rows and textures from the game's own files. `tools/scene_editor/` (.NET) places characters by hand in cutscenes, without the game.
+- `tools/`: Python helpers for building, launching test copies, packaging, and research; `tools/make_roxas/` (.NET) makes every file that holds something of the game (Roxas, the motion files, the labels) from the game's own files, on the players' PCs too. `tools/scene_editor/` (.NET) places characters by hand in cutscenes, without the game.
 - Settings: `kh2coop.ini` (shared, must match on both PCs; also holds the connection, `PEER`) and `kh2coop_player.ini` (personal, written by the DLL with defaults on first start; `DEV_LOGS=0` there turns the test logs off; `COPY_HUD_DRIVE=1` shows the other Sora's Drive number by its party face, a test look that is off by default).
 - `start_host.bat`: starts the host's game; `CONNECT=steam` or `CONNECT=local` picks how the second player connects.
 - `start_pair.bat`: two copies of the game on one PC with two controllers, for testing; its **Warp key** window picks any room or fight and the Delete key warps both games there.
@@ -219,7 +220,7 @@ Copyright (C) 2026 TCM-Murray
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY; see [`LICENSE`](LICENSE) for details. SPDX: `GPL-3.0-or-later`.
 
-Third-party code: [MinHook](https://github.com/TsudaKageyu/minhook) (BSD-2-Clause), downloaded at build time.
+Third-party code: [MinHook](https://github.com/TsudaKageyu/minhook) (BSD-2-Clause), downloaded at build time. The package's `prepare` folder holds libraries of [OpenKH](https://github.com/OpenKH/OpenKh) and [ImageSharp](https://github.com/SixLabors/ImageSharp) 2.1.7 (Apache-2.0), [Xe.BinaryMapper](https://github.com/Xeeynamo/Xe.BinaryMapper) and [YamlDotNet](https://github.com/aaubry/YamlDotNet) (MIT); their licenses are in `openkh_mod/licenses`.
 
 ## Credits
 - **[Volpestyle/kh2-multiplayer](https://github.com/Volpestyle/kh2-multiplayer)** (GPL-3.0-or-later): this project uses their documentation and research (pointer maps, hook points, input, enemy and save-guard notes) as leads; every address taken from it is re-checked on our build before use (`VERIFIED_OFFSETS.md`).

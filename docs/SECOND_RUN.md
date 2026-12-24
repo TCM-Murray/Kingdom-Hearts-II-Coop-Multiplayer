@@ -9,8 +9,8 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [ ] Both have the package of 2026-12-24, 19:12 (F3 shows `0.1.0` and the same build on both) and both clicked Build in Mods
-  Manager.
+- [ ] Both have the package `0.1.1` (F3 shows it, and the same build on both), ran its `Prepare game files.bat` until "Done"
+  (7.9) and clicked Build in Mods Manager.
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
 - [x] The Client joins with Steam's Join Game with the game open (7.6).
@@ -68,7 +68,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Twilight Town, if you pass by | [ ] "Help wanted!" jobs start once both have picked the same one (both) (1.429). |
 | Land of Dragons 1 | [x] Shang's missions wait for both picks (both) (1.429). [x] The second morale mission ends (1.426). [x] The end of the climb waits for both, then the cutscene plays (both) (1.430). [ ] Shan-Yu's hawk carries the one it grabs (C) (1.71). |
 | Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
-| Olympus Coliseum 1 | [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
+| Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
 | Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
