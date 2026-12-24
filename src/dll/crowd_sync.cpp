@@ -46,6 +46,7 @@ constexpr std::uintptr_t kListHead = 0x10, kMemberNext = 0x24;  // first member;
 constexpr std::uintptr_t kLook = 0x14, kAlive = 0x19;  // member: drawn bytes +0x14..+0x18; runner's kept flag
 // +0x17 is the animation frame, copied by the runner from the member's animation object each frame: 98% of all changes
 // (bench 2026-10-30: 863655 in 30 s against 7182 of the place), so it isn't sent; the friend sets it as the runner does.
+// Its byte carries whether the member is idle in the host's game instead: only those can be knocked (TODO 1.398).
 constexpr int kFrameByte = 0x17 - kLook;
 constexpr std::uintptr_t kAnimHandle = 0x20, kKindHandle = 0x1C;  // member: animation object; the list's kind (+8)
 constexpr std::uintptr_t kKnockTest = 0x427220;   // (member) -> 1: the player's swing knocked it (all its effects)
@@ -151,7 +152,7 @@ Look LookOf(std::uintptr_t m) {
     auto p = reinterpret_cast<const float*>(m);
     Look l {Q(p[0]), Q(p[1]), Q(p[2]), {}};
     std::memcpy(l.bytes, reinterpret_cast<const void*>(m + kLook), sizeof(l.bytes));
-    l.bytes[kFrameByte] = 0;
+    l.bytes[kFrameByte] = ReadAt<std::uintptr_t>(m + kState) == ExeBase() + kIdleState;
     return l;
 }
 
@@ -402,8 +403,9 @@ bool CrowdSyncFriendMember(std::uintptr_t member, char& result) {
             if (b != kFrameByte) look[b] = l.bytes[b];
         ++g_applied;
     }
-    // The friend's own swing (step 4): the game's knock test on the host's member here.
-    if (!g_knocked[i] && g_hostHas[i] && g_knockOutCount < 32 &&
+    // The friend's own swing (step 4): the game's knock test on the host's member here, while it's idle there (your pick
+    // 2026-12-09, TODO 1.398): the host refuses the others, and they gave EXP here.
+    if (!g_knocked[i] && g_hostHas[i] && g_hostLook[i].bytes[kFrameByte] && g_knockOutCount < 32 &&
         reinterpret_cast<PFN_KnockTest>(ExeBase() + kKnockTest)(member)) {
         g_knocked[i] = true;
         Knock& c = g_knockOut[g_knockOutCount++];
