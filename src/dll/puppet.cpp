@@ -1028,6 +1028,18 @@ int HealSource() {
     return kHealOther;
 }
 
+// The game's get-up of a KO'd party member it takes out of the room (exe+0x3C2890, exe+0x3C3600: exe+0x3C3BD0, then its
+// sheet is saved). Not that call's other two callers, the get-up timer's.
+bool LeaveGetUp() {
+    void* frames[12] = {};
+    const USHORT n = CaptureStackBackTrace(0, 12, frames, nullptr);
+    for (USHORT i = 0; i < n; ++i) {
+        const auto f = reinterpret_cast<std::uintptr_t>(frames[i]) - ExeBase();
+        if (f == 0x3C28BB || f == 0x3C362B) return true;
+    }
+    return false;
+}
+
 const float* ActorPos(std::uintptr_t actor) { return reinterpret_cast<const float*>(actor + game::kActorEntity + game::kEntityPos); }
 
 // One Cure can reach the other player twice: by distance (ForwardCure) and by the game's own party heal
@@ -1379,8 +1391,9 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
     }
     // Our copy of a host's companion: its HP and MP are the host's (companion_sync.cpp). A Cure or item from us goes
     // to the host's game; the game's own gains here are dropped (exe+0x3C0C30's +1s: bench 2026-10-21 13:14 sent them
-    // too and got the host's Goofy up at once; 13:20 one got our KO'd copy up for a frame).
-    if (delta > 0 && (stat == 0 || stat == 32) && CompanionSyncHostOwns(a)) {
+    // too and got the host's Goofy up at once; 13:20 one got our KO'd copy up for a frame). Not the get-up as it leaves:
+    // dropped, HP 0 was saved and our Donald stayed KO'd for 2 minutes after a scene (TODO 1.210).
+    if (delta > 0 && (stat == 0 || stat == 32) && CompanionSyncHostOwns(a) && !LeaveGetUp()) {
         if (HealSource() != kHealOther) CompanionSyncForwardGain(a, delta, stat, react);
         __try {
             auto stats = *reinterpret_cast<const std::uintptr_t*>(a + game::kActorStats);

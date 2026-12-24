@@ -632,6 +632,7 @@ void ApplyStatus(std::uintptr_t a, const Member& m) {
     std::uintptr_t st = StatsOf(a);
     if (!st) return;
     std::uint32_t probe = 0;
+    if (ReadAny(a + 0x120, &probe) && (probe & 0x80000)) return;  // on its way out: a late KO would be saved (TODO 1.210)
     if (!ReadAny(st, &probe) || !ReadAny(st + kMpCharge, &probe) || !ReadAny(a + game::kActorFlags6C8, &probe) ||
         !ReadAny(a + game::kActorFlags, &probe)) {
         static int logged = 0;  // as the caller's handler: 10 lines at most
