@@ -9,6 +9,7 @@
 namespace kh2coop {
 
 void LinkMenuInit();               // from AvatarLinkInit
+bool MessageHook();                // the message lookup hook, put in at the first call; false: it can't be
 // Each frame from LinkWatchFrame: the screen wanted (0 none, 1 'Connection lost', 2 'different save' with its line
 // under the title); opens it, closes it when no longer wanted (or another one is).
 void LinkMenuFrame(int screen, const char* line);

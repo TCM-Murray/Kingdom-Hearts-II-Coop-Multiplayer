@@ -958,10 +958,10 @@ extern "C" __declspec(dllexport) void OnInit(const wchar_t* modFolder) {
         return;
     }
     Log("exe base 0x%llX", static_cast<unsigned long long>(g_exeBase));
-    PrepareGameFiles(modFolder);  // before anything of ours is in the game: it may have to close here
     LoadSettingsFile();
     InstallCrashLogger();
     SafeReadInit();  // after the logger: its handler goes in front of the logger's
+    PrepareGameFiles(modFolder);
     g_inputDebug = EnvInt("KH2COOP_INPUT_DEBUG", 0) == 1;
     InstallInputHooks();
     InstallAchievementBlock();

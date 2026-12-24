@@ -135,7 +135,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x398810(menu)` | `kGlandingEnd` | The key door's World menu ends here, for a Proceed or a cancel; +0x354 is 1 for Proceed, +0x350 the route + 1. Writing 0 to +0x354 here ends a Proceed as a cancel (free roam, no flight). First bytes `48 89 5C 24 08 57 48 83 EC 20 48 8B D9` | fn | Same run: route 0 read from +0x350 matched in both games' 'held' lines; your screenshot: the held player's ship free on the map, INFO bar up | 2026-11-08 |
 | `exe+0x39B780(0)` | `kGetPad` | The processed pad; +8 u64 buttons pressed this frame: 4 confirm (Cross), 8 cancel (Circle) | fn | Bench `test_gummi_menu.py`: the holds read them | 2026-11-08 |
 | `exe+0x39C180(entry, raw slot)` |  | Raw stick bytes to floats: per axis f = byte − 127.5, 0 while abs f ≤ dz (`*(exe+0xBF3338)`), else (abs f − dz) / (127.5 − dz); the strength is the length capped at 1. Called by `exe+0x39BBE0` in the input task `exe+0x39BF00` | fn | Its numbers matched what you felt: PS4 full up-left 0.74 / 0.78 walked (kh2coop_19064, kh2coop_31544), 1.00 in every direction ran after the fix (kh2coop_13860, kh2coop_18856) | 2026-11-07 |
-| `exe+0x39C490(pad)` | — | 1 = that controller is there, 0 = not; the box before the opening logos waits for 1 (F1624) | fn | throwaway DLL, 4 starts | 2026-12-24 |
+| `exe+0x39C490(pad)` | `kPadThere` | 1 = that controller is there, 0 = not; the box before the opening logos waits for 1 (F1624) | fn | `test_first_start.py`, 9 cases | 2026-12-24 |
 | `exe+0x39D010(group)` | `kGroupFree` | Frees every file of exactly that group (`+0x48`) at once: release, unlink, free the entry; first bytes `48 89 5C 24 10 56 48 83 EC 20` | fn | MinHook (copy_blade.cpp): the pause menu's Keyblade change called it with group 2301 while the menu was open; ending the copy's Keyblade in the hook first stopped the 1.110 crash (bench `blade` (two copies, session 44)) | 2026-10-25 |
 | `exe+0x39D460(task or 0)` | `kFilePass` | File pass: places the queued files (list `exe+0x29F33C8`, in slot order) in the file heap and starts reading them, drops entries marked for release. A queued file stays at state 0 until it runs. | fn | Bench 2026-10-24 (session 42): Dusk files queued alone stayed state 0 for 14 s; with this pass after the preload, state 3 within 3 frames. | 2026-10-24 |
 | `exe+0x39D590()` | `kPlacePass` | The file pass's place step (L141): every file's new place to `+0x58`, the old one kept at `+0x60`, nothing moved yet; first bytes `48 89 5C 24 10 48 89 74 24 18 55 57 41 54 41 56` | fn | MinHook after it (copy_blade.cpp): at each Drive our group-5099 files had `+0x58` != `+0x60` (the Drive area moves); ending the Keyblade there, its set first pointed at `+0x58`, stopped F334's crash (bench `blade` (two copies, session 44)) | 2026-10-25 |
@@ -374,6 +374,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x398810` | `kGlandingEnd` | `48 89 5C 24 08 57 48 83 EC 20 48 8B D9` | hook | scene_sync.cpp |
 | `exe+0x399CD0` | `kRefuseB` | `48 83 EC 28 48 8B 05 35` | checked | gummi_menu.cpp |
 | `exe+0x39B780` | `kGetPad` | `48 63 C1 48 8D 0D` | checked | gummi_menu.cpp |
+| `exe+0x39C490` | `kPadThere` | `48 63 C1 48 8D 0D 4E 6D 85 00 48 6B C0 68` | hook | game_files.cpp |
 | `exe+0x39CC40` | `kGroupFind` | `40 53 48 83 EC 20 E8 95 15 00 00` | hook | form_look.cpp |
 | `exe+0x39CCA0` | `kDrop` | `48 89 5C 24 08 48 89 6C 24 10 48 89` | hook | form_look.cpp |
 | `exe+0x39D010` | `kGroupFree` | `48 89 5C 24 10 56 48 83 EC 20` | hook | copy_blade.cpp |
@@ -602,6 +603,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `*(exe+0xB653D8)` | `kSceneSlots` | The running scene's animation slots, 0x40 of 0x38 bytes: which motion each actor plays (F97, F1533) | ptr | Two-copy bench cutscene_moves, anim, `eh_event_116`, both games | 2026-12-22 |
 | `exe+0xB65548` | `kScenePool` | The running scene's memory pool; its first node at +0x10 (F1535) | struct | Two-copy bench cutscene_moves, anim, `eh_event_116`, both games | 2026-12-22 |
 | `*(exe+0xBEE478)` | `kList` | The list of the menu that's up (flight pause, Game Over, results) | ptr | Bench `test_gummi_flight.py` main (kh2coop_13712, kh2coop_28712), down (kh2coop_17024, kh2coop_15476): the hook's gate matched all three | 2026-11-08 |
+| `exe+0xB1D730` |  | The start's INFORMATION box: its text sprite, +0x1F8 -> the text shown; made without a text for 30 to 40 ms at every start (F1624) | ptr | `test_first_start.py`, two starts sampled | 2026-12-24 |
 | `exe+0xB1D7E8` |  | NEW GAME's summary Yes/No list; i16 +0 its cursor, 1 Yes (where it starts), 0 No (F1496) | ptr | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0xB1D7F0` | `kLayout` | NEW GAME's 2D layout (F1497) | ptr | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0xB1D800` | `kState` | NEW GAME's state: +0 page, +4 step, +8 next page, +0xC done, +0xD result (F1498) | ptr | bench `test_new_game.py`, 6 cases | 2026-12-21 |
@@ -2453,7 +2455,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1514 | A warp with door 0x63 puts the player on the room's save point, as a save's load does (02/02, 04/06, 08/00). | bench `test_new_game.py save` | 2026-12-21 |
 | F1554 | A standing puzzle crown runs `exe+0x41AD30(class, crown)` each frame. `crown+0xC00` = its row {u8 picture, u8 piece, u16 message}, `crown+0xBF8` = its shine. The rest of its pickup can be run from there with Sora far away: `exe+0x1595D0(text)` shows the 'OBTAINED' line, then the crown is gone. | two-copy bench test_world_share pieces, screenshot | 2026-12-23 |
 | F1613 | The Dream Weapon pick (02/20, settings 10, the Shield) runs trap 0/95 `trap_partram_set_levelup_type(exe+0x9ABDA0, 1)`: it goes into Sora's own save record (`save+0x24F0`), so a game whose pick never runs keeps the default. | two-PC run, host's trap log of 2026-12-16 | 2026-12-24 |
-| F1624 | At a start KH2 shows its own INFORMATION box, before the opening logos, for as long as `exe+0x39C490(0)` returns 0. Our text for message 0x4D91 shows in it and can change live. It ignores the pad; a button held while it closes picks nothing. Then the logos (about 21 s) and the title follow. | throwaway DLL, pictures of 5 starts (one with the logos), scripted pad | 2026-12-24 |
+| F1624 | At a start KH2 holds its own INFORMATION box open, before the opening logos, while `exe+0x39C490(0)` returns 0. Our text for message 0x4D91 shows in it, live. It ignores the pad; a button held as it closes picks nothing. The launcher's wait screen is gone by then; the logos (about 21 s) follow. | pictures of 5 trial starts, `test_first_start.py` | 2026-12-24 |
 
 ### Gummi Ship and World Map
 
@@ -2538,7 +2540,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1620 | On Steam, `KINGDOM HEARTS HD 1.5+2.5 ReMIX.exe` starts the launcher and then the game chosen, read from a 4-byte shared memory block named `Mare_mem` (3 = KH2, 256 = nothing chosen). It's 256 while KH2 starts: a KH2 our DLL ended by force then didn't come back, and ReMIX ended too. | launcher chain, three runs on this PC | 2026-12-24 |
 | F1621 | Picking KH2 in the launcher's menu starts `WaitTitleProject.exe`, a black full-screen window always on top. It still runs when Panacea calls a mod DLL's `OnInit`, so a window shown there can be covered. Panacea's `quick_launch` doesn't start it. | started from Steam, our log; launcher chain | 2026-12-24 |
 | F1622 | At a start KH2 reads `00objentry.bin`, `03system.bin`, the fonts and the messages before its first frame, and `menu/<language>/title.2ld` with its HD pictures on frames 2 and 3, under 2 s after its window appears. Character files are read only once a save loads. In two starts with the mod 'Title Screen Skip' on. | file requests logged by a throwaway DLL | 2026-12-24 |
-| F1623 | Panacea reads a mod file's size and content when the game loads it: 600 of Roxas's files were 16-byte stand-ins at the start, swapped for the real ones at the title, and he appears with his HD pictures. That a new name must be there at the start is from Panacea's code, not tried. | two-copy bench `roxas_look` with the swap | 2026-12-24 |
+| F1623 | Panacea reads a mod file's size and content when the game loads it: Roxas's files can be empty stand-ins while the game starts, replaced by the real ones before a save loads, and he appears with his HD pictures. That a new name must be there at the start is from Panacea's code, not tried. | two-copy bench `roxas_look`, files made during the start | 2026-12-24 |
 
 ### Models and textures
 
@@ -3664,7 +3666,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **1/83 on a non-player actor:** (L2221): trap_obj_apply_bone_matrix `exe+0x42F6F0` reads its actor from the target info's `+4`; bone 0x4001 walks the actor's `+0xAB8` list (`exe+0x3B50F0` -> `exe+0x3C9B80`). In one two-PC run the host's game crashed there on M_EX920, whose `+0xAB8` held 1.0. Source: crash log and Ghidra, 2026-12-03. To verify: no copy spell's 1/83 on an enemy in later runs.
 - **Join Game on a closed game:** (L2435): Steam likely starts the game with the host's `connect` string on its command line (the docs say so for an accepted invite), with no word of the host's Steam ID; ours is `+kh2coop`, no ID, and Steam starts the 1.5+2.5 launcher first. Source: Steamworks docs (ISteamFriends, ISteamApps), 2026-12-21. To verify: a two-PC Join Game on a closed game, reading KH2's command line.
 - **KH2 tells the launcher what comes next:** (L2548): `exe+0x143690` writes its argument to the shared block of F1620; its one caller, `exe+0x143720`, passes what the game's main function returned, so only a normal end writes it. Source: Ghidra, 2026-12-24. To verify: read the block after quitting to the launcher and after closing the window.
-- **The launcher's wait screen:** (L2549): Confirmed: a game picked in the launcher starts it, see F1621. KH2 likely ends it at the title (`exe+0x1046E0`, called from `exe+0x4F94B0`). Source: Ghidra, 2026-12-24. To verify: a normal start from Steam, watching when that program goes.
+- **The launcher's wait screen:** (L2549): Confirmed: a game picked in the launcher starts it, see F1621, and KH2 ends it before its INFORMATION box, see F1624. Lead: it does so with `exe+0x1046E0`, called from `exe+0x4F94B0`. Source: Ghidra, 2026-12-24. To verify: a hook on `exe+0x1046E0`.
 
 ### Models and textures
 
@@ -3857,7 +3859,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x399CD0` | `kRefuseB` | section 1 | L215 |
 | `exe+0x39B780` | `kGetPad` | section 1 | L49, L221 |
 | `exe+0x39C180` |  | section 1 | L214 |
-| `exe+0x39C490` |  | section 1 | F1624 |
+| `exe+0x39C490` | `kPadThere` | section 1 | F1624 |
 | `exe+0x39CCA0` | `kDrop` |  | L11, L17, L18, L148 |
 | `exe+0x39D010` | `kGroupFree` | section 1 | L5, L139 |
 | `exe+0x39D460` | `kFilePass` |  | F312, F356, F357, F359, L5, L11, L17, L141, L142, L147, L155 |
@@ -4163,6 +4165,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0xB1D5E0` | `kAction` | section 2 | F112 |
 | `exe+0xB1D5E4` | `kCursor` | section 2 | F112 |
 | `exe+0xB1D5F0` | `kRowCount` | section 2 | F112 |
+| `exe+0xB1D730` |  | section 2 | F1624 |
 | `exe+0xB1D7E8` |  | section 2 | F1496, L2444 |
 | `exe+0xB1D7F0` | `kLayout` | section 2 | F1497, L2445 |
 | `exe+0xB1D800` | `kState` | section 2 | F1498, L2436 |

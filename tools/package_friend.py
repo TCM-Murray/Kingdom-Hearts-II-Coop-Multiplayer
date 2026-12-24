@@ -32,7 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DLL = ROOT / "build" / "Release" / "kh2coop.dll"
 VERSION = re.search(r'kModVersion\[\] = "([^"]+)"', (ROOT / "src/dll/common.hpp").read_text(encoding="utf-8"))[1]
 NAME = f"kh2-coop-release-{VERSION}"
-TOOL = ROOT / "tools/make_roxas/bin/Release/net8.0-windows"  # makes the files that hold something of the game (Prepare.cs)
+TOOL = ROOT / "tools/make_roxas/bin/Release/net8.0"  # makes the files that hold something of the game (Prepare.cs)
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
 
 INI = """; KH2 Coop settings, the same file for both players (only LOCAL_IP differs, see below). Put it next to
@@ -125,11 +125,11 @@ Both PCs need the same version, and the kh2coop.ini that came with it.
 
 The first start
 This download holds none of the game's files. The first time you start KH2 after installing
-or updating, a window "Preparing KH2 Coop" makes them from your own copy: Roxas, the co-op
-labels and two motions. It takes about half a minute, longer on a slower PC. Leave it open:
-the game starts by itself when it's done, and the next starts skip it until you update the
-mod or change texture mods. If something is missing, the window says what to do, and the
-game closes.
+or updating, it makes them from your own copy: Roxas, the co-op labels and two motions. The
+game's own INFORMATION box shows how far it is, before the opening logos, for about 20
+seconds, longer on a slower PC. Then the game goes on by itself, and the next starts skip it
+until you update the mod or change texture mods. If something is missing, the box says what
+to do, and the confirm button closes the game.
 
 Play
 Always start KH2 from Steam (Play) or Mods Manager (Build & Run), never by opening
@@ -178,7 +178,7 @@ New in this version
 - The first Alpha. It doesn't link with the test versions before it: everyone needs
   this one, with the build number at the top of this file (F3 shows it in the game).
 - The download holds none of the game's files any more: the first start makes them from your
-  own copy, with a window that shows how far it is.
+  own copy, inside the game, and shows how far it is.
 - After a skipped scene the Client no longer goes back to the room before while the Host
   waits on a black screen.
 - Roxas's hair, eyes and pendant no longer float in some cutscenes (this needs the Build).
@@ -212,7 +212,7 @@ When something goes wrong
 To turn the mod off
 Untick it in Mods Manager and click Build. To free its 250 MB too, delete
 <OpenKH folder>\\mod\\kh2coop_files after that Build. Renaming kh2coop.ini to
-kh2coop.ini.off also turns co-op off, but the first start's window can still come up.
+kh2coop.ini.off also turns co-op off, but the first start still prepares its files.
 KH2 Coop is free software (GPL-3.0-or-later); the licenses are in the "licenses" folder.
 Its source code: https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer
 """

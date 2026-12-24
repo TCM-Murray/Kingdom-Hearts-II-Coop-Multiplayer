@@ -115,7 +115,8 @@ int ListenPort();  // the UDP port this PC listens on (LISTEN; PEER=local: kDefa
 // Finds kh2coop.ini and kh2coop_player.ini (writes the latter with the
 // defaults if missing); call once from OnInit before reading settings.
 void LoadSettingsFile();
-void PrepareGameFiles(const wchar_t* modFolder);  // game_files.cpp: may wait for its tool, or close the game
+void PrepareGameFiles(const wchar_t* modFolder);  // game_files.cpp: from OnInit; may wait for its tool
+const std::uint8_t* GameFilesText(int message);  // its words in the box before the opening logos, or 0 (link_menu.cpp)
 
 // MinHook detour on the exe function at `rva`, only if its first bytes equal
 // `expected` (guards against a different game build). Logs the outcome.

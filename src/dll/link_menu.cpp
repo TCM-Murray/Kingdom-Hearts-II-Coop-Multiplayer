@@ -169,6 +169,9 @@ void LinkMenuEncode(const char* s, std::uint8_t* out, std::size_t size) {
         else if (c >= 'a' && c <= 'z') b = static_cast<std::uint8_t>(0x9A + (c - 'a'));
         else if (c == '\n') b = 0x02;
         else if (c == '.') b = 0x4F;
+        else if (c == ',') b = 0x50;
+        else if (c == '%') b = 0x4A;
+        else if (c == '/') b = 0x4B;
         else if (c == '!') b = 0x48;
         else if (c == '?') b = 0x49;
         else if (c == ':') b = 0x52;
@@ -250,6 +253,7 @@ void __fastcall OnItem(int kind, void* /*task*/) {
 // below only while co-op is on, as when this was a co-op hook.
 const std::uint8_t* __fastcall HookMessage(int id) {
     if (const std::uint8_t* t = NewGameText(id & 0x7FFF)) return t;  // NEW GAME's Play Style page (TODO 5.40)
+    if (const std::uint8_t* t = GameFilesText(id & 0x7FFF)) return t;  // the first start's box (TODO 7.9)
     if (!CoopActive()) return g_realMessage(id);
     if (g_up) {
         int bare = id & 0x7FFF;
@@ -457,6 +461,13 @@ void RecoverLostQueue() {
 
 }  // namespace
 
+// The first start's box needs it even when co-op isn't set up (game_files.cpp), and a second MinHook of one place fails.
+bool MessageHook() {
+    static const bool on = HookFunctionAlways(game::kMessage, kMessageBytes, sizeof(kMessageBytes), reinterpret_cast<void*>(HookMessage),
+                                              reinterpret_cast<void**>(&g_realMessage), "message lookup");
+    return on;
+}
+
 void LinkMenuInit() {
     *reinterpret_cast<void**>(g_def + 0x28) = reinterpret_cast<void*>(OnItem);
     g_press = InputInjectEnable();
@@ -465,8 +476,7 @@ void LinkMenuInit() {
     g_on = open &&
            std::memcmp(reinterpret_cast<const void*>(ExeBase() + kCloseMenu), kCloseMenuBytes,
                        sizeof(kCloseMenuBytes)) == 0 &&
-           HookFunctionAlways(game::kMessage, kMessageBytes, sizeof(kMessageBytes), reinterpret_cast<void*>(HookMessage),
-                              reinterpret_cast<void**>(&g_realMessage), "message lookup") &&
+           MessageHook() &&
            HookFunction(kFillItems, kFillItemsBytes, sizeof(kFillItemsBytes), reinterpret_cast<void*>(HookFill),
                         reinterpret_cast<void**>(&g_realFill), "pause item fill");
     auto same = [](std::uintptr_t rva, const std::uint8_t* bytes, std::size_t n) {

@@ -1,21 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Makes every file of ours that holds something of the game, from the extracted game files with OpenKH's own library: Roxas
-       (Program.cs, TODO 3.30), the motion sets (Msets.cs), the pictures (Labels.cs). Players run it too (Prepare.cs, PrepareWindow.cs), from the game's first start. -->
+       (Program.cs, TODO 3.30), the motion sets (Msets.cs), the pictures (Labels.cs). Players run it too (Prepare.cs), from the game's first start. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>PrepareFiles</AssemblyName>
     <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OpenKhApps Condition="'$(OpenKhApps)' == ''">D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\Apps</OpenKhApps>
   </PropertyGroup>
-  <ItemGroup>
-    <!-- Only PrepareWindow.cs uses these; elsewhere their names clash with ImageSharp's. -->
-    <Using Remove="System.Drawing" />
-    <Using Remove="System.Windows.Forms" />
-  </ItemGroup>
   <ItemGroup>
     <Reference Include="OpenKh.Kh2"><HintPath>$(OpenKhApps)\OpenKh.Kh2.dll</HintPath></Reference>
     <Reference Include="OpenKh.Common"><HintPath>$(OpenKhApps)\OpenKh.Common.dll</HintPath></Reference>

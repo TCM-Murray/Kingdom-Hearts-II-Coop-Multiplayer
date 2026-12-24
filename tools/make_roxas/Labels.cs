@@ -44,9 +44,8 @@ class Labels(string data, List<string> mods, string outDir)
         p.Save(path, new PngEncoder { ColorType = PngColorType.RgbWithAlpha, BitDepth = PngBitDepth.Bit8, IgnoreMetadata = true });
     }
 
-    public void Make()
+    public void Others()  // all but the title's, which the game's start waits for (Prepare.cs)
     {
-        Title();
         Chip();
         Counter();
     }
@@ -126,6 +125,8 @@ class Labels(string data, List<string> mods, string outDir)
                 Cap = caps.TryGetValue(TargetRow, out var c) || caps.TryGetValue("load", out c) ? c : caps.Count > 0 ? caps.Values.First() : null;
         }
 
+        public bool Has(string label) => label.All(c => c == ' ' || Of.ContainsKey(c is '(' or ')' ? 'C' : c == '-' ? 'L' : c));
+
         // "(", ")" and "-" are built from parts of C and L. null = no such letter in this texture set.
         public Pic? Get(char c, int h)
         {
@@ -188,30 +189,28 @@ class Labels(string data, List<string> mods, string outDir)
     static IEnumerable<string> Pngs(string dir, string pattern) =>
         Directory.Exists(dir) ? Directory.GetFiles(dir, pattern).Order(StringComparer.OrdinalIgnoreCase) : [];
 
-    void Title()
+    public void Title()
     {
         var menu = Path.Combine(data, "remastered", "menu");
         var folders = Directory.GetDirectories(menu).Select(d => Path.Combine(d, "title.2ld")).Order(StringComparer.OrdinalIgnoreCase).ToList();
-        var made = 0;
-        foreach (var own in folders.SelectMany(d => Pngs(d, "*.png")))
+        var labels = folders.SelectMany(d => Pngs(d, "*.png")).Select(own => Path.GetRelativePath(data, own))
+            .Select(rel => (Rel: rel, Name: TitleName.Match(Path.GetFileName(rel)))).Where(f => f.Name.Success && Lang(f.Name.Value) != null)
+            .Select(f => (f.Rel, Number: f.Name.Groups[2].Value, Lang: Lang(f.Name.Value)!, From: Source(f.Rel)!)).ToList();
+        Parallel.ForEach(labels, f =>
         {
-            var match = TitleName.Match(Path.GetFileName(own));
-            var rel = Path.GetRelativePath(data, own);
-            if (!match.Success || Lang(match.Value) is not { } lang || Source(rel) is not { } src) continue;
             var g = new Glyphs();
-            g.Add(src, lang, primary: true);
+            g.Add(f.From, f.Lang, primary: true);
+            var label = Texts[f.Lang].Label;
             // The letters: the same texture set first (the source's folder, same copy number), then the game's own files.
-            var number = match.Groups[2].Value;
-            foreach (var p in Pngs(Path.GetDirectoryName(src)!, $"*{number}.png").Concat(folders.SelectMany(d => Pngs(d, $"*{number}.png"))))
-                if (p != src && TitleName.IsMatch(Path.GetFileName(p)) && Lang(Path.GetFileName(p)) is { } other) g.Add(p, other, primary: false);
-            using var img = Image.Load<Rgba32>(src);
+            foreach (var p in Pngs(Path.GetDirectoryName(f.From)!, $"*{f.Number}.png").Concat(folders.SelectMany(d => Pngs(d, $"*{f.Number}.png"))).TakeWhile(_ => !g.Has(label)))
+                if (p != f.From && TitleName.IsMatch(Path.GetFileName(p)) && Lang(Path.GetFileName(p)) is { } other) g.Add(p, other, primary: false);
+            using var img = Image.Load<Rgba32>(f.From);
             // Every file has to be made: in a language without it the row would still say THEATER.
-            if (!Compose(img, g, Texts[lang].Label)) throw new InvalidDataException($"{src}: letters for {Texts[lang].Label} are missing in this texture set");
-            Save(img, rel);
-            ++made;
-        }
-        if (made == 0) throw new InvalidDataException("no title label textures found");
-        Console.WriteLine($"{made} title label textures");
+            if (!Compose(img, g, label)) throw new InvalidDataException($"{f.From}: letters for {label} are missing in this texture set");
+            Save(img, f.Rel);
+        });
+        if (labels.Count == 0) throw new InvalidDataException("no title label textures found");
+        Console.WriteLine($"{labels.Count} title label textures");
     }
 
     // ---- Chip's portrait ----

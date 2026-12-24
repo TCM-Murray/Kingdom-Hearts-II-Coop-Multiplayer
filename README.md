@@ -127,7 +127,7 @@ Only needed to change the mod. `dotnet run --project tools/make_roxas` (the .NET
 
 Both PCs need the same build of the mod: builds that differ ignore each other.
 
-**The first start** makes the files that hold something of the game (Roxas, the co-op labels, two motions) from your own copy: a window shows how far it is, for about half a minute, and then the game opens by itself. It comes back after an update of the mod, or after a Build with other texture mods. If something is missing, the window says what to do and the game closes.
+**The first start** makes the files that hold something of the game (Roxas, the co-op labels, two motions) from your own copy: the game's own INFORMATION box shows how far it is, before the opening logos, for about 20 seconds, and then the game goes on by itself. It comes back after an update of the mod, or after a Build with other texture mods. If something is missing, the box says what to do and the game closes.
 
 ### Start a session
 1. **Start the game** from Steam (**Play**) or Mods Manager (**Build & Run**). Never open the game's .exe directly: the mod uses the game's own Steam connection, which only starts that way, and the game closes at once.

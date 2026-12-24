@@ -55,7 +55,7 @@ if built.is_dir():
     print(f"built output -> {built}")
     ready = built / "coop_prepare/ready.txt"
     ready.unlink(missing_ok=True)  # as a Build does: with it the tool stops at "all in place", even a changed tool
-    subprocess.run(["dotnet", built / "coop_prepare/PrepareFiles.dll", "prepare", built, "quiet"], check=True)
+    subprocess.run(["dotnet", built / "coop_prepare/PrepareFiles.dll", "prepare", built], check=True)
     print(f"game files -> {len(ready.read_text().splitlines())} in place")
     patch = ROOT / "openkh_mod" / "cmd_other_sora.yml"
     system = built / "03system.bin"

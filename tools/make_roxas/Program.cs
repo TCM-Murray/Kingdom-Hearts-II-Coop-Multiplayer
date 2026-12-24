@@ -27,6 +27,91 @@ var data = players?.Data ?? (args.Length > 0 ? args[0] : @"D:\SteamLibrary\steam
 var outDir = players?.RoxasOut ?? (args.Length > 1 ? args[1] : Path.Combine("build", "mod_assets", "roxas"));
 var failures = 0;
 
+// 3. (before 1 and 2: the game's start waits for these rows, Prepare.cs's Early) The look row: Sora's row with its own model name, as his world costumes have (F1442), so the copy can wear Roxas
+// while every Sora stays Sora. Its id sits far above the game's highest (other mods add theirs right after it) and
+// clear of the ids the lookup swaps for a party member's (L2412). shortcut: a loose whole table, for the bench only;
+// shipping needs a mod.yml objentry patch, since a whole table would wipe other mods' rows.
+// Each Sora body (base, Drive Forms 1-6 as the game's form record lists them) and its Roxas twin row: the body's row
+// with its own model name, so the twin keeps that body's motions and its effects file (a row's .a.us and HD sets go by
+// its model name, F1442; every body has its own .a.us, F1446). Ids fixed here: new pairs get new ids, old ones never move.
+(uint Sora, uint Twin)[] pairs = { (0x54, 0x5A5A), (0x55, 0x5A5B), (0x56, 0x5A5C), (0x57, 0x5A5D), (0x58, 0x5A5E),
+                                   (0x59, 0x5A5F), (0x95D, 0x5A60),
+    // World costumes (your pick 2026-12-19: Roxas's own model there too, recoloured per world), each world's base, Valor,
+    // Wisdom, Master, Final, Anti, Limit: Halloween Town, Space Paranoids, Timeless River, Christmas Town.
+    (0x2B5, 0x5A67), (0x3E6, 0x5A68), (0x3E7, 0x5A69), (0x3E8, 0x5A6A), (0x3E9, 0x5A6B), (0x3EA, 0x5A6C), (0x95E, 0x5A6D),
+    (0x656, 0x5A6E), (0x669, 0x5A6F), (0x66B, 0x5A70), (0x66D, 0x5A71), (0x66F, 0x5A72), (0x671, 0x5A73), (0x960, 0x5A74),
+    (0x657, 0x5A75), (0x66A, 0x5A76), (0x66C, 0x5A77), (0x66E, 0x5A78), (0x670, 0x5A79), (0x672, 0x5A7A), (0x961, 0x5A7B),
+    (0x955, 0x5A7C), (0x956, 0x5A7D), (0x957, 0x5A7E), (0x958, 0x5A7F), (0x959, 0x5A80), (0x95A, 0x5A81), (0x95F, 0x5A82) };
+// Sora's close-ups (base, Valor, Wisdom, Master, Final, Limit: F1463) and their twins: each twin's file is Roxas's
+// close-up from step 2b (Valor's, Wisdom's, Master's and Final's HD clothes then tinted below); close-up rows load
+// no .a. file.
+(uint Sora, uint Twin)[] closeups = { (0x108, 0x5A61), (0xC8, 0x5A62), (0x5F9, 0x5A63), (0x5FA, 0x5A64), (0x5FB, 0x5A65),
+                                      (0x97F, 0x5A66),
+    // World costumes' close-ups (Timeless River has none): Halloween Town, Space Paranoids, Christmas Town.
+    (0x715, 0x5A83), (0x716, 0x5A84), (0x717, 0x5A85), (0x718, 0x5A86), (0x719, 0x5A87), (0x980, 0x5A88),
+    (0x695, 0x5A89), (0x696, 0x5A8A), (0x697, 0x5A8B), (0x698, 0x5A8C), (0x69A, 0x5A8D), (0x987, 0x5A8E),
+    (0x981, 0x5A8F), (0x982, 0x5A90), (0x983, 0x5A91), (0x984, 0x5A92), (0x985, 0x5A93), (0x986, 0x5A94) };
+// Pride Lands' lion (your picks 2026-12-20: Roxas has no lion, so the client's is Sora's own, recoloured; no Drive
+// there): its body, then its close-up. Step 5 writes their files, not step 3's Roxas.
+(uint Sora, uint Twin)[] lions = { (0x28A, 0x5A95), (0x5D1, 0x5A96) };
+// Sora in his old clothes, from his waking in Twilight Town to the fairies' tower (TODO 3.32, 3.34): his body P_EX120,
+// the bodies the fairies dye red, green and blue (cutscene objects: no .a. file), his close-up. Step 3b's files.
+(uint Sora, uint Twin)[] oldClothes = { (0x6C1, 0x5A97), (0x878, 0x5A98), (0x879, 0x5A99), (0x87A, 0x5A9A), (0x6DD, 0x5A9B) };
+var all = pairs.Concat(closeups).Concat(lions).Concat(oldClothes).ToArray();
+var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
+var rows = Objentry.Read(new MemoryStream(gameTable));
+var rowsEnd = 8 + rows.Count * 0x60;
+var tail = gameTable[rowsEnd..]; // the game's file pads the table to 16 bytes with 0xCD
+byte[] Table(IEnumerable<Objentry> r) { var t = new MemoryStream(); Objentry.Write(t, r); t.Write(tail); return t.ToArray(); }
+Check(Table(rows).SequenceEqual(gameTable), "the object table doesn't write back byte for byte");
+// The game's row alone, read anew: reading the whole table for each took seconds, and the game's start waits here.
+Objentry Fresh(uint id) => Objentry.Read(new MemoryStream([.. gameTable[..4], 1, 0, 0, 0, .. gameTable.AsSpan(8 + rows.FindIndex(r => r.ObjectId == id) * 0x60, 0x60)]))[0];
+var twinName = new Dictionary<uint, string>();
+var twinRows = new List<Objentry>();
+foreach (var (soraId, twinId) in all)
+{
+    Check(rows.Count(r => r.ObjectId == soraId) == 1 && rows.All(r => r.ObjectId != twinId) && twinId < 0x10000000
+          && (twinId < 0x236 || twinId > 0x3EE) && twinId != 0x62A && twinId != 0x62B, $"object id {twinId:X} taken or swapped by the lookup");
+    var t = Fresh(soraId);
+    twinName[soraId] = t.ModelName + "_RX";
+    t.ObjectId = twinId;
+    t.ModelName = twinName[soraId];
+    twinRows.Add(t);
+}
+if (failures > 0) return 1;
+var lookTable = Table(rows.Concat(twinRows).OrderBy(r => r.ObjectId));
+// Raw rows by id; the new table must be the game's rows, byte for byte, plus one row per pair.
+Dictionary<uint, byte[]> RawRows(byte[] t) => Enumerable.Range(0, BitConverter.ToInt32(t, 4))
+    .Select(i => t.AsSpan(8 + i * 0x60, 0x60).ToArray()).ToDictionary(r => BitConverter.ToUInt32(r, 0));
+var (gameRaw, lookRaw) = (RawRows(gameTable), RawRows(lookTable));
+Check(lookRaw.Count == gameRaw.Count + all.Length && lookTable.Length == gameTable.Length + 0x60 * all.Length
+      && lookTable.AsSpan(lookTable.Length - tail.Length).SequenceEqual(tail)
+      && gameRaw.All(g => lookRaw.TryGetValue(g.Key, out var l) && l.SequenceEqual(g.Value)), "the look table changed more than the new rows");
+bool OnlyName(byte[] a, byte[] b, bool id) => Enumerable.Range(0, 0x60).All(i => (id && i < 4) || (i >= 8 && i < 0x28) || a[i] == b[i]);
+string Name(byte[] r) => System.Text.Encoding.ASCII.GetString(r, 8, 0x20).TrimEnd('\0');
+var lookRows = Objentry.Read(new MemoryStream(lookTable)).ToDictionary(r => r.ObjectId);
+foreach (var (soraId, twinId) in all)
+    Check(OnlyName(lookRaw[twinId], gameRaw[soraId], true) && Name(lookRaw[twinId]) == twinName[soraId]
+          && lookRows[twinId] is var back
+          && back.NoApdx == Fresh(soraId).NoApdx && back.AnimationName == Fresh(soraId).AnimationName,
+        $"twin {twinId:X} differs from Sora's row {soraId:X} beyond its id and model name, or lost its motions or effects");
+// The client's table, for the bench only: each pair's model names swapped, so the game itself loads Roxas for the
+// player's every body and a copy wearing the twin rows shows Sora (in the real feature the DLL swaps them at runtime).
+var clientRows = Objentry.Read(new MemoryStream(lookTable));
+foreach (var (soraId, twinId) in all)
+{
+    var (a, b) = (clientRows.Single(r => r.ObjectId == soraId), clientRows.Single(r => r.ObjectId == twinId));
+    (a.ModelName, b.ModelName) = (b.ModelName, a.ModelName);
+}
+var clientTable = Table(clientRows);
+var clientRaw = RawRows(clientTable);
+Check(clientTable.Length == lookTable.Length && lookRaw.All(l => OnlyName(l.Value, clientRaw[l.Key], false))
+      && all.All(p => Name(clientRaw[p.Sora]) == twinName[p.Sora] && Name(clientRaw[p.Twin]) == Name(gameRaw[p.Sora]))
+      && lookRaw.Keys.Except(all.SelectMany(p => new[] { p.Sora, p.Twin })).All(k => clientRaw[k].SequenceEqual(lookRaw[k])),
+    "the client table differs from the look table beyond the pairs' model names");
+if (failures > 0) return 1;
+if (players != null) players.Early(twinRows);
+
 players?.Step("Roxas");
 // 1. Self-check: Sora through the rebuild path, his own bones (identity map).
 var soraBar = ReadBar(Obj("P_EX100.mdlx"));
@@ -101,87 +186,6 @@ if (failures > 0) return 1;
 Save(outDir + "_closeup", hFile, "H_EX500.mdlx");
 CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
 
-// 3. The look row: Sora's row with its own model name, as his world costumes have (F1442), so the copy can wear Roxas
-// while every Sora stays Sora. Its id sits far above the game's highest (other mods add theirs right after it) and
-// clear of the ids the lookup swaps for a party member's (L2412). shortcut: a loose whole table, for the bench only;
-// shipping needs a mod.yml objentry patch, since a whole table would wipe other mods' rows.
-// Each Sora body (base, Drive Forms 1-6 as the game's form record lists them) and its Roxas twin row: the body's row
-// with its own model name, so the twin keeps that body's motions and its effects file (a row's .a.us and HD sets go by
-// its model name, F1442; every body has its own .a.us, F1446). Ids fixed here: new pairs get new ids, old ones never move.
-(uint Sora, uint Twin)[] pairs = { (0x54, 0x5A5A), (0x55, 0x5A5B), (0x56, 0x5A5C), (0x57, 0x5A5D), (0x58, 0x5A5E),
-                                   (0x59, 0x5A5F), (0x95D, 0x5A60),
-    // World costumes (your pick 2026-12-19: Roxas's own model there too, recoloured per world), each world's base, Valor,
-    // Wisdom, Master, Final, Anti, Limit: Halloween Town, Space Paranoids, Timeless River, Christmas Town.
-    (0x2B5, 0x5A67), (0x3E6, 0x5A68), (0x3E7, 0x5A69), (0x3E8, 0x5A6A), (0x3E9, 0x5A6B), (0x3EA, 0x5A6C), (0x95E, 0x5A6D),
-    (0x656, 0x5A6E), (0x669, 0x5A6F), (0x66B, 0x5A70), (0x66D, 0x5A71), (0x66F, 0x5A72), (0x671, 0x5A73), (0x960, 0x5A74),
-    (0x657, 0x5A75), (0x66A, 0x5A76), (0x66C, 0x5A77), (0x66E, 0x5A78), (0x670, 0x5A79), (0x672, 0x5A7A), (0x961, 0x5A7B),
-    (0x955, 0x5A7C), (0x956, 0x5A7D), (0x957, 0x5A7E), (0x958, 0x5A7F), (0x959, 0x5A80), (0x95A, 0x5A81), (0x95F, 0x5A82) };
-// Sora's close-ups (base, Valor, Wisdom, Master, Final, Limit: F1463) and their twins: each twin's file is Roxas's
-// close-up from step 2b (Valor's, Wisdom's, Master's and Final's HD clothes then tinted below); close-up rows load
-// no .a. file.
-(uint Sora, uint Twin)[] closeups = { (0x108, 0x5A61), (0xC8, 0x5A62), (0x5F9, 0x5A63), (0x5FA, 0x5A64), (0x5FB, 0x5A65),
-                                      (0x97F, 0x5A66),
-    // World costumes' close-ups (Timeless River has none): Halloween Town, Space Paranoids, Christmas Town.
-    (0x715, 0x5A83), (0x716, 0x5A84), (0x717, 0x5A85), (0x718, 0x5A86), (0x719, 0x5A87), (0x980, 0x5A88),
-    (0x695, 0x5A89), (0x696, 0x5A8A), (0x697, 0x5A8B), (0x698, 0x5A8C), (0x69A, 0x5A8D), (0x987, 0x5A8E),
-    (0x981, 0x5A8F), (0x982, 0x5A90), (0x983, 0x5A91), (0x984, 0x5A92), (0x985, 0x5A93), (0x986, 0x5A94) };
-// Pride Lands' lion (your picks 2026-12-20: Roxas has no lion, so the client's is Sora's own, recoloured; no Drive
-// there): its body, then its close-up. Step 5 writes their files, not step 3's Roxas.
-(uint Sora, uint Twin)[] lions = { (0x28A, 0x5A95), (0x5D1, 0x5A96) };
-// Sora in his old clothes, from his waking in Twilight Town to the fairies' tower (TODO 3.32, 3.34): his body P_EX120,
-// the bodies the fairies dye red, green and blue (cutscene objects: no .a. file), his close-up. Step 3b's files.
-(uint Sora, uint Twin)[] oldClothes = { (0x6C1, 0x5A97), (0x878, 0x5A98), (0x879, 0x5A99), (0x87A, 0x5A9A), (0x6DD, 0x5A9B) };
-var all = pairs.Concat(closeups).Concat(lions).Concat(oldClothes).ToArray();
-var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
-var rows = Objentry.Read(new MemoryStream(gameTable));
-var rowsEnd = 8 + rows.Count * 0x60;
-var tail = gameTable[rowsEnd..]; // the game's file pads the table to 16 bytes with 0xCD
-byte[] Table(IEnumerable<Objentry> r) { var t = new MemoryStream(); Objentry.Write(t, r); t.Write(tail); return t.ToArray(); }
-Check(Table(rows).SequenceEqual(gameTable), "the object table doesn't write back byte for byte");
-Objentry Fresh(uint id) => Objentry.Read(new MemoryStream(gameTable)).Single(r => r.ObjectId == id);
-var twinName = new Dictionary<uint, string>();
-var twinRows = new List<Objentry>();
-foreach (var (soraId, twinId) in all)
-{
-    Check(rows.Count(r => r.ObjectId == soraId) == 1 && rows.All(r => r.ObjectId != twinId) && twinId < 0x10000000
-          && (twinId < 0x236 || twinId > 0x3EE) && twinId != 0x62A && twinId != 0x62B, $"object id {twinId:X} taken or swapped by the lookup");
-    var t = Fresh(soraId);
-    twinName[soraId] = t.ModelName + "_RX";
-    t.ObjectId = twinId;
-    t.ModelName = twinName[soraId];
-    twinRows.Add(t);
-}
-if (failures > 0) return 1;
-var lookTable = Table(rows.Concat(twinRows).OrderBy(r => r.ObjectId));
-// Raw rows by id; the new table must be the game's rows, byte for byte, plus one row per pair.
-Dictionary<uint, byte[]> RawRows(byte[] t) => Enumerable.Range(0, BitConverter.ToInt32(t, 4))
-    .Select(i => t.AsSpan(8 + i * 0x60, 0x60).ToArray()).ToDictionary(r => BitConverter.ToUInt32(r, 0));
-var (gameRaw, lookRaw) = (RawRows(gameTable), RawRows(lookTable));
-Check(lookRaw.Count == gameRaw.Count + all.Length && lookTable.Length == gameTable.Length + 0x60 * all.Length
-      && lookTable.AsSpan(lookTable.Length - tail.Length).SequenceEqual(tail)
-      && gameRaw.All(g => lookRaw.TryGetValue(g.Key, out var l) && l.SequenceEqual(g.Value)), "the look table changed more than the new rows");
-bool OnlyName(byte[] a, byte[] b, bool id) => Enumerable.Range(0, 0x60).All(i => (id && i < 4) || (i >= 8 && i < 0x28) || a[i] == b[i]);
-string Name(byte[] r) => System.Text.Encoding.ASCII.GetString(r, 8, 0x20).TrimEnd('\0');
-foreach (var (soraId, twinId) in all)
-    Check(OnlyName(lookRaw[twinId], gameRaw[soraId], true) && Name(lookRaw[twinId]) == twinName[soraId]
-          && Objentry.Read(new MemoryStream(lookTable)).Single(r => r.ObjectId == twinId) is var back
-          && back.NoApdx == Fresh(soraId).NoApdx && back.AnimationName == Fresh(soraId).AnimationName,
-        $"twin {twinId:X} differs from Sora's row {soraId:X} beyond its id and model name, or lost its motions or effects");
-// The client's table, for the bench only: each pair's model names swapped, so the game itself loads Roxas for the
-// player's every body and a copy wearing the twin rows shows Sora (in the real feature the DLL swaps them at runtime).
-var clientRows = Objentry.Read(new MemoryStream(lookTable));
-foreach (var (soraId, twinId) in all)
-{
-    var (a, b) = (clientRows.Single(r => r.ObjectId == soraId), clientRows.Single(r => r.ObjectId == twinId));
-    (a.ModelName, b.ModelName) = (b.ModelName, a.ModelName);
-}
-var clientTable = Table(clientRows);
-var clientRaw = RawRows(clientTable);
-Check(clientTable.Length == lookTable.Length && lookRaw.All(l => OnlyName(l.Value, clientRaw[l.Key], false))
-      && all.All(p => Name(clientRaw[p.Sora]) == twinName[p.Sora] && Name(clientRaw[p.Twin]) == Name(gameRaw[p.Sora]))
-      && lookRaw.Keys.Except(all.SelectMany(p => new[] { p.Sora, p.Twin })).All(k => clientRaw[k].SequenceEqual(lookRaw[k])),
-    "the client table differs from the look table beyond the pairs' model names");
-if (failures > 0) return 1;
 players?.Step("Roxas's forms and close-ups");
 var lookDir = outDir + "_look";
 Directory.CreateDirectory(Path.Combine(lookDir, "obj"));
@@ -383,7 +387,7 @@ var shipped = Directory.GetFiles(lookDir, "*", SearchOption.AllDirectories)
     .Where(r => r != "00objentry.bin" && r != "twins.txt" && !r.StartsWith("client/"))
     .Order(StringComparer.Ordinal).ToList();
 var sameFiles = shipped.GroupBy(r => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(lookDir, r))))).ToList();
-if (players != null) return players.Finish(lookDir, sameFiles.Select(g => g.ToList()), twinRows);
+if (players != null) return players.Finish(lookDir, sameFiles.Select(g => g.ToList()).ToList());
 Console.WriteLine($"{sameFiles.Count} files for {shipped.Count} names ({sameFiles.Sum(g => new FileInfo(Path.Combine(lookDir, g.First())).Length) / 1048576} MB)");
 Console.WriteLine($"{pairs.Length} body twin rows (Roxas with each body's motions and effects), {closeups.Length} close-up and {lions.Length} lion " +
                   $"twin rows in a table of {lookRaw.Count} rows, " +
