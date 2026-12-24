@@ -1879,15 +1879,22 @@ void ParityFrame() {
             std::memcpy(sp, reinterpret_cast<const void*>(sora + game::kActorEntity + game::kEntityPos), sizeof(sp));
             sm = ReadAt<std::int32_t>(sora + game::kActorMotion);
         }
+        // The camera, for one that stands still in play (TODO 1.446): its mode, lock-on, a shot running, what it follows
+        // (S our Sora, - nothing, else another actor), its eye.
+        const std::uintptr_t cam = ExeBase() + game::kCameraMode - 0x48, follows = ReadExe<std::uintptr_t>(game::kCameraTarget);
+        char view[72];
+        std::snprintf(view, sizeof(view), "cam=%d/%u/%d/%c eye=%.0f,%.0f,%.0f", ReadAt<std::int32_t>(cam + 0x48),
+                      ReadAt<std::uint8_t>(cam + 0x43), ReadExe<std::int32_t>(game::kViewMode), !follows ? '-' : follows == sora ? 'S' : '?',
+                      ReadAt<float>(cam + 0x18), ReadAt<float>(cam + 0x1C), ReadAt<float>(cam + 0x20));
         if (g_host)  // t = the time this frame's packet (seq) carries these states with
-            Log("parity: H t=%u room=%04X inst=%u seq=%u upd=%u sora=%.0f,%.0f,%.0f,%d n=%d drop=%d%s",
-                AvatarLinkNowMs(), RoomKey(), g_instance, g_seq + 1, g_updatesThisFrame, sp[0], sp[1], sp[2], sm,
+            Log("parity: H t=%u room=%04X inst=%u seq=%u upd=%u sora=%.0f,%.0f,%.0f,%d %s n=%d drop=%d%s",
+                AvatarLinkNowMs(), RoomKey(), g_instance, g_seq + 1, g_updatesThisFrame, sp[0], sp[1], sp[2], sm, view,
                 g_parityCount, g_parityDropped, g_parityBuf);
         else
-            Log("parity: F t=%u room=%04X hroom=%04X hinst=%u seq=%u lead=%d upd=%u sora=%.0f,%.0f,%.0f,%d n=%d drop=%d%s",
+            Log("parity: F t=%u room=%04X hroom=%04X hinst=%u seq=%u lead=%d upd=%u sora=%.0f,%.0f,%.0f,%d %s n=%d drop=%d%s",
                 g_parityT, RoomKey(), g_remoteRoom, g_remoteInstance, g_lastPacketSeq,
                 static_cast<int>(g_lastPacketSenderMs - g_parityT), g_updatesThisFrame, sp[0], sp[1], sp[2], sm,
-                g_parityCount, g_parityDropped, g_parityBuf);
+                view, g_parityCount, g_parityDropped, g_parityBuf);
     }
     std::uint32_t t = g_host ? AvatarLinkNowMs() : AvatarLinkPlaybackSenderMs();
     if (!t || t / g_parityMs == g_parityTick) return;
