@@ -1197,6 +1197,17 @@ void RunUse() {
     std::uint32_t entryFlags = 0;
     std::uint16_t need = 0;
     const bool chain = entry && ReadAny(entry + 0xC, &entryFlags) && (entryFlags & 0x40);
+    // Something already leaving holds no one: the friend's game lists its chain RC until the let go reaches it, about 0.2 s
+    // (Saix's claymores: an Eclipse with nothing to hit, or on the one before; TODO 1.360, 1.344).
+    std::uint32_t leaving = 0;
+    if (chain && g_use.ownList && ReadAny(boss + game::kActorFlags, &leaving) && (leaving & game::kActorLeaving)) {
+        static std::uint32_t refused = 0;
+        ++g_usesRefused;
+        if (refused++ < 40)
+            Log("reaction sync: the friend's chain command %u on %s not run: it is leaving already (%u so far)", g_use.cmd,
+                Model(boss), refused);
+        return;
+    }
     bool chainHeld = g_use.ownList && chain && ReadAny(entry + 0x22, &need) && GrabSyncHolding(boss) == 2;
     if (chainHeld) {
         bool sameBoss = g_lastOwn.netId == g_use.netId && g_lastOwn.instance == g_use.instance;
