@@ -1750,9 +1750,10 @@ void LogNoHpHit(std::uintptr_t v, std::uintptr_t h) {
 }
 
 // Friend (TODO 1.201): our Sora's hit on an object with no stat block goes to the host as a hit claim, with the
-// hit's shape (world_sync.cpp: only for one of ours bound to the host's).
+// hit's shape (world_sync.cpp: only for one of ours bound to the host's). Also with no copy of the host here: the Toy
+// Factory's shooting minigame has none, and no hit of the friend's scored there (TODO 1.331).
 void ClaimNoHpHit(std::uintptr_t v, std::uintptr_t h) {
-    if (!v || AvatarLinkIsHost() || !g_active) return;
+    if (!v || AvatarLinkIsHost()) return;
     __try {
         if (*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats) || (*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2)) return;
         if (HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead))
@@ -3550,7 +3551,13 @@ static bool CopyHeld(const char* use) {
 bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const HitShape& shape, const std::uint8_t* attackData,
                    float revengeMult, PlayedHit* out, bool quiet) {
     if (out) *out = {};
-    if (!(info & kHitInfoValid) || !g_clone || !CopyHeld("the friend's hit")) return false;
+    if (!(info & kHitInfoValid)) return false;
+    std::uintptr_t attacker = g_clone;
+    if (attacker) {
+        if (!CopyHeld("the friend's hit")) return false;
+    } else if (!ReadAny(ExeBase() + game::kListHead, &attacker) || !attacker || !PuppetIsFieldPlayer(attacker)) {
+        return false;  // no copy in this room (TODO 1.331): our own player stands in, never a scene's actor
+    }
     bool ok = false, built = false;
     __try {
         // An enemy with HP: its handler records the attacker and its scripts may ask for it, so the copy must be alive.
@@ -3560,7 +3567,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
         std::uintptr_t fn = cls ? *reinterpret_cast<const std::uintptr_t*>(*reinterpret_cast<const std::uintptr_t*>(cls) + 0xC0) : 0;
         if (fn > ExeBase() && fn < ExeBase() + 0x700000) {  // the game's code, not a class we misread
             auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
-            std::uint32_t copy = handle(g_clone);
+            std::uint32_t copy = handle(attacker);
             BuildHit(g_playHit, actor, damage, info, shape, !hp);
             built = true;
             std::memset(g_playAttack, 0, sizeof(g_playAttack));
