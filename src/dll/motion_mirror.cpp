@@ -364,6 +364,9 @@ constexpr std::uint32_t kHitWeapon = 5;            // a kKindHit's source: our t
 // (TODO 1.277 step 3). The copy's swing lands none on the host's enemies now, so the hits' effects come by their cause
 // (E1): the friend's game sends each one its Sora makes, the host's makes it from the copy, and what the copy's own
 // swing would still make there is dropped. KH2COOP_SORA_HIT_FX=0: off (both PCs).
+// The host's Sora sends only its swings' map contacts (kMapContact, exe+0x3D1960; TODO 1.305): its recoil reaches the
+// friend's copy before that copy's own swing touches the wall, so no spark was made there.
+constexpr std::uint64_t kMapContact = 0x102;  // hit masks 2 and 0x100: a swing touched the map, no actor
 constexpr std::uint32_t kHitSora = 6;
 bool g_soraHitFx = false;
 // A kKindHit's sources 9 and 10 (TODO 1.304, your pick 2026-12-07 'Host's only'): the enemies' hits on the friend's
@@ -1566,8 +1569,9 @@ std::uintptr_t __fastcall HookHitEffect(std::uintptr_t inst, std::uint64_t mask,
         return 0;
     }
     bool soraFx = g_soraHitFx && !companion && WorldSyncPlaysFriendHits();
+    const bool wall = (mask & kMapContact) != 0;
     // The friend's game sends its Sora's (kHitSora); not the copy's own effect for a hit on it (kHitOnUsOwn).
-    if (soraFx && g_host && !g_hitVictim && BodyPart(PuppetCloneActor(), inst)) {
+    if (soraFx && (g_host || wall) && !g_hitVictim && BodyPart(g_host ? PuppetCloneActor() : CopyHere(), inst)) {
         ++g_copyHitFxDropped;
         return 0;
     }
@@ -1619,8 +1623,9 @@ std::uintptr_t __fastcall HookHitEffect(std::uintptr_t inst, std::uint64_t mask,
     float where[8];
     bool thrown = body && !shot && ReadAny(body + game::kActorWeapons, &weapon) && weapon && inst == weapon + 0x80 &&
                   GrabSyncWeaponThrown(weapon, body, where);
-    // Our own Sora's (friend): not a Wisdom shot's, which only its own holder makes (kHitForm, F497).
-    std::uintptr_t ours = soraFx && !g_host && !limit && !shot && !thrown ? OurBody() : 0;
+    // Our own Sora's (friend; the host only map contacts): not a Wisdom shot's, which only its own holder makes
+    // (kHitForm, F497).
+    std::uintptr_t ours = soraFx && (!g_host || wall) && !limit && !shot && !thrown ? OurBody() : 0;
     std::uint32_t own = ours && !(inst == ours + 0x80 && ShotBody(ObjId(ours))) ? BodyPart(ours, inst) : 0;
     if (own && fx && place) {
         Event e{};
@@ -2708,10 +2713,12 @@ void PlayHit(const Event& e) {
         ++g_formHitsPlayed;
         return;
     }
-    if (e.source >= kHitSora && e.source < kHitSora + 3) {  // the friend's own Sora's hit, from our copy or its weapon
-        std::uintptr_t owner = g_host && g_soraHitFx && WorldSyncPlaysFriendHits() ? PuppetCloneActor() : 0;
+    if (e.source >= kHitSora && e.source < kHitSora + 3) {  // the other Sora's own hit, from our copy or its weapon
+        std::uintptr_t owner = g_soraHitFx && WorldSyncPlaysFriendHits() ? (g_host ? PuppetCloneActor() : CopyHere()) : 0;
         if (owner && e.source > kHitSora && !ReadAny(owner + game::kActorWeapons + 8 * (e.source - kHitSora - 1), &owner)) owner = 0;
-        if (!owner || !EffectsInField()) return Skip(e, "no copy or weapon of it to make it from");
+        std::uintptr_t pax = 0;  // its effect set: exe+0x3F6410 reads it unchecked
+        if (!owner || !ReadAny(owner + 0x80, &pax) || !pax || !EffectsInField())
+            return Skip(e, "no copy or weapon of it with effects to make it from");
         g_replaying = true;
         g_realHitEffect(owner + 0x80, e.hitMask, e.place, e.hitA, e.hitB, e.hitC);
         g_replaying = false;
@@ -3195,8 +3202,14 @@ void MotionMirrorFrame() {
             g_formHitsPlayed, g_formHitsSkipped, g_shotStatesStale);
     if (std::uint32_t sora = g_soraHitsSent + g_soraHitsPlayed + g_copyHitFxDropped; sora != g_soraHitsLogged) {
         g_soraHitsLogged = sora;
-        Log("motion mirror: the friend's own Sora's hit effects: sent %u, made from the copy here %u, the copy's own "
-            "dropped here %u", g_soraHitsSent, g_soraHitsPlayed, g_copyHitFxDropped);
+        Log("motion mirror: the other Sora's own hit effects (the host's: only on walls): sent %u, made from the copy "
+            "here %u, the copy's own dropped here %u", g_soraHitsSent, g_soraHitsPlayed, g_copyHitFxDropped);
+    }
+    static std::uint32_t blocksLogged = 0;
+    if (std::uint32_t n = g_blocksSent + g_blocksUsed + g_blocksLate; n != blocksLogged) {
+        blocksLogged = n;
+        Log("motion mirror: Reflect's blocks (TODO 1.404): counts sent %u, used here %u, too late %u", g_blocksSent,
+            g_blocksUsed, g_blocksLate);
     }
     if (std::uint32_t n = g_onUsSent + g_onUsPlayed + g_onUsDropped + g_onUsNoHolder; n != g_onUsLogged) {
         g_onUsLogged = n;
