@@ -86,7 +86,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Part | Look at |
 |---|---|
 | Any Samurai | [ ] Its duel while the other player is down: they still get up afterwards (1.355). |
-| The World That Never Was | [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). |
+| The World That Never Was | [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). [ ] Roxas: once one of you has his Keyblades he goes only for that one until he has them back; the Client's hurt him too (both) (1.374). |
 | Final fights | [ ] Final Xemnas with the Host down: he stays with the Host, no crash (1.432). [ ] Escablade and Sky Scraper: the buildings are there (C) (1.368). [ ] Xemnas's drain goes on with the one he marked (1.370). [ ] After the last desperation move both can move (1.369), also when one was down as it began (1.320). |
 
 ## Known, no need to report

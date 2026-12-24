@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status:** Preparing Alpha release. Starting second run over Steam connection only. Fixes hold on, checking nothing broke so far.
+**Status:** Alpha release imminent. Stability fixed added.
 There is no installer yet; see [Playing a session](#playing-a-session).
 
 ## What works
@@ -12,7 +12,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - The other player has their own Party HUD with gauges (live HP and MP), a status box and model in the pause menu, with their own level and stats.
 - The other player's character moves as they do: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Their spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
 - The second player plays as Roxas in both games, with Sora's moves and stats: every Drive Form in its own colours, the costume worlds, Pride Lands' lion, cutscenes and close-ups, the HUD portrait and his battle voice. The host stays Sora. Roxas is built from the game's own model (no community model).
-- The INFO bar says when the other player joins or comes back, and when the two PCs' shared settings differ.
+- The INFO bar says when the other player joins or comes back, when the two PCs' shared settings differ, and when the other PC has a different version of the mod.
 - Downed state and revives, and Mickey's rescue in co-op: one roll for both players, Mickey on both screens, either player can be the one who plays him.
 - Companions leave and come back on both screens for Limits, Drive Forms, and summons; their KO, HP, MP, effects, and the weapons they hold in a fight follow the host's game.
 - Most RCs (reaction commands) work for both players. An RC that grabs a player is for one player at a time, and its camera shows only on that player's screen.
@@ -36,7 +36,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 86 | 3 | 0 |
-| P1 (changes what happens) | 254 | 64 | 23 |
+| P1 (changes what happens) | 255 | 64 | 22 |
 | P2 (looks or sounds, or rare) | 97 | 31 | 56 |
 
 ## Route checklist
@@ -159,6 +159,7 @@ JOIN_CODE=<your code>
 - **LOAD (CO-OP) does nothing:** the co-op save file is damaged or comes from another Steam account. Put your own backup in its place, or move it out of the `KH2 Coop` folder in Documents to start with an empty list.
 - **The other player never appears:** press F3 on both PCs, it names the reason. Both need the same build of the mod (copied and **Built**), `kh2coop.ini` next to the game's exe, and to be in LOAD (CO-OP). Over Steam, the second player uses Join Game on the title screen, before loading: loading first makes that PC a host too. If the INFO bar says *Restart the game to join as the Client*, close the game and start again. Over Radmin VPN or LAN, check `LOCAL_IP`, the firewall, and that `JOIN_CODE` is the same on both PCs (a new package's `kh2coop.ini` has it empty).
 - **The second player shows as Sora, not Roxas:** Roxas's files didn't get into the game: click **Build** again, and check that KH2's game files were extracted in Mods Manager (its setup wizard). After a Build that worked, the log says `twin list: 61 pairs in the DLL, 61 twin rows in the table`.
+- **The INFO bar says *The other PC has a different mod version.*** Put the same package on both PCs and click **Build** on both. F3 shows each one's version.
 - **The INFO bar says *Settings differ between the two PCs.*** (the log: `SETTINGS DIFFER`): both `kh2coop.ini` files must come from the same package.
 - **In Gummi missions, a weapon's glow floats behind your ship:** the game itself does this at 120 FPS on fast routes, with or without the mod. Set 60 FPS in the game's settings if it bothers you.
 - **The connection drops** (a game closes or crashes, or the network goes): after 3 seconds, the other game pauses on a **Connection lost. Reconnecting...** screen. Leave it open to wait; when the other player loads LOAD (CO-OP) again, co-op resumes by itself. Or pick the choices offered.
@@ -179,6 +180,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - The Summit, the Great Maw, Pride Lands' Peak, Disney Castle's Audience Chamber and the Underdrome: their enemy crowds ignore the room's enemy limit, up to about 59 fighters (the Summit and the Great Maw tried on two PCs).
 - Pride Lands, Groundshaker: both players will go through its opening grab together and can climb onto its back at once (to be made).
 - The World That Never Was, Armored Xemnas II's buildings: the shield-breaking RC goes to the player the building carried, not the nearer one.
+- The World That Never Was, Roxas (story and Data): while one player has his Keyblades he goes only for that player, not for the nearer one, until he takes them back.
 - Hollow Bastion's Dark Depths, Sephiroth's opening RC: both players can block at once, each with their own block animation; his camera pan and the block's flash play in each held player's game, as in one-player play (tested on the bench).
 - Final Xemnas and Data Xemnas: he always goes for the host's Sora, not the nearer player; his grab hands the player's part to Riku, so the host plays Riku while the other player fights on.
 - Final Xemnas and Data Xemnas: both players can use Reversal at once, each against the attack aimed at them.
