@@ -2523,6 +2523,57 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
     ++g_sentEvents;
 }
 
+namespace {
+// Friend (TODO 1.233): the pieces of the room map the host's objects hid or showed (1/36, 1/37). The crate one sees and
+// bumps into is such a piece; the object is only its hit body. In a load of ours that comes after the host's, those calls
+// find no bound copy and are dropped, and the crates broken before stood there for good. So they are kept for the host's
+// room instance, and 1.5 s after a call or a load of ours the pieces that differ are put right, once.
+constexpr std::uintptr_t kRoomParts = 0xABCBD8;  // u64: bit n = piece n is shown; every map load sets it anew (L2508)
+constexpr std::uint32_t kPartsCheckFrames = 90;  // past the 1 s a call waits for its copy
+std::uint64_t g_partsHid = 0, g_partsShown = 0;
+std::uint16_t g_partsInstance = 0;
+std::uint32_t g_partsDue = 0, g_partsFixed = 0;  // g_mirrorFrame of the next check (0 = none)
+
+void NoteRoomPart(const Event& e) {
+    if (e.table != 1 || (e.index != 36 && e.index != 37) || !e.netId) return;  // no number: no room instance either
+    const std::uint32_t part = static_cast<std::uint32_t>(e.args[0]);
+    if (part > 63) return;
+    if (e.instance != g_partsInstance) g_partsHid = g_partsShown = 0, g_partsInstance = e.instance;
+    const std::uint64_t bit = 1ull << part;
+    (e.index == 36 ? g_partsHid : g_partsShown) |= bit;
+    (e.index == 36 ? g_partsShown : g_partsHid) &= ~bit;
+    if (!g_partsDue) g_partsDue = g_mirrorFrame + kPartsCheckFrames;
+}
+
+void RoomPartsFrame() {
+    if (!(g_partsHid | g_partsShown)) return;
+    if (ReadExe<std::uint8_t>(game::kInField) == 0) g_partsDue = g_mirrorFrame + kPartsCheckFrames;  // our load
+    if (!g_partsDue || g_mirrorFrame < g_partsDue) return;
+    // Not beside the host yet, or its data is of another try of the room: later (its next load forgets these).
+    if (!WorldSyncHostPresent() || !WorldSyncHostInstanceNow(g_partsInstance)) return;
+    g_partsDue = 0;
+    for (std::uint32_t part = 0; part < 64; ++part) {
+        const std::uint64_t bit = 1ull << part, now = ReadExe<std::uint64_t>(kRoomParts);
+        const bool hide = (g_partsHid & now & bit) != 0;
+        if (!hide && !(g_partsShown & ~now & bit)) continue;
+        std::uint64_t args[16] = {kTagInt | part};
+        const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, hide ? 36 : 37));
+        if (!fn) return;
+        __try {  // as every replayed call (Run)
+            fn(args);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return;
+        }
+        if (g_partsFixed++ < 40)
+            Log("world mirror: room piece %u %s, as in the host's game: its call came before our room was ready (TODO "
+                "1.233)", part, hide ? "hidden" : "shown");
+    }
+}
+}  // namespace
+
+// The host's room instances count from 0 again in its new run, so an old one's number can come back for another room.
+void WorldMirrorOnPeerRestart() { g_partsHid = g_partsShown = 0; }
+
 void WorldMirrorOnPacket(const char* buf, int n) {
     if (!g_on || g_host || n < static_cast<int>(sizeof(Packet))) return;
     Packet p;
@@ -2532,6 +2583,7 @@ void WorldMirrorOnPacket(const char* buf, int n) {
     for (int i = 0; i < p.count; ++i) {
         Event e;
         std::memcpy(&e, buf + sizeof(Packet) + i * sizeof(Event), sizeof(e));
+        NoteRoomPart(e);
         Apply(e);
     }
 }
@@ -2559,6 +2611,7 @@ void WorldMirrorFrame() {
         RunHeld();
         ApplyPendingStates();
         PicturesFrame();
+        RoomPartsFrame();
     }
     std::uint64_t now = GetTickCount64();
     // shortcut: 6.3, the host repeats its RC stop-all once a second while it holds (RepeatedCall); with none for 2 s

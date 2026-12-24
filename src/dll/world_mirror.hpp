@@ -35,6 +35,7 @@ void WorldMirrorOnStatePacket(const char* buf, int n);    // a "KH2Y" packet: th
 float* WorldMirrorFxField(int index, std::uintptr_t effect);
 bool WorldMirrorShipFightRuns();  // the ship fight's minigame is the current one and running (TODO 1.50)
 bool WorldMirrorShipPath(float m[16]);  // its current path matrix, while it runs (L2401)
+void WorldMirrorOnPeerRestart();  // its room pieces are its old run's (TODO 1.233)
 void WorldMirrorFrame();                                  // from WorldSyncFrame (game thread)
 
 }  // namespace kh2coop

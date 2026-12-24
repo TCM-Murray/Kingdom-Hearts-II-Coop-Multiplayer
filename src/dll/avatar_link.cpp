@@ -695,6 +695,7 @@ void OnRemote(const AvatarPacket& p) {
         g_relSend.Start(NewEpoch());  // what we still had in flight was for its old run
         g_warnedBuild = false;
         WorldSyncOnPeerRestart();
+        WorldMirrorOnPeerRestart();
         PauseSyncOnPeerRestart();
         GameOverSyncOnPeerRestart();
         MickeySyncOnPeerRestart();
