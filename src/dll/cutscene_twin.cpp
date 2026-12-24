@@ -649,8 +649,10 @@ std::uint32_t PeerFormObject(std::int16_t standIn, int form) {
     return theirs && theirs != entryOf(static_cast<std::uint32_t>(standIn)) ? obj : 0;
 }
 
-// Their form at the scene's start: from the other PC, so a byte past Anti (6) means no change.
-void PeerForms() {
+// Their form at the scene's start: from the other PC, so a byte past Anti (6) means no change. A scene whose kind (its evtp
+// row, +2 bit 0) takes Anti Form off does so after this and before its actors are made, in both games: they see
+// themselves in the base look, while their last pose still says Anti (TODO 5.39).
+void PeerForms(std::uintptr_t request) {
     g_peerBody = g_peerCloseUp = 0;
     PeerPose pose{};
     if (!AvatarLinkPeerLast(pose)) return;
@@ -658,8 +660,13 @@ void PeerForms() {
         Log("cutscene twin: the other player's form byte %u is no form we know: both Soras keep the game's look", pose.form);
         return;
     }
-    g_peerBody = PeerFormObject(kActorSora, pose.form);
-    g_peerCloseUp = PeerFormObject(kActorSoraH, pose.form);
+    std::uintptr_t kind = 0;
+    std::uint8_t bits = 0;
+    const bool antiOff = pose.form == 6 && ReadAny(request - 0x18, &kind) && kind && ReadAny(kind + 2, &bits) && (bits & 1);
+    if (antiOff) Log("cutscene twin: the other player's Anti Form ends as this scene starts: their base look (TODO 5.39)");
+    const int form = antiOff ? 0 : pose.form;
+    g_peerBody = PeerFormObject(kActorSora, form);
+    g_peerCloseUp = PeerFormObject(kActorSoraH, form);
 }
 
 // True if a SetActor of the scene names `obj` already: the play command finds a row's motions by its object, first row
@@ -1130,7 +1137,7 @@ std::uint64_t __fastcall HookStart(std::uintptr_t script, std::uint64_t a2, std:
         g_owns.clear();
         if (script && age < kPeerFreshMs) {
             g_peerBlade = PeerBladeObject();
-            PeerForms();
+            PeerForms(static_cast<std::uintptr_t>(a2));
             LoadMoves();
             int next = g_current ^ 1;
             const char* why = nullptr;
