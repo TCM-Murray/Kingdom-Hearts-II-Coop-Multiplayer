@@ -67,6 +67,7 @@
 #include <windows.h>
 
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -88,7 +89,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.cpp's heal packet)
-constexpr std::uint16_t kVersion = 7;  // v7: offers numbered per source, an attack's too (165 cmds[3] = 1), an end names its offer; v6: an own-list use whose target info names an attack (cmds[1] = 2); v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
+constexpr std::uint16_t kVersion = 8;  // v8: an attack's offer carries its place (at, TODO 1.300); v7: offers numbered per source, an attack's too (165 cmds[3] = 1), an end names its offer; v6: an own-list use whose target info names an attack (cmds[1] = 2); v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
 constexpr std::uintptr_t kReactionEvent = 0x3B5FA0;  // (target, user, command, target info): script event 0xB
 // The attack list and the checks exe+0x407B40 makes for each attack with a command (see the top of this file).
 constexpr std::uintptr_t kAttackList = 0x2A24B40;  // the first attack; the next one's handle at +0xC4 (exe+0x3CFE90)
@@ -162,6 +163,7 @@ struct Packet {
     std::uint16_t call;      // offer and end: 237 (cmds = the four top commands) or 165 (cmds = slot, command, flag, 1 = an attack's)
     std::uint16_t cmds[4];   // offer: as above; use: [0] = the command used, [1] = 1 from the friend's own list (2: and its target info names an attack of its game), [3] = 1 its Sora's motion offered it
     std::uint32_t offer;     // offer and end: its number (new when its source starts or changes it); use: the number of the offer that listed the command (0 = none)
+    float at[3];             // offer: the place of the attack carrying it (its +0xE4), else 0
 };
 #pragma pack(pop)
 
@@ -204,6 +206,7 @@ struct Offer {
     std::uint64_t replaced;  // host: the frame its source's next offer replaced it; 0 while current
     bool out;                // host: the friend has it, its end not sent
     bool ended;              // friend: the host sent its end
+    float at[3];             // friend: an attack's offer: where the attack is in the host's game (PlaceRcIcon)
     // Friend: we pressed this one-time (1/165) offer. The host takes it at the run, so it is neither put into our menu
     // nor counted as the host's again; a later press is our own list's (the Berserker's claymore: Eclipse 528's first
     // press is a 1/165 offer, the next ones its list's, F783). A new 1/165 call by the host has a new number.
@@ -309,9 +312,10 @@ bool Offers(const Offer& o, std::uint16_t cmd) {
 }
 
 void Send(Kind kind, std::uint16_t netId, std::uint16_t instance, std::uint16_t call, const std::uint16_t* cmds,
-          std::uint32_t offer = 0) {
-    Packet p{kMagic, kVersion, AvatarLinkBuild(), kind, ++g_seq, netId, instance, call, {}, offer};
+          std::uint32_t offer = 0, const float* at = nullptr) {
+    Packet p{kMagic, kVersion, AvatarLinkBuild(), kind, ++g_seq, netId, instance, call, {}, offer, {}};
     std::memcpy(p.cmds, cmds, sizeof(p.cmds));
+    if (at) std::memcpy(p.at, at, sizeof(p.at));
     if (kind == kLock) return AvatarLinkSendRaw(&p, sizeof(p));  // a state, sent again on a timer: the newest counts
     if (kind == kUse) {  // a press runs once: the reliable channel drops repeats (reordered copies ran it twice)
         AvatarLinkSendReliable(&p, sizeof(p), kUseGiveUpMs);
@@ -374,7 +378,7 @@ Offer* FreeOffer() {
 // or a run that took it gives a new number; the replaced offer stays in g_offers (TODO 1.376). Sent to the friend when
 // new and every 6 frames (`sends` counts them); true when new.
 bool NoteOffer(std::uint16_t netId, std::uint16_t instance, std::uint16_t call, const std::uint16_t* cmds,
-               std::uint32_t attack, std::uint32_t& sends) {
+               std::uint32_t attack, std::uint32_t& sends, const float* at = nullptr) {
     Offer* o = CurrentOffer(netId, instance, call, cmds[0]);
     const bool changed = !o || std::memcmp(o->cmds, cmds, sizeof(o->cmds)) != 0 || o->attack != attack ||
                          g_frame - o->frame > kOfferFrames;
@@ -386,7 +390,7 @@ bool NoteOffer(std::uint16_t netId, std::uint16_t instance, std::uint16_t call, 
     }
     o->frame = g_frame;
     if (changed || g_frame - o->sent >= 6) {
-        Send(kOffer, netId, instance, call, cmds, o->no);
+        Send(kOffer, netId, instance, call, cmds, o->no, at);
         o->out = true;
         o->sent = g_frame;
         ++sends;
@@ -961,7 +965,7 @@ void OfferAttackCommands() {
             // Slot 1, command, flag 1, and 1: an attack's (the friend keeps it only while we send it, not through our
             // grab of its Sora as a script's 1/165, TODO 1.337).
             std::uint16_t cmds[4] = {1, static_cast<std::uint16_t>(cmd), 1, 1};
-            bool changed = NoteOffer(netId, instance, 165, cmds, handle, g_atkOffers);
+            bool changed = NoteOffer(netId, instance, 165, cmds, handle, g_atkOffers, reinterpret_cast<const float*>(a + 0xE4));
             g_atk = {netId, instance, static_cast<std::uint16_t>(cmd), handle};
             if (changed && g_atkLogs < 80) {
                 ++g_atkLogs;
@@ -973,6 +977,38 @@ void OfferAttackCommands() {
         if (!watched) g_atkWatch = 0, g_atkWatchCheck = -1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         if (g_atkFaults++ == 0) Log("reaction sync: checking the attacks' commands for the copy failed (exception)");
+    }
+}
+
+// Friend: an RC carried by an attack shows its button on that attack (exe+0x3BE0F0 reads the target info's second handle);
+// our info names only the boss, as our game has no such attack, so the button went to the boss (Vexen's Struggle on our
+// frozen Sora, TODO 1.300). After the menu's own step the icon goes to the place the host sent with the offer. The icon is
+// read from the menu each frame and checked by its class: the RC step (exe+0x408520) can end early and leave an old one.
+constexpr std::uint32_t kLockOnIcon = 0x5B24F8;  // dk::LockOn's class table; slot +0x30 sets its place
+constexpr std::uint32_t kMenuRc = 0xB10;         // the menu's RC record: +0x10 icon, +0x18 boss, +0x20 attack, +0x32 command
+using PFN_IconPlace = void(__fastcall*)(std::uintptr_t icon, const float* at);
+std::uint32_t g_iconsMoved = 0;
+
+void PlaceRcIcon(std::uintptr_t menu) {
+    const std::uintptr_t rc = menu + kMenuRc;
+    std::uintptr_t icon = 0, table = 0, place = 0;
+    std::uint32_t boss = 0, attack = 0;
+    std::uint16_t cmd = 0;
+    if (!ReadAny(rc + 0x10, &icon) || !icon || !ReadAny(icon, &table) || table != ExeBase() + kLockOnIcon ||
+        !ReadAny(table + 0x30, &place) || !ReadAny(rc + 0x18, &boss) || !boss || !ReadAny(rc + 0x20, &attack) ||
+        (attack && DecodeHandle(attack)) || !ReadAny(rc + 0x32, &cmd))
+        return;
+    for (const Offer& o : g_offers) {
+        if (!o.no || o.ended || o.used || o.call != 165 || !o.cmds[3] || o.cmds[1] != cmd ||
+            g_frame - o.frame > kOfferCapFrames || WorldSyncBoundActor(o.netId, o.instance) != DecodeHandle(boss))
+            continue;
+        if (!std::isfinite(o.at[0]) || !std::isfinite(o.at[1]) || !std::isfinite(o.at[2])) return;
+        alignas(16) const float at[4] = {o.at[0], o.at[1], o.at[2], 1.0f};
+        reinterpret_cast<PFN_IconPlace>(place)(icon, at);
+        if (g_iconsMoved++ == 0)
+            Log("reaction sync: command %u's button drawn at the host's attack (%.0f, %.0f, %.0f), not on its boss (TODO 1.300)",
+                cmd, at[0], at[1], at[2]);
+        return;
     }
 }
 
@@ -1780,6 +1816,10 @@ bool ReactionSyncBusy(std::uintptr_t boss) {
 
 void ReactionSyncOnPeerRestart() { g_peerLock = {}; }
 
+void ReactionSyncAfterMenu(std::uintptr_t menu) {
+    if (g_on && !g_host) PlaceRcIcon(menu);
+}
+
 void ReactionSyncOnPacket(const char* buf, int n) {
     if (!g_on || n != static_cast<int>(sizeof(Packet))) return;
     Packet p;
@@ -1812,6 +1852,7 @@ void ReactionSyncOnPacket(const char* buf, int n) {
         o->instance = p.instance;
         o->call = p.call;
         std::memcpy(o->cmds, p.cmds, sizeof(p.cmds));
+        std::memcpy(o->at, p.at, sizeof(p.at));
         o->frame = g_frame;
         o->no = p.offer;
         if (changed && g_logs < 40) {

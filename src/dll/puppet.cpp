@@ -2364,6 +2364,7 @@ void __fastcall HookCmdMenuUpdate(void* menu) {
         return;
     }
     g_realCmdMenuUpdate(menu);
+    ReactionSyncAfterMenu(reinterpret_cast<std::uintptr_t>(menu));
 }
 
 // The same sharing reaches exe+0x405440 (actor, command record {u16 id, u16 type}): a player

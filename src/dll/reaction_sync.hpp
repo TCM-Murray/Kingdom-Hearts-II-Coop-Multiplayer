@@ -7,6 +7,7 @@ namespace kh2coop {
 
 void ReactionSyncInit(bool host);                 // from WorldSyncInit, once the role is known
 void ReactionSyncFrame();                         // from OnFrame while co-op is on (game thread)
+void ReactionSyncAfterMenu(std::uintptr_t menu);  // from puppet.cpp, right after our command menu's update
 void ReactionSyncOnPeerRestart();                 // the other game restarted: its lock-on's numbers start again
 void ReactionSyncOnPacket(const char* buf, int n);  // a "KH2C" packet from the other PC
 // Script call thunk (world_census.cpp), before the game's function: true = held back (offered to the friend).
