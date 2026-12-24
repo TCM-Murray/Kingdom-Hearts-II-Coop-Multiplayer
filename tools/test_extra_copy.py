@@ -5291,11 +5291,15 @@ def mickey_real(copies, a, out):
     # came ~1-2 s after it, bench 2026-12-06), then the run ends.
     burst, shots = None, 0
     sparkles, sampling = [], [a.what == "potion"]  # TODO 1.378: (time, id, owner) of the system effects in the winner's game
+    loser_hp = []  # TODO 1.461: (time, the friend's HP) at each change
 
     def watch():
         last, h = [], host.game.base + 0x2AE7508
         while sampling[0]:
             try:
+                hp = read_u(friend, friend.game.base + 0x2A23598)
+                if hp is not None and (not loser_hp or loser_hp[-1][1] != hp):
+                    loser_hp.append((time.time(), hp))
                 rec, new = read_u(host, h + 0x18, 8) or 0, []  # the holder itself is there, not a pointer to it
                 for _ in range(6):  # from the newest back: several can be made in one frame (F1600)
                     if not rec:
@@ -5362,7 +5366,23 @@ def mickey_real(copies, a, out):
         out.append(f"system effects in the winner's game, (s from 1 HP, id, on whom): {got}")
         his = [g[2] for g in got if g[1] == 4 and g[0] > 0]  # his item is 4; a companion's Potion (1) on the copy may follow
         out.append(f"Mickey's own item (4) sparkled on: {his or 'nobody: NOT TESTED'}")
-        return his == ["its own lying Sora"] and all(c.alive() and not c.crash for c in copies)
+        fl = friend.since(marks["B"])
+        # TODO 1.460: the winner's get-up (254) on the friend's copy of them, not standing at once
+        moves = [m.group(0) for l in fl if (m := re.search(r"puppet: motion \S+ -> \d+ \(peer 254", l))]
+        out.append(f"the winner's get-up in the friend's game: {moves or 'not seen'}")
+        # TODO 1.461: the friend stays down: never more than 1 HP for longer than a frame or two before its own get-up
+        day = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+        ups = [day + sum(float(x) * k for x, k in zip(l[:12].split(":"), (3600, 60, 1))) for l in fl
+               if "getting up now with HP" in l or "downed: getting up with HP" in l]
+        end = min([t for t in ups if burst and t > burst], default=time.time())
+        steps = [x for x in loser_hp if burst and burst - 1 < x[0] < end] + [(end, 1)]
+        high = [(round(x[0] - (burst or 0), 2), x[1], round(y[0] - x[0], 3)) for x, y in zip(steps, steps[1:]) if x[1] > 1]
+        told = [l[13:60] for l in host.since(marks["A"]) if (m := re.search(r"peer HP (\d+)/", l)) and int(m.group(1)) > 1
+                and burst and burst < day + sum(float(x) * k for x, k in zip(l[:12].split(":"), (3600, 60, 1))) < end]
+        out.append(f"the friend's HP over 1 while down, (s from Mickey's 1 HP, HP, for how long): {high or 'never'}; "
+                   f"told to the host: {told or 'never'}")
+        return (his == ["its own lying Sora"] and bool(moves) and all("-> 254 " in m for m in moves)
+                and all(h[2] < 0.05 for h in high) and not told and all(c.alive() and not c.crash for c in copies))
     fl = friend.since(marks["B"])
     release = find(fl, "we stay down, the usual timer starts")
     gotup = find(fl, "downed: getting up with HP")

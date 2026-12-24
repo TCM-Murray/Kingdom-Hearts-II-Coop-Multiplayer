@@ -606,6 +606,10 @@ void KeepLying(std::uintptr_t sora) {
     if (!sora || !PuppetHasMotion(sora, kLyingMotion)) return;
     g_lyingSora = sora;
     PuppetSetMotion(sora, kLyingMotion);
+    // The exit gave half HP, on our gauge until the down's own 1 HP a quarter of a second later (TODO 1.461). Only here,
+    // where hits are dropped (MickeyStandIn).
+    const int hp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
+    if (hp > 1) PuppetApplyHp(sora, 1 - hp, 0);
     InputBlock(static_cast<std::uint16_t>(~kStartButton));  // until the down's own block
     Log("mickey: our Sora kept lying (motion %d) until the down takes over", kLyingMotion);
 }

@@ -547,7 +547,7 @@ bool Capture(AvatarPacket& p) {
         std::uintptr_t row = ReadAt<std::uintptr_t>(actor + 0x918);  // object table row: u32 object id at +0
         p.body = row > exe && row < exe + 0x3000000 ? static_cast<std::uint16_t>(ReadAt<std::uint32_t>(row)) : 0;
         p.flags = kHasActor | (ReadAt<std::uint32_t>(entity + game::kEntityAirborne) ? kAirborne : 0) |
-                  (DownedIsLying() ? kDowned : 0) | (DownedIsDown() && !DownedIsLying() ? kGettingUp : 0) |
+                  (DownedIsLying() || MickeyStandIn(actor) ? kDowned : 0) | (DownedIsDown() && !DownedIsLying() ? kGettingUp : 0) |
                   (ReadAt<std::uintptr_t>(actor + game::kActorMotionBank) ? kOtherBank : 0) |
                   (StandInWeAreCaptured() ? kCaptured : 0) |
                   (PauseSyncHowToUp() || PauseSyncTutorialUp() ? kTutorial : 0);

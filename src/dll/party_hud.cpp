@@ -54,6 +54,7 @@
 #include "common.hpp"
 #include "downed.hpp"
 #include "game.hpp"
+#include "mickey_sync.hpp"
 #include "party_hud.hpp"
 #include "puppet.hpp"
 #include "world_sync.hpp"
@@ -365,7 +366,7 @@ bool g_downFace = false;
 
 void __fastcall HookPlayerGaugeUpdate(void* gauge) {
     std::uintptr_t actor = *reinterpret_cast<const std::uintptr_t*>(reinterpret_cast<std::uintptr_t>(gauge) + kGaugeActor);
-    bool lying = actor && DownedIsLying();
+    bool lying = actor && (DownedIsLying() || MickeyStandIn(actor));  // kept lying until the down takes over (TODO 1.461)
     if (lying != g_downFace) {
         g_downFace = lying;
         // The face is picked again on the HP-changed event (as for the copy's widget): raise it for entry 0.
