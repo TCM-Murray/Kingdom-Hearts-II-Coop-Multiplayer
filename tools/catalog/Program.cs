@@ -31,6 +31,10 @@ Dictionary<string, List<Place>> ReadPlaces(string path) { using var fs = File.Op
 var places = ReadPlaces(Path.Combine(data, "msg", "us", "place.bin"));
 var devPlaces = ReadPlaces(Path.Combine(data, "00place.bin"));
 
+// Programs 1..50 come from the save's table, which story flags write (00progress.bin, an entry per world: a u16 offset
+// per flag, 0 = no script; there, ops (u8 code, u8 count, count x u16) up to code 0; op 1: room, map, btl, evt each).
+var progress = ReadBar(Path.Combine(data, "00progress.bin"));
+
 var rooms = new List<object>();
 var missionUse = new SortedDictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 for (var w = 0; w < worlds.Length; w++)
@@ -40,6 +44,31 @@ for (var w = 0; w < worlds.Length; w++)
     var ardRooms = Directory.GetFiles(Path.Combine(data, "ard", "us"), worlds[w] + "??.ard")
         .Select(f => int.TryParse(Path.GetFileNameWithoutExtension(f)[2..], out var n) ? n + 1 : 0);
     var count = ardRooms.Append(list.Count).Append(dev.Count).Max();
+    var now = new Dictionary<int, int[]>();  // each room's (map, btl, evt) as the flags so far left it
+    var sets = new Dictionary<int, List<int[]>>();  // every different one it had
+    foreach (var e in progress.Where(e => e.Name == worlds[w]))
+    {
+        var b = new byte[e.Stream.Length];
+        e.Stream.ReadExactly(b);
+        int U16(int at) => BitConverter.ToUInt16(b, at);
+        for (int i = 0, end = b.Length; i < end; i += 2)  // the offset table ends where the first script starts
+        {
+            var at = U16(i);
+            if (at == 0) continue;
+            end = Math.Min(end, at);
+            for (; b[at] != 0; at += 2 + b[at + 1] * 2)
+                for (var a = 0; b[at] == 1 && a < b[at + 1]; a += 4)
+                {
+                    var args4 = Enumerable.Range(a, 4).Select(k => U16(at + 2 + k * 2)).ToArray();
+                    var set = now.TryGetValue(args4[0], out var s) ? (int[])s.Clone() : new int[3];
+                    for (var k = 0; k < 3; k++)
+                        if (args4[k + 1] != 0xFFFF) set[k] = args4[k + 1];
+                    now[args4[0]] = set;
+                    var had = sets.TryGetValue(args4[0], out var h) ? h : sets[args4[0]] = new();
+                    if (!had.Any(set.SequenceEqual)) had.Add(set);
+                }
+        }
+    }
     for (var r = 0; r < count; r++)
     {
         var code = $"{worlds[w]}{r:D2}";
@@ -59,7 +88,8 @@ for (var w = 0; w < worlds.Length; w++)
             }
         rooms.Add(new { world = w, room = r, code, name = r < list.Count ? Text(list[r].MessageId) : null,
                         jp = r < dev.Count ? sjis.GetString(dev[r].Name) : null,
-                        has_file = File.Exists(ard), programs });
+                        has_file = File.Exists(ard), programs,
+                        sets = sets.GetValueOrDefault(r) ?? new() });
     }
 }
 

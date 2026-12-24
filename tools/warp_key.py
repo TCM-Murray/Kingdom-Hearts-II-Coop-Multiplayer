@@ -9,8 +9,9 @@ it" (the save's programs) and one row per battle program, with its mission's nam
 e.g. "0D 01 2 0 0". Click a row (or Enter for the first one): that is where the key warps to, until you pick another;
 the pick is kept for next time (build/warp_key.json). "Warp now" sends it at once.
 
-It sends debug_cmd.py's warp, so the game needs KH2COOP_DEBUG=1 (start_pair.bat sets it). A battle program is sent
-as all three programs, as the benches do. The key only counts while the window in front belongs to the game. The
+It sends debug_cmd.py's warp, so the game needs KH2COOP_DEBUG=1 (start_pair.bat sets it). A battle program over 50 is
+sent as all three programs. One up to 50 is sent with the map and event programs a story flag sets beside it (a row
+per set, [map/battle/event] in the label); the key only counts while the window in front belongs to the game. The
 window starts minimised and closes by itself once the game it saw is gone.
 """
 import ctypes
@@ -51,7 +52,14 @@ def destinations():
         for n, lines in sorted((r.get("programs") or {}).get("btl", {}).items(), key=lambda kv: int(kv[0])):
             quoted = lambda word: [l.split('"')[1] for l in lines if l.startswith(word) and '"' in l]
             what = "mission " + quoted("Mission")[0] if quoted("Mission") else "spawns " + ", ".join(quoted("Spawn"))
-            out.append((f"{place} - battle {n}: {what}", r["world"], r["room"], (int(n),) * 3))
+            n = int(n)
+            sets = [tuple(s) for s in r["sets"] if s[1] == n] if n <= 50 else [(n, n, n)]
+            if not sets:
+                sets = [tuple(n if str(n) in r["programs"].get(k, {}) else 0xFFFF for k in ("map", "btl", "evt"))]
+                what += " (no story flag loads it)"
+            for s in sets:
+                progs = "/".join("save" if p == 0xFFFF else str(p) for p in s)
+                out.append((f"{place} - battle {n} [{progs}]: {what}", r["world"], r["room"], s))
     return out
 
 
