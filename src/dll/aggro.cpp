@@ -300,6 +300,46 @@ bool FollowHostTarget(std::uint32_t* slot, std::uintptr_t enemy) {
     return true;
 }
 
+// EXCEPTION TABLE of 'a boss goes for the nearer player' (the gates: docs/DECISIONS.md 'Exceptions to the general rules';
+// your pick 2026-12-24, TODO 1.374): a boss one player took something from goes only for that Sora until he has it back.
+// He has it back once his script ends its hooked motion set (+0x160: set at the end of the steal, cleared as the
+// take-back starts, L2514). While that Sora is down or gone he picks as usual. At 5 rows, rethink.
+constexpr const char* kThiefBosses[] = {
+    // Roxas, story and Data (one script): 'The End' (672) takes his two Keyblades. His own thread swings them for 'the
+    // player' and his take-back grabs 'the player' (F1138, F1579), so both went to whoever he went for by then.
+    "B_EX390",
+};
+
+// Host: the Sora (1 ours, 2 the copy) `boss` was robbed by and goes for, 0 none. toldBoss is only compared, for the log.
+int KeybladeThief(std::uintptr_t boss) {
+    std::uintptr_t set = 0;
+    if (!boss || !ReadAny(boss + game::kActorHookedSet, &set)) return 0;
+    static std::uintptr_t toldBoss = 0;
+    static int told = 0;
+    if (!set && boss == toldBoss) {
+        toldBoss = 0;
+        Log("aggro: the robbed boss has it back: he goes for the nearer player again (TODO 1.374)");
+    }
+    char model[33];
+    bool row = false;
+    if (set && reinterpret_cast<PFN_IsActorValid>(ExeBase() + kIsActorValid)(boss)) {
+        Model(boss, model);
+        for (const char* m : kThiefBosses) row |= std::strcmp(model, m) == 0;
+    }
+    if (!row) return 0;
+    int thief = GrabSyncLastHooked(boss);  // 0 on the friend's PC
+    if (thief == 2 && ((!PuppetCloneActor() && !PuppetCopyPaused()) || (g_downedAggro && PeerDowned()))) thief = 0;
+    if (thief == 1 && g_downedAggro && DownedIsDown()) thief = 0;
+    if (boss != toldBoss || thief != told)
+        Log("aggro: boss %s was robbed: he goes %s (TODO 1.374)", model,
+            thief == 2   ? "only for the friend's copy until he has it back"
+            : thief == 1 ? "only for our Sora until he has it back"
+                         : "for whoever he picks: the thief is down or gone");
+    toldBoss = boss;
+    told = thief;
+    return thief;
+}
+
 void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     if (FollowHostTarget(slot, enemy)) return;
     if (mode < 0 || mode > 2) return;
@@ -317,6 +357,8 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
         want = companion ? companion : soraUp ? copy : sora;
     } else if (soraUp && GrabSyncHostLeads(enemy)) {
         want = sora;  // its opening grab takes a target that is also 'the player' (BossOnCopy; kBothGrabs, F1016)
+    } else if (const int thief = KeybladeThief(enemy)) {
+        if (thief == 1 || copy) want = thief == 1 ? sora : copy;
     } else if (soraUp && copyUp && WorldSyncIsNpc(enemy)) {
         // NPCs follow the nearer Sora both ways (your pick 2026-11-01, TODO 1.163): an enemy, once on the copy, stays
         // there; BC's helpers then kept the friend's Sora all the minigame (bench 2026-11-01 15:26 and 15:32).
@@ -429,7 +471,8 @@ void EndMark(MarkHold& m, const char* why) {
     m = {};
 }
 
-// The Sora a live bind of `boss` holds: 1 our Sora, 2 the copy, 0 none (an ended one is cleared here).
+// The Sora a live bind of `boss` holds, or the one who robbed it: 1 our Sora, 2 the copy, 0 none (an ended bind is
+// cleared here).
 int LiveMark(std::uintptr_t boss) {
     for (MarkHold& m : g_marks) {
         if (!boss || m.boss != boss) continue;
@@ -456,7 +499,7 @@ int LiveMark(std::uintptr_t boss) {
         m.paused = down;
         return down ? 0 : m.onCopy ? 2 : 1;
     }
-    return 0;
+    return KeybladeThief(boss);
 }
 
 // The boss's player now: true = the copy (see g_bossNearest).

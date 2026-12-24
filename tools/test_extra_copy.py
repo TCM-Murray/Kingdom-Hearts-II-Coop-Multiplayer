@@ -2070,6 +2070,141 @@ def reflect_lords(copies, a, out):
     return ok["B"] and all(c.alive() and not c.crash for c in copies)
 
 
+def roxas_thief(copies, a, out):
+    """TODO 1.374 (your pick 2026-12-24): Data Roxas (save 45, 12/15 programs 99) goes only for the player who stole his
+    Keyblades. Two rounds, the friend steals and then the host: the thief beside him, the other one away, his grab act
+    started by the dev command, the picker takes 'The End' (672). Then 16 s with the other player nearer to him than the
+    thief, the first 6 with only that other player swinging (your word 2026-12-24: his swings set the stolen Keyblades off
+    too), then both; then his take-back act. Read in the host's log between his 1/75 (stolen) and 1/76 (taken back).
+    PASS, in each round = the Keyblades' extra attacks (1937, 1938, 1959, 1963, 1964) are all the thief's, none while only
+    the other player swings, he never turns to
+    the other player, the take-back grab 256 takes the thief; in the friend's round those attacks also took HP (1.448).
+    FORCED FAILURE CASE: the same on the version before it (he turns to the nearer player)."""
+    import threading
+    import kh2cmd
+    from test_census import Picker
+    host, friend = copies
+    marks = enter_boss(copies, 0x12, 0x15, 99, "B_EX390", out)
+    drawn = lambda x: struct.unpack("<3f", peek.read(host.game.h, x + 0x70, 12))
+    lines = lambda text, m: [l for l in host.since(m) if text in l]
+    stolen = lambda m: lines("trap_obj_motion_hook(B_EX390", m)
+    back = lambda m: lines("trap_obj_motion_unhook(B_EX390", m)
+    good = []
+
+    def alive():
+        for c in copies:
+            c.lines()
+            if c.crash or not c.alive():
+                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+
+    def stand(near, far, d_near, d_far, up=0.0):  # both on the line from him through the arena's middle
+        try:
+            r = drawn(bench.actor_by_model(host, "B_EX390"))
+        except (OSError, TypeError):
+            return
+        d = math.hypot(r[0], r[2])
+        x, z = (-r[0] / d, -r[2] / d) if d > 50 else (1.0, 0.0)
+        bench.debug(near.name, 15, r[0] + x * d_near, 0.0, r[2] + z * d_near, fmt="<Iifff")
+        bench.debug(far.name, 15, r[0] + x * d_far, -up, r[2] + z * d_far, fmt="<Iifff")
+
+    def act(name):
+        x = bench.actor_by_model(host, "B_EX390")
+        return (kh2cmd.query(bench.COPIES["A"]["debug"], f"act {x:x} {name}") or ["no answer"])[-1] if x else "no Roxas"
+
+    for thief, other in ((friend, host), (host, friend)):
+        who = "the friend" if thief is friend else "the host"
+        m = host.mark()
+        picker = Picker(thief, 672)
+        t0, put, asked = time.time(), 0.0, time.time() - 5
+        while not stolen(m) and time.time() - t0 < 180:
+            alive()
+            held = lines("trap_obj_motion_capture(B_EX390", m)
+            busy = held and log_seconds(host.since(m)[-1]) - log_seconds(held[-1]) < 6
+            if not busy and time.time() - put > 0.5:
+                put = time.time()
+                stand(thief, other, 220, 1500, 500.0)
+            if not busy and time.time() - asked > 7:
+                asked = time.time()
+                r = act("atk_duelbaut_a")
+                if len(out) < 6:
+                    out.append(f"act atk_duelbaut_a: {r}")
+            time.sleep(0.1)
+        out.append(picker.summary()[:700])
+        if not stolen(m):
+            out.append(f"SETUP FAILURE: {who} stole nothing in {time.time() - t0:.0f} s")
+            good.append(False)
+            continue
+        boss = bench.actor_by_model(host, "B_EX390")
+        hp0, stop = boss_hp(host, boss), threading.Event()
+
+        def swing(c, end=None):
+            while not stop.is_set() and (end is None or time.time() < end):
+                c.game.pad.run(["tap", "cross", "wait", "250"])
+
+        clock = lambda: (lambda t: t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec + time.time() % 1)(time.localtime())
+        t0, put, alone = time.time(), 0.0, clock()
+        ths = [threading.Thread(target=swing, args=(other, t0 + 5), daemon=True)]  # first the other player alone
+        ths[0].start()
+        while time.time() - t0 < 6 and not back(m):
+            alive()
+            if time.time() - put > 1.2:
+                put = time.time()
+                stand(other, thief, 130, 620)
+            time.sleep(0.1)
+        alone_end = clock()
+        ths += [threading.Thread(target=swing, args=(c,), daemon=True) for c in copies]
+        for t in ths[1:]:
+            t.start()
+        t0, put = time.time(), 0.0
+        while time.time() - t0 < 10 and not back(m):
+            alive()
+            if time.time() - put > 1.2:
+                put = time.time()
+                stand(other, thief, 130, 330)
+            time.sleep(0.1)
+        hp1 = boss_hp(host, boss)
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"roxas_thief_{thief.name}_{c.name}.png"))
+        stop.set()
+        for t in ths:
+            t.join(3)
+        t0, asked, put = time.time(), 0.0, 0.0
+        while not back(m) and time.time() - t0 < 60:
+            alive()
+            if time.time() - put > 1.2:
+                put = time.time()
+                stand(other, thief, 130, 450)
+            if time.time() - asked > 7:
+                asked = time.time()
+                r = act("slide_torikaeshi")
+            time.sleep(0.1)
+        time.sleep(5)  # the take-back's grab
+        alive()
+        hl = host.since(m)
+        t1 = log_seconds(stolen(m)[0])
+        t2 = log_seconds(back(m)[0]) if back(m) else None
+        head = f"#{read_u(host, host.game.base + 0x2A171C8, 8) & 0xFFFFFF:X}"
+        mine = lambda l: (head in l.split("(", 1)[1].split(")")[0]) == (thief is host)
+        during = lambda l: t1 <= log_seconds(l) <= (t2 or 1e9)
+        swings = [l for l in hl if "trap_attack_new(P_EX" in l and "by B_EX390" in l and "pc 13461 " in l and during(l)]
+        wrong = [l for l in swings if alone + 0.5 <= log_seconds(l) <= alone_end]  # nobody but the other player swung
+        out.append(f"{alone_end - alone:.0f} s with only the other player swinging: extra attacks {len(wrong)}")
+        grabs = [l for l in hl if "trap_obj_motion_capture(B_EX390" in l and ", 256, " in l and log_seconds(l) >= t1]
+        turns = [l for l in hl if "boss B_EX390 now goes for" in l and during(l) and t2 and log_seconds(l) < t2]
+        counted = [l for l in hl if "with an attack only our game makes: counted here" in l and during(l)]
+        out.append(f"{who} stole at {stolen(m)[0][:12]}, taken back {back(m)[0][:12] if back(m) else 'never'}: extra attacks "
+                   f"{len(swings)}, the thief's {sum(map(mine, swings))}; he turned to the other player {len(turns)} times; "
+                   f"take-back grabs {len(grabs)}, on the thief {sum(map(mine, grabs))}; the friend's counted by the host "
+                   f"{len(counted)}; his HP {hp0} -> {hp1}")
+        for l in swings[:2] + turns[:3] + grabs[:2] + counted[:2] + [l for l in hl if "(TODO 1.374)" in l][:5]:
+            out.append("   " + l[:200])
+        good.append(bool(swings) and not wrong and all(map(mine, swings)) and not turns and bool(grabs) and all(map(mine, grabs))
+                    and (thief is host or (bool(counted) and (hp1 or 0) < (hp0 or 0))))
+        time.sleep(4)
+    out.append(f"rounds right: the friend steals {good[0]}, the host steals {good[1]}")
+    return all(good) and all(c.alive() and not c.crash for c in copies)
+
+
 def jafar_thunder(copies, a, out):
     """TODO 1.322 (F990, L2151): Genie Jafar 07/05 (--slot 62). The dev command 'act' starts an attack on the host's
     Jafar (--what atk_..., default atk_magic_storm, whose motion's callback starts the rain), twice, 40 s apart. Per 5 s for 40 s after each: the thunder bolts
@@ -27102,6 +27237,7 @@ SCENARIOS["skip_ahead"] = skip_ahead
 SCENARIOS["oogie_down"], SCENARIOS["early_twins"], SCENARIOS["broken_late"] = oogie_down, early_twins, broken_late
 SCENARIOS["combo_knock"] = combo_knock
 SCENARIOS["reflect_lords"] = reflect_lords
+SCENARIOS["roxas_thief"] = roxas_thief
 SCENARIOS["minigame_end"] = minigame_end
 SCENARIOS["chest_fight"] = chest_fight
 SCENARIOS["toy_shoot"] = toy_shoot
@@ -27441,7 +27577,7 @@ def main():
         ["KH2COOP_GOD=0", "KH2COOP_DOWNED=0"] if a.scenario == "over_alone" else []) + (
         ["KH2COOP_GOD=0", "KH2COOP_DOWN_SECONDS=8"] if a.scenario in ("claymore_down", "oogie_down") else []) + (
         ["KH2COOP_GOD=0", "KH2COOP_TEST_MICKEY_WINNER=nobody"] if a.scenario in ("chest_late", "chest_fight") else []) + (
-        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("morale_wave", "reflect_burst", "reflect_lords", "marluxia") else []) + (
+        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("morale_wave", "reflect_burst", "reflect_lords", "roxas_thief", "marluxia") else []) + (
         ["KH2COOP_FX_LOG=1"] if a.scenario == "early_twins" else []) + (
         ["KH2COOP_DIAG_HUD=1"] if a.scenario == "capacity" else []) + (
         ["KH2COOP_AUTO_LIMIT=0"] if a.scenario == "barrels" else []) + (  # triangle is mashed: no Limit with Jack
