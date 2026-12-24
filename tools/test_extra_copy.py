@@ -257,6 +257,7 @@ Scenarios:
   claymore_down  TODO 1.364: a Sora that falls on Saix's claymore lies down and the claymore lets go (friend, then host).
   old_clothes  TODO 3.32 / 3.34 (--slot 8): Roxas in Sora's old clothes' place in Twilight Town, in play and in two scenes.
   room_chain  TODO 1.211: the host skips a scene that reloads its own room: the friend's game asks for the room once or twice.
+  scene_exit  TODO 5.50: a scene that ends with 'on to where the exit led' when only the host walked into that exit.
   mp_rage  TODO 1.400: the friend's MP Rage and damage Drive follow the host's hits, not its own dropped ones.
   stale_pick  TODO 1.371: in a silent link Roxas doesn't switch to the friend's copy, standing where it was last.
   carousel_facing  TODO 1.245 (--slot 94): after the friend's Spin at the carousel its Sora keeps the facing it ended in.
@@ -27199,6 +27200,49 @@ def skip_ahead(copies, a, out):
         c.room() == (0x12, 0x14) and c.alive() and not c.crash for c in copies)
 
 
+def scene_exit(copies, a, out):
+    """TODO 5.50: 'he_event_106' (06/06 programs 65) ends with 'on to where the exit led', a note (exe+0x717028) only the player who
+    walked into the exit has. The notes are set by hand as on two PCs 2026-12-24: the host's leads to 06/05, the friend's back to
+    06/0A. Twice: the host skips the scene, then it plays to its end. PASS = each time the friend's game asks for 06/05 and never
+    06/0A, and the host's load of 06/05 is over in 5 s (it was 15 s on black)."""
+    import re
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    ok = True
+    for skip in (True, False):
+        for c, room in ((host, 5), (friend, 0x0A)):
+            write_mem(c, c.game.base + 0x717028, bytes([6, room, 0, 0]) + b"\xff" * 6)
+        marks = {c.name: c.mark() for c in copies}
+        bench.debug("A", 12, 0x06, 0x06, 0, 0, 65, 65, 65, 0, fmt="<IiBBBBHHHH")
+        bench.wait("scene 106 in both", lambda: all(find(c.since(marks[c.name]), "scene log: cutscene 'he_event_106'") for c in copies),
+                   90, copies)
+        time.sleep(4)
+        if skip:
+            host.game.pad.run(["tap", "start", "wait", "1500", "tap", "down", "wait", "400", "tap", "cross"])
+        try:
+            bench.wait("both in 06/05", lambda: all(c.room() == (0x06, 0x05) for c in copies), 150, copies)
+        except bench.Failed as e:
+            out.append(f"{e}; rooms {[c.room() for c in copies]}")
+            ok = False
+        time.sleep(4)
+        for c in copies:
+            c.lines()
+        hl, fl = host.since(marks["A"]), friend.since(marks["B"])
+        asks = [l[13:] for l in fl if "scene log: the game asks for world" in l and "we are in 0x06/0x06" in l]
+        held = [int(m.group(1)) for l in hl for m in [re.search(r"released 0x06/0x05 .*load to release (\d+) ms", l)] if m]
+        skipped = bool(find(fl, "the host skipped 'he_event_106'"))
+        good = (bool(asks) and all("asks for world 0x06 room 0x05" in l for l in asks) and bool(held) and max(held) < 5000
+                and not find(fl, "we are in 0x06/0x0A") and all(c.alive() and not c.crash for c in copies))
+        out.append(f"{'the host skips it' if skip else 'it plays to its end'}: the friend's game asked for "
+                   f"{[l[27:52] for l in asks]}, the host's load of 06/05 took {held} ms: {'ok' if good else 'WRONG'}")
+        out.extend("    " + l[:200] for l in find(fl, "our last exit led to") + find(fl, "refused our own move"))
+        if skipped != skip:
+            out.append("SETUP FAILURE: the scene was " + ("not skipped" if skip else "skipped"))
+            return False
+        ok = ok and good
+    return ok
+
+
 def mp_rage(copies, a, out):
     """TODO 1.400 (L1981): MP Rage on the friend's Sora is set by hand (sheet +0x22C, MP per full HP bar lost), its MP
     low. A hit of the host's game on it must give MP and Drive; a hit of the friend's own game, which our DLL drops
@@ -27234,6 +27278,7 @@ SCENARIOS["mp_rage"] = mp_rage
 SCENARIOS["old_clothes"] = old_clothes
 SCENARIOS["luxord_form"], SCENARIOS["claymore_down"], SCENARIOS["room_chain"] = luxord_form, claymore_down, room_chain
 SCENARIOS["skip_ahead"] = skip_ahead
+SCENARIOS["scene_exit"] = scene_exit
 SCENARIOS["oogie_down"], SCENARIOS["early_twins"], SCENARIOS["broken_late"] = oogie_down, early_twins, broken_late
 SCENARIOS["combo_knock"] = combo_knock
 SCENARIOS["reflect_lords"] = reflect_lords
@@ -27744,6 +27789,7 @@ def main():
                               "oogie_down": "the Client knocked out as Oogie starts a throw",
                               "claymore_down": "each Sora knocked out on a claymore",
                               "room_chain": "the Host skips a scene that loads its own room again",
+                              "scene_exit": "each game's last exit set by hand",
                               "bag_leave": "Oogie made to throw bags",
                               "stale_pick": "the Client's game stands still 2.6 s at a time",
                               "companion_gauge": "the companions' HP changed by hand in the Host's game",
