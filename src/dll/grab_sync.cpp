@@ -2032,6 +2032,9 @@ void Apply(const Event& e) {
                         IdleUnlessCarpet(sora, "our Sora, still flying at the let go (no idle came)");
                     g_flown = false, g_dirSet = false;
                     g_releaseTrace = 12;
+                    // The facing it's held in becomes the one the game turns it to: a script's own turn (1/4) reached only
+                    // the host's copy, and our Sora turned back to where it faced before (the carousel, TODO 1.245).
+                    *reinterpret_cast<float*>(sora + game::kActorFacing) = ReadAt<float>(sora + game::kActorEntity + game::kEntityAngle);
                 }
                 break;
             case kOpMoveToSpace: {
