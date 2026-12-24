@@ -81,7 +81,7 @@ constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many fra
 using game::kActorFade;
 
 constexpr std::uint32_t kMagic = 0x5732484B;  // "KH2W"
-constexpr std::uint16_t kVersion = 9;  // v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
+constexpr std::uint16_t kVersion = 10;  // v10: the blend into a motion; v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
 // One frame's packet in parts of at most this many bytes. A whole one was up to ~2,100 bytes and the receiver takes
 // 1,500: in the Land of Dragons' first morale fight (35 enemies and objects) every one was lost and the friend's game
 // showed no enemies (TODO 1.74, two-PC run 2026-10-16). 1,200 also stays under a VPN's MTU (no IP fragments).
@@ -127,6 +127,9 @@ struct Entry {
     float angle;
     std::uint32_t motion;
     std::int32_t hp;
+    // The blend it goes into that motion with, in frames (0 = none, or over). Ours went into every motion at once: it
+    // snapped, and ran some 8 frames ahead of its place (Pete running on the spot; TODO 1.243, 1.218).
+    std::uint8_t blend;
 };
 struct EnemySpawn {  // sent after the entries: where each enemy first appeared (same order as enemy entries)
     float pos[3];
@@ -139,7 +142,7 @@ struct EnemySpawn {  // sent after the entries: where each enemy first appeared 
     std::uint16_t scaleW;  // its whole-body scale now (actor+0x3C) x 4096; 0 = not known
 };
 #pragma pack(pop)
-static_assert(sizeof(Entry) == 32, "entry layout");
+static_assert(sizeof(Entry) == 33, "entry layout");
 static_assert(sizeof(EnemySpawn) == 22, "spawn layout");
 
 bool g_on = false, g_host = false;
@@ -656,7 +659,7 @@ void ApplyPose(std::uintptr_t a, const Entry& e, int& lastMotion, bool writeHp) 
     if (MotionMirrorKeeps(a, otherBank, static_cast<int>(e.motion))) {
         lastMotion = -1;  // the other game sent which file (motion_mirror.cpp); set ours again after it
     } else if (static_cast<int>(motion) != lastMotion && motion != 0xFFFFFFFF) {
-        PuppetSetMotion(a, static_cast<int>(motion));
+        PuppetSetMotion(a, static_cast<int>(motion), lastMotion >= 0 && !otherBank ? e.blend : 0.0f);
         lastMotion = static_cast<int>(motion);
     }
     if (!writeHp) return;
@@ -1362,7 +1365,7 @@ void ApplyEnemy(LocalEnemy& le) {
         le.pushing = false;
     }
     if (!le.killed && static_cast<int>(e.motion) != le.lastMotion && e.motion != 0xFFFFFFFF) {
-        PuppetSetMotion(le.actor, static_cast<int>(e.motion));
+        PuppetSetMotion(le.actor, static_cast<int>(e.motion), le.lastMotion >= 0 && !(e.flags & kFlagOtherBank) ? e.blend : 0.0f);
         le.lastMotion = static_cast<int>(e.motion);
     }
     // The host's motion clock, when ours plays the same motion of its own set and has drifted (your pick: every
@@ -1370,7 +1373,8 @@ void ApplyEnemy(LocalEnemy& le) {
     // only the host's world stands still (its save menu, a Talk's list): ours walk on the spot, and set back every 11
     // frames each walker played its step sound over and over (TODO 1.424).
     const Sample* s = SampleAt(*r, playback);
-    if (!le.killed && s && s->e.motion == e.motion && !(e.flags & kFlagOtherBank) &&
+    if (!le.killed && s && !g_remotePaused && s->e.motion == e.motion && !(e.flags & kFlagOtherBank) && !s->e.blend &&
+        ReadAt<float>(le.actor + game::kActorMotionBlend) <= 0.0f &&
         ReadAt<std::int32_t>(le.actor + game::kActorMotion) == static_cast<std::int32_t>(e.motion) &&
         !ReadAt<std::uintptr_t>(le.actor + game::kActorMotionBank)) {
         float ours = ReadAt<float>(le.actor + game::kActorMotionClock);
@@ -1587,6 +1591,8 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
         std::memcpy(e.pos, reinterpret_cast<const void*>(entity + game::kEntityPos), sizeof(e.pos));
         e.angle = ReadAt<float>(entity + game::kEntityAngle);
         e.motion = ReadAt<std::uint32_t>(a + game::kActorMotion);
+        const float blend = ReadAt<float>(a + game::kActorMotionBlend);
+        e.blend = blend > 0.0f && blend <= 255.0f ? static_cast<std::uint8_t>(blend) : 0;
         // Attached (held, on a bone, a grab, a Limit partner): send where it is drawn, as UseDrawnPlace does for
         // the Limit partner, so a copy that isn't attached in the other game shows up there (you, 2026-10-14:
         // "animations in general get their correct position", held things floating away).
