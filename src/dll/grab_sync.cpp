@@ -357,6 +357,7 @@ std::uint32_t g_attachMs = 0, g_attachParent = 0;
 std::uintptr_t g_attachRow = 0;
 bool g_heldOffset = true;  // KH2COOP_HELD_OFFSET
 int g_testShotWait = 0;     // KH2COOP_TEST_SHOT_WAIT (test only)
+int g_testOffCarpet = 0;    // KH2COOP_TEST_COPY_OFF_CARPET=n: the copy put in action n at the friend's RC (-n: the old way after it)
 HeldPlace g_places[16];  // oldest first
 int g_placeCount = 0;
 std::uint32_t g_letGoMs = 0;  // the host's clock at its last let go
@@ -2368,6 +2369,7 @@ void GrabSyncInit(bool host) {
     g_attachGuard = EnvInt("KH2COOP_ATTACH_GUARD", 1) == 1;
     g_heldOffset = EnvInt("KH2COOP_HELD_OFFSET", 1) == 1;
     g_testShotWait = EnvInt("KH2COOP_TEST_SHOT_WAIT", 0);
+    g_testOffCarpet = EnvInt("KH2COOP_TEST_COPY_OFF_CARPET", 0);  // TODO 1.315's forced runs
     g_releaseNoBlend = EnvInt("KH2COOP_RELEASE_NOBLEND", 1) == 1;
     g_scriptGrabGuard = EnvInt("KH2COOP_SCRIPT_GRAB_GUARD", 1) == 1;
     g_scriptGrabEnd = EnvInt("KH2COOP_SCRIPT_GRAB_END", 1) == 1;
@@ -4794,8 +4796,28 @@ std::uint8_t GrabSyncActionId(std::uintptr_t actor) {
 void GrabSyncFreeCopyForRc(std::uintptr_t copy) {
     // Not one a script already holds (a second RC within a grab, Cerberus's three): that hold is the host's own.
     if (!g_on || !g_host || !copy || copy != PuppetCloneActor() || GrabSyncCopyHeld()) return;
+    // Players on carpets (ours, or the friend by its newest pose): the RC starts from the ride. The two rules that put a
+    // copy back on its carpet wait 0.5 s; a press inside it got the ground idle (Genie Jafar sank) or the carpet jump,
+    // whose landing ended his Roll Up early (TODO 1.315, 1.373).
+    std::uintptr_t ours = 0;
+    PeerPose peer;
+    const bool rides = (ReadAny(ExeBase() + game::kListHead, &ours) && CarpetAction(ours) >= 0) ||
+                       (AvatarLinkPeerNow(peer) && peer.action == 0xA);
     __try {
-        IdleUnlessCarpet(copy, "the copy before the friend's RC");
+        const auto setAction = reinterpret_cast<PFN_SetAction>(ExeBase() + kSetAction);
+        if (rides && g_testOffCarpet) {
+            setAction(copy, std::abs(g_testOffCarpet));
+            Log("grab sync: test: the copy put in action %#x at the friend's RC on purpose (KH2COOP_TEST_COPY_OFF_CARPET)",
+                std::abs(g_testOffCarpet));
+        }
+        const int was = CarpetAction(copy);
+        if (rides && was != 0xA && g_testOffCarpet >= 0) {
+            setAction(copy, 0xA);
+            Log("grab sync: the copy was off its carpet ride (carpet action %d) at the friend's RC: put back on it first "
+                "(TODO 1.315)", was);
+        } else {
+            IdleUnlessCarpet(copy, "the copy before the friend's RC");
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("grab sync: stopping the copy's action before the friend's RC failed (exception)");
     }
