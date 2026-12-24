@@ -1985,6 +1985,91 @@ def reflect_burst(copies, a, out):
     return all(c.alive() and not c.crash for c in copies) and bool(sent) and bool(after)
 
 
+def reflect_lords(copies, a, out):
+    """TODO 1.404 on the Volcano Lord's fireballs (your question 2026-12-24): save 59, the Twin Lords (07/03 programs 59),
+    'atk_faiga' started on the host's Volcano Lord every 6 s. 40 s with the friend's Sora 500 from him casting Reflect once
+    a second and the host's 2000 away, then the same the other way round (the host's own cast: what the game does alone).
+    A block counts as a fireball's when one (B_AL110) was within 250 of the caster in the host's game up to 0.4 s before
+    and neither Lord within 400. PASS = the friend's barrier blocked fireballs its own game didn't count, and each such
+    barrier burst within 2 s. FORCED FAILURE CASE: KH2COOP_TEST_NO_BLOCKS=1 on B (the old way: blocked, no burst).
+    Never run to its verdict yet: the one run was stopped when the user had seen it was right (2026-12-24)."""
+    import kh2cmd
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    marks = {c.name: c.mark() for c in copies}
+    bench.warp(0x07, 0x03, 59)
+    bench.wait("both in 07/03", lambda: all(c.room() == (0x07, 0x03) and c.game.sora() for c in copies), 90, copies)
+    bench.wait("the Volcano Lord in both", lambda: all(bench.actor_by_model(c, "B_AL100_FIRE") for c in copies), 90, copies)
+    time.sleep(12)  # their entry
+    slots = {}
+    for c in copies:
+        for i in range(6):
+            data = read_u(c, c.game.base + 0x2A23A80 + 0x50 * i + 0x48, 8)
+            if data and 0xB1 <= read_u(c, data + 0x26, 2) <= 0xB3:
+                slots[c.name] = i
+    if len(slots) < 2:
+        raise bench.Failed(f"no Reflect in both saves: {slots}")
+    clock = lambda: (lambda t: t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec + time.time() % 1)(time.localtime())
+    flat = lambda p, q: math.hypot(p[0] - q[0], p[2] - q[2])
+    phases, near = [], []
+    for caster, other in ((friend, host), (host, friend)):
+        t0, t1, acted, put, cast = clock(), time.time(), 0.0, 0.0, 0.0
+        while time.time() - t1 < 40:
+            for c in copies:
+                c.lines()
+                if c.crash or not c.alive():
+                    raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            try:
+                lords = {m: x for x, m in bench.actors(host) if m.startswith("B_AL100_")}
+                fire = lords["B_AL100_FIRE"]
+                q = actor_pos(host, fire)
+                if time.time() - put > 4:
+                    put = time.time()
+                    bench.debug(caster.name, 15, q[0] + (500.0 if q[0] < 0 else -500.0), 0.0, q[2], fmt="<Iifff")
+                    bench.debug(other.name, 15, q[0] + (2000.0 if q[0] < 0 else -2000.0), 0.0, q[2], fmt="<Iifff")
+                if time.time() - acted > 6:
+                    acted = time.time()
+                    reply = kh2cmd.query(bench.COPIES["A"]["debug"], f"act {fire:x} atk_faiga")
+                    if len(out) < 14:
+                        out.append(f"act atk_faiga: {reply[-1] if reply else reply}")
+                if time.time() - cast > 1.1:
+                    cast = time.time()
+                    bench.debug(caster.name, 14, slots[caster.name])
+                me = actor_pos(caster, read_u(caster, caster.game.base + 0x2A171C8, 8))
+                balls = [flat(actor_pos(host, x), me) for x, m in bench.actors(host) if m == "B_AL110"]
+                near.append((clock(), min(balls, default=9e9), min(flat(actor_pos(host, x), me) for x in lords.values())))
+            except (OSError, KeyError, struct.error):
+                pass  # one of them is just being made or freed
+            time.sleep(0.03)
+        phases.append((caster.name, t0, clock()))
+    for c in copies:
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"reflect_lords_{c.name}.png"))
+    time.sleep(3)
+    hl, fl = host.since(marks["A"]), friend.since(marks["B"])
+    tag = {c.name: f"#{read_u(c, c.game.base + 0x2A171C8, 8) & 0xFFFFFF:X}" for c in copies}
+    ok = {}
+    for name, t0, t1 in phases:
+        inside = lambda l: t0 <= log_seconds(l) <= t1 + 2.5
+        lines, whose = (fl, "the friend's") if name == "B" else (hl, "our")
+        sent = [log_seconds(l) for l in hl if f"{whose} Reflect has blocked" in l and inside(l)]
+        ball = [t for t in sent if any(t - 0.4 <= n[0] <= t and n[1] < 250 for n in near)
+                and all(n[2] > 400 for n in near if t - 0.4 <= n[0] <= t)]
+        used = [log_seconds(l) for l in fl if "our Reflect counts the host's" in l and "(ours alone: 0," in l and inside(l)]
+        bursts = [log_seconds(l) for l in lines if "trap_attack_new(" in l and tag[name] in l
+                  and re.search(r", (574|576|578),", l) and inside(l)]
+        burst = [t for t in ball if any(0 <= b - t <= 2 for b in bursts)]
+        hits = [l for l in hl if re.search(r"attack (574|576|578|667|668|669)\b", l) and "friend hit our#" in l and inside(l)]
+        close = [n[1] for n in near if t0 <= n[0] <= t1]
+        out.append(f"{'the friend' if name == 'B' else 'the host'} casting: the host's game blocked {len(sent)} times, by "
+                   f"fireballs {len(ball)}, of these followed by a burst {len(burst)}; bursts in all {len(bursts)}, nearest "
+                   f"fireball {min(close, default=9e9):.0f}" + (f"; counts taken from the host {len(used)}, burst hits on enemies "
+                   f"{len(hits)}" if name == "B" else ""))
+        ok[name] = bool(ball) and len(burst) == len(ball) and (name == "A" or bool(used))
+    if not ok["A"]:
+        out.append("the host's own cast didn't burst on a fireball: compare with that, not with PASS")
+    return ok["B"] and all(c.alive() and not c.crash for c in copies)
+
+
 def jafar_thunder(copies, a, out):
     """TODO 1.322 (F990, L2151): Genie Jafar 07/05 (--slot 62). The dev command 'act' starts an attack on the host's
     Jafar (--what atk_..., default atk_magic_storm, whose motion's callback starts the rain), twice, 40 s apart. Per 5 s for 40 s after each: the thunder bolts
@@ -27016,6 +27101,7 @@ SCENARIOS["luxord_form"], SCENARIOS["claymore_down"], SCENARIOS["room_chain"] = 
 SCENARIOS["skip_ahead"] = skip_ahead
 SCENARIOS["oogie_down"], SCENARIOS["early_twins"], SCENARIOS["broken_late"] = oogie_down, early_twins, broken_late
 SCENARIOS["combo_knock"] = combo_knock
+SCENARIOS["reflect_lords"] = reflect_lords
 SCENARIOS["minigame_end"] = minigame_end
 SCENARIOS["chest_fight"] = chest_fight
 SCENARIOS["toy_shoot"] = toy_shoot
@@ -27290,7 +27376,7 @@ def main():
         a.slot = 14  # Olympus 06/0A (first visit), then the warp to Cerberus (06/07 programs 114)
     if a.scenario in ("medals", "medals_retry") and a.slot == 52:
         a.slot = 67  # Port Royal 10/10, the Treasure Heap: then the warp to the Grim Reaper (Harbor 10/01)
-    if a.scenario == "reflect_burst" and a.slot == 52:
+    if a.scenario in ("reflect_burst", "reflect_lords") and a.slot == 52:
         a.slot = 59  # level 99, all spells
     if a.scenario == "timer_freeze" and a.slot == 52:
         a.slot = 15  # Olympus 06/0C, then the warp to Pete with Hercules (06/08 programs 116, HE08_MS107)
@@ -27355,7 +27441,7 @@ def main():
         ["KH2COOP_GOD=0", "KH2COOP_DOWNED=0"] if a.scenario == "over_alone" else []) + (
         ["KH2COOP_GOD=0", "KH2COOP_DOWN_SECONDS=8"] if a.scenario in ("claymore_down", "oogie_down") else []) + (
         ["KH2COOP_GOD=0", "KH2COOP_TEST_MICKEY_WINNER=nobody"] if a.scenario in ("chest_late", "chest_fight") else []) + (
-        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("morale_wave", "reflect_burst", "marluxia") else []) + (
+        ["KH2COOP_TRAP_LOG=1"] if a.scenario in ("morale_wave", "reflect_burst", "reflect_lords", "marluxia") else []) + (
         ["KH2COOP_FX_LOG=1"] if a.scenario == "early_twins" else []) + (
         ["KH2COOP_DIAG_HUD=1"] if a.scenario == "capacity" else []) + (
         ["KH2COOP_AUTO_LIMIT=0"] if a.scenario == "barrels" else []) + (  # triangle is mashed: no Limit with Jack

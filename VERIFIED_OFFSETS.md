@@ -1160,6 +1160,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1398 | With Magic Lock-On (403) equipped and no lock-on, a shortcut Thunder cast had an enemy in the slot `+0xBF8` (mode 6) when it returned; in one run the lock-on stayed off. A Cure cast holds the caster itself there, even locked on, at the cast and at 2/23. | two-copy bench, pad shortcut casts, save 59 | 2026-12-18 |
 | F1399 | 1/120 `trap_target_pos` (`exe+0x430350`) answers a vector the game reuses at `exe+0x756B48`: the target's body point, 100-200 above its place in bench runs. A target info built with `exe+0x3BEE60` on an enemy with part 0 makes it answer that enemy's point (other parts not tried). | two-copy bench, trap log, Thundaga | 2026-12-18 |
 | F1521 | The value `trap_attack_new` (2/10) returns can be the same as an earlier attack's: an attack can end with no `trap_attack_free` (2/13), and its value is given out again. Don't key a table on it alone. | two-copy benches: the 1000 Heartless, Final Xemnas | 2026-12-22 |
+| F1616 | The Volcano Lord (`B_AL100_FIRE`) makes his fireballs (`B_AL110`) with `trap_sysobj_appear(2043)`; their hits are attack 805. In one bench run Reflect blocked them on the friend's copy, and fireballs then hit the Volcano Lord himself. | two-copy bench `reflect_lords`, host log, stopped early; seen on screen | 2026-12-24 |
 
 ### RCs and grabs
 
