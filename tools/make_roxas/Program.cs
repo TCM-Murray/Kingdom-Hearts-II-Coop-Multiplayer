@@ -23,8 +23,11 @@ using OpenKh.Kh2.Models;
 using OpenKh.Kh2.Models.VIF;
 using OpenKh.Kh2.TextureFooter;
 
-var data = args.Length > 0 ? args[0] : @"D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\data\kh2";
-var outDir = args.Length > 1 ? args[1] : Path.Combine("build", "mod_assets", "roxas");
+var players = Prepare.From(args); // the players' run, on their own PC; null = a developer's run of this file alone
+if (players != null && !players.Begin()) return 1;
+if (players is { WithRoxas: false }) return players.Finish();
+var data = players?.Data ?? (args.Length > 0 ? args[0] : @"D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\data\kh2");
+var outDir = players?.RoxasOut ?? (args.Length > 1 ? args[1] : Path.Combine("build", "mod_assets", "roxas"));
 var failures = 0;
 
 // 1. Self-check: Sora through the rebuild path, his own bones (identity map).
@@ -403,26 +406,34 @@ foreach (var names in sameFiles.Select(g => g.ToList()))
 File.WriteAllText(Path.Combine(modDir, "roxas_objentry.yml"), new SerializerBuilder().Build().Serialize(twinRows.ToDictionary(r => r.ObjectId)));
 assets.Append("- name: 00objentry.bin\n  method: listpatch\n  type: List\n  source:\n  - name: roxas_objentry.yml\n    type: objentry\n");
 File.WriteAllText(Path.Combine(modDir, "roxas_assets.yml"), assets.ToString());
-var checkMeta = Metadata.Read(new MemoryStream(Encoding.UTF8.GetBytes("title: make_roxas check\nassets:\n" + assets)));
-new PatcherProcessor().Patch(data, modCheck, checkMeta, modDir, platform: 2, packageMap: new Dictionary<string, string>(),
-                             LaunchGame: "kh2", Language: "en");
-var installed = Directory.GetFiles(modCheck, "*", SearchOption.AllDirectories)
-    .Select(f => Path.GetRelativePath(modCheck, f).Replace('\\', '/')).ToHashSet();
-Check(installed.SetEquals(shipped.Append("00objentry.bin")), $"the patcher wrote {installed.Count} files, not the {shipped.Count} shipped and the table");
-foreach (var r in shipped.Where(installed.Contains))
-    Check(File.ReadAllBytes(Path.Combine(modCheck, r)).SequenceEqual(File.ReadAllBytes(Path.Combine(lookDir, r))), $"{r}: the patcher's copy isn't the look's");
-var patchedTable = File.ReadAllBytes(Path.Combine(modCheck, "00objentry.bin"));
-var patchedRaw = RawRows(patchedTable);
-Check(patchedRaw.Count == lookRaw.Count && lookRaw.All(l => patchedRaw.TryGetValue(l.Key, out var b) && b.SequenceEqual(l.Value)),
-      "the patcher's table isn't the game's rows plus the twin rows, byte for byte");
+if (players != null) return players.Finish();
+PatcherCheck();
 if (failures > 0) return 1;
 Console.WriteLine($"package: {sameFiles.Count} files for {shipped.Count} names ({sameFiles.Sum(g => new FileInfo(Path.Combine(lookDir, g.First())).Length) / 1048576} MB), " +
-                  $"{twinRows.Count} rows; OpenKH's patcher installs it as the look (its table {patchedTable.Length} bytes, ours " +
-                  $"{lookTable.Length}: the game's 0xCD tail {(patchedTable.Length == lookTable.Length ? "kept" : "dropped")}); wrote {modDir}");
+                  $"{twinRows.Count} rows; wrote {modDir}");
 Console.WriteLine($"{pairs.Length} body twin rows (Roxas with each body's motions and effects), {closeups.Length} close-up and {lions.Length} lion " +
                   $"twin rows in a table of {lookRaw.Count} rows, " +
                   $"and the client's swapped table; wrote {lookDir}");
 return 0;
+
+// Apart from the steps: the players' run never gets here and hasn't OpenKH's patcher beside it.
+void PatcherCheck()
+{
+    var checkMeta = Metadata.Read(new MemoryStream(Encoding.UTF8.GetBytes("title: make_roxas check\nassets:\n" + assets)));
+    new PatcherProcessor().Patch(data, modCheck, checkMeta, modDir, platform: 2, packageMap: new Dictionary<string, string>(),
+                                 LaunchGame: "kh2", Language: "en");
+    var installed = Directory.GetFiles(modCheck, "*", SearchOption.AllDirectories)
+        .Select(f => Path.GetRelativePath(modCheck, f).Replace('\\', '/')).ToHashSet();
+    Check(installed.SetEquals(shipped.Append("00objentry.bin")), $"the patcher wrote {installed.Count} files, not the {shipped.Count} shipped and the table");
+    foreach (var r in shipped.Where(installed.Contains))
+        Check(File.ReadAllBytes(Path.Combine(modCheck, r)).SequenceEqual(File.ReadAllBytes(Path.Combine(lookDir, r))), $"{r}: the patcher's copy isn't the look's");
+    var patchedTable = File.ReadAllBytes(Path.Combine(modCheck, "00objentry.bin"));
+    var patchedRaw = RawRows(patchedTable);
+    Check(patchedRaw.Count == lookRaw.Count && lookRaw.All(l => patchedRaw.TryGetValue(l.Key, out var b) && b.SequenceEqual(l.Value)),
+          "the patcher's table isn't the game's rows plus the twin rows, byte for byte");
+    Console.WriteLine($"OpenKH's patcher installs it as the look (its table {patchedTable.Length} bytes, ours {lookTable.Length}: the game's " +
+                      $"0xCD tail {(patchedTable.Length == lookTable.Length ? "kept" : "dropped")})");
+}
 
 string Obj(string name) => Path.Combine(data, "obj", name);
 
@@ -757,7 +768,7 @@ ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> 
 }
 
 // Sora's file with the new model entry (and texture entry, if given); his collision stays.
-byte[] WriteMdlx(Bar bar, ModelSkeletal model, Stream texture)
+byte[] WriteMdlx(Bar bar, ModelSkeletal model, Stream? texture)
 {
     var modelEntry = Entry(bar, Bar.EntryType.Model);
     var head = new byte[0x90]; // the reserved bytes before the model header, kept as they were

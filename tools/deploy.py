@@ -2,8 +2,8 @@
 
 Usage: py tools/deploy.py
 
-Copies the DLL (plus Sora's motion set from tools/make_mset.py, the title's LOAD (CO-OP) label textures from
-tools/make_title_label.py and the Grim Reaper's ROXAS label from tools/make_counter_label.py) to two places:
+Copies the DLL (plus Sora's motion set, the title's LOAD (CO-OP) label textures and the Grim Reaper's ROXAS label, all
+made by tools/make_roxas/Prepare.cs as on a player's PC) to two places:
   1. <openkh>/mods/kh2/KH2 Coop/      the mod source; Mods Manager "Build" copies it from here
   2. <openkh>/mod/kh2/                the built output Panacea loads from, so a change works
                                       on the next game start without a Build
@@ -36,12 +36,12 @@ symbols.mkdir(parents=True, exist_ok=True)
 shutil.copy2(dll, symbols / dll.name)
 shutil.copy2(dll.with_suffix(".pdb"), symbols / "kh2coop.pdb")
 
-labels = ROOT / "build" / "mod_assets" / "labels"  # title LOAD (CO-OP) textures (tools/make_title_label.py)
+# The pictures and the motion sets, made as on a player's PC (tools/make_roxas/Prepare.cs), without Roxas.
+subprocess.run(["dotnet", "build", ROOT / "tools" / "make_roxas", "-c", "Release", "-v", "q", "--nologo"], check=True, stdout=subprocess.DEVNULL)
+labels = ROOT / "build" / "mod_assets" / "labels"
 if labels.exists():
     shutil.rmtree(labels)
-subprocess.run(["py", ROOT / "tools" / "make_title_label.py", labels], check=True, stdout=subprocess.DEVNULL)
-subprocess.run(["py", ROOT / "tools" / "make_chip_portrait.py", labels], check=True, stdout=subprocess.DEVNULL)
-subprocess.run(["py", ROOT / "tools" / "make_counter_label.py", labels], check=True, stdout=subprocess.DEVNULL)  # 1.291
+subprocess.run(["dotnet", ROOT / "tools/make_roxas/bin/Release/net8.0/PrepareFiles.dll", "prepare", OPENKH, labels, "quick"], check=True)
 LABELS = sorted(p.relative_to(labels).as_posix() for p in labels.rglob("*.png"))
 mod_yml = (ROOT / "openkh_mod" / "mod.yml").read_text(encoding="utf-8")
 for rel in LABELS:
@@ -67,11 +67,9 @@ if (mod_src / "remastered").exists():
 for rel in LABELS:
     (mod_src / rel).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(labels / rel, mod_src / rel)
-assets = ROOT / "build" / "mod_assets" / "obj"  # Sora's and the Keyblade's sets + rescue motions (tools/make_mset.py)
-MSETS = ("P_EX100.mset", "W_EX010.mset")
-subprocess.run(["py", ROOT / "tools" / "make_mset.py", assets], check=True, stdout=subprocess.DEVNULL)
+MSETS = ("P_EX100.mset", "W_EX010.mset")  # Sora's and the Keyblade's sets + rescue motions
 for name in MSETS:
-    shutil.copy2(assets / name, mod_src / name)
+    shutil.copy2(labels / name, mod_src / name)
 if ROXAS:  # copied when new or changed (copy2 keeps the time stamp)
     shipped = [p.relative_to(roxas) for p in roxas.rglob("*") if p.is_file() and p.name != "roxas_assets.yml"]
     for rel in shipped:
@@ -103,7 +101,7 @@ if built.is_dir():
     (built / "obj").mkdir(exist_ok=True)
     for name in MSETS:
         try:
-            shutil.copy2(assets / name, built / "obj" / name)
+            shutil.copy2(labels / name, built / "obj" / name)
             print(f"built output -> {built / 'obj' / name}")
         except PermissionError:
             print(f"built output: {name} is in use (game running?); close the game and deploy again")

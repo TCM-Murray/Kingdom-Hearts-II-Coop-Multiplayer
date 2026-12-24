@@ -107,7 +107,7 @@ constexpr int kSmallX = 184, kSmallY = -345;  // box center (256, 376) -> (440, 
 // Every group of the orange bar starts with its body, text marker and portrait (then 6 sparkles when idle).
 constexpr std::uint32_t kBarAnims = 3;
 // Our bar shows Chip: the window draws from its sequence's sprite table, so ours gets a copy with the portrait's
-// texture rectangle moved to where tools/make_chip_portrait.py put him. The game's own help bar keeps Dale.
+// texture rectangle moved to where tools/make_roxas/Labels.cs put him. The game's own help bar keeps Dale.
 constexpr std::uintptr_t kSeqSprites = 0x40 + 8;  // pointer: the sequence's sprite table
 constexpr std::size_t kSpriteBytes = 0x2C, kSprites = 167, kPortrait = 97;
 constexpr std::uintptr_t kSpriteUv = 4;           // 4 s32: left, top, right, bottom on the texture

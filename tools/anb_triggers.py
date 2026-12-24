@@ -6,14 +6,20 @@ Layout (fits every file checked): u8 range count, u8 frame count, u16 offset of 
 range trigger = s16 start, s16 end (-1 = whole motion), u8 type, u8 param count, s16 params;
 frame trigger = s16 frame, u8 type, u8 param count, s16 params.
 """
+import pathlib
 import struct
 import sys
 
-import make_mset as m
+OBJ = pathlib.Path(r"D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\data\kh2\obj")
+
+
+def entries(d):
+    n = struct.unpack_from("<I", d, 4)[0]
+    return [struct.unpack_from("<HH4sII", d, 0x10 + i * 16) for i in range(n)]
 
 
 def triggers(anb):
-    for t, _, _, off, size in m.entries(anb):
+    for t, _, _, off, size in entries(anb):
         if t == 16:
             return anb[off:off + size]
     return b""
@@ -37,17 +43,17 @@ def parse(d):
 
 
 def main():
-    mick = (m.OBJ / "P_EX200.mset").read_bytes()
-    me = m.entries(mick)
+    mick = (OBJ / "P_EX200.mset").read_bytes()
+    me = entries(mick)
     for motion, idx, sub in [(252, 1008, 2), (253, 1012, 1), (253, 1012, 5)]:
         _, _, _, off, size = me[idx]
         inner = mick[off:off + size]
-        _, _, _, so, ss = m.entries(inner)[sub]
+        _, _, _, so, ss = entries(inner)[sub]
         print(f"rescue {motion} (Mickey entry {idx} sub {sub}):")
         for line in parse(triggers(inner[so:so + ss])):
             print("   ", line)
-    sora = (m.OBJ / "P_EX100.mset").read_bytes()
-    se = m.entries(sora)
+    sora = (OBJ / "P_EX100.mset").read_bytes()
+    se = entries(sora)
     for slot in map(int, sys.argv[1:]):
         _, _, name, off, size = se[slot]
         print(f"P_EX100 slot {slot} ({name.decode()}):")

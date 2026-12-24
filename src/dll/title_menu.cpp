@@ -16,7 +16,7 @@
 //      for that call) so the game's own save list opens; the cursor goes back
 //      to row 2 afterwards (the picture never changes).
 // The row's label picture (THEATER -> LOAD (CO-OP) in each game language) is
-// a texture made by tools/make_title_label.py. If Theater is really unlocked,
+// a texture made by tools/make_roxas/Labels.cs. If Theater is really unlocked,
 // row 2 is still ours: Theater needs the mod off until a 5-row version exists
 // (user pick: later, TODO 5.7).
 // What each row does (user picks session 25): LOAD (CO-OP) shows and saves the

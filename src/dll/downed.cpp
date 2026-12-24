@@ -15,7 +15,7 @@
 //   - 252/253 are the motions of the Mickey rescue (forced-Mickey bench
 //     2026-10-06: Sora lies in 252 while Mickey fights, gets up in 253 after
 //     Healing Light). The game keeps them in Mickey's motion set only; the KH2
-//     Coop mod ships Sora's motion set with them added (tools/make_mset.py).
+//     Coop mod ships Sora's motion set with them added (tools/make_roxas/Msets.cs).
 //     Without them (another motion set: Drive forms, other worlds' variants,
 //     or a PC without the new file) the fallback is the death collapse 54 held
 //     at its most collapsed frame, and a plain stand-up (motion 0).

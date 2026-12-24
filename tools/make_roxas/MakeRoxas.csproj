@@ -1,15 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Roxas's body on Sora's skeleton, from this PC's OpenKH extraction with OpenKH's own library (TODO 3.30, MODLOG sessions 112-114). -->
+  <!-- Makes every file of ours that holds something of the game, from the extracted game files with OpenKH's own library: Roxas
+       (Program.cs, TODO 3.30), the motion sets (Msets.cs), the pictures (Labels.cs). Players run it too (Prepare.cs). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>PrepareFiles</AssemblyName>
+    <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <OpenKhApps Condition="'$(OpenKhApps)' == ''">D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\Apps</OpenKhApps>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="OpenKh.Kh2"><HintPath>$(OpenKhApps)\OpenKh.Kh2.dll</HintPath></Reference>
     <Reference Include="OpenKh.Common"><HintPath>$(OpenKhApps)\OpenKh.Common.dll</HintPath></Reference>
     <Reference Include="Xe.BinaryMapper"><HintPath>$(OpenKhApps)\Xe.BinaryMapper.dll</HintPath></Reference>
+    <Reference Include="SixLabors.ImageSharp"><HintPath>$(OpenKhApps)\SixLabors.ImageSharp.dll</HintPath></Reference>
     <!-- Step 6: the package's mod.yml part, checked with the Mods Manager's own patcher. -->
     <Reference Include="OpenKh.Patcher"><HintPath>$(OpenKhApps)\OpenKh.Patcher.dll</HintPath></Reference>
     <Reference Include="YamlDotNet"><HintPath>$(OpenKhApps)\YamlDotNet.dll</HintPath></Reference>

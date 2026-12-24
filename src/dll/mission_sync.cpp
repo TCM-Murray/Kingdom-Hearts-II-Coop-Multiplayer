@@ -238,7 +238,7 @@ struct PlayerCounter {
     int source;            // the counter that shows our own Sora's count
     std::uintptr_t field;  // the Sora actor's field it counts
     int labelSprite;       // the source sequence's label sprite, -1: ours shows the source's label
-    int labelShift;        // texel rows lower that ours takes its label (tools/make_counter_label.py draws it there)
+    int labelShift;        // texel rows lower that ours takes its label (tools/make_roxas/Labels.cs draws it there)
 };
 constexpr PlayerCounter kPlayerCounters[] = {
     // the Grim Reaper (Harbor 10/01): medals (F918, F922); labels SORA (the game's) / ROXAS (L2112, L2433); TODO 1.291
@@ -262,7 +262,7 @@ T& ExtraField(std::uintptr_t offset) {
 }
 
 // Our counter's label: a copy of the source's sequence (a SEQD, read in place, L2113) with the label sprite moved
-// labelShift texel rows down, where tools/make_counter_label.py draws ROXAS (the source's spot says SORA).
+// labelShift texel rows down, where tools/make_roxas/Labels.cs draws ROXAS (the source's spot says SORA).
 // SEQD header (u32): [0] magic, [2] sprite count, [3] their offset (0x2C each: palette, u0, v0, u1, v1, ...),
 // [10] animation group count, [11] their offset (0x24 each, the file's last section).
 constexpr std::uint32_t kSeqdMagic = 0x44514553;  // "SEQD"
