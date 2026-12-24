@@ -1,6 +1,7 @@
 #pragma once
-// The host's Sora wears the gold crown, the friend's none, so the two players can be told apart
-// (TODO 3.13, see crown.cpp). CROWN=0 in kh2coop.ini leaves the game's own crown (from each save's Proofs).
+// The host's Sora wears the gold crown, the friend's none, so the two players can be told apart where Roxas can't be
+// shown (TODO 3.13, 3.38, see crown.cpp); with Roxas, the game's own crown, the friend's still none.
+// CROWN=0 in kh2coop.ini leaves the game's own crown (from each save's Proofs).
 
 #include <cstdint>
 

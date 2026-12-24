@@ -1,5 +1,8 @@
-// The host's Sora wears the gold crown, the friend's none (TODO 3.13, user picks session 26: the friend's
-// own crown stays hidden even if their save has Proofs; where no crown can be shown, both look the same).
+// The gold crown on the host's Sora tells two Soras apart: only where this game can't show Roxas (TODO 3.38, user's
+// word 2026-12-24; always on until then, TODO 3.13, session 26). With Roxas shown, the host's Sora takes the game's own
+// pick in its game (its Proofs) and cutscenes are left as the game has them (no crown). Items are each player's own, so
+// the client's game can't know the host's Proofs: its copy of the host's Sora wears none.
+// Without Roxas the friend's own crown stays hidden even if their save has Proofs.
 //
 // How the game does it (VERIFIED_OFFSETS rows 'Sora's crown', 'The crown is a texture animation', 'Crown
 // geometry'): Sora's model has a small crown mesh (group 3, part 1, bone 140) whose texture is a texture
@@ -7,10 +10,10 @@
 // exe+0x3A9E20(actor) counts the Proofs the player owns and sets the pattern with exe+0x3CD8A0(actor,
 // pattern), on that one actor. It runs when an actor is set up (every room load), never for cutscene actors.
 //
-// Field: our hook on the pick chooses for our own Sora and the other player's Sora copy (the host's Sora
-// gold, the friend's none, in both games); other actors keep the game's pick. A newly seen Sora or copy also
+// Field: our hook on the pick chooses for our own Sora and the other player's Sora copy (OurPattern, TheirPattern);
+// other actors keep the game's pick. A newly seen Sora or copy also
 // gets its pattern once from CrownFrame, since the copy may appear after the game's pick ran.
-// Cutscenes: the scene's body Sora (ACTOR_SORA, or P_EX100 by name) has the same crown: the scene's own Sora
+// Cutscenes without Roxas: the scene's body Sora (ACTOR_SORA, or P_EX100 by name) has the same crown: the scene's own Sora
 // (the middle one, the one the close-ups show) wears it in both games, the twin beside it none. The close-up head
 // models (H_EX500, ACTOR_SORA_H...) and the costume / Twilight Town models have no crown (TODO 3.13c/d).
 // A close-up hides the body with SeqPart (parts shown: everything but part 0), which left the crown
@@ -26,6 +29,7 @@
 #include "cutscene_twin.hpp"
 #include "game.hpp"
 #include "puppet.hpp"
+#include "solo_copy.hpp"
 
 namespace kh2coop {
 namespace {
@@ -36,7 +40,7 @@ constexpr std::uintptr_t kSeqPart = 0x2D1310;  // cutscene command 0x0D (command
 constexpr std::uint8_t kSeqPartBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48,
                                           0x8B, 0xF9, 0x0F, 0xBF, 0x49, 0x04};
 constexpr int kSceneRows = 0x60;
-constexpr int kGold = 0x9C, kNone = 0xA4;
+constexpr int kGold = 0x9C, kNone = 0xA4, kGamesPick = -1;
 constexpr int kActorSora = 571, kFieldSora = 84;  // the objects whose model has the crown (body, not close-up)
 
 using PFN_Pick = void(__fastcall*)(std::uintptr_t);
@@ -55,28 +59,32 @@ std::uint32_t g_sceneDone[32] = {};       // handles of scene Soras given a patt
 int g_sceneNext = 0;
 std::uint32_t g_logs = 0, g_partFixes = 0;
 
-int OurPattern() { return g_host ? kGold : kNone; }
-int TheirPattern() { return g_host ? kNone : kGold; }
+int OurPattern() { return !g_host ? kNone : SoloCopyRoxasShown() ? kGamesPick : kGold; }
+int TheirPattern() { return g_host || SoloCopyRoxasShown() ? kNone : kGold; }
 
 void Set(std::uintptr_t actor, int pattern) {
+    if (pattern == kGamesPick) return g_realPick(actor);
     reinterpret_cast<PFN_Setter>(ExeBase() + game::kTexAnimSet)(actor, pattern);
 }
 
-// The pattern for a field actor, or -1 = not one of the two Soras (the game's own pick).
+const char* Name(int pattern) {
+    return pattern == kGold ? "gold crown" : pattern == kGamesPick ? "the game's own pick (its Proofs)" : "no crown";
+}
+
+// The pattern for a field actor; one that isn't one of the two Soras keeps the game's own pick.
 int FieldPattern(std::uintptr_t actor) {
     if (actor && actor == PuppetCloneActor()) return TheirPattern();
     if (actor && actor == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead) && PuppetIsFieldPlayer(actor))
         return OurPattern();
-    return -1;
+    return kGamesPick;
 }
 
 void __fastcall HookPick(std::uintptr_t actor) {
-    int pattern = -1;
+    int pattern = kGamesPick;
     __try {
         pattern = FieldPattern(actor);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    if (pattern < 0) return g_realPick(actor);
     Set(actor, pattern);
 }
 
@@ -143,7 +151,7 @@ void SceneFrame() {
         g_sceneNext = (g_sceneNext + 1) % 32;
         if (g_logs++ < 100)
             Log("crown: cutscene %s (actor id %d, object %d): %s", twin ? "twin" : "Sora", row[1], row[0],
-                pattern == kGold ? "gold crown" : "no crown");
+                Name(pattern));
     }
     if (!any) {  // no scene Sora now: the next scene's may reuse a handle
         for (std::uint32_t& h : g_sceneDone) h = 0;
@@ -163,14 +171,14 @@ void FieldFrame() {
         g_player = head;
         g_playerWork = Work(head);
         Set(head, OurPattern());
-        if (g_logs++ < 100) Log("crown: our Sora: %s", OurPattern() == kGold ? "gold crown" : "no crown");
+        if (g_logs++ < 100) Log("crown: our Sora: %s", Name(OurPattern()));
     }
     std::uintptr_t copy = PuppetCloneActor();
     if (copy && (copy != g_copy || Work(copy) != g_copyWork) && Work(copy)) {
         g_copy = copy;
         g_copyWork = Work(copy);
         Set(copy, TheirPattern());
-        if (g_logs++ < 100) Log("crown: the other player's Sora copy: %s", TheirPattern() == kGold ? "gold crown" : "no crown");
+        if (g_logs++ < 100) Log("crown: the other player's Sora copy: %s", Name(TheirPattern()));
     }
 }
 
@@ -186,16 +194,14 @@ void CrownInit(bool host) {
                         reinterpret_cast<void**>(&g_realPick), "crown pick") &&
            HookFunction(kSeqPart, kSeqPartBytes, sizeof(kSeqPartBytes), reinterpret_cast<void*>(HookSeqPart),
                         reinterpret_cast<void**>(&g_realSeqPart), "cutscene SeqPart");
-    Log("crown: %s", g_on ? (host ? "on: our Sora (host) gold, the friend's none"
-                                  : "on: the host's Sora gold, ours (friend) none")
-                          : "OFF: a hook failed");
+    Log("crown: %s", g_on ? "on: the host's Sora gold where Roxas can't be shown, else the game's own (its Proofs)" : "OFF: a hook failed");
 }
 
 void CrownFrame() {
     if (!g_on) return;
     __try {
         FieldFrame();
-        SceneFrame();
+        if (!SoloCopyRoxasShown()) SceneFrame();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }

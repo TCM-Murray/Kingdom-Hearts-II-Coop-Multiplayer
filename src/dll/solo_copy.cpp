@@ -466,6 +466,9 @@ std::uint32_t SoloCopySceneTwinOf(std::uint32_t objId) {
     return TwinInstalled(kTwins[0][0]) != kTwins[0][0] ? TwinInstalled(objId) : objId;
 }
 std::uint32_t SoloCopySoraOf(std::uint32_t objId) { return SoraOf(objId); }
+bool SoloCopyRoxasShown() {
+    return g_twinMode != 0 && (AvatarLinkIsHost() ? TwinInstalled(kTwins[0][0]) != kTwins[0][0] : ClientLookOn());
+}
 
 void LookNote(int reason, const char* text) {
     if (g_lookNote != reason) Log("client look: %s", text);
