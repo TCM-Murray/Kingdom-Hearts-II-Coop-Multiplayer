@@ -115,7 +115,8 @@ constexpr std::uintptr_t kMissionTask = 0x3F4860;  // () per frame: mission gaug
 constexpr std::uint8_t kMissionTaskBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8};
 // The friend's held ending waits for the host's END while the link is up (PeerConnected); the host answers END_NO at
 // once when this fight isn't running there. This cap only ends a wait the host never answers (logged). The old 2 s
-// ran the friend's own ending under lag, a split (TODO 8.11; 6.3).
+// ran the friend's own ending under lag, a split (TODO 8.11; 6.3). Not in a song: there the host is silent until its own
+// ends, and the first one waits for Cross at each text, so the two can end far apart (review 2026-12-24).
 constexpr ULONGLONG kEndCapMs = 10000;
 
 // Accepted events (5.4).
@@ -246,6 +247,7 @@ struct EndOrder {
     bool valid;
     std::uint16_t gimmick, gimmickInstance;  // friend: the host's last gimmick (its END's)
 } g_endOrder {};
+bool g_songTry = false;  // one of Atlantica's songs has played since this room's load
 // Friend: our own ending, held while we wait for the host.
 struct HeldEnd {
     Place where;
@@ -703,9 +705,11 @@ void SetLastGimmick(const EndOrder& order) {
 void __fastcall HookMissionTask() {
     __try {
         Place here = Here();
-        // Not under a playing song: the ending's own scene started over it crashed the host (L1992). Any other scene may end in
-        // a room load, which would drop a waiting order and with it the mission's end (review 2026-12-24).
-        const bool song = ReadExe<std::uint8_t>(game::kSongFlag) && ReadExe<std::int32_t>(game::kSceneState) == 3;
+        // Not before a song's scene is gone: the ending's own scene started over it crashed the host (L1992), and it still
+        // stands some frames after its last note. Any other scene may end in a room load, which would drop a waiting order
+        // and with it the mission's end (review 2026-12-24).
+        if (ReadExe<std::uint8_t>(game::kSongFlag)) g_songTry = true;
+        const bool song = g_songTry && ReadExe<std::uintptr_t>(game::kCurrentEvent) != 0;
         if (g_endOrder.valid && !song) {
             EndOrder order = g_endOrder;
             g_endOrder.valid = false;
@@ -731,7 +735,8 @@ void __fastcall HookMissionTask() {
             ULONGLONG now = GetTickCount64();
             if (!SamePlace(g_heldEnd.where, here) || FollowOwesReload()) {
                 g_heldEnd.valid = false;
-            } else if (g_heldEnd.refused || !PeerConnected() || (!g_endOrder.valid && now - g_heldEnd.since > kEndCapMs)) {
+            } else if (g_heldEnd.refused || !PeerConnected() ||
+                       (!g_songTry && !g_endOrder.valid && now - g_heldEnd.since > kEndCapMs)) {
                 HeldEnd held = g_heldEnd;
                 g_heldEnd.valid = g_endOrder.valid = false;  // an order waiting for a song would end it a second time
                 g_endedAt = here;
@@ -1282,7 +1287,7 @@ void SceneSyncFrame() {
     if (loading) {
         g_fired.valid = g_allowed.valid = g_peerArea.valid = g_calledOff = false;
         g_sentEnd.valid = g_endedValid = g_endOrder.valid = g_heldEnd.valid = false;
-        g_failDropped = false;
+        g_failDropped = g_songTry = false;
     }
     // Friend, after a left-out failure: our stopped mission script may lock again (its other signals), so the lock
     // stays undone there until the host's ending has run here (g_endedValid) or we leave.
@@ -1378,6 +1383,7 @@ void SceneSyncOnPacket(const char* buf, int n) {
                 }
                 return;
             }
+            if (g_songTry) return;  // the host's score decides a song (DECISIONS): its own ending answers the friend's asks
             g_endOrder = {where, p.group, p.settings, true};
             Log("scene sync: the friend's fight ended first (%s, argument %u): ending ours the same way",
                 kEnds[p.group].name, p.settings);
