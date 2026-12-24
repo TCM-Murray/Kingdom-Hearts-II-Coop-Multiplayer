@@ -1366,7 +1366,9 @@ void ApplyEnemy(LocalEnemy& le) {
         le.lastMotion = static_cast<int>(e.motion);
     }
     // The host's motion clock, when ours plays the same motion of its own set and has drifted (your pick: every
-    // enemy, only when off, so normal animations don't stutter).
+    // enemy, only when off, so normal animations don't stutter). Not in a blend: the clock counts that first. Nor while
+    // only the host's world stands still (its save menu, a Talk's list): ours walk on the spot, and set back every 11
+    // frames each walker played its step sound over and over (TODO 1.424).
     const Sample* s = SampleAt(*r, playback);
     if (!le.killed && s && s->e.motion == e.motion && !(e.flags & kFlagOtherBank) &&
         ReadAt<std::int32_t>(le.actor + game::kActorMotion) == static_cast<std::int32_t>(e.motion) &&

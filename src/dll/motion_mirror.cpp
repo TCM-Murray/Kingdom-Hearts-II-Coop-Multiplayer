@@ -1379,6 +1379,7 @@ std::uint32_t BodyPart(std::uintptr_t body, std::uintptr_t inst) {
 // Research, log only, off by default. KH2COOP_HIT_FX_TRACE=1 (TODO 1.304): every hit effect made (exe+0x3F6410) and
 // each hit record on our Sora or the copy, whose +0x30 names the effect exe+0x3D1B40 made for it (L2150).
 // KH2COOP_STEP_TRACE=1 (TODO 1.246): each step sound call (exe+0x3B4FC0, L1570) and every sound played at a Sora.
+// The step sound's hook is always on: the copy never plays the stop scuff (TODO 1.424).
 constexpr std::uintptr_t kStepSound = 0x3B4FC0;  // (actor, step id): a frame trigger 2's footstep
 constexpr std::uint8_t kStepSoundBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56};
 constexpr std::uintptr_t kPlaySound = 0x1DE150;  // (row * 1000 + entry, place): a sound at a place
@@ -1427,7 +1428,10 @@ void TraceHitEffect(std::uintptr_t inst, std::uint64_t mask, const float* place,
 }
 
 void __fastcall HookStepSound(std::uintptr_t actor, std::uint32_t step) {
-    if (g_stepLogs < 4000) {
+    // The stop scuff (F1191): the game plays it on each frame a walk or run has speed 0. The copy's motion comes from the
+    // other game and its speed doesn't: in a Talk (its held step is skipped, F1577) its run scuffed on every frame (1.424).
+    if (step == 8 && actor && actor == PuppetCloneActor()) return;
+    if (g_stepTrace && g_stepLogs < 4000) {
         ++g_stepLogs;
         __try {
             Log("step trace: %s, step %u, motion %d, turn %u, speed %.1f, from exe+0x%X", TraceWho(actor), step,
@@ -2965,9 +2969,9 @@ void MotionMirrorInit(bool host) {
         g_clashFx = g_clashLog = false;
     Log("motion mirror: clash sparks (TODO 1.388): %s%s%s", g_clashFx ? "the host's sent, the friend's own with a host enemy not drawn" : "each game's own",
         g_clashLog ? "; logged (KH2COOP_CLASH_LOG)" : "", g_testClashMiss ? "; TEST: the friend finds no effect set" : "");
-    g_stepTrace = EnvInt("KH2COOP_STEP_TRACE", 0) == 1 &&
-                  HookFunction(kStepSound, kStepSoundBytes, sizeof(kStepSoundBytes), reinterpret_cast<void*>(HookStepSound),
-                               reinterpret_cast<void**>(&g_realStepSound), "step sound (research)") &&
+    g_stepTrace = HookFunction(kStepSound, kStepSoundBytes, sizeof(kStepSoundBytes), reinterpret_cast<void*>(HookStepSound),
+                               reinterpret_cast<void**>(&g_realStepSound), "step sound (the copy's stop scuff, TODO 1.424)") &&
+                  EnvInt("KH2COOP_STEP_TRACE", 0) == 1 &&
                   HookFunction(kPlaySound, kPlaySoundBytes, sizeof(kPlaySoundBytes), reinterpret_cast<void*>(HookPlaySound),
                                reinterpret_cast<void**>(&g_realPlaySound), "sound at a place (research)");
     if (g_hitFxTrace || g_stepTrace)
