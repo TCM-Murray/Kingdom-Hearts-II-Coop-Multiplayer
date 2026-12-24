@@ -645,6 +645,11 @@ void EndCommand(int slot, std::uint64_t* args) {
             kEnds[slot].name, arg);
         return;
     }
+    if (FollowOwesReload()) {
+        Log("scene sync: our mission script asked for %s (argument %u) in a try the host has started over: left out "
+            "(TODO 5.28)", kEnds[slot].name, arg);
+        return;
+    }
     if (slot == kFailedSlot) {
         static std::uint64_t lastLog = 0;
         if (MissionSyncHostOwnsHere()) {
@@ -720,7 +725,7 @@ void __fastcall HookMissionTask() {
         }
         if (!g_host && g_heldEnd.valid) {
             ULONGLONG now = GetTickCount64();
-            if (!SamePlace(g_heldEnd.where, here)) {
+            if (!SamePlace(g_heldEnd.where, here) || FollowOwesReload()) {
                 g_heldEnd.valid = false;
             } else if (g_heldEnd.refused || !PeerConnected() || now - g_heldEnd.since > kEndCapMs) {
                 HeldEnd held = g_heldEnd;

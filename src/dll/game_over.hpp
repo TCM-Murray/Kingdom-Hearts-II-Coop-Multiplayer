@@ -12,6 +12,7 @@ void GameOverSyncOnPeerRestart();                // the other game restarted: it
 // Our load screen is (or was within the last second) open over the Game Over menu: a room change asked for
 // now is the save our player picked there (follow.cpp lets it through the door lock).
 bool GameOverLoadScreenOpen();
+bool GameOverSyncPausePick();  // friend: the host's Retry / Quit from its pause hasn't run in our game yet
 bool GameOverAlone();  // our player chose alone at a Game Over (TODO 1.441), until our Sora is back in play
 // A mission's Retry / Quit Game Over needs both players' pick (TODO 1.228).
 bool GameOverSyncBothPick();  // such a Game Over may be opening now: its menu gets our line (link_menu.cpp)

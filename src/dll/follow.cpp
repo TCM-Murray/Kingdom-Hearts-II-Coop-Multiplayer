@@ -172,6 +172,11 @@ std::uint64_t g_pendingFrame = 0;
 // reload it again until the host's location or programs change (no loops).
 bool g_givenUp = false;
 std::uint64_t g_lastBlockLog = 0;
+// A try behind (TODO 1.214): the host starts our room over in the same version (a Retry, a Continue), which looks like
+// 'already there'. It is a new try when the host was in this room with us since our last load (g_shared), unless our
+// own game made that load first (g_ahead: its scene ended sooner). Until our reload starts, g_owed.
+constexpr std::uint64_t kSharedFrames = 60;  // both here this long: past the moment both games arrive
+bool g_shared = false, g_ahead = false, g_owed = false;
 // The chest item window (game::kTreasureInfo, TODO 1.167): since when it's been up, 0 = it isn't.
 constexpr std::uint64_t kWindowFrames = 600;
 constexpr const char* kItemWindowReason = "our item window is up";
@@ -301,6 +306,11 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
     }
     bool sameRoom = p->world == world && p->room == room;
     bool hostRoom = p->world == g_hostWorld && p->room == g_hostRoom;
+    // Ours goes first only while the host is still in our version: a host whose scene ended before ours has loaded already,
+    // and the flag left on made its next Retry read as 'already there' (review 2026-12-24).
+    if (sameRoom && !g_owed && hostRoom && (g_hostPrograms[0] == 0xFFFF || !OurProgramsDiffer()) &&
+        ReadExe<std::uint8_t>(game::kInField) != 0)
+        g_ahead = true;
     // A scene's own move at its end (frozen 3, no menu, in the field; F538) into this room again (F536): while the
     // host is still in our version it waits for the host's load of this room (ReplayRefusedMove), TODO 5.23.
     if (g_follow && sameRoom && ReadExe<std::uint8_t>(game::kInField) != 0 && ReadExe<std::uint32_t>(kFrozenGroups) == 3 &&
@@ -588,6 +598,9 @@ void FollowOnHostLocation(std::uint8_t world, std::uint8_t room, std::uint8_t do
     if (world != g_hostWorld || room != g_hostRoom || hasActor != g_hostHasActor ||
         std::memcmp(programs, g_hostPrograms, sizeof(g_hostPrograms)) != 0) {
         if (world != g_hostWorld || room != g_hostRoom) TrailAdd(world, room);
+        if (world != g_hostWorld || room != g_hostRoom ||
+            std::memcmp(programs, g_hostPrograms, sizeof(g_hostPrograms)) != 0)
+            g_shared = g_ahead = g_owed = false;
         g_hostWorld = world;
         g_hostRoom = room;
         g_hostDoor = door;
@@ -659,6 +672,8 @@ void FollowDebugWarp(std::uint8_t world, std::uint8_t room, std::uint8_t door, s
         room, door, map, btl, evt, g_follow ? " (friend side: following the host takes us back to its room)" : "");
 }
 
+bool FollowOwesReload() { return g_owed; }
+
 bool FollowRoomChangeStarting() { return MoveOnItsWay(); }
 
 void FollowHoldRoomChanges(bool hold) {
@@ -691,6 +706,8 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     std::memcpy(g_hostPrograms, programs, sizeof(g_hostPrograms));
     g_hostSince = g_frame;
     g_givenUp = false;
+    const bool ahead = g_ahead;
+    g_ahead = false;
     if (ReplayRefusedMove(world, room, true)) return 1;  // our own event's move to the same room, a moment ago
     std::uint8_t ourWorld = ReadExe<std::uint8_t>(game::kNow), ourRoom = ReadExe<std::uint8_t>(game::kNow + 1);
     bool sameRoom = world == ourWorld && room == ourRoom;
@@ -709,9 +726,19 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
         *why = "a follow request is still running";
         return 0;
     }
-    if (sameRoom && (programs[0] == 0xFFFF || !OurProgramsDiffer())) return 2;
+    if (sameRoom && (programs[0] == 0xFFFF || !OurProgramsDiffer())) {
+        if (!g_owed && (!g_shared || ahead || world == game::kWorldMap)) return 2;
+        if (!g_owed)
+            Log("follow: the host starts 0x%02X/0x%02X over (programs %u/%u/%u) and was in it with us: ours is a try "
+                "behind until it loads too (TODO 1.214)", world, room, programs[0], programs[1], programs[2]);
+        g_owed = true;
+        if (GameOverSyncPausePick()) {
+            *why = "the host's pick runs first";
+            return 4;
+        }
+    }
     if ((*why = NotSafeReason()) != nullptr)
-        return ReadExe<std::uint32_t>(kFrozenGroups) != 0 ? 3 : *why == kItemWindowReason ? 4 : 0;
+        return ReadExe<std::uint32_t>(kFrozenGroups) != 0 ? 3 : *why == kItemWindowReason || g_owed ? 4 : 0;
     LocationPacket p {};
     p.world = world;
     p.room = room;
@@ -738,6 +765,7 @@ void FollowFrame() {
         g_asked.valid = false;  // the asked-for load has started
         g_skipLoaded = true;
         if (g_refused.valid && g_refused.shortWait) g_refused.valid = false;  // TODO 1.310: a load replaced it
+        g_shared = g_owed = false;
     }
     DebugWarpFrame();
     GummiProbe();
@@ -763,6 +791,11 @@ void FollowFrame() {
         Request(&q, g_refused.fade, g_refused.mode, g_refused.flag, g_refused.extra);
     }
     std::uint8_t world = ReadExe<std::uint8_t>(game::kNow), room = ReadExe<std::uint8_t>(game::kNow + 1);
+    if (LinkLost())
+        g_shared = false;
+    else if (ReadExe<std::uint8_t>(game::kInField) != 0 && g_frame - g_hostSeenFrame < 120 && g_hostWorld == world &&
+             g_hostRoom == room && !OurProgramsDiffer() && g_frame - g_hostSince > kSharedFrames)
+        g_shared = true;
     // Only after a load: when the skip arrives we're often in the host's room already, in the scene
     // whose chain is about to move us.
     if (g_frame < g_skipUntil && g_skipLoaded && ReadExe<std::uint8_t>(game::kInField) != 0 && world == g_hostWorld &&
@@ -815,7 +848,8 @@ void FollowFrame() {
     // the Bailey fight 80 s after the host closed its game).
     if (!HostPresent() || g_frame - g_hostSince < 30) return;
     bool sameRoom = g_hostWorld == world && g_hostRoom == room;
-    if (sameRoom && (g_givenUp || g_hostPrograms[0] == 0xFFFF || !OurProgramsDiffer())) return;
+    if (sameRoom && !g_owed && (g_givenUp || g_hostPrograms[0] == 0xFFFF || !OurProgramsDiffer())) return;
+    if (g_owed && GameOverSyncPausePick()) return;  // the game's own Retry loads it
     if (MoveOnItsWay()) return;  // our game's own room change: let its load start first
     if (const char* why = NotSafeReason()) {
         if (g_frame - g_lastBlockLog > 300) {

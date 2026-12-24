@@ -22,6 +22,9 @@ const char* FollowNotSafeNow();
 // Reloads our room (same door and programs) if it can now (in the field, no menu or cutscene; a fight starts
 // over); false with the reason otherwise.
 bool FollowReloadRoom(const char** why);
+// The host started our room over and our game hasn't loaded it again yet: its fight or song is the old try, and
+// nothing it ends counts (TODO 1.214, 5.28).
+bool FollowOwesReload();
 // A room change was asked for (by us or, where RequestTransition is hooked, by the game) and its load hasn't
 // started yet. A second request, or the soft reset, now would crash the game.
 bool FollowRoomChangeStarting();

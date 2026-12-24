@@ -45,6 +45,7 @@
 #include "common.hpp"
 #include "follow.hpp"
 #include "game.hpp"
+#include "link_watch.hpp"
 #include "load_barrier.hpp"
 #include "puppet.hpp"
 
@@ -134,7 +135,8 @@ ULONGLONG g_fHeard = 0, g_fHoldSince = 0, g_fAnswered = 0;
 
 bool FriendInField() {
     PeerPose p;
-    return AvatarLinkPeerNow(p) && p.hasActor && p.world != 0xFF;
+    // A silence isn't 'gone' (LinkWaits): one at the load's start meant the friend was never told of it.
+    return (LinkWaits() ? AvatarLinkPeerLast(p) : AvatarLinkPeerNow(p)) && p.hasActor && p.world != 0xFF;
 }
 
 void HostRelease(const char* why) {
@@ -240,20 +242,20 @@ void FriendFrame() {
         const char* why = nullptr;
         ULONGLONG waited = GetTickCount64() - g_fAnswered;
         int r = FollowLoadNow(g_fDest.world, g_fDest.room, g_fDest.door, g_fDest.programs, &why);
-        if (r == 4 && waited < static_cast<ULONGLONG>(g_maxHoldMs)) return;
+        if ((r == 4 || r == 3) && waited < static_cast<ULONGLONG>(g_maxHoldMs)) return;
         g_fWindow = false;
         if (r == 1) {
-            Log("load barrier: our item window is gone after %llu ms: loading it now (load #%u)",
+            Log("load barrier: we can load now, after %llu ms: loading it (load #%u)",
                 static_cast<unsigned long long>(waited), g_fSeq);
         } else if (r == 2) {
             Send(kReady, g_fSeq, g_fDest);
             g_fGo = true;
-            Log("load barrier: our item window is gone; we're already there (load #%u)", g_fSeq);
+            Log("load barrier: nothing holds us any more; we're already there (load #%u)", g_fSeq);
         } else {
             g_fAnswer = kNack;
             g_fGo = true;
             Send(kNack, g_fSeq, g_fDest);
-            Log("load barrier: can't follow after our item window (%llu ms): %s; the host goes in alone",
+            Log("load barrier: can't follow after a wait of %llu ms: %s; the host goes in alone",
                 static_cast<unsigned long long>(waited), why ? why : "?");
         }
     }
@@ -295,8 +297,8 @@ void FriendOnLoading(const Packet& p) {
         g_fAnswer = kAck;
         g_fWindow = true;
         Send(kAck, g_fSeq, g_fDest);
-        Log("load barrier: the host is loading world 0x%02X room 0x%02X (load #%u) while our item window is up: "
-            "the host waits while it ends (up to %d ms)", d.world, d.room, p.seq, g_maxHoldMs);
+        Log("load barrier: the host is loading world 0x%02X room 0x%02X (load #%u): %s: "
+            "the host waits while it ends (up to %d ms)", d.world, d.room, p.seq, why ? why : "?", g_maxHoldMs);
         return;
     }
     if (r == 3) {

@@ -122,6 +122,7 @@ std::uint64_t g_blockFrame = 0;      // when our buttons were last blocked
 // shortcut: 10 frames guessed for a held Cross to read as let go before ours counts as a press. Real state: the
 // pad's pressed bits. TODO 8.11.
 constexpr std::uint64_t kReleaseFrames = 10;
+constexpr std::uint64_t kPauseRowFrames = 60;  // pause sync closes a pause that has a Continue well before this
 bool g_testNoList = false;           // KH2COOP_TEST_GO_NO_LIST=1 (bench only): the list read is never seen, as with no hook
 std::uint64_t g_readyLogged = 0;     // the menu (its g_menuSince) whose first list read was logged
 
@@ -172,20 +173,25 @@ void __fastcall HookChoice(int option) {
     g_realChoice(option);
 }
 
+const char* OptionName(std::int32_t option);
+
 // The pause's Retry / Quit run this too.
 void __fastcall HookMissionChoice(int kind) {
     // The friend's own Retry / Quit in the pause is not run while the host is connected (your pick 2026-11-16, TODO
     // 1.219): run in its game only, it ended its mission in a room our door lock kept it in, and the host's next round
     // crashed its game (F659). The row then ends as the pause's Continue does. The host's pause choice reaches us
     // through g_realMissionChoice, and at the Game Over menu the press is the host's choice too: neither comes here.
-    if (g_on && !g_host && !g_atMenu && LinkMenuOn() && g_peerMs && AvatarLinkNowMs() - g_peerMs < kHostGoneMs) {
+    const bool hostsPick = GameOverSyncPausePick() && kind == (g_pendingOption & ~kFromPause);  // our press of its row
+    if (g_on && !g_host && !g_atMenu && !hostsPick && LinkMenuOn() && g_peerMs &&
+        AvatarLinkNowMs() - g_peerMs < kHostGoneMs) {
         Log("game over: our player chose %s in the pause: not run, only the host's choice counts while it is "
             "connected", kind == kOptionRetry ? "Retry" : kind == kOptionQuit ? "Quit" : "a mission row");
         LinkMenuPauseContinue();
         return;
     }
     Log("game over: our player chose the mission's row kind %d%s", kind, g_atMenu ? "" : " (in the pause)");
-    if (g_atMenu) g_pending = false;  // the row ran: no press of ours is owed at this menu
+    if (hostsPick) Log("game over: the host chose %s in its pause: ours does the same", OptionName(kind));
+    if (g_atMenu || hostsPick) g_pending = false;  // the row ran: no press of ours is owed at this menu
     if (g_on && g_host && kind != g_go) HostChose(g_atMenu ? kind : kind | kFromPause);  // g_go: already sent
     g_realMissionChoice(kind);
 }
@@ -310,6 +316,8 @@ int GameOverSyncListInput(std::uintptr_t list, int row) {
     return -1;  // held: the menu stays up and usable
 }
 
+bool GameOverSyncPausePick() { return g_on && !g_host && g_pending && (g_pendingOption & kFromPause); }
+
 bool GameOverAlone() { return g_alone; }
 
 bool GameOverLoadScreenOpen() {
@@ -405,9 +413,20 @@ void GameOverSyncFrame() {
             Log("game over: the host's choice wasn't used (we weren't at the Game Over menu)");
         }
     }
-    if (g_pending && (g_pendingOption & kFromPause)) {
+    if (GameOverSyncPausePick()) {
+        std::uint8_t menu = 0xFF;
+        const int downs = ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu != 0xFF
+                              ? DownsTo(g_pendingOption & ~kFromPause) : -1;
         if (atMenu) {
             g_pendingOption &= ~kFromPause;  // our Game Over menu is up: its row, as for any choice
+        } else if (ReadExe<std::uint8_t>(game::kInField) == 0) {
+            g_pending = false;  // a load has started: running the pick after it would start the room over twice
+        } else if (downs >= 0) {
+            // Our pause is up too. A song's has no Continue (F781), so pause sync can't close it: its own row is pressed.
+            if (g_frame - g_pendingSince > kPauseRowFrames && g_frame - g_stepFrame >= 20) {
+                g_stepFrame = g_frame;
+                InputInject(downs > 0 ? kDown : kCross, 3);
+            }
         } else if (!FollowNotSafeNow()) {  // else next frame (our own pause may still be closing)
             std::int32_t kind = g_pendingOption & ~kFromPause;
             g_pending = false;
