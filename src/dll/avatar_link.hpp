@@ -83,6 +83,7 @@ struct LinkDiag {
     std::uint16_t otherVersion;     // the last peer packet from another build (ignored): its link version and build,
     std::uint32_t otherBuild;       // and how long ago it came (0xFFFFFFFF = never)
     std::uint32_t otherBuildAgeMs;
+    bool setUp;              // PEER is set and valid (kh2coop.ini found and read)
     bool noCode, wrongCode;  // UDP: our JOIN_CODE is missing; someone with another one asked in the last 3 s
 };
 void AvatarLinkDiag(LinkDiag& out);

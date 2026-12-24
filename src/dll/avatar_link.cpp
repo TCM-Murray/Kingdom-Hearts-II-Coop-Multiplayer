@@ -98,7 +98,7 @@ constexpr Feature kFeatures[] = {
     {"KH2COOP_MIRROR_MOTIONS", 1}, {"KH2COOP_MISSION_SYNC", 1}, {"KH2COOP_MICKEY_SYNC", 1},
     {"KH2COOP_STORY_SYNC", 1}, {"KH2COOP_COPY_BLADE", 1}, {"KH2COOP_PEER_SORA", 1}, {"KH2COOP_COPY_SHEET", 1},
     {"KH2COOP_LIMIT_FX_SCRIPT", 0}, {"KH2COOP_FORM_FX_SHOTS", 0}, {"KH2COOP_LIMIT_FX_MOVES", 0},
-    {"KH2COOP_NO_ENEMY_LIMIT", 0}, {"KH2COOP_DIRECT_COPY", 0},
+    {"KH2COOP_NO_ENEMY_LIMIT", 0}, {"KH2COOP_DIRECT_COPY", 0}, {"KH2COOP_GUMMI_SHIP_TEST", 0},
 };
 #pragma pack(push, 1)
 struct FeaturesPacket {
@@ -963,7 +963,11 @@ void OnHello(const char* buf, int n, const sockaddr_in& from) {
         taken = true;
         return;
     }
-    if (!SameBuild(h.version, h.build)) return;
+    if (!SameBuild(h.version, h.build)) {
+        // The Client hears nothing else from a Host of another build: tell it ours, so its F3 names the cause too.
+        if (g_learnPeer && g_key.Check(h) != link_key::Heard::kWrongCode) SendHello(from, g_key.Say(kVersion, g_build));
+        return;
+    }
     const link_key::Heard heard = g_key.Check(h);
     if (heard == link_key::Heard::kWrongCode) {
         g_wrongCodeMs = NowMs() | 1;
@@ -1523,7 +1527,7 @@ void AvatarLinkDiag(LinkDiag& out) {
     out = LinkDiag {g_isHost, g_steam, LinkUp() && PeerKnown(), g_sendSeq, g_remote.received, g_remote.lost,
                     g_remote.late, static_cast<int>(maxOff - minOff), g_interpMs, g_rttMs, AvatarLinkPeerAgeMs(),
                     g_remote.last.world, g_remote.last.room, g_build, g_otherVersion, g_otherBuild,
-                    g_otherSeen ? NowMs() - g_otherBuildMs : 0xFFFFFFFFu, g_noCode,
+                    g_otherSeen ? NowMs() - g_otherBuildMs : 0xFFFFFFFFu, g_setUp, g_noCode,
                     g_wrongCodeMs && NowMs() - g_wrongCodeMs < 3000};
 }
 

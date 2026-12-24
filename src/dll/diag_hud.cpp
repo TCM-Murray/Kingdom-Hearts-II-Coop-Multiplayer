@@ -115,6 +115,9 @@ void Gather() {
         if (otherBuild) {
             accent = kBad;
             Add(kBad, L"Connection: refused (different builds)");
+        } else if (!l.setUp) {
+            accent = kBad;
+            Add(kBad, L"Connection: off (no usable kh2coop.ini)");
         } else if (l.noCode) {
             accent = kBad;
             Add(kBad, L"Connection: off (no JOIN_CODE in kh2coop.ini)");
@@ -124,7 +127,7 @@ void Gather() {
         } else if (waiting) {
             accent = kWarn;
             Add(kWarn, L"Connection: waiting for the other player");
-            if (!l.steam) Add(kGrey, L"(both PCs need the same JOIN_CODE)");
+            Add(kGrey, l.steam ? L"(both PCs on Steam; the Client uses Join Game)" : L"(both PCs: PEER=local, the same JOIN_CODE)");
         } else {
             accent = Worst(Worst(ageColor, lossColor), Worst(pingColor == kGrey ? kGood : pingColor, jitterColor));
             Add(accent, L"Connection: %s", accent == kBad ? (l.peerAgeMs > 2000 ? L"LOST" : L"BAD")
@@ -180,6 +183,13 @@ BOOL CALLBACK FindGame(HWND hwnd, LPARAM) {
     return FALSE;
 }
 
+HFONT PanelFont() {
+    return CreateFontW(-g_fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+}
+
+int BarWidth() { return (std::max)(3, g_fontHeight / 5); }
+
 void Place() {
     if (!g_game || !IsWindow(g_game)) {
         g_game = nullptr;
@@ -201,11 +211,23 @@ void Place() {
     POINT origin {0, 0};
     ClientToScreen(g_game, &origin);
     g_fontHeight = (std::max)(14, static_cast<int>(client.bottom / 48));
+    HDC dc = GetDC(g_panel);
+    HFONT font = PanelFont();
+    HGDIOBJ oldFont = SelectObject(dc, font);
+    LONG widest = 0;
     AcquireSRWLockShared(&g_lock);
     int lines = g_lineCount;
+    for (int i = 0; i < lines; ++i) {
+        SIZE s {};
+        GetTextExtentPoint32W(dc, g_lines[i].text, static_cast<int>(std::wcslen(g_lines[i].text)), &s);
+        widest = (std::max)(widest, s.cx);
+    }
     ReleaseSRWLockShared(&g_lock);
+    SelectObject(dc, oldFont);
+    DeleteObject(font);
+    ReleaseDC(g_panel, dc);
     int pad = g_fontHeight / 2, lineHeight = g_fontHeight + g_fontHeight / 5;
-    int width = g_fontHeight * 20, height = pad * 2 + (std::max)(1, lines) * lineHeight;
+    int width = (std::max)(g_fontHeight * 20, BarWidth() + pad * 2 + static_cast<int>(widest)), height = pad * 2 + (std::max)(1, lines) * lineHeight;
     int x = origin.x + g_fontHeight, y = origin.y + (client.bottom - height) / 2;
     SetWindowPos(g_panel, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(g_panel, nullptr, FALSE);
@@ -230,12 +252,11 @@ void Paint(HWND hwnd) {
     for (int i = 0; i < count; ++i) lines[i] = g_lines[i];
     accent = g_accent;
     ReleaseSRWLockShared(&g_lock);
-    RECT bar {0, 0, (std::max)(3, g_fontHeight / 5), r.bottom};
+    RECT bar {0, 0, BarWidth(), r.bottom};
     HBRUSH accentBrush = CreateSolidBrush(accent);
     FillRect(mem, &bar, accentBrush);
     DeleteObject(accentBrush);
-    HFONT font = CreateFontW(-g_fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    HFONT font = PanelFont();
     HGDIOBJ oldFont = SelectObject(mem, font);
     SetBkMode(mem, TRANSPARENT);
     int pad = g_fontHeight / 2, lineHeight = g_fontHeight + g_fontHeight / 5;
