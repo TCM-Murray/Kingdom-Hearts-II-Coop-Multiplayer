@@ -136,6 +136,7 @@ HANDLE Opened(HANDLE h, const wchar_t* original, const wchar_t* used, DWORD acce
 // so each start read full screen again (user 2026-10-06: one of the two test copies stayed full screen).
 // With the setting, the first read seeds the sandbox with a copy in that mode; the real file is never written.
 int g_displayMode = 0;
+int g_frameRate = 0;  // KH2COOP_FRAME_RATE=<n>, benches: the settings' u8 at +0x1E in that copy (0 = as the real file)
 
 bool IsSettingsFile(const wchar_t* path) {
     const wchar_t* name = path;
@@ -151,19 +152,22 @@ void SeedSettingsWithDisplayMode(const wchar_t* real, const wchar_t* sandbox) {
     DWORD size = 0;
     BOOL read = ReadFile(in, data, sizeof(data), &size, nullptr);
     CloseHandle(in);
-    if (!read || size < 0x1E || std::memcmp(data, "SET-", 4) != 0) {
+    if (!read || size < 0x1F || std::memcmp(data, "SET-", 4) != 0) {
         Log("save guard: settings file not as expected (%lu bytes); display mode left alone", size);
         return;
     }
     unsigned old = data[0x18] | data[0x19] << 8;
     data[0x18] = static_cast<unsigned char>(g_displayMode);
     data[0x19] = 0;
+    const unsigned rate = data[0x1E];
+    if (g_frameRate > 0) data[0x1E] = static_cast<unsigned char>(g_frameRate);
     HANDLE out = o_CreateFileW(sandbox, GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
     if (out == INVALID_HANDLE_VALUE) return;
     DWORD written = 0;
     WriteFile(out, data, size, &written, nullptr);
     CloseHandle(out);
-    Log("save guard: settings read from a sandbox copy with display mode %d (real file: %u)", g_displayMode, old);
+    Log("save guard: settings read from a sandbox copy with display mode %d (real file: %u), frame rate %u (real file: %u)",
+        g_displayMode, old, data[0x1E], rate);
 }
 
 // Path to use for reading `path` (sandbox copy if this session wrote one).
@@ -342,6 +346,7 @@ void InstallSaveGuard(bool forced) {
     DeleteOldSandboxes(g_sandbox);  // before our hooks: plain file functions
     swprintf_s(slash + 1, MAX_PATH - (slash + 1 - g_sandbox), L"save_sandbox_%lu\\", GetCurrentProcessId());
     g_displayMode = EnvInt("KH2COOP_DISPLAY_MODE", 0);
+    g_frameRate = EnvInt("KH2COOP_FRAME_RATE", 0);
 
     MH_STATUS init = MH_Initialize();
     if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) {
