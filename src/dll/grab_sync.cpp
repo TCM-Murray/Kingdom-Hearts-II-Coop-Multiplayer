@@ -1460,9 +1460,24 @@ void RideTrace(const char* who, std::uintptr_t a, float stickSpeed, bool steered
         steered ? "steered" : "not steered", flags, stop, latch, vel[0], vel[2], place[0], place[1], place[2], motion);
 }
 
+// Either game: a script kills our Sora with no HP lost (1/209). True: the downed rule took it (it lies down, or is down).
+bool LethalScript(std::uintptr_t sora) {
+    int hp = 0;
+    const bool down = DownedInterceptDamage(sora, -9999, 0, &hp);
+    Log("grab sync: a boss's script kills our Sora outright (1/209): %s",
+        down ? "a lethal hit by the downed rule, not a Game Over" : "the other player isn't up: a real death");
+    return down;
+}
+
 // Friend: run one of the host's grab calls on our own Sora.
 // Friend: the host's die / card call, run on our own Sora through the game's own script call (see the top).
 void ApplyPlayerCall(const Event& e) {
+    if (e.a == 1 && e.b == 209) {  // his script kills the player outright: a lethal hit here
+        const std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead);
+        if (sora && !LethalScript(sora)) PuppetApplyHp(sora, -static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot)), 0);
+        ++g_run;
+        return;
+    }
     auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(e.a, e.b));
     const char* name = WorldCensusTrapName(e.a, e.b);
     if (!fn) {
@@ -3995,6 +4010,39 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         return true;
     if (!g_on || !g_host || !CoopActive()) return false;
     if (((table == 1 && index == 309) || (table == 2 && index == 25)) && NoteStrikeHit(table, args)) return true;  // 1.387
+    // A script that kills the player outright (1/209: Marluxia's count at 0) takes no HP: the game starts its Game Over at
+    // once, with the other player still up. It counts as a lethal hit: that player goes down, in their own game (TODO 1.287).
+    // His script kills 'the player', here the nearer Sora, not the one his attack touched (its 1/309 in the same frame):
+    // the touched one it is, unless that one is protected (1/225, which his script asked about the other).
+    static struct { std::uintptr_t by, who; std::uint64_t frame; } touched {};
+    if (table == 1 && (index == 309 || index == 209)) {
+        const std::uintptr_t copy = PuppetCloneActor(), sora = ReadExe<std::uintptr_t>(game::kListHead);
+        const auto aSora = [&](std::uintptr_t x) { return x && (x == copy || x == sora); };
+        if (index == 309) {
+            const std::uintptr_t x = DecodeHandle(static_cast<std::uint32_t>(args[0]));
+            touched = {WorldCensusScriptActor(), aSora(x) ? x : 0, g_frame};
+        } else {
+            std::uintptr_t who = ActorArg(args[0]);
+            const bool other = aSora(who) && aSora(touched.who) && touched.who != who && touched.frame == g_frame &&
+                               touched.by == WorldCensusScriptActor();
+            if (other) {
+                who = touched.who;
+                std::uint64_t in[16] = {kTagAddr | HandleOf(who)};
+                const bool spared = WorldCensusCallHooked(1, 225, in) && static_cast<std::int32_t>(in[0]) == 1;
+                Log("grab sync: %s's script kills the player, but its attack touched %s: that one%s (TODO 1.287)",
+                    Model(touched.by), who == copy ? "the copy" : "our Sora", spared ? ", who is protected: nobody" : "");
+                if (spared) return true;
+            }
+            if (who && who == copy) {
+                SendPlayerCall(table, index, args);
+                return true;
+            }
+            if (who && who == sora) {
+                if (LethalScript(who)) return true;
+                if (other) return PuppetApplyHp(who, -static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot)), 0), true;
+            }
+        }
+    }
     if (table == 1 && (index == 42 || index == 43)) {  // func_obj_control_off / _on by a script (the control-off window)
         std::uintptr_t by = WorldCensusScriptActor();
         ClearVictimsOnRoomChange();
@@ -4243,6 +4291,16 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         if (!cameraName[0]) ReadName(args[1], cameraName);
         if (FollowerLogs()) Log("grab sync: follower: %s's camera '%s' runs in both games", Model(by), cameraName);
     }
+    // A camera an enemy starts on itself while control is still off from a scene that is over (that scene's script asked for
+    // it, 4/56) is what gives it back, to both players: both games. Marluxia's opening went to the friend's alone, and the
+    // host's Sora, the copy's hook thread and his counter stood still for the whole fight (TODO 1.287, 1.288).
+    if ((index == 157 || index == 219) && !both && ActorArg(args[0]) == by && !g_controlOffBy &&
+        !ReadExe<std::uintptr_t>(game::kCurrentEvent) && (ReadExe<std::uint32_t>(game::kFrozenGroups) & 3) == 3) {
+        both = true;
+        if (!cameraName[0]) ReadName(args[1], cameraName);
+        Log("grab sync: %s's camera '%s' runs in both games: control is still off from the scene before it (TODO 1.287)",
+            Model(by), cameraName);
+    }
     if (forCopy && ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) {
         forCopy = false;
         if (!both && g_ownPlayerCameras++ < 20)
@@ -4396,7 +4454,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     if (Logs())
         Log("grab sync: %s's %s %s sent to the friend%s", Model(grabber), kOpNames[e.op],
             forCopy ? "with the copy as its player" : offCopy ? "off the copy" : bothOnly ? "for both games"
-            : "on the copy", hold ? " (not run in our game)" : both ? " (run in our game too: kBothCameras)" : "");
+            : "on the copy", hold ? " (not run in our game)" : both ? " (run in our game too)" : "");
     return hold;
 }
 
