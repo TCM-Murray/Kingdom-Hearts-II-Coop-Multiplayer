@@ -7214,6 +7214,11 @@ and the crash log now, then a package; the game's version check, hiding personal
   - 279 real starts in the kept logs: the first LOAD (CO-OP) pick 16 s after the start at the earliest, median 39.5 s, 60 under 25 s; the files take about 25 s.
   - The game's own INFORMATION box ('No controller detected.', before the title's menu) held with our text, a bar and a counting percentage (throwaway DLL, 4 starts, F1624): it fades in about 5 s after the window, ignored 20 presses, and a confirm held as it closed picked nothing; the title went on. The percentage was made up: the real making has not run behind it yet.
   - Your question about the skip-intro mod: those starts had it on. One start with it moved aside (put back after): the box comes at the same moment, before the Disney and Square Enix logos; they play after it (about 21 s) and the title follows.
+  - The research's reviewer agrees: the game's own box, after the Alpha; about 150 to 220 lines. To mind when it's built (read in code, not tried):
+    - Once the files are ready, `exe+0x39C490` must answer 1 once by itself: with no controller plugged in, the box would stay with our text for ever.
+    - Today's tool makes Roxas's models before the table's rows, and the title pictures took 10.6 s: both have to move into a short early part. The 1 to 2 s for it come from a separate test program.
+    - Today's window stays for a missing .NET or missing HD pictures, and as the fallback if the hook can't go in. The tool stopped halfway, and the game closed and started again at once, each need a forced-failure run.
+    - The table can't be added later in memory: about 28 checks in our DLL refuse a row outside the game's own table (L2414).
   - What it would take: the table, stand-ins for the new names and the title's label before the game goes on (1 to 2 s estimated by the research), Roxas behind the box. Not tried: the whole chain in one start, errors in the box, a start from Steam, a slower PC.
 - **Your ask (2026-12-24), after the Alpha:** the Mushroom XIII minigames started together; talking to one starts it for that player alone.
 - **Counts (docs/DEBT_REVIEW.md section 5):** lines 62,649 (`game_files.cpp` is new), `__try` 392, hooks 202, private `Read` 0, `shortcut:` 81, no copied address.
