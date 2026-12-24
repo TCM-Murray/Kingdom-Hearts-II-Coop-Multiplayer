@@ -70,6 +70,8 @@ CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept
 // takes step 2's rules on the close-up pair. Their faces move by bones, not texture animation (F1462): each head bone
 // goes to the Sora head bone in the same part (the jaw and what hangs on it, the rest of the face, the hair) whose
 // carried vertices' centre sits nearest to its own, so his chin (Sora has none) rides the jaw and his teeth Sora's.
+// Every mesh group goes to part 0, as all of Sora's are: his eyes, hair strips and small clothes pieces are part 1, and a
+// scene that hides Sora's close-up lists parts 1 to 31 as shown, so they stayed in the air (TODO 3.37, F1564).
 // Self-check first, as in step 1. Writes <out>_closeup/ with it under Sora's close-up name, for a first look.
 var hSoraBar = ReadBar(Obj("H_EX500.mdlx"));
 var hCheck = WriteMdlx(hSoraBar, Rebind(ReadModel(hSoraBar), ReadModel(ReadBar(Obj("H_EX500.mdlx"))), i => i), null);
@@ -81,14 +83,14 @@ if (failures > 0) return 1;
 hSoraBar = ReadBar(Obj("H_EX500.mdlx"));
 var hSora = ReadModel(hSoraBar);
 var hRoxBar = ReadBar(Obj("H_EX510.mdlx"));
-var hRox = ReadModel(hRoxBar);
+var hRox = OnePart(ReadModel(hRoxBar));
 var hMap = BodyMap(hSora, hRox);
 if (failures > 0) return 1;
 FaceMap(hSora, hRox, hMap, (130, 142), (132, 158));
 if (failures > 0) return 1;
 var hTexture = Bytes(hRoxBar, Bar.EntryType.ModelTexture);
 var hFile = WriteMdlx(hSoraBar, Rebind(hSora, hRox, i => hMap[i]), new MemoryStream(hTexture));
-var hRoxSrc = ReadModel(ReadBar(Obj("H_EX510.mdlx")));
+var hRoxSrc = OnePart(ReadModel(ReadBar(Obj("H_EX510.mdlx"))));
 Console.WriteLine($"Roxas's close-up: {Extras(hRoxSrc)}");
 Verify("Roxas's close-up on Sora's", hFile, hRoxSrc, sameWeights: false);
 Kept("Roxas's close-up on Sora's", hFile, hTexture, "H_EX500.mdlx");
@@ -214,7 +216,8 @@ foreach (var (soraId, _) in closeups)
     var sameAsBase = File.ReadAllBytes(Obj(body)).SequenceEqual(File.ReadAllBytes(Obj("H_EX500.mdlx")))
                      || Bytes(cBar, Bar.EntryType.Model).SequenceEqual(Bytes(ReadBar(Obj("H_EX500.mdlx")), Bar.EntryType.Model));
     var cFile = WriteMdlx(cBar, Rebind(cSora, hRox, i => hMap[i]), new MemoryStream(hTexture)); // replaces cBar's model entry
-    Verify(twin, cFile, ReadModel(ReadBar(Obj("H_EX510.mdlx"))), sameWeights: false);
+    Verify(twin, cFile, hRoxSrc, sameWeights: false);
+    Check(Parts(ReadModel(Bar.Read(new MemoryStream(cFile)))).IsSubsetOf(Parts(cSora)), $"{twin}: a mesh group has a part Sora's close-up doesn't");
     Kept(twin, cFile, hTexture, body);
     Console.WriteLine($"{twin}: {(cFile.SequenceEqual(hFile) ? "the base build" : "its own build")}");
     if (sameAsBase) Check(cFile.SequenceEqual(hFile), $"{twin}: Sora's close-up there has the base one's model, but its build isn't the base build");
@@ -409,6 +412,13 @@ byte[] WithFace(byte[] aus, byte[] from, string name)
 Bar ReadBar(string path) => Bar.Read(new MemoryStream(File.ReadAllBytes(path)));
 Bar.Entry Entry(Bar bar, Bar.EntryType type) => bar.First(e => e.Type == type);
 ModelSkeletal ReadModel(Bar bar) => ModelSkeletal.Read(Entry(bar, Bar.EntryType.Model).Stream);
+// A mesh group's part, what a scene's SeqPart shows or hides: bits 6-10 of its attributes (L2451).
+HashSet<int> Parts(ModelSkeletal m) => m.Groups.Select(g => g.Header.AttributesBitfield >> 6 & 31).ToHashSet();
+ModelSkeletal OnePart(ModelSkeletal m)
+{
+    foreach (var g in m.Groups) g.Header.AttributesBitfield &= ~(31 << 6);
+    return m;
+}
 HashSet<int> Weighted(ModelSkeletal m) =>
     m.Groups.SelectMany(g => g.Mesh.Vertices).SelectMany(v => v.BPositions).Select(b => b.BoneIndex).ToHashSet();
 
