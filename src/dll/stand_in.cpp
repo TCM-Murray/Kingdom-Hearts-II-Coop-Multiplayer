@@ -206,6 +206,24 @@ bool SetShown(std::uintptr_t actor, bool shown) {
     }
 }
 
+// A script fades a Sora out before it turns it into a card or a die (1/19, then 1/242) and never back in: in the game a
+// new body takes its place. Our copy keeps its body, so it stayed unseen after the card (TODO 1.173, 1.419).
+void FadeBack(std::uintptr_t copy) {
+    float fade[2] = {1.0f, 0.0f};
+    auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 20));  // trap_sysobj_fadein
+    if (!fn || !InList(copy) || !ReadAny(copy + game::kActorFade, &fade[0]) || !ReadAny(copy + game::kActorFade + 4, &fade[1]) ||
+        fade[0] > 0.0f || fade[1] > 0.0f)
+        return;  // seen, or a fade in already runs (the die's own)
+    __try {
+        std::uint64_t args[16] = {kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(copy),
+                                  0x41200000};  // 10.0f frames, as the script's fade out
+        fn(args);
+        Log("stand-in: the copy was still faded out by the script: faded back in");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("stand-in: the copy's fade in failed (exception)");
+    }
+}
+
 void Forget() {
     g_body = 0;
     g_part = g_blade = 0;
@@ -415,8 +433,11 @@ void Stop(std::uintptr_t copy) {
         ShowPart(false);
         g_bodyShown = false;
     }
-    if (g_copyHidden) {
-        if (g_copyHidden == copy) SetShown(copy, true);
+    if (g_copyHidden && copy) {  // with none driven this frame it stays noted: the next driven one is shown (TODO 1.173)
+        if (g_copyHidden == copy) {
+            SetShown(copy, true);
+            FadeBack(copy);
+        }
         Log("stand-in: the copy shows as Sora again (%s)", g_copyHidden == copy ? "the peer's body is Sora's" : "copy gone");
         g_copyHidden = 0;
     }
@@ -516,7 +537,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     }
     if (g_ourBike && (!InList(g_ourBike) || ObjId(g_ourBike) != kLightCycleBike)) g_ourBike = 0;
     if (g_part && !g_ourBike) InList(0, kLightCycleBike, &g_ourBike, g_part);
-    if (g_copyHidden && g_copyHidden != copy) g_copyHidden = 0;  // that copy is gone: nothing to show again
+    if (g_copyHidden && copy && g_copyHidden != copy) g_copyHidden = 0;  // that copy is gone: nothing to show again
     if (pose && (pose->ride & 1)) {  // TODO 1.312: the other player's ride; kept in this room when a pose has none
         g_peerRide.valid = true;
         g_peerRide.euler = (pose->ride & 2) != 0;
