@@ -688,8 +688,8 @@ void FollowHoldRoomChanges(bool hold) {
 
 // Load barrier (load_barrier.cpp): the host has just started loading this room. Load it now instead
 // of waiting for the host to settle there. 1 = our load of it has started or is already running,
-// 2 = we're already there with the same programs (nothing to load), 3 = a cutscene is running (its
-// own move may take us there), 4 = our item window is up (ask again once it's gone), 0 = can't now (why says why).
+// 2 = we're already there with the same programs, or ahead after a skip (nothing to load), 3 = a cutscene is running (its
+// own move may take us there), 4 = our item window, Examine or Talk (ask again once it's gone), 0 = can't now (why).
 int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, const std::uint16_t programs[3],
                   const char** why) {
     *why = nullptr;
@@ -737,8 +737,11 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
             return 4;
         }
     }
-    if ((*why = NotSafeReason()) != nullptr)
-        return ReadExe<std::uint32_t>(kFrozenGroups) != 0 ? 3 : *why == kItemWindowReason || g_owed ? 4 : 0;
+    if ((*why = NotSafeReason()) != nullptr) {
+        // Both groups frozen: a scene. Bit 0 alone: our Examine or Talk (F698), which takes us nowhere (TODO 1.450).
+        const std::uint32_t frozen = ReadExe<std::uint32_t>(kFrozenGroups);
+        return frozen & 2 ? 3 : frozen || *why == kItemWindowReason || g_owed ? 4 : 0;
+    }
     LocationPacket p {};
     p.world = world;
     p.room = room;
