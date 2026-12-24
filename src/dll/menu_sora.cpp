@@ -14,7 +14,7 @@
 //     the builder builds another screen's boxes. A set still in the sprite list is never built again (exe+0x368D60 on
 //     ours): the engine would list its sprites twice.
 //   - The model (F802, L2018): the top screen's pass (exe+0x306400) makes at most 3, one per list entry. Once all of
-//     them are live, we make the next slot the way the pass makes one, from the Sora copy's own object row (L2432):
+//     them are live, we make the next slot the way the pass makes one, from the copy's object it wears now (+0x914, a Drive Form's too, TODO 1.379; L2432):
 //     the other player as this game shows them, Roxas's twin in the host's game, Sora's names in the friend's (your
 //     ask 2026-12-21). While the pass runs, slot creation (exe+0x2FEB20) gets the x of a row one model longer, ours
 //     second. The game's release (exe+0x2FEF00) ends every slot when the top screen is left.
@@ -328,15 +328,14 @@ bool SlotLive(std::uintptr_t obj, int slot) {
     return *reinterpret_cast<const std::uint8_t*>(SlotState(obj, slot) + kStateLive) != 0;
 }
 
-// The other player's menu object: the copy's object row with the menu bit, once its files are loaded; else 0 (why
+// The other player's menu object: the copy's object with the menu bit, once its files are loaded; else 0 (why
 // logged when it changes).
 std::uint32_t OurObject() {
     const std::uintptr_t copy = PuppetCopyDrawn();  // PuppetCloneActor is 0 here: the menu holds the copy's update
-    std::uintptr_t row = 0;
-    std::uint32_t id = 0;
-    const bool known = copy && ReadAny(copy + game::kObjRow, &row) && row && ReadAny(row, &id) && id && id <= 0x7FFF;
+    std::uint32_t id = 0;  // the body it wears now, a Drive Form's too; its row (+0x918) stays the base one (TODO 1.379)
+    const bool known = copy && ReadAny(copy + game::kSetObjId, &id) && id && id <= 0x7FFF;
     const char* why = !copy ? "no Sora copy in the room"
-                      : !known ? "the copy's object row is unreadable"
+                      : !known ? "the copy's object is unreadable"
                       : !reinterpret_cast<PFN_Loaded>(Exe(game::kObjectLoaded))(id | kMenuBit, 0) ? "its files aren't loaded"
                                                                                                   : nullptr;
     const std::uint32_t object = why ? 0 : id | kMenuBit;

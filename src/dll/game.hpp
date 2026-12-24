@@ -239,6 +239,7 @@ constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's
 // 3 f32 are a one-frame displacement the move clears.
 constexpr std::uintptr_t kActorCarried = 0x690, kActorAccel = 0xA48;
 constexpr std::uintptr_t kObjRow = 0x918;      // ptr on an actor: its object table row (u32 object id, u8 type at +4, model name at +8)
+constexpr std::uintptr_t kSetObjId = 0x914;  // u32: the object an actor wears now (its resource set's); a form look changes it
 constexpr std::uintptr_t kActorHook = 0xD48;  // on a player: the script thread holding it, or 0 (trap_obj_hook, 1/112)
 constexpr std::uintptr_t kActorTarget = 0xBF8;  // an actor's target, laid out as a target info: handle, u32 part, handle, mode (F416)
 constexpr std::uintptr_t kActorMotCtrl = 0x158;  // an actor's motion controller (inside it): +0 its own motion file (a BAR), +0x10 the actor
