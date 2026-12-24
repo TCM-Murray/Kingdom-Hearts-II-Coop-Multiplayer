@@ -74,7 +74,8 @@ constexpr std::uint8_t kHudClearBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D, 0
 // damage...), then fills the HP/MP bars from the shown actor (gauge+0x40) -> +0x5C0 stat block.
 constexpr std::uintptr_t kGaugeUpdate = 0x182730;
 constexpr std::uint8_t kGaugeUpdateBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xD9};
-constexpr std::uintptr_t kGaugeActor = 0x40;
+constexpr std::uintptr_t kGaugeActor = 0x40, kGaugeHp = 0x30;  // the HP it read last (+0x2C: the one before a hit)
+constexpr int kHitFrames = 30;
 // The player's own gauge (vtable exe+0x5B2100) +8 update (lead 'The player's own gauge, its KO face and the low-HP
 // beep', disasm 2026-10-18): KO state from actor+0x9B8 bit 2 first, then the beep: dead -> stopped, else low HP ->
 // started. Our downed Sora gets the bit for this update only (your pick: red face, no beep; the game sees it alive).
@@ -332,7 +333,32 @@ void GaugeUpdateFor(void* gauge, PFN_GaugeUpdate real) {
     }
 }
 
-void __fastcall HookGaugeUpdate(void* gauge) { GaugeUpdateFor(gauge, g_realGaugeUpdate); }
+bool HostsCopy(int index);
+
+// Friend: a gauge draws its own copy of the HP, read again only on an event, and world_sync.cpp writes the host's HP
+// straight into the companion: after a Cure its gauge kept the old HP until the next room (TODO 3.23). A gain is told
+// at once, as the game does; a loss once the hit's own animation has played, which the event would cut.
+void TellHostHp(std::uintptr_t gauge) {
+    static int behind[2] = {};
+    std::uintptr_t actor = ReadAt<std::uintptr_t>(gauge + kGaugeActor), stats = 0;
+    for (int i = 0; i < 2; ++i) {
+        if (!actor || Party()[i + 1] != actor || !HostsCopy(i + 1)) continue;
+        std::int32_t hp = 0, shown = ReadAt<std::int32_t>(gauge + kGaugeHp);
+        if (!ReadAny(actor + game::kActorStats, &stats) || !stats || !ReadAny(stats, &hp) || hp == shown) {
+            behind[i] = 0;
+        } else if (hp > shown || ++behind[i] >= kHitFrames) {
+            behind[i] = 0;
+            reinterpret_cast<volatile std::uint32_t*>(ExeBase() + kHudFlags)[i + 1] |= kFlagHpChanged;
+            static int logged = 0;
+            if (logged++ < 20) Log("hud: companion gauge %d told of the host's HP: %d -> %d", i, shown, hp);
+        }
+    }
+}
+
+void __fastcall HookGaugeUpdate(void* gauge) {
+    TellHostHp(reinterpret_cast<std::uintptr_t>(gauge));
+    GaugeUpdateFor(gauge, g_realGaugeUpdate);
+}
 
 PFN_GaugeUpdate g_realPlayerGaugeUpdate = nullptr;
 bool g_downFace = false;
