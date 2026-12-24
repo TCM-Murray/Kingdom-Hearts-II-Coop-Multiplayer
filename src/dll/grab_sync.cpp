@@ -2435,6 +2435,9 @@ bool ArenaCall(int index, const std::uint64_t* args) {
     e.netId = WorldSyncNetIdOf(by, &instance);
     e.instance = instance;
     e.op = kOpArenaPlace;
+    // The copy placed after the player by the same script is a companion's place (an empty party slot answered with the
+    // copy): the player's place already goes to both Soras (Xigbar, both moved twice; TODO 1.421)
+    if (g_arenaParked.live && by == g_arenaParked.by && placed == copy && PuppetPartyCopyAsked(copy)) return true;
     if (g_arenaParked.live) SendParkedArena();  // a second place this frame: the first goes as before
     g_arenaParked = {e, by, placed, Model(by), placed == copy, true};  // sent at the next frame's start (SendParkedArena)
     return true;

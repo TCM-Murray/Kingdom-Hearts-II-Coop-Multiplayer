@@ -525,6 +525,18 @@ void Called(int k, std::uint64_t* args) {
     SharedMoveOnCall(name.table, name.index, args);  // watches only (a boss's move both players play)
     if (ReactionSyncCopyLockOn(name.table, name.index, args)) return;  // the copy's lock-on target: the friend's
     if (ReactionSyncCopySpellTarget(name.table, name.index, args)) return;  // the copy's spell's target: the copy
+    // 1/101 trap_obj_motion_is_capture on a party member just picked: the script is about to take it (the Twin Lords'
+    // freeze and burn, Zexion's books). For the copy the answer is yes: a script leaves a held member alone (TODO 1.421).
+    if (name.table == 1 && name.index == 101 && PuppetPartyCopyAsked(ActorOf(args[0]))) {
+        static int logged = 0;
+        if (logged < 40 && ++logged) {
+            char by[48];
+            Name(ScriptActor(), by, sizeof(by));
+            Log("party: %s asked if the copy it got from a party slot is held: yes, so it leaves it alone (TODO 1.421)", by);
+        }
+        args[0] = (static_cast<std::uint64_t>(kTagInt) << 32) | 1;
+        return;
+    }
     if (SummonSyncHolds(name.table, name.index, args, argc)) {  // our leaving summon's call on what its script never made
         // Its result, if any, stays 'never set': the calls that take it are held too (an int 0 from a held
         // trap_obj_sheet went into trap_sheet_get_drive_time: a crash at exe+0x536F90).
@@ -566,6 +578,7 @@ void Called(int k, std::uint64_t* args) {
     // 1/3 trap_sysobj_player: for a Light Cycle enemy that rides with the other player, their cycle (after: args[0]
     // is the answer by then, TODO 1.274)
     const std::uintptr_t whoAsks = name.table == 1 && name.index == 3 ? ScriptActor() : 0;
+    if (whoAsks) PuppetPartyAskOver();  // what it asks next is about the player, not a party member (Zexion's target)
     // 1/34 trap_event_is_exec on the host: 'yes' to a script whose scene camera plays in the friend's game (TODO 1.354)
     const std::uintptr_t eventAsker = name.table == 1 && name.index == 34 && AvatarLinkIsHost() ? ScriptActor() : 0;
     // A host-run enemy's own effect start: hidden after the game's call, args[0] its handle by then (TODO 1.322 D)

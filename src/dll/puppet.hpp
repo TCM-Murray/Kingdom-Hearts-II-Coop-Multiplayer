@@ -110,6 +110,9 @@ bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat, const std::
                          const HitShape* shape = nullptr, std::uint32_t info = 0);  // attackData: TODO 1.417
 void PuppetClearMovement(std::uintptr_t actor);  // its velocity, carried and acceleration terms zeroed
 std::uintptr_t PuppetCloneActor();
+// Whether the script thread running now got this actor, the copy, from an empty party slot (1/93) this very frame.
+bool PuppetPartyCopyAsked(std::uintptr_t actor);
+void PuppetPartyAskOver();  // the script asked who the player is: that party question no longer counts
 // The copy as its last update stamped it (TODO 8.15), {} with no copy: check it with live::Same before a read or write.
 live::Held PuppetCloneHeld();
 // Host, after the game's 1/113 trap_player_get_movement(actor): with the held copy, its answer becomes the friend's

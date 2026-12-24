@@ -109,7 +109,9 @@ constexpr RvaRange kNoCloneCallers[] = {{0x1B0000, 0x1CE000},   // companion AI
 // character is Sora's); HookItemApply makes the copy's own (TODO 3.7).
 // The prize pickups' party loops (exe+0x3DBEA0, exe+0x3DC7C0 via exe+0x3D5C50's tail call, L174): the copy leaves orbs
 // and munny for our own Sora; its player picks up their own in their game (your pick 2026-11-20, TODO 3.16; F79).
-constexpr std::uint32_t kNoCloneExactCallers[] = {0x3DC208, 0x3DC2E7, 0x3ABA67, 0x3F6C6F, 0x3DBF3E, 0x3DC85E};
+// 6/14 trap_friend_get (return exe+0x53E610, L2512): every script that asks it steers or warps a companion, and its
+// warp writes past the end of a Sora's actor (L2513, TODO 1.421).
+constexpr std::uint32_t kNoCloneExactCallers[] = {0x3DC208, 0x3DC2E7, 0x3ABA67, 0x3F6C6F, 0x3DBF3E, 0x3DC85E, 0x53E610};
 constexpr std::uint8_t kSetMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10};
 
 // Object table (00objentry, version 3): header {u32 version, u32 count} then
@@ -2156,6 +2158,10 @@ bool CloneAlive() {
     return DecodeHandle(*reinterpret_cast<const volatile std::uint32_t*>(g_clone + 8)) != 0 && IsPlayerClass(g_clone);
 }
 
+// The script thread and frame that last got the copy from 1/93 (PuppetPartyCopyAsked)
+std::uintptr_t g_partyAskThread = 0;
+std::uint64_t g_partyAskFrame = 0;
+
 std::uintptr_t __fastcall HookGetFriend(int index) {
     std::uintptr_t friendActor = g_realGetFriend(index);
     if (index == 1 && g_cureOnCopyFrame) {  // our Cure on the copy (kCureOnCopyFrames)
@@ -2191,6 +2197,10 @@ std::uintptr_t __fastcall HookGetFriend(int index) {
         if ((give ? c->gave : c->refused) == 0)
             Log("party: GetFriend(1) from exe+0x%X: %s", rva, give ? "gave it the Sora copy" : "left empty (excluded)");
         ++(give ? c->gave : c->refused);
+    }
+    if (give && rva == kCurePartyAsk) {
+        g_partyAskThread = WorldCensusScriptThread();
+        g_partyAskFrame = g_frame;
     }
     return give ? g_clone : 0;
 }
@@ -3853,6 +3863,13 @@ void PuppetClearMovement(std::uintptr_t actor) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
+
+bool PuppetPartyCopyAsked(std::uintptr_t actor) {
+    return actor && actor == g_clone && g_partyAskThread && g_partyAskFrame == g_frame &&
+           g_partyAskThread == WorldCensusScriptThread();
+}
+
+void PuppetPartyAskOver() { g_partyAskThread = 0; }
 
 std::uintptr_t PuppetCloneActor() {
     return g_enabled && CloneAlive() ? g_clone : 0;
