@@ -3098,6 +3098,11 @@ void WorldSyncAttackerRecorded(std::uintptr_t enemy, std::uintptr_t attacker) {
     g_recAttacker = attacker;
 }
 
+bool WorldSyncDropsOurHits(std::uintptr_t actor) {
+    return g_on && !g_host && actor == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) && HostFresh() &&
+           WorldSyncHostOwnsOurHits();
+}
+
 bool WorldSyncBlocksDamage(std::uintptr_t actor, int damage, int react, int stat) {
     bool known = false;
     std::uintptr_t who = HitAttacker(actor, &known);

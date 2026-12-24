@@ -61,6 +61,9 @@ constexpr std::uint8_t kMotionEntryDataBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x44, 
 // Disassembly: reads actor+0x5C0 (stat channels, 12 bytes each: current, max, min); stat 0 = HP.
 constexpr std::uintptr_t kApplyStatDelta = 0x3D2EB0;
 constexpr std::uint8_t kApplyStatDeltaBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56};
+// The player's HP change (its class's +0xE8; same arguments): the Drive and MP Rage a hit gives, then ApplyStatDelta.
+constexpr std::uintptr_t kPlayerDamage = 0x3A85F0;
+constexpr std::uint8_t kPlayerDamageBytes[] = {0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
 // A landed hit's damage (Ghidra session 37, VERIFIED_OFFSETS Leads "How a landed hit becomes damage"):
 // (victim, hit) applies hit+0x28 to stat hit+0x25 once, with the victim's survive rules (Second Chance, Once
 // More). The hit record: +0x10 attacker handle, +0x18 flags (bit 1 applied), +0x20 attack handle, +0x25 stat,
@@ -135,6 +138,8 @@ using PFN_MotionChainSet = std::uint8_t(__fastcall*)(void* motCtrl, int motion, 
 using PFN_SetMotion = void(__fastcall*)(void* motCtrl, int motion, float blendFrames, float start);
 using PFN_ApplyStatDelta = int(__fastcall*)(void* actor, int delta, int stat, int react);
 PFN_ApplyStatDelta g_realApplyStatDelta = nullptr;
+PFN_ApplyStatDelta g_realPlayerDamage = nullptr;
+bool g_hostHit = false;  // friend: a hit the host's game sent is taking our Sora's HP: our own rules already ran
 bool g_keepCollision = false;   // KH2COOP_PUPPET_COLLIDE=1: don't set no-collide on the puppet
 // Damage forwarding (clone mode, KH2COOP_FORWARD_HITS, default on): the Sora
 // copy shares our Sora's HP record, so HP loss on it is blocked here and sent
@@ -1376,6 +1381,7 @@ int __fastcall HookStatDelta2(void* self, void* actor, int delta, int stat, char
 }
 
 int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
+    if (g_hostHit) return g_realApplyStatDelta(actor, delta, stat, react);
     auto a = reinterpret_cast<std::uintptr_t>(actor);
     // The other player's spell cast on our copy (motion_mirror.cpp) is only for show: its heals and damage happen
     // in the caster's game (a Cure there reaches us through ForwardCure).
@@ -1504,6 +1510,15 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
         }
     }
     return result;
+}
+
+// TODO 1.400: the friend's game drops its own enemies' hits on our Sora (the host's count): they give no Drive and no
+// MP Rage either.
+int __fastcall HookPlayerDamage(void* actor, int delta, int stat, int react) {
+    if (!g_hostHit && !g_ownMoveHit && stat == 0 && delta < 0 &&
+        WorldSyncDropsOurHits(reinterpret_cast<std::uintptr_t>(actor)))
+        return HookApplyStatDelta(actor, delta, stat, react);
+    return g_realPlayerDamage(actor, delta, stat, react);
 }
 
 std::uintptr_t HandleToPtr(std::uint32_t handle) {
@@ -3151,13 +3166,18 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                         Log("the peer's hit (-%d) on our Sora went through the downed rule -> HP %d", g_pendingDamage[i], hp);
                         continue;
                     }
-                    hp = g_realApplyStatDelta(actor, -g_pendingDamage[i], 0, g_pendingReact[i]);
+                    // Through the player's own HP change, for the Drive and MP Rage a hit gives (TODO 1.400)
+                    g_hostHit = !onMickey && g_realPlayerDamage;
+                    hp = (g_hostHit ? g_realPlayerDamage : g_realApplyStatDelta)(actor, -g_pendingDamage[i], 0,
+                                                                                 g_pendingReact[i]);
+                    g_hostHit = false;
                     Log("applied the peer's hit to our %s: -%d -> HP %d", onMickey ? "Mickey" : "Sora", g_pendingDamage[i],
                         hp);
                 }
                 g_pendingCount = kept;
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
+            g_hostHit = false;
             Log("puppet: exception applying a forwarded hit");
             g_pendingCount = 0;
         }
@@ -3291,6 +3311,9 @@ void PuppetInit() {
         HookFunction(kApplyStatDelta, kApplyStatDeltaBytes, sizeof(kApplyStatDeltaBytes),
                      reinterpret_cast<void*>(HookApplyStatDelta), reinterpret_cast<void**>(&g_realApplyStatDelta),
                      "ApplyStatDelta (HP log)");
+    if (ok && g_realApplyStatDelta)
+        HookFunction(kPlayerDamage, kPlayerDamageBytes, sizeof(kPlayerDamageBytes), reinterpret_cast<void*>(HookPlayerDamage),
+                     reinterpret_cast<void**>(&g_realPlayerDamage), "player HP change (Drive and MP Rage from a hit)");
     if (ok && g_realApplyStatDelta)
         HookFunction(kApplyHit, kApplyHitBytes, sizeof(kApplyHitBytes), reinterpret_cast<void*>(HookApplyHit),
                      reinterpret_cast<void**>(&g_realApplyHit), "hit apply (raw hits on the copy for its owner)");
