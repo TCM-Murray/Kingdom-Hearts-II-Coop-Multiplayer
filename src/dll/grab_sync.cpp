@@ -4829,6 +4829,8 @@ void GrabSyncOnScene(std::uintptr_t script, std::uintptr_t base, std::uintptr_t 
         g_host ? "host" : "friend", m, owner, player);
 }
 
+void GrabSyncDetach(std::uintptr_t actor) { reinterpret_cast<PFN_Actor>(ExeBase() + kDetach)(actor); }
+
 void GrabSyncFrame() {
     if (!g_on) return;
     ++g_frame;

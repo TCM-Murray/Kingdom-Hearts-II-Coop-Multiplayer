@@ -6,6 +6,7 @@
 namespace kh2coop {
 
 void GrabSyncInit(bool host);                   // from WorldSyncInit, once the role is known
+void GrabSyncDetach(std::uintptr_t actor);        // the game's own detach (script 1/102) of an attached actor
 void GrabSyncFrame();                           // from OnFrame while co-op is on (game thread)
 void GrabSyncOnPacket(const char* buf, int n);  // a "KH2B" packet from the other PC
 // Research (TODO 1.179): an in-fight shot ('re_...') starts, from cutscene_twin.cpp's StartCutscene hook: its script,

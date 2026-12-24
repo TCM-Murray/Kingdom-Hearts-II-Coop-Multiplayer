@@ -343,6 +343,7 @@ struct LocalEnemy {
     std::uint16_t cachedScaleW;  // host: its whole-body scale then (EnemySpawn::scaleW)
     float cachedClock;          // host: its motion clock then (EnemySpawn::clock)
     std::uint64_t attachedAlone;  // friend: frame since ours is attached and the host's (in our samples) isn't, or 0
+    bool attachedBoth;            // friend: ours is attached and our samples showed the host's attached too
     std::uint8_t hostTarget;      // friend: whom the host's enemy goes for (WorldSyncHostTargetOf)
     bool died;                    // host: our kill grant ran on it (WorldSyncHostKill): sent with HP 0 from then on
     bool boostKill;               // host: our kill grant's last attacker passed Experience Boost's check (TODO 3.21)
@@ -1320,6 +1321,16 @@ void ApplyEnemy(LocalEnemy& le) {
     bool oursAttached = AttachedTo(le.actor) != 0;
     bool bothAttached = (e.flags & kFlagAttached) && oursAttached;
     bool aloneWait = false;
+    // Attached in both, now only here: the host's came off, which a boss can do with no script call to send (Data Roxas,
+    // F1522), and the host's place below, read as an offset from our Sora's bone, threw him far off (TODO 1.428).
+    if (oursAttached && le.attachedBoth && !(e.flags & kFlagAttached)) {
+        GrabSyncDetach(le.actor);
+        oursAttached = AttachedTo(le.actor) != 0;
+        static int logged = 0;
+        if (logged++ < 40)
+            Log("world: the host's enemy #%u came off what it was attached to: ours too%s", le.bound, oursAttached ? ", STILL ON" : "");
+    }
+    le.attachedBoth = bothAttached || (le.attachedBoth && oursAttached);
     if (oursAttached && !(e.flags & kFlagAttached)) {
         if (!le.attachedAlone) le.attachedAlone = g_frame;
         aloneWait = g_frame - le.attachedAlone < kAttachedAloneWait;
