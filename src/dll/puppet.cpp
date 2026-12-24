@@ -2431,6 +2431,16 @@ std::uintptr_t __fastcall HookRunCommand(void* actor, const std::uint16_t* recor
     return g_realRunCommand(actor, record);
 }
 
+// exe+0x40EA20(actor): in the air, does it grab a ledge here; 1 = it hangs (action 2) now. That action's start also puts the
+// camera in its ledge mode (6: one fixed point, the right stick does nothing near a wall) for any Sora, never asking whose
+// camera it is. The copy, put exactly where the other player hangs, grabbed too: our camera stood still until something else
+// ended the copy's hang, or another room (TODO 1.446). The copy never grabs; its hang and climb come with its pose, as before.
+constexpr std::uintptr_t kLedgeCheck = 0x40EA20;
+constexpr std::uint8_t kLedgeCheckBytes[] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48, 0x89, 0x78, 0x18, 0x55};
+using PFN_LedgeCheck = std::uint64_t(__fastcall*)(std::uintptr_t actor);
+PFN_LedgeCheck g_realLedgeCheck = nullptr;
+std::uint64_t __fastcall HookLedgeCheck(std::uintptr_t actor) { return IsTheCopy(actor) ? 0 : g_realLedgeCheck(actor); }
+
 // exe+0x404A40(?, actor) is a player-class per-frame method: exe+0x3A89A0(actor), then the summon/form checks:
 // with a summon out (exe+0x3DE250() = state at exe+0x2A24EDC == 2) and the actor's stat +0x1B4 at 0, it asks for
 // command 0x13C and starts the summon's leave (exe+0x3DE010 -> exe+0x3DE080 -> RestoreParty exe+0x400440).
@@ -3443,6 +3453,9 @@ void PuppetInit() {
     if (g_enabled)
         HookFunction(kRunCommand, kRunCommandBytes, sizeof(kRunCommandBytes), reinterpret_cast<void*>(HookRunCommand),
                      reinterpret_cast<void**>(&g_realRunCommand), "command record run (Sora's only, e.g. spells)");
+    if (g_enabled)
+        HookFunction(kLedgeCheck, kLedgeCheckBytes, sizeof(kLedgeCheckBytes), reinterpret_cast<void*>(HookLedgeCheck),
+                     reinterpret_cast<void**>(&g_realLedgeCheck), "ledge grab (not by the copy: our camera went with it)");
     if (g_enabled)
         HookFunction(kPlayerTick, kPlayerTickBytes, sizeof(kPlayerTickBytes), reinterpret_cast<void*>(HookPlayerTick),
                      reinterpret_cast<void**>(&g_realPlayerTick), "player summon check (not on the copy)");
