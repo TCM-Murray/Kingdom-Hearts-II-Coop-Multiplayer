@@ -335,8 +335,10 @@ bool g_inRun = false;  // friend: Run is running a host call here (an effect it 
 std::uint32_t g_ownZonesDropped = 0;
 std::uint32_t g_conveyorLogs = 0;  // the room conveyor calls' lines, both sides (TODO 1.252)
 std::uint32_t g_rcStopLogs = 0;    // the RC stop-all lines, both sides (TODO 1.47)
-// Friend: the host's RC stop-all we ran (its reason, 0 = none) and when its last repeat came, for the safety end.
+// Friend: the host's RC stop-all we ran (its reason, 0 = none), the host's room instance it came from, and when the host
+// was last there with it, for the safety end.
 std::uint32_t g_rcStopReason = 0;
+std::uint16_t g_rcStopInstance = 0;
 std::uint64_t g_rcStopAt = 0;
 
 // Host: the events of the last frames, each sent once on the reliable channel's world stream (the friend runs them in
@@ -1234,7 +1236,9 @@ void Run(const Event& e) {
         // gives the light back and swaps room parts), and ours, killed with it a moment before the calls arrive,
         // can't make them itself: its script never filled the variables they take (the room stayed dark in the
         // friend's game, bench barbossa and your look, 2026-11-16). Run without the caller.
-        bool gone = !bound && CallerGone(kind, e.netId, e.instance);
+        // An RC stop's end (6/47) takes only its reason: always run, or ours would hold everything until the room changes
+        // (TODO 1.401).
+        bool gone = (e.table == 6 && e.index == 47) || (!bound && CallerGone(kind, e.netId, e.instance));
         if (gone) {
             actor = 0;
         } else if (float place[4]; kind == kPrize && e.table == 1 && e.index == 92 && !bound && !mirrored &&
@@ -1279,6 +1283,7 @@ void Run(const Event& e) {
             args[3] = kTagAddr | he;
             g_rcStopAt = GetTickCount64();
             g_rcStopReason = static_cast<std::uint32_t>(e.args[1]);
+            g_rcStopInstance = e.instance;
         }
         if (e.table == 6 && e.index == 47) g_rcStopReason = 0;
         if (e.table == 6 && g_rcStopLogs++ < 40)
@@ -2620,11 +2625,10 @@ void WorldMirrorFrame() {
         RoomPartsFrame();
     }
     std::uint64_t now = GetTickCount64();
-    // shortcut: 6.3, the host repeats its RC stop-all once a second while it holds (RepeatedCall); with none for 2 s
-    // (the link lost mid-Duel, its end never coming) ours ends here as the host's end would (your pick A, TODO 1.47).
-    // A longer link stall ends ours early and the late repeats stop us again. Not every stop repeats: in one logged run
-    // M_EX950's stop 16 came once, its end 2.6 s later, so ours ended 0.6 s early with the link up. Upgrade: the stop's
-    // state in the host's world packets.
+    // The host's RC stop holds until its end comes (6/47, on the reliable stream): not every stop repeats (M_EX950's 16 is
+    // called once, TODO 1.401). With the host gone, or its room loaded again, for 2 s that end may never come: ours ends
+    // here as the host's end would (your pick A, TODO 1.47).
+    if (!g_host && g_rcStopReason && WorldSyncHostPresent() && WorldSyncHostInstanceNow(g_rcStopInstance)) g_rcStopAt = now;
     if (!g_host && g_rcStopReason && now - g_rcStopAt > 2000) {
         std::uint64_t args[16] = {g_rcStopReason};
         auto end = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(6, 47));
@@ -2633,7 +2637,7 @@ void WorldMirrorFrame() {
             if (end) end(args), ran = true;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
-        Log("world mirror: the host's RC stop %u had no repeat for 2 s: %s", g_rcStopReason,
+        Log("world mirror: the host's RC stop %u: the host gone for 2 s: %s", g_rcStopReason,
             ran ? "ended here" : "its end call failed");
         g_rcStopReason = 0;
     }
