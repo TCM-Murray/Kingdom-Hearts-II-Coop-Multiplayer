@@ -25,5 +25,6 @@ void SceneSyncSaySettingsDiffer();             // INFO bar, once in a room: the 
 void SceneSyncSayJoined(bool back);            // INFO bar, once in a room: the other player joined / is back (7.1)
 void SceneSyncSayRestartToJoin();  // INFO bar: Join Game used while we're the host (steam_link.cpp)
 void SceneSyncSayJoinCode(bool missing);  // INFO bar: our JOIN_CODE is missing / someone used another one
+void SceneSyncSayOtherVersion();  // INFO bar, once in a room: the other PC runs another build of the mod (TODO 7.8)
 
 }  // namespace kh2coop

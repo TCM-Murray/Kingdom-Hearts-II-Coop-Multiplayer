@@ -814,7 +814,8 @@ void Info(int which) {
                                         "The other player is back.", "Restart the game to join as the Client.",
                                         "Waiting for the other player here.",
                                         "No join code in kh2coop.ini.",
-                                        "Someone tried to join with another join code."};
+                                        "Someone tried to join with another join code.",
+                                        "The other PC has a different mod version."};
     static std::uint8_t text[sizeof(kText) / sizeof(kText[0])][64];
     g_lastInfo = g_frame;
     if (!g_infoBar || ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0) return;
@@ -1208,6 +1209,7 @@ void SceneSyncSaySettingsDiffer() { g_say |= 1u << 8; }
 void SceneSyncSayJoined(bool back) { g_say |= 1u << (back ? 10 : 9); }
 void SceneSyncSayRestartToJoin() { g_say |= 1u << 11; }
 void SceneSyncSayJoinCode(bool missing) { g_say |= 1u << (missing ? 13 : 14); }
+void SceneSyncSayOtherVersion() { g_say |= 1u << 15; }
 
 std::uintptr_t SceneSyncInfoBarObject() { return ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj); }
 

@@ -926,8 +926,11 @@ PeerPose PoseAtPlayback() {
     return pose;
 }
 
-bool SameBuild(std::uint16_t version, std::uint32_t build) {
+// stranger: it asked with another join code, so only F3 and the log name its build.
+bool SameBuild(std::uint16_t version, std::uint32_t build, bool stranger = false) {
     if (version == kVersion && build == g_build) return true;
+    static bool said = false;
+    if (!said && !stranger) SceneSyncSayOtherVersion(), said = true;
     g_otherSeen = true;
     g_otherVersion = version;
     g_otherBuild = build;
@@ -963,12 +966,12 @@ void OnHello(const char* buf, int n, const sockaddr_in& from) {
         taken = true;
         return;
     }
-    if (!SameBuild(h.version, h.build)) {
-        // The Client hears nothing else from a Host of another build: tell it ours, so its F3 names the cause too.
-        if (g_learnPeer && g_key.Check(h) != link_key::Heard::kWrongCode) SendHello(from, g_key.Say(kVersion, g_build));
+    const link_key::Heard heard = g_key.Check(h);
+    if (!SameBuild(h.version, h.build, heard == link_key::Heard::kWrongCode)) {
+        // The Client hears nothing else from a Host of another build: tell it ours, so it can name the cause too.
+        if (g_learnPeer && heard != link_key::Heard::kWrongCode) SendHello(from, g_key.Say(kVersion, g_build));
         return;
     }
-    const link_key::Heard heard = g_key.Check(h);
     if (heard == link_key::Heard::kWrongCode) {
         g_wrongCodeMs = NowMs() | 1;
         if (!wrong) {

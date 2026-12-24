@@ -50,9 +50,9 @@ def main_window(pid):
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
         cls = ctypes.create_unicode_buffer(64)
         user32.GetClassNameW(hwnd, cls, 64)
-        # Panacea's console (show_console=true) belongs to the game process too: skip it
+        # Panacea's console (show_console=true) and our F3 panel belong to the game process too: skip them
         if (owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4)  # GW_OWNER
-                and cls.value != "ConsoleWindowClass"):
+                and cls.value not in ("ConsoleWindowClass", "kh2coop_diag_panel")):
             found.append(hwnd)
             return False
         return True

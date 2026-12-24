@@ -345,6 +345,11 @@ def run(case):
         if case == "other_build":
             scene.load_slot(c.game, SLOT)
             other_build(c, checks)
+            checks.append(("the player is told in the INFO bar, once", said(c, "scene sync: INFO line 15 shown", 40)))
+            for i in range(4):
+                c.game.pad.send(ms=1200)
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"{case}_info{i}.png"))
+            checks.append(("... and not again", count(c, "scene sync: INFO line 15 shown") == 1))
         if case == "fault":
             scene.load_slot(c.game, SLOT)
             fault(c, checks)
