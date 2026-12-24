@@ -87,7 +87,7 @@ constexpr int kMaxSceneActors = 0x40;
 constexpr std::size_t kMaxScript = 1 << 20;
 constexpr float kSideStep = 90.0f;         // how far beside Sora the twin stands
 constexpr std::uint32_t kPeerFreshMs = 5000;
-constexpr int kMaxTwins = 8;
+constexpr int kMaxTwins = 16;  // the fairies' scene needs 9 (tt_event_808, TODO 3.34)
 constexpr int kPathRows = 0x40;  // the paths running at once (exe+0x2D6F70 drops one that finds no free row)
 
 bool g_on = false;
@@ -194,7 +194,9 @@ bool IsSora(const char* name) {
     if (std::strncmp(name, "ACTOR_SORA", 10) == 0) return true;
     for (const char* n : kNames) {
         std::size_t k = std::strlen(n);
-        if (std::strncmp(name, n, k) == 0 && (!name[k] || std::strcmp(name + k, "_RX") == 0)) return true;
+        // The fairies' dyed bodies count too, P_EX120_NPC_RED / GREEN / BLUE (TODO 3.34)
+        if (std::strncmp(name, n, k) == 0 && (!name[k] || std::strcmp(name + k, "_RX") == 0 || std::strncmp(name + k, "_NPC_", 5) == 0))
+            return true;
     }
     return false;
 }

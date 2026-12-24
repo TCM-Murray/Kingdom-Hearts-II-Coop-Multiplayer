@@ -127,7 +127,10 @@ CopyHd("H_EX510.mdlx", outDir + "_closeup", "H_EX500.mdlx");
 // Pride Lands' lion (your picks 2026-12-20: Roxas has no lion, so the client's is Sora's own, recoloured; no Drive
 // there): its body, then its close-up. Step 5 writes their files, not step 3's Roxas.
 (uint Sora, uint Twin)[] lions = { (0x28A, 0x5A95), (0x5D1, 0x5A96) };
-var all = pairs.Concat(closeups).Concat(lions).ToArray();
+// Sora in his old clothes, from his waking in Twilight Town to the fairies' tower (TODO 3.32, 3.34): his body P_EX120,
+// the bodies the fairies dye red, green and blue (cutscene objects: no .a. file), his close-up. Step 3b's files.
+(uint Sora, uint Twin)[] oldClothes = { (0x6C1, 0x5A97), (0x878, 0x5A98), (0x879, 0x5A99), (0x87A, 0x5A9A), (0x6DD, 0x5A9B) };
+var all = pairs.Concat(closeups).Concat(lions).Concat(oldClothes).ToArray();
 var gameTable = File.ReadAllBytes(Path.Combine(data, "00objentry.bin"));
 var rows = Objentry.Read(new MemoryStream(gameTable));
 var rowsEnd = 8 + rows.Count * 0x60;
@@ -225,6 +228,39 @@ foreach (var (soraId, _) in closeups)
     if (sameAsBase) Check(cFile.SequenceEqual(hFile), $"{twin}: Sora's close-up there has the base one's model, but its build isn't the base build");
     File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), cFile);
     CopyHd("H_EX510.mdlx", lookDir, twin + ".mdlx");
+}
+if (failures > 0) return 1;
+// 3b. The old clothes: their skeletons aren't the usual Sora's (10 bones more, the rest in another order), so Roxas goes on
+// them by step 2's rules on their own bones. The fairies' three bodies have his clothes dyed as theirs.
+var oldDyes = new Dictionary<uint, (double Hue, double Chroma, double Light)>
+{
+    [0x878] = (27, 0.13, 0.72), [0x879] = (145, 0.11, 0.80), [0x87A] = (258, 0.11, 0.78),
+};
+foreach (var (soraId, _) in oldClothes)
+{
+    var (body, twin, closeup) = (Name(gameRaw[soraId]), twinName[soraId], soraId == oldClothes[^1].Sora);
+    var oBar = ReadBar(Obj(body + ".mdlx"));
+    var oSora = ReadModel(oBar);
+    var oRox = closeup ? hRox : rox;
+    var oMap = BodyMap(oSora, oRox);
+    if (failures > 0) return 1;
+    if (closeup) FaceMap(oSora, oRox, oMap, (130, 152), (132, 168));
+    if (failures > 0) return 1;
+    var oTexture = closeup ? hTexture : roxTexture;
+    var oFile = WriteMdlx(oBar, Rebind(oSora, oRox, i => oMap[i]), new MemoryStream(oTexture));
+    Verify(twin, oFile, closeup ? hRoxSrc : roxSrc, sameWeights: false);
+    Kept(twin, oFile, oTexture, body + ".mdlx");
+    if (failures > 0) return 1;
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), oFile);
+    CopyHd(closeup ? "H_EX510.mdlx" : "P_EX110.mdlx", lookDir, twin + ".mdlx");
+    if (oldDyes.TryGetValue(soraId, out var dye))
+        TintClothes("P_EX110.mdlx", 0, Path.Combine(lookDir, "remastered", "obj", twin + ".mdlx"), dye);
+    if (soraId != oldClothes[0].Sora) continue;
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".a.us"), WithFace(File.ReadAllBytes(Obj(body + ".a.us")), roxAus, body));
+    CopyHd(body + ".a.us", lookDir, twin + ".a.us");
+    var hd = Directory.GetFiles(Path.Combine(lookDir, "remastered", "obj", twin + ".a.us")).OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[1..])).ToList();
+    Check(Dds(hd[^1]) == (1024, 512) && hd.Count(f => Dds(f) == (1024, 512)) == 1, $"{body}.a.us: its face HD isn't the one last 1024x512 texture");
+    File.Copy(roxFaceHd, hd[^1], true);
 }
 if (failures > 0) return 1;
 // Drive Form colours (your picks 2026-12-19: the medium set, Master's yellow a bit stronger; Limit and Anti stay plain):
