@@ -338,8 +338,9 @@ const char* SharedMoveDebugAct(std::uintptr_t actor, const char* name) {
         std::uintptr_t row = ReadAt<std::uintptr_t>(actor + game::kObjRow);
         if (row <= ExeBase() || row >= ExeBase() + 0x3000000 ||
             (std::strncmp(reinterpret_cast<const char*>(row + 8), "B_", 2) != 0 &&
-             std::strncmp(reinterpret_cast<const char*>(row + 8), "M_", 2) != 0))
-            return "error: not a boss or enemy (model B_... / M_...)";
+             std::strncmp(reinterpret_cast<const char*>(row + 8), "M_", 2) != 0 &&
+             std::strncmp(reinterpret_cast<const char*>(row + 8), "N_", 2) != 0))
+            return "error: not a boss or enemy (model B_... / M_... / N_..., as Sephiroth's)";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "error: the act start faulted";
     }
