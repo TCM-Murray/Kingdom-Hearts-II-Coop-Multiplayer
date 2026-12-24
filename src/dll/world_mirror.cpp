@@ -386,6 +386,7 @@ constexpr std::uintptr_t kVacuumHead = 0x2AE7DC0, kVacuumTail = 0x2AE7DC8;
 constexpr std::uintptr_t kFree = 0x152570, kVacuumUnlink = 0x3F8FB0;
 bool IsVacuumCall(int table, int index) { return table == 2 && index >= 77 && index <= 84; }
 bool IsVoiceCall(int table, int index) { return table == 1 && (index == 262 || index == 318); }
+bool IsMotionHook(int table, int index) { return table == 1 && (index == 75 || index == 76); }
 // The scope view's begin (1/281: the host forgets its scope states) and its per-frame setters (1/312 to 1/315).
 bool IsScopeCall(int table, int index) { return table == 1 && (index == 281 || (index >= 312 && index <= 315)); }
 std::uint32_t g_hostVacuums[16];  // host: the vacuums whose making we sent
@@ -1272,6 +1273,7 @@ void Run(const Event& e) {
     }
     std::uint64_t args[16] = {};
     std::uintptr_t actor = 0;
+    bool companionHook = false;
     int index = e.index;  // the call run here
     if (kind == kEffectEnd || kind == kEffectCall) {
         // TODO 1.295, 1.341: an end names its effect's owner, and ours of that effect ends too; an end with no handle
@@ -1323,6 +1325,10 @@ void Run(const Event& e) {
         if (dying) bound = dying;
         // The host's companion: ours copying it (it doesn't think, so the call is the host's only).
         std::uintptr_t mirrored = bound || e.netId ? 0 : WorldSyncMirroredCompanion(e.objId);
+        // A motion set hooked on it stays for the whole part, so it's taken in our own Limit too (it runs its script then).
+        for (int i = 0; i < 2 && !bound && !e.netId && !mirrored && IsMotionHook(e.table, e.index); ++i)
+            if (std::uintptr_t a = ReadExe<std::uintptr_t>(game::kFriendSlots + i * 8); live::Listed(a) && ObjId(a) == e.objId) mirrored = a;
+        companionHook = mirrored && IsMotionHook(e.table, e.index);
         actor = bound ? bound : mirrored ? mirrored : AtHostAddress(e.netId, e.target);
         bool listed = bound || mirrored || live::Listed(actor);
         std::uint32_t obj = listed ? ObjId(actor) : 0;
@@ -1476,6 +1482,18 @@ void Run(const Event& e) {
         } else {
             g_inRun = true, g_runActor = 0;
             fn(args);
+            if (companionHook) {
+                // The script hooks the set on its weapon too, right after (the host doesn't send that one: a weapon has no
+                // number). A slot counts only when it points at a weapon it owns (F336: junk otherwise).
+                std::uintptr_t w = ReadAt<std::uintptr_t>(actor + game::kActorWeapons);
+                const bool own = live::Listed(w) && ReadAt<std::uintptr_t>(w + 0xBF8) == actor;
+                if (own) {
+                    std::uint64_t again[16] = {kTagAddr | encode(w), e.args[0]};
+                    fn(again);
+                }
+                Log("world mirror: the host's motion set %s on our companion %s%s (TODO 1.343)", e.index == 75 ? "hooked" : "unhooked",
+                    Model(actor), own ? " and its weapon" : ", its weapon left alone (none in the list that it owns)");
+            }
             g_inRun = false;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -2505,8 +2523,9 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         else actor = ActorArg(args[0]);
         if (!actor) return;
         // Enemies, field objects and NPCs; of a companion only its own scripts' effects (the friend's companions run no
-        // script: Donald's spells were missing there, TODO 1.128, F395).
-        companion = (kind == kEffectStart || kind == kEffectStartPos || IsVoiceCall(table, index)) &&
+        // script: Donald's spells were missing there, TODO 1.128, F395) and a motion set a script hooks on it (Xemnas's
+        // gives Riku his two attacks: a T-pose in the friend's game without it, TODO 1.343).
+        companion = (kind == kEffectStart || kind == kEffectStartPos || IsVoiceCall(table, index) || IsMotionHook(table, index)) &&
                          (actor == ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots) ||
                           actor == ReadAt<std::uintptr_t>(ExeBase() + game::kFriendSlots + 8));
         if (!WorldSyncShared(actor) && !companion) return;
