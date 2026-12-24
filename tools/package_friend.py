@@ -103,7 +103,8 @@ An Alpha is a test version: expect bugs, save often, and see "Known limits" belo
 
 You need (both PCs)
 - KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, up to date (not the Epic version).
-- OpenKH Mods Manager, set up for KH2 with Panacea installed.
+- OpenKH Mods Manager, set up for KH2: the game's files extracted in its setup wizard (the
+  remastered ones can be skipped) and Panacea installed.
 - The same KH2 mods as the other player, if they change rooms, scripts or enemies.
   Texture and voice mods may differ.
 - Each other on your Steam friends list, or a shared Radmin VPN or local network.
@@ -114,8 +115,8 @@ steps delete the old folder, and the small zip holds only what changed.
 1. Close the game. Delete the old "KH2 Coop" folder in <OpenKH folder>\\mods\\kh2\\, if
    there is one, and copy the new one there.
 2. In Mods Manager tick "KH2 Coop", move it to the TOP of the list, and click Build. A PC
-   that skips the Build shows the Client as Sora instead of Roxas; a mod above it can hide
-   LOAD (CO-OP) on the title screen.
+   that skips the Build keeps running the old version, or no mod at all, and the two games
+   don't see each other. A mod above it can hide LOAD (CO-OP) on the title screen.
 3. Copy kh2coop.ini next to "KINGDOM HEARTS II FINAL MIX.exe", over the old one (Steam >
    KH 1.5+2.5 > right click > Manage > Browse local files).
    {where}
@@ -124,8 +125,8 @@ Both PCs need the same version, and the kh2coop.ini that came with it.
 Play
 Always start KH2 from Steam (Play) or Mods Manager (Build & Run), never by opening
 "KINGDOM HEARTS II FINAL MIX.exe" directly: the game closes right away.
-1. The Host first: LOAD (CO-OP), or NEW GAME with Play Style Co-op, without joining anyone.
-   Their game leads: rooms, enemies and the story follow their save.
+1. The Host first: NEW GAME with Play Style Co-op the first time, LOAD (CO-OP) from then on,
+   without joining anyone. Their game leads: rooms, enemies and the story follow their save.
 2. The Client, over Steam: once the Host is in their game, start KH2. Still on the title
    screen, open the Steam overlay (Shift+Tab), click Join Game on the Host in the friends
    list (or accept their Invite to Game), then LOAD (CO-OP) or a Co-op NEW GAME.
@@ -144,32 +145,34 @@ Public ticked. An update replaces kh2coop.ini, so note these down.
 Your saves
 - LOAD (CO-OP) and a Co-op NEW GAME use the co-op save file, with the mod on. It is
   KHIIFM_WW.png in your Documents: "My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop".
-  Copy it somewhere now and then: that is your backup.
+  Its list starts empty: your normal saves aren't in it. Copy it somewhere now and then:
+  that is your backup. It only works with your own Steam account.
 - LOAD and a Single Player NEW GAME are plain KH2 with your normal Steam saves, the mod off.
   Co-op never writes to those.
 
 Known limits
 - Two players, no more. Steam version of the game only.
-- Atlantica's songs aren't synced: don't pause or Retry in one, it can split the two games
-  or crash the Host's.
+- Atlantica: each player sings their own song, and the Host's result counts for both.
 - Gummi missions can be flown together, but they're rough: the other ship and some shots
   can look wrong.
 - Both players can't be in the same Drive Form; at the same time only Valor with Wisdom,
   or Limit Form with any other.
 - Some special parts of a few bosses (mostly the Data Organization) work for the Host
   only, or look different for the Client.
-- The camera can stop following a player for a while; walking away or changing rooms
-  frees it.
+- If the camera ever stops following you, walk away or change rooms: that frees it.
 - If one game closes, the other waits on "Connection lost": when that player loads
   LOAD (CO-OP) again, co-op goes on. Or pick Continue Alone.
 
 New in this version
-- Everyone needs it: it doesn't link with 0.1.0-pre2.
+- The first Alpha. It doesn't link with the test versions before it (0.1.0-pre2): everyone
+  needs it.
 - Roxas's hair, eyes and pendant no longer float in some cutscenes (this needs the Build).
 - The gold crown on the Host's Sora is gone: with Roxas there, nobody needs it to tell the
   two apart. It comes back by itself where Roxas can't be shown, and the three Proofs still
   give Sora his own.
-- A small error as a cutscene started right after Beast's fight is fixed.
+- About 50 fixes: among them Luxord's card games, Marluxia, Data Roxas, a knocked-out player
+  who stayed stuck, chests that closed again, pausing or Retry in Atlantica's songs, and
+  games that waited for each other for good after the connection dropped for a moment.
 
 Your own settings (kh2coop_player.ini)
 It sits next to kh2coop.ini; the mod writes it on the first start and updates never replace
@@ -182,10 +185,14 @@ it. Open it with Notepad; the other player's may differ. Delete it for the defau
 A line that isn't in your file yet can be added.
 
 When something goes wrong
-Note the time on your PC's clock and what you saw. After playing, double-click "Send
-logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2 Coop: it zips the last 12 hours' logs onto
-your Desktop as kh2coop-logs-<date>.zip. Both players' logs help. They hold both players'
-Steam names and IDs: send them privately, don't post them.
+- The other player never appears: press F3 on both PCs, it names the reason. Most often: one
+  PC has another version or skipped the Build, or kh2coop.ini isn't next to the game's exe.
+- LOAD (CO-OP) does nothing: the co-op save file is damaged or from another Steam account.
+  Put your backup in its place, or move it out of its folder to start with an empty list.
+- For anything else, note the time on your PC's clock and what you saw. After playing,
+  double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2 Coop: it zips the last 12
+  hours' logs onto your Desktop as kh2coop-logs-<date>.zip. Both players' logs help. They
+  hold both players' Steam names and IDs: send them privately, don't post them.
 
 To turn the mod off
 Untick it in Mods Manager and click Build, or rename kh2coop.ini to kh2coop.ini.off.

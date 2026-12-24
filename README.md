@@ -11,7 +11,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 - Shared enemies and bosses: the second game copies the host's ('one brain') and boss HP bars, missions, timers, and gauges follow the host's game.
 - The other player has their own Party HUD with gauges (live HP and MP), a status box and model in the pause menu, with their own level and stats.
 - The other player's character moves as they do: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Their spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
-- The second player plays as Roxas in both games, with Sora's moves and stats: every Drive Form in its own colours, the costume worlds, Pride Lands' lion, cutscenes and close-ups, the HUD portrait and his battle voice. The host stays Sora. Roxas is built from the game's own model on the host's PC (no community model). Tested on the bench, not yet on two PCs.
+- The second player plays as Roxas in both games, with Sora's moves and stats: every Drive Form in its own colours, the costume worlds, Pride Lands' lion, cutscenes and close-ups, the HUD portrait and his battle voice. The host stays Sora. Roxas is built from the game's own model (no community model).
 - The INFO bar says when the other player joins or comes back, and when the two PCs' shared settings differ.
 - Downed state and revives, and Mickey's rescue in co-op: one roll for both players, Mickey on both screens, either player can be the one who plays him.
 - Companions leave and come back on both screens for Limits, Drive Forms, and summons; their KO, HP, MP, effects, and the weapons they hold in a fight follow the host's game.
@@ -23,21 +23,21 @@ There is no installer yet; see [Playing a session](#playing-a-session).
   
 ## What doesn't yet
 - Gummi Ship missions: an experimental switch is built and several missions were completed on two PCs, but not enjoyable to play with yet.
-- Atlantica: its songs aren't synced yet, and a pause or Retry inside a song can split the two games and crash the host's game. The plan is in [`docs/ATLANTICA_COOP.md`](docs/ATLANTICA_COOP.md).
+- Atlantica: each player sings their own song and doesn't see the other's presses; the host's result decides for both. Pauses, Retry and endings stay together (tested with two copies of the game on one PC). The plan for one shared song is in [`docs/ATLANTICA_COOP.md`](docs/ATLANTICA_COOP.md).
 - Some bosses' and scenes' special parts differ on the second player's side: see [Exceptions to general rules](#exceptions-to-general-rules).
 - Some particles are still missing in the second player's game (a few Limits' effects).
-- Roxas: Anti Form isn't recoloured yet, and a Drive Form that reverts during a cutscene keeps its look until the scene ends.
+- Roxas: Anti Form isn't recoloured yet, and a Drive Form that a room change takes off just as a cutscene starts keeps its look until the scene ends.
 - Many more untested world events.
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 74%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-23).
+**Progress: about 83%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-24).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 82 | 3 | 0 |
-| P1 (changes what happens) | 218 | 60 | 59 |
-| P2 (looks or sounds, or rare) | 57 | 32 | 86 |
+| P0 (blocks the start-to-finish run) | 86 | 3 | 0 |
+| P1 (changes what happens) | 252 | 65 | 23 |
+| P2 (looks or sounds, or rare) | 81 | 45 | 55 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -79,7 +79,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | 27 | The World That Never Was (Roxas, Xigbar, Luxord, Saïx) | ✅ story played | ⬜ not tried |
 | 28 | Final fights | ✅ story played | ⬜ not tried |
 | | **Optional** | | |
-| — | Atlantica (songs) | 🟡 not synced yet (5.27, 5.28) | ⬜ not tried |
+| — | Atlantica (songs) | 🟡 each player sings their own (5.27) | ⬜ not tried |
 | — | World Map and Gummi Ship | 🟡 World Map works; Gummi routes remain single-player unless the test switch is on (5.2) | ⬜ not tried |
 | | **Data Organization (Final Mix, optional)** | | |
 | — | Data Xemnas | ✅ played | ⬜ not tried |
@@ -92,7 +92,7 @@ There is no installer yet; see [Playing a session](#playing-a-session).
 | — | Data Axel | ✅ played | ⬜ not tried |
 | — | Data Demyx | ✅ played | ⬜ not tried |
 | — | Data Luxord | ✅ played | ⬜ not tried |
-| — | Data Marluxia | 🟡 played; in his Absent Silhouette fight the opening counter goes to one Sora only (1.287) | ⬜ not tried |
+| — | Data Marluxia | 🟡 played; his Absent Silhouette fight is fixed for two players, tested on one PC only (1.287) | ⬜ not tried |
 | — | Data Larxene | ✅ played | ⬜ not tried |
 | — | Data Roxas | ✅ played | ⬜ not tried |
 
@@ -112,7 +112,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 
 ### What you need (both PCs)
 - Kingdom Hearts HD 1.5+2.5 ReMIX on Steam, up to date (the Steam release; not the Epic one).
-- [OpenKH](https://github.com/OpenKH/OpenKh) Mods Manager, with Panacea installed.
+- [OpenKH](https://github.com/OpenKH/OpenKh) Mods Manager, set up for KH2: the game's files extracted in its setup wizard (the remastered ones can be skipped), and Panacea installed.
 - The same KH2 mods as the host for anything that changes rooms or scripts. Texture and voice mods don't matter.
 - A way to connect: each other on Steam's friends list, or a shared Radmin VPN network or LAN.
 - The KH2 Coop package, the same for both players: the `KH2 Coop` mod folder and `kh2coop.ini`.
@@ -122,7 +122,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 
 ### Install (each new build)
 1. Copy the `KH2 Coop` folder into `<OpenKH folder>\mods\kh2\`. Delete the older `KH2 Coop` folder there first.
-2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label. Build also installs Roxas's files: on a PC that skips it, the second player shows as Sora.
+2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. Mods above it (texture or voice mods) could cover the LOAD (CO-OP) label. A PC that skips the Build keeps running the old version, or no mod at all, and the two games don't see each other.
 3. Copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings. The developer's PC uses `start_host.bat` instead.
 
 Both PCs need the same build of the mod: builds that differ ignore each other.
@@ -152,13 +152,15 @@ JOIN_CODE=<your code>
 ```
 
 ### If something goes wrong
-- **Mods Manager says *mod.yml is missing*:** you added this repository, which isn't an installable mod yet.
+- **Mods Manager says *mod.yml is missing*:** neither this repository nor the zip installs from there. Unpack the zip and copy its `KH2 Coop` folder, as in Install step 1.
 - **No LOAD (CO-OP) label on the title screen:** check that Panacea is installed, that KH2 Coop is ticked and at the top of Mods Manager's list, then click **Build**.
 - **The game closes right after starting:** it was started from its .exe. Start it from Steam or Mods Manager.
 - **The game window stays black for up to a minute at start:** seen once, on the first starts right after a Mods Manager Build. Wait; the later starts were normal.
-- **The other player never appears:** both PCs need the same build of the mod, and both must be in LOAD (CO-OP). Over Steam, the second player uses Join Game on the title screen, before loading: loading first makes that PC a host too. If the INFO bar says *Restart the game to join as the Client*, close the game and start again. Over Radmin VPN or LAN, check `LOCAL_IP`, the firewall, and that `JOIN_CODE` is the same on both PCs (a new package's `kh2coop.ini` has it empty).
-- **The second player shows as Sora, not Roxas:** that PC didn't click **Build** after copying the new `KH2 Coop` folder. After a Build, the log says `twin list: 61 pairs in the DLL, 61 twin rows in the table`.
+- **LOAD (CO-OP) does nothing:** the co-op save file is damaged or comes from another Steam account. Put your own backup in its place, or move it out of the `KH2 Coop` folder in Documents to start with an empty list.
+- **The other player never appears:** press F3 on both PCs, it names the reason. Both need the same build of the mod (copied and **Built**), `kh2coop.ini` next to the game's exe, and to be in LOAD (CO-OP). Over Steam, the second player uses Join Game on the title screen, before loading: loading first makes that PC a host too. If the INFO bar says *Restart the game to join as the Client*, close the game and start again. Over Radmin VPN or LAN, check `LOCAL_IP`, the firewall, and that `JOIN_CODE` is the same on both PCs (a new package's `kh2coop.ini` has it empty).
+- **The second player shows as Sora, not Roxas:** Roxas's files didn't get into the game: click **Build** again, and check that KH2's game files were extracted in Mods Manager (its setup wizard). After a Build that worked, the log says `twin list: 61 pairs in the DLL, 61 twin rows in the table`.
 - **The INFO bar says *Settings differ between the two PCs.*** (the log: `SETTINGS DIFFER`): both `kh2coop.ini` files must come from the same package.
+- **In Gummi missions, a weapon's glow floats behind your ship:** the game itself does this at 120 FPS on fast routes, with or without the mod. Set 60 FPS in the game's settings if it bothers you.
 - **The connection drops** (a game closes or crashes, or the network goes): after 3 seconds, the other game pauses on a **Connection lost. Reconnecting...** screen. Leave it open to wait; when the other player loads LOAD (CO-OP) again, co-op resumes by itself. Or pick the choices offered.
 
 **Achievements:** Steam achievements are blocked while co-op is on. `ACHIEVEMENTS=1` in `kh2coop_player.ini` allows them on that PC.

@@ -36,6 +36,12 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The Client joins from an older save: the Gummi missions done since are marked as done (C) (5.47).
 - [ ] A Client alone at Game Over while the Host plays: after 10 s its buttons work (C) (1.441).
 - [ ] If 'Connection lost' opens: an attack press right then doesn't pick anything (6.15).
+- [ ] After a drop of some seconds: both go on together, nobody is left on a black screen or on the floor (1.453, 1.457).
+- [ ] The camera goes on following you while the other player hangs from a ledge (1.446).
+- [ ] A player who was hit while knocked out can move after getting up, also as a lion (1.263).
+- [ ] A minigame's Retry / Quit menu waits for both picks (1.240).
+- [ ] The other player opened a chest or broke a crate before you came in: it's open or gone for you too (5.34, 1.233).
+- [ ] A Gummi mission: Retry and Start take both along, also right after a drop (1.455).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
@@ -53,10 +59,10 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
 | Olympus Coliseum 1 | [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
-| Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). |
+| Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). |
 | Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
 | Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). |
-| Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [ ] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). |
+| Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [ ] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). [ ] The Toy Factory's shooting game: the Client's hits score (C) (1.331). [ ] Oogie's broken bags are gone at once (C) (1.251). |
 
 ## Twilight Town 2 to the 1000 Heartless
 | Part | Look at |
@@ -69,7 +75,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 |---|---|
 | Land of Dragons 2 | [ ] Storm Rider: the spikes break after the hits of both together (1.277). |
 | Beast's Castle 2 | [ ] Xaldin's Jump and Learn, several times (C): no crash for the Host (1.414, 1.380). |
-| Agrabah 2 | [ ] Genie Jafar's Roll Up runs to its end (C) (1.373). |
+| Agrabah 2 | [ ] Genie Jafar's Roll Up runs to its end (C) (1.373). [ ] No lightning hits you that you can't see (C) (1.322). |
 | Pride Lands 2 | [ ] Groundshaker's stomp doesn't leave the Host stuck (1.332). |
 | Space Paranoids 2 | [ ] The MCP: walls there for both, no blinking, the RC's effects show (C) (1.351). |
 
@@ -77,9 +83,9 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Part | Look at |
 |---|---|
 | Any Samurai | [ ] Its duel while the other player is down: they still get up afterwards (1.355). |
-| The World That Never Was | [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). |
+| The World That Never Was | [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). |
 | Final fights | [ ] Final Xemnas with the Host down: he stays with the Host, no crash (1.432). [ ] Escablade and Sky Scraper: the buildings are there (C) (1.368). [ ] Xemnas's drain goes on with the one he marked (1.370). [ ] After the last desperation move both can move (1.369), also when one was down as it began (1.320). |
 
 ## Known, no need to report
-- Atlantica's songs and the Gummi routes aren't shared yet.
+- Atlantica: each of you sings your own song, and the Host's result counts for both. Gummi missions fly together but rough.
 - The Client's Sora can show at the entrance for a moment before a cutscene in the same room (1.310).

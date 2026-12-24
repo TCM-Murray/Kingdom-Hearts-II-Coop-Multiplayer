@@ -42,7 +42,7 @@ every use, or the pointer is only compared.
 **puppet.cpp**
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
-| :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R9 in the blend log (2026-12-22); R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; PuppetCopyDrawn (2026-12-10, TODO 1.388 / 1.402: motion_mirror's CopyHere, for an effect drawn at the copy during a clash's update pause) has the same checks without the frame stamp; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | N |
+| :233 g_clone, g_cloneHeld | actor (copy) | ptr + room + frame + stamp | R9 in the blend log (2026-12-22); R12+R10 in PuppetPlayHit and PuppetTellScriptHit (CopyHeld; HP victims also CloneAlive; with no copy in the room PuppetPlayHit takes our own field Sora from the list head, read there, TODO 1.331); otherwise R5+R6+R3 | CloneAlive :2010, through PuppetCloneActor; PuppetCopyDrawn (2026-12-10, TODO 1.388 / 1.402: motion_mirror's CopyHere, for an effect drawn at the copy during a clash's update pause) has the same checks without the frame stamp; stamped by TakeSeen in HookPerEntityUpdate; PuppetCloneHeld gives the stamp | room or load (with its stamp); refreshed from updates | N |
 | :238 g_cloneSeen | actor | ptr | R8 | - | :3693; load :3671 | N |
 | :237 g_removed | actor | ptr | R8+R7 | - | room or load :3685 | N |
 | :256 g_actor | actor (the copy we drive) | ptr | R8+R7; R10 only with the test setting `KH2COOP_PUPPET_COLLIDE=0` | Release writes its no-collide flag back only if it was saved, which the default (1) never does | Release | N |
@@ -94,7 +94,7 @@ every use, or the pointer is only compared.
 | :1415 g_carryWait | rider actor + parent handle | ptr + handle + row | R4+R3+R6 | KeepRiderOn :1433 | same function | N |
 | :357 g_attachParent, g_attachRow (TODO 1.418) | our Sora's parent at the host's attach | handle + row | R3+R6 | FollowAttached (our Sora's handle and the actor's row equal the stored ones) | kOpDetach / kOpRelease of our Sora, the next attach | N |
 | :1464 g_scopeActor, g_scopeRow | actor (the game keeps it raw too) | ptr + row + load epoch | R2+R6+R7a | ScopeStillThere :1498 (`live::Listed`, `live::RoomEpoch`) | EndScope :1489, free hook | N |
-| :1989 g_baseFix | owner by netId + matrix ptr | netId + ptr | R6+R8+R5 | BaseFixFrame :2018 | same function | N |
+| :2179 g_shotCheck | the owner by netId + the camera's base matrix ptr (log only since 2026-12-24, TODO 1.418) | netId + ptr | R6+R8+R5 (5 frames) | ShotCheckFrame: the owner found again by its number, the base only while the game's own pointer still names it | same function | N |
 | :2114 g_ride | 2 actors | ptr + epoch + model + 3600 frames | R6+R8+R5 | RideEndPlace :2192 | same function | N |
 | :2252 g_jump | 2 actors | ptr + epoch + 30 s | R8+R4+R6+R5 | JumpSoras :2257, JumpFollowFrame :2400 | :2380 | N |
 | :2660 g_follower (.copy, .cameraBy) | copy + boss by netId | ptr + netId + epoch | R4+R6; cameraBy R8 | FollowerCopy :2670, FollowerFrame :2936 | FollowerOff :2797 (cameraBy never, :2798) | N |
@@ -138,7 +138,7 @@ every use, or the pointer is only compared.
 | :456 g_attacks[].owner | actor | ptr + stamp (`held`) | R12 | taken when made; `live::Kept` before a strike is sent and before the attack is put down as its enemy's (2026-12-22); gone: the strike isn't sent, and is logged. An older entry with the same value is dropped first (the game gives a value again, F1521) | :2061; not at a room change | N |
 | :488 g_groups[].ours | a plain number | script value | - (no object) | none needed: a combo group is a counter the game adds 1 to (`exe+0x3CF490`, L2457) | ring only | N |
 | :781 g_pictures[] | HUD picture | handle | R6+R3+R2 | PictureAlive :808 | picture gone | N |
-| :945 g_ownFx[] (.fx, .actor) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin :1002 (LivePart :540, `live::HolderHolds`), OwnFxGone :956 | :1719 | N |
+| :949 g_ownFx[] (.fx, .actor; .early: started before the bind; .nth: which of that entry's) | effect instance + owner actor | ptr + entry | fx R8+R6+R2+R9; actor R7 | EndOwnTwin, HideEarlyTwin (LivePart, `live::HolderHolds`), OwnFxGone | when its end is sent or run | N |
 | :437 g_toggles[].actor | actor | ptr | R8 | RepeatedCall :1657 | ring | N |
 | :421 g_hostStates[].key | actor offset or effect handle | u32 | R8; effect keys R3+R6 | at the state call | ring | N |
 | :1855 g_hiddenChecks[] | effect instance (research) | handle + part | R3+R6+R9 | the research loop | after one check | N |
@@ -178,6 +178,7 @@ every use, or the pointer is only compared.
 | :430 g_foundBars[] | file place (BAR) | ptr + hashes | R6+R9+R10 | FindBar :616 (FormLookLiveFileAt) | when the check fails | N |
 | :453 g_castActor, g_castEntry | actor / spell thread record | ptr | R8 / R2+R8 | MotionMirrorCastTrigger :2796, OnMagicList :723 | never | N |
 | :456 g_quietAttacks[] | attack objects | ptr | R8+R7 | HookCanHit :1414 (:1458) | constructor hook HookAttackNew :1388 (:1392) | N |
+| :533 g_hostOnlyAttacks[] | attack objects (made by a host enemy's script in the friend's name) | ptr | R8+R7 | MotionMirrorHostOnly (HookCanHit, puppet.cpp HookApplyHit) | constructor hook HookAttackNew: made again at that address | N |
 | :1153 namedBar, :1188 logged[] (statics) | file place | ptr | R8 (+R5) | - | never | N |
 
 **world_census.cpp**
@@ -186,7 +187,7 @@ every use, or the pointer is only compared.
 | :820 g_owners[] .actor / .owner / .maker | made object / its maker | ptr + objId + stamp | actor R8+R6; owner R12 (`TakeSeen` at the make :837, its script running) | WorldCensusMadeBy :1431 returns the owner only while `live::Same`, else 0 (logged): the object has our Sora as its player (2026-12-09) | never (ring) | N |
 | :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R9 (its name in a log) | MadeFor :870 | never | N |
 | :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
-| :435 g_cbThreads[] | thread + actor | ptr + owner + 20 s | R8+R6+R5 | InCallbackLineage :438 | ages out | N |
+| :431 g_cbThreads[] | thread + actor | ptr + owner (+ 20 s for rule B's tag) | R8+R6(+R5) | InCallbackLineage, WorldCensusFriendRunsThis | any script thread made in the same record clears it (WorldCensusThreadMade, from HookThreadInit) | N |
 | :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 (reads through, every 10 s; on with DEV_LOGS) | a room change or a reload of the same room (load epoch beside the map id, step 5d) at the next think; until then HealTraceFrame skips them (their epoch is older) | N |
 | :110 g_curArgs[] | script args (on the game's stack) | ptr | R10+R7 | WorldCensusLogCrashCall :1385 | depth pop :603 | Y |
 
@@ -251,8 +252,9 @@ every use, or the pointer is only compared.
 | stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride, copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |
 | mickey_sync.cpp:230 g_ourMickey | actor (our Mickey) | ptr | R7+R4; every other use R8 (no stamp: a static address, F17; TODO 8.15 step 4) | MickeySyncFrame :849, OurMickeyLeaves :396 | ForgetOurMickey :368 (:399) | N |
 | mickey_sync.cpp:231 g_loserSora, g_loserHeld | actor (our lying Sora) | ptr + stamp | R4+R12 at each use while our Mickey is out (HUD and camera sets, still under `__try`; menu owner); avatar_link's pose read R4 only (`*kKeptSora`, MickeyRescueSoraKept; ReadAt under `__try`); after his exit R12 or R4 (`*kPlayerPtr`) | LoserHeld at each use: a refusal takes it again while `*kKeptSora` names it | ForgetOurMickey | N |
-| mickey_sync.cpp:216 g_rescueSora, :241 g_handBackSora, g_handBackMickey | actor | ptr | R7+R4 (against the list head) | MickeyRescueSora :710, MickeyHandBackSora :717 | Reset :379 (:384) | N (avatar_link reads them raw) |
+| mickey_sync.cpp:216 g_rescueSora, :241 g_handBackSora, g_handBackMickey | actor | ptr | R7+R4 (against the list head) | MickeyRescueSora :710, MickeyHandBackSora :717 | Reset :379 (:384), also once a frame when `live::ActorValid` says our lying Sora is gone (2026-12-24) | N (avatar_link reads them raw) |
 | mickey_sync.cpp:244 g_lyingSora, :212 g_gaveUpObj, :233 g_loserSpawnSora | actor / Game Over object | ptr | R8 | MickeyStandIn :750, HookUpdate :495 | Reset :379 / never | N |
+| mickey_sync.cpp:203 g_starCopy | actor (the copy that has the stars on, TODO 1.95) | ptr + stamp | R12 (`live::Unmoved`) + R8 (compared with `PuppetCloneHeld()`) | StarsOnCopy, once a frame; while the copy is only paused (`PuppetCopyPaused`) it is compared, never read | StarsOnCopy when the copy is up or gone; Reset | N |
 | downed.cpp:107 g_actor, g_actorHeld | actor (our Sora while down) | ptr + stamp | HookEffectStart's flash skip R4 only (a compare through ReadAt; never waits on the stamp: our Sora's own update hides the Keyblade each frame anyway); DownedAfterUpdate's weapon branch R4+R12; the down's own steps R8 (run only in our Sora's own update); R7+R4+R12 once a frame | DownedFrame, once a frame: a refusal takes it again | GoUp | N |
 | downed.cpp:224 g_fx[].actor, :347 g_aiFxHandle[] | actor / effect handle (research) | ptr / handle | R8 (+R5) | FxTrace :229, AiFxFor :353 | 10 s / never | N |
 | downed.cpp:138 g_copyHeld, :139 g_copyBlades[2] | actor (the Sora copy while it lies or gets up, TODO 1.407) and its two Keyblades | stamp (`PuppetCloneHeld`) / ptr | R12: taken again each frame (CopyToHold :771, `live::Same` there) and checked again before each WeaponsOut in DownedAfterUpdate; the Keyblades R8 (compared in DownedAfterUpdate and HookEffectStart; WeaponsOut reads them through the copy) | CopyToHold :771 | each frame (CopyHoldFrame :789) | N |
@@ -298,7 +300,8 @@ every use, or the pointer is only compared.
 **Actors: 8 rules.**
 1. The game's own check `exe+0x3BA720` (`game::kIsActorValid`) in 4 files (aggro, copy_sheet, liveness, spawn_sync);
    copy_blade, companion_sync and limit_sync call `live::ActorValid`, or `live::ActorStaying` (also not being
-   removed, `+0x9B8` bit 4), since step 5a; their private `Live` / `Staying` are gone.
+   removed, `+0x9B8` bit 4), since step 5a; their private `Live` / `Staying` are gone. puppet.cpp (HookGetFriend, the
+   Sora put aside for Mickey) and mickey_sync call it too (2026-12-24).
 2. Our own walk of the actor list: `live::Listed` (liveness.cpp, through `ReadAt`) since step 5b, used by world_census,
    motion_mirror, world_mirror and grab_sync (their three private copies and WorldMirrorListed are gone);
    stand_in.cpp:173 keeps its own, which adds a search by object id.
