@@ -21,11 +21,11 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] A puzzle piece: one of you takes it; in the other's game its crown goes too, with the message, and the journal counts it
   (both) (5.43).
 - [ ] A tutorial window closes for both once both have pressed (1.427).
-- [ ] The Party menu: open together, the Host closes first, the Client can still close theirs (1.220).
+- [x] The Party menu: open together, the Host closes first, the Client can still close theirs (1.220).
 - [ ] Both press the same Drive Form at the same moment, or one a Drive Form and the other a Limit with the same companion: only
   one gets it (1.198, 1.275).
 - [ ] Change rooms in a Drive Form, then run and attack: no stiff T-pose, the attacks work (both) (1.104).
-- [ ] The Start menu opens for both, and who leaves first waits. The logs say it works; say if anything looks off (1.286).
+- [x] The Start menu opens for both, and who leaves first waits (1.286).
 - [ ] Roxas looks right everywhere: forms, menus, costume worlds, close-ups (both) (3.30).
 - [ ] Hits show their sparks on Sora and on Roxas, in both games (1.304, 1.402).
 - [ ] A Living Bone's Rodeo: only the rider steers it, and the rider is seen on its back (C) (1.266, 1.254).

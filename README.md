@@ -31,13 +31,13 @@ The story, from Twilight Town to the final fight, has been beaten in co-op on tw
 - Open [`TODO.md`](TODO.md) stuff.
 
 
-**Progress: about 84%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-24).
+**Progress: about 85%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-24).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 87 | 2 | 0 |
-| P1 (changes what happens) | 255 | 67 | 19 |
-| P2 (looks or sounds, or rare) | 97 | 34 | 53 |
+| P1 (changes what happens) | 257 | 65 | 19 |
+| P2 (looks or sounds, or rare) | 99 | 32 | 53 |
 
 ## Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.

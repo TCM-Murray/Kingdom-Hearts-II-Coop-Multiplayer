@@ -1,7 +1,7 @@
 # Plan: the shared Start menu (TODO 1.286, step 2)
 
 **Done:** steps 2a to 2c are built and committed (8d117a8), and the other game's menu followed on two PCs (2026-12-23, log);
-TODO 1.286 waits for your word. Kept because `pause_sync.cpp`'s comments point here. The plan as written:
+TODO 1.286 is closed on your word (2026-12-24). Kept because `pause_sync.cpp`'s comments point here. The plan as written:
 
 The build plan for your design of 2026-11-25 and your picks of 2026-11-26 (DECISIONS, the row 'The
 shared pause, redesigned'). Step 1 is done: the menu lab (`link_menu.cpp` LinkMenuDebug, bench `menu_lab`, F936-F940).
