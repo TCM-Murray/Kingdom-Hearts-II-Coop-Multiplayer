@@ -513,6 +513,8 @@ std::uintptr_t g_quietAttacks[32] = {};
 std::uint32_t g_copyPulls = 0;  // TODO 1.363: the friend's pulls let through on our enemies
 bool g_testPullRemovesCopy = false, g_pullRemovedCopy = false;  // KH2COOP_TEST_PULL_REMOVES_COPY=1 (bench only)
 int g_quietNext = 0;
+std::uintptr_t g_hostOnlyAttacks[64] = {};  // MotionMirrorNoteHostOnly; an entry goes when its memory is made an attack again
+int g_hostOnlyNext = 0;
 std::uint32_t g_spellsSent = 0, g_spellsCast = 0, g_quietMade = 0, g_quietHits = 0, g_castTriggers = 0;
 std::uint32_t g_limitlessHits = 0;  // hits stopped: a Limit's attack with no Limit running here (TODO 1.118)
 std::uint32_t g_carrierHits = 0;    // hits stopped: a ride (world_sync.cpp's carriers) taking the copy (TODO 1.126)
@@ -1637,6 +1639,8 @@ std::uintptr_t __fastcall HookAttackNew(std::uintptr_t self, std::uintptr_t owne
     if (!g_on) return r;
     for (std::uintptr_t& q : g_quietAttacks)
         if (q == self) q = 0;  // the memory of an earlier one
+    for (std::uintptr_t& q : g_hostOnlyAttacks)
+        if (q == self) q = 0;
     if (self && CopySpellRunning()) {
         g_quietAttacks[g_quietNext++ % 32] = self;
         ++g_quietMade;
@@ -1816,8 +1820,10 @@ std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor)
         // while it holds its Sora (GrabSyncOurSoraHeldBy), and with the hook alone neither game landed its 964.
         bool hooked = byClaim == 1 && GrabSyncCopyHookedBy(actor);
         bool here = byClaim == 2 ? GrabSyncCopyHeld() : hooked || GrabSyncCopyHeldBy(actor);
-        bool swing = copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10)) == copy;
-        if (swing && !here) return 0;
+        // Whose attack it is: +0xC. A team 1 attack (an enemy's shot sent back) has the player of the moment at +0x10
+        // instead, so the copy's bounced shots hit Xigbar here and by the friend's claim too (TODO 1.449).
+        bool swing = copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0xC)) == copy;
+        if (swing && !here && !MotionMirrorHostOnly(attack)) return 0;
         static std::uint32_t heldLogs = 0;
         if (swing && byClaim == 1 && !hooked && heldLogs < 20 && ++heldLogs)  // a check only: does the game take it
             Log("motion mirror: the copy's swing on our %s, which holds the copy with no hook: %s (TODO 1.244)",
@@ -3260,6 +3266,21 @@ void MotionMirrorOnShotPacket(const char* buf, int n) {
         g_shotTail = (g_shotTail + 1) % kStateRing;
         if (g_shotTail == g_shotHead) g_shotHead = (g_shotHead + 1) % kStateRing;  // full: the oldest goes
     }
+}
+
+void MotionMirrorNoteHostOnly(std::uintptr_t attack, const char* maker, int id) {
+    if (!g_on || !attack) return;
+    g_hostOnlyAttacks[g_hostOnlyNext++ % 64] = attack;
+    static std::uint32_t logs = 0;
+    if (logs++ < 60)
+        Log("motion mirror: %s's script made attack %d in the friend's name, and only our game makes it: its hits count here "
+            "(TODO 1.448)", maker, id);
+}
+
+bool MotionMirrorHostOnly(std::uintptr_t attack) {
+    for (std::uintptr_t q : g_hostOnlyAttacks)
+        if (q && q == attack) return true;
+    return false;
 }
 
 bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion, float peerTime) {

@@ -154,6 +154,7 @@ int g_pendingCount = 0;
 using PFN_ApplyHit = void(__fastcall*)(void* victim, void* hit);
 PFN_ApplyHit g_realApplyHit = nullptr;
 bool g_inCopyHit = false;  // inside the game's hit apply for the copy, already sent with its raw damage
+bool g_hostOnlyHit = false;  // host: inside the game's apply of a hit of an attack only our game makes (PuppetHostOnlyHit)
 bool g_ownMoveHit = false;  // friend: inside the game's hit apply on our Sora by our own-brain Xemnas (TODO 1.318)
 std::uint32_t g_finishLogs = 0;  // friend: 'finish check' lines (HookApplyHit)
 const char* ModelOf(std::uintptr_t actor);
@@ -1985,11 +1986,15 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     bool whole = ClaimEnemyHit(v, h);
     g_inCopyHit = send;
     g_ownMoveHit = moveHit;
+    std::uint32_t attackHandle = 0;
+    g_hostOnlyHit = AvatarLinkIsHost() && h && ReadAny(h + 0x1C, &attackHandle) && attackHandle &&
+                    MotionMirrorHostOnly(DecodeHandle(attackHandle));
     MotionMirrorTraceHit(v, h, false);
     g_realApplyHit(victim, hit);
     MotionMirrorTraceHit(v, h, true);
     g_inCopyHit = false;
     g_ownMoveHit = false;
+    g_hostOnlyHit = false;
     if (whole) WorldSyncClaimHitDone();
     else ScaleOwnRevenge(v, h);
     // Research (TODO 1.413): what each hold check answers for a hit while a grab holds the copy. Capped.
@@ -2611,6 +2616,7 @@ std::uint32_t g_dirtyScripts = 0;
 std::uintptr_t __fastcall HookThreadInit(std::uintptr_t thread, std::uintptr_t program, std::uintptr_t globals,
                                          std::uintptr_t actor) {
     std::uintptr_t made = g_realThreadInit(thread, program, globals, actor);
+    WorldCensusThreadMade(thread);
     if (globals || AvatarLinkIsHost()) return made;
     const std::uintptr_t work = ReadAt<std::uintptr_t>(thread + 0x20);  // F1230; 0 = the program has none
     const std::int32_t size = ReadAt<std::int32_t>(program + 0x10) * 2;  // the size the game just allocated
@@ -3771,6 +3777,8 @@ void PuppetSetMotion(std::uintptr_t actor, int motion, float blend, float start)
 }
 
 int PuppetCopyDown() { return g_copyDown; }
+
+bool PuppetHostOnlyHit() { return g_hostOnlyHit; }
 
 void PuppetMotionAgain() {
     g_lastMotion = -1;

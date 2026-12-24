@@ -60,6 +60,7 @@
 #include "game.hpp"
 #include "grab_sync.hpp"
 #include "liveness.hpp"
+#include "motion_mirror.hpp"
 #include "puppet.hpp"
 #include "reliable.hpp"
 #include "reaction_sync.hpp"
@@ -2204,6 +2205,11 @@ void OnAttackCall(int index, const std::uint64_t* args, int argc, std::uint64_t 
             if (result && h.attack == result) h = {}, ++g_attacksStale;
         std::uintptr_t owner = argc >= 4 ? ActorArg(args[0]) : 0;
         if (!owner || !result) return;
+        // An attack a host-run enemy's or object's script makes in the friend's name (Sephiroth's blast after a blocked
+        // sphere, Data Roxas's stolen Keyblades): the friend's game makes none to claim, so its hits count here.
+        if (owner == PuppetCloneActor() && WorldSyncShared(WorldCensusScriptActor()) && !WorldCensusFriendRunsThis())
+            MotionMirrorNoteHostOnly(DecodeHandle(static_cast<std::uint32_t>(result)), Model(WorldCensusScriptActor()),
+                                     static_cast<int>(args[1]));
         if (!WorldSyncShared(owner)) return;  // enemies, field objects and NPCs only
         std::int32_t pc = -1;
         if (const std::uintptr_t thread = WorldCensusScriptThread()) ReadAny(thread + 8, &pc);

@@ -419,8 +419,9 @@ const char* const kSources[] = {"a thread", "a motion callback", "an effect call
 struct CallbackThread {
     std::uintptr_t thread, owner;  // a thread record is reused: the same owner (+0x60) and 20 s at most prove it
     std::uint64_t ms;
+    bool other;  // started in a land, attack or reflect event, not a callback: only for WorldCensusFriendRunsThis
 };
-CallbackThread g_cbThreads[32];
+CallbackThread g_cbThreads[256];
 int g_cbThreadNext = 0;
 std::uint32_t g_cbTagged = 0;
 bool InCallbackLineage() {
@@ -431,14 +432,15 @@ bool InCallbackLineage() {
     if (!ReadAny(ExeBase() + game::kScriptThread, &thread) || !thread || !ReadAny(thread + 0x60, &owner)) return false;
     const std::uint64_t now = GetTickCount64();
     for (const CallbackThread& t : g_cbThreads)
-        if (t.thread == thread && t.owner == owner && now - t.ms < 20000) return true;
+        if (t.thread == thread && t.owner == owner && !t.other && now - t.ms < 20000) return true;
     return false;
 }
-void NoteCallbackThread(std::uint64_t result) {
+// A magic thread just started (2/20's result) that the friend's game starts too.
+void NoteCallbackThread(std::uint64_t result, bool callback) {
     std::uintptr_t wrapper = DecodeHandle(static_cast<std::uint32_t>(result)), thread = 0, owner = 0;
     std::uint32_t h = 0;
     if (!wrapper || !ReadAny(wrapper, &h) || !h || !(thread = DecodeHandle(h)) || !ReadAny(thread + 0x60, &owner)) return;
-    g_cbThreads[g_cbThreadNext++ % 32] = {thread, owner, GetTickCount64()};
+    g_cbThreads[g_cbThreadNext++ % 256] = {thread, owner, GetTickCount64(), !callback};
 }
 
 void CensusCount(int k) {
@@ -569,7 +571,8 @@ void Called(int k, std::uint64_t* args) {
     // A host-run enemy's own effect start: hidden after the game's call, args[0] its handle by then (TODO 1.322 D)
     const std::uintptr_t hideFxOf = returns ? WorldMirrorHidesOwnEffect(name.table, name.index, args) : 0;
     // Host: a magic thread started in an enemy's callback (or in a thread one started): noted after the call (rule B)
-    const bool cbThread = name.table == 2 && name.index == 20 && AvatarLinkIsHost() && InCallbackLineage();
+    const bool sharedThread = name.table == 2 && name.index == 20 && AvatarLinkIsHost() && WorldCensusFriendRunsThis();
+    const bool cbThread = sharedThread && InCallbackLineage();
     int padBit = static_cast<int>(static_cast<std::uint32_t>(args[0]) & 0x3F);
     std::uintptr_t padThread = 0;
     if (padRead) ReadAny(ExeBase() + game::kScriptThread, &padThread);
@@ -607,7 +610,7 @@ void Called(int k, std::uint64_t* args) {
             StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args), PuppetHookedPlayer(whoAsks, args);
         if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
         if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
-        if (cbThread) NoteCallbackThread(args[0]);
+        if (sharedThread) NoteCallbackThread(args[0], cbThread);
         if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
             args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept
         return;
@@ -636,7 +639,7 @@ void Called(int k, std::uint64_t* args) {
         StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args), PuppetHookedPlayer(whoAsks, args);
     if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
     if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
-    if (cbThread) NoteCallbackThread(args[0]);
+    if (sharedThread) NoteCallbackThread(args[0], cbThread);
     if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
         args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept (as above)
     if (mirror) WorldMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
@@ -1590,6 +1593,27 @@ void WorldCensusInit() {
     InstallTrapLog();
     HookFunction(game::kFactory, kFactoryBytes, sizeof(kFactoryBytes), reinterpret_cast<void*>(HookFactory),
                  reinterpret_cast<void**>(&g_realFactory), "actor factory (census, objects' makers)");
+}
+
+// Host: a script thread's record is made (again): an older note of it is of an ended thread. Every kind of thread takes its
+// record from the same store, plain ones too (0/9: Data Roxas's stolen Keyblades' swings), which nothing notes.
+void WorldCensusThreadMade(std::uintptr_t thread) {
+    for (CallbackThread& t : g_cbThreads)
+        if (t.thread == thread) t = {};
+}
+
+// Host: whether the friend's game runs this too, for an enemy it has no brain for: the script events both games play (effect
+// 0x10 and motion 0x11 callbacks, land 0xE, attack 0xF, reflect 0x13) and the magic threads started in one. Its hits come by
+// claims then. In doubt, yes (TODO 1.448).
+bool WorldCensusFriendRunsThis() {
+    if (g_eventDepth > 0 && g_eventThread == GetCurrentThreadId())
+        for (int d = 0; d < g_eventDepth && d < 8; ++d)
+            if (const int e = g_events[d]; e == 0x10 || e == 0x11 || e == 0xE || e == 0xF || e == 0x13) return true;
+    std::uintptr_t thread = 0, owner = 0;
+    if (!ReadAny(ExeBase() + game::kScriptThread, &thread) || !thread || !ReadAny(thread + 0x60, &owner)) return true;
+    for (const CallbackThread& t : g_cbThreads)
+        if (t.thread == thread && t.owner == owner) return true;
+    return false;
 }
 
 void WorldCensusScriptEventBegin(int event) {

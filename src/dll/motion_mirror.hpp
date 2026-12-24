@@ -24,6 +24,9 @@ void MotionMirrorTraceHit(std::uintptr_t victim, std::uintptr_t hit, bool applie
 // From spawn_sync.cpp's SpawnTask hook: the other player's Limit file asked into a group of ours when our game holds
 // none (a watcher in a Drive Form, TODO 1.60), and the wait for it.
 void MotionMirrorSpawnStep();
+// Host: an attack only our game makes in the friend's name (a host enemy's script): its hits count here (TODO 1.448, 1.374).
+void MotionMirrorNoteHostOnly(std::uintptr_t attack, const char* maker, int id);
+bool MotionMirrorHostOnly(std::uintptr_t attack);
 // The copy `actor` plays a motion from another file the peer's game sent, or the cast motion of the peer's spell we
 // cast on it: true = leave its motion alone this frame. peerOtherBank / peerMotion: the peer's pose for it ("a
 // motion from another file" / its motion id).

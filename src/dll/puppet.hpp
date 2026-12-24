@@ -64,6 +64,7 @@ void PuppetOnPeerHeal(int percent, int source, int info);
 // The game's SetMotion on `actor`: over `blend` frames, from frame `start` of the motion (default: at once, from 0).
 void PuppetSetMotion(std::uintptr_t actor, int motion, float blend = 0.0f, float start = 0.0f);
 void PuppetMotionAgain();
+bool PuppetHostOnlyHit();  // host: the hit being applied is of an attack only our game makes (MotionMirrorNoteHostOnly)
 // 252 / 253 while the copy lies or gets up in the other player's down (we set it from their pose, Sora's own set), else
 // -1: never a capture's 252 / 253 from another set (TODO 1.407).
 int PuppetCopyDown();  // the copy's motion is set from the peer's pose again next frame (after a look change)

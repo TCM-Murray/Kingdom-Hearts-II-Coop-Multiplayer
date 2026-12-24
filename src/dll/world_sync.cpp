@@ -3124,6 +3124,13 @@ bool WorldSyncBlocksDamage(std::uintptr_t actor, int damage, int react, int stat
             Log("world: the friend's Sora copy hit %s for %d while a script held it: counted here (%u so far)",
                 Model(ObjId(actor)), damage, g_heldCopyHits);
         }
+        if (drop && who == PuppetCloneActor() && PuppetHostOnlyHit()) {  // the friend's game has no such attack (1.448)
+            drop = false;
+            static std::uint32_t logs = 0;
+            if (logs++ < 60)
+                Log("world: the friend's Sora copy hit %s for %d with an attack only our game makes: counted here",
+                    Model(ObjId(actor)), damage);
+        }
         if (drop) {
             ++g_copyHitsDropped;
             g_copyDamageDropped += damage;

@@ -12,6 +12,8 @@ void WorldCensusFrame();  // from OnFrame while co-op is on (game thread)
 // (KH2COOP_CALLBACK_CENSUS=1, TODO 1.322 research).
 void WorldCensusScriptEventBegin(int event);
 void WorldCensusScriptEventEnd();
+void WorldCensusThreadMade(std::uintptr_t thread);  // from puppet.cpp's HookThreadInit
+bool WorldCensusFriendRunsThis();  // host: the friend's game runs the script code running now too (its hits come by claims)
 // The game's own function for script call table/index (ours sits in the table while the log is on).
 void* WorldCensusTrapReal(int table, int index);
 void* WorldCensusTrapEntry(int table, int index);  // the table's current entry (our thunk once installed)
