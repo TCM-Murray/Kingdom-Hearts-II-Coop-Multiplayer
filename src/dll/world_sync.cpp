@@ -2429,13 +2429,19 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
             damage > 0 ? "HP kept at 1" : "no damage (at 1 HP)");
     }
     PlayedHit out {};
+    // Which of the handler's early exits would take this hit (exe+0x410D60, L2046), for the log below (TODO 1.399).
+    const std::uint32_t status = (ReadAt<std::uint32_t>(actor + 0xD10) | ReadAt<std::uint32_t>(actor + 0xD14)) &
+                                 ~ReadAt<std::uint32_t>(actor + 0xD18);
+    const char* exit = status >> 13 & 1 ? "its status bit 13" : ReadAt<std::uint32_t>(actor + game::kActorFlags) & 4
+                                        ? "it's dead" : "its class check, or another handler";
     g_playingHit = g_recordingClaim = true;  // the handler records the copy as its attacker: not a hit of this frame's own
     bool played = PuppetPlayHit(actor, damage, c.info, c.shape, c.attack, c.revenge, &out, holds == 1 && !g_testLoudHeld);
     g_playingHit = g_recordingClaim = false;
     if (!out.applied) {
         if (g_hitsHpOnly < 60)
-            Log("world: friend hit our#%u %s for %d: takes HP only, %d (%s)", netId, model, c.damage, c.taken,
-                played ? "the game's hit handler left before the damage" : "not played: no copy or no class entry");
+            Log("world: friend hit our#%u %s for %d: takes HP only, %d (%s%s), its motion %d", netId, model, c.damage, c.taken,
+                played ? "the game's hit handler left before the damage: " : "not played: no copy or no class entry",
+                played ? exit : "", ReadAt<std::int32_t>(actor + game::kActorMotion));
         return false;
     }
     if (!played) {  // a fault after the HP apply: its HP is taken
