@@ -1485,7 +1485,10 @@ void AvatarLinkSendReliable(const void* data, int len, std::uint32_t giveUpMs, i
         Log("avatar link: BUG: a reliable message from thread %lu, not the frame thread %lu (no lock)",
             GetCurrentThreadId(), g_frameThread);
     }
-    if (LinkUp() && !g_relSend.Push(data, len, giveUpMs, stream))
+    // The mirrors (up to 60 calls a second) leave room for the one-time events: with the queue full of them the host's
+    // "mission failed" was refused, and the friend's game waited for it for good (TODO 1.453).
+    const int spare = stream == kStreamWorld || stream == kStreamMotion ? reliable::kEventSlots : 0;
+    if (LinkUp() && !g_relSend.Push(data, len, giveUpMs, stream, spare))
         Log("avatar link: a reliable message (magic %08X, %d bytes) refused: %d in flight, %d waiting (the link is gone?)",
             len >= 4 ? *static_cast<const std::uint32_t*>(data) : 0u, len, g_relSend.InFlight(), g_relSend.Waiting());
 }

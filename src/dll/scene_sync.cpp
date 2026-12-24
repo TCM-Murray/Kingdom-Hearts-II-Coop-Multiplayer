@@ -46,6 +46,7 @@
 //                   lock just before (HE08_MS107: is_lock, lock, failed in one frame, F505) and then stops for good,
 //                   so we undo that lock and keep it undone in that room until the host's ending reaches us (your
 //                   pick 2026-11-11): a lock left alone kept the friend's Sora can't-be-hit and unable to act.
+//                   Meanwhile it asks for that ending (END_ASK), so a lost END comes again (TODO 1.453).
 //
 // Events a player accepts (TODO 5.4, your pick 2026-11-02: both must accept). An RC of type 0x7F (Cogsworth's Ask
 // for Help) and a dialogue choice (Donald's 'Get on.') run a room settings entry through exe+0x3AABE0 in the game
@@ -630,7 +631,8 @@ void EndCommand(int slot, std::uint64_t* args) {
         if (!g_sentEnd.valid || !SamePlace(g_sentEnd.where, here)) {  // this mission's first ending
             g_sentEnd = {here, slot, arg, ++g_seq, true};
             bool told = Together();  // sent again for 10 s: in a silence the friend's game leaves its own failure out
-            if (told) Send(kEnd, here, static_cast<std::uint16_t>(slot), arg, g_sentEnd.seq);
+            static const bool drop = EnvInt("KH2COOP_TEST_DROP_END", 0) != 0;  // test: lost on its way (TODO 1.453)
+            if (told && !drop) Send(kEnd, here, static_cast<std::uint16_t>(slot), arg, g_sentEnd.seq);
             Log("scene sync: our mission script ended the fight: %s (argument %u) in 0x%02X/0x%02X programs %u/%u/%u; "
                 "%s", kEnds[slot].name, arg, here.world, here.room, here.programs[0], here.programs[1],
                 here.programs[2], told ? "telling the friend's game to end it the same way" : "no friend connected");
@@ -1293,7 +1295,10 @@ void SceneSyncFrame() {
     // stays undone there until the host's ending has run here (g_endedValid) or we leave.
     if (g_failDropped) {
         if (g_host || g_endedValid || !SamePlace(g_failDroppedAt, Here())) g_failDropped = false;
-        else UndoOurLock("again after our left-out failure");
+        else {
+            UndoOurLock("again after our left-out failure");
+            if (g_frame % kAskEvery == 0) Send(kEndAsk, g_failDroppedAt, kFailedSlot, 0, 0);  // a lost END comes again
+        }
     }
     // Forget the held area once our game stops testing it (we walked out, or the room changed).
     if (g_heldGroup != 0xFFFF && g_frame - g_lastAsk > 2 * kAskEvery) {
@@ -1365,12 +1370,12 @@ void SceneSyncOnPacket(const char* buf, int n) {
             return;
         }
         if (g_host && p.kind == kEndAsk) {
-            if (p.group == kFailedSlot) return;  // the friend's failure isn't asked for (the host's decides)
             if (g_sentEnd.valid && SamePlace(g_sentEnd.where, where)) {
                 // ended already: the friend still asks (ours not confirmed yet, or given up): tell it again
                 Send(kEnd, g_sentEnd.where, static_cast<std::uint16_t>(g_sentEnd.slot), g_sentEnd.arg, g_sentEnd.seq);
                 return;
             }
+            if (p.group == kFailedSlot) return;  // the friend's failure never ends ours (the host's decides)
             if (g_endOrder.valid) return;
             if (!SamePlace(where, here) || !MissionRunning()) {
                 Send(kEndNo, where, p.group, p.settings, 0);  // an answer to each ask, like the ask itself
@@ -1396,9 +1401,12 @@ void SceneSyncOnPacket(const char* buf, int n) {
                     Log("scene sync: the host's ending #%u (its run %08X) again: a repeat, already taken", p.seq, run);
                 return;
             }
-            g_sawEnd = true;
-            g_lastEndSeq = p.seq;
-            g_lastEndRun = run;
+            // Seen only where it can count: the answer to our own ask later has the same number.
+            if (SamePlace(where, here)) {
+                g_sawEnd = true;
+                g_lastEndSeq = p.seq;
+                g_lastEndRun = run;
+            }
             if (!SamePlace(where, here) || (g_endedValid && SamePlace(g_endedAt, here))) {
                 Log("scene sync: the host's fight ended (%s) in 0x%02X/0x%02X programs %u/%u/%u; %s",
                     kEnds[p.group].name, p.world, p.room, p.programs[0], p.programs[1], p.programs[2],

@@ -13,7 +13,8 @@ constexpr int kMaxPayload = 1200;
 constexpr int kWindow = 128;     // messages in flight at most; a full window means the link is gone
 constexpr int kRecvBits = 256;   // the receiver's duplicate window past its base (more than kWindow)
 constexpr int kStreams = 4;      // 0 = unordered; 1..3 ordered (avatar_link.hpp names them)
-constexpr int kWaitSlots = 128;  // messages waiting for room in a full window (TODO 1.353), in push order
+constexpr int kWaitSlots = 160;  // messages waiting for room in a full window (TODO 1.353), in push order
+constexpr int kEventSlots = 32;  // the waiting line's last places, for one-time events only (TODO 1.453)
 constexpr int kSmall = 256;      // a message this small (a hit, an RC press) is resent before the big ones
 constexpr int kPromoteBytes = 1200;  // waiting messages let into the window per Pump: a stall's backlog goes out metered
 
@@ -55,8 +56,9 @@ public:
     // false: empty, too big, no Start yet, no such stream, or the waiting line is full too (counted in refused).
     // A full window, or anything already waiting, puts the message in the waiting line (counted in waited); its
     // give-up time counts from now. giveUpMs: this message's own give-up time, for an event that's wrong late (0 =
-    // Pump's). stream: handed over in push order with the others on it (0 = as it comes).
-    bool Push(const void* data, int len, std::uint32_t giveUpMs = 0, int stream = 0) {
+    // Pump's). stream: handed over in push order with the others on it (0 = as it comes). spare: places of the waiting
+    // line this message leaves free.
+    bool Push(const void* data, int len, std::uint32_t giveUpMs = 0, int stream = 0, int spare = 0) {
         if (!epoch_ || len <= 0 || len > kMaxPayload || stream < 0 || stream >= kStreams) {
             ++refused;
             return false;
@@ -65,7 +67,7 @@ public:
             Enter(data, len, giveUpMs, stream, false, 0);
             return true;
         }
-        if (waitCount_ == kWaitSlots) {
+        if (waitCount_ >= kWaitSlots - spare) {
             ++refused;
             return false;
         }
