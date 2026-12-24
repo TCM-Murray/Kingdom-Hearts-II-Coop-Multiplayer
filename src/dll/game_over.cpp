@@ -372,6 +372,12 @@ void GameOverSyncFrame() {
         g_alone = aloneLoads = false;  // back in play
     g_atMenu = atMenu;
     g_menuSince = atMenu ? (g_menuSince ? g_menuSince : g_frame) : 0;
+    // A minigame can end while our player is down: the down waits as long as a menu is open and kept its buttons
+    // blocked, so neither player could ever leave the menu (TODO 1.454). The room load after the pick ends the down.
+    if (atMenu && g_menuSince == g_frame && !g_blocking && GameOverEndMenu() && DownedIsDown()) {
+        InputBlock(0);
+        Log("game over: a minigame's end menu opened while our Sora is down: our player picks here too");
+    }
     g_coming = coming || (atMenu && g_listSeen < g_menuSince);  // a menu not reading its list yet can't pick yet
     if (atMenu && g_readyLogged != g_menuSince && MenuReadsList()) {
         g_readyLogged = g_menuSince;
