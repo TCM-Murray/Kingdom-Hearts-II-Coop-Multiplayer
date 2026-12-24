@@ -1984,6 +1984,8 @@ void Apply(const Event& e) {
                 break;
             }
             case kOpArenaPlace: {  // the host's script placed its Sora in a changed arena: ours goes there too
+                // Kept a minute: not one of an earlier load of the host's room (its number goes up by one a load).
+                if (e.netId && static_cast<std::int16_t>(e.instance - WorldSyncHostInstance()) < 0) break;
                 float v[4];
                 std::memcpy(v, e.v, sizeof(v));
                 reinterpret_cast<PFN_Vec>(exe + game::kPlace)(sora, v);

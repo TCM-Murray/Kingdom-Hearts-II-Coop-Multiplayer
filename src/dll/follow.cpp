@@ -92,6 +92,7 @@ struct RefusedMove {
     // TODO 1.310: our move into this room again with the save's programs, held for the host's version of the room:
     // after kShortWaitFrames it goes as it is (FollowFrame).
     bool shortWait;
+    bool free;  // nothing was frozen when the lock refused it (a door): a scene that starts later doesn't wait for it
 } g_refused {};
 constexpr std::uint64_t kRefusedKeepFrames = 180;  // 3 s
 constexpr std::uint64_t kShortWaitFrames = 30;     // 0.5 s (your pick 2026-11-28)
@@ -394,6 +395,7 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
     }
     ++g_blocked;
     g_refused = {*p, fade, mode, flag, extra, g_frame, world, room, true};
+    g_refused.free = ReadExe<std::uint32_t>(kFrozenGroups) == 0;
     if (g_frame - g_lastBlockedLog > 60) {
         Log("follow: door lock: refused our own move to world 0x%02X room 0x%02X door 0x%02X (programs %u/%u/%u, "
             "fade %u mode %d flag %u extra %d; host is in 0x%02X/0x%02X; %u refused so far)", p->world, p->room,
@@ -420,7 +422,8 @@ void TakeHostPrograms(LocationPacket& q) {
 bool ReplayRefusedMove(std::uint8_t world, std::uint8_t room, bool hostLoads) {
     if (!g_refused.valid) return false;
     bool stillHere = ReadExe<std::uint8_t>(game::kNow) == g_refused.fromWorld && ReadExe<std::uint8_t>(game::kNow + 1) == g_refused.fromRoom;
-    bool waiting = stillHere && ReadExe<std::uint32_t>(kFrozenGroups) != 0;  // our event still waits for its move
+    // our event still waits for its move
+    bool waiting = stillHere && !g_refused.free && ReadExe<std::uint32_t>(kFrozenGroups) != 0;
     if (!stillHere || (g_frame - g_refused.frame > kRefusedKeepFrames && !waiting && !g_replayLater.valid)) {
         g_refused.valid = g_replayLater.valid = false;
         return false;
@@ -850,6 +853,20 @@ void FollowFrame() {
     if (g_refused.valid && g_refused.sameRoom && LinkLost()) {
         Log("follow: the host's game is gone: our held move goes now if our scene still waits for it");
         ReplayRefusedMove(g_refused.fromWorld, g_refused.fromRoom, true);
+    }
+    // TODO 1.457: our scene's move into a room the host is past already, one it went through or skipped into while we heard
+    // nothing: no word of it comes any more, and the refusal kept our screen black. The host is out of our room, so the
+    // move goes, and we follow the host from there.
+    if (g_refused.valid && !g_refused.sameRoom && !g_refused.free && g_frame - g_refused.frame > kRefusedKeepFrames &&
+        !g_skipAhead && (ReadExe<std::uint32_t>(kFrozenGroups) & 2) && HostPresent() && g_frame - g_hostSince >= 30 &&
+        HostElsewhere()) {
+        static std::uint64_t said = 0;
+        if (said != g_refused.frame) {
+            said = g_refused.frame;
+            Log("follow: our scene still waits for its move to 0x%02X/0x%02X and the host is in 0x%02X/0x%02X: it goes now "
+                "(TODO 1.457)", g_refused.p.world, g_refused.p.room, g_hostWorld, g_hostRoom);
+        }
+        ReplayRefusedMove(g_refused.p.world, g_refused.p.room, true);
     }
 
     if (g_pending) {

@@ -125,6 +125,7 @@ constexpr std::uintptr_t kRunSettings = 0x3AABE0;  // (settings, arg) -> u64
 constexpr std::uint8_t kRunSettingsBytes[] = {0x40, 0x55, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28};
 constexpr std::uintptr_t kChoiceReturn = 0x3BCFBB;  // the choice window's call (exe+0x3BCFB6) returns here
 constexpr std::uint8_t kInfoBarBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
+constexpr int kFailLateFrames = 180;  // 3 s
 constexpr std::uint64_t kWantEvery = 30;   // frames between WANTs while we wait
 // The bar stays until both accepted (you, 2026-11-02): it slides out when its frames left (f32 bar+0x4A0, 175 when
 // shown) reach 0, so we top them up. Showing the text again instead restarts its fade and typing (bench).
@@ -280,6 +281,8 @@ bool g_runningOrder = false;  // our own call of a held/ordered ending: the wrap
 // Friend: the place where we left out our own mission failure; our mission lock is kept clear there (F505).
 Place g_failDroppedAt {};
 bool g_failDropped = false;
+std::uint16_t g_failDroppedInstance = 0;  // the host's room instance then
+int g_failDroppedLate = 0;                // frames we have heard a host that loaded since
 std::uint32_t g_locksUndone = 0;
 
 // ---- accepted events (5.4) ----
@@ -658,6 +661,7 @@ void EndCommand(int slot, std::uint64_t* args) {
     if (slot == kFailedSlot) {
         static std::uint64_t lastLog = 0;
         if (MissionSyncHostOwnsHere()) {
+            if (!g_failDropped) g_failDroppedInstance = WorldSyncHostInstance(), g_failDroppedLate = 0;
             g_failDroppedAt = here;
             g_failDropped = true;
             UndoOurLock("at our left-out failure");
@@ -1140,6 +1144,10 @@ void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
     if (kind == kWant) {
         bool fresh = !g_theirs.valid || !SameEvent(g_theirs, w);
         g_theirs = w;
+        // Our GO for it was lost in a silence and the friend picked again: once more, under its number (a friend that took it
+        // drops this one). The two weapon picks change the friend's own save (TODO 1.457).
+        if (g_host && g_goSent.valid && !g_mine.valid && !g_run.valid && Agree(g_goSent, w) && SamePlace(g_goSent.where, Here()))
+            SendWait(kGo, g_goSent, g_goSeq);
         if (!fresh) return;
         bool here = SamePlace(where, Here());
         Log("scene sync: the other player accepted settings %u in 0x%02X/0x%02X programs %u/%u/%u%s", p.settings,
@@ -1290,6 +1298,7 @@ void SceneSyncFrame() {
         g_fired.valid = g_allowed.valid = g_peerArea.valid = g_calledOff = false;
         g_sentEnd.valid = g_endedValid = g_endOrder.valid = g_heldEnd.valid = false;
         g_failDropped = g_songTry = false;
+        g_goSent.valid = false;
     }
     // Friend, after a left-out failure: our stopped mission script may lock again (its other signals), so the lock
     // stays undone there until the host's ending has run here (g_endedValid) or we leave.
@@ -1298,6 +1307,19 @@ void SceneSyncFrame() {
         else {
             UndoOurLock("again after our left-out failure");
             if (g_frame % kAskEvery == 0) Send(kEndAsk, g_failDroppedAt, kFailedSlot, 0, 0);  // a lost END comes again
+            // The host has loaded a room since: it lost, picked and went on while we heard nothing, and no END answers us any
+            // more. Ours runs, and its Game Over takes the host's pick. Not at once: follow may be about to take us there.
+            // Also when the host's game is gone: at 0 HP no 'Connection lost' screen can open (link_menu.cpp MayOpen), so
+            // nothing else would ever end this.
+            const bool alone = !Together() || (LinkLost() && ReadAt<std::uint32_t>(ExeBase() + game::kSoraSlot) == 0);
+            if (!alone && (!PeerConnected() || WorldSyncHostInstanceNow(g_failDroppedInstance))) {
+                g_failDroppedLate = 0;
+            } else if (++g_failDroppedLate == kFailLateFrames) {
+                Log("scene sync: %s: ours runs now (TODO 1.457)",
+                    alone ? "the host is gone and never told us of its failure"
+                          : "the host started over without a word of its failure reaching us");
+                g_endOrder = {g_failDroppedAt, kFailedSlot, 0, true};
+            }
         }
     }
     // Forget the held area once our game stops testing it (we walked out, or the room changed).

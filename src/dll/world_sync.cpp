@@ -2914,6 +2914,8 @@ bool WorldSyncFreedPlace(std::uint16_t hostNetId, std::uint16_t hostInstance, fl
     return false;
 }
 
+std::uint16_t WorldSyncHostInstance() { return g_remoteInstance; }
+
 bool WorldSyncHostInstanceNow(std::uint16_t hostInstance) {
     return g_on && !g_host && hostInstance == g_remoteInstance;
 }

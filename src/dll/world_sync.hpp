@@ -51,6 +51,7 @@ std::uintptr_t WorldSyncDyingActor(std::uint16_t hostNetId, std::uint16_t hostIn
 bool WorldSyncGoneHere(std::uint16_t hostNetId, std::uint16_t hostInstance);
 // Friend: where our killed copy of that host enemy was when the game freed it, within 5 s (TODO 1.285).
 bool WorldSyncFreedPlace(std::uint16_t hostNetId, std::uint16_t hostInstance, float place[4]);
+std::uint16_t WorldSyncHostInstance();  // friend: the host's room instance (one per load of its room) we heard last
 bool WorldSyncHostInstanceNow(std::uint16_t hostInstance);  // friend: the host's room instance we show now
 // Friend: the host's number (and room instance) our live enemy is bound to (0 = none). Host: our live enemy with
 // that number in our current room instance (0 = none). Reaction sync (reaction_sync.cpp).
