@@ -144,6 +144,8 @@ void PuppetDebugTeleport(float x, float y, float z);  // test command: our Sora 
 // Test command endedloop (TODO 5.2d): a Potion's sparkle made on our Sora as an item makes it (F553); its effect
 // instance (+0xC flags, +0x30 its part), or 0 when none was made.
 std::uintptr_t PuppetDebugSparkle();
+inline constexpr float kCureReach = 500.0f;  // a Cure heals who is this near its caster
+void PuppetDebugKnock(int amount);  // test command knock: a hit of 1 on our Sora, reaction | push << 8 (TODO 1.263)
 void PuppetDebugLowHp(int hp);  // test command lowhp: with god mode, hits leave our Sora at this HP (0 = off)
 void PuppetDebugDamage(int who, int amount);  // test command: 0 Sora, 1/2 companion slot, 3 Sora copy, 5 our stand-in Mickey; applied in its next update         // the Sora copy's actor while it is alive in this room, else 0
 

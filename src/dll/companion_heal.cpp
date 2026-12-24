@@ -14,12 +14,16 @@
 //   our Sora through the shared HP block. An HP item a companion picked for the copy is sent the same way when it
 //   lands (puppet.cpp HookItemApply asks CompanionHealItemForCopy), instead of healing our Sora; so is a Cure picked
 //   for the copy that lands as an item (Riku's in the final fights, F984; TODO 1.319).
+//   A Cure heals only who is near its caster: out of its reach the Cure's own check answers no for the copy (Donald spent
+//   all his MP on one 2309 away, TODO 1.333); an item lands at any distance. With nothing to give the copy, the pick runs
+//   again for whoever the think chose.
 //   After a heal went to the other player the copy isn't put forward again for 1.5 s: their HP comes back with
 //   their next packets, and without the wait a second companion would heal them again for the same wound.
 // Only the host's game.
 
 #include <windows.h>
 
+#include <cmath>
 #include <cstdint>
 
 #include "avatar_link.hpp"
@@ -34,6 +38,7 @@ namespace {
 
 constexpr std::uintptr_t kPick = 0x1B3A30;  // (companion): the emergency pick, while +0xF78 is set
 constexpr std::uint8_t kPickBytes[] = {0x4C, 0x8B, 0xDC, 0x56, 0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00};
+constexpr std::uint8_t kCureBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x48, 0x89, 0x7C, 0x24, 0x18, 0x41, 0x56};
 constexpr std::uintptr_t kTable = 0xAD6A18;  // u64[3]: the player, the two companions
 constexpr std::uintptr_t kCure = 0x1CC1A0, kHpItem = 0x1CC970;  // the heal actions' handlers (action record +8)
 // After a heal goes to the other player we wait for its new HP in its packets: 1.5 s, or one measured round trip plus
@@ -55,6 +60,11 @@ constexpr std::uint64_t kItemMs = 4000;  // a picked item lands within this
 
 using PFN_Pick = std::uint64_t(__fastcall*)(std::uintptr_t);
 PFN_Pick g_realPick = nullptr;
+// A heal action: with `check`, can it run now and on whom? *(slot + 8) = the companion.
+using PFN_Heal = std::uint64_t(__fastcall*)(std::uintptr_t slot, std::uintptr_t record, void* target, void* value, char check);
+PFN_Heal g_realCure = nullptr;
+std::uintptr_t g_instead = 0;  // in a pick for the copy: whom the think had chosen
+std::uint32_t g_tooFar = 0;
 
 bool g_on = false;
 std::uint64_t g_sentMs = 0;
@@ -115,6 +125,7 @@ void BeforePick(std::uintptr_t companion) {
         ReadAt<std::uintptr_t>(exe + kTable + 16) != copy && AvatarLinkPeerNow(peer) && peer.maxHp > 0 &&
         !peer.gettingUp && (peer.downed || peer.hp <= peer.maxHp / 4) && GetTickCount64() - g_sentMs >= HoldMs()) {
         *reinterpret_cast<std::uintptr_t*>(companion + game::kCompanionNeedsHelp) = copy;
+        g_instead = needs;
         forCopy = true;
         if (!seen->forCopy) {
             ++g_turns;
@@ -159,7 +170,30 @@ void AfterPick(std::uintptr_t companion, bool picked) {
     }
 }
 
+std::uint64_t __fastcall HookCure(std::uintptr_t slot, std::uintptr_t record, void* target, void* value, char check) {
+    std::uintptr_t companion = 0, needs = 0;
+    const std::uintptr_t copy = check && g_on && CoopActive() ? PuppetCloneActor() : 0;
+    if (copy && ReadAny(slot + 8, &companion) && companion && ReadAny(companion + game::kCompanionNeedsHelp, &needs) &&
+        needs == copy) {
+        float d[3] = {};
+        for (int i = 0; i < 3; ++i) {
+            const std::uintptr_t pos = game::kActorEntity + game::kEntityPos + 4 * i;
+            float a = 0.0f, b = 0.0f;
+            if (ReadAny(companion + pos, &a) && ReadAny(copy + pos, &b)) d[i] = a - b;
+        }
+        const float away = std::hypot(d[0], d[1], d[2]);
+        if (away > kCureReach) {
+            if (g_tooFar++ < 20)
+                Log("companion heal: no Cure from %s for the Sora copy: %.0f away, its reach is %.0f", Model(companion), away,
+                    kCureReach);
+            return 0;
+        }
+    }
+    return g_realCure(slot, record, target, value, check);
+}
+
 std::uint64_t __fastcall HookPick(std::uintptr_t companion) {
+    g_instead = 0;
     if (g_on && companion && CoopActive()) {
         __try {
             BeforePick(companion);
@@ -170,6 +204,10 @@ std::uint64_t __fastcall HookPick(std::uintptr_t companion) {
     if (g_on && companion && CoopActive()) {
         __try {
             AfterPick(companion, (picked & 0xFF) != 0);
+            if (!(picked & 0xFF) && g_instead) {  // nothing for the copy: the game's own choice (TODO 1.333)
+                *reinterpret_cast<std::uintptr_t*>(companion + game::kCompanionNeedsHelp) = g_instead;
+                picked = g_realPick(companion);
+            }
             std::uint64_t now = GetTickCount64();
             if (now - g_statsMs >= 30000 && (g_turns || g_sent)) {
                 g_statsMs = now;
@@ -192,6 +230,8 @@ void CompanionHealInit(bool host) {
         Log("companion heal: off (the function's bytes differ on this build)");
         return;
     }
+    HookFunction(kCure, kCureBytes, sizeof(kCureBytes), reinterpret_cast<void*>(HookCure), reinterpret_cast<void**>(&g_realCure),
+                 "companions' Cure check (not out of its reach)");
     g_on = true;
     Log("companion heal: on (our companions heal the other player's Sora copy when they're at a quarter HP or down)");
 }

@@ -989,7 +989,6 @@ constexpr std::uint32_t kCureReturn = 0x3D613C, kItemReturn = 0x3C4C5E;
 // The copy isn't one of the actors a Cure heals, and an item used on it lands on our own Sora (it
 // has Sora's character id). So a Cure that heals our Sora with the copy this close, and an item
 // used on the copy, are sent to the other player instead. The reach is an estimate (logged).
-constexpr float kCureReach = 500.0f;
 std::uint64_t g_copyTargetFrame = 0;  // frame a menu command was executed on the copy (0 = none pending)
 // shortcut: a party item landing within 10 s of a menu command on the copy is taken as aimed at it (local, no lag);
 // another one used on our Sora in that time may go to the friend too. Real state: the command's target carried into
