@@ -177,7 +177,6 @@ constexpr std::uintptr_t kTalkSignalReturn = 0x3EC2AF;  // a talk program's op 3
 constexpr std::uintptr_t kTalkActor = 0x2AE97D8;        // *: the actor an Examine / Talk task runs for (L1548)
 constexpr std::uintptr_t kMoveTo = 0x40;                // settings entry: a kind 1 / 2 move's u8 world, room (L1553)
 constexpr std::uintptr_t kMovePrograms = 4;             // from a move's target: u16 map, btl, evt programs (L1553)
-constexpr std::uintptr_t kMoveBack = 0x717028;          // u8 world, room: where a kind 3 move goes (L1553)
 constexpr ULONGLONG kAreaFreshMs = 1000;   // the other player's ASK counts this long
 constexpr std::uint64_t kLeftFrames = 30;  // an area not tested for this long: our Sora has left it
 constexpr int kBlackFrames = 15;
@@ -386,7 +385,7 @@ bool SettingsMoves(std::uint32_t settings, std::int32_t arg, bool story) {
 // Where an entry's move goes: u8 world, room (L1553); 0 for no move or kind 4 (story flags pick it).
 std::uintptr_t MoveTarget(std::uintptr_t entry, std::int32_t* kind) {
     *kind = entry ? ReadAt<std::int32_t>(entry + kMoveKind) : 0;
-    return *kind == 1 || *kind == 2 ? entry + kMoveTo : *kind == 3 ? ExeBase() + kMoveBack : 0;
+    return *kind == 1 || *kind == 2 ? entry + kMoveTo : *kind == 3 ? ExeBase() + game::kMoveBack : 0;
 }
 
 // The entry's move stays in this version of the room (another door, as F689's platform): 1.238's case, not held until

@@ -193,6 +193,8 @@ constexpr std::uintptr_t kTexAnimSet = 0x3CD8A0;  // (actor, pattern): a texture
 // The save in memory.
 // u8 world, room, door, pad, then u16 map, btl, evt programs; world 0xFF = the title, no save loaded.
 constexpr std::uintptr_t kNow = 0x717008;
+// Where the last exit our own player walked into leads, the same 10 bytes: a settings entry's kind 3 move goes there (L1553).
+constexpr std::uintptr_t kMoveBack = 0x717028;
 constexpr std::uintptr_t kSave = 0x9A98B0;        // the save in memory, starts with "KH2J" (F60)
 constexpr std::uintptr_t kSoraRecord = 0x9ABDA0;   // Sora's 0x114-byte character record (save+0x24F0, L121)
 constexpr std::uintptr_t kPartyEntry = 0x3E2E20;   // (world, -1 = this one) -> u8[4] party places & 0x1F, [3] the bench
