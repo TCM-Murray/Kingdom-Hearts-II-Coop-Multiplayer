@@ -3305,9 +3305,21 @@ bool IsPlayerFormCall(int table, int index) {
 }
 
 std::uint32_t g_playerCalls = 0;
-bool HoldPlayerCall(int table, int index, const std::uint64_t* args) {
-    std::uintptr_t copy = PuppetCloneActor();
-    if (!copy || ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr) != copy) return false;  // ours: runs as usual
+// Host: the friend is a die or card: its pose says so, or its capture call (1/242) went out under 2 s ago (the pose comes
+// a link's delay later, and never when its game refuses the capture). TODO 1.358, 1.419.
+constexpr std::uint64_t kFormAnswerMs = 2000;
+constexpr std::uint32_t kFormCaptured = 12;  // trap_player_get_form's answer for a die or card (actor+0xDE0, F223)
+std::uint64_t g_formSent = 0;  // when the capture call went out, 0 once the pose agrees
+bool FriendInCaptureForm() {
+    return StandInPeerCaptureForm() || (g_formSent && GetTickCount64() - g_formSent < kFormAnswerMs);
+}
+
+bool CopyIsPlayer() {
+    const std::uintptr_t copy = PuppetCloneActor();
+    return copy && ReadAt<std::uintptr_t>(ExeBase() + game::kPlayerPtr) == copy;
+}
+
+void SendPlayerCall(int table, int index, const std::uint64_t* args) {
     std::uintptr_t by = WorldCensusScriptActor();
     Event e{};
     e.op = kOpPlayerCall;
@@ -3321,9 +3333,8 @@ bool HoldPlayerCall(int table, int index, const std::uint64_t* args) {
     Queue(e);
     ++g_heldBack;
     ++g_playerCalls;
-    Log("grab sync: %s's %s(%u, ...) with the copy as the player: not run in our game, sent to the friend for its "
+    Log("grab sync: %s's %s(%u, ...) for the friend's player: sent to the friend for its "
         "Sora (%u so far)", Model(by), WorldCensusTrapName(table, index), e.args[0], g_playerCalls);
-    return true;
 }
 
 // Friend (TODO 1.113, your pick 2026-11-06): an enemy the host runs grabs no Sora with its own script in our game. One
@@ -3786,6 +3797,32 @@ struct SecondCapture {
 };
 SecondCapture g_second{};
 
+// Host: 1/242, 1/243, 6/27 to 6/30. A die or card call goes to the player of the script; its end (1/243) to whoever is
+// one: Luxord picks his player anew every frame (TODO 1.419), and his script asks once per last game, so both are freed
+// when both are. True: not run in our game.
+bool HoldPlayerCall(int table, int index, const std::uint64_t* args) {
+    const bool friends = CopyIsPlayer();
+    if (table == 1 && index == 243) {
+        const bool ours = StandInWeAreCaptured(), theirs = FriendInCaptureForm();
+        if (theirs || (friends && !ours)) SendPlayerCall(table, index, args);
+        else if (!ours)
+            Log("grab sync: %s's capture end on our Sora left out: it isn't captured any more",  // our down ended it (downed.cpp)
+                Model(WorldCensusScriptActor()));
+        return !ours;  // the game's own call ends our capture, whoever is the player (it takes the last Sora built)
+    }
+    if (friends) SendPlayerCall(table, index, args);
+    if (table != 1 || index != 242) return friends;
+    if (!friends) return StandInOurCapture(), false;  // our own Sora lost: the friend shows it
+    g_formSent = GetTickCount64();
+    // In the real game the new body drops the capture its script lost it in (a card's starts no motion after it). The
+    // copy keeps its body, so it is freed as a second capture is, or it reads captured and star for good (TODO 1.358).
+    std::int32_t motion = 0;
+    const std::uintptr_t copy = PuppetCloneActor();
+    ReadAny(copy + game::kActorMotion, &motion);
+    g_second = {copy, true, g_frame, motion, "a die or card's maker"};
+    return true;
+}
+
 void NoteSecondCapture(const std::uint64_t* args) {
     if (g_inJumpCall) return;  // the jump follow's capture of the other Sora: its own, with no hook (kBothJumps)
     const std::uintptr_t grabber = ActorArg(args[0]), actor = ActorArg(args[1]), copy = PuppetCloneActor();
@@ -3840,6 +3877,10 @@ void CheckSecondCapture() {
     if (freed++ < 40)
         Log("grab sync: %s's capture (motion %d) of %s while it held the other player freed: no hook came, nothing "
             "would let go of it (one player at a time, TODO 1.332; %u so far)", s.by, s.motion, who, freed);
+}
+
+void FriendFormFrame() {
+    if (StandInPeerCaptureForm()) g_formSent = 0;
 }
 
 }  // namespace
@@ -3918,6 +3959,17 @@ void GrabSyncAfterEventAsk(std::uintptr_t by, std::uint64_t* args) {
             Model(by), told);
 }
 
+void GrabSyncAfterFormAsk(std::uint64_t* args) {
+    if (!g_on || !g_host || static_cast<std::uint32_t>(args[0]) == kFormCaptured ||
+        !(StandInWeAreCaptured() || FriendInCaptureForm()))
+        return;
+    args[0] = (args[0] & 0xFFFFFFFF00000000ull) | kFormCaptured;  // its type tag kept
+    static std::uint32_t told = 0;
+    if (told++ < 20 || told % 1200 == 0)
+        Log("grab sync: %s's script asked the player's form: %u, %s a die or card (%u so far)", Model(WorldCensusScriptActor()),
+            kFormCaptured, StandInWeAreCaptured() ? "our Sora is" : "the friend is", told);
+}
+
 bool GrabSyncFollows(std::uintptr_t boss) {
     return g_on && g_host && boss && g_follower.live && g_follower.epoch == WorldSyncEpoch() &&
            !std::strcmp(Model(boss), g_follower.row->model);
@@ -3956,16 +4008,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
             Log("grab sync: %s's script turns our control on", Model(by));
         }
     }
-    if (IsPlayerFormCall(table, index)) {
-        bool held = HoldPlayerCall(table, index, args);
-        if (!held && table == 1 && index == 242) StandInOurCapture();  // our own Sora lost: the friend shows it
-        if (!held && table == 1 && index == 243 && !StandInWeAreCaptured()) {  // our down ended it (downed.cpp)
-            Log("grab sync: %s's capture end on our Sora left out: it isn't captured any more",
-                Model(WorldCensusScriptActor()));
-            return true;
-        }
-        return held;
-    }
+    if (IsPlayerFormCall(table, index)) return HoldPlayerCall(table, index, args);
     if (table == 0 && (index == 31 || index == 32)) {  // func_screen_whiteout / whitein
         std::uintptr_t by = WorldCensusScriptActor(), copy = PuppetCloneActor();
         // A kBothBlocks boss's flash: his combo hook's, its Sora's game; his block's, each presser's (RowFlashTo)
@@ -4860,6 +4903,7 @@ void GrabSyncFrame() {
     if (g_host) {
         g_placeParked = g_dirParked = false;  // parked last frame and no grab call took them: the copy wasn't grabbed
         SendParkedArena();
+        FriendFormFrame();
         CheckSecondCapture();
         FollowerFrame();  // TODO 1.338 step 3: its end frees the copy before the held place and the let go below
         JumpFollowFrame();  // TODO 1.171

@@ -34,6 +34,9 @@ void GrabSyncAfterCall(int table, int index, const std::uint64_t* args, std::uin
 // (a beqz over trap_camera_cancel / reset), as with that camera in our game; every other ask keeps the real answer. The
 // MCP walls cancel their RC camera only then (F1043, TODO 1.354).
 void GrabSyncAfterEventAsk(std::uintptr_t by, std::uint64_t* args);
+// Host: after the game's trap_player_get_form (6/2): 12 while either player is a die or card. The game answers from the
+// player's actor, and the copy stays Sora in our game: Luxord began a new last game on a Sora still a die (TODO 1.419).
+void GrabSyncAfterFormAsk(std::uint64_t* args);
 // Host: the friend's copy follows our Sora through this kBothGrabs boss's grab now (by its model: both of its actors).
 // Its cameras, flashes and information messages show in both games, only the host's presses count on it, and the copy
 // attached to it isn't its player (TODO 1.338 step 3).
