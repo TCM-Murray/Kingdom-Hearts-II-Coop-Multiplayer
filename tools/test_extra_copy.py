@@ -261,6 +261,7 @@ Scenarios:
   old_clothes  TODO 3.32 / 3.34 (--slot 8): Roxas in Sora's old clothes' place in Twilight Town, in play and in two scenes.
   room_chain  TODO 1.211: the host skips a scene that reloads its own room: the friend's game asks for the room once or twice.
   scene_exit  TODO 5.50: a scene that ends with 'on to where the exit led' when only the host walked into that exit.
+  skip_passed  TODO 5.51: the host skips a chain of scenes through three rooms (after Cerberus) before the friend's game does.
   mp_rage  TODO 1.400: the friend's MP Rage and damage Drive follow the host's hits, not its own dropped ones.
   stale_pick  TODO 1.371: in a silent link Roxas doesn't switch to the friend's copy, standing where it was last.
   carousel_facing  TODO 1.245 (--slot 94): after the friend's Spin at the carousel its Sora keeps the facing it ended in.
@@ -27585,6 +27586,75 @@ def scene_exit(copies, a, out):
     return ok
 
 
+def skip_passed(copies, a, out):
+    """TODO 5.51: the host skips a scene and its game goes on through more rooms, each with a scene of its own, at once. The
+    friend's game, a moment later, took the host's story as it entered the first of them, where that scene then counted as seen:
+    it stood there and the host waited 15 s on black (two PCs 2026-12-25). Two chains: 'cerberus', 06/06 (scene 119), 06/04 (120),
+    06/01 (121), 06/01; and 'maw', back through its own room: 04/02 (414), 04/0F (415), 04/02 (416), on. Rounds: 'late', the
+    friend's game stands still for 0.8 s right after the host's skip, so the host is past every room first; 'on time'; 'no
+    scene', late and with the friend's own next scene taken out by hand, so that it does end up in 06/04. PASS = each time both
+    end in the same room past the chain with the same programs, in by the same door (cerberus: within 600 of each other), and no
+    load of the host's took 5 s; and the friend's game never comes up in a room between, but in 'no scene'."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    # start (world, room, programs), its scene, the two passed rooms' programs in the save, story flags (byte, bits), rooms between
+    chains = {"cerberus": ((6, 6, 67, 67, 67), "he_event_119", (0x928, 0x916), ((0x1D52, 0x58), (0x1D5A, 0x14)), ((6, 6), (6, 4))),
+              "maw": ((4, 2, 0, 0, 1), "hb_event_414", (0x66A, 0x61C), ((0x1D14, 0x80), (0x1D15, 0x03)), ((4, 2), (4, 0x0F)))}
+    ok = True
+    progs = lambda c: struct.unpack("<3H", peek.read(c.game.h, c.game.base + 0x717008 + 4, 6))
+    for chain, what in (("cerberus", "late"), ("cerberus", "on time"), ("cerberus", "no scene"), ("maw", "late"), ("maw", "on time")):
+        start, scene, tables, flags, between = chains[chain]
+        for c in copies:
+            save = c.game.base + 0x9A98B0
+            for at in tables:
+                write_mem(c, save + at, bytes(6))
+            for at, bits in flags:
+                write_mem(c, save + at, bytes([read_u(c, save + at, 1) & ~bits]))
+        time.sleep(3)
+        marks = {c.name: c.mark() for c in copies}
+        bench.debug("A", 12, start[0], start[1], 0, 0, *start[2:], 0, fmt="<IiBBBBHHHH")
+        bench.wait(f"{scene} in both", lambda: all(find(c.since(marks[c.name]), f"scene log: cutscene '{scene}'") for c in copies), 90, copies)
+        time.sleep(4)
+        if what == "no scene":
+            write_mem(friend, friend.game.base + 0x9A98B0 + tables[0], bytes(6))
+        host.game.pad.run(["tap", "start", "wait", "1500", "tap", "down", "wait", "400", "tap", "cross"])
+        end = time.time() + 5
+        while time.time() < end and not find(host.since(marks["A"]), f"we skipped '{scene}'"):
+            time.sleep(0.005)
+            host.lines()
+        if what != "on time":
+            suspend(friend, 0.8)
+        try:
+            bench.wait("both past the chain", lambda: host.room() not in between and friend.room() == host.room() and progs(friend) == progs(host)
+                       and all(c.game.sora() for c in copies), 40, copies)
+        except bench.Failed as e:
+            out.append(str(e))
+        time.sleep(3)
+        for c in copies:
+            c.lines()
+        doors = [read_u(c, c.game.base + 0x717008 + 2, 1) for c in copies]
+        apart = math.dist(host.game.sora()[:3], friend.game.sora()[:3]) if all(c.game.sora() for c in copies) else 0
+        hl, fl = host.since(marks["A"]), friend.since(marks["B"])
+        held = [int(m.group(1)) for l in hl for m in [re.search(r"released .*load to release (\d+) ms", l)] if m]
+        stood = [l for l in fl for w, r in between[1:] if f"extra copy: 0x{w:02X}/0x{r:02X}" in l and "spawned" in l]
+        passed, alone = find(fl, "which the host has left already"), find(fl, "loading that ourselves")
+        if not find(hl, f"we skipped '{scene}'") or not find(fl, "while our cutscene runs"):
+            out.append(f"{chain}, {what}: SETUP FAILURE: the host's skip came too late or not at all for the friend's scene")
+            return False
+        good = (host.room() not in between and friend.room() == host.room() and progs(friend) == progs(host) and doors[0] == doors[1]
+                and all(c.alive() and not c.crash for c in copies) and bool(held) and max(held) < 5000
+                and bool(stood) == (what == "no scene") and (chain != "cerberus" or apart < 600))
+        ok = ok and good
+        out.append(f"{chain}, {what}: rooms {[c.room() for c in copies]} programs {[progs(c) for c in copies]} doors {doors}, {apart:.0f} "
+                   f"apart; the host's loads took {held} ms; the friend came up in a room between {len(stood)} times, kept its own story "
+                   f"{len(passed)} times, went to the host by itself {len(alone)} times: {'ok' if good else 'WRONG'}")
+        out.extend("    " + l[:13] + l[13:190] for l in fl if "asks for world" in l or "TODO 5.51" in l or "copied before our load" in l
+                   or "didn't move us" in l or "loading that ourselves" in l or "-> loading it" in l)
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"skip_passed_{chain}_{what.replace(' ', '_')}_{c.name}.png"))
+    return ok
+
+
 def mp_rage(copies, a, out):
     """TODO 1.400 (L1981): MP Rage on the friend's Sora is set by hand (sheet +0x22C, MP per full HP bar lost), its MP
     low. A hit of the host's game on it must give MP and Drive; a hit of the friend's own game, which our DLL drops
@@ -27621,6 +27691,7 @@ SCENARIOS["old_clothes"] = old_clothes
 SCENARIOS["luxord_form"], SCENARIOS["claymore_down"], SCENARIOS["room_chain"] = luxord_form, claymore_down, room_chain
 SCENARIOS["skip_ahead"] = skip_ahead
 SCENARIOS["scene_exit"] = scene_exit
+SCENARIOS["skip_passed"] = skip_passed
 SCENARIOS["oogie_down"], SCENARIOS["early_twins"], SCENARIOS["broken_late"] = oogie_down, early_twins, broken_late
 SCENARIOS["combo_knock"] = combo_knock
 SCENARIOS["reflect_lords"] = reflect_lords
@@ -28137,6 +28208,7 @@ def main():
                               "claymore_down": "each Sora knocked out on a claymore",
                               "room_chain": "the Host skips a scene that loads its own room again",
                               "scene_exit": "each game's last exit set by hand",
+                              "skip_passed": "the Client's game stands still for 0.8 s after the Host's skip",
                               "bag_leave": "Oogie made to throw bags",
                               "stale_pick": "the Client's game stands still 2.6 s at a time",
                               "companion_gauge": "the companions' HP changed by hand in the Host's game",

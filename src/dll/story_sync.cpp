@@ -75,6 +75,7 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "follow.hpp"
 #include "game.hpp"
 #include "game_over.hpp"
 #include "gummi_menu.hpp"
@@ -1029,6 +1030,8 @@ void __fastcall HookCommitLocation(void* packet) {
                 }
             }
             CheckSave();
+            const std::uint8_t* to = static_cast<const std::uint8_t*>(packet);
+            const bool passed = FollowTakeOwnStory(to[0], to[1]);
             if (!g_accepted && !GameOverAlone() && ContinueLoad(packet)) {
                 // Our save has the story of the room's start, as the host's now; its last block may be from before its
                 // own Continue, with a chest of the lost fight open (TODO 1.342). Alone, the host didn't go back.
@@ -1046,6 +1049,11 @@ void __fastcall HookCommitLocation(void* packet) {
                 if (logged++ < 40)
                     Log("story sync: room load with %d story flag(s) our own game just set and the host's block %u lacks: "
                         "that block is older, our story stays (TODO 5.46)", ahead, g_hostGeneration);
+            } else if (passed && !g_accepted) {
+                static int logged = 0;
+                if (logged++ < 40)
+                    Log("story sync: our scene leads to %02X/%02X, which the host has left already: our story stays, so that "
+                        "room's own scene still runs (TODO 5.51)", to[0], to[1]);
             } else if (g_haveHost && GetTickCount64() - g_hostAt < kFreshMs && SaveReady()) {
                 static std::uint8_t ours[kBlockSize];
                 Gather(ours);

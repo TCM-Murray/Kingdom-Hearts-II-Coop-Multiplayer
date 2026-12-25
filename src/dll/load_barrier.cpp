@@ -83,6 +83,7 @@ constexpr ULONGLONG kStaleMs = 30000;  // past the cutscene wait below and the l
 // shortcut: the friend's own cutscene is given 15 s to start its move (your pick, TODO 5.30), else the host goes
 // alone. Real state: the friend's event asking for the move (not found yet). TODO 8.11.
 constexpr ULONGLONG kOwnMoveMs = 15000;  // friend in a cutscene: time for its own event to start the move
+constexpr ULONGLONG kFreeMs = 500;  // friend: out of its cutscene and free to load this long = it won't move us (as follow's)
 
 using PFN_RoomReady = std::uint8_t(__fastcall*)();
 PFN_RoomReady g_realRoomReady = nullptr;
@@ -133,6 +134,7 @@ std::uint8_t g_fAnswer = 0;       // kAck / kNack sent for g_fSeq
 bool g_fHolding = false, g_fGo = false;
 bool g_fOwnMove = false;          // answered ACK during a cutscene: our own event should load it
 bool g_fWindow = false;           // answered ACK with our item window up: we load it once the window is gone
+ULONGLONG g_fFreeSince = 0;       // g_fOwnMove: free to load since then, 0 = not now
 ULONGLONG g_fHeard = 0, g_fHoldSince = 0, g_fAnswered = 0;
 
 bool FriendInField() {
@@ -267,7 +269,19 @@ void FriendFrame() {
         if (loading && now.world == g_fDest.world && now.room == g_fDest.room) {
             g_fOwnMove = false;
             Log("load barrier: our cutscene moved us there too (load #%u)", g_fSeq);
-        } else if (GetTickCount64() - g_fAnswered > kOwnMoveMs) {
+        } else if (LinkLost() || FollowNotSafeNow()) {
+            g_fFreeSince = 0;
+        } else if (!g_fFreeSince) {
+            g_fFreeSince = GetTickCount64();
+        } else if (GetTickCount64() - g_fFreeSince > kFreeMs) {
+            // TODO 5.51: follow doesn't move us while the host loads, and the host's load waits for us.
+            g_fOwnMove = false;
+            g_fWindow = true;
+            g_fAnswered = GetTickCount64();
+            Log("load barrier: our cutscene is over and led to %02X/%02X, not to the host's room: loading that ourselves (load "
+                "#%u)", now.world, now.room, g_fSeq);
+        }
+        if (g_fOwnMove && GetTickCount64() - g_fAnswered > kOwnMoveMs) {
             g_fOwnMove = false;
             g_fAnswer = kNack;
             g_fGo = true;
@@ -303,6 +317,7 @@ void FriendOnLoading(const Packet& p) {
     g_fDest = d;
     g_fHeard = now;
     g_fHolding = g_fGo = g_fOwnMove = g_fWindow = false;
+    g_fFreeSince = 0;
     g_fAnswered = now;
     const char* why = nullptr;
     int r = FollowLoadNow(d.world, d.room, d.door, d.programs, &why);
@@ -407,6 +422,7 @@ void LoadBarrierOnPacket(const char* buf, int n) {
         FriendOnLoading(p);
     } else if (p.kind == kGo && g_fHaveSeq && p.seq == g_fSeq && !g_fGo) {
         g_fGo = true;
+        g_fOwnMove = g_fWindow = false;  // the host no longer waits for this load: follow brings us from here
         Log("load barrier: GO from the host%s", g_fHolding ? "" : " (we weren't holding yet)");
         if (g_fHolding)
             Log("load barrier: released after holding %llu ms",

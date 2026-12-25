@@ -16,6 +16,9 @@ void FollowHostSkipped(bool ofHost);  // ofHost: the host's own skip has just ar
 // Skip sync's catch-up (TODO 5.31): the host's game is known to be in another room than ours, or in ours with other
 // programs.
 bool FollowHostElsewhere();
+// The load now starting is our scene's move into a room the host went through and has left: it is to keep our story, not
+// take the host's newer one (TODO 5.51). Asked once per load.
+bool FollowTakeOwnStory(std::uint8_t world, std::uint8_t room);
 // We went through the host's skipped scene first: it is still in that scene's room, or on its way after us (TODO 1.452).
 bool FollowAheadOfHost();
 // Why no room change of ours may start this frame (loading, a menu, a cutscene, another one on its way), nullptr

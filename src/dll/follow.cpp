@@ -117,6 +117,13 @@ constexpr int kTrailMax = 16;
 TrailRoom g_trail[kTrailMax] {};
 int g_trailCount = 0;
 std::uint32_t g_trailAllowed = 0;
+// TODO 5.51: our scene's move into a room of that list, or any room but the host's while we follow its skip (a chain back
+// through our own room empties the list): the load it starts keeps our story. The host's is from after that room, so its
+// scene counted as seen and our chain ended there (two PCs 2026-12-25).
+struct {
+    std::uint8_t world, room;
+    bool valid;
+} g_ownStory {};
 // The host skipped a cutscene (skip_sync.cpp): until this frame our own moves pass the door lock. A skip
 // races through the chained scenes' rooms (bench 2026-10-11: host 04/08 -> 04/01 -> 04/08 -> Bailey in
 // 0.15 s); our game, skipping a moment later, asks for the same rooms after the host has left them, and the
@@ -237,9 +244,14 @@ bool Held(const LocationPacket* p) {
     return true;
 }
 
+int TrailIndex(std::uint8_t world, std::uint8_t room);
+
 // Every room change that reaches the game goes through here (ours and, with the door lock, the game's own).
 void Request(const LocationPacket* p, std::uint32_t fade, int mode, std::uint8_t flag, int extra) {
     if (Held(p)) return;
+    g_ownStory = {p->world, p->room, (ReadExe<std::uint32_t>(kFrozenGroups) & 2) &&
+                                         (p->world != g_hostWorld || p->room != g_hostRoom) &&
+                                         (g_frame < g_skipUntil || TrailIndex(p->world, p->room) >= 0)};
     g_asked = {p->world, p->room, g_frame, true};
     g_request(p, fade, mode, flag, extra);
 }
@@ -288,6 +300,7 @@ void LogTransition(const LocationPacket* p, std::uint32_t fade, int mode, std::u
 }
 
 bool OurProgramsDiffer();
+bool HostAtSkip();
 void TakeHostPrograms(LocationPacket& q);
 
 void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fade, int mode, std::uint8_t flag,
@@ -366,6 +379,20 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
             "version of the room (TODO 1.310)", p->world, p->room, static_cast<unsigned long long>(kShortWaitFrames));
         return;
     }
+    // TODO 5.51: our scene's move into the host's room by another door: the host came in a scene later. We come in as it did
+    // (our story copy skips that scene, and left us at the first one's door). Not HostPresent(): false while the host loads.
+    if (g_follow && g_frame - g_hostSeenFrame < 120 && !HostAtSkip() && hostRoom && !sameRoom && p->map == 0xFFFF && p->door != g_hostDoor && g_hostPrograms[0] != 0xFFFF &&
+        (ReadExe<std::uint32_t>(kFrozenGroups) & 2)) {
+        LocationPacket q = *p;
+        q.door = g_hostDoor;
+        q.map = g_hostPrograms[0];
+        q.btl = g_hostPrograms[1];
+        q.evt = g_hostPrograms[2];
+        Log("follow: our scene's move into 0x%02X/0x%02X by door 0x%02X goes to the host's door 0x%02X and programs %u/%u/%u "
+            "(TODO 5.51)", p->world, p->room, p->door, q.door, q.map, q.btl, q.evt);
+        Request(&q, fade, mode, flag, extra);
+        return;
+    }
     if (!g_lockDoors || !HostPresent() || sameRoom || hostRoom) {
         Request(p, fade, mode, flag, extra);
         return;
@@ -386,11 +413,11 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
         return;
     }
     if (int i = TrailIndex(p->world, p->room); i >= 0) {
-        TrailDropThrough(i);
         ++g_trailAllowed;
         Log("follow: door lock: our own move to world 0x%02X room 0x%02X allowed: the host went through it on its "
             "way to 0x%02X/0x%02X (%u allowed so far)", p->world, p->room, g_hostWorld, g_hostRoom, g_trailAllowed);
-        Request(p, fade, mode, flag, extra);
+        Request(p, fade, mode, flag, extra);  // reads the list, so before the drop
+        TrailDropThrough(i);
         return;
     }
     ++g_blocked;
@@ -557,6 +584,12 @@ void GummiProbe() {
 }  // namespace
 
 bool FollowHostElsewhere() { return HostElsewhere(); }
+
+bool FollowTakeOwnStory(std::uint8_t world, std::uint8_t room) {
+    const bool own = g_ownStory.valid && g_ownStory.world == world && g_ownStory.room == room;
+    g_ownStory.valid = false;
+    return own;
+}
 
 bool FollowAheadOfHost() {
     if (HostAtSkip() && HostElsewhere()) g_skipAhead = true;
