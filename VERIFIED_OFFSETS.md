@@ -226,10 +226,12 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x40DD70` | `kEffectCallback` | The motion-trigger dispatch (F70); its body runs to `exe+0x40E42A` (`kEffectCallbackEnd`). An effect start called from inside it (`exe+0x40DF01`, F394) is one a motion trigger made, which no script holds (F1127) | fn | Ghidra; bench `roxas_pillars` | 2026-12-04 |
 | `exe+0x40EA20(actor)` | `kLedgeCheck` | Whether an actor in the air grabs a ledge now: 1 starts its hang | fn | Hook on this build (puppet.cpp): 0 for the Sora copy and it no longer hangs by itself, two-copy bench ledge | 2026-12-24 |
 | `exe+0x411300` | `kRecordAttacker` | RecordAttacker(enemy, attacker): enemy+0xD38 = attacker handle; enemy+0xD40 = attacker if valid and team 1 | fn | Decompiled + write watch on +0xD38/+0xD40 + MinHook log (attackers seen: Sora, Goofy, F_HB020 turrets team 3) | 2026-10-05 |
+| `exe+0x413650(item, taker, 0)` | `kFlyTo` | Makes a floor item (medal, Xaldin's coin) fly to that actor, which takes it | fn | two-copy bench, Xaldin's Mushroom: the host's coins taken for the friend's copy | 2026-12-25 |
 | `exe+0x419930(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_MU120`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
 | `exe+0x419D70(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_CA000`, `M_EX660_RAW` and `F_BB050`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
 | `exe+0x41F768` | `kRecycleReturn` | Return address in the crowd's recycle `exe+0x41F730` (F402) after its call to the out-of-view check `exe+0x3BA4A0`; aggro.cpp's hook tells this caller apart by it (F1168) | ret | Bench apart: the hook's recycle branch ran | 2026-12-07 |
 | `exe+0x421CE0(actor, vec, factor)` | `kFly` | 1/58 `trap_obj_fly`'s body (via `exe+0x42EEC0`): `+0x20` from vec, `+0x108` the factor, then action 5 (`exe+0x3B4DA0`): no gravity or floor until 1/74's idle (F1083) | fn | two-copy bench, cylinder jumps: run on both Soras | 2026-12-03 |
+| `exe+0x42AC50(manager, place, coin)` | `kCoinTouch` | A player touched one of the coins of Xaldin's Mushroom (F1629). Hooked on the friend's side to send its coins to the host | fn | two-copy bench, Xaldin's Mushroom: 215 coins of the friend counted | 2026-12-25 |
 | `exe+0x42D540` | `kAiFxStart` | AI script command "start effect": calls `exe+0x3B6670` (return `exe+0x42D589`; a second call path `exe+0x42D506` → `exe+0x3B6702`). Run by the AI command runner `exe+0x41B400` (return `exe+0x41C4FC`). Final Xemnas starts his move effects (ids 28-35) this way, and both games start the same ones | fn | Live: stack capture on the effect pool allocator (`KH2COOP_FX_TRACE=1`, downed.cpp) during Final Xemnas, two-copy bench: effect instance allocations… | 2026-10-12 |
 | `exe+0x42EE60` | `kCullingCallReturn` | Return address in 1/56 `method_obj_is_culling` (`exe+0x42EE40`, Ghidra) after its call to the out-of-view check `exe+0x3BA4A0`; aggro.cpp's hook tells this caller apart by it (F1168) | ret | Bench apart: the hook's script branch ran | 2026-12-07 |
 | `exe+0x42FA20` |  | A GetFriend(1) caller hit during a Cure: a script asking for party member 2 (Ghidra: inside `trap_sysobj_party` 1/93, L273), not the magic's own targeting; with the copy handed out for an empty slot, a Cure near it heals the copy | fn | Live log "GetFriend(1) from exe+0x42FA20", copy +44 HP (user test 22:02) | 2026-11-11 |
@@ -512,6 +514,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x422950` | `kHover` | `40 53 48 83 EC 70 0F 29 74 24 60 48 8B D9` | checked | grab_sync.cpp |
 | `exe+0x4270B0` | `kCrowdMaker` | `48 89 5C 24 08 48 89 74 24 10` | hook | aggro.cpp |
 | `exe+0x427570` | `kAreaSetup` | `48 89 5C 24 18 55 41 54 41 55` | hook | crowd_sync.cpp |
+| `exe+0x42AC50` | `kCoinTouch` | `48 89 5C 24 08 57 48 83 EC 20 48 8B 3D` | hook | mission_sync.cpp |
 | `exe+0x42D540` | `kAiFxStart` | `48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56` | hook | downed.cpp |
 | `exe+0x42E1E0` | `kTrapReraise` | `48 83 EC 28 8B 09 E8` | hook | mickey_sync.cpp |
 | `exe+0x439064` | `kNew` | `40 53 48 83 EC 20 48 8B D9` | checked | coop_save.cpp |
@@ -671,6 +674,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x2AE75D0` / `exe+0x2AE7650` | `kTeamRows` / `kTeamCount` | Script team table: 8 rows of 16 bytes {s32 id, +8 block pointer}, then the s32 count; a script's `trap_teamwork_alloc` block is found by its id (F721, F1217) | rows / s32 | oogie_break bench; Data Xaldin bench (team 1) | 2026-12-08 |
 | `exe+0x2AE97D8` | `kTalkActor` | The actor an Examine / Talk task runs for: our Sora at our own Examine's settings calls, not cleared after (F695) | u64 pointer | Two-copy bench talk_events | 2026-11-18 |
 | `exe+0x2AE9E80` | `kMedalManager` | u64: the medal manager; its item pool at +0xBF8: first item at +0x10, next = the handle at item +0x24; item +0x00 place, +0x28 bit 0 can be picked up, +0x48 the actor it flies to (0 on the floor) (F1401) | ptr | medallion bench: the medals walked from the DLL and from Python | 2026-12-18 |
+| `exe+0x2AF8B90` | `kCoinManager` | u64: the manager of the coins of Xaldin's Mushroom; its pool of items at +0xBF8, as the prize list's (F1629) | ptr | two-copy bench, coins read and taken in both games | 2026-12-25 |
 | `exe+0x2B0EC08` | `kEffectPoolPtr` | Effect pool (u64 pointer to its struct; allocator exe+0x4AF240 returns null when full, exe+0x4AFF20 then writes through null = crash exe+0x4B00DA): struct +0x18 u32 = bytes in use; in use + free = 521008 B | ptr / u32 | Bench (tools/pool_stat.py): +0x18 rose by each allocation and fell back; ~3-6 KB at rest, 375 KB during the old get-up | 2026-10-07 |
 | `*(exe+0x2B59840)` | `kMiniGame` | The current minigame; in 12/16 `Ti::MG_EHSidecar` (vtable `exe+0x603F78`, `kSidecarVtable`): +0x54 u8 running, +0xC0 its current path matrix (`kPathMatrix` in world_mirror.cpp; row vectors, the place in row 3), +0x80 the previous (F1380, F1414, L2401) | ptr | Live reads on benches ship_stage and ship_rider | 2026-12-19 |
 
@@ -716,6 +720,7 @@ Only the rows that were keyed by a field are here. Field facts stated inside oth
 | `actor+0x9B8` bit 2 = dead: the HP change does nothing | ApplyStatDelta `exe+0x3D2EB0` returns 0 without any change (gain or hit) when the actor's `+0x9B8` bit 2 is set (check at `exe+0x3D2F25`, exit `exe+0x3D2FB6`); a gain with `+0x6C8` bit 14 set first calls `exe+0x3C3C30` (companion revive: clears bit 2, motion 54 -> 55, scales the gain). | rule / flag | Disasm (tools/disasm.py 3D2EB0, 3C3C30) + bench `mickey_coop` 2026-10-18 (--winner A 01:01-01:02, friend kh2coop_20936 'written directly'; --winner B 01:10:13,… | 2026-10-18 |
 | `actor+0x9B8` bit 3 | Turn by three angles: `exe+0x3CCB90` turns the body by x, y, z at `actor+0x680` / `+0x684` / `+0x688`, tilt included; clear = by the facing direction (sin, 0, cos) (F952) | flag | two-copy bench ride_pose, Ghidra | 2026-11-26 |
 | `actor+0x9F0` | Pointer to the actor's 0x40-byte spawn record inside the loaded spawn file: u32 objId @0, u16 serial @0x1E | ptr | 4 HB Shadows: objId 0x12E (M_EX020), serials 80/79/76/77, records 0x40 apart in file order, matching `hb09.ard` b_00 group 245 | 2026-10-06 |
+| `actor+0x9F4 + 4*i` | An object's unit arguments: `trap_obj_unit_arg(i)` (1/39) reads them and `trap_obj_set_unit_arg(i, value)` (1/218) writes them. A script that makes a copy of itself sets them before the copy's first update, which runs its OBJ_INIT | s32[] | host trap log: Luxord's four Mushroom copies got 1 at +0x9F8 and 1 to 4 at +0x9FC | 2026-12-25 |
 | `actor+0x120` bit 0 | On: no map collision, neither floor nor walls (a cutscene's actor starts so, F1544) | u32 bit | Two-copy bench floor, `lk_event_104` | 2026-12-22 |
 | `actor+0x744` bit 0 | On: in the air; off: on the map's floor | u32 bit | Two-copy bench floor, against the map's collision each frame | 2026-12-22 |
 | `actor+0x768` | Normal of the floor it stands on (F1541) | f32[3] | Two-copy bench walk; Ghidra | 2026-12-22 |
@@ -2156,7 +2161,17 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1592 | A room's three programs over 50 are always one number (N/N/N). Programs 1 to 50 come from the save's table (`save+0x10`), which story flags write through op 1 of `00progress.bin`: room, map, battle, event, 0xFFFF = left as it was. So 05/0C's battle 22 belongs to 2/22/2. | host logs' room loads against `00progress.bin` and `07localset.bin` | 2026-12-24 |
 | F1595 | In 07/0E (`AL14_MS202`) `M_EX520_AL` and `M_EX660_AL` start their crash on any hit (reaction 3 seen); `M_EX620_AL` and `M_EX130_AL` only on a finisher (reaction 7 seen, reaction 3 did nothing). In one bench run all 22 enemies the friend hit died. | two-copy bench room_smoke --slot 20, 07/0E, host log | 2026-12-24 |
 | F1605 | A skipped scene whose next room starts with a scene of its own makes LoadRoom ask for that room again (request from `exe+0x1527C6`) until that scene's story flag is set. A story copy in between undid the flag: 87 requests in a row in the friend's game, 1 once it is left alone. | two-copy bench `room_chain`, two versions of our DLL | 2026-12-24 |
-| F1625 | A Mushroom XIII challenge (mission `<room>_KINOKO_<member>`, object `M_EX350_xx`) is already loaded when its room is entered. RC 668 on the Mushroom starts it in place, with no room change; the mission then shows its score. `HB02_KINOKO_ROX` has no script of its own, its start wasn't read. | Two-PC log 2026-10-29 (Demyx's); scripts of 13 missions | 2026-12-24 |
+| F1625 | A Mushroom XIII challenge (mission `<room>_KINOKO_<member>`, object `M_EX350_xx`) is loaded with its room. RC 668 on the Mushroom starts it in place, with no room change, and only in the game of the player who used it. The last one, `HB02_KINOKO_ROX`, has no mission script. | two-copy bench, Demyx's, with our wait turned off; mission scripts | 2026-12-25 |
+| F1626 | Mushroom XIII records are 12 pairs at `save+0x3E94` (`exe+0x9AD744`), 8 bytes each: u8 type (0 none, 1 only met, 3 a count, 4 a time in frames), then a u32 value at +4. The mission script files the record itself as the challenge ends. | two-copy bench, Mushrooms 3, 6, 8 and 9, both saves | 2026-12-25 |
+| F1627 | Returning 0 from the menu execute step `exe+0x3B22D0` refuses an RC as it does a Limit (F148): nothing starts, the player stays free and the same RC is offered again. | two-copy bench, RC 668 on Mushrooms | 2026-12-25 |
+| F1628 | In a Mushroom XIII mission, counter 0 is the score and counter 1 the record on screen. The record is filed on signal 74 (Xemnas's, Larxene's), 75 (Lexaeus's, Saïx's) or 174 (Xigbar's, Xaldin's, Zexion's, Axel's, Demyx's, Marluxia's). Each killed Mushroom of Zexion's also sends 75. | two-copy benches, those ten | 2026-12-25 |
+| F1629 | The coins of Xaldin's Mushroom are floor items of the manager `exe+0x2AF8B90`, laid out as medals and prizes: +0x0 place, +0x24 next item's handle, +0x28 bit 0 can be picked up, +0x48 its taker. A pickup adds 1 to mission counter 0. | two-copy bench, both players' coins | 2026-12-25 |
+| F1630 | The last Mushroom (`M_EX350_13`, Hollow Bastion 04/02) has no challenge. RC 720, then 668, make it give treasure rows 588 and 589, the two proofs, if that game's save has the 12 good records. Each game runs its own. | two-copy benches, both saves and only the host's with records | 2026-12-25 |
+| F1631 | The Mushroom XIII objects are `M_EX350_01` to `M_EX350_13` = 0x926 to 0x932, in the members' order (01 Xemnas, 13 Roxas). RC 668 starts each challenge. In Xemnas's, RCs 680 and 681 are the presses during it. | two-copy benches, object ids in the logs (13 from the table) | 2026-12-25 |
+| F1632 | A copy a Mushroom makes of itself reads unit argument 1 at its start: 0 means it is the original. Four of Luxord's (`M_EX350_10`) with 0 each added 5 entries to a list in team block 53 (64 bytes) and overran the heap: a crash at `exe+0x19C366`. With their numbers set first they don't. | two-copy benches, before and after our fix | 2026-12-25 |
+| F1633 | Vexen's Mushroom challenge ends when a copy's attack 1799 lands on a player that doesn't read 'star' (F973), Sora or the Sora copy alike. A hit on a companion doesn't end it. | two-copy benches, one run ended by each player | 2026-12-25 |
+| F1634 | In Luxord's Mushroom challenge hits count while team block 53 `+56` is 1, up to 10 s a round. The first hard hit on the real one closes the round and takes no HP; later hits of the same combo do (its HP is 1000). A wrong pick only starts a new round. | two-copy bench, 22 rounds | 2026-12-25 |
+| F1635 | A scene's move at its end with the save's programs (0xFFFF) takes the room's programs from the save as the load starts. A room's own scene moves them on as it begins (06/04 from 0/0/2 on), so a newer story copied in just before made 06/04 load with no scene, and the skipped chain 06/06, 06/04, 06/01 ended there. | Two-PC run, both logs; two-copy bench `skip_passed` | 2026-12-25 |
 
 ### Menus, HUD and controller input
 
@@ -3092,6 +3107,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Area sizes reserve, they don't cap:** (L2417): the place step `exe+0x39D590` starts an area at the running cursor and moves the cursor on by the area's size; files past it push the cursor further, which crashed one bench run (F1454). `exe+0x3A09B0(path)` returns a file's size (0 if absent); find-or-add with size 0 stores it rounded up to 0x800 at +0x50. `exe+0x39D010(group)` frees exactly one group. Source: Ghidra, 2026-12-19. To verify: a grown player area in the probe.
 - **Player model files get a flag at load:** (L2419): after a file is read, `exe+0x3A0C60` sets bit 0x80 in byte 3 of the data of any file whose path starts with `obj/P_EX100` (0x40 for `gumiblock/tex.bar` and `tex2.bar`); our twin names keep that prefix. Source: Ghidra, 2026-12-20. To verify: byte 3 of a loaded twin reads 0x81 in a probe.
 - **Which .a. file a body loads:** (L2430): Confirmed: the `.a.us` fallback in a Spanish game, see F1490. `exe+0x3E0660` asks `obj/<name>.a.fm` when the language id (`exe+0x1501D0`) is 0 or 7; otherwise `obj/<name>.a.<language>` (the name at `exe+0x8EC5D0`) if `exe+0x3A09B0` finds it, else `obj/<name>.a.us`. Source: Ghidra, 2026-12-20. To verify: a language 0 or 7 game asks `.a.fm`.
+- **The general heap's block header:** (L2552): blocks of `exe+0x152430` (free-block search `exe+0x19C2B0`) likely have a 0x20-byte header before them: +0x0 next, +0x8 previous, +0x10 u32 size, +0x18 the heap. A fault at `exe+0x19C366` then means a header was overwritten earlier. Source: Ghidra and one bench crash log, 2026-12-25. To verify: read a live block's header.
 
 ### Effects, particles and lights
 
@@ -3296,7 +3312,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Where broken objects are remembered:** (L2509): `exe+0x2AE6690`, in plain memory, not the save: 4 records of 0x208 (u32 room, u32 stamp, u16 spawn serials[256]), the current one's pointer at +0x820, load counter +0x828. 1/189 `trap_obj_history_mark` adds the object's serial, 1/190 asks for it. `exe+0x2AE5E60` is the same for enemies. Source: Ghidra, 2026-12-24. To verify: read it after a crate breaks.
 - **Which rooms forget broken objects:** (L2510): At a room load `exe+0x3F5980` keeps the room's record only if it is recent enough (depths `exe+0x2A0F7B8` enemies, `exe+0x2A0F7BC` objects). With a map program of 0x33 or more both depths are 0 (`exe+0x3A236A`), so such a room forgets its broken crates at each load. Source: Ghidra, 2026-12-24. To verify: break one, reload both kinds of room.
 - **When a skipped scene repeats the load:** (L2540): u8 `exe+0x2A104A8` = a scene skip is pending (cleared as the room starts, `exe+0x3A5630`); u8 `exe+0x2A11429` = the loaded room's scene can be skipped inside the load (`exe+0x3AC1D0`: scene type 2 or 3, bits 0xC0 clear). Both make LoadRoom's loop go round (L2495). Source: Ghidra, 2026-12-24. To verify: read both in bench `room_chain`.
-- **Mushroom XIII in co-op:** (L2550): The start stays in the game that pressed: our DLL sends RCs only on objects the host's game lists, and the Mushroom's change to the enemy team (`trap_obj_set_team`) isn't sent. The host's score is copied over the friend's, so a challenge the friend starts alone likely can't score. Source: a two-PC log of 2026-10-29 and our code, 2026-12-24. To verify: a two-copy bench, each player using RC 668.
+- **Mushroom XIII in co-op:** (L2550): Confirmed: see F1625.
+- **Mushroom XIII: more of its functions:** (L2551): Script call `score_update` is `exe+0x437C80(record, type, value)` (types 4 and 6: lower is better), `trap_treasure_get` 1/362 is `exe+0x4317F0` (the chest take on a treasure row, then the item window). `exe+0x42AD40(place, n)` makes the coins, which last 120 frames. Source: Ghidra, 2026-12-25. To verify: hook each in a challenge.
 
 ### Menus, HUD and controller input
 
@@ -3714,7 +3731,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x151B20` | `kGetRoute` | section 1 | L197, L227 |
 | `exe+0x151B40` | `kSetEx` | section 1 | L197 |
 | `exe+0x151B50` | `kSetMission` | section 1 | L197 |
-| `exe+0x152430` | `kAlloc` |  | F254, F315, L14, L27, L65, L97 |
+| `exe+0x152430` | `kAlloc` |  | F254, F315, L14, L27, L65, L97, L2552 |
 | `exe+0x152990` | `kRequestTransition` | section 1 | F22, F57, F109, F131, F167, F278, L64 |
 | `exe+0x152BE0` | `kCommitLocation` | section 1 | L64, L134 |
 | `exe+0x153C20` | `kHudSeqFile` |  | F1054 |
@@ -4046,6 +4063,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x40DD70` | `kEffectCallback` | section 1 | F70, F394, F1127 |
 | `exe+0x40EA20` | `kLedgeCheck` | section 1 | F1585 |
 | `exe+0x411300` | `kRecordAttacker` | section 1 | F65, F66 |
+| `exe+0x413650` | `kFlyTo` | section 1 | F1629 |
 | `exe+0x4158C0` | `kSpawn` |  | F9, F20, F32, L23 |
 | `exe+0x416030` | `kMickeyLastHpLeave` |  | F35, F47, F1162 |
 | `exe+0x416100` | `kMickeyLeave` |  | F33, F35, F47, F1160 |
@@ -4058,6 +4076,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x421D60` | `kFormRoll` |  | F173 |
 | `exe+0x422950` | `kHover` |  | L2204 |
 | `exe+0x42A980` | `kPrizeAppearTr` |  | L118 |
+| `exe+0x42AC50` | `kCoinTouch` | section 1 | F1629 |
 | `exe+0x42AD40` | `kPrizeAppearXaldin` |  | L118 |
 | `exe+0x42D540` | `kAiFxStart` | section 1 | F51, F394, L116 |
 | `exe+0x42E1E0` | `kTrapReraise` |  | F33, L83 |
@@ -4258,6 +4277,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2AE9E80` | `kMedalManager` | section 2 | F1401, L2397 |
 | `exe+0x2AF8410` | `kCrowdAreas` |  | L168 |
 | `exe+0x2AF8AA0` | `kCrowdAreaCount` |  | L168 |
+| `exe+0x2AF8B90` | `kCoinManager` | section 2 | F1629 |
 | `exe+0x2B0D720` | `kBaseTable` |  | F3, F49, F66, F96, F243, L55, L67, L97, L125, L173, L259 |
 | `exe+0x2B0EC08` | `kEffectPoolPtr` | section 2 | L55 |
 | `exe+0x2B59840` | `kMiniGame` |  | F1380, L2224, L2387 |

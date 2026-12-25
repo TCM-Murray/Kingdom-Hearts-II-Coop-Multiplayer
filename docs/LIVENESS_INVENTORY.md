@@ -122,7 +122,7 @@ every use, or the pointer is only compared.
 | :579 g_mirrors[] | actor (companion) | ptr + netId | R4+R8 | UpdateMirrors :599 | UpdateMirrors | N |
 | :596 g_ourPartners[] | actor (Limit partner) | ptr | R4+R7 | CompanionSlot :718 | :611 | N |
 | :697 g_borrows[] | actor | ptr + objId | R4+R5 | UpdateBorrows :787 | ReleaseBorrow :741 | N |
-| :838 g_madeFor[], :888 g_born[] | actor | ptr + epoch or objId | R8+R6+R7a | MadeForNetId :844, BornWaits :910 | free hook :2697, :2699 | N |
+| :838 g_madeFor[], :888 g_born[] | actor | ptr + epoch or objId | R8+R6+R7a | MadeForNetId :844, MadeActor (a Mushroom's copy, by net id; TODO 1.462), BornWaits :910 | free hook :2697, :2699 | N |
 | :1427 g_hitClaimFor | actor | ptr | R8+R7 | :3060 | :2482 | N |
 | :1443 g_recEnemy, g_recAttacker | 2 actors | ptr | R8 / R7 | HitAttacker :1446 | :1449 | N for g_recEnemy; the attacker is read raw downstream (callers' `__try` not checked) |
 | :1914 g_setTraces[] | actor + motion set + clip | ptr + objId | R8+R6 | SetTraceFor :1917 | epoch | N |

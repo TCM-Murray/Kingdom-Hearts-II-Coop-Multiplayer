@@ -36,7 +36,7 @@ The story, from Twilight Town to the final fight, has been beaten in co-op on tw
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 87 | 2 | 0 |
-| P1 (changes what happens) | 257 | 66 | 19 |
+| P1 (changes what happens) | 257 | 68 | 19 |
 | P2 (looks or sounds, or rare) | 99 | 33 | 53 |
 
 ## Route checklist
@@ -115,17 +115,16 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - [OpenKH](https://github.com/OpenKH/OpenKh) Mods Manager, set up for KH2: the game's files extracted in its setup wizard, with "Skip Extracting Remastered Files" not ticked, and Panacea installed. 2 GB free on that drive (about 250 MB stay in use).
 - The same KH2 mods as the host for anything that changes rooms or scripts. Texture and voice mods don't matter.
 - A way to connect: each other on Steam's friends list, or a shared Radmin VPN network or LAN.
-- The KH2 Coop package, the same for both players: the `KH2 Coop` mod folder and `kh2coop.ini`.
+- The KH2 Coop package, `KH2-Coop.zip`, the same for both players.
 
 ### For the host: building the mod
-Only needed to change the mod. `dotnet run --project tools/make_roxas` (the .NET 8 SDK) makes Roxas's files on their own, for the benches that compare them. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the files made from the game, as a player's first start makes them (`tools/make_roxas/Prepare.cs`). `py tools/package_friend.py` then makes the package, the same for both players, named by the mod's version (`kModVersion` in `src/dll/common.hpp`). These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_roxas/Program.cs` and `tools/launch_pair.py`: edit them for another PC.
+Only needed to change the mod. `dotnet run --project tools/make_roxas` (the .NET 8 SDK) makes Roxas's files on their own, for the benches that compare them. `py tools/deploy.py` builds the DLL (Visual Studio 2022 Build Tools with CMake, and Python 3) and installs it into the host's OpenKH folder, together with the files made from the game, as a player's first start makes them (`tools/make_roxas/Prepare.cs`). `py tools/package_friend.py` then makes the package, `dist/KH2-Coop.zip`, the same for both players; its `INSTALL.txt` has the mod's version (`kModVersion` in `src/dll/common.hpp`) and build. These tools use the developer's install folders, written at the top of `tools/deploy.py`, `tools/make_roxas/Program.cs` and `tools/launch_pair.py`: edit them for another PC.
 
 ### Install (each new build)
-1. Copy the `KH2 Coop` folder into `<OpenKH folder>\mods\kh2\`. Delete the older `KH2 Coop` folder there first.
-2. In Mods Manager, tick **KH2 Coop**, move it to the **top** of the list, and click **Build**. A PC that skips the Build keeps running the old version, or no mod at all, and the two games don't see each other.
-3. Copy `kh2coop.ini` next to `KINGDOM HEARTS II FINAL MIX.exe` (in Steam: right-click the game > Manage > Browse local files). It holds the connection and the shared settings. The developer's PC uses `start_host.bat` instead.
+1. In Mods Manager, with Kingdom Hearts II chosen, click the green **+**, then **Select and install Mod Archive**, and pick `KH2-Coop.zip`. Don't unpack it, and keep its name: a `KH2-Coop (1).zip` installs the mod a second time. For an update it asks whether to overwrite: **Yes**.
+2. Tick **KH2 Coop**, leave it at the **top** of the list, and click **Build**. A PC that skips the Build keeps running the old version, or no mod at all, and the two games don't see each other.
 
-Both PCs need the same build of the mod: builds that differ ignore each other.
+There is nothing else to copy: the connection and the shared settings, `kh2coop.ini`, are in the mod. Both PCs need the same build of the mod: builds that differ ignore each other.
 
 **The first start** makes the files that hold something of the game (Roxas, the co-op labels, two motions) from your own copy: the game's own INFORMATION box shows how far it is, before the opening logos, for about 20 seconds, and then the game goes on by itself. It comes back after an update of the mod, or after a Build with other texture mods. If something is missing, the box says what to do and the game closes.
 
@@ -134,14 +133,14 @@ Both PCs need the same build of the mod: builds that differ ignore each other.
 2. **The host first:** pick **LOAD (CO-OP)** on the title screen and load a save, or **NEW GAME** with Play Style **Co-op** (see [Saves](#saves)). Whoever starts co-op without joining anyone is the host and plays Sora.
 3. **The second player joins,** and plays Roxas:
    - Over Steam: still on the title screen, open the Steam overlay (Shift+Tab), find the host in the friends list and click **Join Game**, or accept the host's **Invite to Game**. Then pick **LOAD (CO-OP)** and load a save. Only the first friend who joins gets in.
-   - Over Radmin VPN or LAN (`PEER=local`): nothing to click. The PC with the host's address in `LOCAL_IP` is the second player; the host leaves that line empty. The first time, if Windows Firewall asks, click **Allow** with both Private and Public ticked (Radmin VPN counts as Public). Both PCs need the same `JOIN_CODE` in `kh2coop.ini`: without it, or with another one, nobody gets in.
+   - Over Radmin VPN or LAN (`PEER=local`): nothing to click. The PC with the host's address in `LOCAL_IP` is the second player; the host leaves that line empty. The first time, if Windows Firewall asks, click **Allow** with both Private and Public ticked (Radmin VPN counts as Public). Both PCs need the same `JOIN_CODE` in `kh2coop.ini` (below): without it, or with another one, nobody gets in.
 
    Each player keeps their own progress: level, items, Keyblades, abilities. The story follows the host's save. A second player's save that is behind is caught up by itself; one that is ahead shows a screen to pick **Continue Playing** (the host's story) or **Load**.
 
    Who hosts holds until the game is closed. To swap roles, both close the game and start again.
 4. The other player appears next to you (the host as Sora, the second player as Roxas), with their own health gauge. From here the host's game leads: rooms, enemies and cutscenes follow it.
 
-`kh2coop.ini` holds the connection, the same on both PCs except `LOCAL_IP`:
+`kh2coop.ini` holds the connection, the same on both PCs except `LOCAL_IP`. Over Steam it needs no change. It's in `<OpenKH folder>\mods\kh2\KH2-Coop`: after a change there, click **Build**. An update replaces it.
 
 ```ini
 PEER=steam
@@ -154,15 +153,15 @@ JOIN_CODE=<your code>
 ```
 
 ### If something goes wrong
-- **Mods Manager says *mod.yml is missing*:** neither this repository nor the zip installs from there. Unpack the zip and copy its `KH2 Coop` folder, as in Install step 1.
+- **Mods Manager says *mod.yml is missing*:** this repository doesn't install by its name. Use `KH2-Coop.zip`, as in Install step 1, not GitHub's "Source code" zip.
 - **No LOAD (CO-OP) label on the title screen:** check that Panacea is installed, that KH2 Coop is ticked and at the top of Mods Manager's list, then click **Build**.
 - **The game closes right after starting:** it was started from its .exe. Start it from Steam or Mods Manager.
 - **The game window stays black for up to a minute at start:** seen once, on the first starts right after a Mods Manager Build. Wait; the later starts were normal.
 - **LOAD (CO-OP) does nothing:** the co-op save file is damaged or comes from another Steam account. Put your own backup in its place, or move it out of the `KH2 Coop` folder in Documents to start with an empty list.
-- **The other player never appears:** press F3 on both PCs, it names the reason. Both need the same build of the mod (copied and **Built**), `kh2coop.ini` next to the game's exe, and to be in LOAD (CO-OP). Over Steam, the second player uses Join Game on the title screen, before loading: loading first makes that PC a host too. If the INFO bar says *Restart the game to join as the Client*, close the game and start again. Over Radmin VPN or LAN, check `LOCAL_IP`, the firewall, and that `JOIN_CODE` is the same on both PCs (a new package's `kh2coop.ini` has it empty).
-- **The second player shows as Sora, not Roxas:** Roxas's files didn't get into the game: click **Build** again, and check that KH2's game files were extracted in Mods Manager (its setup wizard). After a Build that worked, the log says `twin list: 61 pairs in the DLL, 61 twin rows in the table`.
+- **The other player never appears:** press F3 on both PCs, it names the reason. Both need the same build of the mod (installed and **Built**) and to be in LOAD (CO-OP). Over Steam, the second player uses Join Game on the title screen, before loading: loading first makes that PC a host too. If the INFO bar says *Restart the game to join as the Client*, close the game and start again. Over Radmin VPN or LAN, check `LOCAL_IP`, the firewall, and that `JOIN_CODE` is the same on both PCs (a new package's `kh2coop.ini` has it empty).
+- **The second player shows as Sora, not Roxas:** Roxas's files didn't get into the game: click **Build** again, and check that KH2's game files were extracted in Mods Manager (its setup wizard). After a Build that worked, the log's `twin list:` line has the same number twice (`66 pairs in the DLL, 66 twin rows in the table`).
 - **The INFO bar says *The other PC has a different mod version.*** Put the same package on both PCs and click **Build** on both. F3 shows each one's version.
-- **The INFO bar says *Settings differ between the two PCs.*** (the log: `SETTINGS DIFFER`): both `kh2coop.ini` files must come from the same package.
+- **The INFO bar says *Settings differ between the two PCs.*** (the log: `SETTINGS DIFFER`): both `kh2coop.ini` files must come from the same package. One left next to the game's exe by a test version wins over the mod's: delete it.
 - **In Gummi missions, a weapon's glow floats behind your ship:** the game itself does this at 120 FPS on fast routes, with or without the mod. Set 60 FPS in the game's settings if it bothers you.
 - **The connection drops** (a game closes or crashes, or the network goes): after 3 seconds, the other game pauses on a **Connection lost. Reconnecting...** screen. Leave it open to wait; when the other player loads LOAD (CO-OP) again, co-op resumes by itself. Or pick the choices offered.
 
@@ -192,6 +191,7 @@ Places where co-op breaks one of its own general rules on purpose (the rules: [`
 - Xigbar, story and Data: his sniper phase (cameras, scope view and overlay) plays in both games, so both players see where he aims.
 - Xaldin, story and Data: each player earns and spends their own Jumps with their own Learns (the game keeps one count, for one player); one Jump at a time.
 - Twilight Town (the prologue), the Struggle weapons and the Dream Weapons: each player keeps their own pick, so the two players can follow different ability paths (the Dream Weapons on two PCs; the Struggle weapons not tried yet).
+- The Mushroom XIII challenges: they start once both players talk to the same Mushroom, with one score for both and a record in each save. The last Mushroom is each player's own (tested on the bench).
 
 ## Videos
 **Steam connection and gameplay** (October 11, 2026). Two PCs, host on the left, client on the right; the client joins through the Steam overlay. Combat and the downed/revive animation ([higher quality](https://www.youtube.com/watch?v=IJ1MecbHULk)).

@@ -9,8 +9,9 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [ ] Both have the Alpha `0.1.0`, build `2b9bd3e6` (F3 shows both; other packages of 2026-12-24 are also `0.1.0`, but another build),
-  clicked Build in Mods Manager, and let the first start's box "Preparing KH2 Coop" in the game finish, from Steam (7.9).
+- [ ] Both have the Alpha `0.1.0`, build `f33d20fd` (F3 shows both; the ones before are also `0.1.0`, but another build): the old "KH2 Coop"
+  removed from Mods Manager's list, `KH2-Coop.zip` installed with the green +, ticked, Build (7.6). The friend also deletes the `kh2coop.ini` next to the game's exe.
+- [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
 - [x] The Client joins with Steam's Join Game with the game open (7.6).
@@ -68,7 +69,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Twilight Town, if you pass by | [ ] "Help wanted!" jobs start once both have picked the same one (both) (1.429). |
 | Land of Dragons 1 | [x] Shang's missions wait for both picks (both) (1.429). [x] The second morale mission ends (1.426). [x] The end of the climb waits for both, then the cutscene plays (both) (1.430). [ ] Shan-Yu's hawk carries the one it grabs (C) (1.71). |
 | Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
-| Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
+| Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] Skip the scene after Cerberus: both land at the Coliseum Gates at once, side by side (both) (5.51). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
 | Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
@@ -105,6 +106,15 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Data Larxene | [ ] After her RC the clone can be seen (C) (1.383). |
 | Data Luxord | [ ] His last attack stands where it should (C) (1.316). |
 | Data Final Xemnas | [ ] No crash for the Client (1.113). |
+| Mushroom XIII, any of the 12 | [ ] One uses the RC and waits, free to move; it starts for both when the other uses it too (both). [ ] Both players' hits count, and it ends for both with the same result (both) (1.462). |
+| Mushroom XIII: Vexen's, Luxord's, Larxene's, Axel's | [ ] The copies look the same on both screens. [ ] Vexen's ends when either of you is hit (C). [ ] Luxord's: no crash, and the real one is the same for both. [ ] Axel's flies up for both (C) (1.462). |
+| The last Mushroom (Hollow Bastion, the Great Maw) | [ ] Each of you talks to it and gets your own proofs (both) (1.462). |
+
+**Where the Mushrooms are:** 1 Xemnas's, The World That Never Was, Memory's Skyscraper; 2 Xigbar's, Christmas Town,
+Christmas Tree Plaza; 3 Xaldin's, Beast's Castle, Bridge; 4 Vexen's, Land of Dragons, Palace Gate; 5 Lexaeus's, Agrabah,
+Treasure Room; 6 Zexion's, the Underworld, Atrium; 7 Saïx's, Twilight Town, Tunnelway; 8 Axel's, Twilight Town, The Tower;
+9 Demyx's, Hollow Bastion, Castle Gate; 10 Luxord's, Port Royal, Moonlight Nook; 11 Marluxia's, Timeless River, Waterway;
+12 Larxene's, Twilight Town, The Old Mansion.
 
 ## Known, no need to report
 - Atlantica: each of you sings your own song, and the Host's result counts for both. Gummi missions fly together but rough.
