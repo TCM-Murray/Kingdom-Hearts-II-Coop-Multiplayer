@@ -10,6 +10,8 @@ Usage: py tools/test_first_start.py <case> [<case> ...]
   missing_hd  [FORCED FAILURE CASE] an OpenKH without the HD pictures: the box says so, confirm closes the game.
   no_dotnet   [FORCED FAILURE CASE] no .NET: the same.
   no_ini      [normal run] no valid kh2coop.ini, so co-op isn't set up: the box still has our words.
+  own_ini     [normal run] no connection given by the bench: the game takes it from the kh2coop.ini a Build puts next to the DLL
+              (over Steam, which has to be running), with none next to the game's exe.
   no_tool     [FORCED FAILURE CASE] the tool's file gone, as an antivirus can do: the same.
   killed      [FORCED FAILURE CASE] the tool stopped halfway: the same.
   no_box      [FORCED FAILURE CASE] the box can't be held, as on another game version: the game waits for all the files.
@@ -35,7 +37,7 @@ TOOL = ["dotnet", str(MOD / "coop_prepare" / "PrepareFiles.dll"), "prepare", str
 OUT = pathlib.Path(bench.ROOT) / "build" / "bench" / "first_start"
 FAKE = OUT / "openkh_without_hd"
 NORMAL, FAULT = "[normal run]", "[FORCED FAILURE CASE]"
-CASES = {"first": NORMAL, "no_ini": NORMAL, "again": NORMAL, "rebuilt": NORMAL, "closed": NORMAL, "missing_hd": FAULT, "no_dotnet": FAULT,
+CASES = {"first": NORMAL, "no_ini": NORMAL, "own_ini": NORMAL, "again": NORMAL, "rebuilt": NORMAL, "closed": NORMAL, "missing_hd": FAULT, "no_dotnet": FAULT,
          "no_tool": FAULT, "killed": FAULT, "no_box": FAULT}
 WHY = {"missing_hd": "HD pictures", "no_dotnet": "NET Desktop Runtime", "no_tool": "seems to be missing", "killed": "prepare its files"}  # in the box
 BROKEN = {"no_dotnet": ("dll/kh2coop.dll", "\\dotnet.exe".encode("utf-16le"), "\\dotnex.exe".encode("utf-16le")),
@@ -144,7 +146,7 @@ def to_title(proc, checks, case, box):
 def run(case):
     print(f"== {CASES[case]} {case}")
     checks, extra, whole = [], [], None
-    if case != "again":
+    if case not in ("again", "own_ini"):
         empty(store=case != "rebuilt")
     if case == "missing_hd":
         (FAKE / "data" / "kh2" / "obj").mkdir(parents=True, exist_ok=True)
@@ -153,6 +155,8 @@ def run(case):
         extra = [f"KH2COOP_OPENKH={FAKE}"]
     if case == "no_ini":
         extra = ["KH2COOP_PEER=off"]  # not an address, as with a mistyped ini: co-op isn't set up
+    if case == "own_ini":
+        extra = ["KH2COOP_PEER="]
     if case == "no_box":
         extra = ["KH2COOP_TEST_FAIL_HOOK=controller check"]
     if case in BROKEN:  # Windows sets %ProgramFiles% itself in every program, so the fault goes into our own file
@@ -207,7 +211,11 @@ def run(case):
             to_title(proc, checks, case, box=case in ("first", "no_ini"))
             if black:
                 checks.append(("the launcher's wait screen is gone", black.poll() is not None))
-            want = "all 670 in place" if case == "again" else "all in place"
+            if case == "own_ini":
+                said = (MOD / "dll" / f"kh2coop_{proc.pid}.log").read_text(encoding="utf-8", errors="replace").lower()
+                checks.append(("the settings file is the mod's own", f"settings file: {MOD / 'dll' / 'kh2coop.ini'}".lower() in said))
+                checks.append(("it connects through Steam", "steam link: ready as" in said))
+            want = "all 670 in place" if case in ("again", "own_ini") else "all in place"
             checks.append((f"the log says '{want}'", any(want in l for l in log_of(proc.pid))))
         for l in log_of(proc.pid):
             print("  log:", l)

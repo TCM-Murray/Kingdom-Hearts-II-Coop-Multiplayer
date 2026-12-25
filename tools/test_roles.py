@@ -63,7 +63,7 @@ CASES = {
     "no_code": (("A",), LOCAL + ["KH2COOP_JOIN_CODE=", "KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "the Host has no join code"),
     "title_fail": (("A",), LOCAL + ["KH2COOP_TEST_FAIL_HOOK=title Theater check"], "[FORCED FAILURE CASE]", "the title row's hook fails"),
     "title_fail2": (("A",), LOCAL + ["KH2COOP_TEST_FAIL_HOOK=title menu input"], "[FORCED FAILURE CASE]", "the title menu's hook fails"),
-    "no_ini": (("A",), ["KH2COOP_PEER=", "KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "no settings file"),
+    "no_ini": (("A",), ["KH2COOP_PEER=off", "KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "no usable settings"),
     "other_build": (("A",), LOCAL + ["KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "a script asks to join with another version"),
     "stranger": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1:27711", "KH2COOP_DIAG_HUD=1"], "[normal run]",
                  "a script plays a stranger who wants the friend's place"),

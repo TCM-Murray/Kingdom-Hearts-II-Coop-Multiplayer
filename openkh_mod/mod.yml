@@ -6,6 +6,10 @@ assets:
   method: copy
   source:
   - name: kh2coop.dll
+- name: dll/kh2coop.ini
+  method: copy
+  source:
+  - name: kh2coop.ini
 - name: dll/cutscene_moves.txt
   method: copy
   source:

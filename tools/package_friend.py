@@ -7,19 +7,21 @@ Optional, to fill in the other connection too (then switching is one word, PEER=
 
 "steam" with nothing else is the release, zipped too: no address, Steam ID, join code or save in it (private_in checks).
 
-Creates dist/kh2-coop-release-<version>/ (the version: kModVersion in src/dll/common.hpp, raised for each package) with:
-  KH2 Coop/        the OpenKH mod (mod.yml + kh2coop.dll + cmd_other_sora.yml, a 03system.bin patch Mods Manager's
+Creates dist/KH2-Coop/ and dist/KH2-Coop.zip, which Mods Manager's green + installs as it is ("Select and install Mod
+Archive"): mod.yml is at its top, and the mod is named after the file, so the name never changes (the version: kModVersion in
+src/dll/common.hpp, raised for each package). A copy stays in dist/versions/<version>-<build>/. In it:
+  mod.yml ...      the OpenKH mod (mod.yml + kh2coop.dll + cmd_other_sora.yml, a 03system.bin patch Mods Manager's
                    Build applies + cutscene_moves.txt + Send logs.bat, which zips that PC's newest logs onto its
                    Desktop), same build as this PC. Nothing from the game: the game's first start makes Roxas, the
                    motion sets and the pictures on the player's PC (prepare/, tools/make_roxas/Prepare.cs)
-  kh2coop.ini      settings for either player's game (how to connect, which features are on): who hosts is picked
-                   in game (TODO 7.6), so one package serves both;
+  kh2coop.ini      settings for either player's game (how to connect, which features are on), which Build puts next to
+                   the DLL: who hosts is picked in game (TODO 7.6), so one package serves both;
                    personal settings are in kh2coop_player.ini, which the DLL writes itself
   INSTALL.txt      the players' guide: install, play, known limits (TODO 7.5)
   licenses/        the mod's license (GPL-3.0-or-later), MinHook's (BSD-2-Clause, it's inside the DLL) and those of
                    the libraries in prepare/
 Both PCs must run the same kh2coop.dll: run deploy.py and this script after every change,
-then copy the folder again.
+then install the zip again.
 """
 import hashlib
 import ipaddress
@@ -31,16 +33,15 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DLL = ROOT / "build" / "Release" / "kh2coop.dll"
 VERSION = re.search(r'kModVersion\[\] = "([^"]+)"', (ROOT / "src/dll/common.hpp").read_text(encoding="utf-8"))[1]
-NAME = f"kh2-coop-release-{VERSION}"
+NAME = "KH2-Coop"  # the zip, and so the mod's folder in OpenKH; no space: GitHub turns those into dots
 TOOL = ROOT / "tools/make_roxas/bin/Release/net8.0"  # makes the files that hold something of the game (Prepare.cs)
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
 
-INI = """; KH2 Coop settings, the same file for both players (only LOCAL_IP differs, see below). Put it next to
-; "KINGDOM HEARTS II FINAL MIX.exe". Rename it (e.g. kh2coop.ini.off) to play
-; normal single-player KH2 again.
+INI = """; KH2 Coop settings, the same file for both players (only LOCAL_IP differs, see below). It comes with the
+; mod, in <OpenKH folder>\\mods\\kh2\\KH2-Coop: after a change there, click Build in Mods Manager.
 ; This file holds the connection and the co-op features that must be the same on
 ; both PCs; every update replaces it. Your own settings (how long you stay down,
-; Steam achievements) are in kh2coop_player.ini in the same folder: the mod writes
+; Steam achievements) are in kh2coop_player.ini next to the game's exe: the mod writes
 ; it on the first start and updates never touch it.
 [kh2coop]
 {connection}; the host's Sora appears as a real Sora copy
@@ -113,15 +114,16 @@ You need (both PCs)
 - Each other on your Steam friends list, or a shared Radmin VPN or local network.
 
 Install, or update from an older version (both PCs)
-1. Close the game. Delete the old "KH2 Coop" folder in <OpenKH folder>\\mods\\kh2\\, if
-   there is one, and copy the new one there.
-2. In Mods Manager tick "KH2 Coop", move it to the TOP of the list, and click Build. A PC
-   that skips the Build keeps running the old version, or no mod at all, and the two games
-   don't see each other.
-3. Copy kh2coop.ini next to "KINGDOM HEARTS II FINAL MIX.exe", over the old one (Steam >
-   KH 1.5+2.5 > right click > Manage > Browse local files).
-   {where}
-Both PCs need the same version, and the kh2coop.ini that came with it.
+1. Close the game. Don't unpack the zip, and keep its name, KH2-Coop.zip: if your browser
+   called it "KH2-Coop (1).zip", rename it, or you get the mod twice.
+2. In Mods Manager, with Kingdom Hearts II chosen: click the green +, then "Select and install
+   Mod Archive", and pick KH2-Coop.zip. For an update it asks whether to overwrite: Yes.
+3. Tick "KH2 Coop", leave it at the TOP of the list, and click Build. A PC that skips the
+   Build keeps running the old version, or no mod at all, and the two games don't see each
+   other.
+There is nothing else to copy: the settings, kh2coop.ini, are in the mod.
+{where}
+Both PCs need the same version.
 
 The first start
 This download holds none of the game's files. The first time you start KH2 after installing
@@ -146,10 +148,11 @@ The roles hold until the game is closed. To swap, both close the game.
 F3 shows the connection, both versions and what is missing.
 
 Playing over Radmin VPN or a local network instead of Steam
-Open kh2coop.ini with Notepad, on both PCs: PEER=local, and the same JOIN_CODE (6
-characters or more, capitals count; agree on it in private). Only on the Client's PC:
-LOCAL_IP = the Host's address. If Windows Firewall asks, click Allow with both Private and
-Public ticked. An update replaces kh2coop.ini, so note these down.
+Open kh2coop.ini in <OpenKH folder>\\mods\\kh2\\KH2-Coop with Notepad, on both PCs: PEER=local,
+and the same JOIN_CODE (6 characters or more, capitals count; agree on it in private). Only on
+the Client's PC: LOCAL_IP = the Host's address. Save it and click Build in Mods Manager. If
+Windows Firewall asks, click Allow with both Private and Public ticked. An update replaces
+kh2coop.ini, so note these down.
 
 Your saves
 - LOAD (CO-OP) and a Co-op NEW GAME use the co-op save file, with the mod on. It is
@@ -177,10 +180,16 @@ Known limits
 New in this version
 - The first Alpha. It doesn't link with the test versions before it: everyone needs
   this one, with the build number at the top of this file (F3 shows it in the game).
+  Coming from a test version: remove its "KH2 Coop" from Mods Manager's list first, and
+  delete the kh2coop.ini next to "KINGDOM HEARTS II FINAL MIX.exe" (it would win over this one).
+- Mods Manager installs the zip as it is, settings included.
 - The download holds none of the game's files any more: the first start makes them from your
   own copy, inside the game, and shows how far it is.
-- After a skipped scene the Client no longer goes back to the room before while the Host
-  waits on a black screen.
+- The Mushroom XIII challenges are played together: they start once both players have used the
+  RC on the same Mushroom (the first one waits, free to move), with one score for both and a
+  record in each save. The last Mushroom is each player's own.
+- After a skipped scene the Client no longer ends up in another room while the Host waits on
+  a black screen (after Cerberus, and before the 1000 Heartless, for example).
 - Roxas's hair, eyes and pendant no longer float in some cutscenes (this needs the Build).
 - The gold crown on the Host's Sora is gone: with Roxas there, nobody needs it to tell the
   two apart. It comes back by itself where Roxas can't be shown, and the three Proofs still
@@ -190,8 +199,9 @@ New in this version
   games that waited for each other for good after the connection dropped for a moment.
 
 Your own settings (kh2coop_player.ini)
-It sits next to kh2coop.ini; the mod writes it on the first start and updates never replace
-it. Open it with Notepad; the other player's may differ. Delete it for the defaults.
+It sits next to "KINGDOM HEARTS II FINAL MIX.exe" (Steam > KH 1.5+2.5 > right click > Manage >
+Browse local files); the mod writes it on the first start and updates never replace it. Open it
+with Notepad; the other player's may differ. Delete it for the defaults.
   DOWN_SECONDS=30   seconds you stay down before getting up by yourself
   ACHIEVEMENTS=0    Steam achievements during co-op: 0 = blocked, 1 = allowed
   DEV_LOGS=1        detailed logs, needed to look into a bug: 1 = on, 0 = off (small logs)
@@ -201,18 +211,17 @@ A line that isn't in your file yet can be added.
 
 When something goes wrong
 - The other player never appears: press F3 on both PCs, it names the reason. Most often: one
-  PC has another version or skipped the Build, or kh2coop.ini isn't next to the game's exe.
+  PC has another version or skipped the Build.
 - LOAD (CO-OP) does nothing: the co-op save file is damaged or from another Steam account.
   Put your backup in its place, or move it out of its folder to start with an empty list.
 - For anything else, note the time on your PC's clock and what you saw. After playing,
-  double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2 Coop: it zips the last 12
+  double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2-Coop: it zips the last 12
   hours' logs onto your Desktop as kh2coop-logs-<date>.zip. Both players' logs help. They
   hold both players' Steam names and IDs: send them privately, don't post them.
 
 To turn the mod off
 Untick it in Mods Manager and click Build. To free its 250 MB too, delete
-<OpenKH folder>\\mod\\kh2coop_files after that Build. Renaming kh2coop.ini to
-kh2coop.ini.off also turns co-op off, but the first start still prepares its files.
+<OpenKH folder>\\mod\\kh2coop_files after that Build.
 KH2 Coop is free software (GPL-3.0-or-later); the licenses are in the "licenses" folder.
 Its source code: https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer
 """
@@ -252,12 +261,33 @@ def private_in(folder):
         f.name.startswith("KHIIFM_WW") or f.suffix in (".ini", ".txt", ".yml", ".bat", ".dll") and PRIVATE.search(f.read_bytes()))]
 
 
-def mod_files():
+def settings(mode="steam", steam_id="", local_ip=""):
+    """kh2coop.ini's text; with nothing given the release's own, every connection field empty."""
+    connection = ("; how to connect: PEER=steam (through Steam) or PEER=local (Radmin VPN or a local network), the\n"
+                  "; same word on both PCs. Who hosts is picked in game: over Steam, whoever uses Join Game before\n"
+                  "; loading is the Client and the other one the Host; over PEER=local, the PC with the Host's IP in\n"
+                  "; LOCAL_IP is the Client. It holds until the game is restarted.\n"
+                  f"PEER={mode}\n"
+                  "; PEER=steam: the Host's SteamID64 = always the Client, of that Steam account. Leave it empty: wait\n"
+                  "; for Join Game (Steam overlay, right-click the host, Join Game) or the host's Invite to Game.\n"
+                  f"STEAM_ID={steam_id}\n"
+                  "; PEER=local: the Host's IP (its Radmin VPN or local network address); EMPTY on the Host's PC\n"
+                  f"LOCAL_IP={local_ip}\n"
+                  "; PEER=local: a code you two agree on, the SAME on both PCs, 6 characters or more (a few words are\n"
+                  "; fine). Without it nobody can join; it is never sent and never in the logs.\n"
+                  "JOIN_CODE=\n")
+    return INI.format(connection=connection)
+
+
+def mod_files(ini=None):
     """{name in the mod's folder: the file it comes from}: mod.yml, every source it names, and Send logs.bat (TODO 6.5).
+    kh2coop.ini is written to build/ first: `ini`, or the release's own.
     Nothing from the game is among them (your pick 2026-12-24): the tool in prepare/ makes those on each player's PC."""
     ours = ROOT / "openkh_mod"
     named = re.findall(r"source:\n +- name: (.+)\n(?! +method)", (ours / "mod.yml").read_text(encoding="utf-8"))
-    files = {n: DLL if n == DLL.name else TOOL / n[8:] if n.startswith("prepare/") else ours / n for n in named}
+    made = ROOT / "build" / "kh2coop.ini"
+    made.write_text(ini or settings(), encoding="utf-8")
+    files = {n: DLL if n == DLL.name else made if n == made.name else TOOL / n[8:] if n.startswith("prepare/") else ours / n for n in named}
     return {"mod.yml": ours / "mod.yml", "Send logs.bat": ours / "Send logs.bat"} | files
 
 
@@ -284,40 +314,30 @@ def main():
         local_ip = check_local_ip(args[0], check_port(args[1]) if len(args) > 1 else None)
         where = (f"It points at the host: {local_ip}. If the host's address changes, edit the LOCAL_IP line."
                  + " To use Steam instead, see the PEER line.")
-    connection = ("; how to connect: PEER=steam (through Steam) or PEER=local (Radmin VPN or a local network), the\n"
-                  "; same word on both PCs. Who hosts is picked in game: over Steam, whoever uses Join Game before\n"
-                  "; loading is the Client and the other one the Host; over PEER=local, the PC with the Host's IP in\n"
-                  "; LOCAL_IP is the Client. It holds until the game is restarted.\n"
-                  f"PEER={mode}\n"
-                  "; PEER=steam: the Host's SteamID64 = always the Client, of that Steam account. Leave it empty: wait\n"
-                  "; for Join Game (Steam overlay, right-click the host, Join Game) or the host's Invite to Game.\n"
-                  f"STEAM_ID={steam_id}\n"
-                  "; PEER=local: the Host's IP (its Radmin VPN or local network address); EMPTY on the Host's PC\n"
-                  f"LOCAL_IP={local_ip}\n"
-                  "; PEER=local: a code you two agree on, the SAME on both PCs, 6 characters or more (a few words are\n"
-                  "; fine). Without it nobody can join; it is never sent and never in the logs.\n"
-                  "JOIN_CODE=\n")
     if not DLL.exists() or not MINHOOK_LICENSE.exists():
         raise SystemExit("build first: py tools/deploy.py")
     out = ROOT / "dist" / NAME
     if out.exists():
         shutil.rmtree(out)
-    for rel, src in mod_files().items():
-        (out / "KH2 Coop" / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, out / "KH2 Coop" / rel)
+    for rel, src in mod_files(settings(mode, steam_id, local_ip)).items():
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, out / rel)
     (out / "licenses").mkdir()
     shutil.copy2(ROOT / "LICENSE", out / "licenses" / "KH2-Coop-LICENSE.txt")
     shutil.copy2(MINHOOK_LICENSE, out / "licenses" / "MinHook-LICENSE.txt")
     for f in (ROOT / "openkh_mod" / "licenses").iterdir():
         shutil.copy2(f, out / "licenses" / f.name)
     build = hashlib.sha256(DLL.read_bytes()).hexdigest()[:12]
-    (out / "kh2coop.ini").write_text(INI.format(connection=connection), encoding="utf-8")
     (out / "INSTALL.txt").write_text(INSTALL.format(where=where, build=build, version=VERSION), encoding="utf-8")
     print(f"{out}  (kh2coop.dll sha256 {build}...)")
     if not steam_id and not local_ip:
         if found := private_in(out):
             raise SystemExit(f"not zipped, private data in: {found}")
-        print(shutil.make_archive(str(out), "zip", out.parent, NAME))
+        made = shutil.make_archive(str(out), "zip", out)  # the folder's own files at the top: OpenKH wants mod.yml there
+        kept = ROOT / "dist" / "versions" / f"{VERSION}-{build}"
+        kept.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(made, kept)
+        print(made, kept, sep="\n")
 
 
 if __name__ == "__main__":

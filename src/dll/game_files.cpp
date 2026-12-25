@@ -111,7 +111,7 @@ void End() {
         return Fail("KH2 Coop needs the .NET Desktop Runtime 8 (x64), as\nOpenKH's Mods Manager does. Get it from\n"
                     "dotnet.microsoft.com/download/dotnet/8.0");
     if (!g_spoke && code != kHung)  // it couldn't even begin
-        return Fail("A file of KH2 Coop seems to be missing. An antivirus\nmay have taken it. Copy the KH2 Coop folder again,\n"
+        return Fail("A file of KH2 Coop seems to be missing. An antivirus\nmay have taken it. Install the KH2-Coop zip again,\n"
                     "click Build and start the game again.");
     Fail("KH2 Coop couldn't prepare its files.\nDouble-click 'Send logs.bat' in the KH2 Coop folder:\nthe zip it makes on "
          "your Desktop says why.");

@@ -33,7 +33,9 @@ def install(dll):
     else:
         print("STOP: a game is running that this batch didn't close", flush=True)
         sys.exit(2)
-    for d in ("mod/kh2/dll/", "mods/kh2/KH2 Coop/"):
+    for d in ("mod/kh2/dll/", "mods/kh2/KH2 Coop/", "mods/kh2/KH2-Coop/"):  # the last: as the zip's install names it
+        if not os.path.isdir(GAME + d):
+            continue
         shutil.copyfile(dll, GAME + d + "kh2coop.dll")
     with open(dll, "rb") as fh:
         want = hashlib.sha256(fh.read()).hexdigest()

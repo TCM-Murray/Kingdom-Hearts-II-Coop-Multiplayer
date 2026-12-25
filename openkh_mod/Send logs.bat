@@ -1,6 +1,6 @@
 @echo off
 rem KH2 Coop: zips this PC's newest logs onto the Desktop, to send to the host (TODO 6.5).
-rem It sits in <OpenKH folder>\mods\kh2\KH2 Coop; the logs are next to the built DLL, <OpenKH folder>\mod\kh2\dll.
+rem It sits in <OpenKH folder>\mods\kh2\KH2-Coop; the logs are next to the built DLL, <OpenKH folder>\mod\kh2\dll.
 rem Newest = written in the last 12 hours (a play session), or the newest one alone. Copied first: a running game
 rem keeps its log open. Nothing is deleted.
 setlocal
