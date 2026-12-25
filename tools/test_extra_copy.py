@@ -227,6 +227,9 @@ Scenarios:
            enemies come. --pick 0 the host presses first, 1 the friend, 2 both mash Cross from the start, 3 FORCED FAILURE
            CASE: the friend's game is killed while the host waits, and the host's window
            closes with its own press after Continue Alone (which reloads the room). Add --env KH2COOP_TRAP_LOG=1.
+  mushroom  TODO 1.462 (save 59): --pick 1..12, the --by player presses that Mushroom's RC first, then the other;
+           both attack in turns to its end; the same new record in both saves. KH2COOP_BOTH_STARTS=0: forced failure
+  mushroom_proofs  TODO 1.462: the last Mushroom, the 12 records written; both get its two proofs
   door_scene  TODO 1.430: an exit that plays a cutscene (default 08/03 programs 71, save 10: it ends its mission;
            others by --warp W,R,P1,P2,P3 [--pick door id] --at X,Y,Z, in front of it; --area: an ordinary
            walk-in area instead). The --by player walks into it first: for 8 s no scene, no mission end and no move in
@@ -26596,6 +26599,344 @@ def door_scene(copies, a, out):
 
 
 SCENARIOS["door_scene"] = door_scene
+# Mushroom XIII, 1 to 13: world, room, and what its record holds ("score" or "time"; the 13th has none).
+MUSHROOMS = {1: (0x12, 0x03, "score"), 2: (0x0E, 0x07, "score"), 3: (0x05, 0x0D, "score"), 4: (0x08, 0x09, "score"),
+             5: (0x07, 0x0A, "time"), 6: (0x06, 0x11, "time"), 7: (0x02, 0x24, "time"), 8: (0x02, 0x19, "score"),
+             9: (0x04, 0x04, "score"), 10: (0x10, 0x0D, "time"), 11: (0x0D, 0x02, "time"), 12: (0x02, 0x0E, "score"),
+             13: (0x04, 0x02, "")}
+MUSHROOM_RECORDS = 0x9AD744  # 8 bytes each, Mushroom 1 first: u8 type (0 none), u32 value at +4
+
+
+def mushroom_state(c):
+    """(score = counter 0, record shown = counter 1, timer value, timer state) of its mission, or None."""
+    m = c.game.q(c.game.base + 0x2A0FF68)
+    if not m:
+        return None
+    count = lambda i: struct.unpack("<i", peek.read(c.game.h, m + 0x160 + 0x50 * i + 0x38, 4))[0]
+    return (count(0), count(1), *struct.unpack("<ii", peek.read(c.game.h, c.game.base + 0xABB860, 8)))
+
+
+def coins(c):
+    """The places of the coins on its floor that can be picked up (Xaldin's Mushroom, `exe+0x2AF8B90`)."""
+    out, manager = [], c.game.q(c.game.base + 0x2AF8B90)
+    pool = c.game.q(manager + 0xBF8) if manager else 0
+    item = c.game.q(pool + 0x10) if pool else 0
+    while item and len(out) < 256:
+        flags, = struct.unpack("<I", peek.read(c.game.h, item + 0x28, 4))
+        if flags & 1 and not c.game.q(item + 0x48):
+            out.append(struct.unpack("<3f", peek.read(c.game.h, item, 12)))
+        item = c.game.decode(struct.unpack("<I", peek.read(c.game.h, item + 0x24, 4))[0])
+    return out
+
+
+def mushroom(copies, a, out):
+    """TODO 1.462: --pick N (1 to 12), --by the player who presses first. Clears that record in both games, warps in,
+    the first player presses the Mushroom's RC and waits 5 s (nothing may start), the second presses it. Then they
+    attack in turns, 5 s each (--host-only: the friend never does), until it ends or --seconds. PASS = it waits for
+    both, starts and ends in both, each player's turns raise a score, the same new record in both saves, both move on.
+    Vexen's (4), where one hit on a player ends it: both can't be hit (the game's own star timer) for the first 20 s,
+    then both stand still and only the --hit player (A Sora, B Roxas) can be: PASS also needs that hit to end it. The ones with copies (4, 6, 10, 12): each turn, what the friend has and the host hasn't.
+    Luxord's (10): it has no time limit and a wrong pick only starts a new round, so each turn is one round: the player
+    waits until hits count, then attacks the real one (number 0) of its own game. PASS also needs both games to agree
+    which one that is, and a right hit by each player. TEST SETTING: once each has landed one, the real one's HP is cut to
+    5 in the host's game (a bench hit takes about 30 of 1000), so the next right hit tests the end.
+    The friend's log may not make a copy where one of its own has just died (the ghost of 2026-12-25).
+    KH2COOP_BOTH_STARTS=0: each press starts its own, the FORCED FAILURE CASE."""
+    host, friend = copies
+    world, room, holds = MUSHROOMS[a.pick]
+    first, second = (host, friend) if a.by == "A" else (friend, host)
+    load_both(copies, a.slot, a.room)
+    record = MUSHROOM_RECORDS + 8 * (a.pick - 1)
+    for c in copies:
+        write_mem(c, c.game.base + record, bytes(8))
+    bench.warp(world, room)
+    bench.wait("both in the Mushroom's room", lambda: all(c.room()[:2] == (world, room) and c.game.sora() for c in copies),
+               90, copies)
+    time.sleep(8)
+    name = f"M_EX350_{a.pick:02d}"
+    marks = {c.name: c.mark() for c in copies}
+    new = lambda c, what: find(c.since(marks[c.name]), what)
+
+    def bodies(c, team=None):  # its Mushroom and that one's copies: (place, team)
+        got = []
+        for x, m in bench.actors(c):
+            if m.startswith("M_EX350_"):
+                try:
+                    got.append((actor_pos(c, x), read_u(c, x + 0x4DC)))
+                except OSError:
+                    pass
+        return [g for g in got if team is None or g[1] == team]
+
+    for c in copies:
+        out.append(f"{c.name}: {[(tuple(round(v) for v in p), f'team {t}') for p, t in bodies(c)]}, state {mushroom_state(c)}")
+
+    home = (bodies(host) or [((0, 0, 0), 0)])[0][0]
+
+    def looks(c):  # its Mushrooms: (place, fade, motion)
+        got = []
+        for x, m in bench.actors(c):
+            if m.startswith("M_EX350_"):
+                try:
+                    got.append((tuple(round(v) for v in actor_pos(c, x)),
+                                round(struct.unpack("<f", peek.read(c.game.h, x + 0xA08, 4))[0], 2), read_u(c, x + 0x180)))
+                except (OSError, TypeError):
+                    pass
+        return got
+
+    def real(c):  # Luxord's: (actor, place) of the one with number 0
+        return [(x, actor_pos(c, x)) for x, m in bench.actors(c) if m == name and read_u(c, x + 0x9F8) == 0]
+
+    def hits_count():  # Luxord's: the host's round takes a hit now (team block 53, +56)
+        b = host.game.base
+        for k in range(min(read_u(host, b + 0x2AE7650), 8)):
+            if read_u(host, b + 0x2AE75D0 + 16 * k) == 53:
+                return read_u(host, read_u(host, b + 0x2AE75D8 + 16 * k, 8) + 56) != 0
+        return False
+
+    def real_hp():
+        got = real(host)
+        return read_u(host, read_u(host, got[0][0] + 0x5C0, 8)) if got else 0
+
+    def protect(but=None):  # both players, or all but player A (Sora) / B (Roxas), in both games
+        for c in copies:
+            for x, m in bench.actors(c):
+                if m.startswith("P_EX100") and but != ("B" if m.startswith("P_EX100_RX") else "A"):
+                    write_mem(c, x + 0xD70, struct.pack("<f", 120.0))
+
+    def press(c):
+        for k in range(8):
+            place = bodies(c)
+            if not place:
+                raise bench.Failed(f"{c.name}: no Mushroom here")
+            x, y, z = place[0][0]
+            r = math.radians(45 * k)
+            bench.debug(c.name, 15, x + 110 * math.cos(r), y - 20, z + 110 * math.sin(r), fmt="<Iifff")
+            time.sleep(0.8)
+            if rc_now(c) == 668:
+                c.game.pad.run(["tap", "triangle", "wait", "300"])
+                return True
+        out.append(f"{c.name}: RC 668 never offered (last {rc_now(c)})")
+        return False
+
+    pressed = press(first)
+    time.sleep(5)
+    held = bool(new(first, "starts a challenge for both"))
+    alone = [c.name for c in copies if new(c, "our own command 668") or new(c, "run for both")]
+    bench.screenshot(first.hwnd, os.path.join(OUT, f"mushroom{a.pick:02d}_wait_{first.name}.png"))
+    bench.screenshot(second.hwnd, os.path.join(OUT, f"mushroom{a.pick:02d}_wait_{second.name}.png"))
+    out.append(f"{first.name} pressed first: {pressed}, held {held}, started alone in {alone or 'neither'}; "
+               f"teams {[[t for _, t in bodies(c)] for c in copies]}")
+    if a.pick == 4:
+        protect()
+    pressed = press(second) and pressed
+    started = lambda: bool(new(host, "RC 668 runs for both")) and bool(new(friend, "the signal of RC 668 run"))
+    try:
+        bench.wait("both games start it", started, 8, copies, step=0.1)
+    except bench.Failed as e:
+        out.append(str(e))
+    ok = pressed and held and not alone and started()
+    out.append(f"{second.name} pressed too: started in both {started()}")
+
+    # The signal its record is filed on (Zexion's Mushroom also sends 75 on its first kill, which files nothing).
+    last = "signal 74" if a.pick == 1 else "signal 75" if a.pick in (5, 7) else "signal 7" if a.pick == 12 else "signal 174"
+    ended = lambda c: [l for l in new(c, "challenge ends (") if last in l or a.pick == 12 and "signal 174" in l]
+    gained, apart, t0, turn = {c.name: 0 for c in copies}, 0, time.time(), int(second is friend)  # the second presser attacks first
+    seconds = 100 if a.seconds == 420 else a.seconds
+    shots, rcs = 0, {c.name: 0 for c in copies}
+    disagree = 0
+    while time.time() - t0 < seconds and not all(ended(c) for c in copies):
+        me = friend if turn % 2 and not a.host_only else host
+        turn += 1
+        before = mushroom_state(host)
+        end = time.time() + (30 if a.pick == 10 else 5)
+        opened, hp = False, real_hp() if a.pick == 10 else 0
+        while time.time() < end and not ended(host):
+            for c in copies:
+                c.lines()
+                if c.crash or not c.alive():
+                    raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            if a.pick == 4:
+                if time.time() - t0 > 20:
+                    protect(a.hit)
+                    time.sleep(0.2)
+                    continue
+                protect()
+            if a.pick == 10 and not hits_count():
+                if opened:
+                    break  # this round has taken its hit, or its 10 s are over
+                time.sleep(0.05)
+                continue
+            if a.pick == 10 and not opened:
+                opened = True
+                spots = [[p for _, p in real(c)] for c in copies]
+                same_one = all(len(s) == 1 for s in spots) and math.dist(spots[0][0], spots[1][0]) < 120  # spots are 240 apart
+                disagree += not same_one
+                out.append(f"    round open: the real one at {[[tuple(round(v) for v in p) for p in s] for s in spots]}"
+                           f"{'' if same_one else ' NOT THE SAME'}, HP {hp}; all: host {looks(host)}")
+                out.append(f"                friend {looks(friend)}")
+            floor = coins(me) if a.pick == 3 else []
+            targets = [p for _, p in real(me)] if a.pick == 10 else floor or [p for p, _ in bodies(me, 2) or bodies(me)]
+            s = me.game.sora()
+            if not targets or not s:
+                time.sleep(0.1)
+                continue
+            x, y, z = min(targets, key=lambda p: math.dist(p, s[:3]))
+            d = math.hypot(x - s[0], z - s[2])
+            if floor or d > (150 if a.pick == 10 else 250):
+                away = 0 if floor or a.pick == 10 else 90
+                bench.debug(me.name, 15, x + away, y - 10, z + (100 if a.pick == 10 else 0), fmt="<Iifff")
+                time.sleep(0.15 if floor else 0.1)
+            if rc_now(me) in (680, 681):  # Xemnas's: Reversal
+                me.game.pad.run(["tap", "triangle", "wait", "60"])
+                rcs[me.name] += 1
+            elif not floor:
+                me.game.pad.run(["tap", "cross", "wait", "120"])
+        time.sleep(0.4)
+        now = [mushroom_state(c) for c in copies]
+        if a.pick == 10:
+            left = 0 if ended(host) else real_hp()
+            gained[me.name] += max(hp - left, 0)  # HP the real one lost in this player's rounds
+            out.append(f"    {me.name}'s round: the real one's HP {hp} -> {left}")
+            if all(gained.values()) and left > 5:
+                write_mem(host, read_u(host, real(host)[0][0] + 0x5C0, 8), struct.pack("<i", 5))
+                out.append("    TEST SETTING: the real one's HP cut to 5 in the host's game")
+        elif before and now[0]:
+            gained[me.name] += now[0][0] - before[0]
+        if now[0] and now[1] and now[0][0] != now[1][0]:
+            apart += 1
+        if turn <= 14:
+            out.append(f"  {time.time() - t0:.0f} s, {me.name}'s turn: score/record/time/state {now}, teams "
+                       f"{[[t for _, t in bodies(c)] for c in copies]}")
+        if a.pick in (4, 6, 12) and turn <= 14:
+            both = [looks(c) for c in copies]
+            out.append(f"    Mushrooms (place, fade, motion): host {both[0]}")
+            out.append(f"                                   friend {both[1]}")
+        if shots < (8 if a.pick in (4, 10, 12) else 2):
+            for c in copies:
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"mushroom{a.pick:02d}_{shots}_{c.name}.png"))
+            shots += 1
+    both_ended = all(ended(c) for c in copies)
+    out.append(f"after {time.time() - t0:.0f} s: ended in both {both_ended}; score gained in each player's turns {gained}; Reversals {rcs}")
+    time.sleep(8)
+    got = [struct.unpack("<B3xI", peek.read(c.game.h, c.game.base + record, 8)) for c in copies]
+    same = got[0] == got[1] and got[0][0] >= 3  # 1: only met
+    out.append(f"records (type, value) {got}: {'the same new one in both' if same else 'NOT the same new one'}")
+    moved = {}
+    for c in copies:
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"mushroom{a.pick:02d}_end_{c.name}.png"))
+        bench.debug(c.name, 15, home[0], home[1] - 20, home[2], fmt="<Iifff")  # not from beside an exit (Marluxia's, 2026-12-25)
+        time.sleep(1)
+        s = c.game.sora()
+        for deg in (0, 180):
+            c.game.run(deg, 700)
+        e = c.game.sora()
+        c.game.run(90, 700)
+        f = c.game.sora()
+        moved[c.name] = round(max(math.dist(s[:3], e[:3]), math.dist(e[:3], f[:3]))) if s and e and f else 0
+    out.append(f"moved after it {moved}; Mushrooms left {[bodies(c) for c in copies]}; rooms {[c.room() for c in copies]}")
+    for c in copies:
+        out.append(f"{c.name}:")
+        out.extend("  " + l[:230] for l in c.since(marks[c.name]) if "scene sync:" in l or "mission sync:" in l
+                   or "command 668" in l or "M_EX350" in l and ("team" in l or "bound" in l or "listed" in l))
+    scored = [second] if a.pick == 8 else [host] if a.host_only else copies  # Axel's lasts one turn: the second presser's
+    if a.pick == 4:
+        final = mushroom_state(host)
+        by_hit = both_ended and got[0][1] < 100 and time.time() - t0 > 20
+        out.append(f"only {'Sora' if a.hit == 'A' else 'Roxas'} could be hit after 20 s: a hit ended it {by_hit}; state {final}")
+        ok = ok and by_hit
+    ghosts = len(new(host, "took the memory of"))  # a dying copy taken for a new one: the friend then makes another
+    out.append(f"dying copies the host took for new ones: {ghosts}")
+    ok = ok and not ghosts
+    if a.pick == 10:
+        out.append(f"rounds where the games disagreed on the real one: {disagree}")
+        ok = ok and not disagree
+    turns = holds == "time" and a.pick != 10 or all(gained[c.name] > 0 for c in scored)
+    return ok and both_ended and same and turns and all(v > 40 for v in moved.values()) and all(
+        c.alive() and not c.crash for c in copies)
+
+
+SCENARIOS["mushroom"] = mushroom
+
+
+def mushroom_proofs(copies, a, out):
+    """TODO 1.462, the last Mushroom (04/02): the 12 records written as good ones into both games. Each game runs its own
+    row: the --by player presses the big one's RCs (720, then 668), then the other does. PASS = each player's own bag gets
+    the two proofs, once, and not the other's; both move after it. --host-only: only the host's save has the records:
+    the host gets its proofs all the same, the friend nothing."""
+    host, friend = copies
+    order = [host] if a.host_only else [host, friend] if a.by == "A" else [friend, host]
+    load_both(copies, a.slot, a.room)
+    for c in copies:
+        for n in range(12):
+            good = (4, 60) if MUSHROOMS[n + 1][2] == "time" else (3, 999)
+            write_mem(c, c.game.base + MUSHROOM_RECORDS + 8 * n, struct.pack("<II", *(good if c in order else (0, 0))))
+    bench.warp(0x04, 0x02)
+    bench.wait("both in the last Mushroom's room", lambda: all(c.room()[:2] == (4, 2) and c.game.sora() for c in copies), 90, copies)
+    time.sleep(25)  # the twelve small ones come first
+    marks = {c.name: c.mark() for c in copies}
+    bag = lambda c: peek.read(c.game.h, c.game.base + 0x9ACE30, 320)  # save+0x3580
+    changed = lambda c, b: [(i, b[i], n) for i, n in enumerate(bag(c)) if n != b[i]]
+    row = lambda c: [actor_pos(c, x) for x, m in bench.actors(c) if m == "M_EX350_13"]
+    for c in copies:
+        out.append(f"{c.name}: Mushrooms {[tuple(round(v) for v in p) for p in row(c)]}")
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"mushroom13_0_{c.name}.png"))
+
+    def press(c, rc, seconds):
+        end, k = time.time() + seconds, 0
+        while time.time() < end:
+            if rc_now(c) == rc:
+                c.game.pad.run(["tap", "triangle", "wait", "300"])
+                return True
+            big = sorted(row(c), key=lambda p: -abs(p[2]))[:1]
+            for x, y, z in big:
+                r = math.radians(45 * k)
+                bench.debug(c.name, 15, x + 130 * math.cos(r), y - 20, z + 130 * math.sin(r), fmt="<Iifff")
+            k += 1
+            time.sleep(0.8)
+        out.append(f"{c.name}: RC {rc} never offered (last {rc_now(c)})")
+        return False
+
+    ok = True
+    for me in order:
+        before = {c.name: bag(c) for c in copies}
+        done = press(me, 720, 15)
+        time.sleep(4)
+        bench.screenshot(me.hwnd, os.path.join(OUT, f"mushroom13_look_{me.name}.png"))
+        done = done and press(me, 668, 20)
+        end = time.time() + 30
+        while time.time() < end and not changed(me, before[me.name]):
+            for c in copies:
+                c.lines()
+                if c.crash or not c.alive():
+                    raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
+            time.sleep(0.2)
+        time.sleep(4)
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(OUT, f"mushroom13_{me.name}s_{c.name}.png"))
+        time.sleep(6)
+        for _ in range(4):  # the item windows close with Cross
+            me.game.pad.run(["tap", "cross", "wait", "300"])
+        got = {c.name: changed(c, before[c.name]) for c in copies}
+        good = done and len(got[me.name]) == 2 and all(n == b + 1 for _, b, n in got[me.name]) and all(
+            not got[c.name] for c in copies if c is not me)
+        ok &= good
+        out.append(f"{me.name}'s turn: bag changes (place, before, after) {got}: {'ok' if good else 'WRONG'}")
+    moved = {}
+    for c in copies:
+        s = c.game.sora()
+        c.game.run(0, 700)
+        e = c.game.sora()
+        moved[c.name] = round(math.dist(s[:3], e[:3])) if s and e else 0
+        bench.screenshot(c.hwnd, os.path.join(OUT, f"mushroom13_end_{c.name}.png"))
+    out.append(f"moved after it {moved}; rooms {[c.room() for c in copies]}; Mushrooms left {[len(row(c)) for c in copies]}")
+    for c in copies:
+        out.append(f"{c.name}:")
+        out.extend("  " + l[:230] for l in c.since(marks[c.name]) if "scene sync:" in l or "1/362" in l or "command 668" in l
+                   or "command 720" in l or "treasure" in l)
+    return ok and all(v > 40 for v in moved.values()) and all(c.alive() and not c.crash for c in copies)
+
+
+SCENARIOS["mushroom_proofs"] = mushroom_proofs
 SCENARIOS["crowd_alone"] = crowd_alone
 SCENARIOS["silence"] = silence
 SCENARIOS["one_way"] = one_way
@@ -27388,6 +27729,7 @@ def main():
     ap.add_argument("--hold-form", type=int, default=1)  # limit_back --hold: the form the first player holds (3 = Limit Form)
     ap.add_argument("--moves", action="store_true")  # limit_back: moves_check on the first Limit (TODO 1.189; LIMIT_FX_MOVES=1)
     ap.add_argument("--keys", default="")  # equip_menu: comma-separated pad taps after start; room_smoke, talk_events: vpad steps
+    ap.add_argument("--hit", choices=["A", "B"], default="A", help="mushroom --pick 4: the one player who can be hit")
     ap.add_argument("--host-only", action="store_true")  # xend: only the host attacks (the friend's hits can't kill a busy boss)
     ap.add_argument("--no-climb", action="store_true")  # facedown: nobody climbs after Xemnas's mark (TODO 1.370)
     ap.add_argument("--mark-hold", action="store_true")  # facedown: only the marked Sora gets Facedown (TODO 1.370)
@@ -27570,6 +27912,8 @@ def main():
         a.slot = 25  # Space Paranoids 11/05, then the warp to 11/01 programs 51
     if a.scenario in ("gym_limit", "cup_retry", "barbossa", "barrels", "vexen_freeze", "pick_wait") and a.slot == 52:
         a.slot = 59  # high level, Donald + Goofy (Trinity)
+    if a.scenario in ("mushroom", "mushroom_proofs") and a.slot == 52:
+        a.slot = 59  # every Mushroom's room is open, high level
     if a.scenario == "minigame_end" and a.slot == 52:
         a.slot = 20  # Agrabah
     if a.scenario in ("swarm", "valor_sheet", "morale_window", "morale_wave", "door_scene") and a.slot == 52:
@@ -27730,6 +28074,8 @@ def main():
             ["KH2COOP_TEST_AP_UNKNOWN=1 (the friend's free AP sent unknown)"] if a.scenario == "kit_share" and any("AP_UNKNOWN=1" in e for e in a.env) else []) + (
             ["--moves-case broken (a broken cutscene_moves.txt in the host's game)"] if a.scenario == "cutscene_moves" and a.moves_case == "broken" else []) + (
             ["--moves-case anim_missing (two of Roxas's animations aren't in the game)"] if a.scenario == "cutscene_moves" and a.moves_case == "anim_missing" else []) + (
+            ["KH2COOP_BOTH_STARTS=0 (each press starts the challenge in its own game only, TODO 1.462)"]
+            if any("BOTH_STARTS=0" in e for e in a.env) else []) + (
             ["--control (the DLL from before the fix)"] if getattr(a, "control", False) else []) + (
             ["KH2COOP_TEST_GO_NO_LIST=1 (the friend's Game Over menu never seen reading its list)"]
             if a.scenario == "xcontinue" and any("GO_NO_LIST=1" in e for e in a.env) else []) + (

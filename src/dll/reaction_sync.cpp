@@ -81,6 +81,7 @@
 #include "motion_mirror.hpp"
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
+#include "scene_sync.hpp"
 #include "spawn_sync.hpp"
 #include "world_census.hpp"
 #include "world_sync.hpp"
@@ -647,6 +648,22 @@ bool HostRunsRc(std::uintptr_t on, std::uint32_t cmd) {
     return false;
 }
 
+// EXCEPTION TABLE of 'an RC on an object no game lists as an enemy runs in the presser's game' (the gates: memory
+// 'exceptions-to-general-rules'; docs/DECISIONS.md 'Exceptions to the general rules'). These RCs start a challenge both
+// players play: held until both pressed one (scene_sync.cpp), then the host's game presses it for real and the friend's
+// follows (TODO 1.462, your ask 2026-12-25). Nothing else may name an object for this: add a row, with why and its TODO
+// number. At 5 rows, stop and rethink the rule.
+struct BothStart {
+    const char* model;  // the start of the model's name
+    std::uint32_t cmd;
+};
+constexpr BothStart kBothStarts[] = {
+    // Mushroom XIII, 1 to 12: RC 668 starts the challenge in place, with no room change (F1625).
+    // The last one (Roxas's) is no challenge: each game runs its own (world_sync.cpp OwnScenery).
+    {"M_EX350_0", 668}, {"M_EX350_10", 668}, {"M_EX350_11", 668}, {"M_EX350_12", 668},
+};
+bool g_bothStarts = true;  // KH2COOP_BOTH_STARTS=0: as before (the forced failure)
+
 // EXCEPTION TABLE of 'the game's script runs as written' (the gates: memory 'exceptions-to-general-rules';
 // docs/DECISIONS.md 'Exceptions to the general rules'). A boss whose script cancels its own act (trap_obj_act_clear,
 // 1/127) when a player does something the game alone never allows during some acts: in co-op the other player can.
@@ -888,6 +905,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
         char text[200];
         InfoText(info, text, sizeof(text));
         Log("reaction sync: our own command %u on %s: target info %s", command, Model(target), text);
+        SceneSyncBothStarted(target, command);
     }
     g_realReactionEvent(target, user, command, info);
 }
@@ -1505,6 +1523,7 @@ void ReactionSyncInit(bool host) {
     g_on = EnvInt("KH2COOP_REACTION_SYNC", 1) == 1;
     if (!g_on) return;
     g_fieldLocal = EnvInt("KH2COOP_FIELD_RC_LOCAL", 0) == 1;
+    g_bothStarts = EnvInt("KH2COOP_BOTH_STARTS", 1) != 0;
     if (!HookFunction(kReactionEvent, kReactionEventBytes, sizeof(kReactionEventBytes),
                       reinterpret_cast<void*>(HookReactionEvent), reinterpret_cast<void**>(&g_realReactionEvent),
                       "reaction command used -> its source's script (one player at a time)")) {
@@ -2128,6 +2147,35 @@ void ReactionSyncFrame() {
             g_offersSent, g_offersApplied, g_usesSent, g_usesRun, g_ownListRun, g_atkSecond, g_lateRuns, g_usesRefused,
             g_lateRefused, g_firstPressDrops, g_atkOffers, g_lockAsks, g_lockGiven, g_lockSends);
     }
+}
+
+bool ReactionSyncStartsForBoth(std::uintptr_t on, std::uint32_t cmd) {
+    if (!g_on || !g_bothStarts || !on) return false;
+    for (const BothStart& row : kBothStarts)
+        if (cmd == row.cmd && !std::strncmp(Model(on), row.model, std::strlen(row.model))) return true;
+    return false;
+}
+
+bool ReactionSyncChallenger(std::uintptr_t actor) {
+    return g_on && g_bothStarts && actor && !std::strncmp(Model(actor), "M_EX350_", 8);
+}
+
+std::uint64_t ReactionSyncBindFrames() { return LateFrames() / 2 + 7; }  // as RunUse's lead: 7 frames, 120 ms
+
+// The menu's record of the picked command: menu+8 u16 id (0: none), +0xC flags, bit 4: picked by a press; the player's
+// next tick (exe+0x3A89A0) runs it and sends signal 31 first.
+bool ReactionSyncPress(std::uintptr_t sora, std::uint32_t cmd, std::uintptr_t target, std::uint32_t part) {
+    constexpr std::uintptr_t kPicked = 8, kPickedFlags = 0xC;
+    std::uintptr_t menu = 0;
+    std::uint16_t busy = 0;
+    const std::uintptr_t entry = reinterpret_cast<PFN_CmdEntry>(ExeBase() + kCmdEntry)(static_cast<int>(cmd));
+    if (!entry || !ReadAny(sora + game::kActorMenu, &menu) || !menu || !ReadAny(menu + kPicked, &busy) || busy) return false;
+    alignas(16) std::uint32_t info[8] {};
+    reinterpret_cast<PFN_TargetInit>(ExeBase() + game::kTargetInit)(info);
+    reinterpret_cast<PFN_TargetSet>(ExeBase() + game::kTargetSet)(info, target, part);
+    if (!PuppetExecuteCommand(menu, entry, reinterpret_cast<std::uintptr_t>(info))) return false;
+    *reinterpret_cast<std::uint8_t*>(menu + kPickedFlags) |= 0x10;
+    return true;
 }
 
 }  // namespace kh2coop

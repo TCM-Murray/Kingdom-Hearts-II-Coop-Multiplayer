@@ -61,6 +61,12 @@
 // the player keeps free roam; the route goes as WANT; once both picked the same route, GO runs the game's own Proceed
 // in both games. Going into a world or picking another route ends the wait. No other game connected: a solo flight.
 //
+// An RC that starts a challenge in place (Mushroom XIII; reaction_sync.cpp's kBothStarts, TODO 1.462) waits the same
+// way, battle or not: the first press only waits. Once both pressed it, the host's Sora uses the RC for real (its menu
+// picks it, whoever was second), so its game starts and runs the challenge; GO goes out as the RC reaches its script,
+// and the friend's game gets the RC's signal (31) for its mission's HUD. The rest is the shared enemies' and the
+// mission values' (world_sync.cpp, mission_sync.cpp).
+//
 // Settings: SCENE_SYNC=1 (default on, both PCs; compared in the settings check).
 
 #include <windows.h>
@@ -79,7 +85,9 @@
 #include "link_watch.hpp"
 #include "mission_sync.hpp"
 #include "puppet.hpp"
+#include "reaction_sync.hpp"
 #include "scene_sync.hpp"
+#include "spawn_sync.hpp"
 #include "world_sync.hpp"
 
 namespace kh2coop {
@@ -144,6 +152,9 @@ constexpr std::uintptr_t kGlandingOpen = 0xBF2FC0;  // *: the open World menu, 0
 constexpr std::uintptr_t kProceed = 0x3946F0;       // (route): the game's own Proceed, called from that menu's end
 constexpr std::uint8_t kProceedBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xD9};
 constexpr std::uint32_t kRouteFlag = 0x80000000;    // Wait.settings: a Gummi route, not a room settings entry
+constexpr std::uint32_t kRcFlag = 0x40000000;       // Wait.settings: an RC on the room's one object that has it
+constexpr std::int32_t kRcSignal = 31;              // what the game sends as any command starts, the command as its arg
+constexpr std::uint64_t kPressAgain = 60;           // frames for a picked RC to reach its script before we pick it again
 
 constexpr std::uint32_t kMagic = 0x5432484B;  // "KH2T"
 constexpr std::uint16_t kVersion = 5;  // v5: END carries the host's last gimmick; v4: accepted events (WANT / GO / CANCEL)
@@ -325,6 +336,16 @@ std::uint32_t g_eventHolds = 0, g_eventRuns = 0, g_eventCancels = 0;
 int g_ownDepth = 0, g_commandDepth = 0;
 std::uint32_t g_callLogs = 0;
 Place g_callLogPlace {};
+// The RC both players pressed (TODO 1.462). Host: its object by spawn number and room, found again in each tick that
+// uses it; never its address.
+struct BothPress {
+    Wait wait;
+    std::uint16_t serial;
+    std::uint32_t epoch, part;
+    std::uint64_t from;  // the frame to pick it in: the friend's game has bound its own object by then; 0 = not listed yet
+    bool valid;
+} g_press {};
+Wait g_started {};  // the challenge that runs in this room: its RC does nothing more here
 
 Place Here() {
     std::uintptr_t now = ExeBase() + game::kNow;
@@ -787,6 +808,8 @@ bool PatchEndCommands() {
 }
 
 // ---- accepted events (5.4) ----
+std::uint32_t RcOf(const Wait& w) { return (w.settings & (kRouteFlag | kRcFlag)) == kRcFlag ? w.settings & ~kRcFlag : 0; }
+
 // Which Info text a wait shows: ours, or the other player's.
 int WaitText(const Wait& w, bool mine) {
     if (!(w.settings & kRouteFlag)) return mine ? 0 : 1;
@@ -871,7 +894,10 @@ void CloseInfo() {
     __try {
         std::uintptr_t bar = ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj);
         auto* left = bar ? reinterpret_cast<volatile float*>(bar + kInfoLeft) : nullptr;
-        if (left && *left > 0.0f) *left = 0.0f;
+        if (left && *left > 0.0f) {
+            *left = 0.0f;  // its text would still scroll out first, several seconds of it
+            *reinterpret_cast<volatile float*>(bar + kInfoTextX) = static_cast<float>(ReadAt<std::int32_t>(bar + kInfoTextEnd));
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -976,6 +1002,17 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
     return true;
 }
 
+// Our wait begins, told to the other game and our player; true = the other player waits for the same already.
+bool StartWait(const Wait& w) {
+    g_mine = w;
+    g_lastWant = g_frame;
+    ++g_eventHolds;
+    SendWait(kWant, g_mine, 0);
+    const bool theyWait = g_theirs.valid && SameEvent(g_theirs, g_mine);
+    if (!theyWait) Info(WaitText(w, true));
+    return theyWait;
+}
+
 // Our player picked Proceed at a key door: true = held.
 bool HoldProceed(std::int32_t route) {
     if (!Together()) return false;
@@ -985,12 +1022,7 @@ bool HoldProceed(std::int32_t route) {
     }
     Wait w {Here(), kRouteFlag | static_cast<std::uint32_t>(route), 0, GetTickCount64(), true};
     if (g_mine.valid && SameEvent(g_mine, w)) return true;  // picked again while waiting: nothing new
-    g_mine = w;
-    g_lastWant = g_frame;
-    ++g_eventHolds;
-    SendWait(kWant, g_mine, 0);
-    bool theyWait = g_theirs.valid && SameEvent(g_theirs, g_mine);
-    if (!theyWait) Info(WaitText(w, true));
+    const bool theyWait = StartWait(w);
     Log("scene sync: our Proceed through Gummi route %d: held, %s", route,
         theyWait ? "the other player picked it already" : "waiting for the other player");
     return true;
@@ -1071,6 +1103,7 @@ std::uint64_t __fastcall HookRunSettings(std::int32_t settings, std::int32_t arg
         return 1;  // done: no plain move either
     }
     MissionSyncSignal(settings, from);  // signal 17: a medal pickup (TODO 1.292)
+    if (MissionSyncEndSignal(settings, arg)) return 0;  // a challenge ends with the host's game (TODO 1.462)
     bool choice = from == kChoiceReturn, menu = from == kMenuCloseReturn;
     bool talk = from == kTalkSignalReturn && TalkIsOurs();  // the talk task's actor isn't cleared after (F695)
     LogSettingsCall(settings, arg, choice || menu || from == kTalkSignalReturn);
@@ -1098,7 +1131,7 @@ void EventsFrame() {
     if (g_mine.valid) {
         if (loading || !SamePlace(g_mine.where, Here()))
             CancelMine("we left the room", false);
-        else if (ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0)
+        else if (ReadAt<std::uint32_t>(ExeBase() + game::kBattle) != 0 && !RcOf(g_mine))
             CancelMine("a fight started", true);
         else if (!Together() || LinkLost())
             CancelMine("the other game went quiet", true);
@@ -1110,6 +1143,13 @@ void EventsFrame() {
     if (g_theirs.valid && (loading || GetTickCount64() - g_theirs.since > kWantStaleMs)) {
         g_theirs.valid = false;
         Log("scene sync: the other player's wait for settings %u is over (no word from it)", g_theirs.settings);
+    }
+    if (g_host && g_mine.valid && g_theirs.valid && RcOf(g_mine) && Agree(g_mine, g_theirs)) {
+        g_press.wait = g_mine;  // the rest of g_press is our own press's
+        g_press.from = 0;
+        g_press.valid = true;
+        g_mine.valid = g_theirs.valid = false;
+        Log("scene sync: both players pressed RC %u: our Sora uses it for both", RcOf(g_press.wait));
     }
     if (g_host && g_mine.valid && g_theirs.valid && Agree(g_mine, g_theirs)) {
         g_goSent = g_mine;
@@ -1123,7 +1163,7 @@ void EventsFrame() {
         else
             Log("scene sync: both players accepted settings %u: it runs in both games", g_goSent.settings);
     }
-    if (loading) g_run.valid = false;
+    if (loading) g_run.valid = g_press.valid = g_started.valid = false;
     // A Proceed runs from here: the map's player has no Sora tick. Not while a World menu is open: the game's own
     // Proceed only comes from that menu's end.
     if (g_run.valid && (g_run.settings & kRouteFlag) && !ReadAt<std::uintptr_t>(ExeBase() + kGlandingOpen)) {
@@ -1134,7 +1174,9 @@ void EventsFrame() {
         g_proceed(route);
         Log("scene sync: Gummi route %d proceeds for both players", route);
     }
-    int info = g_mine.valid ? WaitText(g_mine, true)
+    // Both accepted: nothing to wait for, the host's GO is on its way.
+    int info = g_mine.valid && g_theirs.valid && Agree(g_mine, g_theirs) ? -1
+               : g_mine.valid ? WaitText(g_mine, true)
                             : g_theirs.valid && SamePlace(g_theirs.where, Here()) ? WaitText(g_theirs, false) : -1;
     if (info >= 0 && !loading) KeepInfo(info);
 }
@@ -1142,6 +1184,10 @@ void EventsFrame() {
 void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
     Wait w {where, p.settings, static_cast<std::int16_t>(p.group), GetTickCount64(), true};
     if (kind == kWant) {
+        if (g_host && RcOf(w) && (g_press.valid ? SameEvent(g_press.wait, w) : g_started.valid && SameEvent(g_started, w))) {
+            if (!g_press.valid) SendWait(kGo, g_goSent, g_goSeq);  // it runs: its GO was lost, or this WANT crossed it
+            return;
+        }
         bool fresh = !g_theirs.valid || !SameEvent(g_theirs, w);
         g_theirs = w;
         // Our GO for it was lost in a silence and the friend picked again: once more, under its number (a friend that took it
@@ -1160,7 +1206,8 @@ void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
             Log("scene sync: the other player's wait for settings %u ended", p.settings);
         }
     } else if (kind == kGo && !g_host) {
-        if (g_sawGo && p.seq == g_lastGoSeq) return;
+        // Seen already, unless we wait for that same challenge: our room was loaded again since (TODO 1.462).
+        if (g_sawGo && p.seq == g_lastGoSeq && !(RcOf(w) && g_mine.valid && SameEvent(g_mine, w))) return;
         g_sawGo = true;
         g_lastGoSeq = p.seq;
         const Wait mine = g_mine;
@@ -1201,6 +1248,50 @@ bool SceneSyncHasJump(std::int32_t id) {
 // and so does what a room script sends back to an RC; revisit if a two-PC run shows one moving one game only.
 bool SceneSyncHoldEventRc(std::uint32_t settings) { return HoldEvent(settings, 0, "RC", false); }
 
+bool SceneSyncHoldStartRc(std::uint32_t cmd, std::uintptr_t info) {
+    std::uint32_t handle = 0, part = 0;
+    if (!g_eventsOn || !ReadAny(info, &handle) || !ReadAny(info + 4, &part)) return false;
+    const std::uintptr_t on = DecodeHandle(handle);
+    if (!ReactionSyncStartsForBoth(on, cmd)) return false;
+    const Wait w {Here(), kRcFlag | cmd, 0, GetTickCount64(), true};
+    // It runs already, for both; or both pressed it: our Sora, or its signal here, is about to run.
+    if ((g_started.valid && SameEvent(g_started, w)) || (g_press.valid && SameEvent(g_press.wait, w)) ||
+        (g_run.valid && g_run.settings == w.settings))
+        return true;
+    if (!Together()) return false;  // alone: as in the game
+    if (g_mine.valid && SameEvent(g_mine, w)) return true;  // pressed again while waiting: nothing new
+    if (g_heldGroup != 0xFFFF) return true;                 // one wait per game (TODO 1.270)
+    if (g_host) {
+        const std::uint16_t serial = WorldSyncSpawnSerial(on);
+        if (!serial) {
+            Log("scene sync: our RC %u runs here only: its object has no spawn number to find it again by", cmd);
+            return false;
+        }
+        g_press = {w, serial, WorldSyncEpoch(), part, 0, false};
+    }
+    const bool theyWait = StartWait(w);
+    Log("scene sync: our RC %u starts a challenge for both in 0x%02X/0x%02X: held, %s", cmd, w.where.world, w.where.room,
+        theyWait ? "the other player pressed it already" : "waiting for the other player");
+    return true;
+}
+
+void SceneSyncBothStarted(std::uintptr_t on, std::uint32_t cmd) {
+    const bool both = g_press.valid && RcOf(g_press.wait) == cmd;
+    if (!both && !ReactionSyncStartsForBoth(on, cmd)) return;
+    g_goSent = g_started = both ? g_press.wait : Wait {Here(), kRcFlag | cmd, 0, GetTickCount64(), true};
+    g_press.valid = false;
+    ++g_goSeq;
+    if (!both) return;  // alone: a friend that joins this room and presses it gets this GO (OnEventPacket)
+    SendWait(kGo, g_goSent, g_goSeq);
+    CloseInfo();
+    ++g_eventRuns;
+    Log("scene sync: RC %u runs for both players", cmd);
+}
+
+void SceneSyncRunSignal(std::int32_t signal, std::int32_t arg) {
+    if (g_realRunSettings) g_realRunSettings(signal, arg);
+}
+
 void SceneSyncOwnCommand(int delta) { g_commandDepth += delta; }
 
 void SceneSyncSayClientInGummi() { Info(6); }
@@ -1212,8 +1303,28 @@ void SceneSyncSayOtherVersion() { g_say |= 1u << 15; }
 
 std::uintptr_t SceneSyncInfoBarObject() { return ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj); }
 
+// Host, in our Sora's tick: the RC both players pressed. Must exist: the same object of the same room (its spawn number
+// in this room's epoch, and its model again), and the other game; without them the press is dropped and both may press again.
+void PressForBoth(std::uintptr_t sora) {
+    const std::uint32_t cmd = RcOf(g_press.wait);
+    const std::uintptr_t on = g_press.epoch == WorldSyncEpoch() ? SpawnSyncActorBySerial(g_press.serial) : 0;
+    if (!Together() || !ReactionSyncStartsForBoth(on, cmd)) {
+        g_press.valid = false;
+        CloseInfo();
+        Log("scene sync: RC %u not used for both: %s", cmd, on ? "the other game is gone" : "its object isn't here any more");
+        return;
+    }
+    if (!g_press.from) {  // listed first, so the friend's game binds its own to it before anything happens to it
+        if (!WorldSyncTrackNow(on)) Log("scene sync: RC %u: its object can't be listed for the friend's game", cmd);
+        g_press.from = g_frame + ReactionSyncBindFrames();
+    }
+    if (g_frame < g_press.from || !ReactionSyncPress(sora, cmd, on, g_press.part)) return;  // refused: again next tick
+    g_press.from = g_frame + kPressAgain;  // SceneSyncBothStarted ends it as the RC reaches its script
+}
+
 // Our Sora's tick (puppet.cpp HookPlayerTick, before the game's): an accepted event runs here, where the RC runs it.
 void SceneSyncOurTick(std::uintptr_t actor) {
+    if (g_press.valid && actor && actor == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) PressForBoth(actor);
     if (!g_run.valid || (g_run.settings & kRouteFlag) || actor != ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return;
     Run r = g_run;
     g_run.valid = false;
@@ -1226,14 +1337,18 @@ void SceneSyncOurTick(std::uintptr_t actor) {
     }
     g_runningEvent = true;
     std::uint64_t result = 0;
+    const Wait run {Here(), r.settings, r.arg, 0, true};
+    const std::uint32_t rc = RcOf(run);  // friend: the host's Sora used it; our game gets its signal (TODO 1.462)
+    if (rc) g_started = run;
     __try {
-        result = g_realRunSettings(static_cast<std::int32_t>(r.settings), r.arg);
+        result = rc ? g_realRunSettings(kRcSignal, static_cast<std::int32_t>(rc))
+                    : g_realRunSettings(static_cast<std::int32_t>(r.settings), r.arg);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("scene sync: exception running settings %u", r.settings);
     }
     g_runningEvent = false;
     ++g_eventRuns;
-    Log("scene sync: settings %u run for both players (result %llu)", r.settings,
+    Log("scene sync: %s %u run for both players (result %llu)", rc ? "the signal of RC" : "settings", rc ? rc : r.settings,
         static_cast<unsigned long long>(result));
 }
 

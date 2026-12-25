@@ -155,6 +155,8 @@ Kind KindOf(int table, int index) {
             // (exe+0x42AD40(place, n))
             case 279: case 342: case 363:
                 return kPrizeAt;
+            case 38:  // trap_obj_set_team, only a Mushroom's: ours stayed on the friendly team, which no swing hits (F671)
+                return kActor;
             case 311:  // trap_sheet_set_element_rate (exe+0x3C2650(sheet, element, rate))
                 return kSheetRate;
             case 87:  // trap_obj_effect_start_bind (exe+0x3B6670)
@@ -2285,6 +2287,18 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
     }
     if (!g_on || g_host) return false;
     if (table == 1 && index >= 52 && index <= 54 && g_rcZonesFromHost && DropsOwnRcZoneCall(index, args)) return true;
+    // An information message (4/4) of one we made for a host object: its script runs one step before it's bound, and each
+    // of Vexen's Mushroom copies showed the text of before the challenge again (bench 2026-12-25). The host's comes here.
+    if (table == 4 && index == 4) {
+        const std::uintptr_t by = WorldCensusScriptActor();
+        if (by && WorldSyncMadeHere(by)) {
+            static std::uint32_t dropped = 0;
+            if (dropped++ < 20)
+                Log("world mirror: our %s's own information %u dropped: the host's comes here (%u so far)", Model(by),
+                    static_cast<std::uint32_t>(args[0]), dropped);
+            return true;
+        }
+    }
     // Our copy of a host enemy making its own scope or picture call (a callback run with its brain off): the host's
     // come through grab sync and world mirror (TODO 1.82 Part 2).
     if ((table == 1 && (index == 283 || index == 290)) || IsScopeCall(table, index)) {
@@ -2530,6 +2544,7 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
         else if (kind == kSheetRate) actor = SheetOwner(args[0]);
         else actor = ActorArg(args[0]);
         if (!actor) return;
+        if (table == 1 && index == 38 && !ReactionSyncChallenger(actor)) return;  // TODO 1.462
         // Enemies, field objects and NPCs; of a companion only its own scripts' effects (the friend's companions run no
         // script: Donald's spells were missing there, TODO 1.128, F395) and a motion set a script hooks on it (Xemnas's
         // gives Riku his two attacks: a T-pose in the friend's game without it, TODO 1.343).

@@ -540,6 +540,8 @@ void MakeUnmatched(int done) {
         if (actor) {
             ++g_makes;
             WorldSyncMadeFor(actor, h.netId);
+            for (int k = 0; k < 2; ++k)  // before its first update, which runs its script's start
+                if (h.unit[k]) *reinterpret_cast<std::int32_t*>(actor + game::kActorUnitArgs + 4 * (k + 1)) = h.unit[k];
         } else {
             ++g_makeFails;
         }

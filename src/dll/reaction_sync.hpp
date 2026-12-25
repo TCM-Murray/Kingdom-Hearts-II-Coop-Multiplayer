@@ -46,6 +46,13 @@ bool ReactionSyncAnswersUs(std::uintptr_t attacker);
 // or while a grab or capture holds the copy (TODO 1.395).
 std::uint32_t ReactionSyncHitMark();
 void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t command);  // friend: our Sora talks or examines (1.163)
+// This RC on this object starts a challenge for both players (Mushroom XIII, kBothStarts; TODO 1.462).
+bool ReactionSyncStartsForBoth(std::uintptr_t on, std::uint32_t cmd);
+bool ReactionSyncChallenger(std::uintptr_t actor);  // a Mushroom XIII, or one of its copies
+std::uint64_t ReactionSyncBindFrames();  // host: frames until the friend's game has bound an object we list now
+// Host, in our Sora's tick before the game's: our Sora uses this RC on `target` in that tick, as a press of ours would.
+// false: refused, or another command is picked already.
+bool ReactionSyncPress(std::uintptr_t sora, std::uint32_t cmd, std::uintptr_t target, std::uint32_t part);
 void ReactionSyncOnScene(const char* name);       // a cutscene starts (cutscene_twin.cpp), name as in the scene log
 
 }  // namespace kh2coop

@@ -1247,6 +1247,8 @@ std::uint64_t __fastcall HookCmdExecute(std::uintptr_t menu, const std::uint16_t
         Log("menu: Limit %#x refused: no companion in our party (the Sora copy doesn't count)", command[0]);
         return 0;
     }
+    // An RC that starts a challenge for both: refused until both players pressed it (TODO 1.462).
+    if (command && info && SceneSyncHoldStartRc(command[0], info)) return 0;
     std::uint64_t result = g_realCmdExecute(menu, command, info);
     __try {
         std::uintptr_t target = info ? DecodeHandle(*reinterpret_cast<const std::uint32_t*>(info)) : 0;
@@ -3784,6 +3786,10 @@ int PuppetApplyHit(std::uintptr_t actor, int damage, int react) {
 }
 
 bool PuppetHasMotion(std::uintptr_t actor, int motion) { return HasMotion(actor, motion); }
+
+bool PuppetExecuteCommand(std::uintptr_t menu, std::uintptr_t row, std::uintptr_t info) {
+    return g_realCmdExecute && (g_realCmdExecute(menu, reinterpret_cast<const std::uint16_t*>(row), info) & 0xFF) != 0;
+}
 
 // The capture exe+0x3C6CC0's own lookup (L2289): kFindMotion on the source's controller, then that entry in its second
 // set (+0x160) or its own (+0x158). A set without +0xC bit 0 makes kFindMotion return the id unchecked, so the entry is

@@ -12,6 +12,11 @@ void SceneSyncOnPeerRestart();                 // the other game restarted: its 
 void SceneSyncFrame();                         // from OnFrame (game thread)
 // TODO 5.4: our RC of type 0x7F would run this settings entry; true = held until both players accepted it.
 bool SceneSyncHoldEventRc(std::uint32_t settings);
+// TODO 1.462: our menu would use this RC on the target of `info`; true = refused: it starts a challenge for both
+// players (ReactionSyncStartsForBoth) and waits until both pressed it, or it runs already.
+bool SceneSyncHoldStartRc(std::uint32_t cmd, std::uintptr_t info);
+void SceneSyncBothStarted(std::uintptr_t on, std::uint32_t cmd);  // host: our Sora's RC reaches its script now
+void SceneSyncRunSignal(std::int32_t signal, std::int32_t arg);  // friend: the host's signal, past our own hook
 // TODO 1.236 step 1: +1 / -1 around our own Sora's command (puppet.cpp), for the settings call log.
 void SceneSyncOwnCommand(int delta);
 void SceneSyncOurTick(std::uintptr_t actor);   // from the player tick hook: runs an accepted event

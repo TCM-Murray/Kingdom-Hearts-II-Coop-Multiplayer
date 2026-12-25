@@ -99,6 +99,7 @@ struct HostEnemy {
     float pos[3];  // where it is now in the host's game
     float angle;            // its facing there (WorldSyncHostUnmatched)
     std::uint16_t netId;    // world sync's number for it (WorldSyncHostUnmatched)
+    std::uint8_t unit[2];   // its unit arguments 1 and 2, 0 = none to give ours (WorldSyncHostUnmatched)
 };
 bool WorldSyncHostPresent();                   // friend: the host's world data is fresh and for our room
 std::uint32_t WorldSyncEpoch();                // changes whenever our room or the host's room instance changes
@@ -112,6 +113,7 @@ int WorldSyncHostEnemies(HostEnemy* out, int max);
 int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16_t serial));
 // Friend: we just made this actor for the host's object netId (spawn_sync.cpp): bind it to that one, no other.
 void WorldSyncMadeFor(std::uintptr_t actor, std::uint16_t netId);
+bool WorldSyncMadeHere(std::uintptr_t actor);  // friend: ours, made for a host object that still lives
 void WorldSyncOnActorFree(std::uintptr_t actor);  // form_look.cpp's actor free hook: the game frees this actor
 // Friend: a script of maker's just made this actor (world_census.cpp's factory hook). Made by our copy of a host enemy,
 // its brain stays off from the start (the host's twin of it thinks).

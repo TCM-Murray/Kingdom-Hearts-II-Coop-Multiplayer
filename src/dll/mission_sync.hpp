@@ -14,6 +14,9 @@ bool MissionSyncHostOwnsHere();
 // Both, from scene_sync.cpp's signal hook (exe+0x3AABE0) before the signal runs on: signal 17 is a medal pickup, the
 // friend's own goes to the host's game (TODO 1.292). `from` is the call's return address less the exe's base.
 void MissionSyncSignal(std::int32_t signal, std::uintptr_t from);
+// Both, before a signal runs: a Mushroom XIII challenge's end (74 its timer, 75, 174) ends it in both games (TODO 1.462).
+// Host: sent with the score and time it ends with. Friend: true = our own is left out, the host's comes.
+bool MissionSyncEndSignal(std::int32_t signal, std::int32_t arg);
 // Test (debug command drop, any thread): at our next frame in the field our Sora drops that many presents (> 0), or
 // the other Sora's copy -count (< 0).
 void MissionSyncDebugDrop(int count);

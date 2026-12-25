@@ -81,7 +81,7 @@ constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many fra
 using game::kActorFade;
 
 constexpr std::uint32_t kMagic = 0x5732484B;  // "KH2W"
-constexpr std::uint16_t kVersion = 10;  // v10: the blend into a motion; v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
+constexpr std::uint16_t kVersion = 11;  // v11: a script-made copy's number (EnemySpawn::unit); v10: the blend into a motion; v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
 // One frame's packet in parts of at most this many bytes. A whole one was up to ~2,100 bytes and the receiver takes
 // 1,500: in the Land of Dragons' first morale fight (35 enemies and objects) every one was lost and the friend's game
 // showed no enemies (TODO 1.74, two-PC run 2026-10-16). 1,200 also stays under a VPN's MTU (no IP fragments).
@@ -140,10 +140,11 @@ struct EnemySpawn {  // sent after the entries: where each enemy first appeared 
     // 2026-10-14 22:18).
     float clock;
     std::uint16_t scaleW;  // its whole-body scale now (actor+0x3C) x 4096; 0 = not known
+    std::uint8_t unit[2];  // its unit arguments 1 and 2 (NumberedCopy's objects; 0 = none)
 };
 #pragma pack(pop)
 static_assert(sizeof(Entry) == 33, "entry layout");
-static_assert(sizeof(EnemySpawn) == 22, "spawn layout");
+static_assert(sizeof(EnemySpawn) == 24, "spawn layout");
 
 bool g_on = false, g_host = false;
 std::uint64_t g_frame = 0;
@@ -200,7 +201,9 @@ bool g_ownCarriers = true;
 // match among the host's was parked and a friend ahead of the host rode a track with no walls (F847); and with
 // another rider's stretch of walls made here too, the game's pool of 80 ran over and the game faulted (F852). So
 // neither game binds, makes or spawns the other's (spawn_sync.cpp).
-bool OwnScenery(std::uint32_t objId) { return objId >= 0x3F8 && objId <= 0x3FD; }
+// The last Mushroom XIII too (M_EX350_13, Hollow Bastion 04/02, a row of 13; TODO 1.462): its script reads the records of
+// its own game's save and gives that save the two proofs. As one brain's, the friend's No. 13 never came forward.
+bool OwnScenery(std::uint32_t objId) { return (objId >= 0x3F8 && objId <= 0x3FD) || objId == 0x932; }
 
 // serial: also a ride the room spawned with a directly spawned rider (TODO 1.302, your pick 2026-11-26: the spawn-group
 // rule, solo_copy.cpp): Agrabah's carpets, the Light Cycle's bike, the sidecar. 0 (the exported queries, which feed
@@ -246,6 +249,15 @@ const char* Model(std::uint32_t objId) {
     std::uintptr_t row = ObjRow(objId);
     return row ? reinterpret_cast<const char*>(row + 8) : "?";
 }
+
+// A Mushroom XIII or one of its copies (TODO 1.462).
+bool Mushroom(std::uint32_t objId) { return !std::strncmp(Model(objId), "M_EX350_", 8); }
+
+// Copies whose script must be told their number (unit arguments 1 and 2) before its first step, as the game does: with
+// none each takes itself for the original. Luxord's then each added five entries to the original's list in a 64-byte team
+// block and ran over the heap (exe+0x19C366, bench 2026-12-25). Not Vexen's: they add nothing at their start, and a numbered
+// one killed here would run its main script for the first time and leave (act 'leave') instead of dying (read, not tried).
+bool NumberedCopy(std::uint32_t objId) { return objId == 0x92F || objId == 0x931; }  // M_EX350_10, M_EX350_12
 
 bool NpcObject(std::uint32_t objId) {  // IsNpc's object types, by id
     std::uintptr_t row = ObjRow(objId);
@@ -344,6 +356,7 @@ struct LocalEnemy {
     bool cachedOk;
     std::uint16_t cachedScale;   // host: its height scale then, as sent (EnemySpawn::scaleY)
     std::uint16_t cachedScaleW;  // host: its whole-body scale then (EnemySpawn::scaleW)
+    std::uint8_t cachedUnit[2];  // host: its unit arguments then (EnemySpawn::unit)
     float cachedClock;          // host: its motion clock then (EnemySpawn::clock)
     std::uint64_t attachedAlone;  // friend: frame since ours is attached and the host's (in our samples) isn't, or 0
     bool attachedBoth;            // friend: ours is attached and our samples showed the host's attached too
@@ -407,6 +420,13 @@ bool SameEnemy(const LocalEnemy& le, std::uintptr_t actor, const Entry& now, boo
 }
 std::uint32_t g_reusedLogs = 0;
 
+void UnitArgs(std::uintptr_t actor, std::uint32_t objId, std::uint8_t (&out)[2]) {
+    for (int i = 0; i < 2; ++i) {
+        const std::int32_t arg = NumberedCopy(objId) ? ReadAt<std::int32_t>(actor + game::kActorUnitArgs + 4 * (i + 1)) : 0;
+        out[i] = arg > 0 && arg < 256 ? static_cast<std::uint8_t>(arg) : 0;
+    }
+}
+
 void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
     for (int i = 0; i < g_enemyCount; ++i) {
         if (g_enemies[i].actor == actor) {
@@ -427,6 +447,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
             le.cachedOk = nowOk && !LeftWithNoHp(actor, now);
             le.cachedScale = ScaleBits(actor, kActorScaleY), le.cachedScaleW = ScaleBits(actor, kActorScaleW);
             le.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
+            UnitArgs(actor, le.objId, le.cachedUnit);
             return;
         }
     }
@@ -439,6 +460,7 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
     e.cachedOk = FillEntry(e.cached, actor, e.objId, e.netId, kKindEnemy);
     e.cachedScale = ScaleBits(actor, kActorScaleY), e.cachedScaleW = ScaleBits(actor, kActorScaleW);
     e.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
+    UnitArgs(actor, e.objId, e.cachedUnit);
 }
 
 void AgeEnemies() {
@@ -465,6 +487,7 @@ struct Remote {
     std::uint16_t netId;
     std::uint32_t objId;
     std::uint16_t serial;  // enemies: spawn record serial (0 = none)
+    std::uint8_t unit[2];  // enemies: EnemySpawn::unit
     float spawn[3];   // enemies
     Sample hist[16];  // by host time, newest last (16: late packets now fill it too, plan step 6b)
     int count;
@@ -850,6 +873,14 @@ std::uint16_t MadeForNetId(std::uintptr_t actor) {
     return 0;
 }
 
+// Ours made for this host object, listed or not, or 0. Still the same one: its entry goes when the game frees it
+// (WorldSyncOnActorFree) and with the room (epoch).
+std::uintptr_t MadeActor(std::uint16_t netId) {
+    for (const MadeFor& m : g_madeFor)
+        if (m.actor && m.netId == netId && m.epoch == g_epoch) return m.actor;
+    return 0;
+}
+
 std::uint32_t g_claimsSent = 0, g_ownDamageDropped = 0, g_binds = 0, g_kills = 0, g_parks = 0, g_vanished = 0;
 std::uint32_t g_ownDamageKept = 0;  // hits on our Sora counted here: no game has a copy of it (TODO 1.340)
 std::uint64_t g_hostEmptySince = 0;
@@ -1110,12 +1141,15 @@ void BindEnemies() {
             float d = dx * dx + dy * dy + dz * dz;
             if (d < bestD) bestD = d, best = k;
         }
-        if (best < 0 && r.serial && !IsCarrier(r.objId, r.serial) && g_enemyCount < 64) {
+        if (best < 0 && !IsCarrier(r.objId, r.serial) && g_enemyCount < 64) {
             // Ours of the same spawn record that our game doesn't list (not team 2 or 3 here, no NPC): the host's game
             // lists it, so it is one brain's from now. Port Royal's barrels: the host's turns team 3 at its throw
             // while ours rests, so the thrown one flew in the host's game only (TODO 1.225, F667). Found by the game's
             // own search of its actor list now; the same object, and not one we track already.
-            std::uintptr_t a = SpawnSyncActorBySerial(r.serial);
+            // Or the one we made for it: a Mushroom's copies rest on the friendly team until its script changes it, so
+            // each stayed unlisted and another was made every 5 s (TODO 1.462).
+            std::uintptr_t a = r.serial ? SpawnSyncActorBySerial(r.serial) : 0;
+            if (!a && Mushroom(r.objId)) a = MadeActor(r.netId);
             if (a && !LocalFor(a) && ObjId(a) == r.objId) {
                 TrackEnemy(a, true);
                 if (LocalEnemy* adopted = LocalFor(a)) {
@@ -1554,7 +1588,10 @@ void ApplyClaims(LocalEnemy& le) {
                     detail);
             damage = 0;
         }
-        if (before > 0 && damage > 0) {
+        // Not on one our kill grant paid already (a combo's second hit on a Mushroom's copy dying with HP left): the game
+        // takes nothing from a dead one, our cache said 0, and SameEnemy took it for a new enemy: the friend made another
+        // where the first had died (bench 2026-12-25, TODO 1.462).
+        if (before > 0 && damage > 0 && !le.died) {
             int after = PuppetApplyHit(le.actor, damage, g_claims[i].react);
             // Sent from the cache, filled before the claims: the 1000th kill ends the crowd in this frame and its
             // fighter gets no later update, so the friend's copy never died (TODO 1.153).
@@ -1656,6 +1693,7 @@ void SendWorld() {
             spawns[k].serial = le.serial;
             spawns[k].scaleY = le.cachedScale, spawns[k].scaleW = le.cachedScaleW;
             spawns[k].clock = le.cachedClock;
+            std::memcpy(spawns[k].unit, le.cachedUnit, sizeof(le.cachedUnit));
         }
         next += e;
         bool last = next >= enemies;
@@ -2237,6 +2275,7 @@ void WorldSyncOnPacket(const char* buf, int n) {
         if (e.kind == kKindEnemy && i >= companions) {
             std::memcpy(r->spawn, spawns[i - companions].pos, sizeof(r->spawn));
             r->serial = spawns[i - companions].serial;
+            std::memcpy(r->unit, spawns[i - companions].unit, sizeof(r->unit));
         }
         if (r->count && h.seq <= r->lastSeq && h.seq + 600 > r->lastSeq) continue;  // late: newest only
         constexpr int kHist = static_cast<int>(sizeof(r->hist) / sizeof(Sample));
@@ -2591,6 +2630,8 @@ int WorldSyncHostKillVerdict(std::uintptr_t actor) {
     return le && le->bound && le->killed ? le->hostBoost : 0;
 }
 
+bool WorldSyncMadeHere(std::uintptr_t actor) { return g_on && !g_host && MadeForNetId(actor) != 0; }
+
 void WorldSyncClaimHitDone() {
     if (!g_hitClaimFor) return;
     g_hitClaimFor = 0;
@@ -2758,7 +2799,9 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
         // A moment for one of ours to show up and be bound; none comes for what a callback made, when ours are skipped
         // (TODO 1.322 rule B: the Twin Lords' pools and ice spikes came 0.5 s late, your look 2026-11-29).
         // ... nor for one a grab of our Sora waits for (TODO 1.339: Groundshaker's path helper, made by its script).
-        const bool noWait = ((e.flags & kFlagCallbackMade) && PuppetSkipsEnemyCallbacks()) || IsWanted(r.netId);
+        // ... nor for a Mushroom's copy: our Mushroom makes none, its brain is off (TODO 1.462).
+        const bool noWait = ((e.flags & kFlagCallbackMade) && PuppetSkipsEnemyCallbacks()) || IsWanted(r.netId) ||
+                            Mushroom(r.objId);
         if (g_frame - r.firstFrame < 30 && !noWait) continue;
         if (noWait && g_frame - r.firstFrame < 30 && g_noWaitLogs < 10) {
             bool logged = false;
@@ -2766,7 +2809,9 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
             if (!logged) {
                 g_noWaitLogged[g_noWaitLogs++] = r.netId;
                 Log("world sync: the host's #%u (%s) %s: copied without the 0.5 s wait", r.netId, Model(r.objId),
-                    IsWanted(r.netId) ? "is one a grab of our Sora waits for" : "came from a callback we skip");
+                    IsWanted(r.netId)   ? "is one a grab of our Sora waits for"
+                    : Mushroom(r.objId) ? "is a Mushroom's copy"
+                                        : "came from a callback we skip");
             }
         }
         bool taken = false;
@@ -2777,7 +2822,7 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
                     (!le.bound && !le.killed && le.objId == r.objId && (!made || made == r.netId));
         }
         if (taken) continue;  // bound, or one of ours is free to bind to it
-        out[n++] = {0, r.objId, {e.pos[0], e.pos[1], e.pos[2]}, e.angle, r.netId};
+        out[n++] = {0, r.objId, {e.pos[0], e.pos[1], e.pos[2]}, e.angle, r.netId, {r.unit[0], r.unit[1]}};
     }
     return n;
 }
