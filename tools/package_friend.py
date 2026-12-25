@@ -172,8 +172,8 @@ Known limits
 - Mods that change Sora's or the Keyblade's own moves don't work together with it: KH2 Coop
   puts its own there, wherever it is in the list.
 - Atlantica: each player sings their own song, and the Host's result counts for both.
-- Gummi missions can be flown together, but they're rough: the other ship and some shots
-  can look wrong.
+- In Gummi missions at 120 FPS, a weapon's glow can float behind your ship. The game does this
+  by itself; 60 FPS in its settings fixes it.
 - Both players can't be in the same Drive Form; at the same time only Valor with Wisdom,
   or Limit Form with any other.
 - Some special parts of a few bosses (mostly the Data Organization) work for the Host
