@@ -108,7 +108,8 @@ You need (both PCs)
 - KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, up to date (not the Epic version).
 - OpenKH Mods Manager, set up for KH2: the game's files extracted in its setup wizard, with
   "Skip Extracting Remastered Files" NOT ticked, and Panacea installed.
-- 2 GB free on the drive OpenKH is on (about 250 MB stay in use).
+- Free space on the drive OpenKH is on: about 45 GB if KH2's files aren't extracted yet, 2 GB
+  if they are. The mod itself keeps about 250 MB.
 - The same KH2 mods as the other player, if they change rooms, scripts or enemies.
   Texture and voice mods may differ.
 - Each other on your Steam friends list, or a shared Radmin VPN or local network.
@@ -117,8 +118,10 @@ Install, or update from an older version (both PCs)
 1. Close the game. Don't unpack the zip, and keep its name, KH2-Coop.zip: if your browser
    called it "KH2-Coop (1).zip", rename it, or you get the mod twice.
 2. In Mods Manager, with Kingdom Hearts II chosen: click the green +, then "Select and install
-   Mod Archive", and pick KH2-Coop.zip. For an update it asks whether to overwrite: Yes.
-3. Tick "KH2 Coop", leave it at the TOP of the list, and click Build. A PC that skips the
+   Mod Archive or Lua Script", and pick KH2-Coop.zip. For an update it asks whether to
+   overwrite: Yes.
+3. Tick "KH2 Coop", leave it at the TOP of the list, then click Build Only in the Mod
+   Loader menu (just "Build" in the rest of this file). A PC that skips the
    Build keeps running the old version, or no mod at all, and the two games don't see each
    other.
 There is nothing else to copy: the settings, kh2coop.ini, are in the mod.
@@ -134,7 +137,7 @@ until you update the mod or change texture mods. If something is missing, the bo
 to do, and the confirm button closes the game.
 
 Play
-Always start KH2 from Steam (Play) or Mods Manager (Build & Run), never by opening
+Always start KH2 from Steam (Play) or Mods Manager (Mod Loader > Run Only), never by opening
 "KINGDOM HEARTS II FINAL MIX.exe" directly: the game closes right away.
 1. The Host first: NEW GAME with Play Style Co-op the first time, LOAD (CO-OP) from then on,
    without joining anyone. Their game leads: rooms, enemies and the story follow their save.
@@ -144,8 +147,10 @@ Always start KH2 from Steam (Play) or Mods Manager (Build & Run), never by openi
    Over Radmin VPN or a local network: see the next part, then LOAD (CO-OP) directly.
 Each player keeps their own level, items, Keyblades and abilities. A Client's save that is
 behind the Host's story catches up by itself.
-The roles hold until the game is closed. To swap, both close the game.
-F3 shows the connection, both versions and what is missing.
+The roles hold until the game is closed. To swap, both close the game. Without
+Steam, also swap LOCAL_IP: empty on the new Host's PC, the new Host's address on the other,
+and Build on both.
+F3 shows the connection, your version and build number, and what is missing.
 
 Playing over Radmin VPN or a local network instead of Steam
 Open kh2coop.ini in <OpenKH folder>\\mods\\kh2\\KH2-Coop with Notepad, on both PCs: PEER=local,
@@ -175,7 +180,8 @@ Known limits
   only, or look different for the Client.
 - If the camera ever stops following you, walk away or change rooms: that frees it.
 - If one game closes, the other waits on "Connection lost": when that player loads
-  LOAD (CO-OP) again, co-op goes on. Or pick Continue Alone.
+  LOAD (CO-OP) again, co-op goes on. Over Steam, a Client who restarted the game must use
+  Join Game again first, on the title screen. Or pick Continue Alone.
 
 New in this version
 - The first Alpha. It doesn't link with the test versions before it: everyone needs

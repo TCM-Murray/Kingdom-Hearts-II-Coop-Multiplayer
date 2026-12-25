@@ -6,7 +6,7 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-25)
 Feature freeze until the Alpha: only fixes, tests and packaging (`CLAUDE.md`). New ideas go under 'After the Alpha' in Parked.
-1. **The Alpha `0.1.0` is built on this PC** (2026-12-25, build `f33d20fd`; earlier packages have the same number and don't link with it), as `KH2-Coop.zip`, which Mods Manager installs by itself (7.6), with the skip after Cerberus fixed (5.51) and the Mushroom XIII challenges together (1.462). It waits for a try on two PCs. Nothing goes on GitHub until you say so.
+1. **The Alpha `0.1.0` is built on this PC** (2026-12-25, build `f33d20fd`; earlier packages have the same number and don't link with it), as `KH2-Coop.zip`, which Mods Manager installs by itself (7.6), with the skip after Cerberus fixed (5.51) and the Mushroom XIII challenges together (1.462). It waits for a try on two PCs and for your video. Then, on your go, the release and the new README (written, kept out of any push until then) go out together (your pick 2026-12-25); bug reports through GitHub issues.
 2. **Your picks:** 1.306, 1.121, 1.249, 1.135, 5.21.
 3. **The second run goes on, on two PCs,** after Cerberus, with `docs/SECOND_RUN.md` beside you (the Mushrooms are under 'Optional fights'): both PCs need this `0.1.0`: remove the old "KH2 Coop" in Mods Manager, install the zip with the green +, tick it, Build, start the game from Steam.
 
