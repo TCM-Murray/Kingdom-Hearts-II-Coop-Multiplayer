@@ -2409,7 +2409,8 @@ def xaldin_barrier(copies, a, out):
 def variants(copies, a, out):
     """TODO 1.309 (your sequence, 2026-11-27): both players at once, twice: a ground combo with its finisher, idle
     10 s, then two attacks and at once circles for 10 s (5 s walking, 5 s running), still in the battle stance. Run with --env KH2COOP_VARIANT_LOG=1, then compare each Sora's motion variants
-    with its copy's in the other game (the 'variant:' lines of both logs). PASS = no crash."""
+    with its copy's in the other game (the 'variant:' lines of both logs). PASS = each copy plays the same variants of
+    its motions as its player (battle stance included), no crash."""
     load_both(copies, a.slot, a.room)
     time.sleep(5)
     circle = lambda tilt, ms: [s for k in range(ms // 100) for s in (
@@ -2424,7 +2425,16 @@ def variants(copies, a, out):
                   box=(0.1, 0.2, 0.9, 1.0), name="variants", width=360)
     for c in copies:
         out.append(f"{c.name}: variant lines {sum('variant: ' in line for line in c.since(0))}")
-    return True
+    plays = lambda c, who: {(int(m[1]), int(m[2])) for l in c.since(0) if (m := re.search(
+        rf"variant: {who} motion (-?\d+), plays entry -?\d+ \(variant ([0-3])\)", l))}
+    ok = all(c.alive() and not c.crash for c in copies)
+    for c, other in (copies, copies[::-1]):
+        own, copy = plays(c, "our Sora"), plays(other, "the copy")
+        both = {m for m, _ in own} & {m for m, _ in copy}
+        odd = sorted(x for x in own ^ copy if x[0] in both)
+        out.append(f"{c.name}'s Sora and its copy: {len(both)} motions in both, (motion, variant) in one only {odd}")
+        ok = ok and len(both) >= 5 and any(v for _, v in own) and not odd
+    return ok
 
 
 def blend(copies, a, out):
@@ -2452,7 +2462,7 @@ def blend(copies, a, out):
             out.append(f"  {k[0]:>4} -> {k[1]:>4}  blend {k[2]:>5}  start {k[3]:>5}  flag {k[4]}  copy's flag {k[5]}  x{n}")
         sets = {}  # the copy's own motion changes in this game, with the blend it was given
         for line in c.since(marks[c.name]):
-            m = re.search(r"puppet: motion (-?\d+) -> (\d+) \(peer \d+, blend (\d+)\)", line)
+            m = re.search(r"puppet: motion (-?\d+) -> (\d+) \(peer \d+, blend (\d+)(?:, variant -?\d+)?\)", line)
             if m:
                 sets[m.groups()] = sets.get(m.groups(), 0) + 1
         out.append(f"{c.name}: its copy's motion changes: " + ", ".join(
@@ -2460,6 +2470,7 @@ def blend(copies, a, out):
     # Does the game blend the copy? Its motion controller's blend frames (+0x158 +0x48, L352) read in the watcher's
     # game while the other Sora starts walking and stops; a strip of the watcher's window for the look.
     import threading
+    peaks = []  # the longest blend read on each copy: 0 = it cut from motion to motion
     for mover, watcher in ((copies[0], copies[1]), (copies[1], copies[0])):
         acts = bench.actors(watcher)
         copy = next((x for x, n in acts[1:] if n.startswith("P_EX100")), 0)
@@ -2473,9 +2484,10 @@ def blend(copies, a, out):
         walk.join()
         out.append(f"{watcher.name} watching {mover.name}: the copy's blend frames read {len(seen)} times, above 0 in "
                    f"{sum(v > 0 for v in seen)}, highest {max(seen, default=0):.1f}")
+        peaks.append(max(seen, default=0))
         hud_strip([watcher], f"watch_{mover.name}", 3, lambda: mover.game.pad.run(
             ["stick", "0", "1", "900", "wait", "700", "stick", "0", "-1", "900"]), box=(0.15, 0.2, 0.85, 0.95), name="blend", width=300)
-    return all(c.alive() and not c.crash for c in copies)
+    return all(p > 0 for p in peaks) and all(c.alive() and not c.crash for c in copies)
 
 
 def blend_actors(copies, a, out):
@@ -2624,6 +2636,11 @@ def hud2(copies, a, out):
     time.sleep(1)  # one test command per frame
     bench.debug("A", 3, 20)  # the friend's copy in the host's game: forwarded to the friend's Sora
     time.sleep(1)
+    hp = []  # each player's HP: in their own game, then their copy's in the other game
+    for own, other in ((host, friend), (friend, host)):
+        copy = next((x for x, n in bench.actors(other) if n.startswith("P_EX100") and x != head(other)), 0)
+        hp.append((actor_hp(own, head(own)), actor_hp(other, copy) if copy else None))
+    out.append(f"HP after the hits (own game, the copy in the other game): host {hp[0]}, friend {hp[1]}, both had 60")
     for c in copies:
         hud_shot(c, "4_hurt")
     bench.debug("A", 0, 999)
@@ -2639,7 +2656,10 @@ def hud2(copies, a, out):
                    f"alive {c.alive()}, crash {c.crash or '-'}")
         for l in lines[:40]:
             out.append("   " + l[:200])
-        ok = ok and bool(third) and c.alive() and not c.crash
+        ok = ok and bool(third) and len(find(lines, "built its HUD")) >= 2 and c.alive() and not c.crash
+    ko = find(host.since(marks["A"]), "our gauge shows the KO face")
+    out.append(f"host's KO face lines {len(ko)}")
+    ok = ok and bool(ko) and all(mine and mine == theirs and mine < 60 for mine, theirs in hp)
     return ok
 
 
@@ -3088,7 +3108,7 @@ def summon_sync(copies, a, out):
         state = summon_view(p)[0]
         if not states or states[-1] != state:
             states.append(state)
-        soras = [x for x, n in bench.actors(o) if n == "P_EX100"]
+        soras = [x for x, n in bench.actors(o) if n.startswith("P_EX100")]  # the client's Sora is P_EX100_RX
         if len(soras) > 1 and state == 1:
             seen.append(bench.motion(o, soras[1]))
         if not shot and time.time() - t0 > 2.5:
@@ -3215,7 +3235,8 @@ def summon_sync(copies, a, out):
         if "summon sync:" in l:
             out.append(f"  {o.name} {l[:230]}")
     built = any("summon sync: built" in l for l in wl) and not any("THE GAME'S" in l for l in wl)
-    ok = bool(samples) and built and dist[len(dist) // 2] < 100 and same >= 0.7 * len(samples) and gone is not None \
+    called = 1 not in states or call >= 0.8 * max(1, len(seen))  # the copy in the summon call through the entry
+    ok = bool(samples) and built and called and dist[len(dist) // 2] < 100 and same >= 0.7 * len(samples) and gone is not None \
         and gone <= 6 and all(all(v) for v in back.values()) and moved
     return ok and all(c.alive() and not c.crash for c in copies)
 
@@ -4064,11 +4085,17 @@ def xlimit(copies, a, out):
     host = copies[0]
     marks = to_final(copies, a, out)
     host.game.pad.run(PAGE2)
-    for step in range(4):
+    said = lambda text: bool(find(host.since(marks["A"]), text))
+    for step in range(10):  # up to 6 more presses until it starts: a hit can swallow one (see special)
+        if step >= 4 and said("our Limit started"):
+            break
         time.sleep(2)
         bench.screenshot(host.hwnd, os.path.join(OUT, f"xlimit_A_{step}.png"))
         host.game.pad.run(["tap", "cross", "wait", "300"])
-    time.sleep(15)
+    end = time.time() + 45  # its gauge runs out at the latest (TODO 1.180)
+    while time.time() < end and said("our Limit started") and not said("our Limit's end ran"):
+        time.sleep(1)
+    time.sleep(5)
     for c in copies:
         if c.alive():
             bench.screenshot(c.hwnd, os.path.join(OUT, f"xlimit_{c.name}_after.png"))
@@ -4077,7 +4104,9 @@ def xlimit(copies, a, out):
     for c in copies:
         out.append(f"{c.name}: limit lines {[l[13:100] for l in c.since(marks[c.name]) if 'Limit' in l][:4]}, "
                    f"alive {c.alive()}, crash {c.crash or '-'}")
-    return all(c.alive() and not c.crash for c in copies)
+    started, ended = said("our Limit started"), said("our Limit's end ran")
+    out.append(f"host: the Limit started {started}, its end ran {ended}")
+    return started and ended and all(c.alive() and not c.crash for c in copies)
 
 
 def sora_mp(c):
@@ -4788,6 +4817,12 @@ def barbossa(copies, a, out):
         if c.alive():
             bench.screenshot(c.hwnd, os.path.join(OUT, f"barbossa_{c.name}_after.png"))
         ok &= c.alive() and not c.crash
+    from PIL import Image, ImageStat
+    for c in copies:  # F648: the light comes back in both games (2026-11-24: mean 21-22 in the dark, 40-45 after)
+        dark, after = (ImageStat.Stat(Image.open(os.path.join(OUT, f"barbossa_{c.name}_{s}.png")).convert("L")).mean[0]
+                       for s in ("dark", "after"))
+        out.append(f"{c.name}: the picture's mean brightness {dark:.0f} in the dark, {after:.0f} after the kill")
+        ok &= after >= 1.3 * dark
     return ok and bool(find(friend.since(marks["B"]), "B_CA000 killed"))
 
 
@@ -5932,7 +5967,10 @@ def swarm(copies, a, out):
     for c in copies:
         with open(os.path.join(OUT, f"swarm_{c.name}.txt"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(l for l in c.since(marks[c.name]) if any(k in l for k in keys)) + "\n")
-    return all(c.alive() and not c.crash for c in copies)
+    ended = bool(done) and bool(find(fl, "ended the fight as the host's game did"))
+    out.append(f"mission ended in both games {ended}")
+    # every run since 2026-11-22: the whole swarm in both games (peak 261-296, the game's own cap is 65), no failed make
+    return ended and min(peak.values()) > 65 and not failed and all(c.alive() and not c.crash for c in copies)
 
 
 VALOR_RECORD = 0x9ACBA4  # Valor's save record (level +2, EXP +4); forms 1-10 from exe+0x9ACBA4, 0x38 each
@@ -5985,7 +6023,9 @@ def valor_sheet(copies, a, out):
         lines = [l[13:200] for l in c.since(marks[c.name]) if "stat sheet" in l or "Sora sheet" in l or "CRASH" in l]
         out.append(f"{c.name} sheet lines ({len(lines)}):")
         out.extend(f"    {l}" for l in lines[:12])
-    return valor()[0] > start_level and all(c.alive() and not c.crash for c in copies)
+    copy = any(n.startswith("P_EX100") and x != head(host) for x, n in bench.actors(host))
+    out.append(f"the friend's copy in the host's room at the end: {copy}")
+    return copy and valor()[0] > start_level and all(c.alive() and not c.crash for c in copies)
 
 
 def formlook(copies, a, out):
@@ -6070,7 +6110,7 @@ def formlook(copies, a, out):
     applied = sum("form 0" not in l for l in looks)
     back = len(looks) - applied
     out.append(f"looks applied: {applied} (back to Sora: {back}), Drives that worked: {tried}")
-    ok = applied >= tried and (not a.auto or back >= tried)
+    ok = tried == (a.pick or 5) * len(drivers) and applied >= tried and (not a.auto or back >= tried)
     return all(c.alive() and not c.crash for c in copies) and (ok or not (a.one or a.auto))
 
 
@@ -6107,6 +6147,7 @@ def form_share(copies, a, out):
         for first, second in ((host, friend), (friend, host)):
             for c in copies:
                 refill(c)
+            m = second.mark()
             drive(first, n)
             time.sleep(5)
             drive(second, n)
@@ -6120,17 +6161,19 @@ def form_share(copies, a, out):
             revert(second)
             time.sleep(5)
             check(f"entry {n}, both out")
-            both_in = forms[0] and forms[0] == forms[1]
+            # the second's copy must have worn the first's form, else its Revert had no look to let go of
+            worn = any("now looks like" in l and "form 0" not in l for l in second.since(m))
+            both_in = forms[0] and forms[0] == forms[1] and worn
             cases += bool(both_in and after)
             out.append(f"entry {n}: {first.name} then {second.name}: forms {forms}, {second.name} after the other's "
                        f"Revert {after}, {'tested' if both_in and after else 'NOT the case (forms differ or none)'}")
     for c in copies:
         new = c.since(marks[c.name])
-        kept = [l[13:200] for l in new if "used by another actor" in l or "let go of object" in l]
-        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}, drop lines {len(kept)}:")
+        kept = [l[13:200] for l in new if any(b in l for b in FILE_BAD)]
+        out.append(f"{c.name}: alive {c.alive()}, crash {c.crash or '-'}, bad file lines {len(kept)}:")
         out.extend(f"    {l}" for l in kept[:24])
     out.append(f"cases with both in the same form when the first Reverted: {cases} of {2 * (a.pick or 5)}")
-    return all(c.alive() and not c.crash for c in copies) and cases > 0
+    return all(c.alive() and not c.crash for c in copies) and cases >= 2  # Limit Form, each player out first once
 
 
 FILE_BAD = ("DECLINED", "MOVED", "BUG", "copy files: WARNING", "MISS:", "in the region (")
@@ -6874,14 +6917,21 @@ def form_room(copies, a, out):
                f"{listings[-1][13:160] if listings else '-'}; still on {left}")
     went_up = all(j[1] > 0.5 or j[1] < -0.5 for j in jumps)  # KH2's y points down: a jump is a big change either way
     return (all(c.alive() and not c.crash for c in copies) and form_now(driver) == form and all(moves) and went_up
-            and left == 0)
+            and bool(listings) and left == 0)
+
+
+def form_worn_after_reload(lines):
+    """True if the copy took a Drive Form's body between 'look forgotten' and its next plain body."""
+    looks = [bool(re.search(r"\(form [1-9]", l)) for l in lines[next((i for i, l in enumerate(lines) if "look forgotten" in l), len(lines)):]
+             if "now looks like" in l]
+    return looks[:1] == [True]
 
 
 def form_room_same(copies, driver, seer, form, out):
-    """form_room --same-room (TODO 1.181): after the Drive, a warp to the room both are in: only the warper's game
-    (the host's) reloads, so the other game's copy goes undriven a moment while it wears the form; then the driver
-    Reverts. PASS = no crash, the seer's form_look kept the look through the pause ('isn't driven: its look ... kept'),
-    then took plain Sora back after the Revert, and never forgot the look in between."""
+    """form_room --same-room (TODO 1.181): after the Drive, a warp to the room both are in, then the driver Reverts.
+    PASS = no crash, the seer's copy still wears the form after it, and plain Sora is back after the Revert. Both games
+    reload since the shared loads: the look is forgotten with the old copy and the new one must take the form again; if
+    only the warper's reloads, the look must be kept through the pause ('isn't driven: its look ... kept')."""
     m = seer.mark()
     bench.warp(0x04, 0x06)
     time.sleep(8)
@@ -6894,15 +6944,16 @@ def form_room_same(copies, driver, seer, form, out):
                                                                           or "look forgotten" in l or "now looks like" in l)]
     out.append(f"{seer.name}'s form look lines after the warp ({len(lines)}):")
     out.extend(f"    {l}" for l in lines[:20])
-    kept = [l for l in lines if "isn't driven" in l and "look 0x54 kept" not in l]
+    kept = [l for l in lines if "isn't driven" in l and not re.search(r"look (0x54|0x5a5a) kept", l)]  # 0x5a5a: the twin
     forgot = [l for l in lines if "look forgotten" in l]
-    plain = any("should look like 0x54" in l for l in lines)
+    plain = any(re.search(r"should look like (0x54|0x5a5a)\b", l) for l in lines)
+    worn = form_worn_after_reload(lines)
     out.append(f"{driver.name} form after the Revert {read_u(driver, driver.game.base + 0x9ACDD4, 1)}; {seer.name}: "
-               f"kept in the form {len(kept)}, forgotten {len(forgot)}, back to plain {plain}")
+               f"kept in the form {len(kept)}, forgotten {len(forgot)}, form worn again {worn}, back to plain {plain}")
     for c in copies:
         c.lines()
         bench.screenshot(c.hwnd, os.path.join(OUT, f"form_room_same_{c.name}.png"))
-    return all(c.alive() and not c.crash for c in copies) and len(kept) > 0 and not forgot and plain
+    return all(c.alive() and not c.crash for c in copies) and (worn if forgot else len(kept) > 0) and plain
 
 
 def form_room_f385(copies, driver, a, out):
@@ -8454,13 +8505,16 @@ def blade_drive_storm(copies, a, out):
     form_now = lambda c: read_u(c, c.game.base + 0x9ACDD4, 1)
     end = time.time() + (a.seconds if a.seconds != 420 else 300)
     steps = 0
+    took = {c.name: 0 for c in copies}
     while time.time() < end:
         c = rnd.choice(copies)
         other = friend if c is host else host
         if form_now(c):
-            revert_form(c)
-        else:
-            drive_into(c, rnd.randrange(5))
+            revert_to_sora(c)
+        else:  # only the forms the game allows beside the other player's (Valor + Wisdom, or Limit Form with any)
+            write_mem(c, c.game.base + ANTI_POINTS, struct.pack("<i", 0))
+            fits = {1: (2, 3), 2: (1, 3), 3: (1, 2, 4, 5), 4: (3,), 5: (3,)}.get(form_now(other), (1, 2, 3, 4, 5))
+            took[c.name] += bool(drive_form(c, rnd.sample(fits, len(fits))))
         other.game.run(rnd.choice((0, 90, 180, 270)), 1200)
         other.game.pad.run(["tap", "cross", "wait", "300"] * 4)
         time.sleep(rnd.uniform(0.5, 3))
@@ -8472,7 +8526,10 @@ def blade_drive_storm(copies, a, out):
             revert_form(c)
     time.sleep(4)
     blade_check(copies, "the last Reverts")
-    return blade_report(copies, marks, out)
+    worn = {c.name: sum("now looks like object" in l and "(form 0," not in l for l in c.since(marks[c.name]))
+            for c in copies}
+    out.append(f"forms taken {took}, form looks put on the copy in each game {worn}")
+    return blade_report(copies, marks, out) and min(took.values()) >= 3 and min(worn.values()) >= 1
 
 
 def blade_menu_move(copies, a, out):
@@ -8852,7 +8909,7 @@ def hud_hits(copies, a, out):
         return False
 
     def follows(shown, played, what):
-        fine = shown <= played + 2 and shown >= played * 0.75 - 2
+        fine = played >= 3 and shown <= played + 2 and shown >= played * 0.75 - 2  # under 3, none shown would pass
         out.append(f"   {what}: played {played}, shown in the other game {shown} -> {'ok' if fine else 'FAIL'}")
         return fine
 
@@ -8867,7 +8924,8 @@ def hud_hits(copies, a, out):
 
 def limit_watch(copies, a, out):
     """TODO 1.65, in fx_sync1's room (fx_room) with only the --by player's Limit abilities equipped (the other's stay
-    off, as save 59 has them): --by uses the Limit with command id --limit (default 0x158 Duck Flare; 0xFF Whirli-Goof).
+    off, as save 59 has them): --by uses the Limit with command id --limit. Since TODO 3.27 both games share Donald's and
+    Goofy's abilities (the host's set), so only Sora's own Trinity can still be missing here: --by B --limit 0x1e4.
     The other game must hold that Limit's file and play it. PASS = no crash, the watcher played its motions and
     skipped none ('not played'), and its own menu offers no Limit. Without the fix it must FAIL (no file there)."""
     doer, watcher = (copies[1], copies[0]) if a.by == "B" else (copies[0], copies[1])
@@ -8886,7 +8944,8 @@ def limit_watch(copies, a, out):
     out.append(f"{doer.name} Limit: {[l[13:110] for l in doer.since(m) if 'type 0x51)' in l][:1]}, its end ran "
                f"{bool(find(doer.since(m), 'end ran'))}")
     lines = watcher.since(mw)
-    missed = find(lines, "not played")
+    # not the 30 s totals ('not played 0,') nor 'hit reaction: ... not played' (a Dusk's hit): neither is a skipped motion
+    missed = [l for l in lines if "motion mirror: the " in l and " not played: " in l]
     played = [l for l in lines if "motion mirror: played" in l and "Limit motion" in l]
     out.extend(f"{watcher.name}: {l[13:220]}" for l in missed[:6])
     out.append(f"{watcher.name}: the Limit's motions played {len(played)}, not played {len(missed)}, effects not made "
@@ -9648,6 +9707,12 @@ def presents(copies, a, out, host_first=False, probe=False, back=False, walk=Fal
         else:
             out.append("  probe 1: no host present on the floor (a Heartless took it)")
     took = False
+    for _ in range(8 if host_first else 0):  # the host's Sora takes its own first, else there is nothing to test
+        mine = [b for b in state(host)[0] if not b[1] & 4]
+        if not mine:
+            break
+        bench.debug("A", 15, float(mine[0][0][0]), float(mine[0][0][1]) - 30.0, float(mine[0][0][2]), fmt="<Iifff")
+        time.sleep(0.6)
     for k in range(14):  # the friend's Sora onto its own present (one may drop late: a Wight Knight took it and died)
         left = [b for b in state(friend)[0] if not b[1] & 4]
         if not left:
@@ -10007,7 +10072,9 @@ def orbs(copies, a, out):
     """TODO 1.206 (research): the companions' heal sparkles that stay in the friend's game. fx_room (save 59, the host's
     Dusks; run with --env KH2COOP_ENEMY_GOD=0 --env KH2COOP_TEST_ONE_HIT=1 so they die and drop orbs), both Soras
     attack 25 s, then stand 20 s while each game's live effects are sampled (bench.FxCensus, 0.5 s): those owned by or
-    attached to a companion at the start and at the end of the stand, and the orb gains each log has. PASS = no crash."""
+    attached to a companion at the start and at the end of the stand, and the orb gains each log has. PASS = a companion
+    in the friend's game picked an orb up (its sparkle's end logged), no sparkle (effect 6) left on a companion at the
+    end of the stand in either game, no crash."""
     fx_room(copies, a, out)
     marks = {c.name: c.mark() for c in copies}
     fight = ["tap", "r1", "wait", "100"] + ["tap", "cross", "wait", "150"] * 3
@@ -10017,24 +10084,34 @@ def orbs(copies, a, out):
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(OUT, f"orbs_{c.name}_after_fight.png"))
     census = bench.FxCensus(copies, step=0.5)
+    ok = True
     time.sleep(20)
     census.stop()
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(OUT, f"orbs_{c.name}_after_stand.png"))
         new = c.since(marks[c.name])
         out.append(f"{c.name}: orb gains logged {sum('HP gain (orb' in l for l in new)}, samples {len(census.samples[c.name])}")
+        ended = sum("puppet: companion" in l and "timed effect (an orb's sparkle) ran out" in l for l in new)
+        out.append(f"{c.name}: companions' sparkles that ran out {ended}")
+        if c is copies[1] and not ended:
+            out.append("   FAIL: not tested, no companion in the friend's game picked an orb up")
+            ok = False
+        ok = ok and bool(census.samples[c.name])
         if not census.samples[c.name]:
             continue
         first, last = census.samples[c.name][0][2], census.samples[c.name][-1][2]
         mine = lambda k: any(str(k[i]).startswith(("P_EX020", "P_EX030")) for i in (0, 4))
         for label, cen in (("start of the stand", first), ("end of the stand", last)):
             comp = {k: v for k, v in cen.items() if mine(k)}
+            if cen is last and any(k[3] == 6 for k in comp):  # effect 6: an orb's sparkle (F618)
+                out.append(f"   FAIL: {c.name}: a companion still sparkles 20 s after the fight")
+                ok = False
             out.append(f"{c.name}: {label}: {sum(v[0] for v in comp.values())} live effects on its companions, "
                        f"{sum(v[0] for v in cen.values())} in all")
             for k, v in sorted(comp.items(), key=lambda kv: -kv[1][1]):
                 out.append(f"    owner {k[0]}, effect data {k[2]:#x} id {k[3]}, attached to {k[4]}: {v[0]} effects, "
                            f"{v[1]} particles")
-    return all(c.alive() and not c.crash for c in copies)
+    return ok and all(c.alive() and not c.crash for c in copies)
 
 
 def fx_sync0(copies, a, out):
@@ -11287,6 +11364,7 @@ def board_share(copies, a, out):
         put_at_board(other, first.game.sora()[:3])
         out.append(f"{tag}: {other.name} put at {tuple(round(v) for v in other.game.sora()[:3])}, the rider at "
                    f"{tuple(round(v) for v in first.game.sora()[:3])}")
+        carried = any(h and h != player(other) for h in (holder(other, b) for b in boards(other)))  # the rider's copy is on it
         refused = not hop(other, 6)
         out.append(f"{tag}: {other.name}'s 6 taps at the ridden board: {'no ride (refused)' if refused else 'IT RODE'}"
                    f"; its boards carry: {what_holds(other)}")
@@ -11306,7 +11384,7 @@ def board_share(copies, a, out):
             get_off(other)
         time.sleep(3)
         alive_check()
-        ok = ok and refused and freed
+        ok = ok and carried and refused and freed
     hl, fl = host.since(marks["A"]), friend.since(marks["B"])
     for name, lines in (("host", hl), ("friend", fl)):
         for what in ("rides our", "the ride ended", "dropped: the other player rides it", "not shown on our",
@@ -11378,6 +11456,8 @@ def two_waits(copies, a, out):
             got = find(lines, what)
             out.append(f"{name}: '{what}' x{len(got)}" + (f": {got[0][13:150]}" if got else ""))
     out.append(f"scene states seen: host {sorted(states['A'])}, friend {sorted(states['B'])}")
+    if not black and not find(fl, "not held:"):  # its Sora never met the second wait: nothing was tested
+        raise bench.Failed("SETUP FAILURE: the friend's game never refused Cloud's area while its event waited")
     return not black and 3 in states["B"] and 3 in states["A"]
 
 
@@ -12688,7 +12768,8 @@ def rodeo_self(copies, a, out):
     Bone), but the host's own Sora rides: put beside the Living Bone every 1.5 s and mashing triangle until its own Rodeo
     (368) runs, then nothing pressed for --seconds (default 40). The friend stands 1500 away. Sampled from outside: the
     host's Sora attached (+0x6A0) and its motion, the Living Bone's motion, place and +0x18C bit 15. Listed: each change,
-    how long the ride lasted and what ended it. PASS = its Rodeo ran, no crash (the ride's end is the result)."""
+    how long the ride lasted and what ended it. PASS = on it within 0.5 s of its Rodeo, off by itself after 3 to 10 s
+    (F741: 5.4 s), no crash. --seconds 15 is enough."""
     import threading
     host, friend = copies
     load_both(copies, a.slot, a.room)
@@ -12773,7 +12854,8 @@ def rodeo_self(copies, a, out):
                else "the host's own Sora never attached")
     hl = host.since(marks["A"])
     out.extend("   host " + l[:200] for l in hl if "trap_obj_is_attach" in l and "M_EX670" in l and "= 0" in l)
-    return all(c.alive() and not c.crash for c in copies)
+    return (bool(ride) and ride[0][0] - rodeo < 0.5 and 3 < ride[-1][0] - rodeo < 10  # F741: on at once, off at +5.4 s
+            and all(c.alive() and not c.crash for c in copies))
 
 
 def late_death(copies, a, out):
@@ -12843,7 +12925,12 @@ def late_death(copies, a, out):
                    f"{min(r[3] for r in rows):.2f} to {max(r[3] for r in rows):.2f}; {len(bad)} of {len(rows)} samples bad")
     keys = ("not run: no actor of ours bound to it or there", "M_EX670 killed", "M_EX670 freed", "host calls run")
     out.extend("   friend " + l[:220] for l in [l for l in friend.since(marks["B"]) if any(k in l for k in keys)][-12:])
-    return died and bool(rows) and not bad and all(c.alive() and not c.crash for c in copies)
+    fl = friend.since(marks["B"])
+    gone = next((i for i, l in enumerate(fl) if "M_EX670 killed" in l), len(fl))
+    late = find(fl[gone:], "(obj 0xF) not run: no actor of ours bound to it or there")
+    if not late:  # the refusal this bench is about never came up (2026-11-24: 8 or more of them)
+        out.append("NOT TESTED: no late call for the dead Living Bone was refused in the friend's game")
+    return died and bool(rows) and not bad and bool(late) and all(c.alive() and not c.crash for c in copies)
 
 
 def rodeo_steer(copies, a, out):
@@ -14328,7 +14415,7 @@ def zones_of(copies, a, out, model, count):
         ft = [t for t, _ in fs]
         lit = [(t, v) for t, v in hs if v[0]]
         follow = sum(v in {fv for _, fv in fs[bisect.bisect_left(ft, t):bisect.bisect_right(ft, t + 0.5)]} for t, v in lit)
-        back = follow / len(lit) if lit else 1.0  # no group on in the host's game: the first check covers it
+        back = follow / len(lit) if lit else float(not count)  # no group on in the host's game: belt_zones (count 3) fails
         ok &= share >= 0.98 and back >= 0.98
         pairs = lambda ch: sorted({f"{on:#x}/{off:#x}" for _, (on, off) in ch})
         on_share = lambda ch: sum(1 for _, v in ch if v[0]) / len(ch) if ch else 0
@@ -14602,15 +14689,17 @@ def bees(copies, a, out):
     """TODO 1.409 (L2379): Bee Careful!, warped to (Tram Common 02/07, program 0x65): the bees show in the host's game
     and not in the friend's. 8 s in, each game's swarms (F_PO090_TT) with their flag words, then the 32-bit fields of
     the first 0x1000 bytes of each game's first swarm that differ between the games (pointers left out), and a
-    screenshot of each. PASS = no crash (the diff is the finding)."""
+    screenshot of each. PASS = swarms in both games, each at its full size (+0x3C, F1364), no crash."""
     import peek
     load_both(copies, a.slot, a.room)
     bench.debug("A", 12, 0x02, 0x07, 0, 0, 0x65, 0x65, 0x65, 0, fmt="<IiBBBBHHHH")
     bench.wait("both in 02/07", lambda: all(c.room() == (2, 7) and c.game.sora() for c in copies), 90, copies)
     time.sleep(8)
-    mem = {}
+    mem, size = {}, {}
     for c in copies:
         swarms = [x for x, m in bench.actors(c) if m == "F_PO090_TT"]
+        size[c.name] = [round(struct.unpack("<f", peek.read(c.game.h, x + 0x3C, 4))[0], 2) for x in swarms]
+        out.append(f"{c.name}: swarms {len(swarms)}, body scale {size[c.name]} (1 = grown; 0.1 = its bees bunched in one spot)")
         for x in swarms:
             f = struct.unpack("<IIII", peek.read(c.game.h, x + 0x120, 16))
             out.append(f"{c.name} swarm {x:#x}: +0x120 {f[0]:08X} +0x124 {f[1]:08X} +0x128 {f[2]:08X} +0x12C {f[3]:08X}")
@@ -14632,7 +14721,8 @@ def bees(copies, a, out):
             o += 4
         out.append(f"first swarm, host's vs friend's: {len(diffs)} fields differ")
         out.extend("  " + d for d in diffs[:160])
-    return all(c.alive() and not c.crash for c in copies)
+    grown = all(size[c.name] and min(size[c.name]) >= 0.9 for c in copies)
+    return grown and all(c.alive() and not c.crash for c in copies)
 
 
 def apart(copies, a, out):
@@ -14836,6 +14926,12 @@ def capacity(copies, a, out):
                    f"{len(find(new, 'exception'))}")
         for l in find(new, "no enemy limit: Capacity")[:2] + find(new, "FAILED")[:3] + find(new, "exception")[:3]:
             out.append(f"   {l[:230]}")
+    if a.host_at and a.friend_at:  # a Sora in each of two groups' boxes: the second group comes without waiting for the first
+        limit, (ua, ea), (ub, eb) = f32(host, ADMIT_LIMIT), peak["A"][:2], peak["B"][:2]
+        both = ua > limit and ea == eb > 0
+        out.append(f"{'ok' if both else 'BAD'}: both groups at once: peak weight {ua} / {ub} of {limit:.0f}, enemies {ea} / {eb}")
+        if not both:
+            return False
     return all(c.alive() and not c.crash for c in copies)
 
 
@@ -15706,9 +15802,12 @@ def exp_boost(copies, a, out):
             bench.screenshot(c.hwnd, os.path.join(OUT, f"exp_boost_{tag}_{c.name}.png"))
             c.game.pad.run(["tap", "circle", "wait", "700"] * 2)
             for _ in range(4):
-                if menu(c) == 0xFF:
+                if menu(c) != 0x0A:  # out, or on its PAUSE until the other game's Start menu closes (TODO 1.286)
                     break
                 c.game.pad.run(["tap", "circle", "wait", "700"])
+            other = friend if c is host else host
+            if menu(other) == 0x0A:  # the shared Start menu opened there too: its player leaves it as well
+                other.game.pad.run(["tap", "start", "wait", "700"])
             bench.wait(f"{tag}: both running after {c.name}'s Status", lambda: all(menu(x) == 0xFF for x in copies), 10,
                        copies)
             time.sleep(1)
@@ -22661,7 +22760,9 @@ def npc_late(copies, a, out):
     for c in copies:
         if c.alive():
             bench.screenshot(c.hwnd, os.path.join(OUT, f"npc_late_{c.name}.png"))
-    return all(c.alive() and not c.crash for c in copies) and not made
+    if not skipped and not made:
+        out.append("SETUP FAILURE: the friend's game never came to a host NPC it couldn't find: 1.192's case wasn't tested")
+    return all(c.alive() and not c.crash for c in copies) and not made and bool(skipped)
 
 
 def broken_late(copies, a, out):
@@ -23058,6 +23159,8 @@ def bolt(copies, a, out):
         for t, r in rows:
             if not counts or counts[-1][1] != r[4][4]:
                 counts.append((round(t - t_hook, 2), r[4][4]))
+        if n == 1 and counts:  # the setup can read a tower still starting up (5): its resting count is the one before the catch
+            threads0["B"] = min(threads0["B"], counts[0][1])
         out.append(f"   the friend's tower's thread count (+0x5B8) around the catch: {counts[:12]}")
         ih = keys.index(vic_host)  # the host's let go: its victim unhooked (--solo: no host catch, the hook + 3.0 s)
         lets = [t for t, r in rows if t > t_hook and not r[ih][2]]
@@ -23074,6 +23177,8 @@ def bolt(copies, a, out):
         for gi, gname in ((0, "host"), (1, "friend")):  # the beam's effects, first and last seen live after the hook
             seen = [round(t - t_hook, 1) for t, r in fx  # up to 1.5 s before the next catch (its beam starts first)
                     if t_hook - 1 <= t < t_next - 1.5 and any(r[gi].get(i) for i in beam)]
+            if not seen and not a.solo:
+                fails.append(f"catch {n}: the {gname}'s beam never seen: the beam checks tested nothing")
             if seen and seen[-1] > t_let - t_hook + 2.5:
                 fails.append(f"catch {n}: the {gname}'s beam still live {seen[-1] - (t_let - t_hook):.1f} s after the "
                              f"host's let go (F580)")
@@ -24102,7 +24207,10 @@ def high_counter(copies, a, out):
                f"on the copy's motion offer {count('chain command 462 on B_CA020 runs on the copy')}, 462 refused "
                f"{len(refused)} {sorted(set(refused))}; the friend's 462 sent "
                f"{sum('we used command 462' in l for l in friend.since(marks['B']))}")
-    hit = any("HP lost within 3 s: {" in l for l in out)
+    # High Counter's hits are the Sora copy's in the host's game; Donald's and Goofy's must not pass for them
+    own_hits = sum("hit: B_CA020" in l and "attacker the Sora copy" in l and "(dropped" not in l for l in lines)
+    out.append(f"host: the friend's own hits on B_CA020 {own_hits}")
+    hit = own_hits > 0 and any("HP lost within 3 s: {" in l for l in out)
     return runs >= 1 and hit and all(c.alive() and not c.crash for c in copies)
 
 
@@ -24819,6 +24927,7 @@ def hit_fx(copies, a, out):
         sent = sum("a hit on the copy: its effect from" in l for l in ls)
         made = sum("the host's hit on our copy: its effect" in l for l in ls)
         dropped = sum("our own hit effect on our Sora" in l and "dropped" in l for l in ls)
+        traced[c.name + " 1.304"] = sent if c is host else made  # judged: the host's sent, made at the friend's Sora
         out.append(f"{c.name}: TODO 1.304: sent {sent}, made here {made}, our own dropped {dropped}")
         out += [f"{c.name}: {l.split('motion mirror: ')[-1]}" for l in ls if "no object" in l and "with effects here" in l][:5]
     return all(traced.values())
@@ -27930,11 +28039,7 @@ def main():
     if a.scenario == "gear_share" and (a.strip in ("99", "reload", "alone") and a.companion or
                                        a.strip == "late" and not a.companion or a.bare and not (a.strip and a.companion)):
         ap.error("gear_share: --strip 99|reload|alone are Goofy's; late and --bare need --strip with --companion")
-    saves = {}
-    with open(os.path.join(bench.ROOT, "build", "bench", "coop_saves.txt")) as fh:
-        for line in fh:
-            s, w, r = line.split()
-            saves[int(s)] = (int(w, 16), int(r, 16))
+    saves = bench.save_rooms()
     if a.scenario in ("formlook", "form_room", "form_share", "file_groups", "neg_group", "limit_gap", "blade_combat",
                       "blade_drive_storm", "blade_menu_move", "larxene_mem", "fx_sync1", "limit_back",
                       "limit_watch", "hud_hits", "form_cast", "live_weapons", "second_blade", "thunder_aim") and a.slot == 52:

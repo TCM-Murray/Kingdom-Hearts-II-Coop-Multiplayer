@@ -269,6 +269,13 @@ def close(copies):
             pass
 
 
+def save_rooms():
+    """{slot as numbered on screen: (world, room)} of the benches' co-op saves, read from the file (a list went stale)."""
+    import coop_save_diff
+    path = os.path.join(ROOT, "build", "test_coop_saves", "A", "KHIIFM_WW.png")
+    return {s: (r[0x0C], r[0x0D]) for s, r in coop_save_diff.records(path).items() if s < 1000}
+
+
 def save_slots(c):
     """[(slot as numbered on screen, world, room, door, raw header bytes)] of the co-op save file, read from memory,
     sorted by slot.

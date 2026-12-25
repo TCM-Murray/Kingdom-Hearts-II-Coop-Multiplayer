@@ -126,8 +126,7 @@ def main():
         todo = [r for r in todo if r[0] in want]
     if a.start:
         todo = todo[[r[0] for r in todo].index(a.start):]
-    with open(os.path.join(bench.ROOT, "build", "bench", "coop_saves.txt")) as fh:
-        save_room = next((int(w, 16), int(r, 16)) for s, w, r in (l.split() for l in fh) if int(s) == SLOT)
+    save_room = bench.save_rooms()[SLOT]
     csv = os.path.join(OUT, "rooms.csv")
     summary = os.path.join(OUT, "summary.txt")
     if not os.path.exists(csv):
@@ -179,6 +178,9 @@ def main():
         print(line, flush=True)
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
+        if copies and not all(c.game.sora() for c in copies):  # a scene-only room: no warp or title is safe from there
+            bench.close(copies)
+            copies = None
     if copies:
         bench.close(copies)
     with open(summary, "a", encoding="utf-8") as fh:

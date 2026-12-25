@@ -2,11 +2,11 @@
 
 Usage: py tools/test_save_sweep.py [--slots 1,5,9-12] [--env KEY=VALUE ...] [--no-reload]
 
-For each save (default: every save in the co-op save copy, build/bench/coop_saves.txt):
+For each save (default: every save in the co-op save copy):
 1. Both copies load it through LOAD (CO-OP) (host = A, friend = B).
 2. Checks in each game, from its log: the Sora copy was made ('extra copy: ... made'), our Sora kept
    the player pointer, the actor list head and the camera ('after our Sora: ... our Sora' x3), the
-   puppet found it; no crash; both games in the same room.
+   puppet found it; no crash; both games in the same room. The World Map has no Sora: no copy wanted there.
 3. Reloads the room once (debug warp to the same room, the friend follows) and checks the copy again.
 4. Screenshots of both, then both back to the title (debug link 4) for the next save.
 Results: build/bench/save_sweep/summary.txt (one line per save, written as it goes) and screenshots.
@@ -38,7 +38,7 @@ def parse_slots(text):
 both = bench.both  # fn(c) for each copy in parallel
 
 
-def copy_checks(c, mark):
+def copy_checks(c, mark, room):
     """What this copy's log says about the Sora copy since mark."""
     made = after = found = None
     party = ""
@@ -52,7 +52,7 @@ def copy_checks(c, mark):
         if "hud: party list =" in line:
             party = line.split("party list = ", 1)[1]
     problems = []
-    if not made:
+    if not made and room != (0x0F, 0):
         problems.append("no copy made")
     if after is not None and after.count("our Sora") != 3:
         problems.append("player/list/camera NOT ours: " + after)
@@ -69,7 +69,7 @@ def test_slot(copies, slot, room, reload):
     time.sleep(8)
     notes = []
     for c in copies:
-        problems, party = copy_checks(c, marks[c.name])
+        problems, party = copy_checks(c, marks[c.name], room)
         notes.append(f"{c.name}: {', '.join(problems) if problems else 'OK'} | party {short(party)}")
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(OUT, f"{slot:02d}_{c.name}.png"))
@@ -90,7 +90,7 @@ def test_slot(copies, slot, room, reload):
                 notes.append("reload A: warp not done")
                 ok = False
                 continue
-            problems, _ = copy_checks(c, marks[c.name])
+            problems, _ = copy_checks(c, marks[c.name], room)
             notes.append(f"reload {c.name}: {', '.join(problems) if problems else 'OK'}")
             ok &= not problems
     return ok, notes
@@ -113,11 +113,7 @@ def main():
     ap.add_argument("--no-reload", action="store_true")
     a = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
-    saves = {}
-    with open(os.path.join(bench.ROOT, "build", "bench", "coop_saves.txt")) as fh:
-        for line in fh:
-            s, w, r = line.split()
-            saves[int(s)] = (int(w, 16), int(r, 16))
+    saves = bench.save_rooms()
     slots = parse_slots(a.slots) if a.slots else sorted(saves)
     summary = os.path.join(OUT, "summary.txt")
     with open(summary, "a", encoding="utf-8") as fh:

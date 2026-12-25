@@ -12,6 +12,7 @@ import hashlib
 import itertools
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -44,16 +45,31 @@ def install(dll):
     return want[:8]
 
 
+def close_games(output):
+    """Close the games a stopped run left open: the pids bench.py printed, and only if they are still KH2's."""
+    with open(output, encoding="utf-8", errors="replace") as fh:
+        pids = re.findall(r"^pid (\d+):", fh.read(), re.M)
+    for pid in pids:
+        subprocess.run(["taskkill", "/F", "/FI", f"PID eq {pid}", "/FI", "IMAGENAME eq KINGDOM HEARTS II FINAL MIX.exe"],
+                       capture_output=True)
+
+
 def one(label, cmd, pair, sha, out):
     if os.path.exists(os.path.join(out, "stop")):
         return print(f"{label}: not run (stop)", flush=True)
     t = time.time()
     env = dict(os.environ, PYTHONUNBUFFERED="1", KH2COOP_BENCH_PAIR=str(pair))
-    with open(os.path.join(out, label + ".txt"), "w", encoding="utf-8") as fh:
-        try:
-            code = subprocess.run("py " + cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, timeout=900).returncode
-        except subprocess.TimeoutExpired:
-            code = "TIMEOUT"
+    for _ in range(3):  # the run before may still be closing its games: then this one refuses to start
+        with open(os.path.join(out, label + ".txt"), "w", encoding="utf-8") as fh:
+            try:
+                code = subprocess.run("py " + cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, timeout=900).returncode
+            except subprocess.TimeoutExpired:
+                code = "TIMEOUT"
+                close_games(os.path.join(out, label + ".txt"))  # else this pair refuses every later run
+        with open(os.path.join(out, label + ".txt"), encoding="utf-8", errors="replace") as fh:
+            if time.time() - t > 60 or "KH2 is already running" not in fh.read():
+                break
+        time.sleep(10)
     print(f"{time.strftime('%H:%M:%S')} {label}: exit {code} ({time.time() - t:.0f} s, dll {sha}, pair {pair})", flush=True)
 
 
