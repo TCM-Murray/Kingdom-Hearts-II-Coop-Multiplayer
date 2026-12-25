@@ -50,7 +50,6 @@ constexpr std::uintptr_t kLook = 0x14, kAlive = 0x19;  // member: drawn bytes +0
 constexpr int kFrameByte = 0x17 - kLook;
 constexpr std::uintptr_t kAnimHandle = 0x20, kKindHandle = 0x1C;  // member: animation object; the list's kind (+8)
 constexpr std::uintptr_t kKnockTest = 0x427220;   // (member) -> 1: the player's swing knocked it (all its effects)
-constexpr std::uintptr_t kMissionCount = 0x3FB2B0;  // (amount, counter): the mission's counter
 constexpr std::uintptr_t kIdleState = 0x426C30, kFlightState = 0x426A80;  // member +0x50
 constexpr std::uintptr_t kState = 0x50, kPush = 0x38;  // member: state; push (x, y, z, w), +0x44 float, +0x48 byte
 using PFN_KnockTest = char(__fastcall*)(std::uintptr_t);
@@ -251,7 +250,7 @@ void CrowdSyncHostBeforeRun(std::uintptr_t controller) {
             *reinterpret_cast<std::uint8_t*>(m + 0x48) = 0x14;
             *reinterpret_cast<std::uintptr_t*>(m + kState) = exe + kFlightState;
             InterlockedIncrement(reinterpret_cast<volatile LONG*>(exe + kKills));
-            reinterpret_cast<PFN_MissionCount>(exe + kMissionCount)(1, 0);
+            reinterpret_cast<PFN_MissionCount>(exe + game::kMissionCount)(1, 0);
             ++g_knocksApplied;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }

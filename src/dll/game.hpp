@@ -425,6 +425,7 @@ constexpr std::uintptr_t kTargetSet = 0x3BEE60;   // (target info, actor, mode 0
 
 // Missions.
 constexpr std::uintptr_t kMissionLock = 0x2A10500;  // u32: trap_mission_lock (4/54) sets bit 0; any bit = all can't-be-hit (F504)
+constexpr std::uintptr_t kMissionCount = 0x3FB2B0;  // (amount, counter): adds to the mission's counter
 constexpr std::uintptr_t kMission = 0x2A0FF68;      // the mission object, 0 none; its +4 bits 0x14 set once it ended
 constexpr std::uintptr_t kGameOver = 0x2AE8050;     // the Game Over object while its screen is up, else 0
 
