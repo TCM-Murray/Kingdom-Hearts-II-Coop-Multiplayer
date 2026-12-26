@@ -9,7 +9,7 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [ ] Both have the Alpha `0.1.0`, build `f33d20fd` (F3 shows both; the ones before are also `0.1.0`, but another build): the old "KH2 Coop"
+- [ ] Both have the Alpha `0.1.0`, build `f54057e4` (F3 shows both; the ones before are also `0.1.0`, but another build): the old "KH2 Coop"
   removed from Mods Manager's list, `KH2-Coop.zip` installed with the green +, ticked, Build (7.6). The friend also deletes the `kh2coop.ini` next to the game's exe.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
@@ -54,6 +54,11 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The other player opened a chest or broke a crate before you came in: it's open or gone for you too (5.34, 1.233).
 - [ ] A Gummi mission: Retry and Start take both along, also right after a drop (1.455, 1.435).
 - [ ] A Gummi boss dies: no crash for the Host (5.2d).
+- [ ] A Gummi mission with Teeny Ships on both ships: each of you sees the other's (5.2h).
+- [ ] An enemy that shows up late for the Client during a Limit, a Drive Form or a summon comes in after it: no crash (C) (1.463).
+- [ ] One of you takes a Drive Form, or Reverts, while the other's Limit plays: no crash (both) (1.464).
+- [ ] Both in Limit Form, each using one of its Limits at the same moment: both run, and Donald and Goofy come back (both) (1.466).
+- [ ] A Limit, then at once another button: the Limit still comes (C) (1.467).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
@@ -117,5 +122,5 @@ Treasure Room; 6 Zexion's, the Underworld, Atrium; 7 Saïx's, Twilight Town, Tun
 12 Larxene's, Twilight Town, The Old Mansion.
 
 ## Known, no need to report
-- Atlantica: each of you sings your own song, and the Host's result counts for both. Gummi missions fly together but rough.
+- Atlantica: each of you sings your own song, and the Host's result counts for both. In Gummi missions at 120 FPS a weapon's glow can float behind your ship: the game's own, 60 FPS fixes it.
 - The Client's Sora can show at the entrance for a moment before a cutscene in the same room (1.310).
