@@ -223,7 +223,9 @@ When something goes wrong
 - For anything else, note the time on your PC's clock and what you saw. After playing,
   double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2-Coop: it zips the last 12
   hours' logs onto your Desktop as kh2coop-logs-<date>.zip. Both players' logs help. They
-  hold both players' Steam names and IDs: send them privately, don't post them.
+  hold both players' Steam names and IDs, your Windows user name and, without Steam, IP
+  addresses: send them privately, don't post them. Zip them before the next Build, which
+  deletes the logs.
 
 To turn the mod off
 Untick it in Mods Manager and click Build. To free its 250 MB too, delete

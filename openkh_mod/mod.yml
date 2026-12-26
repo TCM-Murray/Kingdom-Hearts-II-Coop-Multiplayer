@@ -1,5 +1,5 @@
 title: "KH2 Coop"
-author: "TCM-Murray + Claude"
+originalAuthor: "TCM-Murray + Claude"
 description: "Online co-op for KH2FM (in development). The first start of the game takes about 20 seconds more: before the opening logos, KH2 Coop makes its files (Roxas, the co-op labels, two motions) from your own copy of the game, and the game shows how far it is."
 assets:
 - name: dll/kh2coop.dll
