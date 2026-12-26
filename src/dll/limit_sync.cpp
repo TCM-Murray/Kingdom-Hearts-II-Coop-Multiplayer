@@ -12,7 +12,9 @@
 // partner: the friend's mirrored companion, or the host's ally borrowed for the friend's partner, world_sync.cpp
 // TODO 1.57), and brings them back with the game's own call when that Limit ends.
 // With the allies gone the game itself should offer no Limit to the other player (you, 2026-10-14), so only one
-// Limit runs at a time; two pressed in the same moment may both start (accepted).
+// companion's Limit runs at a time; two pressed in the same moment may both start (accepted). Limit Form's own Limits
+// need no ally: both players may use them at once, but not during a Limit with a partner, whom they would send away in
+// the middle of it (you, 2026-12-26, DECISIONS L2).
 // LIMIT_SYNC=0 in kh2coop.ini turns it off (both PCs).
 
 #include "limit_sync.hpp"
@@ -245,6 +247,17 @@ void LimitSyncOnPacket(const char* buf, int n) {
 bool LimitSyncPeerLimit() { return g_on && g_peerWas; }
 
 bool LimitSyncOurLimit() { return g_on && g_ourWas; }
+
+bool LimitSyncPeerPartner() { return LimitSyncPeerLimit() && (g_peer.partners[0] || g_peer.partners[1]); }
+
+bool LimitSyncOurPartner() {
+    return LimitSyncOurLimit() && (live::ActorStaying(Slot(0)) || live::ActorStaying(Slot(1)));
+}
+
+bool LimitSyncTestTwo() {
+    static const bool on = EnvInt("KH2COOP_TEST_TWO_LIMITS", 0) != 0;
+    return on;
+}
 
 std::uintptr_t LimitSyncOurLimitEffects() {
     std::uintptr_t lim = 0;

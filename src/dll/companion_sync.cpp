@@ -277,7 +277,7 @@ std::uint8_t PeerPlaces() {
 // Limit Form's own Limits only the one Limit. A running Limit of the host's own holds everyone (it sends every ally
 // but its partner away, L1).
 constexpr std::uint8_t kEveryone = 0x07, kOneLimit = 0x80;
-constexpr std::uintptr_t kCommandRow = 0xDD0;  // actor: the picked command's table row; a Limit's id is read from it
+constexpr std::uintptr_t kMenuPicked = 0xA;    // u16 in the command menu: a picked Limit's id, written at every command
 constexpr std::uint32_t kTurnWaitMs = 500;     // no answer this long: carried out anyway (a fair press isn't dropped)
 constexpr std::uint32_t kAgreedMs = 1000;      // host: what it agreed to stays the friend's this long, until its game shows it
 constexpr int kRecordBytes = 0x40;             // the command record as the carry-out reads it (to +0x1C)
@@ -329,14 +329,15 @@ int MoveNeeds(const std::uint16_t* command) {
 bool OurLimitRuns() { return LimitSyncOurLimit(); }
 
 // Friend: the move that waits for the host's answer. Proof at the carry-out that it is still that press: our Sora is
-// the same actor, its picked command's row is the same, the room hasn't changed or reloaded (the load epoch), we are in
-// the field and not down; the record itself is our own copy.
+// the same actor, the room hasn't changed or reloaded (the load epoch), we are in the field and not down, and for a
+// Limit the menu still holds its id (the game reads it there at the carry-out, exe+0x405440; every other command
+// writes over it, so the menu takes none while a Limit waits: CompanionSyncLimitWaits). The record is our own copy.
 struct HeldMove {
     bool valid;
     std::uint8_t answer;  // 0 none yet, 1 yes, 2 no
     std::uint8_t mask, held;
     std::uint32_t epoch, seq, askedMs;
-    std::uintptr_t actor, row;
+    std::uintptr_t actor;
     alignas(8) std::uint8_t record[kRecordBytes];
 } g_move {};
 bool g_carrying = false;  // inside our carry-out of an agreed move
@@ -352,8 +353,15 @@ void SendTurn(std::uint8_t kind, std::uint32_t seq, std::uint8_t ok, std::uint8_
     AvatarLinkSendReliable(&t, sizeof(t));
 }
 
+// What the other player's running Limit holds, as this game knows it: every companion, and the one Limit unless it is
+// one of Limit Form's own (DECISIONS L2).
+std::uint8_t PeerLimitHolds() {
+    return static_cast<std::uint8_t>(LimitSyncPeerLimit() ? kEveryone | (LimitSyncPeerPartner() ? kOneLimit : 0) : 0);
+}
+
 // Friend, each frame: the held move's answer, or the wait's end.
 void TurnFrame() {
+    g_carrying = false;  // left set by a fault inside the last carry-out, nothing would ask the host again
     if (g_host || !g_move.valid) return;
     std::uint32_t waited = AvatarLinkNowMs() - g_move.askedMs;
     if (!g_move.answer && waited < kTurnWaitMs) return;
@@ -365,9 +373,13 @@ void TurnFrame() {
             "0x%X)", rec[0], rec[1], m.held, m.mask);
         return;
     }
-    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), row = 0;
+    std::uintptr_t sora = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), menu = 0;
+    std::uint16_t picked = 0;
     const char* why = sora != m.actor ? "our Sora is another actor now"
-                      : !ReadAny(sora + kCommandRow, &row) || row != m.row ? "another command was picked since"
+                      : (m.mask & kOneLimit) && (!ReadAny(sora + game::kActorMenu, &menu) ||
+                                                 !ReadAny(menu + kMenuPicked, &picked) || picked != rec[2])
+                          ? "another command was picked since"
+                      : !m.answer && (m.mask & PeerLimitHolds()) ? "the other player's Limit runs"
                       : live::RoomEpoch() != m.epoch ? "the room changed or reloaded"
                       : !ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? "we are not in the field"
                       : DownedIsDown() ? "our Sora is down" : nullptr;
@@ -387,7 +399,9 @@ void TurnFrame() {
 // Host: the friend asks.
 void OnTurnAsk(const Turn& t) {
     std::uint32_t now = AvatarLinkNowMs();
-    std::uint8_t ours = static_cast<std::uint8_t>(g_ours | (OurLimitRuns() ? kEveryone | kOneLimit : 0));
+    // Our Limit without a partner (Limit Form's own) leaves the friend's Limit Form Limits free (DECISIONS L2).
+    std::uint8_t ours = static_cast<std::uint8_t>(
+        g_ours | (OurLimitRuns() ? kEveryone | (LimitSyncOurPartner() ? kOneLimit : 0) : 0));
     std::uint8_t held = t.room == ReadAt<std::uint16_t>(ExeBase() + game::kNow) ? static_cast<std::uint8_t>(ours & t.mask) : 0;
     if (!held) {
         g_agreed = t.mask;
@@ -1071,15 +1085,20 @@ void CompanionSyncOnPacket(const char* buf, int n) {
 
 bool CompanionSyncListed() { return TakeList().n > 0; }
 
+bool CompanionSyncLimitWaits() {
+    return g_move.valid && (g_move.mask & kOneLimit) && AvatarLinkNowMs() - g_move.askedMs < kTurnWaitMs;
+}
+
 bool CompanionSyncHoldMove(std::uintptr_t actor, const std::uint16_t* command) {
     if (!g_on || g_carrying || !actor) return false;
     int needs = MoveNeeds(command);
     if (needs <= 0) return false;
     // A Limit's follow-ups are no start: our own Limit runs already.
-    if ((command[1] == 0x51 || command[1] == 0x2C3) && OurLimitRuns()) return false;
+    if ((needs & kOneLimit) && (LimitSyncTestTwo() || OurLimitRuns())) return false;
     std::uint32_t now = AvatarLinkNowMs();
     if (g_host) {
-        if (!(g_agreed & needs) || now - g_agreedAt >= kAgreedMs) return false;
+        bool bothForms = needs == kOneLimit && g_agreed == kOneLimit;  // two of Limit Form's own Limits: both may run
+        if (!(g_agreed & needs) || bothForms || now - g_agreedAt >= kAgreedMs) return false;
         Log("companion sync: our command 0x%X (type 0x%X) dropped: the friend's move, agreed to %u ms ago, needs the same "
             "(0x%X of 0x%X)", command[0], command[1], now - g_agreedAt, g_agreed & needs, needs);
         return true;
@@ -1088,7 +1107,6 @@ bool CompanionSyncHoldMove(std::uintptr_t actor, const std::uint16_t* command) {
     if (g_peer.room != Room() || now - g_peerMs >= kHoldCapMs) return false;
     if (g_move.valid) return true;  // one waits already: a second press in the wait is dropped
     HeldMove m {};
-    if (!ReadAny(actor + kCommandRow, &m.row)) return false;
     for (int i = 0; i < kRecordBytes; i += 8)  // unreadable: the game's own carry-out goes on with it
         if (!ReadAny(reinterpret_cast<std::uintptr_t>(command) + i, reinterpret_cast<std::uint64_t*>(m.record + i))) return false;
     m.valid = true;

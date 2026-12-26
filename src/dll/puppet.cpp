@@ -1236,15 +1236,22 @@ int __fastcall HookLimitState(std::uintptr_t actor, const std::uint16_t* command
 }
 
 std::uint64_t __fastcall HookCmdExecute(std::uintptr_t menu, const std::uint16_t* command, std::uintptr_t info) {
-    // Only one Limit at a time (docs/DECISIONS.md L2): while the other player's Limit runs, ours is refused here, the
-    // game's own 'refused' (the menu offers it anyway when an ally stays as the other Limit's partner, bench
-    // 2026-10-14).
-    if (command && (command[1] == 0x51 || command[1] == 0x2C3) && LimitSyncPeerLimit()) {
+    // Only one companion's Limit at a time (docs/DECISIONS.md L2): while the other player's Limit runs, ours is refused
+    // here, the game's own 'refused' (the menu offers it anyway when an ally stays as the other Limit's partner, bench
+    // 2026-10-14). Limit Form's own (0x2C3) only while that Limit has a partner: it would send the partner away.
+    // Our own Limit's follow-ups are commands of the same types: never refused while it runs.
+    if (!LimitSyncTestTwo() && command && LimitSyncPeerLimit() && !LimitSyncOurLimit() &&
+        (command[1] == 0x51 || (command[1] == 0x2C3 && LimitSyncPeerPartner()))) {
         Log("menu: Limit %#x refused: the other player's Limit runs (one Limit at a time)", command[0]);
         return 0;
     }
     if (command && command[1] == 0x51 && NoRealCompanion()) {
         Log("menu: Limit %#x refused: no companion in our party (the Sora copy doesn't count)", command[0]);
+        return 0;
+    }
+    // Our Limit waits for the host's word (about 0.1 s): alone it would run by now and take no other command.
+    if (command && CompanionSyncLimitWaits()) {
+        Log("menu: command %#x (type %#x) refused: our Limit waits for the host's answer", command[0], command[1]);
         return 0;
     }
     // An RC that starts a challenge for both: refused until both players pressed it (TODO 1.462).

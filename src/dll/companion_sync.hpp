@@ -45,5 +45,8 @@ bool CompanionSyncListed();
 // carries out a picked command (puppet.cpp). True = not now: the friend's game asked the host and carries it out on
 // its yes; the host's own is dropped while a move just agreed to for the friend needs the same companion.
 bool CompanionSyncHoldMove(std::uintptr_t actor, const std::uint16_t* command);
+// Friend: a Limit of ours waits for the host's word (at most kTurnWaitMs). The menu takes no other command meanwhile: the
+// game reads the Limit's id from the menu when it starts it, and every command writes there.
+bool CompanionSyncLimitWaits();
 
 }  // namespace kh2coop

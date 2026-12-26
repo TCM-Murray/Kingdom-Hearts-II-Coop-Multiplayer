@@ -16,6 +16,10 @@ bool LimitSyncAnyLimit();
 bool LimitSyncOurLimit();
 // The other player's Limit runs in this room: our Limit commands are refused meanwhile (DECISIONS L2).
 bool LimitSyncPeerLimit();
+// That Limit, or ours, has a companion as its partner (none: one of Limit Form's own Limits).
+bool LimitSyncPeerPartner();
+bool LimitSyncOurPartner();
+bool LimitSyncTestTwo();  // bench only (KH2COOP_TEST_TWO_LIMITS=1): nothing of ours refuses a second Limit
 // The other player's Limit keeps our member with this object id away (every member but its partners).
 bool LimitSyncPeerHolds(std::uint32_t objId);
 // The effect holder of the Limit our Sora uses now (the running Limit object's +0x18, L97), else 0.
