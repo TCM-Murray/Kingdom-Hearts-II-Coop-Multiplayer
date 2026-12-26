@@ -11,7 +11,7 @@
 // Writes <out>/obj/P_EX100.mdlx + Roxas's HD textures in <out>/remastered/obj/P_EX100.mdlx/, <out>_check/ with
 // Sora rebuilt and his own HD set (for a no-change bench), <out>_closeup/ with Roxas's close-up under Sora's close-up
 // name (step 2b, for a first look), and <out>_look/ with the look row (00objentry.bin plus the files it names, step 3
-// below; Valor, Wisdom, Master and Final twins with their clothes tinted; the costume worlds' looks, step 4; Pride
+// below; Valor, Wisdom and Master twins with their clothes tinted; Anti, Limit and Final in outfits of their own, step 2c; the costume worlds' looks, step 4; Pride
 // Lands' lion recoloured, step 5). Exit code 1 if a check fails.
 using System.Numerics;
 using System.Security.Cryptography;
@@ -154,6 +154,40 @@ Save(outDir, roxFile);
 Check(InBody(roxFile, "P_EX100").SequenceEqual(roxFile), "the base twin in Sora's own file doesn't write back byte for byte");
 CopyHd("P_EX110.mdlx", outDir); // Roxas's textures and face blocks are all kept, so his HD set fits under Sora's name (L2407)
 
+// 2c. Roxas's other outfits, one per Drive Form (your pick 2026-12-27; step 3 puts them on, outside the costume worlds): Shadow
+// Roxas for Anti, the Organization coat with its hood up for Limit and down for Final. Shadow Roxas and the pajamas have P_EX110's
+// bones (F1556), so step 2's rules fit; the coats have their own (Dress). A developer's run also makes the pajamas, which no
+// form wears yet, and writes each outfit to <out>_<outfit>/ under Sora's name, for a look.
+var outfits = new Dictionary<string, (byte[] File, string Source)>();
+foreach (var (source, outfit, form) in new[] { ("P_EX130.mdlx", "shadow", "P_EX100_HTLF"), ("N_EX820.mdlx", "hood", "P_EX100_KH1F"),
+                                               ("N_EX830.mdlx", "coat", "P_EX100_ULTF"), ("P_EX110_NPC_PAJAMAS.mdlx", "pajamas", "") })
+{
+    if (players != null && form == "") continue;
+    Console.WriteLine($"-- {outfit}");
+    var (outBar, wornBar) = (ReadBar(Obj("P_EX100.mdlx")), ReadBar(Obj(source)));
+    var coat = source.StartsWith("N_");
+    // Shadow Roxas's Struggle bat is a mesh group of its own on a bone P_EX110 lacks (230): left out, the Keyblade is in that hand.
+    ModelSkeletal Worn(Bar bar)
+    {
+        var m = ReadModel(bar);
+        if (coat) Dress(sora, m, rox, map);
+        else m.Groups.RemoveAll(g => g.Mesh.Vertices.All(v => v.BPositions.All(b => b.BoneIndex >= roxSrc.Bones.Count)));
+        return m;
+    }
+    var worn = Worn(wornBar);
+    var wornMap = coat ? null : BodyMap(ReadModel(outBar), worn);
+    if (failures > 0) return 1;
+    var wornTexture = NoSlots(Bytes(wornBar, Bar.EntryType.ModelTexture), crown.BaseSlotIndex, crown.MaximumSlotIndex);
+    var wornFile = WriteMdlx(outBar, Rebind(ReadModel(outBar), worn, i => wornMap?[i] ?? i), new MemoryStream(wornTexture));
+    Verify(outfit, wornFile, Worn(ReadBar(Obj(source))), sameWeights: coat);
+    Kept(outfit, wornFile, wornTexture);
+    if (failures > 0) return 1;
+    if (form != "") outfits[form] = (wornFile, source);
+    if (players != null) continue;
+    Save(outDir + "_" + outfit, wornFile);
+    CopyHd(source, outDir + "_" + outfit);
+}
+
 // 2b. Roxas's close-up (H_EX510) on Sora's (H_EX500). Both repeat their field skeleton's first bones (F1460), so the body
 // takes step 2's rules on the close-up pair. Their faces move by bones, not texture animation (F1462): each head bone
 // goes to the Sora head bone in the same part (the jaw and what hangs on it, the rest of the face, the hair) whose
@@ -201,10 +235,11 @@ Check(Directory.GetFiles(Path.GetDirectoryName(roxFaceHd)!).Length == 1 && Dds(r
 foreach (var (soraId, _) in pairs)
 {
     var (body, twin) = (Name(gameRaw[soraId]), twinName[soraId]);
-    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), InBody(roxFile, body));
+    var (wornBody, wornHd) = outfits.GetValueOrDefault(body, (roxFile, "P_EX110.mdlx"));
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), InBody(wornBody, body));
     var aus = File.ReadAllBytes(Obj(body + ".a.us"));
     File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".a.us"), WithFace(aus, roxAus, body));
-    CopyHd("P_EX110.mdlx", lookDir, twin + ".mdlx");
+    CopyHd(wornHd, lookDir, twin + ".mdlx");
     CopyHd(body + ".a.us", lookDir, twin + ".a.us");
     var hd = Directory.GetFiles(Path.Combine(lookDir, "remastered", "obj", twin + ".a.us")).OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[1..])).ToList();
     // Christmas Town's faces stand in a column (512x1024); the patch above gave it Roxas's picture and layout, so his HD.
@@ -269,7 +304,8 @@ foreach (var (soraId, _) in oldClothes)
     File.Copy(roxFaceHd, hd[^1], true);
 }
 if (failures > 0) return 1;
-// Drive Form colours (your picks 2026-12-19: the medium set, Master's yellow a bit stronger; Limit and Anti stay plain):
+// Drive Form colours (your picks 2026-12-19: the medium set, Master's yellow a bit stronger; Limit and Anti stay plain; a form
+// with an outfit of its own, step 2c, keeps that one's colours, so Final's white is left on its close-up only):
 // each form twin's clothes texture (P_EX110's texture 0, H_EX510's 1: F1467) tinted in its HD copy, the one the PC game
 // draws (F1468). OKLCH hue in degrees, chroma, lightness scale. shortcut: the 256-colour texture inside the model stays
 // plain (a game without the HD textures would show plain clothes); tint its palette too if that's ever needed.
@@ -277,7 +313,7 @@ var tints = new Dictionary<string, (double Hue, double Chroma, double Light)>
 {
     ["BTLF"] = (27, 0.13, 0.72), ["MAGF"] = (258, 0.11, 0.78), ["TRIF"] = (86, 0.15, 0.93), ["ULTF"] = (250, 0.016, 1.10),
 };
-foreach (var (soraId, _) in all)
+foreach (var (soraId, _) in all.Where(p => !outfits.ContainsKey(Name(gameRaw[p.Sora]))))
     if (Name(gameRaw[soraId]).Split('_') is { Length: 3 } parts && tints.TryGetValue(parts[^1], out var tint)) // P_EX100_BTLF, not P_EX100_NM_BTLF
     {
         var (src, clothes) = closeups.Any(p => p.Sora == soraId) ? ("H_EX510.mdlx", 1) : ("P_EX110.mdlx", 0);
@@ -585,6 +621,10 @@ Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
     foreach (var r in hem) map[r] = Skinned(Matched(r));
     Console.WriteLine($"pieces hung from the spine, off Sora's waist, hip and leg bones: " + string.Join(", ", hem.Select((r, i) => $"{r}: {from[i]}->{map[r]}")));
     Nape(sora, rox, map);
+    // A joint his skin rides and Sora's doesn't (the pajamas' thighs, 7 and 22) goes where his nearest skinned bone below it goes.
+    foreach (var r in map.Keys.Where(r => !soraWeighted.Contains(map[r])).ToList())
+        if (Under(rox, r).Where(b => b != r && map.ContainsKey(b)).OrderBy(b => Vector3.Distance(rm[b].Translation, rm[r].Translation)).ToList() is { Count: > 0 } skin)
+            map[r] = map[skin[0]];
     foreach (var (r, s) in map) // every weight lands on a bone Sora's own mesh rides (F1438)
         Check(soraWeighted.Contains(s), $"Roxas bone {r} goes to Sora bone {s}, which none of his own vertices ride");
     if (failures > 0) return new();
@@ -609,6 +649,92 @@ Dictionary<int, int> BodyMap(ModelSkeletal sora, ModelSkeletal rox)
         bool At(int x, int y) => x < 0 || y < 0 ? x == y : Vector3.Distance(rm[x].Translation, sm[y].Translation) < 0.01f;
         var found = Enumerable.Range(0, sora.Bones.Count).Where(s => At(a, s) && At(rox.Bones[a].ParentIndex, sora.Bones[s].ParentIndex)).ToList();
         return found.Count == 1 ? found[0] : -1;
+    }
+}
+
+// The Organization coat put on Sora's skeleton: its joints rest elsewhere (F1646) and its skirt rides bones he lacks (F1557). Both
+// skeletons list the same joints in their bone references, so the mesh first moves as far as those are apart (arms inward, legs
+// forward), then each bone goes to the Sora bone under the same joint whose vertices sit nearest to its own. The skirt has no
+// bone to go to: each vertex shares the hips, the thighs and the shins by its height and side. Vertices are changed in place.
+void Dress(ModelSkeletal sora, ModelSkeletal coat, ModelSkeletal rox, Dictionary<int, int> roxMap)
+{
+    var (cm, sm, rm) = (ModelCommon.GetBoneMatrices(coat.Bones), ModelCommon.GetBoneMatrices(sora.Bones), ModelCommon.GetBoneMatrices(rox.Bones));
+    var (cr, sr) = (coat.BoneData.BoneReferences, sora.BoneData.BoneReferences);
+    const int head = 0, neck = 4, chest = 8, hips = 12, shoulder = 20, hip = 32, knee = 36, ankle = 40;
+    Vector3 C(int joint) => cm[cr[joint]].Translation;
+    Vector3 S(int joint) => sm[sr[joint]].Translation;
+    var low = Under(coat, cr[hips]);
+    bool Leg(int b) => Under(coat, b).Contains(cr[hip]) || Under(coat, b).Contains(cr[hip + 1]);
+    var skirtTop = Kids(coat, low.Single(b => Kids(coat, b).Count(Leg) == 2)).Single(k => !Leg(k)); // the pelvis: both legs, and the skirt
+    var skirt = Under(coat, skirtTop);
+    // How far a vertex moves: between two joints, between what those two move.
+    Vector3 Shift(Vector3 p, bool lower)
+    {
+        if (!lower)
+        {
+            var arm = Math.Clamp((MathF.Abs(p.X) - C(16).X) / (C(shoulder).X - C(16).X), 0, 1);
+            return new(MathF.Sign(p.X) * arm * (S(shoulder).X - C(shoulder).X), 0, 0);
+        }
+        var stops = new[] { (C(hips).Y, Vector3.Zero), (C(hip).Y, S(hip) - C(hip)), (C(knee).Y, S(knee) - C(knee)), (C(ankle).Y, S(ankle) - C(ankle)), (0f, (S(ankle) - C(ankle)) with { Y = 0 }) };
+        if (p.Y >= stops[0].Item1) return default;
+        for (var i = 1; i < stops.Length; i++)
+            if (p.Y >= stops[i].Item1 || i == stops.Length - 1)
+            {
+                var d = Vector3.Lerp(stops[i].Item2, stops[i - 1].Item2, Math.Clamp((p.Y - stops[i].Item1) / (stops[i - 1].Item1 - stops[i].Item1), 0, 1));
+                return d with { X = 0 };
+            }
+        return default;
+    }
+    var soraSkinned = Weighted(sora).ToHashSet();
+    int Joint(ModelSkeletal m, int b) { while (b >= 0 && !m.BoneData.BoneReferences.Contains((short)b)) b = m.Bones[b].ParentIndex; return b < 0 ? -1 : m.BoneData.BoneReferences.ToList().IndexOf((short)b); }
+    var (cc, sc) = (Carried(coat), Carried(sora));
+    // The hood-down coat's two strings rest pointing straight ahead, and its own motions drop them: turned to hang from their first bone.
+    var strings = Weighted(coat).Where(b => Joint(coat, b) == chest && MathF.Abs(cm[b].M41) > 3 && cm[b].M43 > 4).ToHashSet();
+    Vector3 Hang(Vector3 p, int b)
+    {
+        while (strings.Contains(coat.Bones[b].ParentIndex)) b = coat.Bones[b].ParentIndex;
+        var top = cm[b].Translation;
+        return new(p.X, top.Y - (p.Z - top.Z), top.Z + (p.Y - top.Y));
+    }
+    var to = new Dictionary<int, int>();
+    foreach (var b in Weighted(coat).Where(b => !skirt.Contains(b)))
+    {
+        var joint = Joint(coat, b);
+        var centre = cc[b] + Shift(cc[b], low.Contains(b));
+        var near = soraSkinned.Where(s => Joint(sora, s) == joint).ToList();
+        if (joint == head) // his hair, as on P_EX110; the hood's own pieces stay on the head
+            to[b] = roxMap.Keys.Where(r => Vector3.Distance(rm[r].Translation, cm[b].Translation) < 0.05f).Select(r => roxMap[r]).FirstOrDefault(sr[head]);
+        else if (strings.Contains(b) || joint == neck && centre.Y < S(neck).Y) to[b] = sr[chest]; // the hood's strings hang down over the chest
+        else if (joint >= 0 && b == cr[joint] && soraSkinned.Contains(sr[joint])) to[b] = sr[joint];
+        else to[b] = near.MinBy(s => Vector3.Distance(sc[s], centre));
+    }
+    Console.WriteLine("coat bone -> Sora's: " + string.Join(" ", to.OrderBy(p => p.Key).Select(p => $"{p.Key}->{p.Value}")));
+    var skins = new[] { 0, 1 }.Select(side => (Thigh: to[cr[hip + side]], Shin: to[cr[knee + side]])).ToArray();
+    foreach (var v in coat.Groups.SelectMany(g => g.Mesh.Vertices))
+    {
+        var first = v.BPositions[0].BoneIndex;
+        var p = strings.Contains(first) ? Hang(v.Position, first) : v.Position;
+        // The seat and thighs of his trousers are under the coat: they move as it does, and their back, which nothing shows, sits
+        // further in, or they come through it with each step.
+        var trousers = first == cr[hips] || first == cr[hip] || first == cr[hip + 1];
+        var inSkirt = skirt.Contains(first) || trousers;
+        if (trousers && p.Y < C(hip).Y + 3 && p.Z < C(hip).Z) p.Z = C(hip).Z + (p.Z - C(hip).Z) * 0.5f;
+        var weights = v.BPositions.Where(_ => !inSkirt).Select(b => (Bone: to[b.BoneIndex], W: b.Position.W)).ToList();
+        if (inSkirt)
+        {
+            float Ramp(float from, float to) => Math.Clamp((p.Y - from) / (to - from), 0, 1) is var t ? t * t * (3 - 2 * t) : 0;
+            // The coat is open in front below the thighs: each half follows its own leg. The back is one piece, shared across.
+            var side = MathF.Sign(MathF.Abs(cc[first].X) > 1 ? cc[first].X : p.X) * MathF.Max(Ramp(C(hip).Y - 10, C(knee).Y), MathF.Min(1, MathF.Abs(p.X) / 8));
+            var leg = 0.95f * Ramp(C(hip).Y + 8, C(knee).Y + 5);
+            var shin = Ramp(C(knee).Y + 8, C(knee).Y - 20);
+            var left = p.Z > 0 ? 0.5f + side / 2 : Math.Clamp(0.5f + p.X / 24, 0, 1);
+            weights.Add((to[cr[hips]], 1 - leg));
+            foreach (var (skin, share) in new[] { (skins[0], left), (skins[1], 1 - left) })
+                weights.AddRange([(skin.Thigh, leg * share * (1 - shin)), (skin.Shin, leg * share * shin)]);
+        }
+        v.Position = p + Shift(p, low.Contains(first));
+        var kept = weights.GroupBy(w => w.Bone, w => w.W).Select(g => (g.Key, W: g.Sum())).Where(w => w.W >= 0.04f).OrderByDescending(w => w.W).Take(4).ToList();
+        v.BPositions = kept.Select(w => new ModelCommon.BPosition(new Vector4(0, 0, 0, w.W / kept.Sum(k => k.W)), w.Key)).ToList();
     }
 }
 

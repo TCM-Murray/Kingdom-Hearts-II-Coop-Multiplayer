@@ -442,7 +442,7 @@ Scenarios:
            Sora's base outfit): tools/make_roxas's P_EX100.mdlx and its HD textures go loose into OpenKH's mod/kh2
            before launch and come out at exit, after the copy closed (it refuses if they're there already). --model
            check (default): Sora rebuilt by the script, no visible change expected; --model roxas: Roxas on Sora's
-           skeleton, for your look. The game's file list must show obj/P_EX100.mdlx at the placed file's size, with
+           skeleton, for your look (pajamas, shadow: his other outfits). The game's file list must show obj/P_EX100.mdlx at the placed file's size, with
            obj/P_EX100.mset at its loose size as the control (sizes rounded up to 2 KB in the list). Then a walk, a jump, a 3-hit combo and a walk back
            toward the camera; screenshots model_swap_<model>_loaded / _front. --human A: you play it instead, until
            you close its window or --seconds pass (screenshot _end). PASS = control, size, no crash.
@@ -480,6 +480,11 @@ Scenarios:
            and Timeless River, each player in a form and back, then Pride Lands (the lion, no Drive): the host Sora and
            the client Roxas (his lion recoloured) there in both games, the area holding, the DLL's twin list without
            drift. --worlds LK: only some. --env KH2COOP_PUPPET=0: no copy (Continue Alone's path), own bodies and area.
+  twin_outfit TODO 3.40, two copies, scripted, --look, --slot 59 (the battle state on): the friend's Roxas in Final (coat,
+           hood down), Limit (coat, hood up) and Anti (Shadow Roxas): each game wears that form's twin with make_roxas's
+           file, the player area holds, no crash; walk, front and combo screenshots of both games, for your look.
+           --human B: you play the friend's Roxas among Dusks (new ones when they're gone), the Drive gauge refilled; in the
+           Forms menu Valor gives Anti Form. Both windows shot at each form change; until you close yours or --seconds.
   twin_voice Roxas branch, two copies, scripted, --look, save 20 + the Twin Lords: Roxas's battle voice from bank 3
            (F1483-F1485). --env KH2COOP_TEST_VOICE_MISSING=1: FORCED FAILURE CASE, Sora's voice kept. --human B: you play
            and listen.
@@ -7277,7 +7282,9 @@ def file_list(c):
 
 
 MODEL_SRC = {"check": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_check"),
-             "roxas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas")}  # tools/make_roxas's output
+             "roxas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas"),  # tools/make_roxas's output
+             "pajamas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_pajamas"),  # his other outfits, its step 2c
+             "shadow": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_shadow")}
 MOD_KH2 = os.path.dirname(LOGS)  # OpenKH's mod/kh2: Panacea's loose files, which your own game loads too
 MODEL_FILES = (os.path.join("obj", "P_EX100.mdlx"), os.path.join("remastered", "obj", "P_EX100.mdlx"))
 
@@ -7729,6 +7736,98 @@ def twin_costume(copies, a, out):
     out.append(f"stages {sum(ok)}/{len(ok)}, twin list without drift in both {drift}, no crash {alive} -> "
                f"{'PASS' if good else 'FAIL'}")
     return good
+
+
+def outfit_human(copies, a, out):
+    """twin_outfit --human B: see the docstring at the top."""
+    host, friend = copies
+    print("READY: copy B is yours: Final, Limit, and Valor = Anti Form; close its window when done", flush=True)
+    end, seen, dusks_at = time.time() + (a.seconds if a.seconds != 420 else 1800), [0], 0.0
+    while time.time() < end and friend.alive() and not any(c.crash for c in copies):
+        time.sleep(0.05)
+        try:
+            form = read_u(friend, friend.game.base + 0x9ACDD4, 1)
+            player = read_u(friend, friend.game.base + 0x2A171C8, 8)
+            sheet = read_u(friend, player + 0x5C0, 8) if player else 0
+            if sheet and not form:
+                write_mem(friend, sheet + 0x1B0, bytes([100, read_u(friend, sheet + 0x1B2, 1)]))  # a full Drive gauge
+                write_mem(friend, friend.game.base + ANTI_POINTS, struct.pack("<i", 0))
+                # The next Drive is Anti for certain (F173), but not with Wisdom, Limit or Master under the cursor. On by
+                # default: set only on Valor, a person's Drive into it found it still off (2026-12-27; likely too quick a press).
+                flags, anti = read_u(friend, sheet + 0x1E4, 4), menu_page(friend)[3] not in [FORM_CMD[f] for f in (2, 3, 4)]
+                if bool(flags & 0x8000) != anti:
+                    write_mem(friend, sheet + 0x1E4, struct.pack("<I", flags | 0x8000 if anti else flags & ~0x8000))
+            if form != seen[-1]:
+                seen.append(form)
+                time.sleep(3)  # the change, and the copy's new look in the host's game
+                for c in copies:
+                    bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_outfit_yours_{len(seen) - 1}_{form}_{c.name}.png"))
+                    who = read_u(c, c.game.base + 0x2A171C8, 8) if c is friend else copy_actor(c)
+                    out.append(f"{time.strftime('%H:%M:%S')} form {form}, {c.name}: the friend wears {worn(c, who)[1]}")
+            if time.time() - dusks_at > 15 and not any(n.startswith("M_") for _, n in bench.actors(host)):
+                dusks_at = time.time()
+                bench.debug("A", 19, 0x13E | 3 << 16)  # Dusks in front of the host's Sora
+                for c in copies:
+                    bench.debug(c.name, 20, 1)
+        except OSError:  # a window closed between the check and the read
+            break
+        for c in copies:
+            c.lines()
+    alive = not any(c.crash for c in copies)
+    out.append(f"forms you took: {seen[1:]}; no crash {alive} -> {'PASS' if alive else 'FAIL'} (your look decides the rest)")
+    return alive
+
+
+def twin_outfit(copies, a, out):
+    """See the docstring at the top (twin_outfit)."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    for c in copies:
+        bench.debug(c.name, 20, 1)  # the battle state: Anti Form comes only in battle
+    if a.human:
+        return outfit_human(copies, a, out)
+    good = []
+    for form in (5, 3, 6):  # Anti last: it has no Revert
+        body = TWIN_FORM_BODY[form] + "_RX"
+        want = (os.path.getsize(os.path.join(LOOK_SRC, "obj", body + ".mdlx")) + 0x7FF) & ~0x7FF  # the list's sizes (F1424)
+        write_mem(friend, friend.game.base + ANTI_POINTS, struct.pack("<i", 0))
+        flags = read_u(friend, read_u(friend, friend.game.base + 0x2A171C8, 8) + 0x5C0, 8) + 0x1E4
+        if form == 6:  # the stat's bit 15: the next Drive into Valor is Anti for certain (F173)
+            write_mem(friend, flags, struct.pack("<I", read_u(friend, flags, 4) | 0x8000))
+        got = drive_form(friend, [1 if form == 6 else form])
+        if form == 6:
+            write_mem(friend, flags, struct.pack("<I", read_u(friend, flags, 4) & ~0x8000))
+        if got != form:
+            out.append(f"form {form}: the Drive gave {got}: NOT TESTED")
+            good.append(False)
+            continue
+        time.sleep(4)  # the change, and the copy's new look in the host's game
+        friend.game.pad.run(["stick", "0", "1", "1200", "wait", "300"])
+        for step, moves in (("back", ["stick", "0", "-1", "900", "wait", "300"]),
+                            ("front", ["tap", "cross", "wait", "350", "tap", "cross", "wait", "250"]), ("combo", [])):
+            for c in copies:
+                bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_outfit_{form}_{step}_{c.name}.png"))
+            if moves:
+                friend.game.pad.run(moves)
+        for c in copies:
+            c.lines()
+            who = read_u(c, c.game.base + 0x2A171C8, 8) if c is friend else copy_actor(c)  # the friend, in this game
+            _, name = worn(c, who)
+            size = next((s for _, n, _, _, _, s, _ in file_list(c) if os.path.basename(n).lower() == (body + ".mdlx").lower()), 0)
+            area, span, _ = area_report(c)
+            ok = name == body and size == want and 0 < span <= area and c.alive() and not c.crash
+            out.append(f"form {form} {c.name}: the friend wears {name}, its file {size} bytes (want {want}); area {area:#x}, "
+                       f"placed {span:#x} -> {'ok' if ok else 'NOT OK'}")
+            good.append(ok)
+        if form != 6:
+            time.sleep(2)
+            revert_to_sora(friend)
+            end = time.time() + 10
+            while time.time() < end and read_u(friend, friend.game.base + 0x9ACDD4, 1):
+                time.sleep(0.3)
+            time.sleep(3)
+    out.append(f"{sum(good)}/{len(good)} -> {'PASS' if all(good) else 'FAIL'} (your look decides the rest)")
+    return all(good)
 
 
 def twin_area(copies, a, out):
@@ -25507,7 +25606,7 @@ def voice_report(copies, out, a, closed_by_you=""):
 
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "late_files": late_files, "limit_form": limit_form, "limit_in_limit": limit_in_limit, "limit_press_wait": limit_press_wait, "late_form": late_form, "late_summon": late_summon, "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "reflect_burst": reflect_burst, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume}
+    "late_files": late_files, "limit_form": limit_form, "limit_in_limit": limit_in_limit, "limit_press_wait": limit_press_wait, "late_form": late_form, "late_summon": late_summon, "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "reflect_burst": reflect_burst, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume, "twin_outfit": twin_outfit}
 
 ONE_COPY.add("model_swap")  # Roxas branch: registered apart from the shared lines above
 def marluxia(copies, a, out):
@@ -28161,7 +28260,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario", choices=sorted(SCENARIOS))
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
-    ap.add_argument("--model", choices=("check", "roxas", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
+    ap.add_argument("--model", choices=("check", "roxas", "pajamas", "shadow", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
     ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "shot_loop", "broken", "paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi", "hide", *ANIM_CASES), default="none")  # cutscene_moves
     ap.add_argument("--film", type=int, default=0)  # any scenario: both windows filmed from its start, at most this many
@@ -28417,7 +28516,7 @@ def main():
         a.slot = 9  # Land of Dragons 08/0C, then the warp to the boss tornados' 08/06
     if a.scenario in ("rodeo", "rodeo_self", "rodeo_steer", "rc_state", "rapid_blow", "twin_lk") and a.slot == 52:
         a.slot = 23  # Pride Lands 0A/01 (lion Sora: Rodeo needs it)
-    if a.scenario == "twin_costume" and a.slot == 52:
+    if a.scenario in ("twin_costume", "twin_outfit") and a.slot == 52:
         a.slot = 59  # HB 04/06, no enemies; the costume worlds are warped to
     if a.scenario in ("empty_slot", "return_fire"):
         os.environ["KH2COOP_TRAP_LOG"] = "1"
@@ -28530,7 +28629,8 @@ def main():
     tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if (v not in ("", "0") or k == "KH2COOP_PUPPET") and
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
     if a.scenario == "model_swap" and a.model != "none":
-        tests = tests + [{"check": "Sora rebuilt by our script", "roxas": "Roxas on Sora's skeleton"}[a.model]]
+        tests = tests + [{"check": "Sora rebuilt by our script", "roxas": "Roxas on Sora's skeleton",
+                          "pajamas": "Roxas's pajamas on Sora's skeleton", "shadow": "Shadow Roxas on Sora's skeleton"}[a.model]]
     if a.scenario == "roxas_look":
         tests = tests + ["the host's copy wears Roxas (look row 0x5A5A)"]
     if a.scenario == "twin_area":
