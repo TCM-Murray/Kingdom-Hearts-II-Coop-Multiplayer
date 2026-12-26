@@ -28,6 +28,7 @@ from vpad import Pad  # noqa: E402
 
 LIST_HEAD = 0x2A171C8
 NEXT_ACTOR, TEAM, COMMAND = 0xA90, 0x4DC, 0xDC0  # actor: u32 handle of the next one, u32 team (2 = enemy), command object
+SHEET = 0x5C0  # actor: its stat sheet, HP first
 HANDLE_BASES = 0x2B0D720
 LOCK = 0xBE8  # command object: lock-on, i32 state (0 none, 1 auto target, 2 locked with R1) + target handle
 NOW = 0x717008
@@ -82,11 +83,13 @@ class Game:
             return 0
         return self.q(self.base + HANDLE_BASES + 8 * ((handle >> 25) & 0x3F)) + (handle & 0x1FFFFFF)
 
-    def enemies(self):
-        """(x, y, z) of each enemy (team 2) in the active actor list."""
+    def enemies(self, alive=False):
+        """(x, y, z) of each enemy (team 2) in the active actor list; alive: only those with HP left (no crates, no dead)."""
         out, a, n = [], self.q(self.base + LIST_HEAD), 0
         while a and n < 512:
-            if struct.unpack("<I", peek.read(self.h, a + TEAM, 4))[0] == 2:
+            sheet = self.q(a + SHEET) if alive else 0
+            hp = struct.unpack("<i", peek.read(self.h, sheet, 4))[0] if sheet else 0
+            if struct.unpack("<I", peek.read(self.h, a + TEAM, 4))[0] == 2 and (hp > 0 or not alive):
                 out.append(struct.unpack("<3f", peek.read(self.h, a + 0x640 + 0x30, 12)))
             a, n = self.decode(struct.unpack("<I", peek.read(self.h, a + NEXT_ACTOR, 4))[0]), n + 1
         return out
