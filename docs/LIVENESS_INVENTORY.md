@@ -168,7 +168,7 @@ every use, or the pointer is only compared.
 | name | kind | holds | rule | check | cleared | Try |
 |---|---|---|---|---|---|---|
 | :222 g_unnumbered[] .target, .source | actor | ptr + stamp each | R12 | taken when queued; `live::Kept` in SendNumbered (2026-12-22): target gone = the capture is dropped, source gone = it goes at once without a number, as when its 5 frames are over | :1246 (5 frames) | N |
-| :248 g_kept[] .actor, .bank | actor + motion bank | ptr | R8+R4 | PlaysSentMotion :1489, MotionMirrorKeeps :2706 | :2754 when seen again; at a room change too since 2026-12-23 (TODO 1.443) | N |
+| :248 g_kept[] .actor, .bank | actor + motion bank | ptr | R8+R4 | PlaysSentMotion :1489, MotionMirrorKeeps :2706; LeaveLimitMotions at every file change: listed and still on that bank | :2754 when seen again; at a room change too since 2026-12-23 (TODO 1.443); before its Limit's file goes or moves (TODO 1.464) | N |
 | :248 g_kept[].ride (+ rideObj) | actor (board) | ptr + objId | R6+R2 | IsSource :1833 | :2522 (room or copy gone) | N |
 | :272 g_limitFxPax, g_limitFxEntry | PAX + file entry | ptr + entry + room + load epoch | R6 (map id and load epoch; `2e24145`)+R2+R9 | LimitFxLive :1617 | EndLimitFx :1643 | N |
 | :312 g_ourFx[] (.handle/.part, .record, .owner) | effect instance / record / owner actor | handle + part; ptr | R3+R6+R9 (no take, as g_theirFx); record R2; owner R5: used only by its start, sent the frame it's noted or the next | FxPart :779, PollOurFx :936, HolderKeeps :1890 (`live::HolderKeeps`) | end calls; our Limit over | N |

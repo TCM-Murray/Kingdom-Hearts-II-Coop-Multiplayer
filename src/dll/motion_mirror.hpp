@@ -39,7 +39,8 @@ std::uintptr_t MotionMirrorLimitFx();
 // particle system first, F382). False: no such call or no handle.
 bool MotionMirrorEndFx(std::uintptr_t fx);
 // Before the game frees file group `group`, or lays the heap out (-1 before its place pass, -2 after it, before the
-// moves): our holder of the other player's Limit ends while its file is in place if the change reaches that file.
+// moves): if the change reaches the other player's Limit's file, our holder of its effects ends and our actors leave its
+// motions while the file is still in place.
 // From copy_blade.cpp's file hooks; game thread.
 void MotionMirrorFileChange(int group);
 // A Limit runs in either game, or an actor of ours still plays a motion from the other player's Limit file: no enemy

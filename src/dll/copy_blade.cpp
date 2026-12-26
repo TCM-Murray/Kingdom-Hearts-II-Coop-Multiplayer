@@ -260,8 +260,10 @@ void __fastcall HookPlacePass() {
     }
     MotionMirrorFileChange(-1);  // the same for our holder of the other player's Limit's effects
     g_realPlacePass();
+    // The census first (form_look.cpp): it puts our own files' places back, which the pass has just rewritten, so the
+    // next line sees only the files that really move (a Revert during the other player's Limit moves none of ours).
+    FormLookAfterLayout();
     MotionMirrorFileChange(-2);  // its file about to move: it ends while the data is still there
-    FormLookAfterLayout();  // the file census and the negative files' watch (form_look.cpp)
     __try {
         std::uintptr_t w = copy ? ReadAt<std::uintptr_t>(copy + game::kActorWeapons) : 0;
         std::uintptr_t file = w ? WeaponReads(w, [](std::uintptr_t r) {

@@ -3464,7 +3464,28 @@ std::uintptr_t MotionMirrorLimitFx() { return g_limitFxPax ? LimitFxHolder() : 0
 
 bool MotionMirrorEndFx(std::uintptr_t fx) { return fx && RunEndCall(fx, 85, 0, 0); }
 
+// Our copy (and our partner) leave the other player's Limit's motion before its file goes or moves: the controller keeps
+// a plain pointer to the motion object (+0x18), and its next update called a destroyed one (purecall under
+// exe+0x3C8520: our own Drive into Limit Form during Tron's Limit, film run 2026-12-26, TODO 1.464). Motion 0 of its own
+// set replaces that pointer and clears the bank; the pose goes on from there.
+void LeaveLimitMotions(int group) {
+    static const bool testStay = EnvInt("KH2COOP_TEST_LIMIT_MOTION_STAYS", 0) != 0;  // bench only: the old way
+    if (testStay) return;
+    for (Kept& k : g_kept) {
+        if (!k.limit || !live::Listed(k.actor) || ReadPtr(k.actor + game::kActorMotionBank) != k.bank) continue;
+        std::uintptr_t entry = FormLookLiveFileAt(k.bank);  // 0: let go of, or about to move
+        int g = 0;
+        std::uint32_t flags = 0;
+        if (entry && ReadAny(entry + 0x48, &g) && ReadAny(entry + 0x44, &flags) && g != group && !(flags & 2)) continue;
+        PuppetSetMotion(k.actor, 0, 0.0f, 0.0f);
+        Log("motion mirror: our %s left the other player's Limit motion %d: its file goes or moves (%d)%s", Model(k.actor),
+            k.motion, group, ReadPtr(k.actor + game::kActorMotionBank) == k.bank ? ": BUG: still in it" : "");
+        k = {};
+    }
+}
+
 void MotionMirrorFileChange(int group) {
+    LeaveLimitMotions(group);
     if (!g_limitFxPax) return;
     int g = 0;
     std::uint32_t flags = 0;
