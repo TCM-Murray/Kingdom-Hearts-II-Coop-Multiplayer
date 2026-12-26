@@ -9042,6 +9042,203 @@ def late_form(copies, a, out):
     return all(c.alive() and not c.crash for c in copies)
 
 
+def fill_mp(c):
+    """MP full and no MP charge running."""
+    sheet = read_u(c, read_u(c, c.game.base + 0x2A171C8, 8) + 0x5C0, 8)
+    write_mem(c, sheet + 0x180, struct.pack("<I", read_u(c, sheet + 0x184)))
+    write_mem(c, sheet + 0x1C0, struct.pack("<f", 0.0))
+
+
+def open_limits(c, cmd):
+    """The companions' Limit list open with the cursor on cmd, not pressed. A Limit leaves the menu on its second page:
+    PAGE2 only from the first one. False = no such command there."""
+    if 0x51 not in menu_page(c)[1]:
+        c.game.pad.run(PAGE2)
+    if not cursor_to(c, lambda i, x, n: x == 0x51):
+        return False
+    c.game.pad.run(["tap", "cross", "wait", "800"])
+    return cursor_to(c, lambda i, x, n: x == cmd)
+
+
+def limit_in_limit(copies, a, out):
+    """TODO 1.464, in fx_sync1's room: the other player, already in Limit Form, presses one of the form's own Limits
+    (Sonic Blade) while the --by player's companion Limit runs (--limit, default Donald's Duck Flare: Donald stays as
+    the partner, so the game itself doesn't stop a second Limit): once from the menu, once from the shortcut (L1 +
+    circle). Your rule L2: it doesn't start: refused by us, or greyed by the game while a companion here is busy (L2554).
+    The same press again once that Limit is over must start it (so the first press was a real one). PASS = not started
+    both times, started afterwards both times, Donald and Goofy back in both games, no crash.
+    With KH2COOP_TEST_TWO_LIMITS=1 nothing refuses: both Limits run at once, PASS = that happened, companions back, no
+    crash."""
+    import threading
+    doer, other = (copies[1], copies[0]) if a.by == "B" else (copies[0], copies[1])
+    two = any("TEST_TWO_LIMITS=1" in e for e in a.env)
+    fx_room(copies, a, out)
+    write_mem(other, other.game.base + ANTI_POINTS, struct.pack("<i", 0))
+    got = drive_form(other, [3])
+    out.append(f"{other.name} Drives into form {got} (3 = Limit Form)")
+    if got != 3:
+        return False
+    time.sleep(5)
+    started = lambda c, m: [l[:12] for l in c.since(m) if "limit sync: our Limit started" in l]
+    ended = lambda c, m: [l[:12] for l in c.since(m) if "our Limit's end ran" in l]
+    dead = lambda: [c.name for c in copies if c.crash or not c.alive()]
+
+    def mash(c, m, secs_max=45):
+        end = time.time() + secs_max
+        while time.time() < end and not dead() and not ended(c, m):
+            c.game.pad.run(bench.MASH_TRIANGLE)
+
+    ok = True
+    for how in ("menu", "shortcut"):
+        for c in copies:
+            fill_mp(c)
+        if how == "menu":
+            if not special_cursor(other, 0x2BA)[2]:
+                out.append(f"   FAIL: {other.name}'s Limit Form list has no Sonic Blade: {menu_page(other)[1]}")
+                return False
+            press = ["tap", "cross", "wait", "300"]
+        else:
+            other.game.pad.run(["tap", "circle", "wait", "400"] * 2)
+            press = ["hold", "l1", "400", "tap", "l1+circle", "150", "wait", "300"]
+        if not open_limits(doer, a.limit):
+            out.append(f"   FAIL: {how}: {doer.name}'s Limit list has no command {a.limit:#x}: {menu_page(doer)[1]}")
+            return False
+        m = {c.name: c.mark() for c in copies}
+        doer.game.pad.run(["tap", "cross", "wait", "300"])
+        end = time.time() + 8
+        while time.time() < end and not find(other.since(m[other.name]), "the other player's Limit"):
+            time.sleep(0.05)
+        if not started(doer, m[doer.name]) or not find(other.since(m[other.name]), "the other player's Limit"):
+            out.append(f"   FAIL: {how}: {doer.name}'s Limit didn't start or {other.name} didn't hear of it")
+            return False
+        t = threading.Thread(target=mash, args=(doer, m[doer.name]), daemon=True)
+        t.start()
+        time.sleep(1)
+        other.game.pad.run(press)
+        time.sleep(2)
+        begun = started(other, m[other.name])
+        running = not ended(doer, m[doer.name])
+        if begun:
+            mash(other, m[other.name])
+        t.join(50)
+        refused = [l[13:150] for l in other.since(m[other.name]) if "menu: Limit" in l and "refused" in l or
+                   "refused by the host" in l or ("our command" in l and "dropped" in l)]
+        time.sleep(7)
+        out.append(f"{how}: {other.name}'s Sonic Blade during {doer.name}'s Limit (still running 2 s later: {running}): "
+                   f"{'STARTED ' + str(begun) if begun else 'did not start'}; {refused[:2] or 'no refusal of ours logged: greyed by the game itself'}")
+        if dead():
+            out.append(f"   CRASHED: {dead()}: {[c.crash for c in copies]}")
+            return False
+        party = [party_now(c) for c in copies]
+        good = running and bool(begun) == two and all(all(p) for p in party)
+        out.append(f"{how}: party after it {party}: {'right' if good else 'WRONG'}")
+        ok &= good
+        if two:
+            continue
+        fill_mp(other)
+        m2 = other.mark()
+        other.game.pad.run(press)
+        time.sleep(2)
+        begun = started(other, m2)
+        mash(other, m2) if begun else None
+        time.sleep(7)
+        party = [party_now(c) for c in copies]
+        good = bool(begun) and not dead() and all(all(p) for p in party)
+        out.append(f"{how}: the same press once {doer.name}'s Limit was over: started {begun}; party {party}; "
+                   f"{'CRASHED: ' + str(dead()) if dead() else 'no crash'}: {'right' if good else 'WRONG'}")
+        ok &= good
+    return ok
+
+
+def limit_press_wait(copies, a, out):
+    """TODO 1.467, in fx_sync1's room: the Client, in Limit Form, presses the Sonic Blade shortcut (L1 + circle) and, while
+    that Limit waits for the Host's word (about 0.15 s with the benches' lag), another one: Attack, then another Limit's
+    shortcut. PASS = each time the second press fell inside the wait, Sonic Blade is what ran, the companions came back,
+    no fault, and the last Limit still asked the Host. On a DLL before the fix it must FAIL: the second press took the
+    Limit's place, and after a fault the Client never asked again."""
+    c = copies[1]
+    fx_room(copies, a, out)
+    write_mem(c, c.game.base + ANTI_POINTS, struct.pack("<i", 0))
+    if drive_form(c, [3]) != 3:
+        out.append("   FAIL: no Limit Form")
+        return False
+    time.sleep(5)
+    ok = True
+    for name, second in (("Attack", ["hold", "cross", "50"]), ("another Limit", ["hold", "l1+square", "50"]), ("nothing", [])):
+        fill_mp(c)
+        c.game.pad.run(["tap", "circle", "wait", "400"] * 2 + ["tap", "r1", "wait", "300"])
+        cursor_to(c, lambda i, x, n: i == 0)
+        m = c.mark()
+        c.game.pad.run(["hold", "l1", "400", "hold", "l1+circle", "50"] + second)  # no "tap": it rests 150 ms
+        ran, end = 0, time.time() + 2
+        while not ran and time.time() < end:  # Sonic Blade alone is over in about a second
+            lim = read_u(c, c.game.base + CURRENT_LIMIT, 8)
+            row = bench.decode(c, read_u(c, lim)) if lim else 0
+            ran = read_u(c, row + 0x28, 2) if row else 0  # the running Limit's row of the game's table: its command
+        time.sleep(1)
+        begun = find(c.since(m), "limit sync: our Limit started")
+        end = time.time() + 40
+        while begun and time.time() < end and c.alive() and not find(c.since(m), "our Limit's end ran"):
+            c.game.pad.run(bench.MASH_TRIANGLE)
+        time.sleep(5)
+        lines = c.since(m)
+        asked = find(lines, "asking the host first")
+        pressed = [l[13:120] for l in lines if "menu: command" in l or ("menu: " in l and "refused" in l)][:4]
+        fault = [l[13:140] for l in lines if "xception" in l]
+        party = party_now(c)
+        good = begun and ran == 0x2BA and asked and all(party) and not fault and c.alive() and not c.crash
+        out.append(f"Sonic Blade, then {name}: started {[l[:12] for l in begun]} as {ran:#x}, asked the Host {len(asked)}, "
+                   f"faults {fault}, party {party}: {'right' if good else 'WRONG'}\n      menu {pressed}\n      "
+                   f"{[l[13:150] for l in lines if 'companion sync: our command' in l][:4]}")
+        ok &= bool(good)
+    return ok
+
+
+def limit_form(copies, a, out):
+    """TODO 1.464, in fx_sync1's room: while the --by player's Limit plays (--limit), the other player Drives into Limit
+    Form (allowed: it takes no ally); then, still in it, Reverts during a second Limit. The Drive lets go of the Limit's
+    file that player's motion comes from; the Revert doesn't (by then the file is in our own buffer). PASS = both changes
+    fell inside the Limit, the motion was left at the Drive and not at the Revert, no crash. With
+    KH2COOP_TEST_LIMIT_MOTION_STAYS=1 (the old way) it must FAIL: a purecall abort under exe+0x3C8520."""
+    import threading
+    doer, other = (copies[1], copies[0]) if a.by == "B" else (copies[0], copies[1])
+    fx_room(copies, a, out)
+    form = lambda: read_u(other, other.game.base + 0x9ACDD4, 1)
+    for step, change, want in (("Drive", lambda: drive_form(other, [3]), 3), ("Revert", lambda: revert_to_sora(other), 0)):
+        fill_mp(doer)
+        time.sleep(1)
+        m = {c.name: c.mark() for c in copies}
+        if not open_limits(doer, a.limit):
+            out.append(f"   FAIL: {step}: {doer.name}'s Limit list has no command {a.limit:#x}: {menu_page(doer)[1]}")
+            return False
+        doer.game.pad.run(["tap", "cross", "wait", "300"])
+        played = lambda: any("motion mirror: played" in l and "Limit motion" in l for l in other.since(m[other.name]))
+        end = time.time() + 20
+        while time.time() < end and not played():
+            doer.game.pad.run(bench.MASH_TRIANGLE)
+        if not played():
+            out.append(f"   FAIL: {step}: {doer.name}'s Limit didn't start")
+            return False
+        t = threading.Thread(target=change, daemon=True)
+        t.start()
+        end = time.time() + 40
+        while time.time() < end and doer.alive() and other.alive() and not find(doer.since(m[doer.name]), "our Limit's end ran"):
+            doer.game.pad.run(bench.MASH_TRIANGLE)
+        t.join(20)
+        time.sleep(5)
+        dead = [c.name for c in copies if c.crash or not c.alive()]
+        changed = [l[:12] for l in other.since(m[other.name]) if "forms: form change of Sora" in l]
+        ended = [l[:12] for l in doer.since(m[doer.name]) if "our Limit's end ran" in l]
+        left = find(other.since(m[other.name]), "left the other player's Limit motion")
+        inside = bool(changed) and (not ended or secs(changed[0]) < secs(ended[0]))
+        right = not dead and inside and bool(left) == (step == "Drive") and form() == want and not any("BUG" in l for l in left)
+        out.append(f"{step}: {other.name}'s form change {changed}, {doer.name}'s Limit ended {ended}, left its motion "
+                   f"{[l[:12] for l in left]}, {'CRASHED: ' + str(dead) if dead else 'no crash'}: {'right' if right else 'WRONG'}")
+        if not right:
+            return False
+    return True
+
+
 def late_summon(copies, a, out):
     """TODO 1.463: --by summons (--pick in its list) and its game is asked for an enemy whose files it doesn't have; the
     summon's own files are in the Drive area. PASS = no crash, the enemy waits and is made after the Dismiss."""
@@ -9894,16 +10091,18 @@ def special_cursor(who, cmd):
 
 
 def limit_both(copies, a, out):
-    """fx_sync1 --specials --both (read only; DECISIONS L1 says one Limit at a time, the code doesn't stop two): both
-    players in Limit Form, then each of two of its Limits started by both 0.3 s apart, triangle
-    mashed 8 s in both games. Per game: Limits started and ended, commands carried out, screenshots. PASS = no crash."""
+    """fx_sync1 --specials --both (DECISIONS L2, your rule 2026-12-26: both players may use Limit Form's own Limits at the
+    same time): both players in Limit Form, then each of two of its Limits started by both 0.3 s apart (the host first,
+    then the friend first), triangle mashed 8 s in both games. Per game: Limits started and ended, commands carried out,
+    screenshots. PASS = both started and both ended each time, Donald and Goofy back in both games, no crash."""
     host, friend = copies
     gap = 0.3
     for c in copies:
         write_mem(c, c.game.base + ANTI_POINTS, struct.pack("<i", 0))
         out.append(f"{c.name}: form taken {drive_form(c, [3])}")
         time.sleep(5)
-    for cmd in (0x2BA, 0x2AB):
+    right = True
+    for cmd, order in ((0x2BA, (host, friend)), (0x2AB, (friend, host))):
         label = LIMIT_SPECIALS[cmd]
         marks = {c.name: c.mark() for c in copies}
         ready = []
@@ -9912,9 +10111,9 @@ def limit_both(copies, a, out):
             write_mem(c, sheet + 0x180, peek.read(c.game.h, sheet + 0x184, 4))  # a full MP gauge
             ready.append(special_cursor(c, cmd)[2])
         out.append(f"both {label}: the cursor on it in {ready}")
-        host.game.pad.run(["tap", "cross"])
+        order[0].game.pad.run(["tap", "cross"])
         time.sleep(gap)
-        friend.game.pad.run(["tap", "cross"])
+        order[1].game.pad.run(["tap", "cross"])
         time.sleep(0.5)
         # triangle only in a game whose Limit started: a refused one leaves its Sora free (a save point, an RC)
         going = [c for c in copies if any("our Limit started" in l for l in c.since(marks[c.name]))]
@@ -9926,6 +10125,7 @@ def limit_both(copies, a, out):
         time.sleep(4)
         for c in copies:
             new = c.since(marks[c.name])
+            right &= any("our Limit started" in l for l in new) and any("our Limit's end ran" in l for l in new)
             used = [l[l.find("command 0x"):][:14] for l in new if "carries out command" in l]
             out.append(f"{c.name} {label}: refused {sum('refused: the other player' in l for l in new)}, "
                        f"our Limit started {sum('our Limit started' in l for l in new)}, ended "
@@ -9935,9 +10135,11 @@ def limit_both(copies, a, out):
                        f"{read_u(c, c.game.base + 0x9ACDD4, 1)}; party {party_now(c)}; alive {c.alive()}, crash {c.crash or '-'}")
     time.sleep(6)
     for c in copies:
+        right &= all(party_now(c))
         out.append(f"{c.name} at the end: party {party_now(c)}, exception lines "
                    f"{sum('EXCEPTION' in l or 'exception' in l for l in c.lines())}")
-    return all(c.alive() and not c.crash for c in copies)
+    out.append(f"both Limits ran and ended each time, the companions back: {right}")
+    return right and all(c.alive() and not c.crash for c in copies)
 
 
 def limit_specials(copies, who, name, walls, out, record=0):
@@ -25305,7 +25507,7 @@ def voice_report(copies, out, a, closed_by_you=""):
 
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "late_files": late_files, "late_form": late_form, "late_summon": late_summon, "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "reflect_burst": reflect_burst, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume}
+    "late_files": late_files, "limit_form": limit_form, "limit_in_limit": limit_in_limit, "limit_press_wait": limit_press_wait, "late_form": late_form, "late_summon": late_summon, "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "reflect_burst": reflect_burst, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume}
 
 ONE_COPY.add("model_swap")  # Roxas branch: registered apart from the shared lines above
 def marluxia(copies, a, out):
@@ -28150,7 +28352,7 @@ def main():
     saves = bench.save_rooms()
     if a.scenario in ("formlook", "form_room", "form_share", "file_groups", "neg_group", "limit_gap", "blade_combat",
                       "blade_drive_storm", "blade_menu_move", "larxene_mem", "fx_sync1", "limit_back",
-                      "limit_watch", "late_files", "late_form", "hud_hits", "form_cast", "live_weapons", "second_blade", "thunder_aim") and a.slot == 52:
+                      "limit_watch", "late_files", "limit_form", "limit_in_limit", "limit_press_wait", "late_form", "hud_hits", "form_cast", "live_weapons", "second_blade", "thunder_aim") and a.slot == 52:
         a.slot = 59  # all Drive Forms but Anti
     if a.scenario in ("medallion", "medallion_taken") and a.slot == 52:
         a.slot = 67  # Port Royal 2 (the Gambler's medallion room 10/0E is warped to)
@@ -28237,7 +28439,7 @@ def main():
         ["KH2COOP_ENEMY_GOD=1"] if a.scenario in ("mickey_real", "mickey_hit", "larxene_mem", "rc_dusk", "ended_loop", "blend_actors") else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario == "limit_out" else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_FX_COUNT=1"] if a.scenario in ("fx_sync0", "fx_sync1") else []) + (
-        ["KH2COOP_ENEMY_GOD=1"] if a.scenario in ("limit_back", "limit_watch", "late_files", "late_form", "hud_hits") else []) + (
+        ["KH2COOP_ENEMY_GOD=1"] if a.scenario in ("limit_back", "limit_watch", "late_files", "limit_form", "limit_in_limit", "limit_press_wait", "late_form", "hud_hits") else []) + (
         ["KH2COOP_TEST_ONE_HIT=1", "KH2COOP_CLAIM_LOG=1"] if a.scenario == "exp_boost" else []) + (
         ["KH2COOP_LIMIT_FX_MOVES=1"] if a.moves else []) + (
         ["KH2COOP_ENEMY_GOD=1", "KH2COOP_TRAP_LOG=1"] if a.scenario == "form_cast" else []) + (
@@ -28322,6 +28524,8 @@ def main():
              "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction",
              "KH2COOP_TEST_LANGUAGE": "our file checks read the game as another language",
              "KH2COOP_TEST_LOAD_IN_LIMIT": "enemy files load during a Limit (the old way)",
+             "KH2COOP_TEST_TWO_LIMITS": "nothing refuses a second Limit",
+             "KH2COOP_TEST_LIMIT_MOTION_STAYS": "a form change during the other's Limit (the old way)",
              "KH2COOP_PUPPET": "no copy (as after Continue Alone)"}
     tests = [plain.get(k, k) for k, v in dict(e.partition("=")[::2] for e in env).items() if (v not in ("", "0") or k == "KH2COOP_PUPPET") and
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
@@ -28374,6 +28578,10 @@ def main():
             if any("HELD_OFFSET=0" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_LOAD_IN_LIMIT=1 (an enemy's files loaded during a Limit, Drive Form or summon: a crash is expected, TODO 1.463)"]
             if any("LOAD_IN_LIMIT=1" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_LIMIT_MOTION_STAYS=1 (a form change during the other player's Limit: a crash is expected, TODO 1.464)"]
+            if any("LIMIT_MOTION_STAYS=1" in e for e in a.env) else []) + (
+            ["KH2COOP_TEST_TWO_LIMITS=1 (both players' Limits run at once: no refusal, TODO 1.464)"]
+            if any("TEST_TWO_LIMITS=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_AIM=1 (no spell aim sent: the copy aims at itself, TODO 1.416)"]
             if any("TEST_AIM=1" in e for e in a.env) else []) + (
             ["KH2COOP_TEST_AIM=2 (the spell aim names an enemy no game has, TODO 1.416)"]
