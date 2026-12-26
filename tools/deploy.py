@@ -56,8 +56,14 @@ if built.is_dir():
             raise SystemExit(f"built output: {src.name} is in use (game running?); close the game and deploy again")
     print(f"built output -> {built}")
     ready = built / "coop_prepare/ready.txt"
+    listed = lambda: {l.split(" ", 1)[1] for l in ready.read_text(encoding="utf-8").splitlines()} if ready.exists() else set()
+    before = listed()
     ready.unlink(missing_ok=True)  # as a Build does: with it the tool stops at "all in place", even a changed tool
     subprocess.run(["dotnet", built / "coop_prepare/PrepareFiles.dll", "prepare", built], check=True)
+    if after := listed():
+        for name in before - after:  # made by the version before, not by this one; a Build starts from an empty folder
+            (built / name).unlink(missing_ok=True)
+            print(f"no longer ours, removed: {name}")
     print(f"game files -> {len(ready.read_text().splitlines())} in place")
     patch = ROOT / "openkh_mod" / "cmd_other_sora.yml"
     system = built / "03system.bin"
