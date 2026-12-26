@@ -236,6 +236,7 @@ constexpr std::uintptr_t kFrozenGroups = 0x2A171E8;
 // u64: the actor list's head: the player body (our Sora, a Drive Form's actor, Mickey in his rescue, the World Map's
 // ship); next = the handle at +0xA90 (F17, F78, F99).
 constexpr std::uintptr_t kListHead = 0x2A171C8;
+constexpr std::uintptr_t kDeleteListHead = 0x2A171D8;  // actors off the list, freed by the next delete pass (F1638); same link
 constexpr std::uintptr_t kKeptSora = 0x2A11268;  // the Sora put aside while Mickey is the player, else 0
 constexpr std::uintptr_t kNextActor = 0xA90;  // u32 on an actor: the next one's handle
 // An actor's leftover movement terms: 3 f32 added to its place each frame, and 0x18 bytes of acceleration, whose first

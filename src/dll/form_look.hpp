@@ -32,6 +32,11 @@ const char* FormLookFileHolding(std::uintptr_t address);
 // 10000) and settled in its place (+0x58, no move pending at +0x60), else 0. The bytes alone can outlive a file the
 // game moved or let go of (TODO 1.119). Game thread.
 std::uintptr_t FormLookLiveFileAt(std::uintptr_t address);
+// Why an enemy's files may not be asked for in mid-room, or null: the layout moves every file in a group after 2700, and
+// our Drive Form, our summon, or an actor (one waiting to be freed too) still uses one of those (F1637). Game thread.
+const char* FormLookLateFilesInUse();
+// Why the file heap may not be laid out now (the room not ready, a read in flight, a file not in its place), or null.
+const char* FormLookNotSettled();
 // Whether the effect holder (an effect instance, L97) is in the game's holder list (exe+0xB63608, next = handle at
 // +0x28): a map teardown lets go of every holder (L259). Game thread.
 bool FormLookHolderListed(std::uintptr_t holder);

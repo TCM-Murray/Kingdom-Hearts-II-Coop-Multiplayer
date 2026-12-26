@@ -42,6 +42,9 @@ bool MotionMirrorEndFx(std::uintptr_t fx);
 // moves): our holder of the other player's Limit ends while its file is in place if the change reaches that file.
 // From copy_blade.cpp's file hooks; game thread.
 void MotionMirrorFileChange(int group);
+// A Limit runs in either game, or an actor of ours still plays a motion from the other player's Limit file: no enemy
+// file may be asked for now, its layout would move the Limit's file under them (spawn_sync.cpp LayoutHeld).
+bool MotionMirrorLimitFilesInUse();
 // The Limit script's effect calls (starts 2/57-59, ends 0/44, 0/51, 0/52, 0/85; KH2COOP_LIMIT_FX_SCRIPT=1) and a form
 // body's (start 1/21, the same ends; KH2COOP_FORM_FX_SHOTS=1): wanted, and each one after it ran, from
 // world_census.cpp's script call thunks (game thread).

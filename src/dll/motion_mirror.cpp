@@ -3477,6 +3477,8 @@ void MotionMirrorFileChange(int group) {
                                                                                  : "a file layout moves its file");
 }
 
+bool MotionMirrorLimitFilesInUse() { return LimitSyncAnyLimit() || PreloadHold(); }
+
 bool MotionMirrorCasting(std::uintptr_t actor) { return g_casting && actor == g_replayTarget; }
 
 void MotionMirrorMute(bool on) { g_muted = on; }

@@ -318,6 +318,7 @@ struct Loading {  // objects whose files we asked for in this room (by epoch)
 };
 Loading g_loading[32];
 int g_loadingCount = 0;
+const char* g_heldWhy = nullptr;  // why the asks wait now (logged when it changes)
 std::uint32_t g_loads = 0;
 std::uint32_t g_friendTriggers = 0, g_suppressed = 0, g_spawns = 0, g_noRecord = 0;
 // Which step the spawn task was in, for the exception log (Olympus 06/0F threw, 2026-10-06).
@@ -344,6 +345,7 @@ void NewEpoch() {
     g_spawnedCount = 0;
     g_madeCount = 0;
     g_loadingCount = 0;
+    g_heldWhy = nullptr;
 }
 
 void ForgetLoading(std::uint32_t objId) {
@@ -351,7 +353,26 @@ void ForgetLoading(std::uint32_t objId) {
         if (g_loading[i].objId == objId) g_loading[i] = g_loading[--g_loadingCount];
 }
 
-// Are this object's files in? If not, asks for them once (per room) and waits; after `wait` frames, gives up waiting.
+// Why no file may be asked for now, or null. Asking lays the file heap out, which moves the files of every later group
+// (F1637) while an actor still reads them at the old place: a Limit's motion (exe+0x3C859E), our Drive Form's body
+// (exe+0x3B68E0). Nor while a read is in flight (at most 3 s, so a file that never comes holds nobody back): two enemies
+// asked for in one frame crashed as the first was made (exe+0x3B399D). TODO 1.463: the enemy comes once they are done.
+// Not held: a boss asked for among living enemies (group 2600, before theirs); no kept log has one.
+const char* LayoutHeld() {
+    static const bool testNoWait = EnvInt("KH2COOP_TEST_LOAD_IN_LIMIT", 0) != 0;  // bench only: the old way
+    if (testNoWait) return nullptr;
+    if (MotionMirrorLimitFilesInUse()) return "a Limit runs";
+    if (const char* why = FormLookLateFilesInUse()) return why;
+    static std::uint64_t since = 0, last = 0;
+    const char* why = FormLookNotSettled();
+    if (!why) return nullptr;
+    if (g_frame - last > 1) since = g_frame;
+    last = g_frame;
+    return g_frame - since < 180 ? why : nullptr;
+}
+
+// Are this object's files in? If not, asks for them once (per room), as soon as LayoutHeld lets it, and waits; `wait`
+// frames after the ask, gives up waiting.
 enum class Files { kReady, kWaiting, kLate };
 Files EnsureLoaded(std::uint32_t objId, std::uint64_t wait) {
     if (!g_loadOk || Fn<PFN_ObjectLoaded>(game::kObjectLoaded)(objId, 0)) return Files::kReady;
@@ -360,6 +381,12 @@ Files EnsureLoaded(std::uint32_t objId, std::uint64_t wait) {
         if (g_loading[i].objId == objId) l = &g_loading[i];
     if (!l) {
         if (g_loadingCount == 32) return Files::kLate;
+        if (const char* why = LayoutHeld()) {
+            if (why != g_heldWhy) Log("spawn: object %#x's files wait: %s", objId, why);
+            g_heldWhy = why;
+            return Files::kWaiting;
+        }
+        g_heldWhy = nullptr;
         l = &g_loading[g_loadingCount++];
         *l = {objId, g_frame, false};
         Fn<PFN_ObjectPreload>(kObjectPreload)(objId, -1, 0x1E);
@@ -507,7 +534,7 @@ void MakeUnmatched(int done) {
         // Once per host object; again only if ours is gone and the host's is still unmatched 5 s later.
         if (m && g_frame - m->frame < 300) continue;
         // Files first: the factory would fail (or fault, F240) on an object our room never loaded (F233). Waiting
-        // doesn't count as a try; past 3 s it's made anyway, as before.
+        // doesn't count as a try; 3 s after the ask it's made anyway. A Limit, form or summon holds the ask (LayoutHeld).
         g_stageObj = h.objId;
         g_stage = "object files";
         if (EnsureLoaded(h.objId, 180) == Files::kWaiting) continue;

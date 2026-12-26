@@ -2041,6 +2041,48 @@ std::uintptr_t FormLookLiveFileAt(std::uintptr_t address) {
     return 0;
 }
 
+const char* FormLookLateFilesInUse() {
+    std::uint8_t form = 0;
+    std::uint32_t summon = 0;
+    if ((ReadAny(ExeBase() + game::kFormByte, &form) && form) || (ReadAny(ExeBase() + game::kSummonState, &summon) && summon))
+        return "our Drive Form or summon is out";
+    // The files in groups after the enemies' 2700: a Gambler's die and card and the Berserker's claymore (2702,
+    // F1641: in play a claymore lasts seconds), the Drive area (5000-5199), and what
+    // was let go of from there (a drop makes 5000 29000 and 5001 15001, +50 a further drop, L148): a layout frees those.
+    std::uintptr_t at[64], r = 0;
+    std::uint64_t size[64];
+    int files = 0;
+    ReadAny(ExeBase() + game::kResHead, &r);
+    for (int n = 0; r && n < 4096 && files < 64; ++n, r = NextRes(r)) {
+        int group = 0;
+        if (!ReadAny(r + 0x48, &group)) break;
+        if (!(group > 2700 && group < 10000) && !(group >= 15000 && group < 30000)) continue;
+        if (ReadAny(r + 0x58, &at[files]) && ReadAny(r + 0x50, &size[files]) && at[files]) ++files;
+    }
+    // Both actor lists: after a Revert the old body waits one pass in the delete list, and its free looks its files up
+    // by their place (exe+0x39DA55, bench late_form).
+    const std::uintptr_t heads[] = {game::kListHead, game::kDeleteListHead};
+    for (std::uintptr_t head : heads) {
+        std::uintptr_t a = 0;
+        ReadAny(ExeBase() + head, &a);
+        for (int n = 0; a && n < 512; ++n) {
+            const std::uintptr_t reads[] = {0x920, 0x928, 0x930, game::kActorMotCtrl, game::kActorMotionBank};
+            for (std::uintptr_t off : reads) {
+                std::uintptr_t p = 0;
+                if (!ReadAny(a + off, &p)) continue;
+                for (int k = 0; k < files; ++k)
+                    if (p >= at[k] && p < at[k] + size[k]) return "an actor still uses files it would move";
+            }
+            std::uint32_t next = 0;
+            if (!ReadAny(a + game::kNextActor, &next)) break;
+            a = DecodeHandle(next);
+        }
+    }
+    return nullptr;
+}
+
+const char* FormLookNotSettled() { return RoomNotSettled(); }
+
 bool FormLookHolderListed(std::uintptr_t holder) {
     std::uintptr_t g = 0;
     if (!holder || !ReadAny(ExeBase() + kEffects, &g)) return false;
