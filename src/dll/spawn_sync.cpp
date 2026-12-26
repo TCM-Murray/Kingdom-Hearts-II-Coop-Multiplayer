@@ -368,7 +368,9 @@ const char* LayoutHeld() {
     if (!why) return nullptr;
     if (g_frame - last > 1) since = g_frame;
     last = g_frame;
-    return g_frame - since < 180 ? why : nullptr;
+    if (g_frame - since < 180) return why;
+    since = g_frame;  // one ask, then the wait starts again: several in one frame was the crash
+    return nullptr;
 }
 
 // Are this object's files in? If not, asks for them once (per room), as soon as LayoutHeld lets it, and waits; `wait`

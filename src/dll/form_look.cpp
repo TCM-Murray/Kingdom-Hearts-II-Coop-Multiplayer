@@ -2046,8 +2046,8 @@ const char* FormLookLateFilesInUse() {
     std::uint32_t summon = 0;
     if ((ReadAny(ExeBase() + game::kFormByte, &form) && form) || (ReadAny(ExeBase() + game::kSummonState, &summon) && summon))
         return "our Drive Form or summon is out";
-    // The files in groups after the enemies' 2700: a Gambler's die and card and the Berserker's claymore (2702,
-    // F1641: in play a claymore lasts seconds), the Drive area (5000-5199), and what
+    // The files in groups after the enemies' 2700: an enemy's own extra objects (2702, F1641: a Gambler's die
+    // and card, a claymore, a Sorcerer's cubes), the Drive area (5000-5199), and what
     // was let go of from there (a drop makes 5000 29000 and 5001 15001, +50 a further drop, L148): a layout frees those.
     std::uintptr_t at[64], r = 0;
     std::uint64_t size[64];
