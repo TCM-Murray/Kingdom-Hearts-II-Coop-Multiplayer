@@ -1186,6 +1186,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1399 | 1/120 `trap_target_pos` (`exe+0x430350`) answers a vector the game reuses at `exe+0x756B48`: the target's body point, 100-200 above its place in bench runs. A target info built with `exe+0x3BEE60` on an enemy with part 0 makes it answer that enemy's point (other parts not tried). | two-copy bench, trap log, Thundaga | 2026-12-18 |
 | F1521 | The value `trap_attack_new` (2/10) returns can be the same as an earlier attack's: an attack can end with no `trap_attack_free` (2/13), and its value is given out again. Don't key a table on it alone. | two-copy benches: the 1000 Heartless, Final Xemnas | 2026-12-22 |
 | F1616 | The Volcano Lord (`B_AL100_FIRE`) makes his fireballs (`B_AL110`) with `trap_sysobj_appear(2043)`; their hits are attack 805. In one bench run Reflect blocked them on the friend's copy, and fireballs then hit the Volcano Lord himself. | two-copy bench `reflect_lords`, host log, stopped early; seen on screen | 2026-12-24 |
+| F1694 | On Critical (`exe+0x9ABD48` = 3) Sora's AP from levels counts x1.5 and each HP bonus is halved, rounded down (5 gives 2); a new game starts with 50 AP instead of 2. From level 18 to 19 his AP goes up by 3, on the other difficulties by 2. | two-PC run, both players' stats at levels 18 and 19; the code in Ghidra | 2026-12-28 |
 
 ### RCs and grabs
 
@@ -2569,6 +2570,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1571 | The collection's `config1525.dat` keeps the frame rate in the u8 at +0x1E: 1 is 60 FPS, 2 is 120 FPS. | two-copy benches with each value, the overlay's FPS in the films | 2026-12-24 |
 | F1683 | A Gummi enemy that died is freed by the second frame after its last step: its place then holds 0xEFACCAFE, the heap's fill for freed blocks. A hit written there lands in memory a new model can take. Fixed in our DLL. | two-copy bench late_hit, 40 hits logged in each game | 2026-12-27 |
 | F1685 | A hit written to a Gummi enemy freed two frames before crashes the game at `exe+0x1BEB6C` (read of 0x23, r8 332F0004): the damage and the white flash (8.0, 0x41000000) land on a new model's draw commands. The crash of the two-PC run is this one. Fixed in our DLL. | two-copy bench late_hit_old, forced; same address and registers as the two-PC run | 2026-12-27 |
+| F1695 | A Gummi enemy's place (+0x08) can be in map units: past 150,000 from the centre on routes 2 and 3, where the ships' path goes past 280,000. Our DLL's limit of 100,000 drops the Host's word on such an enemy, and most laser targets. | two-PC run: 37 of the Host's 39 volleys never reached the Client's screen | 2026-12-28 |
 ### Link, DLL runtime and crashes
 
 | # | Finding | How verified | Date |
@@ -3746,6 +3748,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The Gummi flight's heap:** (L2575): 0xCE0000 bytes, pointer at `exe+0x9A8780`; allocate `exe+0x19C2B0`, free `exe+0x19C470`, which fills the block with 0xEFACCAFE at once. The first blocks are the draw list (0x100000) and 0x200 draw items; with all in use `exe+0x19ED20` writes through null. Source: Ghidra, 2026-12-27. To verify: read a freed block on a bench.
 - **Reading a crash in the draw commands:** (L2576): in a crash at `exe+0x1BEB6C`, r8 is the failing command's tag, r9 the tag of the one before, rcx its address. Command 0x32F loads a bone matrix through `exe+0xAD77E8`, set by 0x32C (`exe+0x1BEAF0`) and 0x32E (`exe+0x1BEA80`). Adds to L146. Source: Ghidra and one crash log, 2026-12-27. To verify: the 16 bytes before rcx in another crash.
 - **The three characters in the Gummi hangar are 3D models:** (L2581): `WM_EX100` (Sora), `WM_EX020` (Donald) and `WM_EX030` (Goofy), with the room `WM_HANGAR`. `WM_EX100`'s model data is byte for byte normal Sora's `P_EX100` (228 bones). They have no `.mset` of their own, so where their motions come from isn't known. Source: game files, 2026-12-27. To verify: swap `WM_EX100`'s model and look at the ship select screen.
+- **The big enemy of Gummi routes 2 and 3:** (L2589): kind 0x4C1 (`G_EB110`, 8000 HP) flies its own path (`*(enemy+0x460)`, how far along at +0x1C). Its script counts the steps with +0x470 bit 5 (hit), flinches after 8 to 22, leaves at a set point and is removed at the path's end. Each game counts for itself. +0x1F8 bit 1: placed on the ship's rail. Source: Bdxio and Ghidra, 2026-12-28. To verify: +0x1C logged in both games.
 
 ### Link, DLL runtime and crashes
 

@@ -19,7 +19,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] A new game: NEW GAME, Co-op; the first save shows up in LOAD (CO-OP) (5.40).
 
 ## Anywhere
-- [ ] A puzzle piece: one of you takes it; in the other's game its crown goes too, with the message, and the journal counts it
+- [x] A puzzle piece: one of you takes it; in the other's game its crown goes too, with the message, and the journal counts it
   (both) (5.43).
 - [ ] A tutorial window closes for both once both have pressed (1.427).
 - [x] The Party menu: open together, the Host closes first, the Client can still close theirs (1.220).
@@ -96,9 +96,9 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] Skip the scene after Cerberus: both land at the Coliseum Gates at once, side by side (both) (5.51). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [x] With the 0.1.1 test zip only (the Alpha crashes there): Minnie's escort to its end, both parts (C) (1.477). [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
-| Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
+| Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [x] The pirate's High Counter right after Backshuffle (C) (1.293). |
 | Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). |
-| Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [ ] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). [ ] The Toy Factory's shooting game: the Client's hits score (C) (1.331). [ ] Oogie's broken bags are gone at once (C) (1.251). |
+| Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [x] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). [ ] The Toy Factory's shooting game: the Client's hits score (C) (1.331). [ ] Oogie's broken bags are gone at once (C) (1.251). |
 
 ## Twilight Town 2 to the 1000 Heartless
 | Part | Look at |

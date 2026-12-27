@@ -109,12 +109,12 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 99 saves. Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Progress
-**Progress: about 83%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-27).
+**Progress: about 83%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-28).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 90 | 6 | 1 |
-| P1 (changes what happens) | 263 | 79 | 16 |
+| P1 (changes what happens) | 266 | 76 | 17 |
 | P2 (looks or sounds, or rare) | 101 | 34 | 62 |
 
 ### Route checklist
@@ -133,9 +133,9 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played | ✅ story played |
 | 7 | Disney Castle (Minnie's escort) | ✅ story played | ✅ story played |
 | 8 | Timeless River (the Windows of Time, Pete) | ✅ story played | ✅ story played |
-| 9 | Port Royal 1 (Barbossa) | ✅ story played | ⬜ not tried |
+| 9 | Port Royal 1 (Barbossa) | ✅ story played | ✅ story played |
 | 10 | Agrabah 1 (Volcanic Lord and Blizzard Lord) | ✅ story played | ⬜ not tried |
-| 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played | ⬜ not tried |
+| 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played | ✅ story played |
 | 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played | ⬜ not tried |
 | | **Twilight Town 2 to the 1000 Heartless** | | |
 | 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played | ⬜ not tried |
