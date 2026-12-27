@@ -199,6 +199,9 @@ constexpr std::uintptr_t kSave = 0x9A98B0;        // the save in memory, starts 
 constexpr std::uintptr_t kSoraRecord = 0x9ABDA0;   // Sora's 0x114-byte character record (save+0x24F0, L121)
 constexpr std::uintptr_t kPartyEntry = 0x3E2E20;   // (world, -1 = this one) -> u8[4] party places & 0x1F, [3] the bench
 // The room's member objects: a u16 object id per party place value (exe+0x3E2E50 reads it; L2354).
+// Where the Bulky Vendor is, u8[5] for 05/08, 08/02, 06/07, 07/01, 0E/06: 0 not visited, 1 visited, 2 it is here, and then that
+// room's script loads its enemies instead of the ordinary ones (L2553).
+constexpr std::uintptr_t kVendorRooms = 0x2A25378;
 constexpr std::uintptr_t kCharObjects = 0x2A25300;
 
 // Stats.

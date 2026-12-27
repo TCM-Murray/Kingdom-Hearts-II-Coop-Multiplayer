@@ -57,7 +57,7 @@ constexpr std::uint8_t kRoomReadyBytes[] = {0x0F, 0xB6, 0x05, 0x41, 0x10, 0x5C, 
 constexpr std::uint32_t kLoadWaitReturns[] = {0x1528E4, 0x1528FF};  // the load task's two calls
 
 constexpr std::uint32_t kMagic = 0x4C32484B;  // "KH2L"
-constexpr std::uint16_t kVersion = 2;  // v2: the host's last exit
+constexpr std::uint16_t kVersion = 3;  // v3: the Bulky Vendor's rooms; v2: the host's last exit
 // kAckScene: an ACK from a friend whose own cutscene still runs; the host holds up to kOwnMoveMs longer for it.
 enum : std::uint8_t { kLoading = 1, kAck = 2, kNack = 3, kReady = 4, kGo = 5, kAckScene = 6 };
 #pragma pack(push, 1)
@@ -71,6 +71,7 @@ struct Packet {
     std::uint8_t world, room, door, pad2;
     std::uint16_t programs[3];
     std::uint8_t moveBack[10];  // LOADING: the host's game::kMoveBack
+    std::uint8_t vendor[5];     // LOADING: the host's game::kVendorRooms, before this load's room script reads it
 };
 #pragma pack(pop)
 
@@ -110,7 +111,10 @@ bool SameDestination(const Destination& a, const Destination& b) {
 void Send(std::uint8_t kind, std::uint16_t seq, const Destination& d) {
     Packet p {kMagic, kVersion, AvatarLinkBuild(), kind, 0, seq, d.world, d.room, d.door, 0, {}, {}};
     std::memcpy(p.programs, d.programs, sizeof(p.programs));
-    if (kind == kLoading) std::memcpy(p.moveBack, reinterpret_cast<const void*>(ExeBase() + game::kMoveBack), sizeof(p.moveBack));
+    if (kind == kLoading) {
+        std::memcpy(p.moveBack, reinterpret_cast<const void*>(ExeBase() + game::kMoveBack), sizeof(p.moveBack));
+        std::memcpy(p.vendor, reinterpret_cast<const void*>(ExeBase() + game::kVendorRooms), sizeof(p.vendor));
+    }
     AvatarLinkSendReliable(&p, sizeof(p));
 }
 
@@ -302,6 +306,16 @@ void TakeMoveBack(const Packet& p) {
     std::memcpy(ours, p.moveBack, sizeof(p.moveBack));
 }
 
+// TODO 1.465: each game draws at random where the Bulky Vendor is, and its room then has other enemies: the ones the friend's
+// game hadn't loaded stayed invisible there until its Drive Form ended.
+void TakeVendorRooms(const Packet& p) {
+    auto* ours = reinterpret_cast<std::uint8_t*>(ExeBase() + game::kVendorRooms);
+    if (std::memcmp(ours, p.vendor, sizeof(p.vendor)) == 0) return;
+    Log("load barrier: the Bulky Vendor's rooms: ours %u%u%u%u%u, the host's %u%u%u%u%u: taking the host's (load #%u)", ours[0],
+        ours[1], ours[2], ours[3], ours[4], p.vendor[0], p.vendor[1], p.vendor[2], p.vendor[3], p.vendor[4], p.seq);
+    std::memcpy(ours, p.vendor, sizeof(p.vendor));
+}
+
 void FriendOnLoading(const Packet& p) {
     Destination d {p.world, p.room, p.door, {p.programs[0], p.programs[1], p.programs[2]}};
     ULONGLONG now = GetTickCount64();
@@ -311,6 +325,7 @@ void FriendOnLoading(const Packet& p) {
         return;
     }
     TakeMoveBack(p);
+    TakeVendorRooms(p);
     g_fHaveSeq = true;
     g_fSeq = p.seq;
     g_fRun = run;
