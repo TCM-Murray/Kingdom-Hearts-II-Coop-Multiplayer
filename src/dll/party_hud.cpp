@@ -76,6 +76,7 @@ constexpr std::uint8_t kHudClearBytes[] = {0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D, 0
 constexpr std::uintptr_t kGaugeUpdate = 0x182730;
 constexpr std::uint8_t kGaugeUpdateBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xD9};
 constexpr std::uintptr_t kGaugeActor = 0x40, kGaugeHp = 0x30;  // the HP it read last (+0x2C: the one before a hit)
+// shortcut: the gauge's hit animation is taken as over after 30 frames; read the gauge's own state if a number still lags.
 constexpr int kHitFrames = 30;
 // The player's own gauge (vtable exe+0x5B2100) +8 update (lead 'The player's own gauge, its KO face and the low-HP
 // beep', disasm 2026-10-18): KO state from actor+0x9B8 bit 2 first, then the beep: dead -> stopped, else low HP ->

@@ -3337,6 +3337,7 @@ bool IsPlayerFormCall(int table, int index) {
 std::uint32_t g_playerCalls = 0;
 // Host: the friend is a die or card: its pose says so, or its capture call (1/242) went out under 2 s ago (the pose comes
 // a link's delay later, and never when its game refuses the capture). TODO 1.358, 1.419.
+// shortcut: a refused capture still counts for these 2 s; have the friend's game send the refusal if that ever shows.
 constexpr std::uint64_t kFormAnswerMs = 2000;
 constexpr std::uint32_t kFormCaptured = 12;  // trap_player_get_form's answer for a die or card (actor+0xDE0, F223)
 std::uint64_t g_formSent = 0;  // when the capture call went out, 0 once the pose agrees

@@ -756,7 +756,9 @@ bool KeptActCleared(int table, int index, const std::uint64_t* args) {
 // later, and its enemy, or our own copy of it, can still land a hit in between (Storm Rider's pass 35 to 85 ms
 // after the Slide press: its knock-back's landing then took over the Vertigo Toss, F871).
 std::uint64_t g_ourUseMs = 0;
-constexpr std::uint64_t kAnswerMs = 1000;  // an NPC's hit this soon after our RC on it is its answer (0.2 s, F1560)
+// shortcut: any hit by that NPC in this second counts as its answer (measured: 0.2 s, F1560); take the hit its RC's own
+// script makes if another hit is ever let through.
+constexpr std::uint64_t kAnswerMs = 1000;
 constexpr std::uint64_t kOurUseWaitMs = 400;  // the press, the way to the host, its hit's way back, the playback delay
 // Our mash (TODO 1.395, your pick 2026-12-08): presses of one command, each within kOurUseWaitMs of the last, count as
 // one press for the host's hit mark; its first press's packet number.
