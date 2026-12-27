@@ -30,6 +30,8 @@ bool MotionMirrorHostOnly(std::uintptr_t attack);
 // The copy `actor` plays a motion from another file the peer's game sent, or the cast motion of the peer's spell we
 // cast on it: true = leave its motion alone this frame. peerOtherBank / peerMotion: the peer's pose for it ("a
 // motion from another file" / its motion id).
+// The copy `actor` plays a motion of the other player's Limit that we gave it (its capture bit is no enemy's: grab_sync.cpp).
+bool MotionMirrorInLimit(std::uintptr_t actor);
 bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion, float peerTime = -1.0f);
 // Our board (a skateboard) carries the copy now: the other player rides it, so it isn't ours to take (TODO 1.268).
 bool MotionMirrorRidden(std::uintptr_t board);

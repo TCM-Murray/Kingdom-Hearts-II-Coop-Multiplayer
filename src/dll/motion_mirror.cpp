@@ -3385,6 +3385,14 @@ bool MotionMirrorHostOnly(std::uintptr_t attack) {
     return false;
 }
 
+bool MotionMirrorInLimit(std::uintptr_t actor) {
+    std::uintptr_t bank = 0;
+    if (!g_on || !actor || !ReadAny(actor + game::kActorMotionBank, &bank) || !bank) return false;
+    for (const Kept& k : g_kept)
+        if (k.limit && k.actor == actor && k.bank == bank) return true;
+    return false;
+}
+
 bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion, float peerTime) {
     if (!g_on || !actor) return false;
     for (Kept& k : g_kept) {

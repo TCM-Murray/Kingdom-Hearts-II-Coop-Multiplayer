@@ -42,6 +42,8 @@
 // friend's copy, and the host's Sora stayed over a part that had just gone. Now the other Sora goes to the same
 // place too and is set idle as the script does with the player: the host's own Sora in the host's game when the
 // copy was placed, and the friend's Sora (sent, "arena place") either way, since the friend's game swaps its parts too.
+// Pete's last fight and Data Zexion's book place the player with trap_obj_reset_pos instead (TODO 1.480, F1670). A Sora in
+// its own Limit is placed but not set idle: the script doesn't idle the player, and the Limit goes on.
 // Held place (TODO 1.89; your pair bench 2026-10-17: Data Xigbar's sniper reaction command played on the friend's
 // Sora where it stood, not on his bullet): what moves the held copy in the host's game isn't one of the calls above
 // (no place or attach was sent). So while an enemy's grab holds the copy, the host sends where the copy is drawn
@@ -458,6 +460,7 @@ std::uint32_t g_victimRoom = 0, g_victimEpoch = 0, g_victimDropLogs = 0;
 bool g_trace = false;
 // Test (KH2COOP_GRAB_HOLD_CAMERA=0): the grab's scene camera and flashes also run in the host's game.
 bool g_holdCamera = true;
+bool g_oldArena = false;  // bench only, KH2COOP_TEST_OLD_ARENA=1: the rules before TODO 1.480 and 1.481
 // Friend: an enemy the host runs grabs no Sora with its own script here (RefuseOwnGrab); KH2COOP_SCRIPT_GRAB_GUARD=0: off.
 bool g_scriptGrabGuard = true;
 bool g_scriptGrabEnd = true;  // KH2COOP_SCRIPT_GRAB_END: a refused grab's one-shot script run ends there (TODO 1.197)
@@ -510,6 +513,16 @@ bool StillGrabbed(std::uintptr_t a) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// Host: an enemy holds the friend's copy. The capture bit alone isn't one while the copy plays the friend's own Limit, whose
+// motions have it too (F1674): the friend's Sora stood stuck after its Trinity, held by a grab that never was (TODO 1.481).
+bool CopyGrabbed(std::uintptr_t copy) {
+    if (!StillGrabbed(copy)) return false;
+    std::uintptr_t hook = 0;
+    std::uint32_t parent = 0;
+    return (ReadAny(copy + game::kActorHook, &hook) && hook) || (ReadAny(copy + game::kActorParent, &parent) && DecodeHandle(parent)) ||
+           g_oldArena || !MotionMirrorInLimit(copy);
 }
 
 bool Queue(Event e) {
@@ -973,11 +986,17 @@ void GrabSyncMotionSet(std::uintptr_t actor, int motion, float* blendFrames) {
 
 namespace {
 
+// Our Sora still plays the grab's motion; not one of its own running Limit, which has the bit too (TODO 1.481).
+bool InGrabMotion(std::uintptr_t sora) {
+    return (ReadAt<std::uint32_t>(sora + game::kActorMotionFlags) & kCaptured) &&
+           (g_oldArena || !PuppetOurLimitRunning() || ReadAt<std::uintptr_t>(sora + game::kActorMotionBank) == g_captureBank);
+}
+
 void EndStuckGrab() {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t sora = ReadAt<std::uintptr_t>(exe + game::kListHead);
     if (!sora) return;
-    bool captured = (ReadAt<std::uint32_t>(sora + game::kActorMotionFlags) & kCaptured) != 0;
+    bool captured = InGrabMotion(sora);
     int form = PuppetDriveForm();
     const char* when = g_freeStep == 1 ? "half a second after set idle" : "at the let go";
     Log("grab sync: our Sora %s: grab motion %d, attached %d, hook %d, motion %d, motion file %s, Drive Form %d", when,
@@ -2000,7 +2019,7 @@ void Apply(const Event& e) {
                 float v[4];
                 std::memcpy(v, e.v, sizeof(v));
                 reinterpret_cast<PFN_Vec>(exe + game::kPlace)(sora, v);
-                IdleUnlessCarpet(sora, "our Sora placed in the changed arena");
+                if (!PuppetOurLimitRunning()) IdleUnlessCarpet(sora, "our Sora placed in the changed arena");
                 break;
             }
             case kOpAttach: {
@@ -2061,7 +2080,7 @@ void Apply(const Event& e) {
                     }
                     // Still in the grab motion (no idle came): freed now, not a frame later, or that frame with no held
                     // place shows our Sora at the motion's anchor (F492).
-                    if (ReadAt<std::uint32_t>(sora + game::kActorMotionFlags) & kCaptured) FreeGrabMotion(sora);
+                    if (InGrabMotion(sora)) FreeGrabMotion(sora);
                     // Only the body that flew: Luxord's fly, then his die or card in its place (code review)
                     else if (g_flown && sora == g_flownOn && !StandInWeAreCaptured())
                         IdleUnlessCarpet(sora, "our Sora, still flying at the let go (no idle came)");
@@ -2376,6 +2395,7 @@ void GrabSyncInit(bool host) {
     g_attachGuard = EnvInt("KH2COOP_ATTACH_GUARD", 1) == 1;
     g_heldOffset = EnvInt("KH2COOP_HELD_OFFSET", 1) == 1;
     g_testShotWait = EnvInt("KH2COOP_TEST_SHOT_WAIT", 0);
+    g_oldArena = EnvInt("KH2COOP_TEST_OLD_ARENA", 0) == 1;
     g_testOffCarpet = EnvInt("KH2COOP_TEST_COPY_OFF_CARPET", 0);  // TODO 1.315's forced runs
     g_releaseNoBlend = EnvInt("KH2COOP_RELEASE_NOBLEND", 1) == 1;
     g_scriptGrabGuard = EnvInt("KH2COOP_SCRIPT_GRAB_GUARD", 1) == 1;
@@ -2422,7 +2442,7 @@ bool ArenaCall(int index, const std::uint64_t* args) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     if (team != 2 && team != 3 && !WorldSyncIsNpc(by)) return false;
-    if (index != 148) {
+    if (index != 148 && index != 153) {
         g_arenaFrame = g_frame;
         g_arenaBy = by;
         return false;
@@ -2463,7 +2483,7 @@ void SendParkedArena() {
             float v[4];
             std::memcpy(v, p.e.v, sizeof(v));
             reinterpret_cast<PFN_Vec>(ExeBase() + game::kPlace)(ours, v);
-            IdleUnlessCarpet(ours, "our Sora placed in the changed arena");
+            if (!PuppetOurLimitRunning()) IdleUnlessCarpet(ours, "our Sora placed in the changed arena");
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         Log("grab sync: %s changed the arena and placed the friend's copy at (%.0f, %.0f, %.0f): our Sora placed there "
@@ -3296,7 +3316,7 @@ void ScriptPlace(const std::uint64_t* args) {
     e.netId = WorldSyncNetIdOf(by, &instance);
     e.instance = instance;
     e.op = kOpScriptPlace;
-    if (g_grab && StillGrabbed(copy)) {  // not g_grab alone: it stays up kQuietFrames after the copy is free
+    if (g_grab && CopyGrabbed(copy)) {  // not g_grab alone: it stays up kQuietFrames after the copy is free
         g_placeParked = false;  // an older one this frame is out of date
         Queue(e);
         if (Logs())
@@ -4182,13 +4202,14 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         return false;
     }
     if (index == 18) ArenaRide(args);  // a script carrying the Sora it just placed (TODO 1.366); the copy's below
-    if (index == 36 || index == 37 || index == 148) {
+    if (index == 36 || index == 37 || index == 148 || index == 153) {
         if (index == 148) {  // on a party member, never a Sora: not one of the two below
             PartyWarpPlace(args);
             RideEndPlace(args);
         }
-        if (!ArenaCall(index, args) && index == 148) ScriptPlace(args);  // never both for one call
-        return false;
+        const bool arena = !(g_oldArena && index == 153) && ArenaCall(index, args);
+        if (!arena && index == 148) ScriptPlace(args);  // never both for one call
+        if (arena || index != 153) return false;        // a 1/153 with no parts swapped is a grab's place: below
     }
     // trap_camera_reset, or trap_camera_cancel(flag) (Beast 05/03 and Data Luxord end their scene camera with it: the
     // friend's camera stayed, TODO 1.120 / 1.170), by the one whose camera went to the friend, or by a friend's script
@@ -4456,7 +4477,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     }
     // A turn of a copy no grab holds yet: parked for this step's grab call, after its place (QueueParkedPlace); a
     // turn with no grab after it stays ours, as before.
-    if (index == 1 && !(g_grab && StillGrabbed(copy))) {
+    if (index == 1 && !(g_grab && CopyGrabbed(copy))) {
         g_parkedDir = e;
         g_parkedDirMs = AvatarLinkNowMs();
         g_dirParked = true;
@@ -4465,7 +4486,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     // A friend's script's camera alone isn't a grab, nor is one the enemy starts for the copy as its player.
     if (e.op != kOpDetach && !friends && !forCopy && !launch && !bothOnly) {
         // its place made just before, as the grab takes the copy (a capture or attach, or the copy hooked): first
-        if (index == 29 || index == 18 || StillGrabbed(copy)) QueueParkedPlace();
+        if (index == 29 || index == 18 || CopyGrabbed(copy)) QueueParkedPlace();
         StartGrab(grabber);
     }
     Queue(e);
@@ -4495,6 +4516,16 @@ int GrabSyncLastHooked(std::uintptr_t grabber) {
     return 0;
 }
 
+namespace {
+// The capture bit of a grab still playing on that player. Its own Limit's motions set the bit too (F1674): after one grab in
+// the room, every later Limit read as held by that boss, which took no reaction and no last hit from it (TODO 1.481).
+bool CaptureShows(std::uintptr_t player, bool copy) {
+    std::uint32_t flags = 0;
+    return ReadAny(player + game::kActorMotionFlags, &flags) && (flags & kCaptured) &&
+           (g_oldArena || !(copy ? MotionMirrorInLimit(player) : PuppetOurLimitRunning()));
+}
+}  // namespace
+
 int GrabSyncHolding(std::uintptr_t enemy) {
     if (!g_on || !g_host || !enemy) return 0;
     __try {
@@ -4505,7 +4536,7 @@ int GrabSyncHolding(std::uintptr_t enemy) {
             if (!player) return 0;
             if (ReadAt<std::uintptr_t>(player + game::kActorHook) != 0) return v.copy ? 2 : 1;
             // Its hook ended, a capture it started still plays (F749): it holds that player until the capture ends.
-            if (g_capturedBy[v.copy] == enemy && (ReadAt<std::uint32_t>(player + game::kActorMotionFlags) & kCaptured)) {
+            if (g_capturedBy[v.copy] == enemy && CaptureShows(player, v.copy)) {
                 if (GetTickCount64() - g_heldByCaptureLog >= 1000 && (g_heldByCaptureLog = GetTickCount64()))
                     Log("grab sync: %s holds %s by its capture (hook ended, motion %d)", Model(enemy),
                         v.copy ? "the friend's copy" : "our Sora", ReadAt<std::int32_t>(player + game::kActorMotion));
@@ -4538,8 +4569,7 @@ bool GrabSyncCapturing(std::uintptr_t enemy, bool copy) {
     if (!g_on || !g_host || !enemy) return false;
     ClearVictimsOnRoomChange();
     const std::uintptr_t player = copy ? PuppetCloneActor() : ReadExe<std::uintptr_t>(game::kListHead);
-    std::uint32_t flags = 0;
-    return player && g_capturedBy[copy] == enemy && ReadAny(player + game::kActorMotionFlags, &flags) && (flags & kCaptured);
+    return player && g_capturedBy[copy] == enemy && CaptureShows(player, copy);
 }
 
 namespace {
@@ -4598,7 +4628,7 @@ bool GrabSyncCopyHookedBy(std::uintptr_t actor) {
 bool GrabSyncCopyHeldBy(std::uintptr_t actor) {
     if (!g_on || !g_host || !actor || !g_grab || g_grabber != actor) return false;
     std::uintptr_t copy = PuppetCloneActor();
-    return copy && StillGrabbed(copy);
+    return copy && CopyGrabbed(copy);
 }
 
 bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float out[8], std::int32_t* motion) {
@@ -4756,7 +4786,7 @@ bool GrabSyncOurSoraHeldBy(std::uint16_t netId, std::uint16_t instance) {
 bool GrabSyncCopyHeld() {
     if (!g_on || !g_host || !g_grab) return false;
     std::uintptr_t copy = PuppetCloneActor();
-    return copy && StillGrabbed(copy);
+    return copy && CopyGrabbed(copy);
 }
 
 // Friend (TODO 1.456): the last place the host's script gave the players in this load of its room. The room's own start has no
@@ -4830,6 +4860,7 @@ void GrabSyncAfterUpdate(std::uintptr_t actor) {
             Log("grab sync: the room reloaded: our ride state dropped (own place %d, flown %d, direction %d)",
                 g_ownPlaceOurs, g_flown, g_dirSet);
         room = RoomNow(), epoch = live::RoomEpoch(), g_ownPlaceOurs = 0, g_rideSpeed = 0.0f, g_flown = false, g_dirSet = false;
+        g_captureBank = 0;  // its file may be gone, and another's at that address
     }
     if (g_ownPlaceOurs == 3 && g_frame - g_ownPlaceOursFrame > kJumpMaxFrames) {  // its let go lost (code review)
         g_ownPlaceOurs = 0, g_flown = false, g_dirSet = false;
@@ -5029,7 +5060,7 @@ void GrabSyncFrame() {
         EndDownedRide(copy);
         if (g_grab) {
             Trace(copy);
-            bool held = copy && StillGrabbed(copy);
+            bool held = copy && CopyGrabbed(copy);
             // A jump follow (kBothJumps): both games play the same captures from the same teleport, so held places
             // only pulled the friend's landing back to the copy's of 2-3 frames before (its stutter, your look
             // 2026-12-03); its own game moves it, and the follower's side step went with its facing (JumpFollowRepeat).
