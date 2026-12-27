@@ -397,6 +397,32 @@ bool ReadsGoneEffect(const TrapName& name, std::uint64_t* args) {
     return true;
 }
 
+// GitHub issue 9: Minnie's and King Mickey's light balls make attacks in a loop that waits only while their own effect
+// plays. With it ended under them (world mirror's EndOwnTwin, OwnStartRunsAlone) the loop never ends and fills the memory.
+// Past the limit 2/10 answers 0, the game's own answer with no memory left: both scripts leave by it and clean up.
+constexpr int kMostAttacks = 64;    // by one thread in one frame; no counted loop in the game's scripts goes over 12
+std::uintptr_t g_attackThread = 0;  // only compared
+int g_attacksByThread = 0;          // cleared each frame, and when that thread's record is made again
+std::uint32_t g_attacksRefused = 0;
+
+bool RefusesAttack(const TrapName& name, std::uint64_t* args) {
+    if (name.table != 2) return false;
+    // 2/38 writes through its attack unchecked (exe+0x432599); the only such call the two loops make on none
+    if (name.index == 38) return !DecodeHandle(static_cast<std::uint32_t>(args[0]));
+    if (name.index != 10) return false;
+    const std::uintptr_t thread = WorldCensusScriptThread();
+    if (g_attackThread != thread) g_attackThread = thread, g_attacksByThread = 0;
+    if (++g_attacksByThread <= kMostAttacks) return false;
+    args[0] = static_cast<std::uint64_t>(kTagAddr) << 32;
+    if (g_attacksRefused++ < 20) {
+        char by[64];
+        Name(ScriptActor(), by, sizeof(by));
+        Log("world census: %s's script made %d attacks in one frame: no more in it (%u refused so far)", by, kMostAttacks,
+            g_attacksRefused);
+    }
+    return true;
+}
+
 // TODO 1.322 research (KH2COOP_CALLBACK_CENSUS=1; the friend's game only): every script call a host-run enemy's own
 // script still makes in our game (one brain skips its brain), by model, call and where it ran from: a motion callback
 // (script event 0x11), an effect callback (0x10), another script event run at once (exe+0x3E1840), or a thread (its
@@ -566,6 +592,7 @@ void Called(int k, std::uint64_t* args) {
         AggroEffectEnded(static_cast<std::uint32_t>(args[0]), name.index);
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
     if (ReadsGoneEffect(name, args)) return;  // 0/50, 0/53, 0/54 on an effect that is gone (TODO 1.295, 1.298)
+    if (RefusesAttack(name, args)) return;  // 2/10 in an endless loop, and 2/38 on no attack (GitHub issue 9)
     if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
         std::uintptr_t rider = ActorOf(args[0]), vec = DecodeHandle(static_cast<std::uint32_t>(args[1]));
         std::uint32_t bits = static_cast<std::uint32_t>(args[2]);  // the speed's float bits, as the game reads them
@@ -1625,6 +1652,7 @@ void WorldCensusInit() {
 // Host: a script thread's record is made (again): an older note of it is of an ended thread. Every kind of thread takes its
 // record from the same store, plain ones too (0/9: Data Roxas's stolen Keyblades' swings), which nothing notes.
 void WorldCensusThreadMade(std::uintptr_t thread) {
+    if (g_attackThread == thread) g_attacksByThread = 0;
     for (CallbackThread& t : g_cbThreads)
         if (t.thread == thread) t = {};
 }
@@ -1654,6 +1682,7 @@ void WorldCensusScriptEventEnd() {
 }
 
 void WorldCensusFrame() {
+    g_attacksByThread = 0;
     if (g_healTrace) HealTraceFrame();
     if (g_fxCountOn) FxCountFrame();
     if (g_cbCensus) {  // TODO 1.322 research: every 30 s and at each room change

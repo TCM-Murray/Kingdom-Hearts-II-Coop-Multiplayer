@@ -2189,7 +2189,8 @@ void WorldMirrorHideEffect(std::uintptr_t actor, std::uint64_t result) {
     }
     std::uint32_t flags = 0;
     if (!OwnStartRunsAlone(actor, fx) || g_testOwnFx || !ReadAny(fx + kEffectFlags, &flags) || (flags & 1)) return;
-    // Over 1 frame, with no kill, as EndOwnTwin's: its script finds it ended at its next look and makes no attack.
+    // Over 1 frame, with no kill, as EndOwnTwin's: its script finds it ended at its next look and makes no attack (one that
+    // goes on making them: world_census.cpp's RefusesAttack).
     std::uint64_t args[16] = {kTagAddr | h, kTagFloat | 0x3F800000u, kTagInt};
     const auto end = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(0, 52));
     if (!end) return;
