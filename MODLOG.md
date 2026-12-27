@@ -7345,3 +7345,10 @@ You: "build those three fixes, including the save backup, and run this list of b
   - **Debt:** lines 63,580 (+100 since the night), `__try` 393, hooks 206, `shortcut:` 84, private `Read` 0, no copied address.
   - Not committed: all twelve fixes and their benches (two PCs first); patches in `build/s126/patches/`.
   - Touched: TODO 1.465, 1.468, 1.471 to 1.476, 1.477 and 7.11 new, 'What's next', 'Where we are'; VERIFIED_OFFSETS F1662, F1663 to F1666 new, L2553, L2560, L2562, L2563 new, row `exe+0x2A25378`; DECISIONS; SECOND_RUN; LIVENESS_INVENTORY; README's counts. Next numbers: F1667, L2564, session 127.
+- **The eight benches for issues 8 and 9 (11:29 to 11:43, two pairs; your OK "Run them. Make them dual if possible"), new DLL `329a715e7de2`.**
+  - Minnie's escort, nobody presses, 240 s each: 0C/02 (pids 22160, 47368) and 0C/00 (28588, 15764) PASS. In each the Client ran 40 ends of her light ball and the guard stopped her loop 20 times; the release crashed at the first loop.
+  - With the RCs and both god modes off: the first run (60708, 60504) held, but its RC was NOT TESTED: the Host stood 211 from Minnie and 391 needs over 300 (F1667). Run again (done 11:48) with the Host moved away, nothing else changed (48248, 49540): PASS, the Client's 391 pressed 7 times, 6 run by the Host, guard 2. Her enemies die in about 25 s there, so few balls. 381 'Faith' and 253 'Finish' weren't used on the new version.
+  - `xaldin_barrier` PASS (his barrier still ends with the Host's, guard 0); `fx_sync1 --forms 3 --specials` PASS (guard 0 in both games).
+  - Issue 8: `test_roles.py old_ini` on the release FAIL as expected (Play Style never opens), on the new DLL PASS; `no_ini_new` PASS.
+  - You answered both issues yourself (8: delete the old file; 9: `TWIN_END=0` on both PCs until the fix).
+  - Touched: TODO 1.477, 7.11, 'What's next'; VERIFIED_OFFSETS F1665, F1667 new. Next numbers: F1668, L2564, session 127.
