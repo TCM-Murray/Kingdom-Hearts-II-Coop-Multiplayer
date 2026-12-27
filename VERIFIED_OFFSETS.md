@@ -1090,7 +1090,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1666 | With no memory left 2/10 `trap_attack_new` (`exe+0x432250`) answers 0, and 2/38 `trap_attack_set_hit_callback` (`exe+0x432560`) writes through it unchecked: a crash at `exe+0x432599`, writing address 0x98. | Client's crash log, two-copy bench, 0C/02 | 2026-12-27 |
 | F1667 | Minnie's command 391 'Call Over' (`N_DC010_BTL`, collision group 8) is on only while the player she targets is more than 300 units away. With the Host 211 away it was never offered to the Client, 1,200 away. | three two-copy benches, 0C/02, and her script | 2026-12-27 |
 | F1676 | 1/153 `trap_obj_reset_pos` sets bit 0x200000 of `actor+0x120` and writes the place at `+0x670`. | two-PC run, Host script call log, four calls | 2026-12-27 |
-
+| F1690 | 1/250 `trap_status_set_lockon_ratio(ratio)` is called by 13 object scripts. In Barbossa's fight `B_CA000` sets 0.3 at its start and `B_CA010` sets 1 as it dies; Genie Jafar `B_AL020` sets 0.8, 3 and 0.8. The Client never got `B_CA010`'s 1 or the 3: our DLL doesn't send this call. | Host and Client script call logs of both fights; a scan of all .mdlx scripts | 2026-12-27 |
 
 ### Hits, damage, spells and stats
 
@@ -2850,6 +2850,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **King Mickey's light ball has Minnie's loop:** (L2562): `P_EX200` and `P_EX220` (one script; effect 2, attack 1151, 150 frames) make attacks without end if the ball's effect ends early, as in F1665. No third script of the game's 747 has such a loop. Source: decoded scripts, 2026-12-27. To verify: end the effect early in a Mickey rescue.
 - **Attack calls that don't check their attack:** (L2563): 2/12 (`trap_attack_set_pos`), 2/19 (`exe+0x4329E0`), 2/22 (`exe+0x432A90`), 2/29 and 2/39 use the attack handle unchecked, as 2/38 does (F1666). 2/11 and 2/62 check it. Source: Ghidra, 2026-12-27. To verify: a script that calls one with 0.
 - **The 'party leaves' flag:** (L2566): 1/204 (`exe+0x430860`) sets and 1/205 (`exe+0x430870`) clears bit 0x80 of `exe+0x2A11400`; scripts read it with 1/206. Only `B_MU120`, `B_NM000`, `N_EX760_BTL` and `N_EX760_BTL_WILLY` set it. Likely it sends Donald and Goofy away and back. Source: Ghidra and a sweep of all scripts, 2026-12-27. To verify: watch both at Pete's changes in a one-player run.
+- **Where the lock-on range is kept:** (L2587): 1/250 (`exe+0x4308D0`) goes to `exe+0x3ABD60(ratio)`: f32 `exe+0x2A1141C` = the ratio, f32 `exe+0x2A11420` = the ratio times the `sstm` table's LockOnRange. `exe+0x3ABD80(range)` writes the range alone. `exe+0x3ABAB0` puts the ratio back to 1, likely as a room loads. Source: Ghidra, OpenKH's sstm names, 2026-12-27. To verify: read both in a `barbossa` bench.
 
 ### Hits, damage, spells and stats
 
