@@ -111,7 +111,7 @@ DIRECT_COPY=1
 INSTALL = """KH2 Coop {version}: online co-op for two players (build {build})
 =====================================================================
 
-The first Alpha: Kingdom Hearts II Final Mix's story for two players, each on their own
+An Alpha: Kingdom Hearts II Final Mix's story for two players, each on their own
 PC. The Host plays Sora, the Client plays Roxas, and each sees the other in the party
 beside Donald and Goofy. Both players use these same files.
 An Alpha is a test version: expect bugs, save often, and see "Known limits" below.
@@ -175,7 +175,9 @@ Your saves
 - LOAD (CO-OP) and a Co-op NEW GAME use the co-op save file, with the mod on. It is
   KHIIFM_WW.png in your Documents: "My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop".
   Its list starts empty: your normal saves aren't in it. Copy it somewhere now and then:
-  that is your backup. It only works with your own Steam account.
+  that is your backup. It only works with your own Steam account. KHIIFM_WW.bak beside it holds
+  your saves as they were before the last time you played: if KHIIFM_WW.png is ever damaged,
+  move it away and give the .bak its name.
 - LOAD and a Single Player NEW GAME are plain KH2 with your normal Steam saves, the mod off.
   Co-op never writes to those.
 
@@ -196,25 +198,26 @@ Known limits
   Join Game again first, on the title screen. Or pick Continue Alone.
 
 New in this version
-- The first Alpha. It doesn't link with the test versions before it: everyone needs
-  this one, with the build number at the top of this file (F3 shows it in the game).
-  Coming from a test version: remove its "KH2 Coop" from Mods Manager's list first, and
-  delete the kh2coop.ini next to "KINGDOM HEARTS II FINAL MIX.exe" (it would win over this one).
-- Mods Manager installs the zip as it is, settings included.
-- The download holds none of the game's files any more: the first start makes them from your
-  own copy, inside the game, and shows how far it is.
-- The Mushroom XIII challenges are played together: they start once both players have used the
-  RC on the same Mushroom (the first one waits, free to move), with one score for both and a
-  record in each save. The last Mushroom is each player's own.
-- After a skipped scene the Client no longer ends up in another room while the Host waits on
-  a black screen (after Cerberus, and before the 1000 Heartless, for example).
-- Roxas's hair, eyes and pendant no longer float in some cutscenes (this needs the Build).
-- The gold crown on the Host's Sora is gone: with Roxas there, nobody needs it to tell the
-  two apart. It comes back by itself where Roxas can't be shown, and the three Proofs still
-  give Sora his own.
-- About 50 fixes: among them Luxord's card games, Marluxia, Data Roxas, a knocked-out player
-  who stayed stuck, chests that closed again, pausing or Retry in Atlantica's songs, and
-  games that waited for each other for good after the connection dropped for a moment.
+- It doesn't link with 0.1.0: both players need this one, with the build number at the top of
+  this file (F3 shows it in the game), and both click Build.
+- Minnie's escort in Disney Castle no longer crashes the Client's game.
+- A Gummi mission no longer crashes a game when a hit lands on an enemy already gone.
+- When a boss changes the scenery (Pete in Timeless River, Data Zexion), both players are moved
+  there, and the Client no longer gets stuck if it was in a Limit.
+- A boss waits for the Client's Limit too before a big move, if the Client is the one he's after.
+- Phil's training counts the orbs the Client picks up, and the Client's third attack in Wild
+  Dance (Demyx's dancers) comes.
+- The game no longer freezes when Mickey comes to the rescue while the Blizzard Lord holds
+  Donald, Goofy or Aladdin in ice.
+- NEW GAME always asks for the Play Style, and an old kh2coop.ini next to "KINGDOM HEARTS II
+  FINAL MIX.exe" that doesn't say how to connect is left out. One that does still wins over
+  the mod's own: delete it.
+- The co-op saves are written more safely, and the file from before you played is kept
+  beside them (see "Your saves").
+- In the rooms the Bulky Vendor visits, both players meet the same enemies.
+- A chest's item is no longer lost or given twice when the Client loads another save right after.
+- Smaller fixes: the Client left lying on the floor after a Retry, enemies made before their
+  files are loaded, and a player who closes the game and comes back.
 
 Your own settings (kh2coop_player.ini)
 It sits next to "KINGDOM HEARTS II FINAL MIX.exe" (Steam > KH 1.5+2.5 > right click > Manage >
