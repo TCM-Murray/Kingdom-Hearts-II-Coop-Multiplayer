@@ -1,6 +1,6 @@
 """Build kh2coop.dll and install it as the "KH2 Coop" OpenKH mod.
 
-Usage: py tools/deploy.py
+Usage: py tools/deploy.py [--build-only]   (--build-only: for package_friend.py, nothing is installed in the game)
 
 The mod's own files (package_friend.py's mod_files: the DLL, the tool that makes the game's files, mod.yml...) go to two places:
   1. <openkh>/mods/kh2/KH2-Coop/      the mod source; Mods Manager "Build" copies it from here
@@ -15,6 +15,7 @@ import hashlib
 import pathlib
 import shutil
 import subprocess
+import sys
 
 from package_friend import NAME, mod_files
 
@@ -36,6 +37,8 @@ shutil.copy2(dll.with_suffix(".pdb"), symbols / "kh2coop.pdb")
 (ROOT / "build" / "deployed.txt").write_text(hashlib.sha256(dll.read_bytes()).hexdigest(), encoding="utf-8")
 
 subprocess.run(["dotnet", "build", ROOT / "tools" / "make_roxas", "-c", "Release", "-v", "q", "--nologo"], check=True, stdout=subprocess.DEVNULL)
+if "--build-only" in sys.argv:
+    raise SystemExit(0)
 
 mods, built = OPENKH / "mods" / "kh2", OPENKH / "mod" / "kh2"
 # KH2-Coop: the folder the zip's install makes. "KH2 Coop": the one copied by hand before 2026-12-25, as long as only that is there.

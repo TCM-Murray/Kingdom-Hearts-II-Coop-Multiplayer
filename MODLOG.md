@@ -7352,3 +7352,11 @@ You: "build those three fixes, including the save backup, and run this list of b
   - Issue 8: `test_roles.py old_ini` on the release FAIL as expected (Play Style never opens), on the new DLL PASS; `no_ini_new` PASS.
   - You answered both issues yourself (8: delete the old file; 9: `TWIN_END=0` on both PCs until the fix).
   - Touched: TODO 1.477, 7.11, 'What's next'; VERIFIED_OFFSETS F1665, F1667 new. Next numbers: F1668, L2564, session 127.
+- **The 0.1.1 test zip (your "Yes, make the 0.1.1 test zip"): build `4e4286045839`, `dist/KH2-Coop.zip`, a copy in `dist/versions/0.1.1-4e4286045839/`.** Not installed on this PC, nothing published; the release's zip is kept in `dist/versions/0.1.0-f54057e4911c/`.
+  - `tools/deploy.py --build-only` is new: it builds and leaves the note `package_friend.py` asks for, and installs nothing.
+  - All twelve fixes were reviewed together first (four reviewers, two that tried to refute them; `build/s126/review12/result.json`). Nothing that stops the zip. Two findings held, both minor:
+    - (1) 1.472 gave a grab's other orders fewer places than the release: with 128 messages waiting its start was refused (seen in the Data Luxord bench on the broken link, 10:45:29.330). Corrected: the mirrors leave the last 32 places free, a grab's orders the last 8 (`kLetGoSlots`), the let go none. New check in `reliable_test`, PASS. Not benched in the game: below 128 waiting messages nothing changes.
+    - (2) A write error in the last 80 KB of a co-op save garbles the game's own system record, as in the release; no save is lost (F688). Left as it is.
+  - The benches ran on `2dd1faf8dfe6` and `329a715e7de2`. A build with only the version changed was the same in every section but `.rdata` (16 bytes: the version, two time stamps); then came correction (1).
+  - `INSTALL.txt`: 'New in this version' rewritten for 0.1.1, the `.bak` explained. The zip has the same 25 files; private data: none. `PrepareFiles.dll` differs only by its rebuild.
+  - Not committed: the fixes, the version number and the guide (they go with the release). Touched: TODO 1.472, 'What's next'; SECOND_RUN.

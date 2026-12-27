@@ -11,6 +11,8 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [ ] Both have the Alpha `0.1.0`, build `f54057e4` (F3 shows both; the ones before are also `0.1.0`, but another build): the old "KH2 Coop"
   removed from Mods Manager's list, `KH2-Coop.zip` installed with the green +, ticked, Build (7.6). The friend also deletes the `kh2coop.ini` next to the game's exe.
+- [ ] For the lines that say "With the 0.1.1 test zip": both have `0.1.1`, build `4e428604` (F3 shows both), installed over the Alpha with the
+  green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
