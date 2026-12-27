@@ -301,7 +301,7 @@ constexpr int kKillFrames = 90;           // how long a kill waits for an enemy 
 constexpr int kMaxLostKillLogs = 40;      // a session
 constexpr int kOwnKillFrames = 120;       // how long a kill of ours can still turn out to be the other game's too
 constexpr int kMaxTracked = 512, kMaxKindIds = 0x1000;  // the most seen at once is about 75; kinds reach 0x593
-constexpr int kLiveFrames = 2;            // an enemy whose step ran this long ago still counts as there
+constexpr int kLiveFrames = 2;            // for compares of an enemy's address only: to read or write it, LiveEnemy
 constexpr int kTrackStaleFrames = 120;    // then its entry can be given to a new enemy
 constexpr int kMaxHits = 24;              // enemies hit in one message
 constexpr int kHitEvery = 6;              // frames between hit messages
@@ -578,7 +578,7 @@ std::int32_t g_scoreOut = 0;  // points of ours the other game hasn't heard abou
 int g_scoreFrames = 0;
 PendingKill g_own[kMaxKills] = {};  // kills we just told the other game about, with the points each gave
 int g_ownCount = 0;
-int g_statEnemies = 0, g_statAimed = 0, g_statSent = 0, g_statDone = 0, g_statBoth = 0, g_statLost = 0, g_statFull = 0, g_statPeak = 0, g_statDiffer = 0, g_statHitsSent = 0, g_statHitsDone = 0, g_statHitsLost = 0, g_statFollowMotion = 0;
+int g_statEnemies = 0, g_statAimed = 0, g_statSent = 0, g_statDone = 0, g_statBoth = 0, g_statLost = 0, g_statFull = 0, g_statPeak = 0, g_statDiffer = 0, g_statHitsSent = 0, g_statHitsDone = 0, g_statHitsLost = 0, g_statHitsLate = 0, g_statFollowMotion = 0;
 HitEntry g_hits[kMaxHits] = {};
 int g_hitCount = 0, g_hitFrames = 0;
 Phase g_mine = kOutside;
@@ -1299,7 +1299,7 @@ bool EnemyKind(std::uintptr_t obj, std::int32_t* kind) {
 // ---- one enemy, the same in both games ----
 
 // Each game makes a mission's enemies in the same order, so its kind and its place in that kind's order name the same enemy in both.
-// Kept across frames: an entry counts only while its object's step ran in the last kLiveFrames frames and the object isn't going
+// Kept across frames: an entry's object is read or written only while it ran in the game's last step (LiveEnemy) and isn't going
 // down; the object's own age going backwards, or another kind at that address, means a new enemy took the address over.
 struct Tracked {
     std::uintptr_t obj;
@@ -1331,7 +1331,8 @@ Tracked* Track(std::uintptr_t obj, std::int32_t kind) {
             slot = &t;
             break;
         }
-        if (!slot && g_frame - t.frame > kTrackStaleFrames) slot = &t;
+        // Only with the list full: after a stall of the link (g_frame runs on, nothing is tracked) every enemy alive looks stale.
+        if (!slot && g_trackedCount == kMaxTracked && g_frame - t.frame > kTrackStaleFrames) slot = &t;
     }
     if (!slot) {
         if (g_trackedCount == kMaxTracked) return nullptr;
@@ -1349,12 +1350,14 @@ std::uint32_t IdOf(std::uintptr_t obj) {
     return 0;
 }
 
-// The enemy that id names here, if it's still there.
+// The enemy that id names here, if the game's last step still ran it. One step later its memory can be another's already: a hit
+// written there one or two frames late broke a new model's draw list (the likely crash of TODO 5.53).
 std::uintptr_t LiveEnemy(std::uint32_t id) {
+    static const int late = EnvInt("KH2COOP_TEST_GUMMI_LATE_HIT", 0) == 2 ? kLiveFrames : 0;  // bench only: 2 = the old rule
     for (int i = 0; i < g_trackedCount; ++i) {
         const Tracked& t = g_tracked[i];
         std::uint32_t flags = kEnemyGoingDown;
-        if (t.id == id && g_frame - t.frame <= kLiveFrames && ReadAny(t.obj + kEnemyFlags, &flags) && !(flags & kEnemyGoingDown)) return t.obj;
+        if (t.id == id && g_frame - t.frame <= late && ReadAny(t.obj + kEnemyFlags, &flags) && !(flags & kEnemyGoingDown)) return t.obj;
     }
     return 0;
 }
@@ -1447,7 +1450,7 @@ void SendStrong() {
         const Tracked& t = g_tracked[i];
         std::int32_t motion = -1, hp = 0;
         float at[3];
-        if (!t.strong || g_frame - t.frame > kLiveFrames || !ReadAny(t.obj + kObjMotion, &motion) || motion < 0 || !ReadAny(t.obj + kEnemyHp, &hp) || !ReadPlace(t.obj, at)) continue;
+        if (!t.strong || t.frame != g_frame || !ReadAny(t.obj + kObjMotion, &motion) || motion < 0 || !ReadAny(t.obj + kEnemyHp, &hp) || !ReadPlace(t.obj, at)) continue;
         StrongState& out = p.list[p.count++];
         out.id = t.id;
         out.motion = motion;
@@ -1951,26 +1954,53 @@ std::int32_t __fastcall HookEnemyHit(std::uintptr_t enemy, std::uintptr_t attack
     return result;
 }
 
+// A hit for an enemy that no longer steps: counted when the old rule (kLiveFrames) would have written it, with what lies there now.
+void NoteLateHit(std::uint32_t id, bool written) {
+    for (int i = 0; i < g_trackedCount; ++i) {
+        const Tracked& t = g_tracked[i];
+        const int since = g_frame - t.frame;
+        if (t.id != id || since < 1 || since > kLiveFrames) continue;
+        std::uint32_t at[3] = {};  // its HP, flash and flags, or what took their place
+        const bool read = ReadAny(t.obj + kEnemyHp, &at[0]) && ReadAny(t.obj + kEnemyFlash, &at[1]) && ReadAny(t.obj + kEnemyFlags, &at[2]);
+        if (g_statHitsLate++ < 40 || written)
+            Log("gummi flight: a hit on %08X %s: it last ran %d frames ago (%s there now: %08X %08X %08X; %d so far)", id,
+                written ? "WRITTEN though it's gone (TEST)" : "left out", since, read ? "readable" : "not readable", at[0], at[1], at[2], g_statHitsLate);
+        return;
+    }
+}
+
+void TakeHit(const HitEntry& hit) {
+    const std::uintptr_t enemy = hit.damage > 0 && hit.damage <= kMaxHitDamage ? LiveEnemy(hit.id) : 0;
+    std::int32_t hp = 0;
+    std::uint32_t flags = 0;
+    if (!enemy || !ReadAny(enemy + kEnemyHp, &hp) || hp <= 0 || !ReadAny(enemy + kEnemyFlags, &flags)) {
+        ++g_statHitsLost;
+        NoteLateHit(hit.id, false);
+        return;
+    }
+    NoteLateHit(hit.id, true);  // finds none but under the bench's old rule
+    *reinterpret_cast<std::int32_t*>(enemy + kEnemyHp) = hp > hit.damage ? hp - hit.damage : 1;  // never the last point: that comes as a kill
+    ++g_statHitsDone;
+    if (flags & kEnemyNoFlash) return;
+    *reinterpret_cast<float*>(enemy + kEnemyFlash) = kHitFlash;
+    *reinterpret_cast<std::uint32_t*>(enemy + kObjTint) = kHitTint;
+    *reinterpret_cast<std::uint32_t*>(enemy + kEnemyFlags) = flags | kEnemyFlashed;
+}
+
 void OnHitPacket(const char* buf) {
     HitPacket p;
     std::memcpy(&p, buf, sizeof(p));
     if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kHit || p.count > kMaxHits) return;
-    for (int i = 0; i < p.count; ++i) {
-        const HitEntry hit = p.hits[i];
-        const std::uintptr_t enemy = hit.damage > 0 && hit.damage <= kMaxHitDamage ? LiveEnemy(hit.id) : 0;
-        std::int32_t hp = 0;
-        std::uint32_t flags = 0;
-        if (!enemy || !ReadAny(enemy + kEnemyHp, &hp) || hp <= 0 || !ReadAny(enemy + kEnemyFlags, &flags)) {
-            ++g_statHitsLost;
-            continue;
-        }
-        *reinterpret_cast<std::int32_t*>(enemy + kEnemyHp) = hp > hit.damage ? hp - hit.damage : 1;  // never the last point: that comes as a kill
-        ++g_statHitsDone;
-        if (flags & kEnemyNoFlash) continue;
-        *reinterpret_cast<float*>(enemy + kEnemyFlash) = kHitFlash;
-        *reinterpret_cast<std::uint32_t*>(enemy + kObjTint) = kHitTint;
-        *reinterpret_cast<std::uint32_t*>(enemy + kEnemyFlags) = flags | kEnemyFlashed;
-    }
+    for (int i = 0; i < p.count; ++i) TakeHit(p.hits[i]);
+}
+
+// Bench only (KH2COOP_TEST_GUMMI_LATE_HIT, TODO 5.53): each enemy that left gets one made-up hit two frames after its last step,
+// as a late packet's would.
+void TestLateHits() {
+    static const bool test = EnvInt("KH2COOP_TEST_GUMMI_LATE_HIT", 0) != 0;
+    if (!test) return;
+    for (int i = 0; i < g_trackedCount; ++i)
+        if (g_frame - g_tracked[i].frame == kLiveFrames) TakeHit({g_tracked[i].id, 32});
 }
 
 void __fastcall HookEnemyContact(std::uintptr_t enemy) {
@@ -2104,7 +2134,7 @@ void SharedFrame(Phase now) {
         g_newObjCount = 0;
     }
     if (g_frame % kStatsEvery == 0 && g_statEnemies) {
-        Log("gummi flight: enemy steps aimed at the other ship %d of %d; kills sent %d, done here %d, in both %d, lost %d; list full %d, most in it %d, points differed %d; orb points kept here %d; hits sent %d, done here %d, not found %d; enemies known %d; strong: steps on another motion than the Host's %d", g_statAimed, g_statEnemies, g_statSent, g_statDone, g_statBoth, g_statLost, g_statFull, g_statPeak, g_statDiffer, g_statOrbPoints, g_statHitsSent, g_statHitsDone, g_statHitsLost, g_trackedCount, g_statFollowMotion);
+        Log("gummi flight: enemy steps aimed at the other ship %d of %d; kills sent %d, done here %d, in both %d, lost %d; list full %d, most in it %d, points differed %d; orb points kept here %d; hits sent %d, done here %d, not found %d (just gone %d); enemies known %d; strong: steps on another motion than the Host's %d", g_statAimed, g_statEnemies, g_statSent, g_statDone, g_statBoth, g_statLost, g_statFull, g_statPeak, g_statDiffer, g_statOrbPoints, g_statHitsSent, g_statHitsDone, g_statHitsLost, g_statHitsLate, g_trackedCount, g_statFollowMotion);
         g_statAimed = g_statEnemies = 0;
     }
 }
@@ -2281,6 +2311,7 @@ bool GummiFlightFlying() {
 void GummiFlightFrame() {
     GodFrame();
     if (!g_on) return;
+    TestLateHits();
     ShipFrame();
     const Phase now = Mine();
     SharedFrame(now);
@@ -2328,8 +2359,9 @@ void GummiFlightFrame() {
         *reinterpret_cast<std::uint32_t*>(Ship() + kShipFlags) |= kGoingDown;
     }
     if (now == kTips || now == kOutside) g_restart = g_quit = g_clearSent = g_peerCleared = false;
+    ++g_frame;  // every frame, linked or not: an enemy's last step is told by it
     if (!GummiMenuLinked()) g_peer = kOutside;
-    else if (now != g_mine || ++g_frame % kStatusEvery == 0) Send(kStatus, now);
+    else if (now != g_mine || g_frame % kStatusEvery == 0) Send(kStatus, now);
     g_mine = now;
 }
 

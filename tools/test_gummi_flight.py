@@ -45,6 +45,8 @@ Usage: py tools/test_gummi_flight.py [main] [down] [lost]     (default: all thre
   treasure  TODO 5.2f, 5.2g: both saves' treasure bits wiped in memory at the Gummi menu (one bit kept); copy B fires 20 s,
         A idle; the Host's Retry; B fires to the goal: no row taken twice; both games' 'treasure this flight' lines hold
         the same carriers' bits, the kept bit in neither; a carrier spawned before the Retry spawns again after it.
+  late_hit  TODO 5.53: both fire for a minute, every enemy that leaves gets one made-up hit two frames after its last step:
+        all left out, no crash. late_hit_old: [FORCED FAILURE CASE] the rule of 0.1.0, which writes them (it may crash).
   treasure_fail  [FORCED FAILURE CASE] as treasure, A firing too, and A never matches B's carriers
         (A:KH2COOP_GUMMI_TREASURE_FAIL=1): each one's kill waits, then its treasure flies to A's ship; A's own kill of such
         a carrier gives orbs; no row taken twice, the same bits in both games.
@@ -897,6 +899,7 @@ def run_weapons(copies):
                                f"B's {len(real)}: {b[0]:.3f} {b[1]:.3f} {b[2]:.3f})")
     check_volley(friend, host, copies)
     time.sleep(2)
+    print(f"--- {hits(host)}; {hits(friend)}", flush=True)
     check(all(state(c) == FLYING for c in copies), f"both fly on ({row(host)}; {row(friend)})")
 
 
@@ -1097,7 +1100,38 @@ def run_lasers_start(copies):
     check(all(state(c) == FLYING for c in copies), f"both fly on ({row(host)}; {row(friend)})")
 
 
-LABELS = {"extras_fail1": "[FORCED FAILURE CASE: copy A has no memory for B's ship; B's Teeny Ships still show]",
+def hits(c):
+    return (f"copy {c.name}: hits sent {stat(c, 'hits sent')}, the other's done here {stat(c, r'hits sent [0-9]+, done here')}, not found "
+            f"{stat(c, r'done here [0-9]+, not found')} (enemy just gone {stat(c, r'[(]just gone')})")
+
+
+def run_late_hit(copies, forced=False):
+    m = flight_start(copies)
+    print("--- both tap Cross for about a minute; every enemy that leaves gets one made-up hit two frames late", flush=True)
+    end = time.time() + 60
+    while time.time() < end and not any(c.crash for c in copies):
+        bench.both(lambda c: c.game.pad.run(FIRE_TAPS), copies)
+        for c in copies:
+            c.lines()
+    time.sleep(12)  # past the stats line
+    for c in copies:
+        late = [l for l in c.since(m[c.name]) if "gummi flight: a hit on" in l]
+        written = [l for l in late if "WRITTEN" in l]
+        print(f"--- {hits(c)}; late hits logged {len(late)}, written {len(written)}", flush=True)
+        if late:
+            print("    " + late[0][13:190], flush=True)
+        if forced:
+            print(f"    copy {c.name}: {'CRASHED: ' + str(c.crash)[:120] if c.crash else 'no crash'}", flush=True)
+        else:
+            check(bool(late) and not written, f"copy {c.name}: every late hit was left out")
+    if forced:
+        check(any(c.crash or any("WRITTEN" in l for l in c.since(m[c.name])) for c in copies),
+              "[FORCED FAILURE CASE]: the old rule wrote a late hit into an enemy that was gone, or crashed a game")
+
+
+LABELS = {"late_hit": "[normal run]  [TEST SETTING: a late hit made up for every enemy that leaves]",
+          "late_hit_old": "[FORCED FAILURE CASE: 0.1.0's rule, late hits are written into enemies that are gone]",
+          "extras_fail1": "[FORCED FAILURE CASE: copy A has no memory for B's ship; B's Teeny Ships still show]",
           "extras_fail2": "[FORCED FAILURE CASE: their Teeny Ships' data missing; only their ship shows]",
           "down": "[TEST SETTING: ships can be shot down, HP set to 1]",
           "treasure": "[TEST SETTING: treasure bits wiped in memory]",
@@ -1173,6 +1207,8 @@ RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (
         "extras_fail2": (run_extras_fail2, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GUMMI_EXTRA_FAIL=2"]),
         "weapons": (run_weapons, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
         "treasure": (run_treasure, ["KH2COOP_GUMMI_SHIP_TEST=1"]),
+        "late_hit": (run_late_hit, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_TEST_GUMMI_LATE_HIT=1"]),
+        "late_hit_old": (lambda c: run_late_hit(c, forced=True), ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_TEST_GUMMI_LATE_HIT=2"]),
         "treasure_fail": (lambda c: run_treasure(c, forced=True), ["KH2COOP_GUMMI_SHIP_TEST=1", "A:KH2COOP_GUMMI_TREASURE_FAIL=1"]),
         "repick": (run_repick, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GOD=0"]),
         "lasers_start": (run_lasers_start, []),
@@ -1197,7 +1233,7 @@ def main():
             fn(copies)
             for c in copies:
                 c.lines()
-                check(not c.crash, f"copy {c.name}: no crash")
+                check(name == "late_hit_old" or not c.crash, f"copy {c.name}: no crash")
         except Failed as e:
             check(False, str(e))
             for c in copies:
