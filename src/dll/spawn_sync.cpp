@@ -382,6 +382,9 @@ Files EnsureLoaded(std::uint32_t objId, std::uint64_t wait) {
     for (int i = 0; i < g_loadingCount; ++i)
         if (g_loading[i].objId == objId) l = &g_loading[i];
     if (!l) {
+        if (g_loadingCount == 32)  // full: an object whose files are in needs no entry
+            for (int i = 32; i-- > 0;)
+                if (Fn<PFN_ObjectLoaded>(game::kObjectLoaded)(g_loading[i].objId, 0)) g_loading[i] = g_loading[--g_loadingCount];
         if (g_loadingCount == 32) return Files::kLate;
         if (const char* why = LayoutHeld()) {
             if (why != g_heldWhy) Log("spawn: object %#x's files wait: %s", objId, why);
@@ -391,8 +394,11 @@ Files EnsureLoaded(std::uint32_t objId, std::uint64_t wait) {
         g_heldWhy = nullptr;
         l = &g_loading[g_loadingCount++];
         *l = {objId, g_frame, false};
-        Fn<PFN_ObjectPreload>(kObjectPreload)(objId, -1, 0x1E);
-        Fn<PFN_FilePass>(game::kFilePass)(0);
+        static const std::uint32_t testNever = EnvInt("KH2COOP_TEST_NO_FILES", 0);  // bench only: this object's files never come
+        if (objId != testNever) {
+            Fn<PFN_ObjectPreload>(kObjectPreload)(objId, -1, 0x1E);
+            Fn<PFN_FilePass>(game::kFilePass)(0);
+        }
         if (++g_loads <= 60) Log("spawn: object %#x's files aren't loaded here: loading them", objId);
         return Files::kWaiting;
     }
@@ -535,11 +541,12 @@ void MakeUnmatched(int done) {
             if (g_made[k].netId == h.netId) m = &g_made[k];
         // Once per host object; again only if ours is gone and the host's is still unmatched 5 s later.
         if (m && g_frame - m->frame < 300) continue;
-        // Files first: the factory would fail (or fault, F240) on an object our room never loaded (F233). Waiting
-        // doesn't count as a try; 3 s after the ask it's made anyway. A Limit, form or summon holds the ask (LayoutHeld).
+        // Files first: the factory would fail (or fault, F240) on an object our room never loaded (F233). Waiting doesn't
+        // count as a try; files that never come mean no object here (until TODO 1.470 it was made anyway after 3 s). A Limit,
+        // form or summon holds the ask (LayoutHeld).
         g_stageObj = h.objId;
         g_stage = "object files";
-        if (EnsureLoaded(h.objId, 180) == Files::kWaiting) continue;
+        if (EnsureLoaded(h.objId, 180) != Files::kReady) continue;
         // NO_ENEMY_LIMIT: no stat sheet to spare is a wait too, not a try (a try is only made again 5 s later: in one
         // bench that left this game 15 to 20 enemies behind the host's, F656).
         if (g_noLimit && !SheetRoom()) continue;
@@ -870,6 +877,9 @@ void __fastcall HookSpawnTask(void* a, void* b) {
         else
             FriendSpawnMissing();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // A fault in the middle of a make or a group's spawn: left set, the room's enemy limit went wrong (TODO 1.470).
+        g_ourMake = false;
+        g_spawnGroup = 0;
         static int logged = 0;
         if (logged++ < 20)
             Log("spawn sync: exception in the spawn task (step: %s, enemy serial %u object %#x, world %02X room %02X)",
