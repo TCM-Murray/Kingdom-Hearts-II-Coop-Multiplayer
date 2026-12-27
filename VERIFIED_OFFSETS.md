@@ -2632,6 +2632,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1656 | A model's bone keeps its length to the next bone as the fourth float of its scale (bone row +0x1C). Sora `P_EX100`: thighs (bones 11, 40) 30.38, shins (12, 41) 42.93, upper arms (78, 170) 23.62. | Model reader on this PC's game files | 2026-12-27 |
 | F1657 | Riku `P_EH000`, made at 1/1.085 of his size on Sora's bone tree with his own lengths, plays Sora's own motions in the game (stand, walk, jump, combo) with Sora's Keyblade in his hand. 1.085 written once to `actor+0x3C` (F1364) stayed for the whole run. | bench model_swap --model riku, one copy, screenshots | 2026-12-27 |
 | F1658 | In Sora's `P_EX100.mset` 11 motions (slots 3, 4, 5, 14, 15, 64, 67, 70, 182, 184, 196) set the left collar's place (bone 74: 0.02, -0.29, 4.85); most motions also set x and y of the waist's root (bone 64). A model with other lengths there jumps as such a motion ends. | Motion reader on this PC's game files | 2026-12-27 |
+| F1659 | Riku's `P_EH000.mset` fills 33 motion slots, 31 of them among the 83 of Sora's `P_EX100.mset`. He lacks magic (56 to 73), guard and reflect (41 to 43), the form change (52) and 28 of Sora's 36 slots from 151 up. `P_EH000_LAST` shares 28. | Motion set reader on this PC's game files | 2026-12-27 |
+| F1660 | Riku `P_EH000`: pelvis bone 2, waist 31, back 34, chest 35, neck 95, head 98. His vest is in mesh group 1 (its zip's teeth in group 0); bones 40, 89, 93 and 199 move its hem. The vest's zip pull is bone 202, the shirt's 208. | Skeleton and mesh reader on this PC's game files | 2026-12-27 |
 
 ### Sound and voices
 

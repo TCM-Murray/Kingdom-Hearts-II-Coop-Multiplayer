@@ -115,7 +115,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 87 | 4 | 0 |
 | P1 (changes what happens) | 259 | 71 | 17 |
-| P2 (looks or sounds, or rare) | 100 | 34 | 55 |
+| P2 (looks or sounds, or rare) | 100 | 34 | 54 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
