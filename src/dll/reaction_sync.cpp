@@ -247,7 +247,7 @@ struct Used {  // host: the last use of a command on a boss by each player, for 
 Used g_hostUsed{}, g_friendUsed{};
 void KeepUseWhileHeld(Used& u, std::uintptr_t player, const char* who);
 std::uint32_t g_ownListRun = 0, g_firstPressDrops = 0;
-std::uint32_t g_heldRepeats = 0, g_heldWaits = 0;  // host: the friend's repeats refused while held, waited a frame
+std::uint32_t g_heldRepeats = 0, g_heldWaits = 0, g_anewRuns = 0;  // host: the friend's repeats refused while held, waited a frame, offered anew
 struct LastOwn {  // host: the friend's last own-list command run (RunUse; the chain rule's 'after the last run')
     std::uint16_t netId, instance;
     std::uint32_t cmd;
@@ -1313,7 +1313,16 @@ void RunUse() {
     // makes the push last (TODO 1.444, F1559); its script turns the RC off itself when a press no longer counts.
     const std::uint32_t group = g_use.part ? g_use.part - 1 : 0;
     const bool mash = repeat && WorldSyncIsNpc(boss) && !ListSkips(boss) && ListHasOn(boss, g_use.cmd, group);
-    const bool held = !mash && ((g_friendUsed.held && g_friendUsed.frame == g_frame) || GrabSyncHolding(boss) == 2 ||
+    // Nor one the copy's own motion offers anew since that run: Demyx's Wild Dance asks for 504 twice in one hold (TODO 1.479,
+    // F1668). The two above came with no new offer: the throw's last one began before its run.
+    const bool anew = repeat && g_copyOffer.cmd == g_use.cmd && g_copyOffer.opened > g_friendUsed.pressed &&
+                      g_frame - g_copyOffer.frame <= LateFrames() + kChainLateFrames;
+    if (anew && g_anewRuns++ < 40)
+        Log("reaction sync: the friend's repeat of command %u on %s runs: the copy's motion offered it again after its last run "
+            "(%llu frames after, last %llu ago; %u so far)", g_use.cmd, Model(boss),
+            static_cast<unsigned long long>(g_copyOffer.opened - g_friendUsed.pressed),
+            static_cast<unsigned long long>(g_frame - g_copyOffer.frame), g_anewRuns);
+    const bool held = !mash && !anew && ((g_friendUsed.held && g_friendUsed.frame == g_frame) || GrabSyncHolding(boss) == 2 ||
                                 GrabSyncCapturesCopy(boss));
     if (repeat && held) {
         ++g_usesRefused;
