@@ -11,8 +11,8 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [ ] Both have the Alpha `0.1.0`, build `f54057e4` (F3 shows both; the ones before are also `0.1.0`, but another build): the old "KH2 Coop"
   removed from Mods Manager's list, `KH2-Coop.zip` installed with the green +, ticked, Build (7.6). The friend also deletes the `kh2coop.ini` next to the game's exe.
-- [ ] For the lines that say "With the 0.1.1 test zip": both have `0.1.1`, build `4e428604` (F3 shows both), installed over the Alpha with the
-  green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
+- [ ] For every line that names a 0.1.1 test zip: both have the second one, `0.1.1`, build `da8dfeb8` (F3 shows both; it has the first one's fixes
+  too), installed over the old one with the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
@@ -61,7 +61,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] One of you takes a Drive Form, or Reverts, while the other's Limit plays: no crash (both) (1.464).
 - [ ] Both in Limit Form, each using one of its Limits at the same moment: both run, and Donald and Goofy come back (both) (1.466).
 - [ ] A Limit, then at once another button: the Limit still comes (C) (1.467).
-- [ ] With the 0.1.1 test zip: after a save on the co-op file, `KHIIFM_WW.bak` is beside it in `KH2 Coop`, and LOAD (CO-OP) shows
+- [x] With the 0.1.1 test zip: after a save on the co-op file, `KHIIFM_WW.bak` is beside it in `KH2 Coop`, and LOAD (CO-OP) shows
   the new save (both) (5.52).
 - [ ] With it: the Twin Lords in Agrabah, both down while the Blizzard Lord has Donald, Goofy or Aladdin in ice: Mickey comes and
   the game goes on (both) (1.468).
@@ -72,6 +72,14 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] With it: the Client opens a chest, goes to the title and loads another save: no item twice, none lost (C) (1.475).
 - [ ] With it: on a later visit, the Client goes into one of the Bulky Vendor's rooms in a Drive Form (Agrabah's Bazaar, the Checkpoint,
   the West Hall, the Cave of the Dead's Entrance, Candy Cane Lane): the same enemies as the Host (C) (1.465).
+- [ ] With the second 0.1.1 test zip: a Gummi mission, both shooting to the end: no crash (both) (5.53).
+- [ ] With it: Pete's last fight in Timeless River: at each scenery change both of you are moved, also a player who is down (both) (1.480).
+- [ ] With it: the same fight, the Client in Trinity as he is about to change the scenery: he waits if he's after the Client; if not, the
+  Client moves freely after its Limit (C) (1.276, 1.481).
+- [ ] With it: Data Zexion's book opens and closes: both of you are moved (both) (1.480).
+- [ ] With it: after a boss has grabbed the Client once, the Client's Limit still staggers him and can finish him (C) (1.481).
+- [ ] With it: Phil's training, both rounds: every orb the Client takes counts, the big ones as 10 (C) (1.478).
+- [ ] With it: Demyx's dancers: the Client's Wild Dance has its third attack (C) (1.479).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
@@ -88,7 +96,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Land of Dragons 1 | [x] Shang's missions wait for both picks (both) (1.429). [x] The second morale mission ends (1.426). [x] The end of the climb waits for both, then the cutscene plays (both) (1.430). [ ] Shan-Yu's hawk carries the one it grabs (C) (1.71). |
 | Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
 | Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] Skip the scene after Cerberus: both land at the Coliseum Gates at once, side by side (both) (5.51). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
-| Disney Castle | [ ] With the 0.1.1 test zip only (the Alpha crashes there): Minnie's escort to its end, both parts (C) (1.477). [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
+| Disney Castle | [x] With the 0.1.1 test zip only (the Alpha crashes there): Minnie's escort to its end, both parts (C) (1.477). [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
 | Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
 | Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). |

@@ -229,6 +229,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x40EA20(actor)` | `kLedgeCheck` | Whether an actor in the air grabs a ledge now: 1 starts its hang | fn | Hook on this build (puppet.cpp): 0 for the Sora copy and it no longer hangs by itself, two-copy bench ledge | 2026-12-24 |
 | `exe+0x411300` | `kRecordAttacker` | RecordAttacker(enemy, attacker): enemy+0xD38 = attacker handle; enemy+0xD40 = attacker if valid and team 1 | fn | Decompiled + write watch on +0xD38/+0xD40 + MinHook log (attackers seen: Sora, Goofy, F_HB020 turrets team 3) | 2026-10-05 |
 | `exe+0x413650(item, taker, 0)` | `kFlyTo` | Makes a floor item (medal, Xaldin's coin) fly to that actor, which takes it | fn | two-copy bench, Xaldin's Mushroom: the host's coins taken for the friend's copy | 2026-12-25 |
+| `exe+0x414600(manager, place, orb)` | `kOrbTouch` | A player touched one of the orbs of Phil's training (F1682). Hooked on the friend's side to send its orbs to the host | fn | two-copy bench phil_orbs: 14 of the friend's orbs counted once each | 2026-12-27 |
 | `exe+0x419930(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_MU120`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
 | `exe+0x419D70(actor, hit)` | `kRevengeEntries` | Class hit entry (class `+0xC0`) of `B_CA000`, `M_EX660_RAW` and `F_BB050`: adds the hit's revenge to `actor+0xD48` (F884), then the common handler runs (Ghidra: a jump to `exe+0x3DBB90`). Called with a built hit record it plays the whole hit (F885) | fn | two-copy benches: our calls of it | 2026-11-24 |
 | `exe+0x41F768` | `kRecycleReturn` | Return address in the crowd's recycle `exe+0x41F730` (F402) after its call to the out-of-view check `exe+0x3BA4A0`; aggro.cpp's hook tells this caller apart by it (F1168) | ret | Bench apart: the hook's recycle branch ran | 2026-12-07 |
@@ -502,6 +503,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x410AF0` | `kKillGrant` | `40 53 57 48 83 EC 38 48 8B D9` | hook | copy_sheet.cpp |
 | `exe+0x411300` | `kRecordAttacker` | `48 89 5C 24 08 57 48 83 EC 20` | hook | aggro.cpp |
 | `exe+0x411EA0` | `kCrowdMember` | `40 53 48 83 EC 20 48 8B D9` | hook | aggro.cpp |
+| `exe+0x414600` | `kOrbTouch` | `48 89 5C 24 08 57 48 83 EC 20 48 8B 3D` | hook | mission_sync.cpp |
 | `exe+0x4158C0` | `kSpawn` | `48 89 5C 24 10 48 89 6C 24 18` | hook | mickey_sync.cpp |
 | `exe+0x416030` | `kMickeyLastHpLeave` | `48 89 5C 24 08 57 48 83 EC 30 48 8B D9` | checked | mickey_sync.cpp |
 | `exe+0x416100` | `kMickeyLeave` | `48 89 5C 24 08 57 48 83 EC 30 48 8B F9` | hook | mickey_sync.cpp |
@@ -533,6 +535,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x5B1AA0` | `kSpriteMessageVtable` | dk::SpriteMessage's vtable; its text pointer at +0x1F8 (F1497) | ptr[] | bench `test_new_game.py`, 6 cases | 2026-12-21 |
 | `exe+0x5B22E8` | `kModelDepth` | f32: the depth the top screen gives each menu model | f32 | Bench `test_extra_copy.py menu_sora`, saves 59 and 10 | 2026-11-22 |
 | `exe+0x5C4248` | `kCountVtable` | `YS::MISSION_COUNT`'s vtable: [2] shows its widget, [3] hides it (L2105) | ptr[] | bench medals: the Reaper's three counters carry it; our copy of one was shown | 2026-11-25 |
+| `exe+0x5D0478` | `kOrbWorth` | What an orb of Phil's training is worth, by its type: 10, then 1 (F1682) | s32[2] | two-copy bench phil_orbs, type 1 = 1; the 10 is Ghidra only | 2026-12-27 |
 | `exe+0x623BAC` | `kBlend` | f32 8.0 in the exe's data; our chest opening (story_sync.cpp) passes it to SetMotion as the blend. Many game functions read it (L2277) | f32 | Read from the exe file; our chest opening plays, bench_chest (session 43) | 2026-12-07 |
 | `exe+0x713000`..`exe+0x2B83000` (`.data`); image size 0x2C2B000 |  | The exe image: `.text` 0x1000, `.rdata` 0x57B000, `.data` 0x713000 (0x246FEB8 bytes, read-write), `.pdata` 0x2B83000, `.reloc` 0x2C17000; all mapped for the whole run, no gaps. The 30 MB file heap (`exe+0xBF33C0`..`exe+0x29F33C0`) lies inside `.data`, so `KnownArea` (safe_read.cpp) is the image | PE | PE headers of this PC's exe read from disk; live: the image range logged as 0x2C2B000 long at `safe read: routine at` (bench `saferead`, two copies) | 2026-10-26 |
 | `exe+0x713398` | `kCardMode` | s32: the memory-card file open now; 1 = a save's entry (F686) | s32 | bench `test_new_game.py`, full co-op file | 2026-12-23 |
@@ -569,6 +572,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x79CC20` | `kCardResult` | s32: the last memory-card write's result: its size, or negative (L2480) | s32 | bench `test_new_game.py`, full co-op file: -1 there shows the failure box | 2026-12-23 |
 | `exe+0x79CC28` | `kCardLoose` | s32: not 0 = memory-card files are written loose, outside the container (F119) | s32 | read as 0 at each save, bench `test_new_game.py`, full co-op file | 2026-12-23 |
 | `exe+0x79CD40` | `kCardPath` | The memory-card path being written; what follows its last `/` is the record's name (F686) | char[0x104] | bench `test_new_game.py`, full co-op file: the refused save's name | 2026-12-23 |
+| `exe+0x8A1638` | `kGpuTimers` | The renderer's first GPU frame timer; +0x48 its buffer, an `ID3D12Resource*`: `GetDevice` on it gives the game's Direct3D 12 device, `GetDeviceRemovedReason` says whether that is lost | obj | two-copy bench late_hit_old: our crash log asked it and got 'fine' (F1686) | 2026-12-27 |
 | `exe+0x900724` | `kMenuTask` | The open menu task: 8 the Start menu, 0x32 the pause, -1 none (F936, F937) | s32 | Bench menu_lab (copy A, trace) | 2026-11-26 |
 | `exe+0x9A8738` | `kMenuLock` | u8: while set, the pause opener `exe+0x2E4950` opens nothing | u8 | Ghidra; read by link_menu.cpp, whose 'Connection lost' screen opens and closes on two PCs (F134) | 2026-10-11 |
 | `exe+0x9A8788` | `kGummiRoute` | u32 Gummi route, its files `gm%02d` (L197): 0 → 2 in the frame of the World Map's Proceed for your route, whose flight ran on gm02's rail; kept after the return to the map | u32 | Probe run kh2coop_28128 | 2026-11-07 |
@@ -678,6 +682,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x2AE75D0` / `exe+0x2AE7650` | `kTeamRows` / `kTeamCount` | Script team table: 8 rows of 16 bytes {s32 id, +8 block pointer}, then the s32 count; a script's `trap_teamwork_alloc` block is found by its id (F721, F1217) | rows / s32 | oogie_break bench; Data Xaldin bench (team 1) | 2026-12-08 |
 | `exe+0x2AE97D8` | `kTalkActor` | The actor an Examine / Talk task runs for: our Sora at our own Examine's settings calls, not cleared after (F695) | u64 pointer | Two-copy bench talk_events | 2026-11-18 |
 | `exe+0x2AE9E80` | `kMedalManager` | u64: the medal manager; its item pool at +0xBF8: first item at +0x10, next = the handle at item +0x24; item +0x00 place, +0x28 bit 0 can be picked up, +0x48 the actor it flies to (0 on the floor) (F1401) | ptr | medallion bench: the medals walked from the DLL and from Python | 2026-12-18 |
+| `exe+0x2AEA3D0` | `kOrbManager` | u64: the manager of the orbs of Phil's training; its pool of items at +0xBF8, as the coins' (F1682) | ptr | two-copy bench phil_orbs, orbs read and taken in both games | 2026-12-27 |
 | `exe+0x2AF8B90` | `kCoinManager` | u64: the manager of the coins of Xaldin's Mushroom; its pool of items at +0xBF8, as the prize list's (F1629) | ptr | two-copy bench, coins read and taken in both games | 2026-12-25 |
 | `exe+0x2B0EC08` | `kEffectPoolPtr` | Effect pool (u64 pointer to its struct; allocator exe+0x4AF240 returns null when full, exe+0x4AFF20 then writes through null = crash exe+0x4B00DA): struct +0x18 u32 = bytes in use; in use + free = 521008 B | ptr / u32 | Bench (tools/pool_stat.py): +0x18 rose by each allocation and fell back; ~3-6 KB at rest, 375 KB during the old get-up | 2026-10-07 |
 | `*(exe+0x2B59840)` | `kMiniGame` | The current minigame; in 12/16 `Ti::MG_EHSidecar` (vtable `exe+0x603F78`, `kSidecarVtable`): +0x54 u8 running, +0xC0 its current path matrix (`kPathMatrix` in world_mirror.cpp; row vectors, the place in row 3), +0x80 the previous (F1380, F1414, L2401) | ptr | Live reads on benches ship_stage and ship_rider | 2026-12-19 |
@@ -1084,6 +1089,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1665 | Minnie's light ball (`N_DC010_BTL`, effect 3, attack 725, 300 frames) waits only while its effect plays. If something outside her script ends the effect early, the script makes attacks without end in one frame until the memory is full; fixed in our DLL. | Client's crash and trap log, two-copy bench, 0C/02 | 2026-12-27 |
 | F1666 | With no memory left 2/10 `trap_attack_new` (`exe+0x432250`) answers 0, and 2/38 `trap_attack_set_hit_callback` (`exe+0x432560`) writes through it unchecked: a crash at `exe+0x432599`, writing address 0x98. | Client's crash log, two-copy bench, 0C/02 | 2026-12-27 |
 | F1667 | Minnie's command 391 'Call Over' (`N_DC010_BTL`, collision group 8) is on only while the player she targets is more than 300 units away. With the Host 211 away it was never offered to the Client, 1,200 away. | three two-copy benches, 0C/02, and her script | 2026-12-27 |
+| F1676 | 1/153 `trap_obj_reset_pos` sets bit 0x200000 of `actor+0x120` and writes the place at `+0x670`. | two-PC run, Host script call log, four calls | 2026-12-27 |
 
 
 ### Hits, damage, spells and stats
@@ -1490,6 +1496,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1610 | Return Fire (RC 355, Undead Pirate C `B_CA040`): his script makes the shot back as attack 758, owned by the Sora who pressed (the other player's copy too, in the host's game). It hits whichever pirate is in its way. | two-copy bench `return_fire`; two-PC logs of 2026-11-16 and 17 | 2026-12-24 |
 | F1611 | An Undead Pirate in the shade takes no damage: his script asks 1/40 `trap_obj_is_pirate_shade` each frame and sets the rate of element 6 on his sheet (1/311) to 0 there, 100 in the light. A hit in the shade plays spark entry 17 of `exe+0x2AE7508`, one that counts entry 14. | decoded `B_CA040` script and bench `return_fire`, host pressing | 2026-12-24 |
 | F1617 | Roxas's (`B_EX390`) `actor+0x160` is not 0 exactly while his Keyblades are stolen: set by 1/75 about 3.3 s after command 672, cleared by 1/76 as the take-back starts, before grab 256. His own thread makes the Keyblades' attacks on the swings of `trap_sysobj_player`. | two-copy bench `roxas_thief`, a steal by each player, host log | 2026-12-24 |
+| F1668 | Wild Dance (`M_EX880_DANCER`): 397 is the first swing (capture 252), the next 504 the second (252), the one after it the finisher (253). The dancer counts the presses, whoever makes them. 504 has no chain flag (0x40); the user's motion offers it. | two-PC logs 2026-11-10 to 12-27, decoded script | 2026-12-27 |
 
 ### Party, companions and Limits
 
@@ -1604,6 +1611,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1552 | Sandy Claws Jack's (`P_NM000_SANTA`) motion callback tests work memory that only his own moves fill. The Client's game plays the Host's motions without the moves, so leftovers (F1551) read as a running move and its target call crashed at `exe+0x3BDE39`. Cleared at the start, it doesn't. | Two-copy bench: 6 of 6 runs crashed before, none after | 2026-12-23 |
 | F1644 | During the other player's Duck Flare the game itself doesn't start one of Limit Form's own Limits (type 0x2C3), from the menu or from its shortcut; the list shows them greyed. After that Limit the same press starts it. | Two-copy bench `limit_in_limit`, both ways, our refusal switched off; the user's screenshot | 2026-12-26 |
 | F1643 | Each command the menu accepts writes its id and its argument (its table row's +4) to the command menu `exe+0x2A10620` at +0x8 and +0xA (`exe+0x3D7F30`). A Limit starts later, with the id then at +0xA (`exe+0x405440`), so a press in between replaces it; an id of no Limit faults in `exe+0x3D8B40`. | Two-copy bench `limit_press_wait`, with and without the fix; Ghidra | 2026-12-26 |
+| F1674 | `actor+0x18C` bit 14 means 'this motion comes from another file', not 'an enemy holds it': a Sora in its own Trinity has it set in motions 252, 255 and 256 with no grab. | two-PC run, Client log | 2026-12-27 |
+| F1675 | Trinity's motion 256 (`limit/sp/trinity_wi.bar`) doesn't end by itself: on the Client's copy it went on 7 s after the Limit was over, until a hit's motion replaced it. | two-PC run, Host log | 2026-12-27 |
+| F1677 | How long stop reason 17 (F824) lasts, in seconds after the Limit's start: Tron 0.5 to 5.0, Beast 1.0 to 3.7, Auron 2.0 to 3.8, Simba 1.0 to 3.0, Aladdin 1.1 to 1.5, Jack Sparrow 8.5 to 12.5. The Limits of Jack Skellington, Mulan and Riku weren't timed. | kept Host logs, script call lines | 2026-12-27 |
 
 ### Drive Forms, bodies and Keyblades
 
@@ -1928,7 +1938,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F821 | Hostile Program's Freeze is RC 615 of `B_TR000`. Its script calls `trap_enemy_stop_all_start(6)` (7/0) and `trap_bg_set_animation_speed(0)` (1/326), and 10 s later `trap_enemy_stop_all_end(6)` (7/1) and speed 1. Each Freeze takes a third off the Clusters gauge. | two-PC host log, 2026-11-22 | 2026-11-23 |
 | F822 | In one two-PC run the friend's `B_TR000` was not stopped by the host's Freeze: our DLL sent neither stop-all call. It kept making attack 783 about 12 times a second for 11 s and hit the friend's Sora 39 times, 0.18 s apart. The host's Sora took no hit. | both PCs' logs, 2026-11-22 | 2026-11-23 |
 | F823 | An enemy script's `trap_enemy_stop_all_start(n)` puts a stop reason in each enemy's own set, the u16 mask at actor `+0x64C`; the end call clears it. Hostile Program's read 3 through a Freeze and 0 after, in both games now that our DLL sends both calls. No Sora or copy gets one. | bench freeze_stop, old DLL as control | 2026-11-23 |
-| F824 | A Limit's script calls `trap_enemy_stop_all_start(17)` with no script actor, and `trap_obj_stop_end_all(17)` (6/47) 5 s later. In one bench run the host's boss carried mask 1 through it and the friend's none: our DLL sends only an enemy's or field object's own calls. | bench freeze_stop, one run | 2026-11-23 |
+| F824 | Nine Limits (Aladdin, Auron, Beast, Jack Skellington, Mulan, Riku, Simba, Jack Sparrow, Tron) call `trap_enemy_stop_all_start(17)`, with no script actor, and end it with 6/47. Trinity's, Donald's and Goofy's only call the end. Our DLL doesn't send it. | bench freeze_stop, one run; decoded `limit/us` scripts | 2026-12-27 |
 | F858 | Storm Rider `B_MU120` (object 0x165, 08/08 program 79): its two wing spikes are parts 1 and 2 of its sheet, 76 HP each. Through its crash its script hides both and takes their HP with `trap_obj_add_hp(self, -76, part, 0)` (1/155); at the crash's end it shows them and gives the HP back. | trap log, the user's two-copy run | 2026-11-23 |
 | F859 | In one two-copy run before our DLL shared part HP (F867), the friend's game broke both of Storm Rider's wing spikes and the host's never did; the host's refill (1/155) was not sent, and the friend's spikes came back with an empty bar. Fixed in our DLL. | both logs and the user's report | 2026-11-23 |
 | F860 | Storm Rider's RCs: Slide is command 77 (RC part 11), Vertigo Toss 78 (part 12). Its script captures the user with motion 252, then 254 (`trap_obj_motion_capture`, 1/29), with the scene cameras `re_b_mu120-00` and `-10`; the second capture is made by its crash code. | both logs, the user's two-copy run | 2026-11-23 |
@@ -2070,6 +2080,10 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1607 | Luxord's act `rc_card_failure` (motion 244) makes the player his card, `rc_card_success` (243) is the player's win. His script fades Sora out before the card and never in again: the game gives the player a new body, a second Sora stays unseen. | bench `luxord_form`, act asked for by name | 2026-12-24 |
 | F1608 | Luxord's end call trap 1/243 ends the die or card of the game's own player only, not of a second Sora. He starts a new last game only when 6/2 (the player's form) isn't 12, so a second Sora still a die or card is taken as free. | bench `luxord_form --mixed`, two versions | 2026-12-24 |
 | F1662 | The Blizzard Lord's ice is the object `B_AL120` (0x7FC), attached to the ally it holds for about 600 frames. An ally sent away inside it by Mickey's rescue froze the game for good (F1661); fixed in our DLL. | four frozen benches, Twin Lords; two with the fix ran on | 2026-12-27 |
+| F1670 | Pete's last fight (0D/03, programs 53): at scenery changes 1 to 4 `N_EX760_BTL` puts the player at (-100, 0, -800), (-100, 0, -800), (450, 40, -900) and (-500, -13848, 150) with 1/153. No script call moves a second Sora. | two-PC run, Host script call log; decoded script | 2026-12-27 |
+| F1671 | Only Pete's 4th scenery places party members 1 and 2: 1/148, at random spots 200 to 300 from the player. The script checks only that they exist. In sceneries 1 to 3 it places the player, Pete and his helper. | two-PC run, Host script call log; decoded script | 2026-12-27 |
+| F1672 | In 0D/03, a standing Sora whose floor part is hidden falls 16 units a frame and nothing catches it (y 71,566 after 93 s). In the same run a downed Sora (motion 252) stayed where it was. | two-PC run, both logs, one fight each | 2026-12-27 |
+| F1673 | Before a scenery change Pete's script waits while `trap_obj_is_star(player)` is 1, and asks who the player is again each frame. For the Client's copy the answer was 0 during the Client's Trinity, so he changed at once. | two-PC run, Host script call log; decoded script | 2026-12-27 |
 
 ### Rooms, loading and missions
 
@@ -2193,6 +2207,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1634 | In Luxord's Mushroom challenge hits count while team block 53 `+56` is 1, up to 10 s a round. The first hard hit on the real one closes the round and takes no HP; later hits of the same combo do (its HP is 1000). A wrong pick only starts a new round. | two-copy bench, 22 rounds | 2026-12-25 |
 | F1635 | A scene's move at its end with the save's programs (0xFFFF) takes the room's programs from the save as the load starts. A room's own scene moves them on as it begins (06/04 from 0/0/2 on), so a newer story copied in just before made 06/04 load with no scene, and the skipped chain 06/06, 06/04, 06/01 ended there. | Two-PC run, both logs; two-copy bench `skip_passed` | 2026-12-25 |
 | F1664 | The 5 bytes at `exe+0x2A25378` say where the Bulky Vendor is (2 = here), for 05/08, 08/02, 06/07, 07/01 and 0E/06. Set differently in two copies, 08/02 and 07/01 loaded other enemy groups in each; set the same, the same groups. | two-copy bench `vendor_pick`, old and new DLL | 2026-12-27 |
+| F1669 | Phil's training `HE00_MS104A` (06/00, programs 140): the orbs picked up are mission counter 0, one each, and the mission completes at 20. | two-PC run, Client log, two rounds | 2026-12-27 |
+| F1682 | The orbs of Phil's training are floor items of the manager `exe+0x2AEA3D0`, laid out as Xaldin's coins (F1629), type u8 at +0x14. A pickup by the game's own player adds the type's worth (`exe+0x5D0478`) to mission counter 0; those the pots drop count 1 each. | two-copy bench phil_orbs: 14 of the friend's orbs counted once each | 2026-12-27 |
 
 ### Menus, HUD and controller input
 
@@ -2493,6 +2509,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1554 | A standing puzzle crown runs `exe+0x41AD30(class, crown)` each frame. `crown+0xC00` = its row {u8 picture, u8 piece, u16 message}, `crown+0xBF8` = its shine. The rest of its pickup can be run from there with Sora far away: `exe+0x1595D0(text)` shows the 'OBTAINED' line, then the crown is gone. | two-copy bench test_world_share pieces, screenshot | 2026-12-23 |
 | F1613 | The Dream Weapon pick (02/20, settings 10, the Shield) runs trap 0/95 `trap_partram_set_levelup_type(exe+0x9ABDA0, 1)`: it goes into Sora's own save record (`save+0x24F0`), so a game whose pick never runs keeps the default. | two-PC run, host's trap log of 2026-12-16 | 2026-12-24 |
 | F1624 | At a start KH2 holds its own INFORMATION box open, before the opening logos, while `exe+0x39C490(0)` returns 0. Our text for message 0x4D91 shows in it, live. It ignores the pad; a button held as it closes picks nothing. The launcher's wait screen is gone by then; the logos (about 21 s) follow. | pictures of 5 trial starts, `test_first_start.py` | 2026-12-24 |
+| F1678 | Drive Forms aren't in the bag: an item whose row has +3 bit 0 set is one bit in `save+0x36C0` (`exe+0x9ACF70`), at the row's +0x12: 1 Valor, 2 Wisdom, 4 Final, 6 Master. Bits 1 and 2 were seen set between two saves; the others are from the item table. | saves before and after each form; item table | 2026-12-27 |
+| F1679 | A save slot's checksum (u32 at +0x8) is OpenKH's: polynomial 0x04C11DB7 over bytes 0 to 7, then +0xC to the slot's end, with a table made by 255 shifts per entry, not 8. Whether the game checks it at a load isn't known. | 97 of 97 slots of a co-op save file | 2026-12-27 |
+| F1680 | `save+0x3D88` (`exe+0x9AD638`) keeps one bit per bag item ever obtained: bit = the item row's +0x12 (Reflect Element 80, Monochrome 256). The item add `exe+0x3C3F00` sets it; a Drive Form has none. | two saves compared; Ghidra | 2026-12-27 |
 
 ### Gummi Ship and World Map
 
@@ -2546,6 +2565,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1569 | A save keeps its custom Gummi ship at `save+0x5700`, 0x800 bytes, in the form `exe+0x9A8880` holds once the ship is picked: +8 u16 blocks, +0xA u16 parts, +0xE4 the blocks (4 bytes each). | checksum equal to the ship flown in a two-PC run; written back in two-copy flights | 2026-12-24 |
 | F1570 | At 120 FPS the glow of a Gummi ship's round charge weapon is drawn behind the ship on a fast route, and at 60 FPS in its place. The game does it by itself: the same with none of our gun, shot or ship hooks installed. | three filmed flights of one ship, route 4 Mission 1; your screenshot | 2026-12-24 |
 | F1571 | The collection's `config1525.dat` keeps the frame rate in the u8 at +0x1E: 1 is 60 FPS, 2 is 120 FPS. | two-copy benches with each value, the overlay's FPS in the films | 2026-12-24 |
+| F1683 | A Gummi enemy that died is freed by the second frame after its last step: its place then holds 0xEFACCAFE, the heap's fill for freed blocks. A hit written there lands in memory a new model can take. Fixed in our DLL. | two-copy bench late_hit, 40 hits logged in each game | 2026-12-27 |
+| F1685 | A hit written to a Gummi enemy freed two frames before crashes the game at `exe+0x1BEB6C` (read of 0x23, r8 332F0004): the damage and the white flash (8.0, 0x41000000) land on a new model's draw commands. The crash of the two-PC run is this one. Fixed in our DLL. | two-copy bench late_hit_old, forced; same address and registers as the two-PC run | 2026-12-27 |
 ### Link, DLL runtime and crashes
 
 | # | Finding | How verified | Date |
@@ -2578,6 +2599,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1621 | Picking KH2 in the launcher's menu starts `WaitTitleProject.exe`, a black full-screen window always on top. It still runs when Panacea calls a mod DLL's `OnInit`, so a window shown there can be covered. Panacea's `quick_launch` doesn't start it. | started from Steam, our log; launcher chain | 2026-12-24 |
 | F1622 | At a start KH2 reads `00objentry.bin`, `03system.bin`, the fonts and the messages before its first frame, and `menu/<language>/title.2ld` with its HD pictures on frames 2 and 3, under 2 s after its window appears. Character files are read only once a save loads. In two starts with the mod 'Title Screen Skip' on. | file requests logged by a throwaway DLL | 2026-12-24 |
 | F1623 | Panacea reads a mod file's size and content when the game loads it: Roxas's files can be empty stand-ins while the game starts, replaced by the real ones before a save loads, and he appears with his HD pictures. That a new name must be there at the start is from Panacea's code, not tried. | two-copy bench `roxas_look`, files made during the start | 2026-12-24 |
+| F1684 | Windows' crash report (event 1000) names the place where the stack ran out, not the first fault. After a crash in the game's own code (`exe+0x1BEB6C`), clr.dll's loop (F335) used up the stack and the report named `kh2coop.dll`, in the text formatting of our crash log. | one two-PC run: the event, our log, the build's symbols | 2026-12-27 |
+| F1686 | The game's Direct3D 12 device can be reached from `exe+0x8A1638` + 0x48, a buffer of the renderer's GPU timers: `GetDevice`, then `GetDeviceRemovedReason` (0 = fine). It answered inside a crash handler. | two-copy bench late_hit_old, our crash log | 2026-12-27 |
 
 ### Models and textures
 
@@ -2629,6 +2652,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1564 | Roxas's close-up `H_EX510` has 4 mesh groups in part 0 and 24 in part 1: his eyes, small clothes pieces and hair strips. Sora's `H_EX500` close-ups have part 0 only. 19 cutscenes hide Sora's close-up by showing parts 1 to 31. | the game's model and scene files, read with a script | 2026-12-24 |
 | F1565 | With every mesh group of Roxas's `H_EX510` close-up moved to part 0 (bits 6-10 of its attributes cleared), a cutscene that hides Sora's close-up hides Roxas's hair, eyes and pendant too. | two-copy bench, the whole of `bb_event_119` filmed in both games | 2026-12-24 |
 | F1567 | Lion Sora's motion set (`P_LK100`) has no motion 7 (the landing after a knock-back), 252 or 253 (the rescue's lying and get-up). Sora's own set (`P_EX100`) has motion 7. | the game's motion files, read with a script | 2026-12-24 |
+| F1681 | Undead Pirate C (`B_CA040`, and its `_HUM_OKA`, `_SKL_OKA`) has two models: `obj/B_CA040.mdlx` with the Japanese rifle, `obj/us/B_CA040.mdlx` with the western crossbow. `B_CA040_PUB` holds a plainer musket and has no object entry. No other Port Royal character or outfit has a second version. | game files compared, textures viewed | 2026-12-27 |
+| F1687 | Sora's helmet in Space Paranoids (`P_EX100_TR`, the same in its forms' and the Light Cycle's files) is 343 triangles on head bone 140 only: 100 in group 0, 104 in group 1, 103 in group 2, 36 in group 5. Face and hair are group 3; the hair under the helmet is cut away. | read from the game's model files | 2026-12-27 |
+| F1688 | The head bones of `P_EX100_TR` (140) and of Roxas's `P_EX110` (113) rest at the same place, (0, 141.19, -3.74). Roxas's hair reaches height 169.4, the helmet's top 163.7. | read from the game's model files | 2026-12-27 |
 
 ### Sound and voices
 
@@ -2707,6 +2733,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The ledge check and the hang:** (L2522): Confirmed: the check, the hang and motion 7, see F1585. Not checked: action 2's object `exe+0x750970`, motion 8 climbs, the stick below 0 at actor+0x14 starts the climb, `exe+0x1774F0` asks only actor+0x6C8 bit 7. Source: Ghidra, 2026-12-24. To verify: read them in a hang.
 - **The update loop waits for a parent too:** (L2559): in its second pass `exe+0x3BF5E0` skips an attached actor until its parent has `+0x9B8` bit 11 (updated in this frame), without end. A parent already off the actor list would never get it. Source: the exe on disk, 2026-12-27. To verify: a rider with its own mesh (`+0x9C0`), which the pose pass doesn't wait for, on a parent that is deleted.
 - **The list of what is attached to an actor:** (L2560): Confirmed: the list, see F1663. The rest: `+0x8C0` points to the last rider's node; the attach `exe+0x3D9FE0` adds at the end, the detach `exe+0x3DA250` takes out. Source: the exe on disk, 2026-12-27. To verify: read `+0x8C0` with two riders on one actor.
+- **When the 'motion from another file' bit is written:** (L2570): `exe+0x3C65E0` sets `actor+0x190` bit 2 for a borrowed motion; the motion start `exe+0x3C8A40` then writes `actor+0x18C` = 0x4001, or 1 for the actor's own motion. The motion step `exe+0x3C6740` doesn't clear bit 14 (against L2200 for that bit). Source: Ghidra, 2026-12-27; fits F1674. To verify: read both fields at a motion's start.
 
 ### Spawning, targeting and enemy removal
 
@@ -2821,6 +2848,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The game itself ends only stop reasons 1 and 2:** (L2547): `exe+0x3B42D0(reason)`, the end of a stop, has five callers in code: three with reason 1 (likely the Limit's manager) and two with 2. Every other reason (5 for the Samurai's duel, 16 for `M_EX950`) is ended only by the script that set it, with `trap_obj_stop_end_all` (6/47). Source: Ghidra, 2026-12-24. To verify: a log of `exe+0x3B42D0`'s callers through a Limit and a duel.
 - **King Mickey's light ball has Minnie's loop:** (L2562): `P_EX200` and `P_EX220` (one script; effect 2, attack 1151, 150 frames) make attacks without end if the ball's effect ends early, as in F1665. No third script of the game's 747 has such a loop. Source: decoded scripts, 2026-12-27. To verify: end the effect early in a Mickey rescue.
 - **Attack calls that don't check their attack:** (L2563): 2/12 (`trap_attack_set_pos`), 2/19 (`exe+0x4329E0`), 2/22 (`exe+0x432A90`), 2/29 and 2/39 use the attack handle unchecked, as 2/38 does (F1666). 2/11 and 2/62 check it. Source: Ghidra, 2026-12-27. To verify: a script that calls one with 0.
+- **The 'party leaves' flag:** (L2566): 1/204 (`exe+0x430860`) sets and 1/205 (`exe+0x430870`) clears bit 0x80 of `exe+0x2A11400`; scripts read it with 1/206. Only `B_MU120`, `B_NM000`, `N_EX760_BTL` and `N_EX760_BTL_WILLY` set it. Likely it sends Donald and Goofy away and back. Source: Ghidra and a sweep of all scripts, 2026-12-27. To verify: watch both at Pete's changes in a one-player run.
 
 ### Hits, damage, spells and stats
 
@@ -2913,6 +2941,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **What a clash leaves on both attacks:** (L2505): `exe+0x3D2140` sets attack +8 bit 0x200 (2/39 `trap_attack_is_reflect` reads it), stores the other attack's owner at +0x90 (2/44 reads it) unless data +0x13 is 2, then runs the callback set by 2/74 (`exe+0x432C40`): +0xA4 thread, +0xA8 address, +0xAC argument. Source: Ghidra, 2026-12-24. To verify: these fields after a block.
 - **Whose attack a team 1 attack is:** (L2519): The attack constructor `exe+0x3CF830` sets attack+0x10 to the player pointer's actor (`exe+0x2A105D0`) when the attack row's team (+8) is 1; +0xC keeps the owner the script gave. A hit record's +0x10 is a copy of the attack's +0xC (`exe+0x3CE740`), and the attacker is read from there (`exe+0x410D60`). Source: Ghidra, 2026-12-24. To verify: both fields read on a bounced Xigbar shot (1319).
 - **A swing's test against the map:** (L2531): `exe+0x3D0BB0(attack, from, to)` runs only if attack data +0x12 bit 0 is set and attack+8 & 0x18 is 0; data +0x28 is extra reach down. `exe+0x3D1960(attack, polygon, place, holder)` makes the spark, keeps the place at attack+0xB4 and calls the owner's class slot +0xD8: Sora asks motion 41, 42 or 43. Source: Ghidra, 2026-12-24. To verify: hook `exe+0x3D1960` and count against the sparks (F1580).
+- **The full protection check:** (L2569): `exe+0x3D65A0` says protected if `exe+0x3D3570` does, or `actor+0x126` bit 0, or `actor+0xD70` above 0, or bit 1 of `exe+0x2A11400`, or `exe+0x3AC260`. The player's check `exe+0x3A7360` calls it. Source: Ghidra, 2026-12-27. To verify: log each part when a player reads protected.
+- **What each stop reason does:** (L2571): in 00battle.bin's stop table, reasons 1, 4, 8 to 13 and 17 only stop; 5, 6, 14 and 16 also take the damage reaction away; 2 and 15 also protect. `actor+0x64C` is a u16 mask, then 4 records of 8 bytes; `exe+0x40A920` adds one and seems to write through null when all 4 are taken. Source: game file (OpenKH's layout) and Ghidra, 2026-12-27. To verify: a bench with each reason.
 
 ### RCs and grabs
 
@@ -3074,6 +3104,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A heal action's check:** (L2490): the pick `exe+0x1B3A30` calls each action as (slot, record, target out, value out, check 1); `*(slot+8)` is the companion, and an answer of 0 skips it. The Cure's check `exe+0x1CC1A0` tests HP and MP, not the distance to the target. Source: Ghidra, 2026-12-24. To verify: bench `cure_far`, which hooks it.
 - **Which scripts ask for a party member:** (L2512): 1/93 `trap_sysobj_party` (`exe+0x42FA10`) and 6/14 `trap_friend_get` (`exe+0x53E600`, its GetFriend call returns to `exe+0x53E610`) are the only two. 22 object scripts and the CURE magic use 1/93, 11 object scripts use 6/14. Source: Ghidra and a scan of the decoded scripts, 2026-12-24. To verify: log both calls' callers in the Twin Lords' room.
 - **Forcing a companion's warp writes past a Sora:** (L2513): 6/13 `trap_friend_force_warp` (`exe+0x53E5E0`, `exe+0x1B48D0`) sets bit 0x8000 at `actor+0xE18` and a u64 1000 at `actor+0xF68`. Those are companion fields: a Sora actor is only 0xE18 bytes (`exe+0x3A7CB0`), so on the co-op copy the write lands outside it. Source: Ghidra, 2026-12-24. To verify: log 6/13's target at Final Xemnas's cylinder jump.
+- **What protects a Limit's user:** (L2568): the Limit's constructor `exe+0x3D7FA0` sets `actor+0x126` bit 0 on its user and partners, its destructor `exe+0x3D83E0` clears it. The user gets it only if the `limt` row's u16 at +0x2A isn't 0; it is 0 for Limit Form's own Limits. So `trap_obj_is_star` likely answers 1 for the user (F284). Source: Ghidra and 00battle.bin, 2026-12-27. To verify: ask it during the Host's Trinity.
 
 ### Drive Forms, bodies and Keyblades
 
@@ -3105,6 +3136,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **How the game finds an object row:** (L2412): Confirmed: a new row at an unused id is found, see F1443; the table in slot 0, slots 1 and 2 empty, see F1450. `exe+0x3E0F10` searches slots 0, 1, 2 in order, skips empty ones, first match wins. `exe+0x3DFEB0(objId)` keeps the id's low 28 bits, swaps party place ids (0x236-0x240, 0x2C0, 0x319, 0x31A, 0x3EE, 0x62A, 0x62B) for a member's, then `exe+0x3E0F10` binary-searches up to three id-sorted tables (pointers at `exe+0x2A25030`; count at +4, 0x60-byte rows from +8). Source: Ghidra, 2026-12-19. To verify: the id swaps by a breakpoint on `exe+0x3DFEB0` (Ghidra only).
 - **Form model files carry their own parts:** (L2427): `P_EX100_MAGF.mdlx` (and each costume world's Wisdom) has a BAR type-3 script entry `wisd` (0xABE bytes), Limit Form's `limi`; Anti's type-23 collision differs from the base one's. Twins built in the base file lost them: in one run the Roxas Wisdom body made none of the shot calls plain Sora's Wisdom makes (`trap_obj_effect_start` 20, magic thread 215) and its shots did no damage. Source: file read, logs and interactive bench, 2026-12-20. To verify: rebuilt twins make those calls and their shots cost enemy HP.
 - **Which scenes take Anti Form off:** (L2524): Confirmed: a scene ends Anti Form as it starts, see F1609. Left: which ones: `exe+0x3AC750` calls `exe+0x3A5650(0xB)` (form 6 only) when bit 0 of byte +2 is set in the scene kind's row of `03system.bin`'s evtp: kinds 1 to 9, 16, 18, 19. Source: Ghidra, 2026-12-24. To verify: a scene of kind 11 to 15 with Anti Form on.
+- **What refills the Drive gauge to full:** (L2565): `exe+0x3C2020(sheet)` sets the bars to the most; only the form revert `exe+0x3A5790` calls it. Room script op 0x1D runs `exe+0x3A5650(kind)`: 4 reverts and refills only in a form or summon, 3 only heals. Timeless River's hub 0D/00 has kind 4 in evt programs 18, 21, 22; its missions end with kind 3. Source: Ghidra and game files, 2026-12-27. To verify: come back there in a form, then without.
 
 ### File heap and loaded files
 
@@ -3279,6 +3311,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Groundshaker's climb keeps its hook until the landing:** (L2536): B_LK120's thread (pc 3937, hooked on the climber) loops while 1/57 `trap_obj_is_jump` or the climb's capture holds, and calls 1/111 only while both do; after the capture it only waits. 1/57 is `exe+0x42EE80`: bit 0 of +0xC of the object whose handle is at actor+0xC (the action). Source: Bdxio, Ghidra, 2026-12-24. To verify: a climb in one player: stick and glide while hooked.
 - **Marluxia's counter after a death:** (L2541): his counter thread asks 1/272 `trap_obj_is_dead` (`exe+0x42DD10`: actor+0x9B8 bit 2) about the target; once it is alive again the count goes to the larger of count + pending and 1. So one counted hit ends it there too. Our down never sets that bit. Source: decoded script and Ghidra, 2026-12-24. To verify: a one-player death and Continue with him.
 - **Xigbar hidden through an RC:** (L2542): in one bench run (2026-12-07, Data Xigbar) the friend's RC 492 came 18 ms after his teleport began, and he stayed at fade 0 through the whole RC (5.3 s). Not known if one player's game does the same. Source: host log, read 2026-12-24. To verify: a one-player trace of RC 492 pressed as a teleport starts.
+- **Who moves the player as the room's parts change:** (L2567): in the same script step as a part swap (1/36, 1/37), `B_AL020`, `B_EX140`, `B_EX140_LV99` and `F_EH110` place the player with 1/148, `B_EX370` (Data Zexion's book) and `N_EX760_BTL` (Pete) with 1/153. `B_EX150` (Luxord) uses 1/217. Source: script sweep, 2026-12-27. To verify: Data Zexion's book on a bench.
 
 ### Rooms, loading and missions
 
@@ -3342,6 +3375,9 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **When a skipped scene repeats the load:** (L2540): u8 `exe+0x2A104A8` = a scene skip is pending (cleared as the room starts, `exe+0x3A5630`); u8 `exe+0x2A11429` = the loaded room's scene can be skipped inside the load (`exe+0x3AC1D0`: scene type 2 or 3, bits 0xC0 clear). Both make LoadRoom's loop go round (L2495). Source: Ghidra, 2026-12-24. To verify: read both in bench `room_chain`.
 - **Mushroom XIII in co-op:** (L2550): Confirmed: see F1625.
 - **Mushroom XIII: more of its functions:** (L2551): Script call `score_update` is `exe+0x437C80(record, type, value)` (types 4 and 6: lower is better), `trap_treasure_get` 1/362 is `exe+0x4317F0` (the chest take on a treasure row, then the item window). `exe+0x42AD40(place, n)` makes the coins, which last 120 frames. Source: Ghidra, 2026-12-25. To verify: hook each in a challenge.
+- **The orbs of Phil's training:** (L2577): Confirmed: their manager, touch and worth of 1, see F1682. Not seen: an orb of type 0, worth 10; `exe+0x414700` drops them. Source: Ghidra 2026-12-27. To verify: which pot drops one of type 0.
+- **The Struggle's orbs:** (L2578): PRIZE_TT, manager `exe+0x2AEA190`: the touch `exe+0x40FF50` adds 1 to mission counter 0 or 1, by bit 7 of the taker's +0x6C8. The Client's own pickups are likely lost there as in Phil's training (L2577). Source: Ghidra 2026-12-27. To verify: a Struggle in co-op, both counters read in both games.
+- **Which floor item class a room loads:** (L2579): A PRIZE object (objentry type 0x16) picks its class by the row's byte +5, in `exe+0x4129D0`: 4 PRIZE_MU, 5 PRIZE, 6 PRIZE_CA, 7 PRIZE_HE (0x5F3), 8 PRIZE_TT (0x5F4), 9 PRIZE_PO, 12 PRIZE_TR, 13 PRIZE_COLOSSEUM, 16 PRIZE_M_EX350_03 (0x9D1). Source: Ghidra and the object table, 2026-12-27. To verify: the class of a loaded one in each kind of room.
 
 ### Menus, HUD and controller input
 
@@ -3694,6 +3730,10 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The flight pause's answers:** (L2383): Confirmed: Start, Continue, Retry and the option steps go through the list input, see F1369. The pause input `exe+0x2EF830` takes -12 or -13 as an option step (row from `exe+0x2F7FB0`), -2 and -4 as Continue, item 2 opens a window, other items go through table `exe+0x5BAA68` (0 Continue, 1 Retry, 7 Gummi Menu, 8 World Map). Source: Ghidra, 2026-12-16. To verify: log each answer's number on a bench.
 - **The flight pause's item 2 window:** (L2384): Confirmed: menu byte 0x0B, the list input waiting until it closes, see F1372. With `*(exe+0xBEE64C)` 1 the pause runs `exe+0x2EF430`, not `exe+0x2EF830`: a paged window reading the pad itself; mode 2 closes it back to the list. Source: Ghidra, 2026-12-16. To verify: log the mode while it's open.
 - **The flight pause's row labels:** (L2385): Confirmed: the row window and its +0x1F8 label, see F1371. The labels are looked up when the pause is built from the message ids at `exe+0x5BAA40` (Continue 0x36FB, Retry 0x36FC, Advice Log 0x48FC, Gummi Menu 0x3706, World Map 0x3707). Source: Ghidra, 2026-12-16. To verify: change another row's id on a bench.
+- **A hit written to a freed Gummi enemy crashes the draw:** (L2573): Confirmed: see F1685.
+- **When a Gummi object is freed and drawn:** (L2574): each frame draws at order 10000 (`exe+0x1E1AA0`) the list built at 49998 of the frame before; objects step at 30000 (`exe+0x1E4CF0`). At 71000 `exe+0x1E4AE0` frees those waiting at `exe+0xAE9698`, then moves the dead (+0x1FC bit 0) there. So one that dies in a frame is freed in the next. Source: Ghidra, 2026-12-27. To verify: log both on a flight.
+- **The Gummi flight's heap:** (L2575): 0xCE0000 bytes, pointer at `exe+0x9A8780`; allocate `exe+0x19C2B0`, free `exe+0x19C470`, which fills the block with 0xEFACCAFE at once. The first blocks are the draw list (0x100000) and 0x200 draw items; with all in use `exe+0x19ED20` writes through null. Source: Ghidra, 2026-12-27. To verify: read a freed block on a bench.
+- **Reading a crash in the draw commands:** (L2576): in a crash at `exe+0x1BEB6C`, r8 is the failing command's tag, r9 the tag of the one before, rcx its address. Command 0x32F loads a bone matrix through `exe+0xAD77E8`, set by 0x32C (`exe+0x1BEAF0`) and 0x32E (`exe+0x1BEA80`). Adds to L146. Source: Ghidra and one crash log, 2026-12-27. To verify: the 16 bytes before rcx in another crash.
 
 ### Link, DLL runtime and crashes
 
@@ -3716,6 +3756,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Join Game on a closed game:** (L2435): Steam likely starts the game with the host's `connect` string on its command line (the docs say so for an accepted invite), with no word of the host's Steam ID; ours is `+kh2coop`, no ID, and Steam starts the 1.5+2.5 launcher first. Source: Steamworks docs (ISteamFriends, ISteamApps), 2026-12-21. To verify: a two-PC Join Game on a closed game, reading KH2's command line.
 - **KH2 tells the launcher what comes next:** (L2548): `exe+0x143690` writes its argument to the shared block of F1620; its one caller, `exe+0x143720`, passes what the game's main function returned, so only a normal end writes it. Source: Ghidra, 2026-12-24. To verify: read the block after quitting to the launcher and after closing the window.
 - **The launcher's wait screen:** (L2549): Confirmed: a game picked in the launcher starts it, see F1621, and KH2 ends it before its INFORMATION box, see F1624. Lead: it does so with `exe+0x1046E0`, called from `exe+0x4F94B0`. Source: Ghidra, 2026-12-24. To verify: a hook on `exe+0x1046E0`.
+- **A crash at `exe+0x129359` means the graphics device was lost:** (L2580): `exe+0x129180` reads the GPU's frame timers back through Direct3D 12's Map and doesn't check that it worked. One two-PC run: the Host's game stood still for 3.2 s, then crashed there, with AMD's driver timeout box and no entry in Windows' Application log. Why it was lost isn't known. Source: crash log, Ghidra, 2026-12-27. To verify: the reason our crash log now writes.
 
 ### Models and textures
 
@@ -3734,6 +3775,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A face animation block counts its entry's textures:** (L2420): the first short of every TEXA block (OpenKH's `Unk1`) equals its texture entry's GS texture count in all 561 TEXA blocks of the game's `obj` models; Roxas's glow body sets 3. Source: game files scan, 2026-12-20. To verify: a model whose count is wrong misdraws or stops its face animation.
 - **HD found by palette slot, a formula:** (L2421): Panacea's HD offset for the n-th 8-bit GS texture, picture + n x 0x10, equals picture + 4 x (CBP - 0x3A00) for the game's palettes at 0x3A04 and 0x3A08, which would explain F1480's miss at 0x3A10. Source: Panacea's code, 2026-12-20. To verify: a GS texture at CBP 0x3A0C finds an HD entry at picture + 0x30.
 - **The lion's other HD textures:** (L2429): `P_LK100.mdlx` -1 (384x4608) holds his eye strips; his scene close-up `H_EX640.mdlx` has -0 the face and -1 the body's texture (the same size and see-through texels as `P_LK100` -0). Source: this PC's game files, 2026-12-20. To verify: a Pride Lands scene with the close-up's textures recoloured and loose.
+- **Who gets the crossbow pirate:** (L2572): the model load `exe+0x3E0160` (and code at `exe+0x3E07B9`, `exe+0x3E0B91`) takes `obj/us/` for a name containing `B_CA040` unless the region is 0 or 7, likely Japan and Final Mix. Source: Ghidra (an agent), 2026-12-27. To verify: log the path asked for in Port Royal and the region value.
 
 ### Sound and voices
 
@@ -3743,6 +3785,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The voice table picks a line per moment:** (L2425): Confirmed: bodies ask their lines through it, see F1485. `exe+0x3CDB60(character, moment, other, &priority)` searches `00battle.bin`'s `vtbl` (pointer `exe+0x2A244E0`; 14-byte rows: character, moment, priority, five line/chance pairs). Roxas (14) has 14 moments, Sora (1) 23, same moment numbers, other line numbers; Roxas lacks 8, 11-13, 22-25, 34, 36. Source: Ghidra, OpenKH's 00battle doc, 2026-12-20. To verify: a picked line of his plays for each of his moments.
 - **Voice bank 3 looks free:** (L2426): Confirmed: see F1483.
 - **Adding a voice bank replaces one of the same number:** (L2428): `exe+0x1DF560` (run by `exe+0x1DF0E0`'s command) first calls `exe+0x1363B0(number, -1)`, which stops that bank's sounds and drops it from the bank list. The party loader `exe+0x3CDD60` reads its voices into one buffer and frees it after its adds, so the engine likely keeps its own copy; a slot already holding the same character and voice is not read again. Source: Ghidra, 2026-12-20. To verify: bank 3 added twice is listed once.
+- **Timeless River's old voices:** (L2564): the effect is baked into the files, not added while playing. `wi0_sora`, `wi0_donald` and `wi0_goofy` hold the same takes as `hb0_...`, in another order, with little left above about 4 kHz. The `wi` cutscene voices are cut the same way. Source: game files compared, 2026-12-27. To verify: play an `hb0` voice file in Timeless River and hear it clear.
 
 ## 7. Address index
 Every `exe+` address the DLL uses as a named constant, and every address keyed in sections 1 and 2: where it is defined and which entries talk about it (F = section 5, L = section 6). 'none' means the code uses it and this file does not mention it yet.
@@ -4095,6 +4138,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x40EA20` | `kLedgeCheck` | section 1 | F1585 |
 | `exe+0x411300` | `kRecordAttacker` | section 1 | F65, F66 |
 | `exe+0x413650` | `kFlyTo` | section 1 | F1629 |
+| `exe+0x414600` | `kOrbTouch` | section 1 | F1682 |
 | `exe+0x4158C0` | `kSpawn` |  | F9, F20, F32, L23 |
 | `exe+0x416030` | `kMickeyLastHpLeave` |  | F35, F47, F1162 |
 | `exe+0x416100` | `kMickeyLeave` |  | F33, F35, F47, F1160 |
@@ -4124,6 +4168,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x5B5CE0` | `kHomingVtable` |  | L253 |
 | `exe+0x5C4248` | `kCountVtable` | section 2 | F925, L2104 |
 | `exe+0x5C5420` | `kTutorialVtable` |  | F1509, L2449 |
+| `exe+0x5D0478` | `kOrbWorth` | section 2 | F1682 |
 | `exe+0x603F78` | `kSidecarVtable` |  | F1380, L2387 |
 | `exe+0x623BAC` | `kBlend` | section 2 | L2277 |
 | `exe+0x623BC0` | `kDriveFade` |  | F42 |
@@ -4162,6 +4207,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x79CC28` | `kCardLoose` | section 2 |  |
 | `exe+0x79CD40` | `kCardPath` | section 2 |  |
 | `exe+0x79CF00` | `kInputStructPtr` |  | row `exe+0x105810` / `*(exe+0x79CF00)` |
+| `exe+0x8A1638` | `kGpuTimers` | section 2 | F1686, L2580 |
 | `exe+0x9006B0` | `kMenuBusy` |  | F114, L225 |
 | `exe+0x900724` | `kMenuTask` | section 2 | F936, L2116 |
 | `exe+0x9A8738` | `kMenuLock` | section 2 |  |
@@ -4308,6 +4354,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2AE9790` | `kListCount` |  | F43, L19, L46 |
 | `exe+0x2AE97D8` | `kTalkActor` | section 2 | F695, L1548 |
 | `exe+0x2AE9E80` | `kMedalManager` | section 2 | F1401, L2397 |
+| `exe+0x2AEA3D0` | `kOrbManager` | section 2 | F1682 |
 | `exe+0x2AF8410` | `kCrowdAreas` |  | L168 |
 | `exe+0x2AF8AA0` | `kCrowdAreaCount` |  | L168 |
 | `exe+0x2AF8B90` | `kCoinManager` | section 2 | F1629 |

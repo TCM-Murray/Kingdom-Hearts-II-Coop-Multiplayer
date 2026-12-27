@@ -102,7 +102,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 
 ![The title screen with the LOAD (CO-OP) row](docs/images/title-load-coop.png)
 
-- **LOAD (CO-OP)** loads and saves the co-op save file, `KHIIFM_WW.png` in `Documents\My Games\KINGDOM HEARTS HD 1.5+2.5 ReMIX\KH2 Coop`, and turns co-op on. If the file is missing, the game makes an empty one, so the first LOAD (CO-OP) shows an empty list. Copy that file somewhere else now and then: that is your backup. Saves from an older version (`KH2 Coop saves` next to the game's exe) are moved there by themselves; the old file stays as a backup.
+- **LOAD (CO-OP)** loads and saves the co-op save file, `KHIIFM_WW.png` in `Documents\My Games\KINGDOM HEARTS HD 1.5+2.5 ReMIX\KH2 Coop`, and turns co-op on. If the file is missing, the game makes an empty one, so the first LOAD (CO-OP) shows an empty list. From version 0.1.1 on, the saves as they were before you last started the game and saved stay beside it as `KHIIFM_WW.bak`; to go back to them, close the game, delete the `.png` and give the `.bak` its name. Still copy the file somewhere else now and then. Saves from an older version (`KH2 Coop saves` next to the game's exe) are moved there by themselves; the old file stays as a backup.
 - **NEW GAME** first asks for a Play Style. **Single Player** uses your normal Steam saves with the mod off; **Co-op** starts a new game in the co-op save file with co-op on.
 - **LOAD** uses your normal Steam saves. The mod stays off, and the game plays as plain KH2, except that LOAD (CO-OP) takes THEATER's place on the title screen. To use Theater, untick KH2 Coop in Mods Manager and Build.
 - Co-op saves never contain the second Sora, so they load like any other save. Playing in co-op never writes your normal saves.
@@ -113,9 +113,9 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 87 | 8 | 0 |
-| P1 (changes what happens) | 259 | 78 | 15 |
-| P2 (looks or sounds, or rare) | 100 | 35 | 55 |
+| P0 (blocks the start-to-finish run) | 89 | 7 | 1 |
+| P1 (changes what happens) | 261 | 81 | 14 |
+| P2 (looks or sounds, or rare) | 101 | 34 | 56 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
