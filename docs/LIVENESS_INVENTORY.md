@@ -191,6 +191,7 @@ every use, or the pointer is only compared.
 | :818 g_made[] (.actor, .owner) | actor | ptr + objId | R8+R6 / owner R9 (its name in a log) | MadeFor :870 | never | N |
 | :884 g_seen[] | actor | ptr + objId | R8+R6 | CensusFrame :928 | room :935 | N |
 | :431 g_cbThreads[] | thread + actor | ptr + owner (+ 20 s for rule B's tag) | R8+R6(+R5) | InCallbackLineage, WorldCensusFriendRunsThis | any script thread made in the same record clears it (WorldCensusThreadMade, from HookThreadInit) | N |
+| g_attackThread (2026-12-27) | script thread | ptr, only compared, never read | R8 | RefusesAttack, at each 2/10 | its count: each frame, and when any thread is made in the same record (WorldCensusThreadMade) | N |
 | :1225 g_minds[] | actor + action records | ptr | R7+R9 | HealTraceFrame :1312 (reads through, every 10 s; on with DEV_LOGS) | a room change or a reload of the same room (load epoch beside the map id, step 5d) at the next think; until then HealTraceFrame skips them (their epoch is older) | N |
 | :110 g_curArgs[] | script args (on the game's stack) | ptr | R10+R7 | WorldCensusLogCrashCall :1385 | depth pop :603 | Y |
 

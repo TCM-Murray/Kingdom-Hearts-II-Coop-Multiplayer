@@ -65,6 +65,11 @@ can't move, or a lost save: stop there, and both send the log.
   the game goes on (both) (1.468).
 - [ ] With it: the Host picks Retry in a fight while the Client's item box is up: both start again together (C) (1.469).
 - [ ] With it: a fight with many enemies: the Client sees them all, no crash (C) (1.470).
+- [ ] With it: the Client closes the game and comes back, then uses a Limit: the Host sees it (C) (1.471).
+- [ ] With it: the Host skips a scene alone, then the Client joins: none of the Client's own scenes is skipped (C) (1.473).
+- [ ] With it: the Client opens a chest, goes to the title and loads another save: no item twice, none lost (C) (1.475).
+- [ ] With it: on a later visit, the Client goes into one of the Bulky Vendor's rooms in a Drive Form (Agrabah's Bazaar, the Checkpoint,
+  the West Hall, the Cave of the Dead's Entrance, Candy Cane Lane): the same enemies as the Host (C) (1.465).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
@@ -81,7 +86,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Land of Dragons 1 | [x] Shang's missions wait for both picks (both) (1.429). [x] The second morale mission ends (1.426). [x] The end of the climb waits for both, then the cutscene plays (both) (1.430). [ ] Shan-Yu's hawk carries the one it grabs (C) (1.71). |
 | Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
 | Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] Skip the scene after Cerberus: both land at the Coliseum Gates at once, side by side (both) (5.51). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
-| Disney Castle | [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
+| Disney Castle | [ ] With the 0.1.1 test zip only (the Alpha crashes there): Minnie's escort to its end, both parts (C) (1.477). [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
 | Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [ ] The pirate's High Counter right after Backshuffle (C) (1.293). |
 | Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). |
