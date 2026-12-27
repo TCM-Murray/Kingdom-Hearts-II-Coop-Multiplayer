@@ -9,10 +9,8 @@ can't move, or a lost save: stop there, and both send the log.
 **Numbers in brackets** are the items in `TODO.md`. (H) = the Host should try it, (C) = the Client, (both) = each once.
 
 ## Before you start
-- [ ] Both have the Alpha `0.1.0`, build `f54057e4` (F3 shows both; the ones before are also `0.1.0`, but another build): the old "KH2 Coop"
-  removed from Mods Manager's list, `KH2-Coop.zip` installed with the green +, ticked, Build (7.6). The friend also deletes the `kh2coop.ini` next to the game's exe.
-- [ ] For every line that names a 0.1.1 test zip: both have the second one, `0.1.1`, build `da8dfeb8` (F3 shows both; it has the first one's fixes
-  too), installed over the old one with the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
+- [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
+  that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
@@ -72,13 +70,13 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] With it: the Client opens a chest, goes to the title and loads another save: no item twice, none lost (C) (1.475).
 - [ ] With it: on a later visit, the Client goes into one of the Bulky Vendor's rooms in a Drive Form (Agrabah's Bazaar, the Checkpoint,
   the West Hall, the Cave of the Dead's Entrance, Candy Cane Lane): the same enemies as the Host (C) (1.465).
-- [ ] With the second 0.1.1 test zip: a Gummi mission, both shooting to the end: no crash (both) (5.53).
-- [ ] With it: Pete's last fight in Timeless River: at each scenery change both of you are moved, also a player who is down (both) (1.480).
-- [ ] With it: the same fight, the Client in Trinity as he is about to change the scenery: he waits if he's after the Client; if not, the
+- [x] With the second 0.1.1 test zip: a Gummi mission, both shooting to the end: no crash (both) (5.53).
+- [x] With it: Pete's last fight in Timeless River: at each scenery change both of you are moved, also a player who is down (both) (1.480).
+- [x] With it: the same fight, the Client in Trinity as he is about to change the scenery: he waits if he's after the Client; if not, the
   Client moves freely after its Limit (C) (1.276, 1.481).
 - [ ] With it: Data Zexion's book opens and closes: both of you are moved (both) (1.480).
 - [ ] With it: after a boss has grabbed the Client once, the Client's Limit still staggers him and can finish him (C) (1.481).
-- [ ] With it: Phil's training, both rounds: every orb the Client takes counts, the big ones as 10 (C) (1.478).
+- [x] With it: Phil's training, both rounds: every orb the Client takes counts, the big ones as 10 (C) (1.478).
 - [ ] With it: Demyx's dancers: the Client's Wild Dance has its third attack (C) (1.479).
 
 ## Already played in this run

@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player (the Client, in the game's own messages) plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status: Alpha, version `0.1.0`.** Running second internal playthrough. Expect bugs, and save often.
+**Status: Alpha, version `0.1.1`.** Running second internal playthrough. Expect bugs, and save often.
 
 **[Download](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/releases)** · [Install and play](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [Videos](#videos)
 
@@ -49,7 +49,7 @@ In this part, the **Host** is the player whose game leads, as Sora; the **Client
 
 ### Install or update (both PCs)
 1. Download `KH2-Coop.zip` from the [releases page](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/releases). Don't unpack it. If your browser called it `KH2-Coop (1).zip`, rename it to `KH2-Coop.zip`, or you get the mod twice.
-2. In Mods Manager, with Kingdom Hearts II chosen, click the green **+**, then **Select and install Mod Archive or Lua Script**, and pick the zip. For an update it asks whether to overwrite: **Yes**.
+2. In Mods Manager, with Kingdom Hearts II chosen, click the green **+**, then **Select and install Mod Archive or Lua Script**, and pick the zip. For an update it asks whether to overwrite: **Yes** (without Steam, note your `PEER`, `LOCAL_IP` and `JOIN_CODE` lines first: it replaces them).
 3. Tick **KH2 Coop**, leave it at the **top** of the list, then open the **Mod Loader** menu and click **Build Only** (just **Build** in the rest of this page).
 
 Both PCs need the same version, and both have to click Build: otherwise the two games don't connect.
@@ -113,9 +113,9 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 89 | 7 | 1 |
-| P1 (changes what happens) | 261 | 81 | 14 |
-| P2 (looks or sounds, or rare) | 101 | 34 | 56 |
+| P0 (blocks the start-to-finish run) | 90 | 6 | 1 |
+| P1 (changes what happens) | 263 | 79 | 14 |
+| P2 (looks or sounds, or rare) | 101 | 34 | 58 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -130,9 +130,9 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | | **First visits** | | |
 | 4 | Land of Dragons 1 (Mulan's missions, Shan-Yu) | ✅ story played | ✅ story played |
 | 5 | Beast's Castle 1 (Thresholder, Beast, Shadow Stalker / Dark Thorn) | ✅ story played | ✅ story played |
-| 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played | 🟡 partly |
-| 7 | Disney Castle (Minnie's escort) | ✅ story played | ⬜ not tried |
-| 8 | Timeless River (the Windows of Time, Pete) | ✅ story played | ⬜ not tried |
+| 6 | Olympus Coliseum 1 (Cerberus, Hades escape, Pete, Hydra) | ✅ story played | ✅ story played |
+| 7 | Disney Castle (Minnie's escort) | ✅ story played | ✅ story played |
+| 8 | Timeless River (the Windows of Time, Pete) | ✅ story played | ✅ story played |
 | 9 | Port Royal 1 (Barbossa) | ✅ story played | ⬜ not tried |
 | 10 | Agrabah 1 (Volcanic Lord and Blizzard Lord) | ✅ story played | ⬜ not tried |
 | 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played | ⬜ not tried |
