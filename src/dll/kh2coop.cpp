@@ -250,12 +250,25 @@ bool FindSettingsFile(const wchar_t* file, wchar_t* out) {
     }
     return false;
 }
+
+// Co-op is set up = this game has a partner (PEER) and, unless it's over Steam, a link port (as AvatarLinkInit needs).
+bool CoopSetUp() {
+    char peer[64];
+    return PeerSetting(peer, sizeof(peer)) && (_strnicmp(peer, "steam", 5) == 0 || ListenPort() > 0);
+}
 }  // namespace
 
 void kh2coop::LoadSettingsFile() {
-    if (FindSettingsFile(L"kh2coop.ini", g_iniPath))
+    if (FindSettingsFile(L"kh2coop.ini", g_iniPath)) {
+        // An old or empty one next to the game would keep co-op off for good: then the mod's own counts (GitHub issue 8).
+        wchar_t own[MAX_PATH];
+        if (!CoopSetUp() && PathNextTo(g_self, L"kh2coop.ini", own) && _wcsicmp(own, g_iniPath) != 0 &&
+            GetFileAttributesW(own) != INVALID_FILE_ATTRIBUTES) {
+            Log("settings file: %ls has no usable PEER line: left out, the mod's own is used", g_iniPath);
+            wcscpy_s(g_iniPath, own);
+        }
         Log("settings file: %ls (environment variables override it)", g_iniPath);
-    else
+    } else
         Log("settings file: none (kh2coop.ini in the game folder); using environment variables and defaults");
     if (FindSettingsFile(L"kh2coop_player.ini", g_playerIniPath)) {
         Log("personal settings: %ls", g_playerIniPath);
@@ -669,13 +682,9 @@ bool HookSteamInterfaces() {
     return g_realFindOrCreateUserInterface != nullptr;
 }
 
-// Co-op is set up = this game has a partner (PEER) and, unless it's over Steam, a link port
-// (as AvatarLinkInit needs). Without them (kh2coop.ini renamed to play normal KH2) achievements
-// stay as normal.
+// Without co-op set up achievements stay as normal.
 void InstallAchievementBlock() {
-    char peer[64];
-    if (!PeerSetting(peer, sizeof(peer)) ||
-        (_strnicmp(peer, "steam", 5) != 0 && ListenPort() <= 0)) {
+    if (!CoopSetUp()) {
         Log("achievements: as normal (co-op isn't set up in this game)");
         return;
     }

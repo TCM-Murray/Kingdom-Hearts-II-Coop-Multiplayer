@@ -131,10 +131,6 @@ void __fastcall HookInit() {
     g_realInit();
     State* s = St();
     if (!g_on || !g_open || !s) return;
-    if (!LinkMenuOn()) {
-        Log("new game: no Play Style page (the message lookup hook isn't in): the game's own window");
-        return;
-    }
     if (!g_pair) {
         g_pair = static_cast<std::uint8_t*>(Fn<PFN_New>(game::kNew)(2 * game::kSpriteSize));
         if (!g_pair) Log("new game: no memory for the summary's Play Style line: the summary keeps two lines");
@@ -289,7 +285,8 @@ void NewGameMenuInit() {
     LinkMenuEncode("Play alone.\nSaves go to your normal save file.", g_helpSingle, sizeof(g_helpSingle));
     LinkMenuEncode("Play with a friend.\nSaves go to the co-op save file.", g_helpCoop, sizeof(g_helpCoop));
     LinkMenuEncode("Play Style", g_label, sizeof(g_label));
-    g_on = HookFunctionAlways(kWindow, kWindowBytes, sizeof(kWindowBytes), reinterpret_cast<void*>(HookWindow),
+    g_on = MessageHook() &&  // the page's texts; not LinkMenuOn: without a PEER the page shows too, as LOAD (CO-OP) does
+           HookFunctionAlways(kWindow, kWindowBytes, sizeof(kWindowBytes), reinterpret_cast<void*>(HookWindow),
                               reinterpret_cast<void**>(&g_realWindow), "NEW GAME window") &&
            HookFunctionAlways(kWindowInit, kWindowInitBytes, sizeof(kWindowInitBytes),
                               reinterpret_cast<void*>(HookInit), reinterpret_cast<void**>(&g_realInit),
