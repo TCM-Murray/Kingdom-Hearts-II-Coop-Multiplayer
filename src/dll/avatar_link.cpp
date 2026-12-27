@@ -209,6 +209,7 @@ struct ReliableHeader {
     std::uint32_t build;
     std::uint32_t epoch, seq, oldest;  // reliable::Sender's run, this message's number, its oldest still sent
     std::uint32_t prev;                // the one before it in its stream, handed over first (0 = none)
+    std::uint32_t to;                  // the run of the other game it is for (AvatarPacket's run), 0 = not heard yet
 };
 struct HitPacket {
     std::uint32_t magic;
@@ -1063,7 +1064,9 @@ void DrainReceive() {
             ReliableHeader r;
             if (n < static_cast<int>(sizeof(r)) + 10) continue;
             std::memcpy(&r, buf, sizeof(r));
-            if (!SameBuild(r.version, r.build) || !g_relRecv.Accept(r.epoch, r.seq, r.oldest)) continue;
+            if (!SameBuild(r.version, r.build)) continue;
+            if (r.to && r.to != g_run) continue;  // kept for the run before ours: a scene skipped then isn't ours (TODO 1.473)
+            if (!g_relRecv.Accept(r.epoch, r.seq, r.oldest)) continue;
             n -= static_cast<int>(sizeof(r));
             if (!g_relOrder.Offer(g_relRecv, r.seq, r.prev, buf + sizeof(r), n, NowMs())) continue;  // kept for later
             std::memmove(buf, buf + sizeof(r), static_cast<std::size_t>(n));
@@ -1515,6 +1518,9 @@ void AvatarLinkSendRaw(const void* data, int len) {
 }
 
 void AvatarLinkSendReliable(const void* data, int len, std::uint32_t giveUpMs, int stream) {
+    // Nobody has joined since our game started: a one-time message is for who is here (TODO 1.473). Not PeerKnown: over Steam it
+    // is true for a player with another build too, and over UDP false for half a second after a single-player detour.
+    if (!LinkUp() || !g_remote.seen) return;
     static bool warned = false;
     if (g_frameThread && GetCurrentThreadId() != g_frameThread && !warned) {
         warned = true;
@@ -1525,7 +1531,7 @@ void AvatarLinkSendReliable(const void* data, int len, std::uint32_t giveUpMs, i
     // "mission failed" was refused, and the friend's game waited for it for good (TODO 1.453).
     const bool mirror = (stream == kStreamWorld || stream == kStreamMotion) && giveUpMs != kMustArrive;
     const int spare = mirror ? reliable::kEventSlots : 0;
-    if (LinkUp() && !g_relSend.Push(data, len, giveUpMs, stream, spare))
+    if (!g_relSend.Push(data, len, giveUpMs, stream, spare))
         Log("avatar link: a reliable message (magic %08X, %d bytes) refused: %d in flight, %d waiting (the link is gone?)",
             len >= 4 ? *static_cast<const std::uint32_t*>(data) : 0u, len, g_relSend.InFlight(), g_relSend.Waiting());
 }
@@ -1624,16 +1630,14 @@ void AvatarLinkFrame() {
     if (g_steam) SteamLinkFrame(true);
     if (!g_steam && g_peerKnown && g_frames % 30 == 5) SendHello(g_peer, g_key.Say(kVersion, g_build));  // twice a second
     SendOwnAvatar();
-    if (PeerKnown()) {
-        g_relSend.Pump(NowMs(), kRelResendMs, kRelGiveUpMs, [](std::uint32_t seq, std::uint32_t prev, const char* data,
-                                                               int len) {
-            char out[sizeof(ReliableHeader) + reliable::kMaxPayload];
-            ReliableHeader r {kRelMagic, kVersion, g_build, g_relSend.Epoch(), seq, g_relSend.Oldest(), prev};
-            std::memcpy(out, &r, sizeof(r));
-            std::memcpy(out + sizeof(r), data, static_cast<std::size_t>(len));
-            Send(out, static_cast<int>(sizeof(r)) + len);
-        });
-    }
+    // With nobody there too (Send drops it then): the messages' time to give up runs on.
+    g_relSend.Pump(NowMs(), kRelResendMs, kRelGiveUpMs, [](std::uint32_t seq, std::uint32_t prev, const char* data, int len) {
+        char out[sizeof(ReliableHeader) + reliable::kMaxPayload];
+        ReliableHeader r {kRelMagic, kVersion, g_build, g_relSend.Epoch(), seq, g_relSend.Oldest(), prev, g_remote.last.run};
+        std::memcpy(out, &r, sizeof(r));
+        std::memcpy(out + sizeof(r), data, static_cast<std::size_t>(len));
+        Send(out, static_cast<int>(sizeof(r)) + len);
+    });
     if (g_frames % 120 == 0) {
         FeaturesPacket f {kFeaturesMagic, kVersion, g_build, g_featureBits, CutsceneTwinMovesHash()};
         Send(&f, sizeof(f));
