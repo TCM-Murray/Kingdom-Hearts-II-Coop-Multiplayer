@@ -7284,7 +7284,28 @@ def file_list(c):
 MODEL_SRC = {"check": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_check"),
              "roxas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas"),  # tools/make_roxas's output
              "pajamas": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_pajamas"),  # his other outfits, its step 2c
-             "shadow": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_shadow")}
+             "shadow": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_shadow"),
+             "riku": os.path.join(bench.ROOT, "build", "mod_assets", "roxas_riku")}  # its step 2d, made at Sora's size
+RIKU_SIZE = 1.085  # ... so drawn this much bigger: the actor's own scale, actor+0x3C (F1364)
+
+
+def riku_size(c, out):
+    """model_swap --model riku: the player's actor drawn RIKU_SIZE bigger, written again whenever the game puts its own back."""
+    import threading
+    def keep():
+        actor = 0
+        while c.alive():
+            try:
+                now = read_u(c, c.game.base + 0x2A171C8, 8)
+                old = struct.unpack("<f", peek.read(c.game.h, now + 0x3C, 4))[0] if now else RIKU_SIZE
+                if abs(old - RIKU_SIZE) > 0.001:
+                    out.append(f"size: {old:.3f} on {'a new actor' if now != actor else 'the same actor: the game wrote it'}, now {RIKU_SIZE}")
+                    write_mem(c, now + 0x3C, struct.pack("<f", RIKU_SIZE))
+                actor = now
+            except OSError:  # the actor went away, or the window closed
+                pass
+            time.sleep(0.01)
+    threading.Thread(target=keep, daemon=True).start()
 MOD_KH2 = os.path.dirname(LOGS)  # OpenKH's mod/kh2: Panacea's loose files, which your own game loads too
 MODEL_FILES = (os.path.join("obj", "P_EX100.mdlx"), os.path.join("remastered", "obj", "P_EX100.mdlx"))
 
@@ -7350,6 +7371,9 @@ def model_swap(copies, a, out):
     up = lambda s: (s + 0x7FF) & ~0x7FF  # the list's size is the file's, rounded up to 2 KB (control: the loose .mset)
     control = up(loose_mset) in [s for n, s in listed if n.lower().endswith(".mset")]
     loaded = up(want) in [s for n, s in listed if n.lower().endswith(".mdlx")]
+    if a.model == "riku":
+        riku_size(one, out)
+        time.sleep(1)
     bench.screenshot(one.hwnd, os.path.join(OUT, f"model_swap_{a.model}_loaded.png"))
     if a.human:  # you play it: until you close the window or --seconds pass
         print(f"READY: copy A is yours ({a.model}); close its window when done", flush=True)
@@ -28260,7 +28284,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario", choices=sorted(SCENARIOS))
     ap.add_argument("--slot", type=int, default=52)  # HB Borough 04/06, Donald + Goofy
-    ap.add_argument("--model", choices=("check", "roxas", "pajamas", "shadow", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
+    ap.add_argument("--model", choices=("check", "roxas", "pajamas", "shadow", "riku", "none"), default="check")  # model_swap: which build; none = FORCED FAILURE CASE
     ap.add_argument("--probe-look", action="store_true")  # objtable_probe: place the look table first
     ap.add_argument("--moves-case", choices=("none", "roxas", "goofy", "shot_loop", "broken", "paths", "closeup_sora", "closeup_roxas", "mirror", "mirror_kairi", "hide", *ANIM_CASES), default="none")  # cutscene_moves
     ap.add_argument("--film", type=int, default=0)  # any scenario: both windows filmed from its start, at most this many
@@ -28630,7 +28654,7 @@ def main():
              (k in plain or (k.startswith("KH2COOP_TEST_") and "MISS" not in k and "REMOVES_COPY" not in k))]  # each setting's last value wins
     if a.scenario == "model_swap" and a.model != "none":
         tests = tests + [{"check": "Sora rebuilt by our script", "roxas": "Roxas on Sora's skeleton",
-                          "pajamas": "Roxas's pajamas on Sora's skeleton", "shadow": "Shadow Roxas on Sora's skeleton"}[a.model]]
+                          "pajamas": "Roxas's pajamas on Sora's skeleton", "shadow": "Shadow Roxas on Sora's skeleton", "riku": "Riku with Sora's moves"}[a.model]]
     if a.scenario == "roxas_look":
         tests = tests + ["the host's copy wears Roxas (look row 0x5A5A)"]
     if a.scenario == "twin_area":

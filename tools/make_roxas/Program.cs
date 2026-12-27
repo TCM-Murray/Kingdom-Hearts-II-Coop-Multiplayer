@@ -188,6 +188,154 @@ foreach (var (source, outfit, form) in new[] { ("P_EX130.mdlx", "shadow", "P_EX1
     CopyHd(source, outDir + "_" + outfit);
 }
 
+// 2d. Riku (P_EH000) with his own build, playing Sora's motions as they are (a try-out, a developer's run only; TODO 3.41). His hips
+// stand 1.085 times as high as Sora's and his arms are as much longer, so he is made at Sora's size: Sora's bone tree with Riku's
+// lengths, for the game to draw 1.085 times bigger (the actor's own scale, F1364).
+if (players == null)
+{
+    const float size = 1.085f;
+    var (bar, rikuBar) = (ReadBar(Obj("P_EX100.mdlx")), ReadBar(Obj("P_EH000.mdlx")));
+    var (tree, riku) = (ReadModel(bar), ReadModel(rikuBar));
+    var (sm, rm) = (ModelCommon.GetBoneMatrices(tree.Bones), ModelCommon.GetBoneMatrices(riku.Bones));
+    var (sr, rr) = (tree.BoneData.BoneReferences, riku.BoneData.BoneReferences);
+    const int head = 0, neck = 4, chest = 8, collar = 16, shoulder = 20, elbow = 24, hand = 28, hip = 32, knee = 36, ankle = 40, toe = 44;
+    const int pelvis = 2, waist = 31, back = 34; // Riku's bones; the pelvis has the same number in both
+    Vector3 Small(Vector3 v) => v / size + new Vector3(0, 0, sm[sr[hip]].M43 - rm[rr[hip]].M43 / size); // his place at Sora's size, the thighs in line
+    // Riku's bone -> Sora's: the same joints, and all under each elbow (the same tree in both).
+    const int spine = 65, nape = 68; // Sora's: the spine's first bone, at the hips; the one both collars and the neck hang from
+    var twin = new Dictionary<int, int> { [pelvis] = pelvis, [waist] = spine, [back] = 66 };
+    foreach (var j in new[] { head, neck, chest, collar, collar + 1, shoulder, shoulder + 1, hip, hip + 1, knee, knee + 1, ankle, ankle + 1, toe, toe + 1 }) twin[rr[j]] = sr[j];
+    foreach (var j in new[] { elbow, elbow + 1 })
+        foreach (var b in Under(riku, rr[j]))
+        {
+            twin[b] = b - rr[j] + sr[j];
+            Check(b == rr[j] || riku.Bones[b].ParentIndex - rr[j] + sr[j] == tree.Bones[twin[b]].ParentIndex, $"Riku's arm bone {b}: another parent than Sora's {twin[b]}");
+        }
+    if (failures > 0) return 1;
+    var his = twin.ToDictionary(p => p.Value, p => p.Key);
+    int Joint(int b) { do b = tree.Bones[b].ParentIndex; while (b >= 0 && !his.ContainsKey(b)); return b; }
+    static Quaternion Turn(Vector3 a, Vector3 b) => Quaternion.Normalize(new Quaternion(Vector3.Cross(a, b), 1 + Vector3.Dot(a, b)));
+    // Where each of Sora's bones goes: as far from its joint as Riku's; in arms and legs along Sora's own direction, as the motions
+    // turn them. A bone without a twin stays as far from its joint as on Sora, and so do those whose place motions set: the thighs, the
+    // spine's first bone, and the collars (11 motions set the left one, F1658: off Sora's, that shoulder jumped as they ended). The nape
+    // takes the collars to Riku's height instead.
+    var limbs = new[] { elbow, hand, knee, ankle }.SelectMany(j => new[] { sm[sr[j]].Translation, sm[sr[j + 1]].Translation }).ToList();
+    var place = new Vector3[tree.Bones.Count];
+    var turn = new Dictionary<int, Quaternion>();
+    for (var b = 0; b < place.Length; b++)
+    {
+        var (own, j) = (sm[b].Translation, Joint(b));
+        if (b == nape) place[b] = Small((rm[rr[collar]].Translation + rm[rr[collar + 1]].Translation) / 2) + own - (sm[sr[collar]].Translation + sm[sr[collar + 1]].Translation) / 2;
+        else if (b == sr[collar] || b == sr[collar + 1]) place[b] = place[nape] + own - sm[nape].Translation;
+        else if (tree.Bones[b].ParentIndex < 0 || !his.TryGetValue(b, out var r) || b == pelvis || b == spine || b == sr[hip] || b == sr[hip + 1])
+            place[b] = j < 0 || j == pelvis ? own : place[j] + own - sm[j].Translation;
+        else if (j is < 0 or pelvis or spine) place[b] = Small(rm[r].Translation); // those two sit elsewhere on him: from his own place
+        else
+        {
+            var d = Small(rm[r].Translation) - Small(rm[his[j]].Translation);
+            if (d.Length() > 0.01f && limbs.Any(l => Vector3.Distance(l, own) < 0.01f))
+            {
+                var along = Vector3.Normalize(own - sm[j].Translation);
+                turn[j] = Turn(Vector3.Normalize(d), along);
+                d = along * d.Length();
+            }
+            place[b] = place[j] + d;
+        }
+    }
+    var set = his.Keys.Append(nape).ToHashSet(); // Sora has two or three bones at one joint: the ones above go where the joint went
+    for (var b = place.Length - 1; b > 3; b--)
+        if (!set.Contains(b) && Kids(tree, b).Where(k => set.Contains(k) && Vector3.Distance(sm[k].Translation, sm[b].Translation) < 0.01f).ToList() is { Count: > 0 } kids)
+        {
+            place[b] = place[kids[0]];
+            set.Add(b);
+        }
+    for (var b = 0; b < place.Length; b++)
+    {
+        var bone = tree.Bones[b];
+        // Its length to the next bone, kept as the scale's fourth number: a leg's solver reads that, not the knee's place (F1656).
+        if (bone.ScaleW != 0 && Kids(tree, b).Where(k => MathF.Abs(Vector3.Distance(sm[k].Translation, sm[b].Translation) - bone.ScaleW) < 0.01f).ToList() is { Count: > 0 } next)
+            bone.ScaleW = Vector3.Distance(place[next[0]], place[b]);
+        if (bone.ParentIndex < 0) continue;
+        Matrix4x4.Invert(sm[bone.ParentIndex], out var into);
+        var local = Vector3.TransformNormal(place[b] - place[bone.ParentIndex], into);
+        (bone.TranslationX, bone.TranslationY, bone.TranslationZ) = (local.X, local.Y, local.Z);
+    }
+    var built = ModelCommon.GetBoneMatrices(tree.Bones);
+    Check(Enumerable.Range(0, place.Length).All(b => Vector3.Distance(built[b].Translation, place[b]) < 0.05f), "Riku's bones aren't where they were put");
+    foreach (var j in new[] { head, neck, chest, collar, collar + 1, shoulder, shoulder + 1 })
+        Check(Vector3.Distance(built[sr[j]].Translation, Small(rm[rr[j]].Translation)) < 0.3f, $"Riku's joint {j} sits {Vector3.Distance(built[sr[j]].Translation, Small(rm[rr[j]].Translation)):0.0} off his own");
+    // On his own rig small bones hold the vest's hem off the shirt; Sora has none. So the vest's lower part bends with the shirt right under
+    // it, which keeps the gap; the shirt it hides goes in, out of sight, and moves with the vest over it; the zip goes with its cloth.
+    var vertices = riku.Groups.SelectMany(g => g.Mesh.Vertices).ToList();
+    List<ModelCommon.BPosition> Shares(IEnumerable<(int Bone, float W)> w)
+    {
+        var kept = w.GroupBy(x => x.Bone).Select(g => (g.Key, W: g.Sum(x => x.W))).Where(x => x.W > 0.02f).ToList();
+        return kept.Select(x => new ModelCommon.BPosition(new Vector4(0, 0, 0, x.W / kept.Sum(k => k.W)), x.Key)).ToList();
+    }
+    static IEnumerable<(int, float)> Part(ModelCommon.UVBVertex v, float w) => v.BPositions.Select(b => (b.BoneIndex, w * b.Position.W));
+    var arms = new[] { rr[shoulder], rr[shoulder + 1] }.SelectMany(j => Under(riku, j)).ToHashSet();
+    var onChest = Under(riku, rr[chest]).Where(b => !arms.Contains(b)).ToHashSet();
+    var (cloth, body) = (riku.Groups[1].Mesh.Vertices.Where(v => v.BPositions.All(b => onChest.Contains(b.BoneIndex))).ToList(), riku.Groups[0].Mesh);
+    var zip = body.Triangles.Where(t => t.All(i => body.Vertices[i] is { U: >= 3969, Position.Y: > 115 })).SelectMany(t => t.Select(i => body.Vertices[i])).ToHashSet(); // its teeth's own strip of the texture
+    var vest = cloth.Concat(zip).ToHashSet();
+    bool Shirt(ModelCommon.UVBVertex v) => !vest.Contains(v) && v.BPositions.All(b => b.BoneIndex is pelvis or waist or back || b.BoneIndex == rr[chest]);
+    List<ModelCommon.UVBVertex[]> Faces(Func<ModelCommon.UVBVertex, bool> of) => riku.Groups.SelectMany(g => g.Mesh.Triangles.Select(t => t.Select(i => g.Mesh.Vertices[i]).ToArray()))
+        .Where(t => t.All(of) && Vector3.Cross(t[1].Position - t[0].Position, t[2].Position - t[0].Position).Length() > 0.001f).ToList();
+    var (shirtFaces, vestFaces, hem) = (Faces(Shirt), Faces(vest.Contains), cloth.Min(v => v.Position.Y));
+    List<(int, float)> At(Vector3 p, List<ModelCommon.UVBVertex[]> faces) // the weights of the nearest point on these faces
+    {
+        var (t, w) = faces.Select(t => (t, W: Nearest(p, t[0].Position, t[1].Position, t[2].Position)))
+            .MinBy(x => Vector3.DistanceSquared(p, x.W.X * x.t[0].Position + x.W.Y * x.t[1].Position + x.W.Z * x.t[2].Position));
+        return Part(t[0], w.X).Concat(Part(t[1], w.Y)).Concat(Part(t[2], w.Z)).ToList();
+    }
+    var hidden = new List<(ModelCommon.UVBVertex V, Vector3 In)>();
+    foreach (var v in vertices.Where(v => Shirt(v) && v.Position.Y > hem - 0.5f))
+    {
+        var side = (v.Position - rm[rr[chest]].Translation) with { Y = 0 };
+        if (side.Length() < 1 || !vestFaces.Any(t => Hits(v.Position, Vector3.Normalize(side), t[0].Position, t[1].Position, t[2].Position))) continue;
+        var far = side.Z < -0.3f * side.Length() ? MathF.Max(3, 0.85f * side.Length()) : 3; // his back bows out past the vest as he curls up; by the open front only a little
+        hidden.Add((v, Vector3.Normalize(side) * far * Math.Clamp((v.Position.Y - hem + 1) / 6, 0.25f, 1)));
+    }
+    Check(zip.Count > 0 && hidden.Count > 50, $"Riku's vest: {zip.Count} points of the zip, {hidden.Count} of the shirt under it");
+    foreach (var v in cloth.Where(v => v.Position.Y < hem + 20))
+    {
+        var f = Math.Clamp((hem + 20 - v.Position.Y) / 10, 0, 1); // the armholes stay with the shoulders
+        v.BPositions = Shares(At(v.Position, shirtFaces).Select(x => (x.Item1, f * x.Item2)).Concat(Part(v, 1 - f)));
+    }
+    foreach (var v in zip) v.BPositions = Shares(Part(cloth.MinBy(c => Vector3.DistanceSquared(c.Position, v.Position))!, 1));
+    foreach (var (pull, on) in new[] { (202, cloth), (208, vertices.Where(Shirt).ToList()) }) // the vest's zip pull and the shirt's: each in one piece
+    {
+        var piece = vertices.Where(v => v.BPositions.All(b => b.BoneIndex == pull)).ToList();
+        var top = piece.MaxBy(v => v.Position.Y)!.Position;
+        var shares = Shares(Part(on.MinBy(c => Vector3.DistanceSquared(c.Position, top))!, 1));
+        foreach (var v in piece) v.BPositions = shares;
+    }
+    foreach (var (v, into) in hidden)
+    {
+        v.BPositions = Shares(At(v.Position, vestFaces));
+        v.Position -= into;
+    }
+    int Up(int b) { while (!twin.ContainsKey(b)) b = riku.Bones[b].ParentIndex; return b; } // hair, vest and pockets go with the joint they hang from
+    foreach (var v in vertices)
+    {
+        var at = Vector3.Zero;
+        foreach (var b in v.BPositions)
+        {
+            var (r, t) = (Up(b.BoneIndex), twin[Up(b.BoneIndex)]);
+            at += b.Position.W * (t is pelvis or spine ? Small(v.Position) // these two sit elsewhere on him: in line by the thighs
+                : place[t] + Vector3.Transform(Small(v.Position) - Small(rm[r].Translation), turn.GetValueOrDefault(t, Quaternion.Identity)));
+        }
+        v.Position = at;
+        v.BPositions = Shares(v.BPositions.Select(b => (twin[Up(b.BoneIndex)], b.Position.W)));
+    }
+    var rikuTexture = NoSlots(Bytes(rikuBar, Bar.EntryType.ModelTexture), crown.BaseSlotIndex, crown.MaximumSlotIndex);
+    var rikuFile = WriteMdlx(bar, Rebind(tree, riku, i => i), new MemoryStream(rikuTexture));
+    Verify("Riku with Sora's motions", rikuFile, riku, sameWeights: true);
+    if (failures > 0) return 1;
+    Save(outDir + "_riku", rikuFile);
+    CopyHd("P_EH000.mdlx", outDir + "_riku");
+}
+
 // 2b. Roxas's close-up (H_EX510) on Sora's (H_EX500). Both repeat their field skeleton's first bones (F1460), so the body
 // takes step 2's rules on the close-up pair. Their faces move by bones, not texture animation (F1462): each head bone
 // goes to the Sora head bone in the same part (the jaw and what hangs on it, the rest of the face, the hair) whose
@@ -876,6 +1024,32 @@ byte[] WriteMdlx(Bar bar, ModelSkeletal model, Stream? texture)
 
 // Reads the written file back and compares every triangle's corners with the source's: rest place, UVs, and (for the
 // self-check) the weights. Every vertex must weigh 1 in all and point at a real bone.
+// The nearest point to p on a triangle, as shares of its corners.
+static Vector3 Nearest(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+{
+    var (ab, ac) = (b - a, c - a);
+    var (d1, d2, d3, d4, d5, d6) = (Vector3.Dot(ab, p - a), Vector3.Dot(ac, p - a), Vector3.Dot(ab, p - b), Vector3.Dot(ac, p - b), Vector3.Dot(ab, p - c), Vector3.Dot(ac, p - c));
+    if (d1 <= 0 && d2 <= 0) return Vector3.UnitX;
+    if (d3 >= 0 && d4 <= d3) return Vector3.UnitY;
+    if (d6 >= 0 && d5 <= d6) return Vector3.UnitZ;
+    var (va, vb, vc) = (d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2);
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) return new(1 - d1 / (d1 - d3), d1 / (d1 - d3), 0);
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) return new(1 - d2 / (d2 - d6), 0, d2 / (d2 - d6));
+    if (va <= 0 && d4 >= d3 && d5 >= d6) return new(0, 1 - (d4 - d3) / (d4 - d3 + d5 - d6), (d4 - d3) / (d4 - d3 + d5 - d6));
+    return new Vector3(va, vb, vc) / (va + vb + vc);
+}
+
+// Whether a line from p along d meets the triangle.
+static bool Hits(Vector3 p, Vector3 d, Vector3 a, Vector3 b, Vector3 c)
+{
+    var (e1, e2, f) = (b - a, c - a, p - d * 0.5f - a);
+    var q = Vector3.Cross(d, e2);
+    var det = Vector3.Dot(e1, q);
+    if (MathF.Abs(det) < 1e-6f) return false;
+    var (u, v, t) = (Vector3.Dot(f, q) / det, Vector3.Dot(d, Vector3.Cross(f, e1)) / det, Vector3.Dot(e2, Vector3.Cross(f, e1)) / det);
+    return u >= 0 && v >= 0 && u + v <= 1 && t > 0;
+}
+
 void Verify(string name, byte[] file, ModelSkeletal src, bool sameWeights)
 {
     var back = ReadModel(Bar.Read(new MemoryStream(file)));

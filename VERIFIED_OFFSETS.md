@@ -2629,6 +2629,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1650 | Shadow Roxas `P_EX130` carries the Struggle bat in his own model: mesh group 1 (part 1, texture 1, 224 triangles), all on bone 230, one of the two bones `P_EX110` lacks. Without that group only his body is left (3080 triangles). | Model reader; bench model_swap --model shadow, with and without it | 2026-12-26 |
 | F1651 | The pajamas (`P_EX110_NPC_PAJAMAS`) and Shadow Roxas, rebuilt on Sora's skeleton by `make_roxas`, load loose as `obj/P_EX100.mdlx` with their own HD sets and play in Sora's place (walk, jump, combo) with no crash. | bench model_swap --model pajamas and shadow, one copy | 2026-12-26 |
 | F1655 | The coats (`N_EX820` for Limit, `N_EX830` for Final) and Shadow Roxas (Anti), rebuilt on Sora's skeleton by `make_roxas` as `P_EX100_KH1F_RX`, `_ULTF_RX` and `_HTLF_RX`, load and play as the friend's form bodies in both games with no crash. | two-copy bench twin_outfit | 2026-12-27 |
+| F1656 | A model's bone keeps its length to the next bone as the fourth float of its scale (bone row +0x1C). Sora `P_EX100`: thighs (bones 11, 40) 30.38, shins (12, 41) 42.93, upper arms (78, 170) 23.62. | Model reader on this PC's game files | 2026-12-27 |
+| F1657 | Riku `P_EH000`, made at 1/1.085 of his size on Sora's bone tree with his own lengths, plays Sora's own motions in the game (stand, walk, jump, combo) with Sora's Keyblade in his hand. 1.085 written once to `actor+0x3C` (F1364) stayed for the whole run. | bench model_swap --model riku, one copy, screenshots | 2026-12-27 |
+| F1658 | In Sora's `P_EX100.mset` 11 motions (slots 3, 4, 5, 14, 15, 64, 67, 70, 182, 184, 196) set the left collar's place (bone 74: 0.02, -0.29, 4.85); most motions also set x and y of the waist's root (bone 64). A model with other lengths there jumps as such a motion ends. | Motion reader on this PC's game files | 2026-12-27 |
 
 ### Sound and voices
 
@@ -3727,6 +3730,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A face animation block counts its entry's textures:** (L2420): the first short of every TEXA block (OpenKH's `Unk1`) equals its texture entry's GS texture count in all 561 TEXA blocks of the game's `obj` models; Roxas's glow body sets 3. Source: game files scan, 2026-12-20. To verify: a model whose count is wrong misdraws or stops its face animation.
 - **HD found by palette slot, a formula:** (L2421): Panacea's HD offset for the n-th 8-bit GS texture, picture + n x 0x10, equals picture + 4 x (CBP - 0x3A00) for the game's palettes at 0x3A04 and 0x3A08, which would explain F1480's miss at 0x3A10. Source: Panacea's code, 2026-12-20. To verify: a GS texture at CBP 0x3A0C finds an HD entry at picture + 0x30.
 - **The lion's other HD textures:** (L2429): `P_LK100.mdlx` -1 (384x4608) holds his eye strips; his scene close-up `H_EX640.mdlx` has -0 the face and -1 the body's texture (the same size and see-through texels as `P_LK100` -0). Source: this PC's game files, 2026-12-20. To verify: a Pride Lands scene with the close-up's textures recoloured and loose.
+- **A leg's solver reads the thigh's stored length:** (L2555): with a new knee place but the old number in the thigh's scale (F1656), the posed knee stayed at the old length and the foot came 4.28 off; with both changed it was right. Source: PS2 pose code in OpenKH's emulator, 2026-12-27. To verify: in the game, the same Riku with the old number in his thighs (with the new one his feet stand on the ground, F1657).
+- **Riku plays Sora's motions as they are:** (L2556): Confirmed: see F1657.
 
 ### Sound and voices
 
