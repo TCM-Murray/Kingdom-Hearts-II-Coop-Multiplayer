@@ -2658,6 +2658,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1687 | Sora's helmet in Space Paranoids (`P_EX100_TR`, the same in its forms' and the Light Cycle's files) is 343 triangles on head bone 140 only: 100 in group 0, 104 in group 1, 103 in group 2, 36 in group 5. Face and hair are group 3; the hair under the helmet is cut away. | read from the game's model files | 2026-12-27 |
 | F1688 | The head bones of `P_EX100_TR` (140) and of Roxas's `P_EX110` (113) rest at the same place, (0, 141.19, -3.74). Roxas's hair reaches height 169.4, the helmet's top 163.7. | read from the game's model files | 2026-12-27 |
 | F1692 | Sora's Christmas Town hat (`P_EX100_XM`) is 309 triangles in its own groups: 1 (hat), 3 and 6 (tip), 9 and 11 (fur). They follow head bone 140 and tip bone 153. No part of our Roxas uses bone 153, and his skeleton there is the same as Sora's. | read from the game's model files | 2026-12-27 |
+| F1693 | Sora's Christmas Town close-up (`H_EX500_XM`) wears the same hat as groups 1, 3, 10, 15 and 17, on head bone 140 and tip bone 209. Its bone 219, at the back of the hair, rests where the field body's 163 does. | read from the game's model files | 2026-12-27 |
 
 ### Sound and voices
 
