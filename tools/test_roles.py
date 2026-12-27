@@ -16,6 +16,9 @@ Usage: py tools/test_roles.py <case> [<case> ...]
   title_fail, title_fail2 [FORCED FAILURE CASE] one of the two title screen hooks fails, as on another game version:
            no LOAD (CO-OP) row, a plain LOAD plays as normal KH2 with co-op off (TODO 7.7).
   no_ini   [FORCED FAILURE CASE] no PEER, as without kh2coop.ini: co-op loads, F3 says why nobody can join.
+  no_ini_new [FORCED FAILURE CASE] the same at the title: NEW GAME still opens on Play Style.
+  old_ini  [normal run] a kh2coop.ini without PEER next to the game's exe (GitHub issue 8): the mod's own is used, NEW GAME
+           opens on Play Style. The version before has co-op off and no such page.
   other_build [FORCED FAILURE CASE] a script asks to join with the right code but another version of the mod: the Host tells
            it its own version (a Client's F3 names the cause then) and lets it in nowhere; with a wrong code, no answer.
   stranger [normal run] a relay between the two games records their packets; then a stranger's address sends them again,
@@ -23,8 +26,12 @@ Usage: py tools/test_roles.py <case> [<case> ...]
            address sends old and changed packets, and too long ones: all refused, the friend stays. Then the friend's
            packets are held back for 16 s: the stranger can't take the place with a wrong code, nor with the held ones,
            which the Host never had; and the friend is back by itself.
-  restart  [normal run] the Client's game closes and comes back, then the Host's: linked again both times.
+  restart  [normal run] the Client's game closes and comes back, then the Host's: linked again both times, and the other game
+           notices each restart (the Client's first run is too short for the old guess: TODO 1.471).
+  restart_unheard [normal run] the Client's game closes and comes back, but the Host hears nothing of its first 25 s (held back
+           by a relay): the Host notices the restart all the same. The version before 1.471 fails both.
   fault    [FORCED FAILURE CASE] one fault 25 times, then another one: both are in the crash log.
+--control: the installed DLL is the version before the fix, so the titles say FORCED FAILURE CASE.
 B's LISTEN is the one line that differs besides LOCAL_IP: two copies on one PC can't share a port.
 Screenshots and verdicts: build/bench/roles/.
 """
@@ -43,6 +50,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench  # noqa: E402
 import kh2cmd  # noqa: E402
+import launch_pair  # noqa: E402
 import scene  # noqa: E402
 import test_new_game as ng  # noqa: E402
 
@@ -64,10 +72,14 @@ CASES = {
     "title_fail": (("A",), LOCAL + ["KH2COOP_TEST_FAIL_HOOK=title Theater check"], "[FORCED FAILURE CASE]", "the title row's hook fails"),
     "title_fail2": (("A",), LOCAL + ["KH2COOP_TEST_FAIL_HOOK=title menu input"], "[FORCED FAILURE CASE]", "the title menu's hook fails"),
     "no_ini": (("A",), ["KH2COOP_PEER=off", "KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "no usable settings"),
+    "no_ini_new": (("A",), ["KH2COOP_PEER=off"], "[FORCED FAILURE CASE]", "no usable settings"),
+    "old_ini": (("A",), ["KH2COOP_PEER=", "KH2COOP_LISTEN="], "[normal run]", "an old kh2coop.ini next to the game"),
     "other_build": (("A",), LOCAL + ["KH2COOP_DIAG_HUD=1"], "[FORCED FAILURE CASE]", "a script asks to join with another version"),
     "stranger": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1:27711", "KH2COOP_DIAG_HUD=1"], "[normal run]",
                  "a script plays a stranger who wants the friend's place"),
     "restart": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1"], "[normal run]", "each game closes once and comes back"),
+    "restart_unheard": (("A", "B"), LOCAL + ["B:KH2COOP_LOCAL_IP=127.0.0.1:27711"], "[normal run]",
+                        "the Client restarts, its first 25 s held back"),
     "fault": (("A",), LOCAL, "[FORCED FAILURE CASE]", "faults made by a test command"),
     "bad_text": (("B",), ["KH2COOP_PEER=local", "KH2COOP_LOCAL_IP=not an address"], "[FORCED FAILURE CASE]", "the Host's IP is no address"),
 }
@@ -213,9 +225,30 @@ def restart(copies, checks):
         scene.load_slot(copies[i].game, SLOT)
         checks.append((f"{who} is back: linked again", said(copies[i], "avatar link: first packet from peer", 30) and
                        count(other, "a new session") == sessions + 1))
+        checks.append((f"... and {other.name} noticed the restart, once", count(other, "the other game restarted") == 1))
         copies[i].game.pad.send(ms=12000)
         checks.append((f"... and stays: {other.name} refused nothing for long",
                        last_number(other, "avatar link: ", " packets refused") < 500))
+
+
+def restart_unheard(copies, relay, checks):
+    host = copies[0]
+    relay.keep = False
+    host.game.pad.send(ms=12000)  # a first run long enough for the old guess
+    bench.close([copies[1]])
+    relay.up = False
+    time.sleep(5)
+    copies[1] = bench.launch(CASES["restart_unheard"][1], names=("B",), keep_running=True)[0]
+    scene.load_slot(copies[1].game, SLOT)
+    copies[1].game.pad.send(ms=25000)
+    checks.append(("nothing heard of the new run so far", not count(host, "the other game restarted")))
+    relay.up = True
+    checks.append(("the Client is back: linked again", said(copies[1], "avatar link: first packet from peer", 30)))
+    host.game.pad.send(ms=3000)
+    host.lines()
+    seen = [line for line in host.all if "the other game restarted" in line]
+    print("  noticed:", [line[:120] for line in seen])
+    checks.append(("the Host noticed the restart, once", len(seen) == 1))
 
 
 def fault(c, checks):
@@ -264,10 +297,18 @@ def run(case):
             os.makedirs(folder)
             extra = extra + [f"{n}:KH2COOP_COOP_SAVE_DIR={folder}"]
     checks = []
-    relay = Relay() if case == "stranger" else None
+    relay = Relay() if case in ("stranger", "restart_unheard") else None
     if relay:
         relay.start()
-    copies = bench.launch(extra, names=names)
+    old_ini = os.path.join(launch_pair.GAME, "kh2coop.ini") if case == "old_ini" else None
+    if old_ini:
+        with open(old_ini, "x", encoding="ascii") as fh:  # "x": never over one that is there
+            fh.write("[kh2coop]\nPUPPET=1\n")
+    try:
+        copies = bench.launch(extra, names=names)
+    finally:
+        if old_ini:
+            os.remove(old_ini)
     try:
         for c in copies:
             bench.set_title(c.hwnd, f"{kind} who hosts: {case} ({c.name})" + (f" [TEST SETTING: {setting}]" if setting else ""))
@@ -321,10 +362,10 @@ def run(case):
                 bench.screenshot(c.hwnd, os.path.join(OUT, f"{case}_info{i}.png"))
                 c.game.pad.send(ms=1000)
             checks.append(("still the Host", roles(c) == ["HOST"]))
-        if case in ("stranger", "restart"):
+        if case in ("stranger", "restart", "restart_unheard"):
             bench.load_slot_both(copies, SLOT)
             checks.append(("the two games link", linked(copies)))
-            stranger(copies, relay, checks) if relay else restart(copies, checks)
+            restart(copies, checks) if not relay else (stranger if case == "stranger" else restart_unheard)(copies, relay, checks)
         if case == "wrong_code":
             bench.load_slot_both(copies, SLOT)
             checks.append(("the Host is told", said(c, "scene sync: INFO line 14 shown", 40)))
@@ -342,6 +383,11 @@ def run(case):
             scene.load_slot(c.game, SLOT)
             c.game.pad.send(ms=3000)
             checks.append(("in the room, no role, nobody can join", bool(c.game.sora()) and not roles(c)))
+        if case in ("no_ini_new", "old_ini"):
+            if old_ini:
+                checks.append(("the file next to the game is left out", said(c, "has no usable PEER line: left out", 5)))
+            ng.open_new_game(c)
+            checks.append(("NEW GAME opens on Play Style", True))
         if case == "other_build":
             scene.load_slot(c.game, SLOT)
             other_build(c, checks)
@@ -405,9 +451,13 @@ def screen_grab(hwnd, path):
 
 
 def main():
-    cases = sys.argv[1:] or list(CASES)
-    if any(k not in CASES for k in cases):
+    control = "--control" in sys.argv
+    cases = [x for x in sys.argv[1:] if x != "--control"]
+    if not cases or any(k not in CASES for k in cases):
         raise SystemExit(__doc__)
+    if control:
+        for k in cases:
+            CASES[k] = (*CASES[k][:2], "[FORCED FAILURE CASE: the version before the fix]", CASES[k][3])
     os.makedirs(OUT, exist_ok=True)
     verdicts = []
     for case in cases:
