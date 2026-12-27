@@ -571,6 +571,7 @@ def main():
             bench.load_slot_both(copies, SAVE, MAP, "the World Map")
             fn(copies)
             for c in copies:
+                c.lines()
                 check(not c.crash, f"copy {c.name}: no crash")
         except Failed as e:
             check(False, str(e))

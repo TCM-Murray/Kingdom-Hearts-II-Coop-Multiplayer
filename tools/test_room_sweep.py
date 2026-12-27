@@ -186,6 +186,7 @@ def main():
     with open(summary, "a", encoding="utf-8") as fh:
         fh.write(f"  done: {done} measured, {failed} failed\n")
     print(f"done: {done} measured, {failed} failed")
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

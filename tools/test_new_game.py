@@ -324,7 +324,7 @@ def run(case, coop_dir, tag=None, before=None, old=None):
     tag = tag or case
     checks, mark = [], 0
     extra = [f"KH2COOP_COOP_SAVE_DIR={coop_dir}"] + ([f"KH2COOP_COOP_SAVE_OLD={old}"] if old else [])
-    real = (sha(os.path.join(REAL_OLD, SAVE)), os.path.exists(REAL_NEW)) if case == "where" else None
+    real = [sha(os.path.join(d, SAVE)) for d in (REAL_OLD, REAL_NEW)] if case == "where" else None
     copies = bench.launch(extra, names=("A",))
     c = copies[0]
     bench.set_title(c.hwnd, f"{CASES[case]} NEW GAME Play Style: {case}"
@@ -351,7 +351,7 @@ def run(case, coop_dir, tag=None, before=None, old=None):
             print("  log:", line[13:])
             checks.append(("the folder is the one in Documents", line.endswith(
                 "My Games\\KINGDOM HEARTS HD 1.5+2.5 ReMIX\\KH2 Coop") and "no usable Documents" not in "".join(c.since(0))))
-            checks.append(("your real files are untouched", (sha(os.path.join(REAL_OLD, SAVE)), os.path.exists(REAL_NEW)) == real))
+            checks.append(("your real files are untouched", any(real) and [sha(os.path.join(d, SAVE)) for d in (REAL_OLD, REAL_NEW)] == real))
             return checks
         if case in ("moved", "move_fail"):
             mark, first = c.mark(), tag != "moved_second"
@@ -460,6 +460,7 @@ def run(case, coop_dir, tag=None, before=None, old=None):
             print("  screenshot (end):", shot(c, tag, "end"))
         time.sleep(2)  # the video's last seconds
         stop(rec)
+        c.lines()
         checks.append(("no crash", not c.crash))
         bench.close(copies)
 
@@ -520,6 +521,7 @@ def main():
     with open(os.path.join(OUT, "verdicts.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(verdicts) + "\n")
     print("\n".join(verdicts))
+    sys.exit(any(": FAIL" in v for v in verdicts))
 
 
 if __name__ == "__main__":

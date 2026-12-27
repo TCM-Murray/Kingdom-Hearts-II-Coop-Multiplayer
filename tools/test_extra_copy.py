@@ -5666,7 +5666,7 @@ def mickey_real(copies, a, out):
         landed = abs(peak) > 5 and abs(back) < 5
         out.append(f"friend jumps: height {y0}, furthest {peak:+}, after 3 s {back:+}")
     else:
-        out.append(f"friend jump test skipped (motion {bench.motion(friend, soras['B'])}, Game Over {bool(go(friend))})")
+        out.append(f"friend jump test NOT TESTED in this run, whatever the verdict says (motion {bench.motion(friend, soras['B'])}, Game Over {bool(go(friend))})")
     healed = find(fl, "reached our Sora: getting up now")  # an ally's heal before the timer
     if healed:
         out.append(f"friend: got up through a heal before the timer: {healed[0][13:120]}")
@@ -25111,13 +25111,19 @@ def live_fake_later(spec, out):
             time.sleep(float(every[0]))
 
 
-def live_at_end(copies, out):
-    """Each game's liveness state at the run's end (TODO 8.15): this room's address map peak, the events, the floor."""
-    import kh2cmd
+def verdict(ok, copies, need, out):
+    """The scenario's own verdict, unless a game logged a crash or a --need line never came."""
     for c in copies:
-        if c.alive():
-            r = kh2cmd.query(bench.COPIES[c.name]["debug"], "live") or ["no answer"]
-            out.append(f"{c.name} live at the end: {r[-1][:150]}")
+        c.lines()  # c.crash is only filled by reading the log; a crash after the scenario's last look counts too
+        if c.crash:
+            ok = False
+            out.append(f"{c.name} crash: {c.crash}")
+    for want in need:
+        name, pattern = want.split(":", 1)
+        got = sum(bool(re.search(pattern, l)) for c in copies if c.name == name for l in c.all)
+        out.append(f"needed in {name}'s log: {pattern!r} x{got}" + ("" if got else ": NOT TESTED, so FAIL"))
+        ok = ok and got > 0
+    return bool(ok)
 
 
 def _clock():
@@ -28170,6 +28176,7 @@ def main():
     ap.add_argument("--look", action="store_true")  # any scenario: the Roxas look files placed as roxas_look's (regressions)
     ap.add_argument("--closeup", action="store_true")  # any scenario: Roxas's close-up loose under Sora's close-up name (closeup_place)
     ap.add_argument("--look-case", choices=("normal", "no-row", "no-model", "no-form-model", "no-closeup"), default="normal")  # roxas_look; not normal = FORCED FAILURE CASE
+    ap.add_argument("--need", action="append", default=[], metavar="COPY:REGEX")  # FAIL unless that copy's log has the line
     ap.add_argument("--live-fake", default="")  # NAME,WHO,SECONDS,FRAMES: fake free events mid-run (TODO 8.15)
     ap.add_argument("--friend-slot", type=int, default=0)  # chest_pose: another save in the friend's copy
     ap.add_argument("--over-ap", action="store_true")  # gear_share: FORCED FAILURE CASE, the host's Donald at his max AP
@@ -28512,6 +28519,8 @@ def main():
             open(path, "w").close()
     if a.scenario == "loose_look":
         loose_place(a, out)  # before launch; taken out at exit
+    out.append(f"dll {bench.dll_version()}")
+    print(out[-1], flush=True)
     copies = bench.launch(env, names=("A",) if a.scenario in ONE_COPY else ("A", "B"))
     out.append("pids: " + ", ".join(f"{c.name} {c.proc.pid}" for c in copies))
     # Test switches that change what you see, in plain words, the scenario's own included (your request 2026-12-06,
@@ -28664,11 +28673,8 @@ def main():
         if a.live_fake:
             import threading
             threading.Thread(target=live_fake_later, args=(a.live_fake, out), daemon=True).start()
-        ok = SCENARIOS[a.scenario](copies, a, out)
-        try:
-            live_at_end(copies, out)
-        except OSError:
-            pass
+        ok = verdict(SCENARIOS[a.scenario](copies, a, out), bench.MADE, a.need, out)
+        ok = bench.live_at_end(copies, out, OUT) and ok
     except (bench.Failed, SystemExit, OSError) as e:  # OSError: a read of a game that closed
         ok = False
         out.append(f"ERROR: {e}")

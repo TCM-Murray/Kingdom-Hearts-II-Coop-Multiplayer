@@ -37,6 +37,18 @@ NAME = "KH2-Coop"  # the zip, and so the mod's folder in OpenKH; no space: GitHu
 TOOL = ROOT / "tools/make_roxas/bin/Release/net8.0"  # makes the files that hold something of the game (Prepare.cs)
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
 
+
+def stale():
+    """Why build/Release's DLL may not be this source's, else None: deploy.py notes the one it built and when."""
+    note = ROOT / "build" / "deployed.txt"
+    if not note.exists() or note.read_text(encoding="utf-8") != hashlib.sha256(DLL.read_bytes()).hexdigest():
+        return "the DLL in build/Release isn't the one deploy.py built last"
+    newer = [p.name for p in [ROOT / "CMakeLists.txt", *(ROOT / "src/dll").iterdir()] if p.stat().st_mtime > note.stat().st_mtime]
+    if newer:
+        return "changed since: " + ", ".join(newer)
+    return None if VERSION.encode() + b"\0" in DLL.read_bytes() else f"version {VERSION} isn't in the DLL"
+
+
 INI = """; KH2 Coop settings, the same file for both players (only LOCAL_IP differs, see below). It comes with the
 ; mod, in <OpenKH folder>\\mods\\kh2\\KH2-Coop: after a change there, click Build in Mods Manager.
 ; This file holds the connection and the co-op features that must be the same on
@@ -324,6 +336,8 @@ def main():
                  + " To use Steam instead, see the PEER line.")
     if not DLL.exists() or not MINHOOK_LICENSE.exists():
         raise SystemExit("build first: py tools/deploy.py")
+    if why := stale():
+        raise SystemExit(f"build first: py tools/deploy.py ({why})")
     out = ROOT / "dist" / NAME
     if out.exists():
         shutil.rmtree(out)

@@ -417,6 +417,7 @@ def main():
             print(f"  {'ok  ' if ok else 'FAIL'} {name}")
         verdicts.append(f"{case}: {'PASS' if all(ok for _, ok in checks) else 'FAIL'}")
     print("\n".join(verdicts))
+    sys.exit(any(": FAIL" in v for v in verdicts))
 
 
 if __name__ == "__main__":

@@ -32,6 +32,8 @@ symbols = ROOT / "build" / "symbols" / hashlib.sha256(dll.read_bytes()).hexdiges
 symbols.mkdir(parents=True, exist_ok=True)
 shutil.copy2(dll, symbols / dll.name)
 shutil.copy2(dll.with_suffix(".pdb"), symbols / "kh2coop.pdb")
+# package_friend.py packs only this DLL, and only while no source is newer than this note.
+(ROOT / "build" / "deployed.txt").write_text(hashlib.sha256(dll.read_bytes()).hexdigest(), encoding="utf-8")
 
 subprocess.run(["dotnet", "build", ROOT / "tools" / "make_roxas", "-c", "Release", "-v", "q", "--nologo"], check=True, stdout=subprocess.DEVNULL)
 

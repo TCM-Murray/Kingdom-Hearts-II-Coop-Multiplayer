@@ -154,6 +154,7 @@ def main():
     with open(summary, "a", encoding="utf-8") as fh:
         fh.write(f"  done: {passed} PASS, {failed} FAIL\n")
     print(f"done: {passed} PASS, {failed} FAIL")
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

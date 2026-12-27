@@ -9,6 +9,8 @@ Also: the co-op save list (read from a running copy's memory once the LOAD (CO-O
 """
 import ctypes
 import ctypes.wintypes as wt
+import filecmp
+import hashlib
 import os
 import shutil
 import socket
@@ -78,6 +80,9 @@ def to_title(copy):
     debug(copy, 10, 4)  # link 4: the title screen now (link_watch.cpp, test only)
 
 
+MADE = []  # every Copy this run launched: one a scenario replaced is no longer in its list, and may have crashed
+
+
 class Copy:
     """One running game copy: its process, window, log (read incrementally) and memory (nav.Game)."""
 
@@ -105,6 +110,9 @@ class Copy:
                 self.caught = getattr(self, "caught", 0) + 1
             elif CRASH in line and not self.crash:
                 self.crash = line
+        code = self.proc.poll()  # 0: closed; 1: killed by a bench. A fault in our own DLL or an abort logs no CRASH line
+        if code not in (None, 0, 1) and not self.crash:
+            self.crash = f"the game ended by itself, exit code {code:#x}"
         return new
 
     def mark(self):
@@ -210,7 +218,37 @@ def pair_saves(name):
     out = os.path.join(base, f"pair{PAIR}", name)
     if not os.path.isdir(out):
         shutil.copytree(os.path.join(base, name), out)
+    first, ours = (os.path.join(d, "KHIIFM_WW.png") for d in (os.path.join(base, name), out))
+    if not os.path.exists(ours) or not filecmp.cmp(first, ours, shallow=False):  # the first pair's saves were refreshed since
+        shutil.copyfile(first, ours)
     return out
+
+
+INSTALLED = os.path.join(os.path.dirname(launch_pair.GAME), "KINGDOM HEARTS openkh", "mod", "kh2", "dll", "kh2coop.dll")
+
+
+def dll_version():
+    """The installed DLL every copy loads, as the F3 panel and build/symbols name it: a result says what it tested."""
+    def sha(path):
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()[:12]
+    ours, built = sha(INSTALLED), os.path.join(ROOT, "build", "Release", "kh2coop.dll")
+    return ours + ("" if os.path.exists(built) and sha(built) == ours else " (NOT the newest build in build/Release)")
+
+
+def dump(copy, path):
+    """Where each thread of a copy that stopped answering stands (a minidump; build/symbols has the names). True if written."""
+    kernel, help_ = ctypes.WinDLL("kernel32"), ctypes.WinDLL("dbghelp")
+    help_.MiniDumpWriteDump.argtypes = [wt.HANDLE, wt.DWORD, wt.HANDLE, ctypes.c_int] + [ctypes.c_void_p] * 3
+    kernel.CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE]
+    kernel.CreateFileW.restype = wt.HANDLE
+    kernel.CloseHandle.argtypes = [wt.HANDLE]
+    fh = kernel.CreateFileW(path, 0x40000000, 0, None, 2, 0, None)  # GENERIC_WRITE, CREATE_ALWAYS
+    if fh == wt.HANDLE(-1).value:
+        return False
+    ok = help_.MiniDumpWriteDump(int(copy.proc._handle), copy.proc.pid, fh, 0x1000, None, None, None)  # with thread info
+    kernel.CloseHandle(fh)
+    return bool(ok)
 
 
 def launch(extra=(), names=("A", "B"), keep_running=False):
@@ -243,6 +281,7 @@ def launch(extra=(), names=("A", "B"), keep_running=False):
         launch_pair.wait_windowed(hwnd)
         launch_pair.place(hwnd, MONITOR_X + i * WIDTH, MONITOR_Y, WIDTH, HEIGHT)
         copies.append(Copy(name, proc, hwnd))
+        MADE.append(copies[-1])
         time.sleep(5)
     for c in copies:
         end = time.time() + 60
@@ -267,6 +306,34 @@ def close(copies):
             c.proc.wait(30)
         except subprocess.TimeoutExpired:
             pass
+
+
+def live_at_end(copies, out, folder):
+    """Each game's liveness state at the run's end (TODO 8.15): this room's address map peak, the events, the floor.
+    False when a game that is still open answers no more: frozen (mickey_real 2026-12-24 got a PASS that way, TODO 1.468).
+    With co-op off (the title before a load, a plain LOAD) the game never answers: that is no freeze."""
+    import kh2cmd
+    ok = True
+    for c in copies:
+        if not c.alive():
+            continue
+        c.lines()
+        switched = [l for l in c.all if "co-op: ON" in l or "co-op: OFF" in l]
+        coop, r = bool(switched) and "co-op: ON" in switched[-1], None
+        for pause in (0, 3, 3) if coop else (0,):  # three tries: a busy frame or a lost packet isn't a freeze
+            time.sleep(pause)
+            try:
+                r = kh2cmd.query(COPIES[c.name]["debug"], "live")
+            except OSError:  # part of the answer came: it runs
+                r = ["answered in part"]
+            if r:
+                break
+        out.append(f"{c.name} live at the end: {(r or ['no answer' if coop else 'no answer (co-op is off)'])[-1][:150]}")
+        if coop and not r:
+            ok = False
+            path = os.path.join(folder, f"frozen_{c.proc.pid}.dmp")
+            out.append(f"{c.name} FROZEN at the end; its threads: {path if dump(c, path) else 'no dump could be written'}")
+    return ok
 
 
 def save_rooms():

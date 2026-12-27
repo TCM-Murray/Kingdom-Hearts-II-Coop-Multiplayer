@@ -1196,7 +1196,8 @@ def main():
             bench.both(lambda c: bench.scene.load_slot(c.game, SAVES[c.name], gummi.MAP, "the World Map"), copies)
             fn(copies)
             for c in copies:
-                check(not c.crash or not c.alive(), f"copy {c.name}: no crash")
+                c.lines()
+                check(not c.crash, f"copy {c.name}: no crash")
         except Failed as e:
             check(False, str(e))
             for c in copies:

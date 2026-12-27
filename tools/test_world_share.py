@@ -326,6 +326,9 @@ def main():
                 c.lines()
                 ok[f"{c.name}: no crash"] = not c.crash and c.alive()
                 print(f"  log {c.name}: {c.log}")
+            notes = []
+            ok["no game is frozen"] = bench.live_at_end(copies, notes, OUT)
+            print("  " + "\n  ".join(notes))
             bench.close(copies)
         for k, v in ok.items():
             print(f"  {'ok  ' if v else 'FAIL'} {k}")
