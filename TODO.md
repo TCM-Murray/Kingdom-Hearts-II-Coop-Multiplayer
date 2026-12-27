@@ -6,7 +6,7 @@ This file is **the plan**: what's left, in what order, and what we're ignoring o
 
 ## What's next (2026-12-26)
 Next goal: the Beta. Only fixes until the second run is done, on `main` (0.1.1, 0.1.2 ...); then one branch per new feature, your pick first (0.2.0 ...). The rule is in `CLAUDE.md`; new ideas go under 'After the Alpha' in Parked.
-1. **`0.1.1` is ready** (build `da8dfeb8`, all commits in): four read-only checks found nothing against it (2026-12-27). Publishing waits for your word.
+1. **`0.1.1` is out since 2026-12-27** (`v0.1.1`, build `da8dfeb8`). Next: what players report, GitHub issues 8 and 9 (yours to answer or close), then small fixes together as `0.1.2` (1.482, 1.483, 5.54's log line).
 2. **On two PCs as you play on** (bench only so far): 1.468, 1.469, 1.479, 1.481, then 1.465, 1.472, 1.473, 1.475, 7.11; from 0.1.0: 1.464, 1.466, 1.467, 5.51, 1.462.
 3. **Your friend's other crash** (5.54): his Windows logs, then the new crash log's reason.
 4. **Then** installing by this repository's name in Mods Manager (your pick 2026-12-26; 7.10), then OpenKH's mod list. **Your picks:** what the Beta must have (my proposal: MODLOG 123's end), 1.306, 1.249, 5.21; and close these, which seem gone: 1.103, 1.125, 1.135, 1.231, 1.474.
