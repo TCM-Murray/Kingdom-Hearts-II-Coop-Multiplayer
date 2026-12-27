@@ -24,6 +24,12 @@ Usage: py tools/test_new_game.py <case> [<case> ...]   (each case in a fresh cop
   full      [FORCED FAILURE CASE] a save file with no entry left (the bench's co-op file: 98 saves and its own system
             record, slot 60 empty; TODO 1.237): save 59 loaded, a save into slot 60 through the game's own save menu.
             It is refused with the game's message, no save changes, the game goes on, and a save over slot 59 works.
+  backup    [normal run] TODO 5.52: the bench's co-op file, save 59 loaded and saved over on its save point: only slot 59
+            changed, the file from before that save beside it as .bak, byte for byte, nothing half made left. Prints the times.
+            A second launch: the new save loads, and the .bak is still that one. A third, with the save file taken out: an
+            empty list, and the .bak kept under a dated name.
+  cut       [FORCED FAILURE CASE] TODO 5.52: the same, the game killed while it writes. The save file is the old one, byte for
+            byte. A second launch: save 59 loads and is saved over; the half-made .tmp is gone.
   moved     [normal run] the co-op saves still in the old folder (a copy of the bench's file), the new folder and its
             parent missing: LOAD (CO-OP) moves them and save 10 loads into its room; the new file and the old one's backup are
             byte for byte the old file. A second launch opens the new file and moves nothing. A third, with the new file taken
@@ -42,6 +48,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -60,7 +67,7 @@ SAVE = "KHIIFM_WW.png"
 CASES = {"coop": "[normal run]", "single": "[normal run]", "existing": "[normal run]",
          "fail": "[FORCED FAILURE CASE]", "damaged": "[FORCED FAILURE CASE]", "damaged_list": "[FORCED FAILURE CASE]",
          "unchecked": "[FORCED FAILURE CASE]", "moved": "[normal run]", "move_fail": "[FORCED FAILURE CASE]",
-         "where": "[normal run]",
+         "where": "[normal run]", "backup": "[normal run]", "cut": "[FORCED FAILURE CASE]",
          "list": "[normal run]", "save": "[normal run]", "full": "[FORCED FAILURE CASE]", "reopen": "[normal run]"}
 DAMAGED = b"\x89PNG damaged on purpose by test_new_game.py"  # 43 bytes
 BACKUP = "old saves, moved to Documents (backup).png"
@@ -69,6 +76,7 @@ REAL_NEW = os.path.join(os.path.expanduser("~"), "Documents", "My Games", "KINGD
 SETTING = {"moved": "saves in the old folder", "move_fail": "saves in the old folder, the new one can't be made",
            "save": "a later save's progress put in the new game",
            "fail": "a co-op save file that can't be opened", "damaged": "a cut-short co-op file",
+           "cut": "the game is killed while it saves",
            "damaged_list": "a cut-short co-op file", "full": "a co-op save file with no room left"}
 
 
@@ -319,6 +327,63 @@ def full_file(c, case, path, checks):
     print("  screenshot:", shot(c, case, "over_after"))
 
 
+def beside(path, ending):
+    return path[:-len(".png")] + ending
+
+
+def backup(c, case, path, checks, first):
+    """Save 59 loaded and saved over. `first`: the hash the .bak must have, None when this launch is killed in the write."""
+    saves = lambda p: {k: v for k, v in coop_save_diff.records(p).items() if k <= 99}
+    before, was, new = saves(path), sha(path), beside(path, ".tmp")
+    scene.load_slot(c.game, 59, expect=(0x04, 0x06))
+    checks.append(("save 59 loads", c.room() == (0x04, 0x06) and bool(c.game.sora())))
+    c.game.pad.send(ms=4000)
+    if first is None:
+        def kill():
+            while not os.path.exists(new) and c.alive():
+                pass
+            c.proc.kill()
+        killer = threading.Thread(target=kill, daemon=True)
+        killer.start()
+        try:
+            save_over(c, case, path, 59, "cut", lambda: not c.alive())
+        except (OSError, struct.error, bench.Failed) as e:
+            print("  the game is gone:", e)
+        killer.join(20)
+        c.proc.wait(20)
+        checks.append(("killed while it wrote", os.path.exists(new)))
+        checks.append(("the save file is the old one, byte for byte", sha(path) == was))
+        return
+    mark = c.mark()
+    save_over(c, case, path, 59, "over", lambda: saves(path)[59] != before[59])
+    c.game.pad.send(ms=4000)
+    after, kept, said = saves(path), beside(path, ".bak"), c.since(mark)
+    for line in said:
+        if "co-op save:" in line or "the game wrote" in line:
+            print("  log:", line[:150])
+    checks.append(("only slot 59 changed", after[59] != before[59] and len(after) == len(before) and
+                   all(after.get(k) == v for k, v in before.items() if k != 59)))
+    checks.append(("the .bak is the file from before", os.path.exists(kept) and sha(kept) == first))
+    checks.append(("nothing else is left", sorted(os.listdir(os.path.dirname(path))) == sorted([SAVE, os.path.basename(kept)])))
+    checks.append(("no write fell back on the old way", any("the game wrote the CO-OP" in x for x in said) and
+                   not any("couldn't be written beside" in x or "could NOT" in x for x in said)))
+
+
+def after_backup(c, tag, path, checks, before):
+    if tag == "backup_second":
+        scene.load_slot(c.game, 59, expect=(0x04, 0x06))
+        checks.append(("the new save 59 loads", c.room() == (0x04, 0x06) and bool(c.game.sora())))
+        checks.append(("the .bak is still the file from before", sha(beside(path, ".bak")) == before))
+        return
+    mark = c.mark()
+    scene.open_save_list(c.game, coop=True)
+    checks.append(("an empty list starts", wait_log(c, mark, "co-op save: started an empty")))
+    left = [f for f in os.listdir(os.path.dirname(path)) if f.endswith(".bak")]
+    checks.append(("the .bak is kept under a dated name", len(left) == 1 and " until " in left[0] and
+                   sha(os.path.join(os.path.dirname(path), left[0])) == before))
+    print("  screenshot:", shot(c, tag, "list"))
+
+
 def run(case, coop_dir, tag=None, before=None, old=None):
     """`case` is what this launch does; `tag` names its files; `before` the file's hash from an earlier launch."""
     tag = tag or case
@@ -393,6 +458,12 @@ def run(case, coop_dir, tag=None, before=None, old=None):
         if case == "full":
             full_file(c, case, path, checks)
             return checks
+        if tag in ("backup_second", "backup_third"):
+            after_backup(c, tag, path, checks, before)
+            return checks
+        if case in ("backup", "cut"):
+            backup(c, tag, path, checks, None if tag == "cut" else before or sha(path))
+            return checks
         mark = c.mark()
         open_new_game(c)
         checks.append(("the window opens on Play Style", wait_log(c, mark, "the window opens on Play Style", 3)))
@@ -456,7 +527,7 @@ def run(case, coop_dir, tag=None, before=None, old=None):
         checks.append((f"stopped: {e}", False))
         return checks
     finally:
-        if not c.crash:
+        if not c.crash and c.alive():
             print("  screenshot (end):", shot(c, tag, "end"))
         time.sleep(2)  # the video's last seconds
         stop(rec)
@@ -466,8 +537,8 @@ def run(case, coop_dir, tag=None, before=None, old=None):
 
 
 def main():
-    cases = sys.argv[1:] or list(CASES)
-    if any(k not in CASES for k in cases):
+    cases = list(CASES) if sys.argv[1:] == ["all"] else sys.argv[1:]  # no case named: the help, not an hour of games
+    if not cases or any(k not in CASES for k in cases):
         raise SystemExit(__doc__)
     os.makedirs(OUT, exist_ok=True)
     verdicts = []
@@ -489,7 +560,7 @@ def main():
             coop_dir += "?"
         else:
             os.makedirs(coop_dir)
-        if case in ("existing", "full"):
+        if case in ("existing", "full", "backup", "cut"):
             shutil.copy(os.path.join(ROOT, "build", "test_coop_saves", "A", SAVE), coop_dir)
         elif case == "fail":
             os.makedirs(os.path.join(coop_dir, SAVE))
@@ -500,6 +571,16 @@ def main():
         if case == "reopen":  # the first launch makes the file, the second opens it
             checks = run("list", coop_dir, "reopen_first")
             checks += run("reopen", coop_dir, "reopen_second", sha(os.path.join(coop_dir, SAVE)))
+        elif case == "backup":
+            was = sha(os.path.join(coop_dir, SAVE))
+            checks = run(case, coop_dir)
+            checks += run(case, coop_dir, "backup_second", was)
+            os.remove(os.path.join(coop_dir, SAVE))
+            checks += run(case, coop_dir, "backup_third", was)
+        elif case == "cut":
+            was = sha(os.path.join(coop_dir, SAVE))
+            checks = run(case, coop_dir)
+            checks += run(case, coop_dir, "cut_second", was)
         elif case in ("moved", "move_fail"):
             was = sha(os.path.join(old, SAVE))
             checks = run(case, coop_dir, None, was, old)

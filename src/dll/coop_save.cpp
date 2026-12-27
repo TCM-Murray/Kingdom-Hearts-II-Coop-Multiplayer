@@ -87,6 +87,7 @@ bool g_opening = false;     // our exe+0xFEF80 call is running
 char g_file[kFileSize] = {};  // the Steam save's file name ("\KHIIFM_WW.png"): ours has the same
 void* g_real = nullptr;     // the game's own container (the Steam save)
 void* g_coop = nullptr;     // ours
+bool g_kept = false;        // this start of the game has made its .bak
 
 // A path for the log: from "My Games" on, without the Windows user name.
 const char* Shown(const char* path) {
@@ -107,33 +108,6 @@ void __fastcall HookSavePath(const char* name, char* dir, char* file) {
     }
     strcpy_s(dir, kDirSize, g_dir);
     strcpy_s(file, kFileSize, g_file);  // also for no name (a new file), where the game passes its folder's name
-}
-
-std::int32_t __fastcall HookSaveWrite(void* container) {
-    std::int32_t result = g_realSaveWrite(container);
-    const char* which = container == g_coop                                  ? "the CO-OP save file"
-                        : container == (g_real ? g_real : ReadExe<void*>(kContainer)) ? "the Steam save"
-                                                                             : "another save file";
-    Log("save: the game wrote %s (%s), result %d, co-op %s", which, container == g_coop ? Shown(g_dir) : Str(container, kFileOff),
-        result, CoopActive() ? "on" : "off");
-    return result;
-}
-
-// Refused here and not in the store or the file write: after a failed file write the game takes the entry out again,
-// and with no entry that moves the whole table (exe+0x1004D0, Ghidra).
-std::int64_t __fastcall HookCardWrite(std::int32_t fd, void* data, std::uint32_t size) {
-    void* container = ReadExe<void*>(kContainer);
-    if (data && container && ReadExe<std::int32_t>(kCardMode) == 1 && ReadExe<std::int32_t>(kCardLoose) == 0) {
-        const char* path = reinterpret_cast<const char*>(ExeBase() + kCardPath);
-        const char* slash = std::strrchr(path, '/');
-        const char* name = slash ? slash + 1 : path;  // as exe+0x101590 names the entry
-        if (reinterpret_cast<PFN_FindEntry>(ExeBase() + kFindEntry)(container, name) < 0) {
-            Log("save: REFUSED %s: the save file has no entry left for it; nothing written. Save over another slot", name);
-            *reinterpret_cast<std::int32_t volatile*>(ExeBase() + kCardResult) = -1;
-            return 0;
-        }
-    }
-    return g_realCardWrite(fd, data, size);
 }
 
 bool Missing(const char* path) {  // surely not there; any other error isn't 'missing'
@@ -159,12 +133,6 @@ void MakeFolder(const char* dir) {  // and any missing parents
     CreateDirectoryA(part, nullptr);
 }
 
-bool ReadWhole(const char* path, std::string* out) {
-    std::ifstream file(path, std::ios::binary);
-    out->assign(std::istreambuf_iterator<char>(file), {});
-    return file.is_open() && !file.bad() && !out->empty();
-}
-
 bool Flush(const char* path) {  // onto the disk, before anything counts on it
     const HANDLE file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                     OPEN_EXISTING, 0, nullptr);
@@ -172,6 +140,106 @@ bool Flush(const char* path) {  // onto the disk, before anything counts on it
     const bool ok = FlushFileBuffers(file) != 0;
     CloseHandle(file);
     return ok;
+}
+
+std::string Beside(const char* ending) {  // our file's path with another ending
+    const std::string path = std::string(g_dir) + g_file;
+    return path.substr(0, path.rfind('.')) + ending;
+}
+
+bool CopyOver(const char* from, const char* to) {  // a read-only mark isn't kept: it would stop the next copy
+    SetFileAttributesA(to, FILE_ATTRIBUTE_NORMAL);
+    return CopyFileA(from, to, FALSE) && SetFileAttributesA(to, FILE_ATTRIBUTE_NORMAL);
+}
+
+// The .bak gets a name with the date, so that no later save replaces it. True when no .bak is left.
+bool SetBakAside() {
+    const std::string bak = Beside(".bak");
+    if (Missing(bak.c_str())) return true;
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    char ending[64];
+    std::snprintf(ending, sizeof(ending), " until %04u-%02u-%02u %02u.%02u.%02u.bak", now.wYear, now.wMonth, now.wDay,
+                  now.wHour, now.wMinute, now.wSecond);
+    const bool ok = MoveFileExA(bak.c_str(), Beside(ending).c_str(), MOVEFILE_WRITE_THROUGH) != 0;
+    Log("co-op save: the backup %s %s", ok ? "is kept as" : "could NOT be kept as", Shown(Beside(ending).c_str()));
+    return ok;
+}
+
+// Before the first save of each start of the game, the file as it was is kept as .bak (a save writes it twice, so a copy per
+// write would keep no older save). A copy keeps the file's time: a .bak newer than the file means an older file was put back.
+void KeepBak() {
+    const std::string file = Beside(".png"), bak = Beside(".bak");
+    WIN32_FILE_ATTRIBUTE_DATA now{}, kept{};
+    const bool newer = GetFileAttributesExA(file.c_str(), GetFileExInfoStandard, &now) &&
+                       GetFileAttributesExA(bak.c_str(), GetFileExInfoStandard, &kept) &&
+                       CompareFileTime(&kept.ftLastWriteTime, &now.ftLastWriteTime) > 0;
+    if (newer && !SetBakAside()) return;
+    const bool ok = CopyOver(file.c_str(), bak.c_str());
+    Log("co-op save: the saves as they were %s %s", ok ? "are kept as" : "could NOT be kept as", Shown(bak.c_str()));
+}
+
+// The game writes over its one file in place (L2557), so a power cut in that moment could damage every co-op save (TODO 5.52).
+// Ours is written over a copy of it, which takes the file's name once it is on the disk: the file is always the whole old one
+// or the whole new one. The copy is made first because the game doesn't check that it could make a new file (exe+0x145170). It
+// is called .tmp because OneDrive, which many have on Documents, leaves those alone.
+bool WriteBeside(void* container, const std::string& next) {
+    const std::string file = Beside(".png");
+    bool ok = CopyOver(file.c_str(), next.c_str());
+    if (ok) {
+        char* name = static_cast<char*>(container) + kFileOff;
+        strcpy_s(name, kFileSize, next.c_str() + next.rfind('\\'));
+        ok = g_realSaveWrite(container) > 0;
+        strcpy_s(name, kFileSize, g_file);
+        ok = ok && Flush(next.c_str());
+        for (int tries = 0; ok; ++tries) {  // another program may be reading the file for a moment
+            if (MoveFileExA(next.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+            if (tries == 4) break;
+            Sleep(50);
+        }
+    }
+    Log("co-op save: the save couldn't be written beside the old one (error %lu): written over it, as the game does", GetLastError());
+    return false;
+}
+
+std::int32_t __fastcall HookSaveWrite(void* container) {
+    const bool ours = g_coop && container == g_coop;
+    if (ours && !g_kept) KeepBak();
+    g_kept = g_kept || ours;
+    const std::string next = ours ? Beside(".tmp") : "";
+    const bool beside = ours && WriteBeside(container, next);
+    const std::int32_t result = beside ? *reinterpret_cast<const std::int32_t*>(static_cast<char*>(container) + kStatusOff)
+                                       : g_realSaveWrite(container);
+    if (ours && !beside && result > 0) DeleteFileA(next.c_str());  // only now: until here it may be the one whole new file
+    const char* which = container == g_coop                                  ? "the CO-OP save file"
+                        : container == (g_real ? g_real : ReadExe<void*>(kContainer)) ? "the Steam save"
+                                                                             : "another save file";
+    Log("save: the game wrote %s (%s), result %d, co-op %s", which, container == g_coop ? Shown(g_dir) : Str(container, kFileOff),
+        result, CoopActive() ? "on" : "off");
+    return result;
+}
+
+// Refused here and not in the store or the file write: after a failed file write the game takes the entry out again,
+// and with no entry that moves the whole table (exe+0x1004D0, Ghidra).
+std::int64_t __fastcall HookCardWrite(std::int32_t fd, void* data, std::uint32_t size) {
+    void* container = ReadExe<void*>(kContainer);
+    if (data && container && ReadExe<std::int32_t>(kCardMode) == 1 && ReadExe<std::int32_t>(kCardLoose) == 0) {
+        const char* path = reinterpret_cast<const char*>(ExeBase() + kCardPath);
+        const char* slash = std::strrchr(path, '/');
+        const char* name = slash ? slash + 1 : path;  // as exe+0x101590 names the entry
+        if (reinterpret_cast<PFN_FindEntry>(ExeBase() + kFindEntry)(container, name) < 0) {
+            Log("save: REFUSED %s: the save file has no entry left for it; nothing written. Save over another slot", name);
+            *reinterpret_cast<std::int32_t volatile*>(ExeBase() + kCardResult) = -1;
+            return 0;
+        }
+    }
+    return g_realCardWrite(fd, data, size);
+}
+
+bool ReadWhole(const char* path, std::string* out) {
+    std::ifstream file(path, std::ios::binary);
+    out->assign(std::istreambuf_iterator<char>(file), {});
+    return file.is_open() && !file.bad() && !out->empty();
 }
 
 // The first time in the new folder, the old one's file is copied there, the copy compared with it byte for byte, and the old
@@ -211,7 +279,8 @@ bool OpenCoop() {
         Log("co-op save: the game has no save file open (no Steam save yet?); LOAD (CO-OP) can't be used");
         return false;
     }
-    MoveOldSaves(Str(real, kFileOff));
+    strcpy_s(g_file, Str(real, kFileOff));
+    MoveOldSaves(g_file);
     char coopPath[2 * MAX_PATH], name[64];
     std::snprintf(coopPath, sizeof(coopPath), "%s%s", g_dir, Str(real, kFileOff));
     const bool fresh = GetFileAttributesA(coopPath) == INVALID_FILE_ATTRIBUTES;
@@ -222,11 +291,13 @@ bool OpenCoop() {
     }
     if (fresh && *g_backup && !Missing(g_backup)) {
         Log("co-op save: %s isn't there, but your saves were moved there before: no empty list is started. Put that file "
-            "back, or the backup %s under its name; to start over, delete the backup", Shown(coopPath), g_backup);
+            "back, or the .bak beside it if there is one, or the older backup %s, under its name; to start over, delete the "
+            "older backup", Shown(coopPath), g_backup);
         return false;
     }
     if (fresh) {
         MakeFolder(g_dir);
+        if (!SetBakAside()) return false;  // never an empty list that a later save copies over the last backup
     } else {
         // The game's open hands any non-empty file to its PNG reader, which froze on a cut-short one (F1495). A save
         // file holds the data raw, so one smaller than the data (the game's own size, exe+0xFEF80) is refused first.
@@ -241,7 +312,8 @@ bool OpenCoop() {
         if (size < need) {
             if (file)
                 Log("co-op save: %s is too small to hold a save (%lld bytes, a save needs %lld): damaged or cut short; "
-                    "LOAD (CO-OP) can't be used. Delete it: the next LOAD (CO-OP) starts a new, empty one",
+                    "LOAD (CO-OP) can't be used. If a .bak file is beside it, give that one its name. With none, delete it: the "
+                    "next LOAD (CO-OP) starts a new, empty one",
                     Shown(coopPath), size, need);
             else
                 Log("co-op save: %s is not a file; LOAD (CO-OP) can't be used. Remove it: the next LOAD (CO-OP) "
@@ -252,7 +324,6 @@ bool OpenCoop() {
     void* memory = reinterpret_cast<PFN_New>(ExeBase() + game::kNew)(kContainerSize);
     if (!memory) return false;
     std::snprintf(name, sizeof(name), "KH2 Coop saves%s", Str(real, kFileOff));
-    strcpy_s(g_file, Str(real, kFileOff));
     g_opening = true;
     void* coop = reinterpret_cast<PFN_Open>(ExeBase() + kOpen)(memory, ReadExe<std::int32_t>(kSlotSize),
                                                                ReadExe<std::int32_t>(kSlotCount), fresh ? nullptr : name);
@@ -263,8 +334,9 @@ bool OpenCoop() {
     std::int32_t status = *reinterpret_cast<const std::int32_t*>(static_cast<char*>(coop) + kStatusOff);
     if (status < 0 || std::strcmp(Str(coop, kDirOff), g_dir) != 0 || !data ||
         std::memcmp(coop, real, kHeaderSize) != 0 || std::memcmp(data, coop, kHeaderSize) != 0) {
-        Log("co-op save: could not read %s (status %d, folder \"%s\", %s); LOAD (CO-OP) can't be used. If it was "
-            "copied from another PC or Steam account, delete it: the next LOAD (CO-OP) starts a new, empty one",
+        Log("co-op save: could not read %s (status %d, folder \"%s\", %s); LOAD (CO-OP) can't be used. If a .bak file is "
+            "beside it, give that one its name. If it was copied from another PC or Steam account, delete it: the next LOAD "
+            "(CO-OP) starts a new, empty one",
             Shown(coopPath), status, Shown(Str(coop, kDirOff)),
             std::memcmp(coop, real, kHeaderSize) != 0 ? "not this Steam account's save" : "no save data");
         return false;  // the container stays allocated: freeing it needs more of the game's code
