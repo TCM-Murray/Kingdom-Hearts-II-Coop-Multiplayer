@@ -4,6 +4,7 @@
 // later recovers from; those are marked "first-chance". Each place once per 10 s.
 
 #include <windows.h>
+#include <d3d12.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -33,6 +34,24 @@ struct Place {
 Place g_places[64];
 constexpr std::uint64_t kPlaceQuietMs = 10000;
 constexpr std::uint32_t kShortLines = 5;
+
+// Whether the game's Direct3D device is lost, and the reason it keeps (TODO 5.54, L2580): 0x887A0006 it hung on what it was
+// sent, 0x887A0007 or 0x887A0005 it was reset or removed, 0x887A0020 an error inside the driver.
+constexpr std::uintptr_t kGpuTimers = 0x8A1638;  // the renderer's first frame timer; its buffer, of that device, at +0x48
+void LogGraphicsDevice() {
+    std::uintptr_t buffer = 0;
+    if (!ReadAny(ExeBase() + kGpuTimers + 0x48, &buffer) || !buffer) return Log("  graphics device: not found");
+    __try {
+        ID3D12Device* device = nullptr;
+        if (FAILED(reinterpret_cast<ID3D12Resource*>(buffer)->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(&device))) || !device)
+            return Log("  graphics device: not answering");
+        const HRESULT reason = device->GetDeviceRemovedReason();
+        device->Release();
+        Log("  graphics device: %s (0x%08lX)", reason == S_OK ? "fine" : "LOST", static_cast<unsigned long>(reason));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("  graphics device: asking it faulted");
+    }
+}
 
 // Whether to log this fault in full now; *before = how often its place faulted since the last time it was.
 bool LogPlace(std::uintptr_t rip, DWORD code, std::uint32_t* before) {
@@ -299,6 +318,10 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
 
     // Return addresses into the game's code found on the stack: a rough call chain.
     std::uintptr_t exe = ExeBase();
+    // The model draw code (TODO 5.53): the two draw commands before the one it broke on, to see what was written over them.
+    std::uint64_t cmds[2] = {};
+    if (c->Rip >= exe + 0x1ADED0 && c->Rip < exe + 0x1BF100 && ReadAny(c->Rcx - 16, &cmds[0]) && ReadAny(c->Rcx - 8, &cmds[1]))
+        Log("  the 16 bytes before rcx: %016llX %016llX", cmds[0], cmds[1]);
     auto* stack = reinterpret_cast<const std::uintptr_t*>(c->Rsp);
     char chain[512] = {};
     int len = 0, found = 0;
@@ -322,6 +345,7 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
         }
     }
     Log("  stack (exe RVAs):%s", chain);
+    if (c->Rip > exe + game::kTextStart && c->Rip < exe + game::kTextEnd) LogGraphicsDevice();
     // Not in the game's code (e.g. clr.dll dying while it looks at an earlier fault): the whole call chain, every
     // module, so the earlier fault's callers show too.
     if (!std::strstr(where, "KINGDOM HEARTS II FINAL MIX.exe") && InterlockedIncrement(&g_chainLogged) <= 2) {
