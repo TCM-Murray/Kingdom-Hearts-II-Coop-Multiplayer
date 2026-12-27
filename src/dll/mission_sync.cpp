@@ -22,7 +22,8 @@
 //             caller of the gauge add exe+0x3FB3A0, L2032) goes to the host, which adds it (TODO 1.272, your pick
 //             2026-11-23; Hostile Program's clusters, F826). Only the pickup's own change, read around it by our hook:
 //             our game changes a gauge in other ways too (Bailey's GATES 100 -> 0 at 4 s, TODO 1.405), and those stay
-//             ours, replaced by the host's value. A counter isn't sent: a beaten enemy is counted in both games;
+//             ours, replaced by the host's value. A counter isn't sent (a beaten enemy is counted in both games), but
+//             our Sora's coins and Phil's orbs are, each for one of the host's own (OwnMedal, TODO 1.462, 1.478);
 //           - the timer: paused and unpaused with the host's (pause bit 2), and set to the host's value when it is
 //             more than 15 frames off (its start, from the clock, so the game's own countdown goes on from there);
 //             never while ours is paused: it stays frozen, then jumps (TODO 1.196).
@@ -56,8 +57,8 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4E32484B;  // "KH2N"
-constexpr std::uint16_t kVersion = 6;  // v2: the other player's counter (TODO 1.291); v3: the friend's medals (1.292); v4: presents; v5: presents
-                                       // held; v6: a challenge's end, coins (1.462)
+constexpr std::uint16_t kVersion = 7;  // v2: the other player's counter (TODO 1.291); v3: the friend's medals (1.292); v4: presents; v5: presents
+                                       // held; v6: a challenge's end, coins (1.462); v7: Phil's orbs (1.478)
 constexpr std::uintptr_t kMissionFlags = 4;     // bit 2: the setters are off (exe+0x3A39F0); 0x14: ended or failed
 constexpr std::uint32_t kSettersOff = 4, kEnded = 0x14;
 constexpr std::uintptr_t kMissionName = 0x40;   // its file's name, e.g. "B_EX150_LV99"
@@ -582,15 +583,22 @@ constexpr std::uint8_t kCoinTouchBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 
 constexpr std::uintptr_t kFlyTo = 0x413650;      // (item, taker, 0)
 using PFN_CoinTouch = void(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uintptr_t);
 PFN_CoinTouch g_realCoinTouch = nullptr;
-int g_coins = 0;  // friend: our Sora's coins since the last frame's end
+// An orb of Phil's training (PRIZE_HE, TODO 1.478): the coin's twin, with its worth by the orb's type. The two types are two
+// kinds here: the friend's big one is paid with a big one of the host's, wherever its small ones lie.
+constexpr std::uintptr_t kOrbManager = 0x2AEA3D0;
+constexpr std::uintptr_t kOrbTouch = 0x414600;   // (manager, place, orb): starts with the coin's bytes
+constexpr std::uintptr_t kOrbWorth = 0x5D0478;   // int[2]: 10, 1
+constexpr std::uintptr_t kItemType = 0x14;       // u8: 0 a big orb, 1 a small one
+PFN_CoinTouch g_realOrbTouch = nullptr;
+int g_coins = 0, g_orbs[2] = {};  // friend: our Sora's coins and orbs (by type) since the last frame's end
 using PFN_Give = void(__fastcall*)(std::uintptr_t, std::uintptr_t);
-enum Kind : std::uint8_t { kMedal, kPresent, kSignalled, kCoin = kSignalled, kKinds };  // the first ones have a signal and a count
+enum Kind : std::uint8_t { kMedal, kPresent, kSignalled, kCoin = kSignalled, kBigOrb, kOrb, kKinds };  // the first ones have a signal and a count
 struct Pickup {
     const char* name;      // for the log: "medal", "present"
     std::int32_t signal;   // the take's signal (exe+0x3AABE0)
     std::uintptr_t count;  // the taker's count of them
 };
-constexpr Pickup kPickups[kKinds] = {{"medal", 0x11, 0xD1C}, {"present", 0x51, 0xD20}, {"coin", 0, 0}};
+constexpr Pickup kPickups[kKinds] = {{"medal", 0x11, 0xD1C}, {"present", 0x51, 0xD20}, {"coin", 0, 0}, {"big orb", 0, 0}, {"orb", 0, 0}};
 constexpr int kMaxItems = 256;
 std::uintptr_t g_medalHead = 0;  // both: our player body at the last frame's end, and its counts then
 std::int32_t g_seen[kSignalled] = {-1, -1};
@@ -630,15 +638,17 @@ int FloorItems(int kind, std::uintptr_t* out, int max) {
         return n;
     }
     std::uintptr_t manager = 0, pool = 0, item = 0;
-    if (!ReadAny(ExeBase() + (kind == kCoin ? kCoinManager : kMedalManager), &manager) || !manager || !ReadAny(manager + kItemPool, &pool) || !pool ||
+    if (!ReadAny(ExeBase() + (kind == kCoin ? kCoinManager : kind >= kBigOrb ? kOrbManager : kMedalManager), &manager) || !manager || !ReadAny(manager + kItemPool, &pool) || !pool ||
         !ReadAny(pool + kPoolFirst, &item))
         return 0;
     for (int guard = 0; item && guard < kMaxItems; ++guard) {
         std::uint32_t flags = 0, next = 0;
         std::uintptr_t taker = 1;
-        if (!ReadAny(item + kItemFlags, &flags) || !ReadAny(item + kItemTaker, &taker) || !ReadAny(item + kItemNext, &next))
+        std::uint8_t type = 0;
+        if (!ReadAny(item + kItemFlags, &flags) || !ReadAny(item + kItemTaker, &taker) || !ReadAny(item + kItemNext, &next) ||
+            !ReadAny(item + kItemType, &type))
             break;
-        if ((flags & 1) && !taker) {
+        if ((flags & 1) && !taker && (kind < kBigOrb || kind == kBigOrb + type)) {
             if (n < max) out[n] = item;
             ++n;
         }
@@ -659,7 +669,7 @@ bool ItemPlace(int kind, std::uintptr_t item, float (&p)[3]) {
 void SendOwnMedal(int kind, int count, std::uintptr_t body) {
     const char* name = kPickups[kind].name;
     if (g_testMedal) {
-        if (g_medalLogs++ < 40)
+        if (g_medalLogs++ < 200)
             Log("mission sync: our Sora took %d %s(s): not sent (TEST setting KH2COOP_TEST_MEDAL=1)", count, name);
         return;
     }
@@ -670,7 +680,7 @@ void SendOwnMedal(int kind, int count, std::uintptr_t body) {
                 static_cast<std::uint8_t>(count > 255 ? 255 : count), static_cast<std::uint8_t>(kind), at[0], at[1], at[2]};
     AvatarLinkSendReliable(&p, sizeof(p));
     g_medalsSent += kind == kPresent ? 1u : static_cast<std::uint32_t>(count);
-    if (g_medalLogs++ < 40) {
+    if (g_medalLogs++ < 200) {
         if (kind == kPresent)
             Log("mission sync: our Sora took a present at (%.0f, %.0f, %.0f), it holds %d: sent to the host's game, its "
                 "copy of our Sora is given its own until it holds as many (TODO 1.292)", at[0], at[1], at[2], count);
@@ -718,7 +728,7 @@ void GiveFriendMedals() {
             if (copy) ReadAny(copy + kPickups[kPresent].count, &has);
             count = g_testOnePerPickup ? 1 : holds - has - g_friendShort;
             if (count <= 0) {
-                if (g_medalLogs++ < 40)
+                if (g_medalLogs++ < 200)
                     Log("mission sync: the friend's Sora took a present and holds %d, its copy holds %d here (%d none "
                         "left before): nothing given (TODO 1.292)", holds, has, g_friendShort);
                 continue;
@@ -726,7 +736,7 @@ void GiveFriendMedals() {
         }
         for (int k = 0; k < count; ++k) {
             if (!copy) {
-                if (g_medalLogs++ < 40)
+                if (g_medalLogs++ < 200)
                     Log("mission sync: the friend's %d %s pickup(s) dropped: %s", count - k, name,
                         !same ? "that mission isn't running here (ended, or another room)" : "its Sora's copy isn't here");
                 break;
@@ -741,37 +751,51 @@ void GiveFriendMedals() {
                 if (!best || d < bestD) best = items[i], bestD = d, std::memcpy(bestAt, at, sizeof(at));
             }
             if (!best) {
-                if (g_medalLogs++ < 40)
+                if (g_medalLogs++ < 200)
                     Log("mission sync: the friend's %s (taken at (%.0f, %.0f, %.0f) in its game): none left on our floor, "
                         "our game counted that %s already or one of ours holds it", name, from[0], from[1], from[2], name);
                 if (kind == kPresent) g_friendShort += count - k;
                 break;
             }
             std::int32_t before = -1, after = -1;
-            const std::uintptr_t held = kind == kCoin ? CounterSlot(m, 0) + kSlotValue : copy + kPickups[kind].count;
+            const bool counted = kind >= kCoin;  // in the mission's counter 0, not on the copy
+            const std::uintptr_t held = counted ? CounterSlot(m, 0) + kSlotValue : copy + kPickups[kind].count;
             ReadAny(held, &before);
-            if (kind == kCoin) {  // as its pickup does
+            if (counted) {  // as its pickup does
+                std::int32_t worth = 1;
+                if (kind >= kBigOrb && !ReadAny(ExeBase() + kOrbWorth + (kind - kBigOrb) * 4, &worth)) worth = 1;
                 reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uintptr_t, int)>(ExeBase() + kFlyTo)(best, copy, 0);
-                reinterpret_cast<void(__fastcall*)(int, int)>(ExeBase() + game::kMissionCount)(1, 0);
+                reinterpret_cast<void(__fastcall*)(int, int)>(ExeBase() + game::kMissionCount)(worth, 0);
             } else if (kind == kPresent) reinterpret_cast<PFN_Give>(ExeBase() + kTakeBox)(best, copy);
             else reinterpret_cast<PFN_Give>(ExeBase() + kGiveMedal)(copy, best);
             ReadAny(held, &after);
             ++g_medalsGiven;
-            if (g_medalLogs++ < 40)
+            if (g_medalLogs++ < 200)
                 Log("mission sync: the friend's %s (taken at (%.0f, %.0f, %.0f) in its game): our %s at (%.0f, %.0f, "
                     "%.0f), %.0f away on the ground, given to its copy: %s %ss %d -> %d (%u so far, TODO 1.292)",
                     name, from[0], from[1], from[2], name, bestAt[0], bestAt[1], bestAt[2], bestD,
-                    kind == kCoin ? "our mission's" : "the copy's", name, before, after,
+                    counted ? "our mission's" : "the copy's", name, before, after,
                     g_medalsGiven);
         }
     }
 }
 
-void __fastcall HookCoinTouch(std::uintptr_t manager, std::uintptr_t place, std::uintptr_t coin) {
+// Runs the game's pickup of one floor item; true when it was free and has a taker after it (only the game's own player takes one).
+bool Took(PFN_CoinTouch real, std::uintptr_t manager, std::uintptr_t place, std::uintptr_t item) {
     std::uintptr_t before = 1, after = 0;
-    const bool free = g_on && !g_host && ReadAny(coin + kItemTaker, &before) && !before;
-    g_realCoinTouch(manager, place, coin);
-    if (free && ReadAny(coin + kItemTaker, &after) && after) ++g_coins;  // only the game's own player takes one
+    const bool free = g_on && !g_host && ReadAny(item + kItemTaker, &before) && !before;
+    real(manager, place, item);
+    return free && ReadAny(item + kItemTaker, &after) && after;
+}
+
+void __fastcall HookCoinTouch(std::uintptr_t manager, std::uintptr_t place, std::uintptr_t coin) {
+    if (Took(g_realCoinTouch, manager, place, coin)) ++g_coins;
+}
+
+void __fastcall HookOrbTouch(std::uintptr_t manager, std::uintptr_t place, std::uintptr_t orb) {
+    std::uint8_t type = 2;
+    ReadAny(orb + kItemType, &type);
+    if (Took(g_realOrbTouch, manager, place, orb) && type < 2) ++g_orbs[type];
 }
 
 // Both games, each frame in the field: our own takes since the last frame's end (sent by the friend), our body's counts
@@ -798,7 +822,9 @@ void MedalFrame() {
             drop > 0 ? "our Sora" : "the other Sora's copy", drop > 0 ? drop : -drop, before, after);
     }
     if (g_coins && HostOwnsHere()) SendOwnMedal(kCoin, g_coins, body);
-    g_coins = 0;
+    for (int type = 0; type < 2; ++type)
+        if (g_orbs[type] && HostOwnsHere()) SendOwnMedal(kBigOrb + type, g_orbs[type], body);
+    g_coins = g_orbs[0] = g_orbs[1] = 0;
     for (int kind = 0; kind < kSignalled; ++kind) {
         // Ours when a take's signal came since the last frame's end and our same body's count rose; the other Sora's
         // copy's takes leave ours. Medals send the rise, presents the count our Sora holds now.
@@ -1077,6 +1103,9 @@ void MissionSyncInit(bool host) {
                                        reinterpret_cast<void*>(HookCoinTouch), reinterpret_cast<void**>(&g_realCoinTouch),
                                        "coin pickup (the friend's coins, TODO 1.462)"))
         Log("mission sync: the friend's coins won't reach the host (no hook)");
+    if (g_on && !host && !HookFunction(kOrbTouch, kCoinTouchBytes, sizeof(kCoinTouchBytes), reinterpret_cast<void*>(HookOrbTouch),
+                                       reinterpret_cast<void**>(&g_realOrbTouch), "orb pickup (the friend's orbs in Phil's training, TODO 1.478)"))
+        Log("mission sync: the friend's orbs won't reach the host (no hook)");
     g_testMedal = g_on && !host && EnvInt("KH2COOP_TEST_MEDAL", 0) == 1;
     g_testOnePerPickup = g_on && host && EnvInt("KH2COOP_TEST_MEDAL", 0) == 2;
     if (g_testOnePerPickup)
