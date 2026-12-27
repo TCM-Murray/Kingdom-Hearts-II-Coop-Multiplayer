@@ -522,6 +522,17 @@ bool Capture(AvatarPacket& p) {
             return false;  // as its handler did: no sample this frame
         for (int i = 0; i < 3; ++i) p.pos[i] = ReadAt<float>(entity + game::kEntityPos + 4 * i);
         p.angle = ReadAt<float>(entity + game::kEntityAngle);
+        // The Sora that lies while Mickey fights can be freed already as its room loads again (the 0xEFACCAFE fill, F216): sent
+        // as a loading frame, and nothing more is asked of it (TODO 1.476).
+        bool place = true;
+        for (float v : {p.pos[0], p.pos[1], p.pos[2], p.angle}) place = place && std::fabs(v) <= 1000000.0f;  // no number fails too
+        if (!place) {
+            static std::uint32_t said = 0;
+            if (said++ < 10) Log("avatar link: our Sora's place is impossible (its room loads again?): sent as 'no Sora there'");
+            std::memset(p.pos, 0, sizeof(p.pos));
+            p.angle = 0.0f;
+            return true;
+        }
         // The rails: our body turns by three angles, tilt included, not by its facing alone (F952). Not while it is
         // attached: an attach sets that mode with the angles from its parent's bone (F531), and the copy, not attached
         // there, took them as its own turn: a chest's pose drew it ~90 deg off (two PCs 2026-11-30, TODO 1.349).
