@@ -114,8 +114,8 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 87 | 7 | 0 |
-| P1 (changes what happens) | 259 | 72 | 21 |
-| P2 (looks or sounds, or rare) | 100 | 33 | 56 |
+| P1 (changes what happens) | 259 | 73 | 19 |
+| P2 (looks or sounds, or rare) | 100 | 33 | 57 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
