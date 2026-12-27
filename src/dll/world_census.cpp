@@ -44,6 +44,7 @@
 #include "grab_sync.hpp"
 #include "liveness.hpp"
 #include "mission_sync.hpp"
+#include "limit_sync.hpp"
 #include "motion_mirror.hpp"
 #include "shared_move.hpp"
 #include "summon_sync.hpp"
@@ -333,6 +334,20 @@ void StarReport(std::uint64_t arg, std::uint64_t result) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("star: exception reading the protection check");
     }
+}
+
+// Host: before a big move a boss's script waits while the player it's after is protected, as a Sora in its Limit is (F1673). The
+// copy isn't, so the friend's Limit didn't hold him back: while it runs, the answer for the copy is yes too (TODO 1.276, your pick).
+void StarForPeerLimit(std::uint64_t asked, std::uint64_t* answer) {
+    static const bool old = EnvInt("KH2COOP_TEST_OLD_ARENA", 0) == 1;  // bench only
+    if (old || static_cast<std::uint32_t>(*answer) || !AvatarLinkIsHost() || !LimitSyncPeerLimit()) return;
+    const std::uintptr_t a = ActorOf(asked);
+    if (!a || a != PuppetCloneActor()) return;
+    *answer |= 1;  // its type tag kept
+    static std::uint32_t told = 0;
+    if (told++ % 60 == 0 && told < 2400)
+        Log("star: a script (host#%u) asks about the friend's copy during the friend's Limit: answered yes, it waits (asked %u times)",
+            WorldSyncNetIdOf(ScriptActor(), nullptr), told);
 }
 
 // A script ending the loop of an effect that has already run out (TODO 5.2d, L1563): 0/44 and 0/85 write through the
@@ -649,7 +664,7 @@ void Called(int k, std::uint64_t* args) {
         std::uint64_t a0 = args[0];
         t.real(args);
         --g_depth;
-        if (name.table == 1 && name.index == 225) StarReport(a0, args[0]);
+        if (name.table == 1 && name.index == 225) StarReport(a0, args[0]), StarForPeerLimit(a0, args);
         if (after) GrabSyncAfterCall(name.table, name.index, at, args[0]);
         if (bindOther) AggroAfterEffectBind(ActorOf(at[0]), ActorOf(at[2]), static_cast<std::uint32_t>(at[3]),
                                             static_cast<std::uint32_t>(args[0]));
@@ -680,7 +695,7 @@ void Called(int k, std::uint64_t* args) {
         t.real(args);
     }
     --g_depth;
-    if (name.table == 1 && name.index == 225) StarReport(in[0], args[0]);
+    if (name.table == 1 && name.index == 225) StarReport(in[0], args[0]), StarForPeerLimit(in[0], args);
     if (after) GrabSyncAfterCall(name.table, name.index, at, args[0]);
     if (bindOther) AggroAfterEffectBind(ActorOf(at[0]), ActorOf(at[2]), static_cast<std::uint32_t>(at[3]),
                                         static_cast<std::uint32_t>(args[0]));
