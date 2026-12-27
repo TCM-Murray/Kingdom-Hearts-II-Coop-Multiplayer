@@ -1076,7 +1076,7 @@ void TraceState(char* out, std::size_t size, std::uintptr_t actor) {
         return;
     }
     __try {
-        const float* pos = reinterpret_cast<const float*>(actor + 0x670);
+        const float* pos = reinterpret_cast<const float*>(actor + game::kActorPlace);
         std::snprintf(out, size, "pos (%.0f, %.0f, %.0f) motion 0x%llX clock %.1f", pos[0], pos[1], pos[2],
                       static_cast<unsigned long long>(*reinterpret_cast<const std::uint64_t*>(actor + 0x170)),
                       *reinterpret_cast<const float*>(actor + 0x19C));
@@ -1174,7 +1174,8 @@ using PFN_PathStep = void(__fastcall*)();
 PFN_PathStep g_realPathStep = nullptr;
 
 bool ReadPlace(std::uintptr_t actor, float* at) {
-    return ReadAny(actor + 0x670, at) && ReadAny(actor + 0x674, at + 1) && ReadAny(actor + 0x678, at + 2);
+    return ReadAny(actor + game::kActorPlace, at) && ReadAny(actor + game::kActorPlace + 4, at + 1) &&
+           ReadAny(actor + game::kActorPlace + 8, at + 2);
 }
 void PutActor(std::uintptr_t actor, float along, const Move& off, const Move& on) {
     constexpr float kDegree = 3.14159265f / 180.0f;
@@ -1235,7 +1236,7 @@ bool StayInPlace(std::uintptr_t data) {
 // How far the motion an actor plays has carried its place and facing by now: nothing in a blend, nor before its first step.
 Move Carried(std::uintptr_t actor) {
     Move m = kNoMove;
-    if (ReadAt<std::uint32_t>(actor + 0x18C) & 1) return m;
+    if (ReadAt<std::uint32_t>(actor + game::kActorMotionFlags) & 1) return m;
     m.side = -ReadAt<float>(actor + 0x244), m.up = -ReadAt<float>(actor + 0x248), m.forward = -ReadAt<float>(actor + 0x24C);
     m.turn = ReadAt<float>(actor + 0x250) * 180.0f / 3.14159265f;
     return m;
@@ -1264,7 +1265,7 @@ bool StartEntry(int twin, std::uintptr_t entry, int blend, float clock, std::uin
     const std::uintptr_t actor = SceneActor(twin), slot = SlotOf(twin);
     if (!actor || !slot || !entry) return false;
     reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uintptr_t, float, float)>(ExeBase() + kStartMotion)(
-        actor + 0x158, ReadAt<std::uintptr_t>(entry + 0x18), blend * 2.0f, clock);
+        actor + game::kActorMotCtrl, ReadAt<std::uintptr_t>(entry + 0x18), blend * 2.0f, clock);
     *reinterpret_cast<std::uintptr_t*>(slot + 0x10) = entry;
     *reinterpret_cast<float*>(slot + 0x18) = rest ? ReadAt<float>(rest + 0x18) : -2.0f * blend;
     *reinterpret_cast<float*>(slot + 0x1C) = rest ? ReadAt<float>(rest + 0x1C) : 0.0f;
@@ -1277,7 +1278,8 @@ bool StartEntry(int twin, std::uintptr_t entry, int blend, float clock, std::uin
 bool TakeUpSoras(const Own& o, int blend) {
     const std::uintptr_t sora = SceneActor(o.of), slot = SlotOf(o.of);
     if (!sora || !slot) return false;
-    const float clock = ReadAt<float>(sora + 0x1A0) > 0.0f ? ReadAt<float>(sora + 0x1A4) : ReadAt<float>(sora + 0x19C);  // F1523
+    const float clock = ReadAt<float>(sora + game::kActorMotionBlend) > 0.0f ? ReadAt<float>(sora + 0x1A4)
+                                                                            : ReadAt<float>(sora + game::kActorMotionClock);  // F1523
     return StartEntry(o.twin, ReadAt<std::uintptr_t>(slot + 0x10), blend, clock + 2.0f * std::max(blend, 1), slot);
 }
 
@@ -1382,7 +1384,8 @@ void PlaceOwn(const Placed& p, int frame) {
     add({"", "", side * s.side, s.forward, 0.0f, side * s.turn, 0, 0});
     add(Carried(actor));
     std::uint32_t flags = 1;
-    if (ReadAny(actor + 0x120, &flags) && !(flags & 1)) ReadAny(actor + 0x674, at + 1);  // on the floor: its own height, not Sora's
+    if (ReadAny(actor + 0x120, &flags) && !(flags & 1))
+        ReadAny(actor + game::kActorPlace + 4, at + 1);  // on the floor: its own height, not Sora's
     reinterpret_cast<void(__fastcall*)(std::uintptr_t, const float*)>(ExeBase() + game::kPlace)(actor, at);
     reinterpret_cast<void(__fastcall*)(std::uintptr_t, float)>(ExeBase() + game::kSetFacing)(actor, facing * kDegree);
     if (o->state == Own::kOver) MoveLoopPlace(SlotOf(o->of), SlotOf(p.id), p.along, off, on);
@@ -1432,7 +1435,7 @@ void __fastcall HookPaths() {
         for (const Placed& p : g_placed)
             if (!p.held) PlaceOwn(p, frame);
     for (Placed& p : g_placed)
-        if (std::uintptr_t actor = SceneActor(p.id)) ReadAny(actor + 0x674, &p.height);
+        if (std::uintptr_t actor = SceneActor(p.id)) ReadAny(actor + game::kActorPlace + 4, &p.height);
     g_placedFrame = frame;
 }
 
@@ -1540,9 +1543,9 @@ void __fastcall HookPlayAnimation(std::uintptr_t cmd, std::uintptr_t task) {
             std::uintptr_t twin = SceneActor(id), sora = SceneActor(g_twins[i].of);
             if (!twin || !sora) break;
             g_traceAddr[0] = twin + 0x170;
-            g_traceAddr[1] = twin + 0x670;
+            g_traceAddr[1] = twin + game::kActorPlace;
             g_traceAddr[2] = sora + 0x170;
-            g_traceAddr[3] = sora + 0x670;
+            g_traceAddr[3] = sora + game::kActorPlace;
             g_traceArmFrame = g_traceFrame;
             TraceArm(true);
             Log("twin trace: write watch armed on twin id %d (actor 0x%llX) and its original id %d (actor 0x%llX)", id,

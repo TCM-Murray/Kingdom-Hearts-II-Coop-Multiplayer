@@ -1637,7 +1637,7 @@ bool WorldCensusFriendRunsThis() {
         for (int d = 0; d < g_eventDepth && d < 8; ++d)
             if (const int e = g_events[d]; e == 0x10 || e == 0x11 || e == 0xE || e == 0xF || e == 0x13) return true;
     std::uintptr_t thread = 0, owner = 0;
-    if (!ReadAny(ExeBase() + game::kScriptThread, &thread) || !thread || !ReadAny(thread + 0x60, &owner)) return true;
+    if (!ReadAny(ExeBase() + game::kScriptThread, &thread) || !thread || !ReadAny(thread + game::kThreadOwner, &owner)) return true;
     for (const CallbackThread& t : g_cbThreads)
         if (t.thread == thread && t.owner == owner) return true;
     return false;

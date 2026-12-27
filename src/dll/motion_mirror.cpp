@@ -2717,10 +2717,10 @@ void PlayHit(const Event& e) {
         std::uintptr_t owner = g_soraHitFx && WorldSyncPlaysFriendHits() ? (g_host ? PuppetCloneActor() : CopyHere()) : 0;
         if (owner && e.source > kHitSora && !ReadAny(owner + game::kActorWeapons + 8 * (e.source - kHitSora - 1), &owner)) owner = 0;
         std::uintptr_t pax = 0;  // its effect set: exe+0x3F6410 reads it unchecked
-        if (!owner || !ReadAny(owner + 0x80, &pax) || !pax || !EffectsInField())
+        if (!owner || !ReadAny(owner + game::kHolderAt, &pax) || !pax || !EffectsInField())
             return Skip(e, "no copy or weapon of it with effects to make it from");
         g_replaying = true;
-        g_realHitEffect(owner + 0x80, e.hitMask, e.place, e.hitA, e.hitB, e.hitC);
+        g_realHitEffect(owner + game::kHolderAt, e.hitMask, e.place, e.hitA, e.hitB, e.hitC);
         g_replaying = false;
         ++g_soraHitsPlayed;
         return;
@@ -2733,7 +2733,7 @@ void PlayHit(const Event& e) {
     std::uintptr_t fx = 0;
     g_replaying = true;
     __try {
-        fx = g_realHitEffect(owner + 0x80, e.hitMask, e.place, e.hitA, e.hitB, e.hitC);
+        fx = g_realHitEffect(owner + game::kHolderAt, e.hitMask, e.place, e.hitA, e.hitB, e.hitC);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     g_replaying = false;
