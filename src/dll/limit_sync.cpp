@@ -238,11 +238,12 @@ void LimitSyncOnPacket(const char* buf, int n) {
     Packet p;
     std::memcpy(&p, buf, sizeof(p));
     if (p.version != kVersion || p.build != AvatarLinkBuild()) return;
-    if (p.seq + 1000 < g_peer.seq) g_peer.seq = 0;  // the other game restarted
     if (p.seq <= g_peer.seq) return;
     g_peer = p;
     g_peerMs = AvatarLinkNowMs();
 }
+
+void LimitSyncOnPeerRestart() { g_peer.seq = 0; }
 
 bool LimitSyncPeerLimit() { return g_on && g_peerWas; }
 

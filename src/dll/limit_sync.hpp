@@ -14,6 +14,7 @@ bool LimitSyncAnyLimit();
 // Our own Limit's moves run, as the other game is told: from its start to its end mark (the game's Limit pointer stays
 // set about 1 s longer).
 bool LimitSyncOurLimit();
+void LimitSyncOnPeerRestart();  // its packets count from 1 again
 // The other player's Limit runs in this room: our Limit commands are refused meanwhile (DECISIONS L2).
 bool LimitSyncPeerLimit();
 // That Limit, or ours, has a companion as its partner (none: one of Limit Form's own Limits).

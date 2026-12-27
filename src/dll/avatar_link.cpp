@@ -120,7 +120,7 @@ struct PingPacket {
 };
 std::uint32_t g_featureBits = 0;
 std::uint32_t g_peerFeatureBits = 0xFFFFFFFF;  // unknown until the first announcement
-constexpr std::uint16_t kVersion = 19;  // v19: over UDP every packet is signed (link_key.hpp); v18: a hit names the friend's last RC press run before it; v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
+constexpr std::uint16_t kVersion = 20;  // v20: our game's run (g_run); v19: over UDP every packet is signed (link_key.hpp); v18: a hit names the friend's last RC press run before it; v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
 
 // Both PCs must run the same DLL; packets from another build are ignored.
 // Fallback only: the compile time changes only when this file is recompiled (TODO 8.6).
@@ -172,6 +172,7 @@ struct AvatarPacket {
     std::uint16_t version;
     std::uint32_t build;
     std::uint32_t seq;
+    std::uint32_t run;       // g_run: another number = the other game was started again (TODO 1.471)
     std::uint32_t senderMs;  // sender's clock (NowMs stepped by its game's frame step: FrameClock), whole ms ...
     std::uint8_t senderSub;  // ... and 256ths of a ms past it
     std::uint8_t world, room, door, flags;
@@ -244,6 +245,8 @@ std::uint32_t NewEpoch() {
     QueryPerformanceCounter(&t);
     return (static_cast<std::uint32_t>(t.QuadPart) ^ (GetCurrentProcessId() << 16)) | 1;
 }
+// This run of our game, never 0. Not g_relSend's epoch: that one also starts anew when the OTHER game restarts.
+const std::uint32_t g_run = NewEpoch();
 
 SOCKET g_socket = INVALID_SOCKET;
 sockaddr_in g_peer {};         // UDP: where we send
@@ -649,6 +652,7 @@ void SendOwnAvatar() {
     p.ackBase = a.base;
     p.ackBits = a.bits;
     p.seq = ++g_sendSeq;
+    p.run = g_run;
     p.senderMs = g_sendClock.ms;
     p.senderSub = static_cast<std::uint8_t>(g_sendClock.rem * 256.0f);
     Send(&p, sizeof(p));
@@ -692,9 +696,9 @@ std::uint64_t g_peerPresses = 0;
 void OnRemote(const AvatarPacket& p) {
     RemoteView& r = g_remote;
     std::uint32_t now = NowMs();
-    if (r.seen && p.seq + 600 < r.lastSeq) {
-        // Its counter went far back: the other game restarted (two-PC test 23:45:
-        // every packet after the friend's restart counted as "late" and was never shown).
+    if (r.seen && p.run != r.last.run) {
+        // Its counter starts at 1 again, so without this every packet counted as "late" and was never shown (two-PC test 23:45).
+        // Guessed from that counter before: a first run of under 10 s, or one we didn't hear start, went unnoticed (TODO 1.471).
         Log("avatar link: the other game restarted (packet %u after %u); starting fresh", p.seq, r.lastSeq);
         r = RemoteView {};
         g_historyCount = 0;
@@ -710,6 +714,8 @@ void OnRemote(const AvatarPacket& p) {
         ReactionSyncOnPeerRestart();
         CrowdSyncOnPeerRestart();
         GummiFlightOnPeerRestart();
+        LimitSyncOnPeerRestart();
+        CompanionSyncOnPeerRestart();
     }
     g_offsets[g_offsetNext] = static_cast<std::int32_t>(now - p.senderMs);
     g_offsetNext = (g_offsetNext + 1) % 128;

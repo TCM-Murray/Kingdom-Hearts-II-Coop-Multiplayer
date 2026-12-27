@@ -1061,7 +1061,6 @@ void CompanionSyncOnPacket(const char* buf, int n) {
             Status p;
             std::memcpy(&p, buf, sizeof(p));
             if (p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kStatus) return;
-            if (p.seq + 1000 < g_status.seq) g_status.seq = 0;  // the other game restarted
             if (p.seq <= g_status.seq) return;
             g_status = p;
             g_statusMs = AvatarLinkNowMs();
@@ -1077,11 +1076,12 @@ void CompanionSyncOnPacket(const char* buf, int n) {
     Packet p{};  // the short form: no summon out
     std::memcpy(&p, buf, static_cast<std::size_t>(n));
     if (p.version != kVersion || p.build != AvatarLinkBuild()) return;
-    if (p.seq + 1000 < g_peer.seq) g_peer.seq = 0;  // the other game restarted
     if (p.seq <= g_peer.seq) return;
     g_peer = p;
     g_peerMs = AvatarLinkNowMs();
 }
+
+void CompanionSyncOnPeerRestart() { g_peer.seq = g_status.seq = 0; }
 
 bool CompanionSyncListed() { return TakeList().n > 0; }
 

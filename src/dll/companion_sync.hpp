@@ -31,6 +31,7 @@ struct StitchScreen {
     std::uint32_t state;
 };
 #pragma pack(pop)
+void CompanionSyncOnPeerRestart();  // its packets count from 1 again
 // The other player's summon state while they are in our room and their packets come: 1 its entry plays in their
 // game, 2 the summon is out, 3 it leaves; 0 none.
 int CompanionSyncPeerSummonState();

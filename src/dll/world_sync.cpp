@@ -2696,6 +2696,7 @@ void WorldSyncOnPeerRestart() {
     g_remoteRoom = 0xFFFF;
     g_remoteInstance = 0xFFFF;
     g_lastPacketSeq = 0;
+    g_partnerEndSeq = 0;
     ++g_epoch;
     g_claimCount = 0;
     if (!g_host) UnbindAll("the other game restarted");
