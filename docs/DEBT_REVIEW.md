@@ -369,3 +369,17 @@ signature) is missed, so the counts are lower bounds.
   different things (0x40, 0x54, 0x180 on other structures), sizes (0x278, 0x114), and offsets written inline.
 - **Counts again (2026-12-22, session 118):** lines 59,732; `__try` 387; hook calls 196 (raw); `shortcut:` 79; private
   `Read` 0. `__try` fell by five: kept objects are asked in the liveness registry instead (TODO 8.16).
+- **The code added since session 118, checked (2026-12-27, session 125, `main` at 48e8f5d):** six readers and three
+  skeptics over about 3,600 new lines, the old audits' leftovers and the bench tools: 37 findings, 31 hold, 6 in part.
+  Of the older audits' 105 items 41 are fixed, 55 harmless, 6 gone, 3 matter. Faults players could meet: TODO 1.468 to
+  1.476 and 5.52. Done with the code bytes unchanged: seven inline offsets by name, an unused loader check, three
+  timers marked, four rows in the inventory. The bench tools: TODO 8.17.
+- **Left from it (TODO 8.18), none shows in play:** (1) `puppet`, `story_sync`, `copy_blade`, `crowd_sync`, `party_hud` and
+  `stand_in` look a handle up with the game's unchecked call: `DecodeHandle` gives the same answer for every valid one;
+  (2) an object's model and class are read raw in `aggro`, `watch`, `mickey_sync` and `puppet` (one `ObjRow` in `common.hpp`);
+  (3) about 55 checks of the game's code bytes, nine of them private helpers, can't be forced to fail
+  (`KH2COOP_TEST_FAIL_HOOK` only reaches hooks), and Mickey's HUD check is too short; (4) `world_census.cpp` `Called` has
+  its 13 after-call steps twice: 15 commits had to change both; (5) `ActorArg` three times, and a fourth with another rule;
+  (6) 'is this actor going away' asked in five ways (L2558), one of which can never be true (`companion_sync.cpp`, TODO 1.210);
+  (7) seven counters nobody reads. Of the eight functions over 200 lines only `Called` is worth a split.
+- **Counts again (2026-12-27, session 125):** lines 63,337; `__try` 392; hook calls 206 (raw); `shortcut:` 84; private `Read` 0.

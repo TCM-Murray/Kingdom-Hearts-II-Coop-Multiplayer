@@ -2739,6 +2739,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **When a spawn group counts as beaten:** (L2448): `group+0x24` counts the enemies left. `exe+0x3FED40` lowers it at a death only while `group+4` bit 0 is clear, and at 0 sends signal 3. `trap_unit_disable` (1/202, `exe+0x3FDF00`) sets that bit and `trap_unit_enable` (1/203, `exe+0x3FDF60`) clears it, with no recount. Source: Ghidra 2026-12-21. To verify: read `group+0x24` on a bench of F1505.
 - **An actor's first update:** (L2494): `exe+0x3BFD30` on a new actor runs its script's OBJ_INIT through `exe+0x3B44D0` (once: `+0x9B8` bit 7), then its brain's first step, in the same frame. In the friend's game that comes 30 to 72 ms before our bind, so a boss's start effects are made twice (F1072). Source: Ghidra and two two-PC logs, 2026-12-24. To verify: benches `xaldin_barrier` and `roxas_pillars`, effects counted per side.
 - **A new actor's first update:** (L2511): `exe+0x3BFD30` calls class slot +8 (`exe+0x3B44D0`: runs OBJ_INIT at once, readies OBJ_MAIN, sets `actor+0x9B8` bit 7) and then slot +0x10, the brain, in the same update. So a boss's start effects exist before our DLL can bind it. Source: Ghidra and a friend log (Xaldin), 2026-12-24. To verify: bench `early_twins`.
+- **An actor's two 'going away' bits:** (L2558): the shutdown start `exe+0x3B4700` skips its work only on `+0x120` bit 28. The teardown `exe+0x3B45C0` clears that bit as it sets 0x80000, so a second start on a torn-down actor would run again. `exe+0x3BA720` refuses both (mask 0x10080000). Source: the exe on disk, 2026-12-27; F407 saw 0x80000 alone on an enemy. To verify: log both bits at each start.
 
 ### Scripts and their traps
 
@@ -3591,6 +3592,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **What the game does after a failed save:** (L2480): `exe+0x100340` leaves the size or a negative result at `exe+0x79CC20`; any other than success makes the save menu (`exe+0x2E8930`, `exe+0x2E9B00`) show its failure box. After a failed file write it takes the entry out (`exe+0x1004D0`), which with no such entry shifts the whole table by one. Source: Ghidra, 2026-12-23. To verify: a write made to fail on a copy of the file.
 - **A puzzle crown's update and pickup:** (L2481): Confirmed: see F1554.
 - **What marks a Continue's load:** (L2491): the load task (`exe+0x9BA928`) keeps RequestTransition's 4th argument at +0x20. When it's set, `exe+0x152A90` puts back the save of the room's start (`exe+0x3A0580`) right before CommitLocation. A save picked at the Game Over sets it too, with programs 0xFFFF (F278). Source: Ghidra, 2026-12-24. To verify: bench `chest_fight`, whose fix reads it.
+- **The save file is written in place:** (L2557): `exe+0x100810` writes through `exe+0x145170`, which opens the path with "r+b", else "wb", and writes the PNG over the old one: no copy, no rename. If both opens fail, its file pointer isn't checked. Source: the exe on disk, 2026-12-27. To verify: watch the folder during a save, and save with the file held open by another program.
 
 ### Gummi Ship and World Map
 

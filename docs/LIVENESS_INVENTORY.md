@@ -56,6 +56,7 @@ every use, or the pointer is only compared.
 | :2395 g_copyHookSeen, g_ownHookSeen, :2520 g_bodyWatch, statics at :2750, :2761, :3399 | thread or actor (log dedupe) | ptr | R8 | - | never | N |
 | :720 g_hookedPlayerThread | script thread (the copy's last hook, TODO 1.408) | ptr | R8: only compared with `copy+0xD48` read again at each ask | - | never (a reused address only skips one log line) | N |
 | g_probeThread (TODO 1.288 research; 1.414, 2026-12-17) | script thread (the copy's hook) | ptr + call count | R8; its owner +0x60 read with R9 before the held step, never after it (the step can end the thread, L2392) | HeldStepProbe: compared with that frame's hook | at another thread | N |
+| g_partyAskThread (2026-12-27; TODO 1.421) | script thread | ptr + frame | R8+R5: compared with the thread that runs now, only in the frame it was noted | PuppetPartyCopyAsked | PuppetPartyAskOver | N |
 
 **Small files**
 | name | kind | holds | rule | check | cleared | Try |
@@ -108,6 +109,7 @@ every use, or the pointer is only compared.
 | g_strikeHit[].attack, g_strikeBy | attack, actor | ptr + frame | R8+R5 (2 frames) | only compared | overwritten | N |
 | g_flagHold (TODO 1.394) | the boss and its script's flag address | ptr + address + frame | R8+R5 (same frame) + R9 | PutFlagBack: the running script's actor compared, ReadAny before the write | the boss's next trap call, or the next frame | N |
 | g_combo[2] (TODO 1.394) | boss, its combo thread, our Sora or the copy | ptr + thread's +0x60 + epoch + frame | R8+R5 (kComboFrames, 2 s) + epoch | GrabSyncComboPlayer: running thread and asker compared, +0x60 read again; ComboVictim: the Sora compared with ours / PuppetCloneActor() now | its Sora's next combo capture, or dropped at a failed check | N |
+| the static `touched` in GrabSyncHolds (2026-12-27; TODO 1.287) | actors (the script's, the Sora it struck) | ptr + frame | R8+R5: `who` counts only in the same frame, for the same running script, and only if it is the copy or our Sora now | the 1/209 call | at the next 1/309 | N |
 
 **shared_move.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -180,6 +182,7 @@ every use, or the pointer is only compared.
 | :456 g_quietAttacks[] | attack objects | ptr | R8+R7 | HookCanHit :1414 (:1458) | constructor hook HookAttackNew :1388 (:1392) | N |
 | :533 g_hostOnlyAttacks[] | attack objects (made by a host enemy's script in the friend's name) | ptr | R8+R7 | MotionMirrorHostOnly (HookCanHit, puppet.cpp HookApplyHit) | constructor hook HookAttackNew: made again at that address | N |
 | :1153 namedBar, :1188 logged[] (statics) | file place | ptr | R8 (+R5) | - | never | N |
+| g_reflect[].attack (2026-12-27) | attack handle | handle | R8: compared with the attack that struck | the barrier's hit | HookAttackNew, when that memory becomes an attack again | N |
 
 **world_census.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -249,7 +252,7 @@ every use, or the pointer is only compared.
 | stand_in.cpp:89 g_part, g_partObj | actor (bike: the Light Cycle's or the ship fight's, TODO 1.50) | ptr + objId (the object it was made as) | R2+R6; R8 in StandInAfterUpdate (written only when it is the actor the game updated just now) | ShowPart, and each frame in StandInFrame (the ship fight's shown only while our own bike isn't bound, `g_partBound`) | Forget | N |
 | stand_in.cpp:97 g_blade, g_bladeHeld | weapon actor | ptr + objId + stamp | R2+R6 at every use, plus R12 (`live::Unmoved`, taken at its make; BladeOurs; your pick 2026-12-07) | InList + ObjId | Forget :215 | N |
 | stand_in.cpp:135 g_ourBike | actor (our bike) | ptr + objId | R9+R2+R6 | once a frame | Forget :215 | N |
-| stand_in.cpp:87 g_copyHidden | actor (copy) | ptr | R8+R7 | compared | :421 | N |
+| stand_in.cpp g_copyHidden | actor (copy) | ptr | R8+R7 | compared | only while a copy is driven (:436, :540) | N |
 | stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride, copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |
 | mickey_sync.cpp:230 g_ourMickey | actor (our Mickey) | ptr | R7+R4; every other use R8 (no stamp: a static address, F17; TODO 8.15 step 4) | MickeySyncFrame :849, OurMickeyLeaves :396 | ForgetOurMickey :368 (:399) | N |
 | mickey_sync.cpp:231 g_loserSora, g_loserHeld | actor (our lying Sora) | ptr + stamp | R4+R12 at each use while our Mickey is out (HUD and camera sets, still under `__try`; menu owner); avatar_link's pose read R4 only (`*kKeptSora`, MickeyRescueSoraKept; ReadAt under `__try`); after his exit R12 or R4 (`*kPlayerPtr`) | LoserHeld at each use: a refusal takes it again while `*kKeptSora` names it | ForgetOurMickey | N |
@@ -262,7 +265,7 @@ every use, or the pointer is only compared.
 
 **Not counted**
 - Set and cleared within one call: puppet.cpp:2178 `g_updatingActor` and :1460 `g_replayShape`, motion_mirror
-  `g_replayTarget`, spawn_sync.cpp:203 `g_spawnGroup`, watch.cpp:25 `g_swapFrom` (set and cleared around one game call,
+  `g_replayTarget`, companion_heal.cpp `g_instead` (one pick), spawn_sync.cpp:203 `g_spawnGroup`, watch.cpp:25 `g_swapFrom` (set and cleared around one game call,
   puppet.cpp:2729 and aggro, with no try/finally).
 - Only ids, netIds or serials: copy_blade `g_wait[]`, form_look `g_ask` / `g_wearing`, grab_sync `g_attached` /
   `g_inbox`, reaction_sync `g_offers` / `g_ourUseNet` / `g_use` / `g_peerLock` / `g_book` / `g_copyBook` (netId + room epoch) / `g_copyAim` (netId + room instance, resolved by world sync at each 2/23, TODO 1.416), world_sync `g_remote` / `g_claims`, spawn_sync `g_spawned`,
