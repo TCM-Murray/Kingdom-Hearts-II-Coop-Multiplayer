@@ -2657,6 +2657,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1681 | Undead Pirate C (`B_CA040`, and its `_HUM_OKA`, `_SKL_OKA`) has two models: `obj/B_CA040.mdlx` with the Japanese rifle, `obj/us/B_CA040.mdlx` with the western crossbow. `B_CA040_PUB` holds a plainer musket and has no object entry. No other Port Royal character or outfit has a second version. | game files compared, textures viewed | 2026-12-27 |
 | F1687 | Sora's helmet in Space Paranoids (`P_EX100_TR`, the same in its forms' and the Light Cycle's files) is 343 triangles on head bone 140 only: 100 in group 0, 104 in group 1, 103 in group 2, 36 in group 5. Face and hair are group 3; the hair under the helmet is cut away. | read from the game's model files | 2026-12-27 |
 | F1688 | The head bones of `P_EX100_TR` (140) and of Roxas's `P_EX110` (113) rest at the same place, (0, 141.19, -3.74). Roxas's hair reaches height 169.4, the helmet's top 163.7. | read from the game's model files | 2026-12-27 |
+| F1692 | Sora's Christmas Town hat (`P_EX100_XM`) is 309 triangles in its own groups: 1 (hat), 3 and 6 (tip), 9 and 11 (fur). They follow head bone 140 and tip bone 153. No part of our Roxas uses bone 153, and his skeleton there is the same as Sora's. | read from the game's model files | 2026-12-27 |
 
 ### Sound and voices
 
