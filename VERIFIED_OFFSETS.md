@@ -2209,6 +2209,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1664 | The 5 bytes at `exe+0x2A25378` say where the Bulky Vendor is (2 = here), for 05/08, 08/02, 06/07, 07/01 and 0E/06. Set differently in two copies, 08/02 and 07/01 loaded other enemy groups in each; set the same, the same groups. | two-copy bench `vendor_pick`, old and new DLL | 2026-12-27 |
 | F1669 | Phil's training `HE00_MS104A` (06/00, programs 140): the orbs picked up are mission counter 0, one each, and the mission completes at 20. | two-PC run, Client log, two rounds | 2026-12-27 |
 | F1682 | The orbs of Phil's training are floor items of the manager `exe+0x2AEA3D0`, laid out as Xaldin's coins (F1629), type u8 at +0x14. A pickup by the game's own player adds the type's worth (`exe+0x5D0478`) to mission counter 0; those the pots drop count 1 each. | two-copy bench phil_orbs: 14 of the friend's orbs counted once each | 2026-12-27 |
+| F1689 | In two two-PC runs the Host skipped a scene that leads to a room with the save's programs (10/07 to 10/04, 0C/00 to 0C/04). The Client copied the Host's newer story first and loaded evt 3 and 22, past evt 2 and 1, whose script opens the party window: it never opened there. | two-PC runs, the Client's logs; the rooms' .ard scripts | 2026-12-27 |
 
 ### Menus, HUD and controller input
 
@@ -3381,6 +3382,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The orbs of Phil's training:** (L2577): Confirmed: their manager, touch and worth of 1, see F1682. Not seen: an orb of type 0, worth 10; `exe+0x414700` drops them. Source: Ghidra 2026-12-27. To verify: which pot drops one of type 0.
 - **The Struggle's orbs:** (L2578): PRIZE_TT, manager `exe+0x2AEA190`: the touch `exe+0x40FF50` adds 1 to mission counter 0 or 1, by bit 7 of the taker's +0x6C8. The Client's own pickups are likely lost there as in Phil's training (L2577). Source: Ghidra 2026-12-27. To verify: a Struggle in co-op, both counters read in both games.
 - **Which floor item class a room loads:** (L2579): A PRIZE object (objentry type 0x16) picks its class by the row's byte +5, in `exe+0x4129D0`: 4 PRIZE_MU, 5 PRIZE, 6 PRIZE_CA, 7 PRIZE_HE (0x5F3), 8 PRIZE_TT (0x5F4), 9 PRIZE_PO, 12 PRIZE_TR, 13 PRIZE_COLOSSEUM, 16 PRIZE_M_EX350_03 (0x9D1). Source: Ghidra and the object table, 2026-12-27. To verify: the class of a loaded one in each kind of room.
+- **What a room version's AreaSettings does at its scene's end:** (L2586): `exe+0x3A46E0(settings, fade)` reads +0 the jump's kind, +4 the location, +0x10 fade, +0x14 the party to set (below 0: none), +0x1C the party window (0 none, 1 opens it, 2 first takes the gear and abilities of the ally who leaves, `exe+0x3FD8D0`). The same script block can give items. About 20 versions that give one lead back into their own room, so F1689 could skip them too. Source: Ghidra, `ard/*.ard` read with OpenKH's layout, 2026-12-27. To verify: a bench where the Client enters such a room late, its items read after.
 
 ### Menus, HUD and controller input
 
