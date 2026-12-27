@@ -319,6 +319,10 @@ foreach (var (soraId, _) in all.Where(p => !outfits.ContainsKey(Name(gameRaw[p.S
         var (src, clothes) = closeups.Any(p => p.Sora == soraId) ? ("H_EX510.mdlx", 1) : ("P_EX110.mdlx", 0);
         TintClothes(src, clothes, Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx"), tint);
     }
+// Anti's Shadow Roxas darker than the game's own (your ask 2026-12-27): his colours times this, in the HD textures only, as above.
+const double antiShade = 0.5;
+foreach (var (soraId, _) in all.Where(p => Name(gameRaw[p.Sora]) == "P_EX100_HTLF"))
+    Darken(Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx"), antiShade);
 if (failures > 0) return 1;
 players?.Step("Roxas's outfits in other worlds");
 // 4. World costumes (your picks 2026-12-20): every HD texture of a costume twin (and its HUD portrait) in that world's
@@ -1012,6 +1016,43 @@ void TintClothes(string src, int n, string hdDir, (double Hue, double Chroma, do
         $"{hdDir}: a texture other than -{n}.dds differs from {src}'s");
     Console.WriteLine($"{Path.GetFileName(hdDir)}: -{n}.dds tinted (hue {tint.Hue}, chroma {tint.Chroma}, lightness x{tint.Light}), " +
                       $"{touched} of {w * h} pixels; its match to texture {n}: {offs[n]:0.0} (others {string.Join(", ", offs.Where((_, k) => k != n).Select(o => o.ToString("0.0")))})");
+}
+
+// Every HD texture in hdDir with its colours times by. The game's are DXT5, whose 5-bit steps are too coarse this near black, so
+// they're written plain 32-bit, with the header of P_EX110's, which the game loads.
+void Darken(string hdDir, double by)
+{
+    foreach (var file in Directory.GetFiles(hdDir))
+    {
+        var raw = File.ReadAllBytes(file);
+        var (h, w) = (BitConverter.ToInt32(raw, 12), BitConverter.ToInt32(raw, 16));
+        Check(Encoding.ASCII.GetString(raw, 84, 4) == "DXT5" && raw.Length == 128 + w * h, $"{file} isn't a DXT5 texture without mips");
+        if (failures > 0) return;
+        var output = new byte[128 + w * h * 4];
+        File.ReadAllBytes(Path.Combine(data, "remastered", "obj", "P_EX110.mdlx", "-0.dds")).AsSpan(0, 128).CopyTo(output);
+        BitConverter.TryWriteBytes(output.AsSpan(12), h);
+        BitConverter.TryWriteBytes(output.AsSpan(16), w);
+        BitConverter.TryWriteBytes(output.AsSpan(20), w * 4);
+        for (var block = 0; block < w * h / 16; block++)
+        {
+            var at = 128 + block * 16;
+            var alpha = BitConverter.ToUInt64(raw, at);
+            Check((alpha & 0xFFFF) == 0xFFFF || (alpha & 0xFF) == 0xFF && alpha >> 16 == 0, $"{file}: see-through at block {block}"); // read as opaque
+            if (failures > 0) return;
+            double[] Rgb(int c) => [(c >> 11) * 255 / 31.0, (c >> 5 & 63) * 255 / 63.0, (c & 31) * 255 / 31.0];
+            var (a, b) = (Rgb(BitConverter.ToUInt16(raw, at + 8)), Rgb(BitConverter.ToUInt16(raw, at + 10)));
+            var picks = BitConverter.ToUInt32(raw, at + 12);
+            for (var i = 0; i < 16; i++)
+            {
+                var t = (picks >> i * 2 & 3) switch { 0 => 0, 1 => 1, 2 => 1 / 3.0, _ => 2 / 3.0 };
+                var to = 128 + ((block / (w / 4) * 4 + i / 4) * w + block % (w / 4) * 4 + i % 4) * 4;
+                for (var ch = 0; ch < 3; ch++) output[to + 2 - ch] = (byte)((a[ch] + (b[ch] - a[ch]) * t) * by + 0.5);
+                output[to + 3] = 255;
+            }
+        }
+        File.WriteAllBytes(file, output);
+    }
+    Console.WriteLine($"{Path.GetFileName(hdDir)}: {Directory.GetFiles(hdDir).Length} HD textures' colours x{by}");
 }
 
 // One colour tinted in OKLab: it keeps its lightness (scaled) and takes the tint's hue and chroma, scaled by its own
