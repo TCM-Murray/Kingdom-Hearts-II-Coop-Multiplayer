@@ -56,8 +56,6 @@ constexpr std::uint8_t kGroupFreeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 
 constexpr std::uintptr_t kPlacePass = 0x39D590;     // (): works out every file's place (old one stays at +0x60)
 constexpr std::uint8_t kPlacePassBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74,
                                             0x24, 0x18, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56};
-using game::kReaderBusy;
-constexpr std::uintptr_t kWeapon1 = game::kActorWeapons + 8;
 constexpr std::uint32_t kPutAway = 0x400;
 constexpr std::uint64_t kLoadTimeoutMs = 15000;
 // The crash review's 5.2.3: a build waits for a quiet moment of the copy (PuppetCopyBusy) and 1 s after the last; one
@@ -107,8 +105,6 @@ PFN_GroupFree g_realGroupFree = nullptr;
 using PFN_PlacePass = void(__fastcall*)();
 PFN_PlacePass g_realPlacePass = nullptr;
 
-// Every read goes through the safe read (CRASH_RISK_REVIEW 5.2.1, common.hpp ReadAny): a fault lands as 0 instead of
-// ending the game, and a pointer outside the areas we know are mapped is checked with Readable first.
 template <typename T>
 T Fn(std::uintptr_t rva) {
     return reinterpret_cast<T>(ExeBase() + rva);
@@ -123,16 +119,6 @@ bool On() {
         Log("copy blade: %s", g_on ? "on (the other player's own Keyblade on their copy)" : "off (COPY_BLADE=0)");
     }
     return g_on != 0;
-}
-
-bool LoaderIdle() {
-    if (ReadAt<std::uint64_t>(ExeBase() + kReaderBusy)) return false;
-    if (Fn<std::uint8_t(__fastcall*)()>(game::kLoaderBusy2)()) return false;
-    for (std::uintptr_t r = ReadAt<std::uintptr_t>(ExeBase() + game::kResHead); r; r = NextRes(r)) {
-        std::uint8_t state = ReadAt<std::uint8_t>(r + 1);
-        if (ReadAt<int>(r + 0x48) < 10000 && state != 0 && state != 3) return false;
-    }
-    return true;
 }
 
 // The places a weapon reads files through: its set (model, +0x928, motions) and its motion controller's file.

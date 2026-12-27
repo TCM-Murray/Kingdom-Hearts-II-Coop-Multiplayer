@@ -356,7 +356,7 @@ constexpr std::uintptr_t kPauseSlots = 0x2A114A0;    // 6 x 0x40; slots 1-5 chec
 constexpr std::uintptr_t kTitleVariant = 0x749804;   // u32 flags; bit 25: the watcher's list 6 (title_menu.cpp)
 constexpr std::uintptr_t kForcePauseList = 0x3ABBB0;  // () -> bool: player state that gets the fight list (L2126)
 constexpr std::uintptr_t kMenuRemap = 0x749830;      // u32: bit 2 turns menu kinds 0 and 8 into 0xF (L2122)
-constexpr std::uintptr_t kReaderBusy = 0x2A0D628;    // u64: the file reader's work, non-zero while busy (copy_blade.cpp, form_look.cpp)
+constexpr std::uintptr_t kReaderBusy = 0x2A0D628;    // u64: the file reader's work, non-zero while busy (form_look.cpp, link_menu.cpp)
 constexpr std::uintptr_t kLoadTask = 0x9BA928;       // the load task a room request makes (follow.cpp)
 constexpr std::uintptr_t kSoundPause = 0xAD803C;     // u32: the sound's pause depth (push exe+0x2EB810, pop exe+0x2EB790; L2117)
 
