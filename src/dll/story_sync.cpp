@@ -1344,6 +1344,12 @@ void StorySyncDebugChest(int bit) {
         return;
     }
     __try {
+        if (bit < 0) {
+            int shown = 0;
+            for (int i = 0; i > bit; --i) shown += ShowItem(1);
+            Log("story sync: test: %d item boxes queued", shown);
+            return;
+        }
         std::uintptr_t row = ChestRow(static_cast<std::uint16_t>(bit));
         if (!row) {
             Log("story sync: test chest %d: no treasure row", bit);

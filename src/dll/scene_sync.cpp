@@ -674,8 +674,16 @@ void EndCommand(int slot, std::uint64_t* args) {
         return;
     }
     if (FollowOwesReload()) {
-        Log("scene sync: our mission script asked for %s (argument %u) in a try the host has started over: left out "
-            "(TODO 5.28)", kEnds[slot].name, arg);
+        // At 0 HP (a real death: the host was loading, so no knock-out) follow never loads, and we lay there for good. Our own
+        // Game Over runs: it takes the host's pick, or our player's when there is none (TODO 1.469).
+        const bool dead = slot == kFailedSlot && ReadExe<std::uint32_t>(game::kSoraSlot) == 0;
+        Log("scene sync: our mission script asked for %s (argument %u) in a try the host has started over: %s", kEnds[slot].name,
+            arg, dead ? "our Sora is at 0 HP, so our own Game Over runs (TODO 1.469)" : "left out (TODO 5.28)");
+        if (dead) {
+            g_endedAt = here;  // the mission ends here: an END the host sends for its new try must not run on it
+            g_endedValid = true;
+            g_realEnd[slot](args);
+        }
         return;
     }
     if (slot == kFailedSlot) {

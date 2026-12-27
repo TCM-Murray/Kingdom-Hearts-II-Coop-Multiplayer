@@ -10,7 +10,7 @@ void StorySyncInit(bool host);                   // from AvatarLinkInit, once th
 bool StorySyncAddToBag(std::uint32_t item);
 void StorySyncFrame();                           // from OnFrame (game thread)
 void StorySyncOnPacket(const char* buf, int n);  // a "KH2U" packet: the host's block, or a chest the friend opened
-void StorySyncDebugChest(int bit);  // test command 'chest' (friend): open that chest through the game's chest take
+void StorySyncDebugChest(int bit);  // test command 'chest' (friend): open that chest through the game's chest take; -n: n item boxes only
 void StorySyncDebugOpen(int bit);   // test command 'openchest' (both): 'Open' on our chest object of that chest bit
 // Friend: our save has story the host's lacks, and the copy waits for the player's pick on the 'different save'
 // screen (link_watch.cpp / link_menu.cpp); its line under the title (ASCII).
