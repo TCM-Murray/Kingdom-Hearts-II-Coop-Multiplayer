@@ -2476,6 +2476,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1601 | At a song's end the event `exe+0x2A11478` stays set for up to about 1 s after the script's end. An ending started in the other game once it was 0 ran clean, whichever game's song ended first. | bench `song_retry --what end`, both orders | 2026-12-24 |
 | F1609 | A scene that ends a fight in its own room takes Anti Form off as it starts: that player's own game shows the base body, while a pose sent just before still says form 6. `hb_event_105` (04/09 programs 51) is such a scene. | bench `twin_form --what fightend`, two versions | 2026-12-24 |
 | F1615 | A boss's kill camera `re_deadboss-0a` stops the fight for about 1.75 s, in both games: no actor moves and no actor script runs. Then the boss starts to fall. A death motion logged about 105 frames after the kill is no delay. | two-PC run, both logs: Dark Thorn, Shadow Stalker | 2026-12-24 |
+| F1691 | A mission's ending shot films the actor its file names: `LAST_ATTACKER` (0x386) in 112 of 303 mission files, `DEAD_BOSS` (0x68F) in 46. In two-PC runs the two games often filmed different actors for the first; at a boss's death nearly every shot began on each game's own player. | scan of the mission files; both games' shot logs, two-PC runs | 2026-12-27 |
 
 ### Title, saves and story progress
 
@@ -3593,6 +3594,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **The ledge camera (mode 6):** (L2523): Confirmed: the mode and who sets it, see F1586. Not checked: `exe+0x1774F0` sets it, `exe+0x177530` ends it, its point is `exe+0x71A558`, a turn that hits a wall is undone (`exe+0x177600`), a new lock-on doesn't end it. Source: Ghidra, 2026-12-24. To verify: read the point in a hang.
 - **How a shot's base follows its linked actor:** (L2533): `exe+0x406A90` fills the base by the event's link mode (+0x50): 2 copies the linked actor's drawn matrix +0x808 once and ends the link; 3 copies its +0x40, then (mode 7) follows its place each frame; 4 and 8 do so for the anchor `exe+0x2AE7D30`. `exe+0x3AD270` links a shot to its target through `exe+0x406BC0`. Source: Ghidra, 2026-12-24. To verify: a mode 3 shot in a shot log.
 - **A song's end in two steps:** (L2544): Confirmed: see F1601.
+- **Who the ending shot takes as last attacker:** (L2588): `exe+0x2A24DF0` holds it. At an enemy's death `exe+0x3DBAF0` (twin `exe+0x3DB680`) copies the actor at enemy `+0xD38` there if it is valid. `exe+0x3DBA00` returns it, or the player if it isn't valid; `exe+0x3DBA30` clears it. `exe+0x3FB000` ties the shot to it. Source: Ghidra, 2026-12-27. To verify: set it in the Client's game just before the ending; both shots then match.
 
 ### Title, saves and story progress
 
