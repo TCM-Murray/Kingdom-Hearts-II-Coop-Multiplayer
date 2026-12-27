@@ -169,6 +169,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x3BA840(actor)` | `kIsHidden` | → the actor is hidden | fn | copy_blade.cpp: the copy's Keyblade built while the copy was hidden (its player in the menu) logged 'hidden' and stayed so; visible again with the copy (bench `blade` (two copies, session 44)) | 2026-10-25 |
 | `exe+0x3BA970(box)` | `kBoxPickable` | The walk pickup's check that a prize box can be taken (its tests, Ghidra only: L2399). mission_sync.cpp asks it before giving a present | fn | presents bench: the boxes it passed were given and counted | 2026-12-18 |
 | `exe+0x3BE2B0` | `kSetTarget` | SetTarget(slot, mode, enemy). Mode 0 = player (or the priority list at exe+0x2A16370), 1 = last party attacker (enemy+0xD40), 2 = player, 3/5 nearest flagged (0x3BE7F0), 4 = 0x3BEA30, 6 = 0x3BE4B0 | fn | Decompiled (Ghidra) + MinHook pass-through; mode tally matches (HB Heartless: modes 0/2, then 1 after being hit) | 2026-10-05 |
+| `exe+0x3BEEC0` |  | The pose pass after the actor updates; it waits without end for an attached actor's parent (F1661) | fn | Thread dump of a frozen bench copy, disassembly | 2026-12-27 |
 | `exe+0x3BFD30` | `kPerEntityUpdate` | PerEntityUpdate(actor): one actor's update each frame (the entity list walk calls it) | fn | MinHook (prologue `40 53 48 83 EC 30 48 8B D9`); every co-op feature runs from it; the frame-trigger dispatch and command menu run inside it (crash stacks) | 2026-10-04 |
 | `exe+0x3C0010(sheet)` | `kSheetInit` | Sets up a stat sheet wherever it is: zeroes it, the defaults, one user, the ability block (L1991). The copy's own sheet in our DLL's memory is made with it | fn | Bench copy_sheet (F770) | 2026-11-20 |
 | `exe+0x3C04C0(id)` | `kSheetAcquire` | A member's sheet by record id, his own or a free one, rebuilt from his record (F1296; L2337) | fn | gear_share --over-ap bench | 2026-12-11 |
@@ -656,6 +657,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x2A171C8` | `kListHead` | Head of the active-entity list = the player's actor object (Sora) | u64 pointer | Equals the camera's followed-actor pointer `exe+0x718C60 +0x50` in two separate copies; actor's objentry record (`*(actor+0x918)`) names model `P_EX100` (Sora). | 2026-10-04 |
 | `exe+0x2A171C8` on the World Map | `kListHead` | The map's ship `WM_CURSOR` is the list head (the player) on the World Map; 0 in Gummi mode | u64 pointer | Probe run kh2coop_28128; forms.cpp logged 'our Sora is now ... (WM_CURSOR)' at each return | 2026-11-07 |
 | `exe+0x2A171E8` | `kFrozenGroups` | Frozen entity groups (0 = none); 3 during a cutscene (event), set ~8 ms after in-field goes 1 | u32 | 1 ms watcher, Hades scene 06/06: 0 → 3 at event start, 0 again after the event's move | 2026-10-07 |
+| `exe+0x2A17230` |  | Head of the list of actors the pose pass `exe+0x3BEEC0` still has to do; next at `actor+0xA94` (F1661) | ptr | Thread dump of a frozen bench copy, disassembly | 2026-12-27 |
 | `exe+0x2A17290` | `kSheetPool` | The stat sheet pool: 80 sheets of 0x278 bytes, +0x260 the record id, +0x264 users; a member's is the in-use one with his id (F308, F1324) | 0x278 x 80 | Bench `kit_share --cap` read Donald's | 2026-12-13 |
 | `exe+0x2A23598` | `kSoraSlot` | Sora's stat slot: u32 current HP at +0x0, u32 max HP at +0x4 | u32, u32 | read 20/28; user confirmed 20/28 in the in-game Status menu after being hit | 2026-10-04 |
 | `exe+0x2A23598 - 0x278` | `kSoraSlot` | Donald's stat slot (same layout: HP, max HP) | u32, u32 | read 21/21; user confirmed Donald 21/21 in Status menu. Found by scanning slots at stride 0x278 (the forward-stride lead was wrong) | 2026-10-04 |
@@ -729,6 +731,7 @@ Only the rows that were keyed by a field are here. Field facts stated inside oth
 | `actor+0x120` bit 0x20 (chest object) | Opened: set by the open (and by the setup for an opened chest); no 'Open' after it | u32 bit | 0 on closed chests, 0x20 after the open or our opening steps, and on room load for opened ones (bench_chest (two copies, session 43)) | 2026-10-25 |
 | `actor+0x180` on a chest object (F_EX030) | Motion 151 (0x97) closed, 153 (0x99) opening, 152 (0x98) opened | s32 | Read on the three 02/09 chests before, right after and after a room load (bench_chest (two copies, session 43)) | 2026-10-25 |
 | `actor+0xA90` | Handle of the next actor in the active entity list (head `exe+0x2A171C8`) | u32 handle | exe+0x3BF4F0 walks it; our walk from the head found the enemies (team 2) every 10 frames | 2026-10-05 |
+| `actor+0xA94` | Handle of the next actor in the pose pass's list (head `exe+0x2A17230`, F1661) | u32 handle | Thread dump of a frozen bench copy, disassembly | 2026-12-27 |
 | `actor+0xAB8` | Collision data (a pointer): +0 s32 row count, +4 default group mask, rows from +0x40 of 0x14 bytes: +0 u8 group, +2 u16 command, +4 u8 kind (5 an RC; 14 an RC whose command is `actor+0xCF0`, Ghidra only) | u64 | `belt_zones` read of Oogie's belts, two copies (F727) | 2026-11-19 |
 | `actor+0xBA8` | The velocity latch: a player's reads 1 and 0 on alternating frames on a ride, its velocity `+0xB98` sampled every second frame (F1064, L2202); 999 holds a companion where it stands | f32 | Donald puppet stayed put with it held (bench, slice 3); ride trace | 2026-12-02 |
 | `actor+0xC00` (chest object) | Its treasure row (`*(exe+0x2A0F7A0)` row) | ptr | Every chest object in 02/09 pointed at the row of its chest bit 304-306 (bench_chest (two copies, session 43)) | 2026-10-25 |
@@ -960,6 +963,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1566 | The bag counts of the three Proofs (items 0x251 to 0x253) are the bytes `save+0x36B2` to `save+0x36B4`. With 1 in each, the game's crown pick `exe+0x3A9E20` gives Sora the gold crown. | two-copy bench, bytes written, picture of the crown | 2026-12-24 |
 | F1581 | With the players' group frozen as in a Talk, a speed (`actor+0x1C`) our DLL wrote to the other player's copy just before its per-entity update (`exe+0x3BFD30`) read 0 again at its ground step, 173 times in 3 s. What clears it isn't known. | two-copy bench `steps`, step trace | 2026-12-24 |
 | F1585 | A Sora in the air runs `exe+0x40EA20(actor)`; when it answers 1 it has grabbed a ledge: its action is the hang, motion 7. The Sora copy runs it too and hangs by itself. Answering 0 for the copy stops that; its hang still shows through its pose. | two-copy bench ledge, old and new DLL | 2026-12-24 |
+| F1661 | The pose pass `exe+0x3BEEC0` works through a list (head `exe+0x2A17230`, next `actor+0xA94`). It skips an attached actor until its parent has `+0x9B8` bit 14, without end. A parent that left in this frame never gets the bit, so the game freezes. | thread dump of a frozen bench copy, disassembly | 2026-12-27 |
 
 ### Spawning, targeting and enemy removal
 
@@ -2060,6 +2064,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1606 | Marluxia's opening leaves the frozen groups at 3; the camera his script aims at himself is what gives control back. In a game that never ran it, Sora and the copy got no player tick for the whole fight; with it in both games they move again. | two-copy bench `marluxia`, two versions | 2026-12-24 |
 | F1607 | Luxord's act `rc_card_failure` (motion 244) makes the player his card, `rc_card_success` (243) is the player's win. His script fades Sora out before the card and never in again: the game gives the player a new body, a second Sora stays unseen. | bench `luxord_form`, act asked for by name | 2026-12-24 |
 | F1608 | Luxord's end call trap 1/243 ends the die or card of the game's own player only, not of a second Sora. He starts a new last game only when 6/2 (the player's form) isn't 12, so a second Sora still a die or card is taken as free. | bench `luxord_form --mixed`, two versions | 2026-12-24 |
+| F1662 | The Blizzard Lord's ice is the object `B_AL120` (0x7FC), attached to the ally it holds for about 600 frames. An ally sent away inside it by Mickey's rescue froze the game for good (F1661). | two frozen benches, Twin Lords, one with a thread dump | 2026-12-27 |
 
 ### Rooms, loading and missions
 
@@ -2694,6 +2699,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **When a motion blends in:** (L2517): `exe+0x3C8A40` (controller, data, blend, start) blends only when blend is above 2.0 (f32 `exe+0x623B18`) and `ctl+0x168` bit 0 is set: +0x48 = blend, +0x4C = start, clock +0x44 = 2.0. While it runs the clock only counts it and there is no root travel (`exe+0x3C6740`, `exe+0x3C8520`). Source: Ghidra, 2026-12-24. To verify: `+0x1A0` and the place read through one blended change.
 - **Which actors a frozen group skips:** (L2518): vt+0x20 runs only if vt+0x78 allows it; for a player (table `exe+0x5CB368`) that is `exe+0x404C50` -> `exe+0x3BFA40`: its group not frozen, `+0x124` bit 21 clear. `exe+0x3B5DC0` gives the group: 0 with `+0x6C8` bit 7 (players), else the object row's type. Source: Ghidra, 2026-12-24. To verify: the two bits set by hand on the bench.
 - **The ledge check and the hang:** (L2522): Confirmed: the check, the hang and motion 7, see F1585. Not checked: action 2's object `exe+0x750970`, motion 8 climbs, the stick below 0 at actor+0x14 starts the climb, `exe+0x1774F0` asks only actor+0x6C8 bit 7. Source: Ghidra, 2026-12-24. To verify: read them in a hang.
+- **The update loop waits for a parent too:** (L2559): in its second pass `exe+0x3BF5E0` skips an attached actor until its parent has `+0x9B8` bit 11 (updated in this frame), without end. A parent already off the actor list would never get it. Source: the exe on disk, 2026-12-27. To verify: a rider with its own mesh (`+0x9C0`), which the pose pass doesn't wait for, on a parent that is deleted.
+- **The list of what is attached to an actor:** (L2560): `actor+0x8B8` points to the first rider's node and `+0x8C0` to the last one's. A node is the rider's `+0x7B0`, and the next node's handle is at node `+0x104`. The attach `exe+0x3D9FE0` adds at the end, the detach `exe+0x3DA250` takes out. Source: the exe on disk, 2026-12-27. To verify: walk it while the Blizzard Lord's ice holds an ally.
 
 ### Spawning, targeting and enemy removal
 
@@ -3593,6 +3600,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A puzzle crown's update and pickup:** (L2481): Confirmed: see F1554.
 - **What marks a Continue's load:** (L2491): the load task (`exe+0x9BA928`) keeps RequestTransition's 4th argument at +0x20. When it's set, `exe+0x152A90` puts back the save of the room's start (`exe+0x3A0580`) right before CommitLocation. A save picked at the Game Over sets it too, with programs 0xFFFF (F278). Source: Ghidra, 2026-12-24. To verify: bench `chest_fight`, whose fix reads it.
 - **The save file is written in place:** (L2557): `exe+0x100810` writes through `exe+0x145170`, which opens the path with "r+b", else "wb", and writes the PNG over the old one: no copy, no rename. If both opens fail, its file pointer isn't checked. Source: the exe on disk, 2026-12-27. To verify: watch the folder during a save, and save with the file held open by another program.
+- **The game ignores a save file's checksums:** (L2561): the save file is a PNG with the save data in one `sqEX` block. The CRC at each block's end is right in every file checked, but the game's reader doesn't test it (`exe+0x1444C0` only returns), so a damaged file of full size opens as normal. Source: six save files read and the exe on disk, 2026-12-27. To verify: change one byte of a copy and open it.
 
 ### Gummi Ship and World Map
 
@@ -3954,6 +3962,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x3BCE30` | `kWindowUpdate` |  | F1509, L2449 |
 | `exe+0x3BDA50` | `kTargetInit` |  | F390, L29 |
 | `exe+0x3BE2B0` | `kSetTarget` | section 1 | L93 |
+| `exe+0x3BEEC0` |  | section 1 | F1661 |
 | `exe+0x3BEE60` | `kTargetSet` |  | F390, F416, L29, L52, L93, row `exe+0x3B22D0` |
 | `exe+0x3BFB70` | `kStopAction` |  | F99, F247, L176, row `exe+0x3BA720` |
 | `exe+0x3BFD30` | `kPerEntityUpdate` | section 1 | F59, F81, F110, L119 |
@@ -4263,6 +4272,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x2A17170` | `kTargetFreeCount` | section 2 | F649 |
 | `exe+0x2A171C8` | `kListHead` | section 2 | F17, F35, F36, F78, F99, F104, F207, F221, F238 |
 | `exe+0x2A171E8` | `kFrozenGroups` | section 2 | F698, L204, L1554 |
+| `exe+0x2A17230` |  | section 2 | F1661 |
 | `exe+0x2A17290` | `kSheetPool` | section 2 | F308, F652, F1324, L1977 |
 | `exe+0x2A23598` | `kSoraSlot` | section 2 | F1, F38, F67, F84, F181, F355, L96, row `actor+0x9B8` bit 2 = dead: the HP change does nothing |
 | `exe+0x2A23810` | `kSheetPoolEnd` | section 2 | F1324, L1977 |

@@ -59,6 +59,12 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] One of you takes a Drive Form, or Reverts, while the other's Limit plays: no crash (both) (1.464).
 - [ ] Both in Limit Form, each using one of its Limits at the same moment: both run, and Donald and Goofy come back (both) (1.466).
 - [ ] A Limit, then at once another button: the Limit still comes (C) (1.467).
+- [ ] With the 0.1.1 test zip: after a save on the co-op file, `KHIIFM_WW.bak` is beside it in `KH2 Coop`, and LOAD (CO-OP) shows
+  the new save (both) (5.52).
+- [ ] With it: the Twin Lords in Agrabah, both down while the Blizzard Lord has Donald, Goofy or Aladdin in ice: Mickey comes and
+  the game goes on (both) (1.468).
+- [ ] With it: the Host picks Retry in a fight while the Client's item box is up: both start again together (C) (1.469).
+- [ ] With it: a fight with many enemies: the Client sees them all, no crash (C) (1.470).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.

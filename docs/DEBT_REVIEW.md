@@ -383,3 +383,4 @@ signature) is missed, so the counts are lower bounds.
   (6) 'is this actor going away' asked in five ways (L2558), one of which can never be true (`companion_sync.cpp`, TODO 1.210);
   (7) seven counters nobody reads. Of the eight functions over 200 lines only `Called` is worth a split.
 - **Counts again (2026-12-27, session 125):** lines 63,337; `__try` 392; hook calls 206 (raw); `shortcut:` 84; private `Read` 0.
+- **Session 126 (four fixes, not committed yet):** lines 63,480; `__try` 393; hook calls 206 (raw); `shortcut:` 84; private `Read` 0.
