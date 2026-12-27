@@ -342,7 +342,10 @@ struct Inbound {
     std::uint64_t due;    // ours, when a scene camera (ShotReady) or a call for its grabber first waited, 0 before
     std::uint64_t rode;   // a scene camera: ours, when its step ran ahead of it up to its last attach (RideAhead), 0 none
 };
-Inbound g_inbox[64];
+// All that can come in one frame: the sender keeps at most kWindow messages unconfirmed. At 64 a burst after a stall was cut,
+// the let go with it (TODO 1.472).
+constexpr int kInboxSize = reliable::kWindow * kPerPacket;
+Inbound g_inbox[kInboxSize];
 int g_inboxCount = 0;
 struct HeldPlace {  // the host's held copy at a moment of its clock
     std::uint32_t ms;
@@ -4799,7 +4802,11 @@ void GrabSyncOnPacket(const char* buf, int n) {
             g_arenaPlace.valid = true;
         }
         if (e.op == kOpHeldPlace) AddHeldPlace(e);
-        else if (g_inboxCount < 64) g_inbox[g_inboxCount++] = {e, g_frame, 0, 0};
+        else if (g_inboxCount < kInboxSize) g_inbox[g_inboxCount++] = {e, g_frame, 0, 0};
+        else {
+            static std::uint32_t full = 0;
+            if (full++ < 20) Log("grab sync: the host's call %u dropped: %d calls already waiting", e.op, g_inboxCount);
+        }
     }
 }
 

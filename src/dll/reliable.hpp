@@ -15,6 +15,7 @@ constexpr int kRecvBits = 256;   // the receiver's duplicate window past its bas
 constexpr int kStreams = 4;      // 0 = unordered; 1..3 ordered (avatar_link.hpp names them)
 constexpr int kWaitSlots = 160;  // messages waiting for room in a full window (TODO 1.353), in push order
 constexpr int kEventSlots = 32;  // the waiting line's last places, for one-time events only (TODO 1.453)
+constexpr int kLetGoSlots = 8;   // the last of those, which a grab's ordinary calls leave to its let go (TODO 1.472)
 constexpr int kSmall = 256;      // a message this small (a hit, an RC press) is resent before the big ones
 constexpr int kPromoteBytes = 1200;  // waiting messages let into the window per Pump: a stall's backlog goes out metered
 

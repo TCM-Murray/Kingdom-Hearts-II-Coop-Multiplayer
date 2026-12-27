@@ -470,6 +470,13 @@ int main() {
         while (g_sender.Push(buf, 4, 0, 3, kEventSlots)) ++mirrors;
         Check(mirrors == kWindow + kWaitSlots - kEventSlots && g_sender.Push(buf, 4),
               "a line full of mirrors still takes an event");
+        // ... and a grab's ordinary calls, which leave room for its let go (TODO 1.472)
+        g_sender.Start(0xE081);
+        while (g_sender.Push(buf, 4, 0, 3, kEventSlots)) {}
+        int grabs = 0;
+        while (g_sender.Push(buf, 4, 0, 1, kLetGoSlots)) ++grabs;
+        Check(grabs == kEventSlots - kLetGoSlots && g_sender.Push(buf, 4, 60000, 1),
+              "a line full of mirrors still takes a grab's calls, then its let go");
         // ... and one that must arrive outlives a stall that gives up everything else (TODO 1.456)
         g_sender.Start(0xE101);
         g_sender.Pump(0, 50, 10000, [](std::uint32_t, std::uint32_t, const char*, int) {});  // the clock starts at 0 again
