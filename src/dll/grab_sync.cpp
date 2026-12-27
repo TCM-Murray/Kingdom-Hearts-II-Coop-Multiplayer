@@ -186,7 +186,7 @@ constexpr float kShotNear = 30.0f;                  // friend: a scene camera wa
 constexpr float kShotTurn = 10.0f;                  // friend: and a rider's Sora is turned this close to the host's copy (deg)
 constexpr std::uint64_t kShotWaitFrames = 15;       // ... at most this long after its playback time
 constexpr std::uint32_t kCarrying = 1u << 15;       // +0x18C: a parent that keeps a flag-1 rider (F735)
-constexpr std::uintptr_t kAttachFlags = 0x6A6;      // the attach's flags (F243); bit 0: dropped unless its parent carries
+using game::kAttachFlags;
 // A flag-1 rider is kept on at most this long for its parent to carry (HoldOn). Rodeo's ride motion comes after the
 // Living Bone's current motion, and 202 runs 2 s or more (L1604).
 constexpr std::uint64_t kCarryWaitFrames = 180;

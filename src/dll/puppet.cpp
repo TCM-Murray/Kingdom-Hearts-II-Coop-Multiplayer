@@ -3015,6 +3015,39 @@ bool WasPlayer(std::uintptr_t a) {
     return false;
 }
 
+// The game does an actor before what is attached to it and waits for that without end, so one that leaves with something still
+// attached freezes the game (TODO 1.468: Mickey's rescue sent an ally away while the Blizzard Lord's ice held it). Two waits:
+// - in the frame it leaves, for its pose (exe+0x3BEEC0): not for one that is leaving too, one with its own mesh, or one with
+//   attach flag 1, which the game drops in its own step;
+// - once it is off the actor list, for its update (exe+0x3BF5E0): for anything still on it.
+// So those come off here, before their own update in this frame. One with no HP of its own (the ice) leaves too, as its script
+// would end it (exe+0x42C810); an enemy or a weapon only lets go.
+void FreeRidersOfGone(std::uintptr_t actor) {
+    const std::uint32_t state = ReadAt<std::uint32_t>(actor + game::kActorState);
+    if (!(state & game::kActorGone)) return;
+    std::uintptr_t node = ReadAt<std::uintptr_t>(actor + game::kActorRiders);
+    for (int i = 0; node && i < 16; ++i) {
+        const std::uintptr_t rider = node - game::kRiderNode;
+        std::uint32_t parent = 0, next = 0;
+        if (!ReadAny(rider + game::kActorParent, &parent) || DecodeHandle(parent) != actor || !ReadAny(node + game::kRiderNext, &next))
+            return;
+        node = DecodeHandle(next);  // before the detach, which clears it
+        const bool stays = live::ActorValid(rider);
+        auto& flags = *reinterpret_cast<std::uint32_t*>(rider + game::kActorFlags);
+        const bool dropped = ReadAt<std::uint16_t>(rider + game::kAttachFlags) & 1 && !(flags & game::kActorNoThink);
+        if (!(state & game::kActorDeleted) && (!stays || dropped || ReadAt<std::uintptr_t>(rider + game::kActorMesh))) continue;
+        const char* model = ModelOf(rider);
+        const bool leaves = stays && *model != 'W' && !ReadAt<std::uintptr_t>(rider + game::kActorStats);  // W_: a weapon
+        Log("puppet: %.24s left with %.24s still attached: taken off%s (TODO 1.468)", ModelOf(actor), model,
+            leaves ? ", and it leaves too" : "");
+        GrabSyncDetach(rider);
+        if (!leaves) continue;
+        *reinterpret_cast<float*>(rider + game::kActorFade) = 0.0f;
+        *reinterpret_cast<float*>(rider + game::kActorFade + 4) = 0.0f;
+        flags |= game::kActorLeaving;
+    }
+}
+
 void __fastcall HookPerEntityUpdate(void* actor) {
     std::uintptr_t outer = g_updatingActor;
     g_updatingActor = reinterpret_cast<std::uintptr_t>(actor);
@@ -3040,6 +3073,10 @@ void __fastcall HookPerEntityUpdate(void* actor) {
     auto a = reinterpret_cast<std::uintptr_t>(actor);
     CountCopyStep(a, 0);
     ++g_updatesThisFrame;
+    __try {
+        FreeRidersOfGone(a);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
     if (g_enabled) {
         __try {
             std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);

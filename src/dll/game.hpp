@@ -87,6 +87,15 @@ constexpr std::uintptr_t kHolderAt = 0x80;
 constexpr std::uintptr_t kActorStopSet = 0x64C;
 // The handle of the actor this one is attached to, 0 when free (F243).
 constexpr std::uintptr_t kActorParent = 0x6A0;
+// What is attached to an actor: ptr to the first one's node (its actor+0x7B0; the next one's handle at node+0x104), kept by the
+// game's attach and detach (exe+0x3D9FE0, exe+0x3DA250).
+constexpr std::uintptr_t kActorRiders = 0x8B8, kRiderNode = 0x7B0, kRiderNext = 0x104;
+constexpr std::uintptr_t kAttachFlags = 0x6A6;  // u16 on an attached actor (F243); bit 0: dropped unless its parent carries (F735)
+// u32 an actor's state bits; kActorGone in it: it has left (bit 28) or is off the list after this update (kActorDeleted): the
+// game's own test, exe+0x3BAA80.
+constexpr std::uintptr_t kActorState = 0x120;
+constexpr std::uint32_t kActorGone = 0x10080000, kActorDeleted = 0x80000;
+constexpr std::uintptr_t kActorMesh = 0x9C0;  // ptr an actor's own collision mesh, 0 for most
 // An actor's weapon actors, u64[2] (Final Xemnas hooks Riku's W_EH000 too, F1030).
 constexpr std::uintptr_t kActorWeapons = 0xD60;
 // An actor's scripts: its action script (the act table's, +0x390) and its main thread (OBJ_MAIN, +0x5B0: F82).
@@ -161,6 +170,7 @@ constexpr std::uintptr_t kActorDrawn = 0x808;
 // facing direction (sin, 0, cos) crossed with up (F952).
 constexpr std::uintptr_t kActorFlags = 0x9B8, kActorRotVec = 0x680;
 constexpr std::uintptr_t kActorFade = 0xA08;  // f32 how visible (0 to 1), then its speed; not the hidden bit (F81)
+constexpr std::uint32_t kActorNoThink = 0x80;  // in kActorFlags (bit 7): its class's own step is skipped (exe+0x3BFDAA)
 constexpr std::uint32_t kActorLeaving = 0x10;  // in kActorFlags (bit 4): it goes once its fade (+0xA08) is 0 (trap_obj_leave)
 constexpr std::uintptr_t kReleaseHook = 0x3D6F80;  // (actor): ends the script thread holding it (+0xD48) and clears it
 constexpr std::uint32_t kFlagTurnEuler = 0x8;
