@@ -7410,3 +7410,4 @@ You: "build those three fixes, including the save backup, and run this list of b
   - Next numbers: F1689, L2583, TODO 1.485, 3.44, 5.55.
   - **Experience Boost for both players** (your and your friend's ask, during the session; first you kept the levels as they are): in DECISIONS and under 'After the Alpha', not built. The game doubles a kill's EXP at half HP or less (F916, L2089), not +50%. In the first 16 minutes of this log 14 of the Client's 23 kill grants passed the attacker check; 8 more were refused by the host's verdict (whether the Client was low isn't in those lines).
   - **The Moogle shop's faces** (your ask, screenshot from the Client's game): TODO 3.44, L2583. Next numbers: F1689, L2584, TODO 1.485, 3.45, 5.55.
+  - **All of Sora's abilities checked** (your ask, while you played; Ghidra and game files only): `docs/SHARED_ABILITIES.md`, L2584, L2585, DECISIONS. Nothing built. Next numbers: F1689, L2586, TODO 1.485, 3.45, 5.55.
