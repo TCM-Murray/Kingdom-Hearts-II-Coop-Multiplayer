@@ -1005,12 +1005,25 @@ void __fastcall HookOpenChest(std::uintptr_t chest, std::uintptr_t user) {
     g_openChest(chest, user);
 }
 
-// A Game Over's Continue: the load task (exe+0x152A90) has just put back the save of the room's start (its +0x20, the
-// request's 4th argument). Not a save picked at the Game Over: that one asks for the save's own programs (F278).
-bool ContinueLoad(const void* packet) {
+// The load task (exe+0x152A90) has just put a save back (its +0x20, the request's 4th argument): the room's start's (a Game
+// Over's Continue or Retry), or one picked at the Game Over (L2491).
+bool SavePutBack() {
     const auto task = ReadExe<std::uintptr_t>(game::kLoadTask);
     std::uint8_t back = 0;
-    return task && ReadAny(task + 0x20, &back) && back && static_cast<const std::uint16_t*>(packet)[2] != 0xFFFF;
+    return task && ReadAny(task + 0x20, &back) && back;
+}
+// Not a save picked at the Game Over: that one asks for the save's own programs (F278).
+bool ContinueLoad(const void* packet) { return SavePutBack() && static_cast<const std::uint16_t*>(packet)[2] != 0xFFFF; }
+
+// The chests on their way were for the save we had: kept, one was given again to the next save, or left shut-and-lost in it
+// (TODO 1.475). What the new save lacks, OweLate finds again from the host's block.
+void DropChests() {
+    if (g_owedCount || g_mineCount || g_lateAny)
+        Log("story sync: our save was replaced: %d chest(s) owed, %d unconfirmed%s: forgotten", g_owedCount, g_mineCount,
+            g_lateAny ? ", some late ones" : "");
+    g_owedCount = g_mineCount = 0;
+    g_lateAny = false;
+    std::memset(g_late, 0, sizeof(g_late));
 }
 
 void __fastcall HookCommitLocation(void* packet) {
@@ -1018,6 +1031,7 @@ void __fastcall HookCommitLocation(void* packet) {
         __try {
             if (g_leftToLoad) g_flagsSeenValid = false;  // another save: its flags aren't our game's progress
             NoteGains();
+            if (g_leftToLoad || SavePutBack()) DropChests();  // before OweLate below
             g_leftToLoad = false;
             if (g_accepted) {
                 const std::uint8_t* now = reinterpret_cast<const std::uint8_t*>(Save() + kFlagsOffset);
@@ -1035,9 +1049,6 @@ void __fastcall HookCommitLocation(void* packet) {
             if (!g_accepted && !GameOverAlone() && ContinueLoad(packet)) {
                 // Our save has the story of the room's start, as the host's now; its last block may be from before its
                 // own Continue, with a chest of the lost fight open (TODO 1.342). Alone, the host didn't go back.
-                g_owedCount = g_mineCount = 0;
-                g_lateAny = false;
-                std::memset(g_late, 0, sizeof(g_late));
                 Log("story sync: a Continue put our save back: nothing copied, chests of the lost fight are shut again");
             } else if (g_differs || g_aheadSince) {  // waiting out the 5 s too: the copy would erase our new flags
                 static int logged = 0;

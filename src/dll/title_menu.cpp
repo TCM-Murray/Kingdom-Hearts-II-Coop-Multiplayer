@@ -34,6 +34,7 @@
 #include "coop_save.hpp"
 #include "game.hpp"
 #include "new_game_menu.hpp"
+#include "story_sync.hpp"
 #include "title_menu.hpp"
 
 namespace kh2coop {
@@ -90,6 +91,7 @@ bool __fastcall HookMenuInput(void* task) {
         g_coopPicked = false;
         Log("title: save picked through %s", g_coopLoad ? "LOAD (CO-OP)" : "LOAD");
         RequestCoop(g_coopLoad, g_coopLoad ? "a save was loaded through LOAD (CO-OP)" : "a save was loaded through LOAD");
+        StorySyncOnLeave();  // another save from here on, however we got to the title: the game's own ways don't tell us (TODO 1.475)
     }
     g_pickSeen = picked;
 
