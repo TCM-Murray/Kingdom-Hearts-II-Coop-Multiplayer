@@ -348,9 +348,9 @@ def main():
     copies = bench.launch(["KH2COOP_PARITY=0"])
     try:
         for c, spot, role in zip(copies, ((624, 300), (0, 0)), ("Sora, played by the script", "YOURS: Roxas" if not a.auto else "Roxas, played by the script")):
-            sized = big_window(c, *spot)
+            sized = not bench.FULL and big_window(c, *spot)
             bench.set_title(c.hwnd, f"{c.name}: {role}  [TEST SETTING: the party takes no HP, simulated lag]")
-            print(f"{c.name}: picture {'1920x1080' if sized else 'NOT 1920x1080'}", flush=True)
+            print(f"{c.name}: picture {'the whole screen' if bench.FULL else '1920x1080' if sized else 'NOT 1920x1080'}", flush=True)
         bench.user32.SetForegroundWindow(copies[1].hwnd)
         x.load_both(copies, SAVE, bench.save_rooms()[SAVE])
         print(f"Sora's shortcuts set: {set_shortcuts(copies[0])}" + (f", Roxas's {set_shortcuts(copies[1])}" if a.auto else ""), flush=True)

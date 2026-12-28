@@ -141,6 +141,17 @@ def place(hwnd, x, y, w, h):
     user32.SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW)
 
 
+def whole_screen(hwnd, x, y):
+    """No border, over the whole of the monitor whose corner is x, y."""
+    user32.MonitorFromPoint.restype, user32.MonitorFromPoint.argtypes = wt.HMONITOR, [wt.POINT, wt.DWORD]
+    user32.GetMonitorInfoW.argtypes = [wt.HMONITOR, ctypes.c_void_p]
+    info = (wt.DWORD * 10)(40)  # MONITORINFO: size, the monitor's rectangle, its work area, flags
+    user32.GetMonitorInfoW(user32.MonitorFromPoint(wt.POINT(x, y), 2), info)
+    left, top, right, bottom = (ctypes.c_int(v).value for v in info[1:5])
+    user32.SetWindowLongW(hwnd, -16, ctypes.c_long(0x90000000).value)  # GWL_STYLE: WS_POPUP | WS_VISIBLE
+    user32.SetWindowPos(hwnd, None, left, top, right - left, bottom - top, 0x0060)  # SWP_FRAMECHANGED | SWP_SHOWWINDOW
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pad-a", type=int, default=0)

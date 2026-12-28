@@ -45,6 +45,8 @@ PIDS = os.path.join(ROOT, "build", "bench", "pair{}.pids")  # each pair's runnin
 # KH2COOP_BENCH_MONITOR=3: your Monitor 3 (the screen above, 313,-1080, 1920x1080): 960x570 windows to fit (2026-12-06).
 MONITOR_X, MONITOR_Y, WIDTH, HEIGHT = {"2": (-2560, 0, 1280, 760), "3": (313, -1080, 960, 570)}.get(
     os.environ.get("KH2COOP_BENCH_MONITOR", ""), (0, 0, 1280, 760) if PAIR == 1 else (0, 680, 1280, 760))
+# KH2COOP_BENCH_FULL=1: each window without a border over the whole of that monitor, B's (Roxas) on top: for a film or a close look.
+FULL = os.environ.get("KH2COOP_BENCH_FULL") == "1"
 # Triangle mashed: 7 presses in ~0.5 s (70 ms slots, 35 on, 35 off). An RC offer is short and one tap mostly misses
 # it (you, 2026-11-05: mash wherever a test presses triangle).
 MASH_TRIANGLE = ["hold", "triangle", "35", "wait", "35"] * 7
@@ -279,7 +281,10 @@ def launch(extra=(), names=("A", "B"), keep_running=False):
             ON_START(name, proc)
         hwnd = launch_pair.wait_window(proc)
         launch_pair.wait_windowed(hwnd)
-        launch_pair.place(hwnd, MONITOR_X + i * WIDTH, MONITOR_Y, WIDTH, HEIGHT)
+        if FULL:
+            launch_pair.whole_screen(hwnd, MONITOR_X, MONITOR_Y)
+        else:
+            launch_pair.place(hwnd, MONITOR_X + i * WIDTH, MONITOR_Y, WIDTH, HEIGHT)
         copies.append(Copy(name, proc, hwnd))
         MADE.append(copies[-1])
         time.sleep(5)
