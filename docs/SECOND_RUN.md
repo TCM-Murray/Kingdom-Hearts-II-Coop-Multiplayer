@@ -78,6 +78,13 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] With it: after a boss has grabbed the Client once, the Client's Limit still staggers him and can finish him (C) (1.481).
 - [x] With it: Phil's training, both rounds: every orb the Client takes counts, the big ones as 10 (C) (1.478).
 - [ ] With it: Demyx's dancers: the Client's Wild Dance has its third attack (C) (1.479).
+- [ ] With the 0.1.2 test zip: a large Gummi enemy (Port Royal to Agrabah has one): it stays for both until it leaves or dies, and the
+  Client sees the Host's lasers (both) (5.55).
+- [ ] With it: the Host skips a scene and closes the 'joined' or 'left the party' window fast: the Client gets that window too (C) (1.485).
+- [ ] With it: a mission or fight ends: the first victory shot shows the same fighter for both, the one with the last hit (both) (1.487).
+- [ ] With it: Genie Jafar's darkness, or Barbossa's: the Client's lock-on goes back to its usual reach with the Host's (C) (1.486).
+- [ ] With it: the Client's Return Fire on a pirate, at any later visit: no falling pose on the Host's screen as it ends (H looks) (1.484).
+- [ ] With it: only if you play Pete's Timeless River fight again: the Client jumps as the scenery changes and doesn't keep falling (C) (1.482).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
