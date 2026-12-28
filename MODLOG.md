@@ -7489,3 +7489,8 @@ You: "build those three fixes, including the save backup, and run this list of b
     - Prior art: OpenKH has a writer for motion files (`OpenKh.Command.AnbMaker`); our scene editor's `Ps2Motion` already works out every pose. Volpestyle's docs have nothing on this. No conversion tried yet.
     - **Your word (2026-12-28): both wait until the second run is done; gameplay problems are fixed first.** No exception.
     - VERIFIED_OFFSETS: F1712, F1713. TODO: one line under 'After the Alpha'. Next numbers: F1714, L2594, TODO 1.489, 3.47, 5.56.
+  - **Your report: Roxas sometimes blocks with no spark (2026-12-28; TODO 1.489). Cause read, nothing built or benched yet.**
+    - In the game one call (`exe+0x3D61D0`) draws the spark, plays the recoil (motion 42) and makes Sora safe for 80 frames (L2594). So in one player each block has its spark, but for an attack that already sparked.
+    - Ours since 1.388: the Client's game doesn't draw its own spark with a host-run enemy, only the ones the Host sends. The block itself is still the Client's own. The Host sees that guard late and the enemy's hit early, so its game can miss the clash: a block with no spark on the Client's screen, and likely none on the Host's.
+    - The kept logs: every spark the Host sent was made (two-PC runs of 2026-12-27: 104, 42 and 66 sent). In two of those runs' Client logs 9 half-minutes hid more sparks than came. In 12 other Client logs since 2026-12-10 (benches among them) none came at all: 37 sparks on our Sora surely missing. The counts mix both Soras, so it isn't a rate.
+    - Scripts: `build/s127/sparks*.py`. Next numbers: F1714, L2595, TODO 1.490, 3.47, 5.56.
