@@ -113,7 +113,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Part | Look at |
 |---|---|
 | Hollow Bastion 2 | [ ] The 1000 Heartless: kills count for both (1.434). [ ] One waits at an event while the other walks into a scene: nobody freezes (1.270). [ ] The last cutscene plays once (5.31). |
-| Space Paranoids 1 | [ ] The energy core can be found (C) (1.269). [ ] Hostile Program: the Client's pickups fill the gauge (1.272); frozen in the middle of an attack, it stops hitting (1.273). |
+| Space Paranoids 1 | [ ] Before you go in, ask for the outfits' test zip (branch `roxas-outfits`), for both PCs: Roxas in Sora's suit and helmet, its lines glowing, in each form and in the scenes (both) (3.46). [ ] The energy core can be found (C) (1.269). [ ] Hostile Program: the Client's pickups fill the gauge (1.272); frozen in the middle of an attack, it stops hitting (1.273). |
 
 ## Second visits
 | Part | Look at |

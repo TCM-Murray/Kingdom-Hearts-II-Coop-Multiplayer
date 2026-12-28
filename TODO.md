@@ -9,7 +9,7 @@ Next goal: the Beta. Only fixes until the second run is done, on `main` (0.1.1, 
 1. **`0.1.1` is the public version** (`v0.1.1`, build `da8dfeb8`). **`0.1.2` is internal** (your word, 2026-12-28): the test zip, build `38b1d3a3`, has 1.482 to 1.487, 5.55 and a safer crash log, and more fixes join it until a soft lock, a crash or something as important calls for a public version. **Next: two PCs with it**, then the commits. Its patch notes, kept ready: `docs/PATCH_NOTES.md`.
 2. **On two PCs as you play on** (bench only so far): 1.468, 1.469, 1.479, 1.481, then 1.465, 1.472, 1.473, 1.475, 7.11; from 0.1.0: 1.464, 1.466, 1.467, 5.51, 1.462.
 3. **Then** installing by this repository's name in Mods Manager (your pick 2026-12-26; 7.10), then OpenKH's mod list. **Your picks:** what the Beta must have (my proposal: MODLOG 123's end), 1.306, 1.249, 5.21; and close these, which seem gone: 1.103, 1.125, 1.135, 1.231, 1.474.
-4. **The second run goes on, on two PCs,** at Agrabah 1 (Port Royal 1 and Halloween Town 1 done), with `docs/SECOND_RUN.md` beside you (the Mushrooms are under 'Optional fights'); both PCs on the `0.1.2` test zip, build `38b1d3a3`.
+4. **The second run goes on, on two PCs,** at Agrabah 1 (Port Royal 1 and Halloween Town 1 done), with `docs/SECOND_RUN.md` beside you (the Mushrooms are under 'Optional fights'); both PCs on the `0.1.2` test zip, build `38b1d3a3`. The outfits' branch gets its own zip, with `main`'s fixes in it, when you near Space Paranoids (your word 2026-12-28; 3.40, 3.45, 3.46).
 
 ## The goal: what "playable" means
 Two players on two PCs play KH2FM **from Sora's first steps (right after the Roxas prologue) to the end of the final Xemnas fight**:
