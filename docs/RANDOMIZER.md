@@ -9,6 +9,10 @@ holds an ability.
 - Abilities have no place in the bag, so the other player most likely gets a Potion instead (read in the code and in the
   game's item table, L2590; not seen in the game).
 - The chest then counts as opened for both, so nobody can go back for it.
+- **The reporter's answer (2026-12-28) fits:** both players see the "obtained" window with the right ability ("Quick Run Lvl 3"),
+  and only the one who opened the chest has it. The other player's window is the mod's own, shown once the game has taken
+  the item. So the right ability is found in both games, and only the last step is wrong: who gets it. The Potion is still
+  not seen: ask whether the other player gets one each time.
 
 ## The plan
 1. If the chest holds an ability, the other player's Sora learns it, unequipped, like the one who opened it.
@@ -31,7 +35,8 @@ Then two PCs, if possible with a real randomizer seed.
 
 ## What to watch
 - **Never twice:** the randomizer's hub mod (Garden of Assemblage) turns each movement ability it finds into a level of
-  that ability, so a double would raise it by two.
+  that ability, so a double would raise it by two. The level comes from how many were found, not from
+  the number in the window: a first "Quick Run Lvl 3" gives level 1 (read in the hub mod's script).
 - The ability list holds 80. When it's full, the game drops a new one without saying so.
 - With two different seeds each player gets what their own seed has in that chest.
 - Abilities missed before the fix don't come back.
