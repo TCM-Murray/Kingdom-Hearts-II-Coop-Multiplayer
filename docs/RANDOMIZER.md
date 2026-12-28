@@ -1,6 +1,7 @@
-# The randomizer: abilities from chests reach both players (considering)
+# The randomizer: abilities from chests reach both players
 
-**Status: only an idea.** You agreed with this plan on 2026-12-28, but no code for it during the Alpha. Nothing is built.
+**Status: to be built once you say the two-PC session with 0.1.2 is done** (your exception, 2026-12-28), then the bench list
+below. Nothing is built yet.
 From GitHub issue 10; TODO 1.488. A normal playthrough isn't affected: none of the game's 430 chests and event rewards
 holds an ability.
 
