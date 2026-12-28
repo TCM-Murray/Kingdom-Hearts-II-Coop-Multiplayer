@@ -7487,4 +7487,5 @@ You: "build those three fixes, including the save backup, and run this list of b
     - Limit Form has its own block (K322, the first game's style) and the other forms none on 173 except Anti (its own move): left alone. The costume worlds use the normal set, so they'd get it too.
     - **Riku's idle:** the same conversion, twice (battle and relaxed, F1713). Harder to make look right: his own build against the one made at Sora's size, feet and hips to check, and every other move still starts and ends in Sora's stance, so the change of stance shows. He's parked and players don't get him.
     - Prior art: OpenKH has a writer for motion files (`OpenKh.Command.AnbMaker`); our scene editor's `Ps2Motion` already works out every pose. Volpestyle's docs have nothing on this. No conversion tried yet.
+    - **Your word (2026-12-28): both wait until the second run is done; gameplay problems are fixed first.** No exception.
     - VERIFIED_OFFSETS: F1712, F1713. TODO: one line under 'After the Alpha'. Next numbers: F1714, L2594, TODO 1.489, 3.47, 5.56.
