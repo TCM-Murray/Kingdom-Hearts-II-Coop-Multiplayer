@@ -11,7 +11,7 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
   that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
-- [ ] Both have the `0.1.2` test zip, build `38b1d3a3` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
+- [ ] Both have the `0.1.2` test zip, build `ee83ef82` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
   that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
@@ -84,6 +84,7 @@ can't move, or a lost save: stop there, and both send the log.
   Client sees the Host's lasers (both) (5.55).
 - [ ] With it: the Host skips a scene and closes the 'joined' or 'left the party' window fast: the Client gets that window too (C) (1.485).
 - [ ] With it: a mission or fight ends: the first victory shot shows the same fighter for both, the one with the last hit (both) (1.487).
+- [ ] Only with a randomizer: one of you opens a chest with an ability in it: the other learns it too, once, and gets no Potion (both) (1.488).
 - [ ] With it: Genie Jafar's darkness, or Barbossa's: the Client's lock-on goes back to its usual reach with the Host's (C) (1.486).
 - [ ] With it: the Client's Return Fire on a pirate, at any later visit: no falling pose on the Host's screen as it ends (H looks) (1.484).
 - [ ] With it: only if you play Pete's Timeless River fight again: the Client jumps as the scenery changes and doesn't keep falling (C) (1.482).

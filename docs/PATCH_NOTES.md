@@ -17,6 +17,9 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 ## Story
 - **Skipped scenes:** When the Host skips a scene, the Client no longer misses what the next room gives, like the "joined the party" window or an item. The Host's progress was copied over too early. <!-- 1.485, bench -->
 
+## Chests
+- **Abilities in chests (randomizers):** When one player opens a chest with an ability in it, the other now learns it too. Before, they saw the "obtained" window but got a Potion. Abilities missed before this version don't come back. Playing with a randomizer isn't officially supported yet. <!-- 1.488, bench; GitHub issue 10 -->
+
 ## Fights
 - **Victory camera:** Now shows the same fighter first in both games: the one who landed the last hit. <!-- 1.487, bench -->
 - **Barbossa:** The Client's lock-on goes back to its usual reach when the darkness around the arena ends. <!-- 1.486, bench -->
