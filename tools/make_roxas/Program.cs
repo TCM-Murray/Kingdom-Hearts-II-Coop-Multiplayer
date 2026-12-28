@@ -12,7 +12,7 @@
 // Sora rebuilt and his own HD set (for a no-change bench), <out>_closeup/ with Roxas's close-up under Sora's close-up
 // name (step 2b, for a first look), and <out>_look/ with the look row (00objentry.bin plus the files it names, step 3
 // below; Valor, Wisdom and Master twins with their clothes tinted; Anti, Limit and Final in outfits of their own, step 2c; the costume worlds' looks, step 4; Pride
-// Lands' lion recoloured, step 5). Exit code 1 if a check fails.
+// Lands' lion recoloured, step 5; Sora's hat in Christmas Town, step 4c). Exit code 1 if a check fails.
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,6 +26,7 @@ if (players != null && !players.Begin()) return players.Code;
 var data = players?.Data ?? (args.Length > 0 ? args[0] : @"D:\SteamLibrary\steamapps\common\KINGDOM HEARTS openkh\data\kh2");
 var outDir = players?.RoxasOut ?? (args.Length > 1 ? args[1] : Path.Combine("build", "mod_assets", "roxas"));
 var failures = 0;
+const int hatHead = 10140, hatTail = 10153; // step 4c: the hat's two bones in Sora's numbers, past any of Roxas's
 
 // 3. (before 1 and 2: the game's start waits for these rows, Prepare.cs's Early) The look row: Sora's row with its own model name, as his world costumes have (F1442), so the copy can wear Roxas
 // while every Sora stays Sora. Its id sits far above the game's highest (other mods add theirs right after it) and
@@ -400,6 +401,27 @@ if (trLines4 != null)
         }
 }
 if (failures > 0) return 1;
+// 4c. Christmas Town's hat (your pick 2026-12-27, TODO 3.45; F1692): Sora's own there, on Roxas's head in every form and close-up:
+// worn straight, its tail behind his head, its black cloth red. Its three pictures come as one more picture of his (as 4b's).
+var hatHd = HatPicture();
+foreach (var (soraId, _) in all.Where(p => Name(gameRaw[p.Sora]).Split('_') is { Length: >= 3 } n && n[2] == "XM"))
+{
+    var (body, twin, closeup) = (Name(gameRaw[soraId]) + ".mdlx", twinName[soraId], closeups.Any(p => p.Sora == soraId));
+    var (src, texture, bones, clothes, tailBone) = closeup ? ("H_EX510.mdlx", hTexture, hMap, 1, 219) : ("P_EX110.mdlx", roxTexture, map, 0, 163);
+    var bar = ReadBar(Obj(body));
+    var under = ReadModel(bar);
+    Check(under.Bones.Select(b => b.ParentIndex).SequenceEqual((closeup ? hSora : sora).Bones.Select(b => b.ParentIndex)), $"{body}: its bone tree isn't the base one's");
+    ModelSkeletal Worn() { var m = ReadModel(ReadBar(Obj(src))); return WithHat(closeup ? OnePart(m) : m, clothes); }
+    var hatTexture = OneMoreTexture(texture, null);
+    if (failures > 0) return 1;
+    var hatFile = WriteMdlx(bar, Rebind(under, Worn(), b => b == hatHead ? 140 : b == hatTail ? tailBone : bones[b]), new MemoryStream(hatTexture));
+    Verify(twin, hatFile, Worn(), sameWeights: false);
+    Kept(twin, hatFile, hatTexture, body);
+    if (failures > 0) return 1;
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), hatFile);
+    var hdDir = Path.Combine(lookDir, "remastered", "obj", twin + ".mdlx");
+    File.WriteAllBytes(Path.Combine(hdDir, $"-{Directory.GetFiles(hdDir).Length}.dds"), hatHd); // after his own, face strips too (as 4b)
+}
 // 5. Pride Lands' lion (your pick 2026-12-20, look b; F1488, L2429): each lion twin is Sora's own lion file under the
 // twin's name with every HD texture recoloured (the body's -0 skin and -1 eye strips, the close-up's -0 face and -1
 // body), and the body's .a.us with its HUD portrait (the folder's -5, 1024x512; the others are small DXT5 ones).
@@ -1154,34 +1176,131 @@ bool[]? WorldLook(string srcPath, string dst, string world, bool isClothes, stri
 // path ever shows.
 byte[] WithGlowTexture(byte[] rox, byte[] sora)
 {
+    int I(int at) => BitConverter.ToInt32(sora, at);
+    Check(I(12) == 3 && sora[0x24] == 0 && sora[0x25] == 1 && sora[0x26] == 1, "Sora's Space Paranoids texture entry isn't laid out as F1472 reads it");
+    return failures > 0 ? rox : OneMoreTexture(rox, sora.AsSpan(I(24) + 0xA0, 0xA0).ToArray());
+}
+
+// A texture entry with one more GS texture, on its last picture and the next palette slot (0x3A00, then 4 more each: F1480): gs, or
+// a copy of its last one.
+byte[] OneMoreTexture(byte[] rox, byte[]? gs)
+{
     int I(byte[] b, int at) => BitConverter.ToInt32(b, at);
-    const int gsAt = 0x1E0, shift = 0x80;
-    Check(I(rox, 8) == 2 && I(rox, 12) == 2 && I(rox, 16) == 0x24 && rox[0x24] == 0 && rox[0x25] == 1 && I(rox, 24) == gsAt
-          && I(rox, 28) == 0x380 && !rox.AsSpan(gsAt + 2 * 0xA0, 0x380 - gsAt - 2 * 0xA0).ContainsAnyExcept((byte)0)
-          && I(sora, 12) == 3 && sora[0x24] == 0 && sora[0x25] == 1 && sora[0x26] == 1 && I(sora, 24) == gsAt,
-        "the texture entries aren't laid out as F1472 reads them");
-    var gradient = sora.AsSpan(gsAt + 0xA0, 0xA0).ToArray();
-    var tex0 = BitConverter.ToUInt64(gradient, 0x70);
-    Check(tex0 == BitConverter.ToUInt64(rox, gsAt + 0xA0 + 0x70) && (tex0 >> 37 & 0x3FFF) == 0x3A04,
-        "Sora's gradient GS isn't on a picture like Roxas's face, palette 0x3A04");
+    var (n, gsAt, pictures) = (I(rox, 12), I(rox, 24), I(rox, 28));
+    var end = gsAt + n * 0xA0;
+    var shift = (end + 0xA0 + 0x7F & ~0x7F) - pictures;
+    Check(I(rox, 8) == n && n < 12 && I(rox, 16) == 0x24 && Enumerable.Range(0, n).All(i => rox[0x24 + i] == i) && end <= pictures && shift >= 0
+          && !rox.AsSpan(end, pictures - end).ContainsAnyExcept((byte)0), "the texture entry isn't laid out as F1472 reads it");
     if (failures > 0) return rox;
-    BitConverter.TryWriteBytes(gradient.AsSpan(0x70), tex0 & ~(0x3FFFUL << 37) | 0x3A08UL << 37);
+    var last = rox.AsSpan(end - 0xA0, 0xA0).ToArray();
+    gs ??= last.ToArray();
+    var tex0 = BitConverter.ToUInt64(gs, 0x70);
+    Check(tex0 == BitConverter.ToUInt64(last, 0x70) && (tex0 >> 37 & 0x3FFF) == 0x3A00UL + 4 * (ulong)(n - 1), "the new GS texture isn't on his last picture and palette slot");
+    BitConverter.TryWriteBytes(gs.AsSpan(0x70), tex0 & ~(0x3FFFUL << 37) | 0x3A00UL + 4 * (ulong)n << 37);
     var output = new byte[rox.Length + shift];
-    rox.AsSpan(0, gsAt + 2 * 0xA0).CopyTo(output);
-    gradient.CopyTo(output, gsAt + 2 * 0xA0);
-    rox.AsSpan(0x380).CopyTo(output.AsSpan(0x380 + shift));
-    (output[12], output[0x26]) = (3, 1);
+    rox.AsSpan(0, end).CopyTo(output);
+    gs.CopyTo(output, end);
+    rox.AsSpan(pictures).CopyTo(output.AsSpan(pictures + shift));
+    (output[12], output[0x24 + n]) = ((byte)(n + 1), (byte)(n - 1));
     foreach (var at in new[] { 28, 32 }.Concat(Enumerable.Range(0, I(rox, 8) + 1).Select(k => I(rox, 20) + k * 0x90 + 0x74)))
         BitConverter.TryWriteBytes(output.AsSpan(at), I(rox, at) + shift); // picture and palette offsets, each transfer's data
     for (var at = I(output, 32) + I(output, 4) * 4; at + 8 <= output.Length && !output.AsSpan(at, 4).SequenceEqual("_KN5"u8); at += 8 + I(output, at + 4))
         if (output.AsSpan(at, 4).SequenceEqual("TEXA"u8)) // the footer's blocks: tag, size, data
         {
-            Check(BitConverter.ToUInt16(output, at + 8) == 2, "a face animation block doesn't count Roxas's two textures");
-            BitConverter.TryWriteBytes(output.AsSpan(at + 8), (ushort)3);
+            Check(BitConverter.ToUInt16(output, at + 8) == n, $"a face animation block doesn't count the entry's {n} textures");
+            BitConverter.TryWriteBytes(output.AsSpan(at + 8), (ushort)(n + 1));
         }
     var (back, before) = (ModelTexture.Read(new MemoryStream(output)), ModelTexture.Read(new MemoryStream(rox)));
-    Check(back.Images.Count == 3 && back.TextureFooterData.TextureAnimationList.Count == before.TextureFooterData.TextureAnimationList.Count
-          && back.TextureFooterData.TextureAnimationList.All(t => t.Unk1 == 3), "the texture entry with the gradient doesn't read back");
+    Check(back.Images.Count == n + 1 && (back.TextureFooterData?.TextureAnimationList.Count ?? 0) == (before.TextureFooterData?.TextureAnimationList.Count ?? 0)
+          && (back.TextureFooterData?.TextureAnimationList.All(t => t.Unk1 == n + 1) ?? true), "the texture entry with one more texture doesn't read back");
+    return output;
+}
+
+// Sora's Christmas Town hat on Roxas's model rox (4c), and the hair under it or through it taken off. clothes: rox's texture that
+// isn't his head. The hat's corners keep their weights, on hatHead and hatTail.
+ModelSkeletal WithHat(ModelSkeletal rox, int clothes)
+{
+    var hat = ReadModel(ReadBar(Obj("P_EX100_XM.mdlx"))).Groups.Where(g => g.Mesh.Vertices.All(v => v.BPositions.All(b => b.BoneIndex is 140 or 153))).ToList();
+    Check(hat.Sum(g => g.Mesh.Triangles.Count) == 309, "Sora's Christmas Town hat isn't the 309 triangles of F1692");
+    // How Sora wears it: its rim's middle, the way its top points and the way its tail hangs, measured on the game's model; and where
+    // they go on Roxas: the rim 18 degrees up in front, over his eyebrows.
+    var (middle, top, tail) = (new Vector3(-0.7595f, 152.649f, -4.0049f), new Vector3(-0.60265f, 0.79776f, 0.01966f), new Vector3(-0.53727f, -0.38741f, -0.74917f));
+    var (sin, cos) = MathF.SinCos(18 * MathF.PI / 180);
+    var (seat, newTop, newTail) = (new Vector3(0, 154.2722f, -3.3451f), new Vector3(0, cos, -sin), new Vector3(0, -sin, -cos));
+    Vector3 Turned(Vector3 p) => seat + Vector3.Dot(p - middle, Vector3.Cross(top, tail)) * Vector3.Cross(newTop, newTail)
+                                      + Vector3.Dot(p - middle, top) * newTop + Vector3.Dot(p - middle, tail) * newTail;
+    foreach (var g in hat)
+        g.Mesh.Vertices = g.Mesh.Vertices.Select(v =>
+        {
+            var (u, w) = g.Header.TextureIndex switch { 0 => (v.U, v.V), 1 => (v.U / 2, v.V / 2), _ => (v.U, v.V / 2 + 2048) }; // HatPicture's places
+            Check(g.Header.TextureIndex switch { 0 => u > 1640 && w < 3040, 1 => u < 1560 && w < 2000, _ => w > 3110 }, "a hat corner uses another part of its picture");
+            return new ModelCommon.UVBVertex(v.BPositions.Select(b => new ModelCommon.BPosition(b.Position, b.BoneIndex == 140 ? hatHead : hatTail)).ToList(),
+                                             MathF.Floor(u), MathF.Floor(w), Turned(v.Position), v.Color, v.Normal);
+        }).ToList();
+    var cloth = hat.Single(g => g.Header.TextureIndex == 0).Mesh;
+    // How far p is past the hat's cloth, seen from inside the head; none if the cloth isn't that way.
+    float? Past(Vector3 p)
+    {
+        var from = new Vector3(0, 152, -3);
+        var way = Vector3.Normalize(p - from);
+        var hit = float.MaxValue;
+        foreach (var t in cloth.Triangles)
+        {
+            var (a, e1, e2) = (cloth.Vertices[t[0]].Position, cloth.Vertices[t[1]].Position - cloth.Vertices[t[0]].Position, cloth.Vertices[t[2]].Position - cloth.Vertices[t[0]].Position);
+            var (q, s) = (Vector3.Cross(way, e2), from - a);
+            var det = Vector3.Dot(e1, q);
+            if (MathF.Abs(det) < 1e-9f) continue;
+            var r = Vector3.Cross(s, e1);
+            var (u, w, d) = (Vector3.Dot(s, q) / det, Vector3.Dot(way, r) / det, Vector3.Dot(e2, r) / det);
+            if (u >= -1e-4f && w >= -1e-4f && u + w <= 1.0001f && d > 1e-4f) hit = MathF.Min(hit, d);
+        }
+        return hit == float.MaxValue ? null : Vector3.Distance(p, from) - hit;
+    }
+    var cut = 0;
+    foreach (var g in rox.Groups.Where(g => g.Header.TextureIndex != clothes))
+        cut += g.Mesh.Triangles.RemoveAll(t =>
+        {
+            var at = t.Select(k => g.Mesh.Vertices[k].Position).ToList();
+            if (at.Any(p => MathF.Abs(p.X) >= 20 || p.Y <= 129)) return false;
+            var past = at.Select(Past).ToList();
+            return past.All(p => p != null) || past.Any(p => p > 0.05f);
+        });
+    rox.Groups.RemoveAll(g => g.Mesh.Triangles.Count == 0);
+    var late = Math.Max(0, rox.Groups.Max(g => g.Header.Priority) + 1 - hat.Where(g => g.Header.Priority > 0).Min(g => g.Header.Priority));
+    foreach (var g in hat)
+    {
+        if (g.Header.Priority > 0) g.Header.Priority += late; // the fur's see-through edges after his hair's strips
+        g.Header.TextureIndex = rox.TextureCount;
+    }
+    rox.Groups.AddRange(hat);
+    rox.TextureCount++;
+    Console.WriteLine($"the hat: {cut} triangles of hair under it or through it taken off");
+    return rox;
+}
+
+// The hat's HD picture: Sora's -0 there (the cloth), with -1 (the tail's tip) at half its UVs over its left side and -2's lower half
+// (fur and ball) at its bottom, parts the hat doesn't use. The black cloth turns red; its white lining stays.
+byte[] HatPicture()
+{
+    byte[] Hd(int n, int w, int h)
+    {
+        var path = Path.Combine(data, "remastered", "obj", "P_EX100_XM.mdlx", $"-{n}.dds");
+        var b = File.ReadAllBytes(path);
+        Check(Dds(path) == (w, h) && BitConverter.ToInt32(b, 88) == 32 && b.Length == 128 + w * h * 4, $"{path} isn't plain 32-bit, {w}x{h}");
+        return b;
+    }
+    var (output, tip, fur) = (Hd(0, 1024, 1024), Hd(1, 512, 512), Hd(2, 1024, 512));
+    if (failures > 0) return output;
+    for (var y = 0; y < 512; y++) Array.Copy(tip, 128 + y * 2048, output, 128 + y * 4096, 400 * 4);
+    ReadOnlySpan<double> red = [16, 14, 128]; // B, G, R
+    for (var at = 128; at < output.Length; at += 4)
+    {
+        var grey = (output[at] + output[at + 1] + output[at + 2]) / 3.0;
+        var (x, y) = ((at - 128) / 4 % 1024, (at - 128) / 4096);
+        var dark = x is > 516 and < 574 && y is > 313 and < 416 && grey > 80 ? 0 : Math.Clamp((120 - grey) / 40, 0, 1); // the lining's own patch
+        for (var c = 0; c < 3; c++) output[at + c] = (byte)Math.Clamp(dark * red[c] * (0.5 + grey / 75) + (1 - dark) * output[at + c], 0, 255);
+    }
+    Array.Copy(fur, 128 + 256 * 4096, output, 128 + 768 * 4096, 256 * 4096);
     return output;
 }
 
