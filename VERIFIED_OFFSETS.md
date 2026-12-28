@@ -2670,6 +2670,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1688 | The head bones of `P_EX100_TR` (140) and of Roxas's `P_EX110` (113) rest at the same place, (0, 141.19, -3.74). Roxas's hair reaches height 169.4, the helmet's top 163.7. | read from the game's model files | 2026-12-27 |
 | F1692 | Sora's Christmas Town hat (`P_EX100_XM`) is 309 triangles in its own groups: 1 (hat), 3 and 6 (tip), 9 and 11 (fur). They follow head bone 140 and tip bone 153. No part of our Roxas uses bone 153, and his skeleton there is the same as Sora's. | read from the game's model files | 2026-12-27 |
 | F1693 | Sora's Christmas Town close-up (`H_EX500_XM`) wears the same hat as groups 1, 3, 10, 15 and 17, on head bone 140 and tip bone 209. Its bone 219, at the back of the hair, rests where the field body's 163 does. | read from the game's model files | 2026-12-27 |
+| F1705 | In `P_EX100_TR`, Sora's face, hair and neck are one mesh group of their own: group 3, picture 2, 595 triangles on bones 67, 137 and 140. The other groups (0, 1, 2, 4, 5) are only the suit and the helmet. | read from the game's model file | 2026-12-28 |
 
 ### Sound and voices
 
