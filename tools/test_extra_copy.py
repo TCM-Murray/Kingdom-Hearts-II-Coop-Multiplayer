@@ -7672,7 +7672,11 @@ def twin_costume(copies, a, out):
     (program 0; the lion, P_LK100: no Drive there). --worlds NM,XM,TR,WI,LK picks some. Each stage, both games, by
     the worn rows' model names: the host's player and the client's copy Sora's body of that world (P_EX100_<W>...), the
     client's player and the host's copy the same with _RX; the player area's placed files within its size; screenshots
-    twin_costume_<world>_<stage>_<copy>.png. PASS = every stage, each game's twin list check with no drift (0 twin rows
+    twin_costume_<world>_<stage>_<copy>.png. --what scene: then Space Paranoids' first scene (tr_event_101, 11/01 event
+    program 1), a picture each 2 s for 80 s; both games' file lists must have shown the host's close-up there
+    (H_EX500_TR) and the friend's (_RX). --record 1: both windows filmed from the first world on
+    (twin_costume_<copy>.mp4), the camera going round the friend at each stage, who then runs, jumps and attacks; Final
+    for the friend too and, after the scene (Donald and Goofy), Valor, Limit, Master and Anti. PASS = every stage, each game's twin list check with no drift (0 twin rows
     the DLL doesn't know), no crash. --env KH2COOP_PUPPET=0: no copy, as after Continue Alone: only each player's own
     body and the area are checked (the client's Roxas body still fits the area, F1482)."""
     host, friend = copies
@@ -7682,9 +7686,21 @@ def twin_costume(copies, a, out):
               ("WI", "P_EX100_WI", 0x0D, 0x02), ("LK", "P_LK100", 0x0A, 0x00))
     worlds = [x for x in worlds if not a.worlds or x[0] in a.worlds.upper().split(",")]
 
+    films, film_start = [], time.time()
+    if a.record:
+        import film_play
+        films = [film_play.record(c, os.path.join(OUT, f"twin_costume_{c.name}.mp4")) for c in copies]
+
+    def show(c):  # once round with the camera, then a run, a jump and a combo
+        c.game.pad.run(["cam", "1", "0", "5000", "wait", "400", "stick", "0", "-1", "900", "stick", "1", "0", "700",
+                        "stick", "0", "1", "900", "stick", "-1", "0", "700", "wait", "300", "tap", "circle", "wait", "900"]
+                       + ["tap", "cross", "wait", "250"] * 3 + ["wait", "900"])
+
     def stage(label, short, tag):
         time.sleep(2.5)  # a warp's, Drive's or Revert's file pass
         good = True
+        if a.record:
+            out.append(f"film {time.time() - film_start:.0f} s: {short} {label}")
         for c in copies:
             c.lines()
             _, copy_name = ("", "-") if solo else worn(c, copy_actor(c))
@@ -7698,9 +7714,36 @@ def twin_costume(copies, a, out):
             out.append(f"{short} {label} {c.name}: player {own_name}, copy {copy_name}; area {size:#x}, placed span "
                        f"{span:#x} (room {(size - span) // 1024} KB) -> {'ok' if ok else 'NOT OK'}")
             good &= ok
+        if a.record and not label.endswith("_revert"):
+            show(host if label.startswith("host") else friend)
         return good
 
     ok = []
+
+    def form(who, label, forms, short, tag, want=0):  # want: the form it must be (6 Anti), else whichever the party allows
+        write_mem(who, who.game.base + ANTI_POINTS, struct.pack("<i", 0))
+        flags = read_u(who, read_u(who, who.game.base + 0x2A171C8, 8) + 0x5C0, 8) + 0x1E4
+        if want == 6:  # it comes only in battle, with the stat's bit 15 (F173), and has no Revert: last
+            for c in copies:
+                bench.debug(c.name, 20, 1)
+            write_mem(who, flags, struct.pack("<I", read_u(who, flags, 4) | 0x8000))
+        got = drive_form(who, forms)
+        if want == 6:
+            write_mem(who, flags, struct.pack("<I", read_u(who, flags, 4) & ~0x8000))
+        out.append(f"{short} {label}: Drive gave form {got}" + (f" (want {want})" if want else ""))
+        if want:
+            ok.append(got == want)
+        if not got:
+            return
+        ok.append(stage(f"{label}{got}", short, tag))
+        if got == 6:
+            return
+        revert_to_sora(who)
+        end = time.time() + 10
+        while time.time() < end and read_u(who, who.game.base + 0x9ACDD4, 1):
+            time.sleep(0.3)
+        ok.append(stage(f"{label}{got}_revert", short, tag))
+
     for short, tag, w, r in worlds:
         lion = short == "LK"
         if lion:  # Pride Rock's calm program (0); its 1 starts an event
@@ -7714,18 +7757,33 @@ def twin_costume(copies, a, out):
         if lion:  # the friend walks into the host's view: a look at both lions side by side
             friend.game.pad.run(["stick", "0", "1", "600", "wait", "500"])
             ok.append(stage("walked", short, tag))
-        for who, label in (() if lion else ((host, "host_form"), (friend, "friend_form"))):
-            write_mem(who, who.game.base + ANTI_POINTS, struct.pack("<i", 0))
-            got = drive_form(who, [1, 2, 4, 5])
-            out.append(f"{short} {label}: Drive gave form {got}")
-            if not got:
-                continue
-            ok.append(stage(f"{label}{got}", short, tag))
-            revert_to_sora(who)
-            end = time.time() + 10
-            while time.time() < end and read_u(who, who.game.base + 0x9ACDD4, 1):
-                time.sleep(0.3)
-            ok.append(stage(f"{label}{got}_revert", short, tag))
+        any_form = [1, 2, 4, 5]
+        film_only = ((friend, "friend_final", [5]),) if a.record else ()
+        for who, label, forms in (() if lion else ((host, "host_form", any_form), (friend, "friend_form", any_form)) + film_only):
+            form(who, label, forms, short, tag)
+    if a.what == "scene":
+        marks = {c.name: c.mark() for c in copies}
+        bench.debug("A", 12, 0x11, 0x01, 0, 0, 0, 0, 1, 0, fmt="<IiBBBBHHHH")
+        bench.wait("tr_event_101 in both", lambda: all(find(c.since(marks[c.name]), "cutscene twin: scene 'tr_event_101'")
+                                                       for c in copies), 90, copies)
+        listed = {c.name: set() for c in copies}
+        if a.record:
+            out.append(f"film {time.time() - film_start:.0f} s: TR scene")
+        for shot in range(40):
+            for c in copies:
+                listed[c.name] |= {n for n in (os.path.basename(f[1]).upper() for f in file_list(c)) if n.startswith("H_EX500")}
+                if not a.record:
+                    bench.screenshot(c.hwnd, os.path.join(OUT, f"twin_costume_TR_scene_{shot:02}_{c.name}.png"))
+            time.sleep(2)
+        for name, got in listed.items():
+            ok.append(got == {"H_EX500_TR.MDLX", "H_EX500_TR_RX.MDLX"})
+            out.append(f"TR scene {name}: close-ups loaded {sorted(got)} -> {'ok' if ok[-1] else 'NOT OK'}")
+        if a.record:  # the scene leaves both in the Pit Cell with Donald and Goofy: the forms Tron's party leaves out
+            bench.wait("both back in play", lambda: all(c.room()[0] == 0x11 and c.game.sora() for c in copies), 60, copies)
+            for label, forms, want in (("friend_valor", [1], 1), ("friend_limit", [3], 3), ("friend_master", [4], 4), ("friend_anti", [1], 6)):
+                form(friend, label, forms, "TR", "P_EX100_TR", want)
+    for film in films:
+        film_play.stop(film)
     drift = True
     for c in copies:
         check = [l[13:200] for l in c.all if "twin list:" in l]

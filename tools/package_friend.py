@@ -109,7 +109,7 @@ You need (both PCs)
 - OpenKH Mods Manager, set up for KH2: the game's files extracted in its setup wizard, with
   "Skip Extracting Remastered Files" NOT ticked, and Panacea installed.
 - Free space on the drive OpenKH is on: about 45 GB if KH2's files aren't extracted yet, 2 GB
-  if they are. The mod itself keeps about 250 MB.
+  if they are. The mod itself keeps about 400 MB.
 - The same KH2 mods as the other player, if they change rooms, scripts or enemies.
   Texture and voice mods may differ.
 - Each other on your Steam friends list, or a shared Radmin VPN or local network.
@@ -228,7 +228,7 @@ When something goes wrong
   deletes the logs.
 
 To turn the mod off
-Untick it in Mods Manager and click Build. To free its 250 MB too, delete
+Untick it in Mods Manager and click Build. To free its 400 MB too, delete
 <OpenKH folder>\\mod\\kh2coop_files after that Build.
 KH2 Coop is free software (GPL-3.0-or-later); the licenses are in the "licenses" folder.
 Its source code: https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer

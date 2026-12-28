@@ -23,6 +23,7 @@ Addresses below `exe+0x600000`. The bytes the DLL checks before it hooks or call
 | `exe+0x100340(fd, data, size)` | `kCardWrite` | Writes one memory-card file into the open container (F119); hooked to refuse a save with no record left (F686) | fn | bench `test_new_game.py`, full co-op file | 2026-12-23 |
 | `exe+0x100E50(container, name)` | `kFindEntry` | The record with that name, else the first empty one, else -1 (F686) | fn | bench `test_new_game.py`, full co-op file | 2026-12-23 |
 | `exe+0x105810` / `*(exe+0x79CF00)` | `kInputCollector` | Input collector (takes the input struct) / input struct: raw slot i at +0x18 + i*0x44 (u16 buttons PS2 layout, u8 right X/Y, u8 left X/Y, 0x80 = centred), +0x14 controller count, +0x129C index of the controller swapped into slot 0 | fn / struct | MinHook on 0x105810 (prologue `4C 8B DC 56 48 81 EC F0 00 00 00`): pad assignment, virtual pads and input injection/blocking (pause and Game Over sync) all… | 2026-10-04 |
+| `exe+0x12CD80(entry, name, data, size, flag)` | `kPictureEntry` | Builds a loaded file's HD picture entry. The u32[256] at entry+0x21C holds each picture's offset, its kind in bits 29-30 (F1708, F1709); hooked to give Roxas's Space Paranoids suit Sora's kinds | fn | hook on this build, two-copy bench `twin_costume --worlds TR` | 2026-12-28 |
 | `exe+0x133480(out, x, y)` |  | The game's own stick read (called by the XInput pad callback `exe+0x134D10`, sticks as (v + 0.5) / 32767.5): stretches the circle to a square, x and y × length / max(abs x, abs y), clamped to ±1 (not under length 0.01575); `exe+0x132B50` then writes the byte s × 127.5 + 127.5, centre below ±0.2 | fn | Copied as `ToKh2Stick` (kh2coop.cpp): full diagonals reached the corner bytes and ran with both pads (start_pair, kh2coop_13860, kh2coop_18856) | 2026-11-07 |
 | `exe+0x151770(task)` | `kMenuSetTask` | Sets the open menu task `exe+0x900724` when no menu is busy, else the queued one `exe+0x716B48`; under our open pause, task 0 there opened the Start menu at the pause's close (F938) | fn | Bench menu_lab (copy A, trace) | 2026-11-26 |
 | `exe+0x151AE0()` / `exe+0x151B30()` | `kGetMission`, `kGetEx` | The mission being flown (1-3); low byte nonzero when it's the EX one | func | Bench `test_gummi_flight.py` main (kh2coop_13712, kh2coop_28712), down (kh2coop_17024, kh2coop_15476): the clear landed on route 0 Mission 1 | 2026-11-08 |
@@ -249,6 +250,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `exe+0x100810` | `kSaveWrite` | `48 8B C4 56 57 41 56 48 81 EC B0 05 00 00` | hook | coop_save.cpp |
 | `exe+0x103E40` | `kSavePath` | `48 89 5C 24 20 55 56 57 48 81 EC 60 01 00 00` | hook | coop_save.cpp |
 | `exe+0x105810` | `kInputCollector` | `4C 8B DC 56 48 81 EC F0 00 00 00` | hook | kh2coop.cpp |
+| `exe+0x12CD80` | `kPictureEntry` | `40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E9` | hook | solo_copy.cpp |
 | `exe+0x151770` | `kMenuSetTask` | `80 3D 39 EF 7A 00 00 74 0F` | checked | link_menu.cpp |
 | `exe+0x151AE0` | `kGetMission` | `8B 05 1E 51 5C 00 B9 01` | checked | gummi_menu.cpp |
 | `exe+0x151B20` | `kGetRoute` | `8B 05 62 6C 85 00 C3` | checked | gummi_menu.cpp |
@@ -3748,6 +3750,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0x100E50` | `kFindEntry` | section 1 | F686 |
 | `exe+0x103E40` | `kSavePath` |  | F116, L76 |
 | `exe+0x105810` | `kInputCollector` | section 1 |  |
+| `exe+0x12CD80` | `kPictureEntry` | section 1 | F1709 |
 | `exe+0x133480` |  | section 1 | L213 |
 | `exe+0x151770` | `kMenuSetTask` | section 1 | F938, L2116, L2118 |
 | `exe+0x151AE0` | `kGetMission` | section 1 | L203, L227 |

@@ -416,6 +416,36 @@ std::uintptr_t __fastcall HookSpawnEntry(std::uint32_t* record, std::uintptr_t g
     return actor;
 }
 
+// Roxas branch (TODO 3.46): an HD picture's kind sits in bits 29-30 of its entry (F1708): 1 never glows, 2 glows all over,
+// 3 glows where its alpha is over 128 (128 = opaque). OpenKH's loader gives every loose picture kind 1, so Roxas's Space
+// Paranoids models get Sora's kinds here for the two pictures make_roxas adds last: the glow (2) and the suit (3).
+// (the file's new entry, its name, its data, size, a flag) -> the entry; it fills the table, one u32 per picture.
+constexpr std::uintptr_t kPictureEntry = 0x12CD80;
+constexpr std::uint8_t kPictureEntryBytes[] = {0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
+                                               0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xE9};
+constexpr std::uintptr_t kPictureTable = 0x21C;  // u32[256] on the entry, 0 after the last
+constexpr std::uint32_t kPictureKind = 0x60000000;
+using PFN_PictureEntry = std::uintptr_t(__fastcall*)(std::uintptr_t, const char*, std::uintptr_t, std::uint32_t, std::uint32_t);
+PFN_PictureEntry g_realPictures = nullptr;
+
+// The entry is used inside this call only: the game has just built it.
+std::uintptr_t __fastcall HookPictures(std::uintptr_t entry, const char* name, std::uintptr_t data, std::uint32_t size, std::uint32_t flag) {
+    std::uintptr_t made = g_realPictures(entry, name, data, size, flag);
+    if (!std::strstr(name, "_RX.mdlx")) return made;
+    const bool body = std::strstr(name, "P_EX100_TR_") != nullptr;  // "_TR_": P_EX100_TRIF_RX is Master Form elsewhere
+    if (!body && !std::strstr(name, "H_EX500_TR_")) return made;
+    auto* table = reinterpret_cast<std::uint32_t*>(entry + kPictureTable);
+    int count = 0;
+    while (count < 256 && (table[count] & ~kPictureKind)) ++count;
+    const bool suit = count == (body ? 6 : 5);  // else files without the suit: their last two are Roxas's own
+    if (suit) {
+        table[count - 2] = (table[count - 2] & ~kPictureKind) | 0x40000000;
+        table[count - 1] |= kPictureKind;
+    }
+    Log("copy twin: %s: %d pictures, the suit's lines %s", name, count, suit ? "glow" : "NOT marked");
+    return made;
+}
+
 }  // namespace
 
 void SoloCopyInit() {
@@ -433,6 +463,8 @@ void SoloCopyInit() {
     Log("copy twin: %s", twin ? (g_twinMode == 1 ? "the twin's files asked with the player's, the player area grown "
                                                     "(KH2COOP_TWIN=1)" : "asked, the area NOT grown (KH2COOP_TWIN=2)")
                                : g_twinMode ? "OFF: the hook failed" : "off (KH2COOP_TWIN=0)");
+    if (twin) HookFunction(kPictureEntry, kPictureEntryBytes, sizeof(kPictureEntryBytes), reinterpret_cast<void*>(HookPictures),
+                           reinterpret_cast<void**>(&g_realPictures), "picture entry");
 }
 
 // The body's model and the .a. file the game would pick are installed; a close-up's model (it loads no .a. file).

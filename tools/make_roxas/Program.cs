@@ -330,11 +330,11 @@ players?.Step("Roxas's outfits in other worlds");
 // colours, taken from Sora's there; every form in a world keeps the world's look, only Space Paranoids' lines take
 // the form's colour. Halloween and Christmas Town dull skin and hair as Sora's (chroma x0.5, lightness x0.95);
 // Space Paranoids turns every colour blue-grey (hue 230, chroma x0.23), Timeless River grey. Jacket and trousers
-// (apart by hue) take the world's tints; Space Paranoids also gives Roxas's whites, reds and every clothes piece's
-// edge Sora's line colour for the form (F1472). Roles: field P_EX110 -0 clothes, -1 face, hair, skin, -2 eyes, -3
+// (apart by hue) take the world's tints; Space Paranoids also gives Roxas's whites and reds Sora's line colour for the
+// form (F1472): on his pendant, all that 4b keeps of that picture. Roles: field P_EX110 -0 clothes, -1 face, hair, skin, -2 eyes, -3
 // mouths; close-up H_EX510 -1 clothes, -0 face, -2 hair and skin (the Drive tints above check both clothes indices).
 // Per world: jacket and trousers tints (OKLCH hue, chroma, lightness scale); Sora's own Space Paranoids line colour
-// per form (L, C, h of the brightest half of his P_EX100_TR* -0 pixels with alpha under 64); seam width in texels.
+// per form (L, C, h of the brightest half of his P_EX100_TR* -0 pixels with alpha under 64).
 var worldTints = new Dictionary<string, ((double Hue, double Chroma, double Light) Jacket, (double Hue, double Chroma, double Light) Trousers)>
 {
     ["NM"] = ((300, 0.008, 0.42), (300, 0.008, 0.42)), ["XM"] = ((27, 0.13, 0.62), (27, 0.006, 0.32)),
@@ -345,7 +345,6 @@ var trLines = new Dictionary<string, (double L, double C, double H)>
     [""] = (0.83, 0.136, 196), ["BTLF"] = (0.58, 0.239, 29), ["MAGF"] = (0.26, 0.142, 268), ["TRIF"] = (0.75, 0.157, 110),
     ["ULTF"] = (0.75, 0.0, 90), ["HTLF"] = (0.17, 0.023, 261), ["KH1F"] = (0.40, 0.001, 90),
 };
-const int seamWidth = 6;
 double[,] ok1 = { { 0.4122214708, 0.5363325363, 0.0514459929 }, { 0.2119034982, 0.6806995451, 0.1073969566 }, { 0.0883024619, 0.2817188376, 0.6299787005 } };
 double[,] ok2 = { { 0.2104542553, 0.7936177850, -0.0040720468 }, { 1.9779984951, -2.4285922050, 0.4505937099 }, { 0.0259040371, 0.7827717662, -0.8086757660 } };
 var (ok1Inv, ok2Inv) = (Inverse3(ok1), Inverse3(ok2));
@@ -356,7 +355,6 @@ var roles = new Dictionary<string, Dictionary<int, bool>> // texture -> is cloth
 };
 foreach (var (src, r) in roles)
     Check(Directory.GetFiles(Path.Combine(data, "remastered", "obj", src)).Length == r.Count, $"{src}: its HD textures aren't the {r.Count} the world looks name");
-bool[]? trLines4 = null; // the field body's Space Paranoids line texels (alpha under 255), the same for every form
 foreach (var (soraId, _) in all)
     if (Name(gameRaw[soraId]).Split('_') is { Length: >= 3 } parts && parts[2] is "NM" or "XM" or "TR" or "WI")
     {
@@ -365,40 +363,45 @@ foreach (var (soraId, _) in all)
         var src = closeup ? "H_EX510.mdlx" : "P_EX110.mdlx";
         var hdDir = Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx");
         foreach (var (n, isClothes) in roles[src])
-            if (WorldLook(Path.Combine(data, "remastered", "obj", src, $"-{n}.dds"), Path.Combine(hdDir, $"-{n}.dds"), world, isClothes, form,
-                    glow: !closeup) is { } trMask)
-                trLines4 = trMask;
+            WorldLook(Path.Combine(data, "remastered", "obj", src, $"-{n}.dds"), Path.Combine(hdDir, $"-{n}.dds"), world, isClothes, form);
         if (!closeup) // the portrait: the .a.us folder's last texture, the prologue Roxas's face (step 3)
             WorldLook(roxFaceHd, Directory.GetFiles(Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".a.us"))
                 .OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[1..])).Last(), world, false, form);
     }
 if (failures > 0) return 1;
-// 4b. Space Paranoids' glow (your pick 2026-12-20; F1474, F1476-F1479): Sora's layout there on Roxas, one file for every
-// form. His triangles near line texels leave their opaque group for an alpha group (attr 7, as Sora's suit), and a glow
-// group of the same triangles (attr 0x20000000, texture 2) lies under them: the form's gradient, Sora's -1, as -4.
-if (trLines4 != null)
+// 4b. Space Paranoids' suit (your pick 2026-12-28, TODO 3.46; F1705, F1706): Sora's own there, helmet too, with Roxas's head in it and
+// his pendant on its chest, in every form and close-up; Anti's head is Shadow Roxas's, as outside (2c). The suit's glow and
+// its picture come as two more pictures of Roxas's, so his face keeps its animations.
+foreach (var (soraId, _) in all.Where(p => Name(gameRaw[p.Sora]).Split('_') is { Length: >= 3 } n && n[2] == "TR"))
 {
-    var trTexture = WithGlowTexture(roxTexture, Bytes(ReadBar(Obj("P_EX100_TR.mdlx")), Bar.EntryType.ModelTexture));
-    var (trW, trH) = Dds(Path.Combine(data, "remastered", "obj", "P_EX110.mdlx", "-0.dds"));
-    var (trSrc, heaviest) = GlowModel(ReadModel(ReadBar(Obj("P_EX110.mdlx"))), trLines4, trW, trH);
+    var (body, twin, closeup) = (Name(gameRaw[soraId]) + ".mdlx", twinName[soraId], closeups.Any(p => p.Sora == soraId));
+    var anti = body == "P_EX100_TR_HTLF.mdlx";
+    var (src, texture, bones, clothes) = closeup ? ("H_EX510.mdlx", hTexture, hMap, 1) : (anti ? "P_EX130.mdlx" : "P_EX110.mdlx", roxTexture, map, anti ? -1 : 0);
+    var (glow, cloth) = closeup ? (2, 3) : (1, 0); // Sora's textures
+    var bar = ReadBar(Obj(body));
+    var under = ReadModel(bar);
+    Check(under.Bones.Select(b => b.ParentIndex).SequenceEqual((closeup ? hSora : sora).Bones.Select(b => b.ParentIndex)), $"{body}: its bone tree isn't the base one's");
+    var suitTexture = texture;
+    foreach (var n in new[] { glow, cloth })
+        suitTexture = OneMoreTexture(suitTexture, Bytes(bar, Bar.EntryType.ModelTexture) is var t ? BitConverter.ToUInt64(t, BitConverter.ToInt32(t, 24) + n * 0xA0 + 0x80) : 0);
     if (failures > 0) return 1;
-    var soraBones = ModelCommon.GetBoneMatrices(sora.Bones);
-    var trFile = WriteMdlx(ReadBar(Obj("P_EX100.mdlx")), Rebind(sora, trSrc, i => map[i], heaviest), new MemoryStream(trTexture));
-    Verify("Roxas's Space Paranoids glow body", trFile, trSrc, sameWeights: false);
-    Kept("Roxas's Space Paranoids glow body", trFile, trTexture);
-    GlowNormals("Roxas's Space Paranoids glow body", trFile, trSrc, soraBones, heaviest);
+    var from = ReadModel(ReadBar(Obj(src)));
+    var worn = InSuit(ReadModel(ReadBar(Obj(body))), glow, cloth, closeup ? OnePart(from) : from, bones, clothes, closeup);
+    var suitFile = WriteMdlx(bar, Rebind(under, worn, b => b), new MemoryStream(suitTexture));
+    Verify(twin, suitFile, worn, sameWeights: true);
+    Kept(twin, suitFile, suitTexture, body);
     if (failures > 0) return 1;
-    foreach (var (soraId, _) in pairs)
-        if (Name(gameRaw[soraId]).Split('_') is { Length: >= 3 } trParts && trParts[2] == "TR")
-        {
-            File.WriteAllBytes(Path.Combine(lookDir, "obj", twinName[soraId] + ".mdlx"), InBody(trFile, Name(gameRaw[soraId])));
-            var soraHd = Path.Combine(data, "remastered", "obj", Name(gameRaw[soraId]) + ".mdlx");
-            var hdDir = Path.Combine(lookDir, "remastered", "obj", twinName[soraId] + ".mdlx");
-            Check(Dds(Path.Combine(soraHd, "-1.dds")) == (128, 128), $"{soraHd}: its -1 isn't the 128x128 gradient"); // GS 1 of [0,1,1] (Anti's has no strips)
-            Check(Directory.GetFiles(hdDir).Length == 4, $"{hdDir}: not Roxas's four HD textures");
-            File.Copy(Path.Combine(soraHd, "-1.dds"), Path.Combine(hdDir, "-4.dds"), true); // after his face's two strips (Panacea's order)
-            Console.WriteLine($"{twinName[soraId]}: the glow body ({trFile.Length} bytes) and {Name(gameRaw[soraId])}'s gradient as -4");
-        }
+    File.WriteAllBytes(Path.Combine(lookDir, "obj", twin + ".mdlx"), suitFile);
+    var (soraHd, hdDir) = (Path.Combine(data, "remastered", "obj", body), Path.Combine(lookDir, "remastered", "obj", twin + ".mdlx"));
+    var count = Directory.GetFiles(hdDir).Length; // after his own, face strips too (Panacea's order)
+    if (anti) File.Copy(Path.Combine(lookDir, "remastered", "obj", twinName[0x59] + ".mdlx", "-0.dds"), Path.Combine(hdDir, "-0.dds"), true);
+    Check(Dds(Path.Combine(soraHd, $"-{glow}.dds")) == (128, 128), $"{body}: its -{glow} isn't the 128x128 gradient");
+    File.Copy(Path.Combine(soraHd, $"-{glow}.dds"), Path.Combine(hdDir, $"-{count}.dds"), true);
+    var suitHd = File.ReadAllBytes(Path.Combine(soraHd, $"-{cloth}.dds"));
+    var (w, h) = Dds(Path.Combine(soraHd, $"-{cloth}.dds"));
+    Check(BitConverter.ToInt32(suitHd, 88) == 32 && suitHd.Length == 128 + w * h * 4, $"{body}: its -{cloth} isn't plain 32-bit");
+    // Its alpha stays Sora's (128 opaque, the lines above it glow): the mod marks these two, the last ones, as his are (solo_copy.cpp HookPictures).
+    File.WriteAllBytes(Path.Combine(hdDir, $"-{count + 1}.dds"), suitHd);
 }
 if (failures > 0) return 1;
 // 4c. Christmas Town's hat (your pick 2026-12-27, TODO 3.45; F1692): Sora's own there, on Roxas's head in every form and close-up:
@@ -803,26 +806,13 @@ byte[] NoSlots(byte[] tex, int lo, int hi)
 }
 
 // A mesh vertex at its rest place, weighted to Sora's bones (weights merged where two bones map to one).
-// heaviestFirst: the heaviest bone listed first, and a normal given in world space turned into its frame (Sora's glow
-// group has both, F1474).
-VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora, bool heaviestFirst = false)
+VifCommon.VifVertex Corner(ModelCommon.UVBVertex v, Matrix4x4[] bones, Func<int, int> toSora)
 {
     var c = new VifCommon.VifVertex
     {
         AbsolutePosition = v.Position, UvCoord = new VifCommon.UVCoord((short)v.U, (short)v.V), Color = v.Color, Normal = v.Normal
     };
-    var weights = v.BPositions.GroupBy(b => toSora(b.BoneIndex), b => b.Position.W);
-    if (heaviestFirst)
-    {
-        weights = weights.OrderByDescending(w => w.Sum()).ToList(); // stable: ties keep their order
-        if (v.Normal != null)
-        {
-            Matrix4x4.Invert(bones[weights.First().Key], out var inv);
-            var n = Vector3.Normalize(Vector3.TransformNormal(new Vector3(v.Normal.X, v.Normal.Y, v.Normal.Z), inv));
-            c.Normal = new VifCommon.VertexNormal(n.X, n.Y, n.Z);
-        }
-    }
-    foreach (var w in weights)
+    foreach (var w in v.BPositions.GroupBy(b => toSora(b.BoneIndex), b => b.Position.W))
         c.RelativePositions.Add(new VifCommon.BoneRelativePosition
         {
             BoneIndex = w.Key, Weight = w.Sum(), Coord = ModelCommon.getRelativePosition(v.Position, bones[w.Key], w.Sum())
@@ -845,8 +835,7 @@ List<DmaVifPacket> Pack(VifMesh mesh)
 }
 
 // Sora's model with src's mesh groups, as OpenKH's importer builds one (MdlxEditorImporter.replaceMeshModelSkeletal).
-// The groups in heaviest take Corner's heaviestFirst.
-ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> toSora, ISet<int>? heaviest = null)
+ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> toSora)
 {
     var bones = ModelCommon.GetBoneMatrices(soraModel.Bones);
     var model = new ModelSkeletal
@@ -860,13 +849,12 @@ ModelSkeletal Rebind(ModelSkeletal soraModel, ModelSkeletal src, Func<int, int> 
         bool colors = g.Mesh.Vertices.All(v => v.Color != null), normals = g.Mesh.Vertices.All(v => v.Normal != null);
         return new VifProcessor.MeshOptions(colors, colors, normals, normals);
     }).ToList());
-    foreach (var (g, gi) in src.Groups.Select((g, gi) => (g, gi)))
+    foreach (var g in src.Groups)
     {
         var mesh = new VifMesh();
-        var heavy = heaviest?.Contains(gi) == true;
         foreach (var t in g.Mesh.Triangles) // one vertex object per corner: VifFace writes its draw flag into the vertex
-            mesh.Faces.Add(new VifCommon.VifFace(Corner(g.Mesh.Vertices[t[0]], bones, toSora, heavy),
-                Corner(g.Mesh.Vertices[t[1]], bones, toSora, heavy), Corner(g.Mesh.Vertices[t[2]], bones, toSora, heavy)));
+            mesh.Faces.Add(new VifCommon.VifFace(Corner(g.Mesh.Vertices[t[0]], bones, toSora),
+                Corner(g.Mesh.Vertices[t[1]], bones, toSora), Corner(g.Mesh.Vertices[t[2]], bones, toSora)));
         var group = VifProcessor.getSkeletalGroup(Pack(mesh), 0, address);
         group.Header.AttributesBitfield = g.Header.AttributesBitfield; // the packer leaves these zero (L2404)
         group.Header.TextureIndex = g.Header.TextureIndex;
@@ -929,7 +917,9 @@ bool SameCorner(ModelCommon.UVBVertex x, ModelCommon.UVBVertex y, bool weights) 
     Vector3.Distance(x.Position, y.Position) < 0.01f && x.U == y.U && x.V == y.V && (!weights || SameWeights(x, y));
 
 bool SameWeights(ModelCommon.UVBVertex x, ModelCommon.UVBVertex y) => x.BPositions.Count == y.BPositions.Count &&
-    x.BPositions.All(p => y.BPositions.Any(q => q.BoneIndex == p.BoneIndex && MathF.Abs(q.Position.W - p.Position.W) < 0.001f));
+    x.BPositions.All(p => y.BPositions.Any(q => q.BoneIndex == p.BoneIndex && MathF.Abs(q.Position.W - p.Position.W) < 0.001f)) &&
+    (x.Normal == null || y.Normal != null && x.BPositions[0].BoneIndex == y.BPositions[0].BoneIndex // a normal is in the first bone's frame (F1474)
+        && Vector3.Distance(new(x.Normal.X, x.Normal.Y, x.Normal.Z), new(y.Normal.X, y.Normal.Y, y.Normal.Z)) < 0.01f);
 
 // What the build keeps from the game's files must come out byte for byte: the reserved head, bone data, bones, shadow
 // and collision from Sora's file, and the texture entry as built (its source's, crown slots emptied for Roxas).
@@ -1107,102 +1097,56 @@ int Tinted(int r, int g, int b, (double Hue, double Chroma, double Light) t)
            | Srgb(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3) << 16;
 }
 
-// Step 4: src's HD texture in the world's look, written to dst (alpha kept). One conversion per colour; then, for
-// Space Paranoids' clothes, the seam pass: every clothes piece's edge (small holes closed first), seamWidth texels wide,
-// takes the form's line colour. Maths in OKLCH as the prototype that made your preview (parity checked once).
-// glow: a field body (its Space Paranoids clothes' lines turn see-through over the glow group, 4b); returns their
-// line texels (alpha under 255) then, else null.
-bool[]? WorldLook(string srcPath, string dst, string world, bool isClothes, string form, bool glow = false)
+// Step 4: src's HD texture in the world's look, written to dst (alpha kept). One conversion per colour.
+// Maths in OKLCH as the prototype that made your preview (parity checked once).
+void WorldLook(string srcPath, string dst, string world, bool isClothes, string form)
 {
     var raw = File.ReadAllBytes(srcPath);
     var (w, h) = (BitConverter.ToInt32(raw, 16), BitConverter.ToInt32(raw, 12));
     Check(BitConverter.ToInt32(raw, 88) == 32 && raw.Length == 128 + w * h * 4, $"{srcPath} isn't plain 32-bit");
-    if (failures > 0) return null;
+    if (failures > 0) return;
     var output = (byte[])raw.Clone();
-    var cache = new Dictionary<int, (int Bgr, bool Cloth, double Line)>();
-    var seams = world == "TR" && isClothes;
-    var cloth = new bool[w * h];
-    var line = new double[w * h];
+    var cache = new Dictionary<int, int>();
     for (var i = 0; i < w * h; i++)
     {
         var at = 128 + i * 4;
         var key = raw[at] | raw[at + 1] << 8 | raw[at + 2] << 16;
-        if (!cache.TryGetValue(key, out var c)) cache[key] = c = Look(raw[at + 2], raw[at + 1], raw[at], world, isClothes, form);
-        (output[at], output[at + 1], output[at + 2]) = ((byte)c.Bgr, (byte)(c.Bgr >> 8), (byte)(c.Bgr >> 16));
-        (cloth[i], line[i]) = (c.Cloth, c.Line);
-    }
-    var seamCount = 0;
-    if (seams)
-    {
-        var solid = Erode(Dilate(cloth, w, h, 3), w, h, 3);
-        var inner = Erode(solid, w, h, seamWidth);
-        var t = trLines[form];
-        var colour = Bgr(t.L, t.C, t.H);
-        for (var i = 0; i < w * h; i++)
-            if (solid[i] && !inner[i] && cloth[i])
-            {
-                (output[128 + i * 4], output[129 + i * 4], output[130 + i * 4]) = ((byte)colour, (byte)(colour >> 8), (byte)(colour >> 16));
-                line[i] = 1;
-                seamCount++;
-            }
-        Check(seamCount > 0, $"{dst}: no seam pixels");
-    }
-    bool[]? mask = null;
-    if (seams && glow) // 255 draws opaque in loose files (F1477): the lines' weight takes it down to 0
-    {
-        mask = new bool[w * h];
-        for (var i = 0; i < w * h; i++)
-        {
-            output[131 + i * 4] = (byte)Math.Min(raw[131 + i * 4], (int)Math.Round(255 * (1 - line[i])));
-            mask[i] = output[131 + i * 4] < 255;
-        }
-        Check(mask.Any(x => x), $"{dst}: no line texels");
+        if (!cache.TryGetValue(key, out var bgr)) cache[key] = bgr = Look(raw[at + 2], raw[at + 1], raw[at], world, isClothes, form);
+        (output[at], output[at + 1], output[at + 2]) = ((byte)bgr, (byte)(bgr >> 8), (byte)(bgr >> 16));
     }
     if (world == "WI")
         Check(Enumerable.Range(0, w * h).All(i => Math.Max(Math.Abs(output[128 + i * 4] - output[129 + i * 4]), Math.Abs(output[129 + i * 4] - output[130 + i * 4])) <= 1),
             $"{dst}: Timeless River's texture isn't grey");
     File.WriteAllBytes(dst, output);
     Console.WriteLine($"{Path.GetFileName(Path.GetDirectoryName(dst))}/{Path.GetFileName(dst)}: {world}{(form == "" ? "" : " " + form)} look" +
-                      $"{(isClothes ? ", clothes" : "")}{(seams ? $", {seamCount} seam pixels" : "")}{(mask != null ? $", {mask.Count(x => x)} line texels see-through" : "")}");
-    return mask;
+                      $"{(isClothes ? ", clothes" : "")}");
 }
 
-// Roxas's texture entry with a third GS texture, Sora's Space Paranoids gradient one (his GS 1: on the face picture,
-// F1472) on his GS 2's palette slot, 0x3A08: the game finds a GS texture's HD by that slot (F1480). One 0xA0 GS info
-// and an offset-data byte; the pictures, palette and footer move down 0x80.
+// A texture entry with one more GS texture, on its last picture and the next palette slot (0x3A00, then 4 more each): the game finds a GS
+// texture's HD by that slot (F1480). view: the part of the picture it shows (its CLAMP register), else its last texture's.
 // Each face animation (TEXA) block's first short takes the new count (L2420).
-// shortcut: its PS2 pixels are Roxas's face and its palette slot likely lies past his 992 colours (rows 16-31 of the
-// 64-wide CLUT), so it draws right only with its HD (-4), which every twin ships; write its PS2 gradient if a non-HD
-// path ever shows.
-byte[] WithGlowTexture(byte[] rox, byte[] sora)
-{
-    int I(int at) => BitConverter.ToInt32(sora, at);
-    Check(I(12) == 3 && sora[0x24] == 0 && sora[0x25] == 1 && sora[0x26] == 1, "Sora's Space Paranoids texture entry isn't laid out as F1472 reads it");
-    return failures > 0 ? rox : OneMoreTexture(rox, sora.AsSpan(I(24) + 0xA0, 0xA0).ToArray());
-}
-
-// A texture entry with one more GS texture, on its last picture and the next palette slot (0x3A00, then 4 more each: F1480): gs, or
-// a copy of its last one.
-byte[] OneMoreTexture(byte[] rox, byte[]? gs)
+// shortcut: its PS2 pixels are his last picture's, so it draws right only with its HD, which every twin ships; write its PS2
+// picture if a non-HD path ever shows.
+byte[] OneMoreTexture(byte[] rox, ulong? view)
 {
     int I(byte[] b, int at) => BitConverter.ToInt32(b, at);
-    var (n, gsAt, pictures) = (I(rox, 12), I(rox, 24), I(rox, 28));
+    var (count, n, gsAt, pictures) = (I(rox, 8), I(rox, 12), I(rox, 24), I(rox, 28));
     var end = gsAt + n * 0xA0;
     var shift = (end + 0xA0 + 0x7F & ~0x7F) - pictures;
-    Check(I(rox, 8) == n && n < 12 && I(rox, 16) == 0x24 && Enumerable.Range(0, n).All(i => rox[0x24 + i] == i) && end <= pictures && shift >= 0
+    Check(count <= n && n < 12 && I(rox, 16) == 0x24 && Enumerable.Range(0, n).All(i => rox[0x24 + i] == Math.Min(i, count - 1)) && end <= pictures && shift >= 0
           && !rox.AsSpan(end, pictures - end).ContainsAnyExcept((byte)0), "the texture entry isn't laid out as F1472 reads it");
     if (failures > 0) return rox;
-    var last = rox.AsSpan(end - 0xA0, 0xA0).ToArray();
-    gs ??= last.ToArray();
+    var gs = rox.AsSpan(end - 0xA0, 0xA0).ToArray();
+    if (view is { } part) BitConverter.TryWriteBytes(gs.AsSpan(0x80), part);
     var tex0 = BitConverter.ToUInt64(gs, 0x70);
-    Check(tex0 == BitConverter.ToUInt64(last, 0x70) && (tex0 >> 37 & 0x3FFF) == 0x3A00UL + 4 * (ulong)(n - 1), "the new GS texture isn't on his last picture and palette slot");
+    Check((tex0 >> 37 & 0x3FFF) == 0x3A00UL + 4 * (ulong)(n - 1), "his last GS texture isn't on the last palette slot");
     BitConverter.TryWriteBytes(gs.AsSpan(0x70), tex0 & ~(0x3FFFUL << 37) | 0x3A00UL + 4 * (ulong)n << 37);
     var output = new byte[rox.Length + shift];
     rox.AsSpan(0, end).CopyTo(output);
     gs.CopyTo(output, end);
     rox.AsSpan(pictures).CopyTo(output.AsSpan(pictures + shift));
-    (output[12], output[0x24 + n]) = ((byte)(n + 1), (byte)(n - 1));
-    foreach (var at in new[] { 28, 32 }.Concat(Enumerable.Range(0, I(rox, 8) + 1).Select(k => I(rox, 20) + k * 0x90 + 0x74)))
+    (output[12], output[0x24 + n]) = ((byte)(n + 1), (byte)(count - 1));
+    foreach (var at in new[] { 28, 32 }.Concat(Enumerable.Range(0, count + 1).Select(k => I(rox, 20) + k * 0x90 + 0x74)))
         BitConverter.TryWriteBytes(output.AsSpan(at), I(rox, at) + shift); // picture and palette offsets, each transfer's data
     for (var at = I(output, 32) + I(output, 4) * 4; at + 8 <= output.Length && !output.AsSpan(at, 4).SequenceEqual("_KN5"u8); at += 8 + I(output, at + 4))
         if (output.AsSpan(at, 4).SequenceEqual("TEXA"u8)) // the footer's blocks: tag, size, data
@@ -1238,31 +1182,14 @@ ModelSkeletal WithHat(ModelSkeletal rox, int clothes)
                                              MathF.Floor(u), MathF.Floor(w), Turned(v.Position), v.Color, v.Normal);
         }).ToList();
     var cloth = hat.Single(g => g.Header.TextureIndex == 0).Mesh;
-    // How far p is past the hat's cloth, seen from inside the head; none if the cloth isn't that way.
-    float? Past(Vector3 p)
-    {
-        var from = new Vector3(0, 152, -3);
-        var way = Vector3.Normalize(p - from);
-        var hit = float.MaxValue;
-        foreach (var t in cloth.Triangles)
-        {
-            var (a, e1, e2) = (cloth.Vertices[t[0]].Position, cloth.Vertices[t[1]].Position - cloth.Vertices[t[0]].Position, cloth.Vertices[t[2]].Position - cloth.Vertices[t[0]].Position);
-            var (q, s) = (Vector3.Cross(way, e2), from - a);
-            var det = Vector3.Dot(e1, q);
-            if (MathF.Abs(det) < 1e-9f) continue;
-            var r = Vector3.Cross(s, e1);
-            var (u, w, d) = (Vector3.Dot(s, q) / det, Vector3.Dot(way, r) / det, Vector3.Dot(e2, r) / det);
-            if (u >= -1e-4f && w >= -1e-4f && u + w <= 1.0001f && d > 1e-4f) hit = MathF.Min(hit, d);
-        }
-        return hit == float.MaxValue ? null : Vector3.Distance(p, from) - hit;
-    }
+    var shell = cloth.Triangles.Select(t => t.Select(k => cloth.Vertices[k].Position).ToArray()).ToList();
     var cut = 0;
     foreach (var g in rox.Groups.Where(g => g.Header.TextureIndex != clothes))
         cut += g.Mesh.Triangles.RemoveAll(t =>
         {
             var at = t.Select(k => g.Mesh.Vertices[k].Position).ToList();
             if (at.Any(p => MathF.Abs(p.X) >= 20 || p.Y <= 129)) return false;
-            var past = at.Select(Past).ToList();
+            var past = at.Select(p => Past(p, new(0, 152, -3), shell)).ToList();
             return past.All(p => p != null) || past.Any(p => p > 0.05f);
         });
     rox.Groups.RemoveAll(g => g.Mesh.Triangles.Count == 0);
@@ -1304,103 +1231,76 @@ byte[] HatPicture()
     return output;
 }
 
-// Roxas's model with Space Paranoids' groups (4b): every texture-0 triangle within 2 texels of a line texel (the
-// filtering's reach) moves to a new alpha group (one in an alpha group already stays), and a glow group of the same
-// triangles goes before it: each corner's
-// smooth normal (its place's triangles facing its own way, UV seams joined: two-sided pieces' sheets stay apart) and a
-// quarter of its UVs, as Sora's (F1474). Returns the model and the groups whose corners list the heaviest bone first:
-// those over a glow corner (same order, same place).
-(ModelSkeletal, HashSet<int>) GlowModel(ModelSkeletal src, bool[] lines, int w, int h)
+// How far p is past the shell (triangles), seen from a place inside it; none if the shell isn't that way.
+float? Past(Vector3 p, Vector3 from, List<Vector3[]> shell)
 {
-    var heaviest = new HashSet<int>();
-    var near = Dilate(lines, w, h, 2);
-    (float, float, float) Place(Vector3 p) => (MathF.Round(p.X, 2), MathF.Round(p.Y, 2), MathF.Round(p.Z, 2));
-    Vector3 Face(ModelSkeletal.SkeletalMesh m, List<int> t) =>
-        Vector3.Cross(m.Vertices[t[1]].Position - m.Vertices[t[0]].Position, m.Vertices[t[2]].Position - m.Vertices[t[0]].Position);
-    var faces = new Dictionary<(float, float, float), List<Vector3>>();
-    foreach (var g in src.Groups)
-        foreach (var t in g.Mesh.Triangles)
-            foreach (var k in t)
-                (faces.TryGetValue(Place(g.Mesh.Vertices[k].Position), out var l) ? l : faces[Place(g.Mesh.Vertices[k].Position)] = new()).Add(Face(g.Mesh, t));
-    var (glow, alpha) = (new ModelSkeletal.SkeletalMesh(), new ModelSkeletal.SkeletalMesh());
-    foreach (var (g, gi) in src.Groups.Select((g, gi) => (g, gi)).Where(x => x.g.Header.TextureIndex == 0))
+    var way = Vector3.Normalize(p - from);
+    var hit = float.MaxValue;
+    foreach (var t in shell)
     {
-        var (kept, before) = (new List<List<int>>(), glow.Triangles.Count);
-        foreach (var t in g.Mesh.Triangles)
-        {
-            var uv = t.Select(k => new Vector2(g.Mesh.Vertices[k].U / 4096f * w, g.Mesh.Vertices[k].V / 4096f * h)).ToArray();
-            Check(uv.All(q => q.X >= 0 && q.X <= w && q.Y >= 0 && q.Y <= h), $"group {gi}: a triangle's UVs leave the texture (no wrap here)");
-            if (!Touches(uv, near, w, h) || g.Header.Alpha) kept.Add(t);
-            if (!Touches(uv, near, w, h)) continue;
-            if (g.Header.Alpha) heaviest.Add(gi);
-            var own = Face(g.Mesh, t);
-            foreach (var k in t)
+        var (a, e1, e2) = (t[0], t[1] - t[0], t[2] - t[0]);
+        var (q, s) = (Vector3.Cross(way, e2), from - a);
+        var det = Vector3.Dot(e1, q);
+        if (MathF.Abs(det) < 1e-9f) continue;
+        var r = Vector3.Cross(s, e1);
+        var (u, w, d) = (Vector3.Dot(s, q) / det, Vector3.Dot(way, r) / det, Vector3.Dot(e2, r) / det);
+        if (u >= -1e-4f && w >= -1e-4f && u + w <= 1.0001f && d > 1e-4f) hit = MathF.Min(hit, d);
+    }
+    return hit == float.MaxValue ? null : Vector3.Distance(p, from) - hit;
+}
+
+// Sora's Space Paranoids body or close-up suit (its textures glow and cloth) as Roxas wears it (4b): Sora's own head out, with
+// the lines that glow on it; in the helmet the head of Roxas's model from, its hair moved in under the shell where it came
+// through; his pendant fixed to the chest. All in Sora's bone numbers (bones: from's to Sora's). clothes: from's texture that
+// isn't his head, -1 if one has both.
+ModelSkeletal InSuit(ModelSkeletal suit, int glow, int cloth, ModelSkeletal from, Dictionary<int, int> bones, int clothes, bool closeup)
+{
+    Vector3 Place(Vector3 p) => new(MathF.Round(p.X, 2), MathF.Round(p.Y, 2), MathF.Round(p.Z, 2));
+    int headS = suit.BoneData.BoneReferences[0], headR = from.BoneData.BoneReferences[0];
+    var (onHead, face) = (Under(suit, headS), closeup ? Under(suit, 142) : []); // the close-up's face moves by bones (F1462)
+    var bare = suit.Groups.Where(g => g.Header.TextureIndex != glow && g.Header.TextureIndex != cloth
+        && g.Mesh.Vertices.Any(v => v.BPositions.Any(b => onHead.Contains(b.BoneIndex)))).ToList();
+    var bareAt = bare.SelectMany(g => g.Mesh.Vertices).Select(v => Place(v.Position)).ToHashSet();
+    suit.Groups.RemoveAll(bare.Contains);
+    var (lines, shell) = (0, new List<Vector3[]>());
+    foreach (var g in suit.Groups)
+    {
+        if (g.Header.TextureIndex == glow) lines += g.Mesh.Triangles.RemoveAll(t => t.All(k => bareAt.Contains(Place(g.Mesh.Vertices[k].Position))));
+        else shell.AddRange(g.Mesh.Triangles.Select(t => t.Select(k => g.Mesh.Vertices[k]).ToArray())
+            .Where(t => t.All(v => v.BPositions.All(b => b.BoneIndex == headS))).Select(t => t.Select(v => v.Position).ToArray()));
+        g.Header.TextureIndex = (uint)(from.TextureCount + (g.Header.TextureIndex == glow ? 0 : 1));
+    }
+    var headBones = Enumerable.Range(0, from.Bones.Count).Where(b => Under(from, b).Contains(headR)).Concat(Under(from, headR)).ToHashSet(); // and the neck's
+    var (pendantA, pendantB) = closeup ? (289, 292) : (219, 222);
+    bool Pendant(ModelCommon.UVBVertex v) => MathF.Abs(v.Position.X) < 3 && v.BPositions.All(b => b.BoneIndex == pendantA || b.BoneIndex == pendantB);
+    bool Head(ModelCommon.UVBVertex v) => v.Position.Y > 129 && MathF.Abs(v.Position.X) < 20 && v.BPositions.All(b => headBones.Contains(b.BoneIndex));
+    var (head, pendant, moved) = (0, new List<ModelCommon.UVBVertex>(), 0);
+    foreach (var g in from.Groups)
+    {
+        List<ModelCommon.UVBVertex> At(List<int> t) => t.Select(k => g.Mesh.Vertices[k]).ToList();
+        g.Mesh.Triangles.RemoveAll(t => !At(t).All(Pendant) && (g.Header.TextureIndex == clothes || !At(t).All(Head)));
+        foreach (var v in g.Mesh.Triangles.SelectMany(At).Distinct())
+            if (Pendant(v)) pendant.Add(v);
+            else
             {
-                var v = g.Mesh.Vertices[k];
-                var n = faces[Place(v.Position)].Where(f => Vector3.Dot(f, own) > 0).Aggregate(Vector3.Zero, (a, f) => a + f);
-                n = Vector3.Normalize(n != Vector3.Zero ? n : own != Vector3.Zero ? own : Vector3.UnitY); // a flat triangle: any
-                Check(float.IsFinite(n.X + n.Y + n.Z), $"group {gi}: a corner without a normal");
-                if (!g.Header.Alpha) alpha.Vertices.Add(v);
-                glow.Vertices.Add(new ModelCommon.UVBVertex(v.BPositions, MathF.Floor(v.U / 4), MathF.Floor(v.V / 4), v.Position, v.Color,
-                    new VifCommon.VertexNormal(n.X, n.Y, n.Z)));
+                head++;
+                var middle = new Vector3(0, 150, -4);
+                if (Past(v.Position, middle, shell) is { } past && past > -0.3f) (v.Position, moved) = (v.Position - Vector3.Normalize(v.Position - middle) * (past + 0.3f), moved + 1);
+                v.BPositions = v.BPositions.GroupBy(b => onHead.Contains(bones[b.BoneIndex]) && !face.Contains(bones[b.BoneIndex]) ? headS : bones[b.BoneIndex], b => b.Position.W)
+                    .Select(b => new ModelCommon.BPosition(new Vector4(0, 0, 0, b.Sum()), b.Key)).ToList(); // the hair stays put under the helmet
             }
-            var (a, b) = (alpha.Vertices.Count - 3, glow.Vertices.Count - 3);
-            glow.Triangles.Add(new() { b, b + 1, b + 2 });
-            if (!g.Header.Alpha) alpha.Triangles.Add(new() { a, a + 1, a + 2 });
-        }
-        Console.WriteLine($"  group {gi} (attr 0x{g.Header.AttributesBitfield:X}): {glow.Triangles.Count - before} of {g.Mesh.Triangles.Count} triangles carry lines" +
-                          (g.Header.Alpha ? " (an alpha group: they stay, with a glow under them)" : ""));
-        g.Mesh.Triangles = kept;
     }
-    Check(glow.Triangles.Count > 0, "no triangle carries lines");
-    src.Groups.Add(new() { Header = new() { AttributesBitfield = 0x20000000, TextureIndex = 2 }, Mesh = glow });
-    src.Groups.Add(new() { Header = new() { AttributesBitfield = 7, TextureIndex = 0 }, Mesh = alpha });
-    src.TextureCount = 3;
-    heaviest.UnionWith(new[] { src.Groups.Count - 2, src.Groups.Count - 1 });
-    return (src, heaviest);
-}
-
-// A texel of mask within one texel of triangle t (texel units): a small triangle covers no texel centre.
-bool Touches(Vector2[] t, bool[] mask, int w, int h)
-{
-    float Side(Vector2 a, Vector2 b, Vector2 c) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
-    float Segment(Vector2 p, Vector2 a, Vector2 b)
-    {
-        var ab = b - a;
-        return Vector2.Distance(p, a + Math.Clamp(Vector2.Dot(p - a, ab) / Math.Max(ab.LengthSquared(), 1e-9f), 0, 1) * ab);
-    }
-    for (var y = Math.Max((int)MathF.Floor(t.Min(q => q.Y)) - 1, 0); y <= Math.Min((int)MathF.Ceiling(t.Max(q => q.Y)) + 1, h - 1); y++)
-        for (var x = Math.Max((int)MathF.Floor(t.Min(q => q.X)) - 1, 0); x <= Math.Min((int)MathF.Ceiling(t.Max(q => q.X)) + 1, w - 1); x++)
-        {
-            if (!mask[y * w + x]) continue;
-            var p = new Vector2(x + 0.5f, y + 0.5f);
-            var (d0, d1, d2) = (Side(t[0], t[1], p), Side(t[1], t[2], p), Side(t[2], t[0], p));
-            if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)
-                || Math.Min(Segment(p, t[0], t[1]), Math.Min(Segment(p, t[1], t[2]), Segment(p, t[2], t[0]))) <= 1) return true;
-        }
-    return false;
-}
-
-// Read back: the heaviest groups list each corner's heaviest bone first, and the glow's (the last but one) normals are
-// its place's smooth normal in that bone's frame (F1474).
-void GlowNormals(string name, byte[] file, ModelSkeletal src, Matrix4x4[] bones, ISet<int> heaviest)
-{
-    var back = ReadModel(Bar.Read(new MemoryStream(file)));
-    var gi = back.Groups.Count - 2;
-    var world = src.Groups[gi].Mesh.Vertices.Select(v => (v.Position, N: new Vector3(v.Normal.X, v.Normal.Y, v.Normal.Z))).ToList();
-    var (order, bad) = (0, 0);
-    foreach (var v in heaviest.SelectMany(k => back.Groups[k].Mesh.Vertices))
-        if (v.BPositions[0].Position.W < v.BPositions.Max(b => b.Position.W) - 1e-4f) order++;
-    foreach (var v in back.Groups[gi].Mesh.Vertices)
-    {
-        Matrix4x4.Invert(bones[v.BPositions[0].BoneIndex], out var inv);
-        var got = v.Normal == null ? Vector3.Zero : Vector3.Normalize(new Vector3(v.Normal.X, v.Normal.Y, v.Normal.Z));
-        if (!world.Any(x => Vector3.Distance(x.Position, v.Position) < 0.02f // a place's sheets: any of its normals
-                            && Vector3.Dot(Vector3.Normalize(Vector3.TransformNormal(x.N, inv)), got) >= 0.99f)) bad++;
-    }
-    Check(order == 0 && bad == 0, $"{name}: {order} corners not heaviest bone first, {bad} glow normals off");
-    Console.WriteLine($"{name}: glow group {gi}, {back.Groups[gi].Mesh.Triangles.Count} triangles, heaviest bone first and normals in its frame " +
-                      $"{(order == 0 && bad == 0 ? "PASS" : "FAIL")}");
+    from.Groups.RemoveAll(g => g.Mesh.Triangles.Count == 0);
+    foreach (var v in pendant) v.Position += new Vector3(0, -3, 4.6f);
+    var centre = pendant.Aggregate(Vector3.Zero, (a, v) => a + v.Position) / pendant.Count;
+    var chest = suit.Groups.SelectMany(g => g.Mesh.Vertices).MinBy(v => Vector3.Distance(v.Position, centre))!.BPositions;
+    foreach (var v in pendant) v.BPositions = chest;
+    Console.WriteLine($"the suit: {bare.Count} groups of Sora's head out, {lines} glowing triangles with them; {shell.Count} triangles of helmet, {moved} of {head} corners of Roxas's " +
+                      $"head moved in under it; the pendant on bone {string.Join(", ", chest.Select(b => $"{b.BoneIndex} ({b.Position.W:0.00})"))}");
+    Check(from.Groups.SelectMany(g => g.Mesh.Triangles.Select(t => g.Mesh.Vertices[t[0]])).Count(pendant.Contains) == 38, "Roxas's pendant isn't the 38 triangles of F1706");
+    suit.Groups.AddRange(from.Groups);
+    suit.TextureCount = (ushort)(from.TextureCount + 2);
+    return suit;
 }
 
 // Step 5: the lion's HD texture at path in look b, in place (alpha kept): his mane (its own colour, measured apart in
@@ -1441,10 +1341,10 @@ int Lion(int r, int g, int b, bool portrait)
     return Bgr(L2 + (L * 1.2 - L) * fur, C2 + (C * 0.45 - C) * fur, H2);
 }
 
-(int Bgr, bool Cloth, double Line) Look(int r, int g, int b, string world, bool isClothes, string form)
+int Look(int r, int g, int b, string world, bool isClothes, string form)
 {
     var (L, C, H) = Lch(r, g, b);
-    double L2 = L, C2 = C, H2 = H, g2 = 0;
+    double L2 = L, C2 = C, H2 = H;
     if (world == "WI") C2 = 0;
     else if (world is "NM" or "XM")
     {
@@ -1459,12 +1359,12 @@ int Lion(int r, int g, int b, bool portrait)
         {
             (L2, C2, H2) = WorldClothes(world, L, C, H, L2, C2, H2);
             // his whites (chroma about 0; the jacket's highlights have 0.015 and up) and his reds
-            g2 = Math.Max(Ease(L, 0.55, 0.65) * (1 - Ease(C, 0.004, 0.008)), Ease(C, 0.08, 0.11) * (1 - Ease(HueDist(H, 25), 25, 40)));
+            var g2 = Math.Max(Ease(L, 0.55, 0.65) * (1 - Ease(C, 0.004, 0.008)), Ease(C, 0.08, 0.11) * (1 - Ease(HueDist(H, 25), 25, 40)));
             var t = trLines[form];
             (L2, C2, H2) = (L2 * (1 - g2) + t.L * Math.Clamp(L / 0.92, 0.85, 1.08) * g2, C2 * (1 - g2) + t.C * g2, MixHue(H2, t.H, g2));
         }
     }
-    return (Bgr(L2, C2, H2), ClothMask(L, C, H) > 0.5, g2);
+    return Bgr(L2, C2, H2);
 }
 
 // Jacket and trousers apart by hue (trousers 75-79, jacket 101-107), each blended toward the world's tint for it.
@@ -1516,24 +1416,6 @@ double[,] Inverse3(double[,] a)
         for (var c = 0; c < 3; c++) inv[r, c] = Co(c, r) / det;
     return inv;
 }
-
-bool[] Dilate(bool[] m, int w, int h, int k) // the pixel and its four neighbours; outside the image counts as false
-{
-    for (var n = 0; n < k; n++)
-    {
-        var o = new bool[m.Length];
-        for (var y = 0; y < h; y++)
-            for (var x = 0; x < w; x++)
-            {
-                var i = y * w + x;
-                o[i] = m[i] || (x > 0 && m[i - 1]) || (x < w - 1 && m[i + 1]) || (y > 0 && m[i - w]) || (y < h - 1 && m[i + w]);
-            }
-        m = o;
-    }
-    return m;
-}
-
-bool[] Erode(bool[] m, int w, int h, int k) => Dilate(m.Select(v => !v).ToArray(), w, h, k).Select(v => !v).ToArray();
 
 void Check(bool ok, string what)
 {

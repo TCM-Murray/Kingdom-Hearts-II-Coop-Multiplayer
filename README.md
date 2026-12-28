@@ -43,7 +43,7 @@ In this part, the **Host** is the player whose game leads, as Sora; the **Client
 ### What you need (both PCs)
 - Kingdom Hearts HD 1.5+2.5 ReMIX on Steam, up to date (not the Epic version).
 - [OpenKH](https://github.com/OpenKH/OpenKh/releases) Mods Manager, set up for KH2 on PC (Steam) as in [its guide](https://github.com/OpenKH/OpenKh/blob/master/docs/tool/GUI.ModsManager/index.md): the game's files extracted in its setup wizard, with "Skip Extracting Remastered Files" **not** ticked, and Panacea installed.
-- Free space on the drive OpenKH is on: about 45 GB if KH2's files aren't extracted yet, 2 GB if they are. The mod itself keeps about 250 MB.
+- Free space on the drive OpenKH is on: about 45 GB if KH2's files aren't extracted yet, 2 GB if they are. The mod itself keeps about 400 MB.
 - The same KH2 mods as the other player, if they change rooms, scripts or enemies. Texture and voice mods may differ. Mods that change Sora's or the Keyblade's own moves don't work with this one: it puts its own there.
 - Each other on your Steam friends list, or a shared Radmin VPN or local network.
 
@@ -115,7 +115,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 87 | 4 | 0 |
 | P1 (changes what happens) | 259 | 71 | 17 |
-| P2 (looks or sounds, or rare) | 100 | 35 | 54 |
+| P2 (looks or sounds, or rare) | 100 | 36 | 54 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
