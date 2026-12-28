@@ -7469,3 +7469,4 @@ You: "build those three fixes, including the save backup, and run this list of b
     - New stages after the scene, with Donald and Goofy in the party: Valor, Limit, Master and Anti all came. A form that doesn't come now fails the bench. Anti's lines stay dark: Sora's picture for it is near black.
     - Final Form's suit flares white at moments. It did in the film of 04:40 too, before the halo, so it's the form's own. Not compared with Sora's own Final there. Clips and pictures: `build/s127/send2/`.
     - VERIFIED_OFFSETS: F1708 and F1477 rewritten, F1709 and L2592 new, L2591 confirmed. Next numbers: F1710, L2593, TODO 1.489, 3.47, 5.56.
+  - **Kept (your word 2026-12-28: "Commit it, works for me"): committed on `roxas-outfits` as 98f9396**, not pushed. The files made on a player's PC take about 380 MB there, 240 on `main` (each repeated file is stored once). Three things on that branch now wait for two PCs: the outfits (3.40), the hat (3.45), the suit (3.46).
