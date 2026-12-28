@@ -2236,7 +2236,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1701 | The 'Obtained' window for an item a room's own scene gives is menu byte `exe+0x7435D0` 0x07, task `exe+0x900724` 7. The next room load waits until it is closed. | memory read and screenshot, two-copy bench, 06/04's Coliseum Map | 2026-12-28 |
 | F1725 | Hunny Slider (`PO07_MS201`, `09/07` programs 57): mission counter 0 is the lives, 10 at the start. Each game runs its own ride, and the friend's own losses are put back to the host's number. | two-copy bench, screenshots and log | 2026-12-28 |
 | F1733 | The friend's black screen after a room load ends one trip after the host's: median 163 ms later on a 100 ms link (28 loads), 77 ms on a 30 ms one (24 loads). A fight or ride then starts that much later for the friend. | two-copy benches, both logs on one clock | 2026-12-28 |
-| F1736 | The carpet chase in 07/0E (programs 3/12/15) ends at walk-in area 10, which names no scene. The first player in it moves its own game on to `al_event_254`; in one bench run the friend's started 9 s before the host's. Area 9 of the first flight is built the same way (game files). | two-copy bench, the friend alone in the area | 2026-12-28 |
+| F1736 | The two carpet flights in 07/0E end at walk-in areas that name no scene: area 9 (programs 1/10/11) and area 10 (3/12/15). The first player in one moves its own game on alone, to `al_event_251` or `al_event_254`. | two-copy bench, both flights, the friend alone in the area | 2026-12-28 |
 
 ### Menus, HUD and controller input
 
