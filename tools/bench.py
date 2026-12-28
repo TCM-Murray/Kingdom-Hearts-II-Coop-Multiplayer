@@ -20,6 +20,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import floor  # noqa: E402
 import launch_pair  # noqa: E402
 import package_friend  # noqa: E402
 import peek  # noqa: E402
@@ -69,7 +70,31 @@ def package_settings():
     return out
 
 
+MOVED = []  # spots that had no ground under them (debug's 15)
+STOOD = {}  # copy: (world, room, where its player last stood on the room's floor), for one that is falling now
+
+
+def on_floor(copy, x, y, z):
+    """Where a teleport really goes: above the room's floor, never over a drop (your ask 2026-12-28; tools/floor.py)."""
+    c = next((c for c in reversed(MADE) if c.name == copy), None)
+    try:
+        (world, room, _), here = c.game.room(), c.game.sora()
+        if here and any(here[:3]) and floor.stands(world, room, here):
+            STOOD[copy] = (world, room, here)
+        stood = STOOD.get(copy)
+        got = floor.spot(world, room, x, y, z, stood[2] if stood and stood[:2] == (world, room) else None)
+    except Exception:  # no room now, or a file it can't read: as asked
+        return x, y, z
+    if (got[0], got[2]) != (x, z):
+        MOVED.append((copy, got))
+        if len(MOVED) <= 5:
+            print(f"teleport: no ground at ({x:.0f}, {z:.0f}) in {world:02X}/{room:02X}: {copy} goes to ({got[0]:.0f}, {got[2]:.0f})")
+    return got
+
+
 def debug(copy, *fields, fmt="<Iii"):
+    if fields[0] == 15 and len(fields) == 4:  # a player's teleport
+        fields = (15, *on_floor(copy, *fields[1:]))
     socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(struct.pack(fmt, DEBUG_MAGIC, *fields),
                                                             ("127.0.0.1", COPIES[copy]["debug"]))
 

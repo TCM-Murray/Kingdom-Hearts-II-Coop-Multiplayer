@@ -14,13 +14,39 @@ The text for the next GitHub release, kept ready to post. It is `0.1.2` for now,
 
 These fixes were tested with two copies of the game on one PC. <!-- on release day: name the ones two players saw on two PCs -->
 
+## Crashes and freezes
+- **Large chests:** Two large chests opened at the same moment, one by each player, no longer freeze both games. <!-- 1.490, bench; GitHub issue 11 -->
+- **Gambler and Luxord:** The game no longer crashes when a die or card turns back into a player in a Drive Form. <!-- 1.506, bench; GitHub issue 11 -->
+- **Donald and Goofy:** The game no longer crashes when you close a menu after the other player used a Drive Form and left the room. <!-- 1.509, bench; GitHub issue 11 -->
+- **Summons:** A cutscene that starts while the other player has a summon out no longer crashes the game. <!-- 1.505, bench; GitHub issue 11 -->
+- **Talking to people:** The Client's game no longer crashes when the person it talks to has already left in the Host's game. <!-- 1.504, bench; GitHub issue 11 -->
+- **Arriving in the middle of a boss fight:** The Client now waits outside until the fight is over, with a line on screen. Before, it stood in the fight and couldn't move. <!-- 1.493, bench; GitHub issue 11 -->
+
 ## Story
+- **Missed items and party members:** The Client now gets the story's items, Drive Forms, magic, bonuses and party members it missed while it was in a menu or on an older save. They come in the next quiet room. <!-- 5.56, bench; GitHub issue 11 -->
+- **Cutscenes you walk into:** You can no longer run past them while the screen goes black, and a jump at that moment no longer cancels the wait. <!-- 5.57, bench; GitHub issue 11 -->
+- **Carpet flights in Agrabah:** The Client no longer ends the flight alone and gets sent back. It waits for the Host. <!-- 5.58, bench; GitHub issue 11 -->
 - **Skipped scenes:** When the Host skips a scene, the Client no longer misses what the next room gives, like the "joined the party" window or an item. The Host's progress was copied over too early. <!-- 1.485, bench -->
 
 ## Chests
 - **Abilities in chests (randomizers):** When one player opens a chest with an ability in it, the other now learns it too. Before, they saw the "obtained" window but got a Potion. Abilities missed before this version don't come back. Playing with a randomizer isn't officially supported yet. <!-- 1.488, bench; GitHub issue 10 -->
 
+- **Maps:** A map from the other player's chest now shows at once, not only in the next room. <!-- 1.491, bench; GitHub issue 11 -->
+
 ## Fights
+- **Fights that count hits:** The first Dusks, Hades in the Underworld, the undead pirates and others now count both players' hits. Before, only the Host's counted. <!-- 1.497, bench; GitHub issue 11 -->
+- **Reflect:** Each player now has their own barrier. It protects the other player only while they stand inside it, and a second Reflect no longer ends the first. <!-- 1.494, bench; GitHub issue 11 -->
+- **Staggers:** The Client no longer staggers without losing HP. The stagger now comes with the hit, a moment later on a slow connection. <!-- 1.495, bench; GitHub issue 11 -->
+- **Start of a fight or ride:** Both players now start at about the same time. The Client used to start later on a slow connection. <!-- 1.503, bench; GitHub issue 11 -->
+- **Marluxia (Absent Silhouette):** His number now shows over both players and reads right from each player's side. <!-- 1.496, bench; GitHub issue 11 -->
+- **Zexion's book (Absent Silhouette):** Only the trapped player's menu now looks like the book, and a lost button press comes back sooner. <!-- 1.502, bench; GitHub issue 11 -->
+- **Absent Silhouettes:** The Client can now examine the portal without the Host standing next to it. <!-- 1.508, bench; GitHub issue 11 -->
+- **Rising Sun:** The Client's follow-up now works when the first strike defeats the knight. <!-- 1.492, bench; GitHub issue 11 -->
+- **Limits:** Enemies no longer jump back and forth on the Client's screen while the Host uses a Limit. <!-- 1.498, bench; GitHub issue 11 -->
+- **Trinity Limit:** The other player's Trinity no longer covers your screen with its lights. <!-- 1.499, bench; GitHub issue 11 -->
+- **Jack Sparrow's, Tron's and Riku's Limits:** Now show their effects on the other player's screen too. <!-- 1.501, bench; GitHub issue 11 -->
+- **Light Cycle:** Enemies no longer shoot past you and jump back on a slow connection, and getting up at the wall no longer puts you down again at once. <!-- 1.500, 1.507, bench; GitHub issue 11 -->
+- **Final ship fight:** The Client now rides its own bike, and its shots hurt the Heartless and the dragon. <!-- 1.50, bench -->
 - **Blocking:** Every block by the Client now shows its spark in both games and pushes them back. With the delay between the two games, some blocks had no spark and others no push. <!-- 1.489, bench -->
 - **Victory camera:** Now shows the same fighter first in both games: the one who landed the last hit. <!-- 1.487, bench -->
 - **Barbossa:** The Client's lock-on goes back to its usual reach when the darkness around the arena ends. <!-- 1.486, bench -->
@@ -34,6 +60,8 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 - **The Host's lasers:** The Client now sees all of them, not just a few. <!-- 5.55, bench -->
 
 ## Other
+- **Two Hosts:** If both games end up as the Host after a restart, each now says so on screen. Before, they just didn't link. <!-- 6.20, bench; GitHub issue 11 -->
+- **Co-op saves that can't be used:** LOAD (CO-OP) now says why, and names the backup to use. <!-- 7.12, bench; GitHub issue 11 -->
 - **Crash log:** Is now written in full even if the graphics driver no longer answers. <!-- built, no crash to try it on yet -->
 
 ## Update, on both PCs

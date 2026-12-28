@@ -11,7 +11,7 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
   that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
-- [ ] Both have the `0.1.2` test zip, build `d217cf62` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
+- [ ] Both have the `0.1.2` test zip, build `a80c5481` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
   that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
@@ -90,6 +90,22 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] With it: the Client's Return Fire on a pirate, at any later visit: no falling pose on the Host's screen as it ends (H looks) (1.484).
 - [ ] With it: only if you play Pete's Timeless River fight again: the Client jumps as the scenery changes and doesn't keep falling (C) (1.482).
 
+### From GitHub issue 11: needs the 0.1.2 test zip with these fixes
+- [ ] Two large chests in one room, one each at the same moment: no freeze, both get both things (both) (1.490).
+- [ ] The Client uses a summon, and the Host walks into a cutscene while it's out: no crash (both) (1.505).
+- [ ] One of you keeps a menu open while the other takes a Drive Form, reverts or leaves the room: no crash as the menu closes, and one
+  Donald and one Goofy (both) (1.509).
+- [ ] A die or card in any Drive Form, Limit Form too (Gamblers, Luxord): no crash as it ends (both) (1.506).
+- [ ] The Client talks to somebody and keeps the text box open while the Host leaves the room: no crash (C) (1.504).
+- [ ] The Client joins while the Host is in a boss fight: it waits outside with a line on screen, and comes in once the fight is over (both) (1.493).
+- [ ] The Client stays in a menu while the Host gets an item, a Drive Form or a party member: the Client gets it in the next quiet room, once (C) (5.56).
+- [ ] One of you runs or jumps into a cutscene's spot: you stop there until the other comes (both) (5.57).
+- [ ] Reflect: standing in the other's barrier protects you, standing far away doesn't, and two at once both last (both) (1.494).
+- [ ] The Client staggers only when HP goes down. Say if it feels late (C) (1.495).
+- [ ] A boss's first attack comes at the same time for both (both) (1.503).
+- [ ] The Host's Limit: enemies stand still for the Client too, and don't jump about (C looks) (1.498). Trinity doesn't cover the other's screen (1.499).
+- [ ] Only if it happens: after the Client restarts without Join Game, a line on screen says that both are the Host (both) (6.20).
+
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
 
@@ -107,15 +123,15 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] Skip the scene after Cerberus: both land at the Coliseum Gates at once, side by side (both) (5.51). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [x] With the 0.1.1 test zip only (the Alpha crashes there): Minnie's escort to its end, both parts (C) (1.477). [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
-| Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [x] The pirate's High Counter right after Backshuffle (C) (1.293). |
-| Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). |
+| Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [x] The pirate's High Counter right after Backshuffle (C) (1.293). [ ] Later visits: the undead pirates' fight counts both players' hits (both) (1.497). [ ] Jack Sparrow's Limit shows on the other screen (both) (1.501). |
+| Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). [ ] The carpet flights: the Client can't end them alone, and the end scene waits for both (both) (5.58). |
 | Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [x] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). [ ] The Toy Factory's shooting game: the Client's hits score (C) (1.331). [ ] Oogie's broken bags are gone at once (C) (1.251). |
 
 ## Twilight Town 2 to the 1000 Heartless
 | Part | Look at |
 |---|---|
 | Hollow Bastion 2 | [ ] The 1000 Heartless: kills count for both (1.434). [ ] One waits at an event while the other walks into a scene: nobody freezes (1.270). [ ] The last cutscene plays once (5.31). |
-| Space Paranoids 1 | [ ] Before you go in, ask for the outfits' test zip (branch `roxas-outfits`), for both PCs: Roxas in Sora's suit and helmet, its lines glowing, in each form and in the scenes (both) (3.46). [ ] The energy core can be found (C) (1.269). [ ] Hostile Program: the Client's pickups fill the gauge (1.272); frozen in the middle of an attack, it stops hitting (1.273). |
+| Space Paranoids 1 | [ ] Before you go in, ask for the outfits' test zip (branch `roxas-outfits`), for both PCs: Roxas in Sora's suit and helmet, its lines glowing, in each form and in the scenes (both) (3.46). [ ] The energy core can be found (C) (1.269). [ ] Hostile Program: the Client's pickups fill the gauge (1.272); frozen in the middle of an attack, it stops hitting (1.273). [ ] The Light Cycle: enemies don't shoot past you and jump back, and after getting up at the wall you aren't down again at once (C) (1.500, 1.507). |
 
 ## Second visits
 | Part | Look at |
@@ -130,13 +146,14 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Part | Look at |
 |---|---|
 | Any Samurai | [ ] Its duel while the other player is down: they still get up afterwards (1.355). |
-| The World That Never Was | [ ] Xigbar's sniper camera shows for both (1.356). [ ] Luxord's change of arena shows for both (1.317). [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). [ ] Roxas: once one of you has his Keyblades he goes only for that one until he has them back; the Client's hurt him too (both) (1.374). |
-| Final fights | [ ] Final Xemnas with the Host down: he stays with the Host, no crash (1.432). [ ] Escablade and Sky Scraper: the buildings are there (C) (1.368). [ ] Xemnas's drain goes on with the one he marked (1.370). [ ] After the last desperation move both can move (1.369), also when one was down as it began (1.320). |
+| The World That Never Was | [ ] Xigbar's sniper camera shows for both (1.356). [ ] Luxord's change of arena shows for both (1.317). [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). [ ] Roxas: once one of you has his Keyblades he goes only for that one until he has them back; the Client's hurt him too (both) (1.374). [ ] The Client's Rising Sun follow-up works when the first strike defeats the knight (C) (1.492). |
+| Final fights | [ ] Final Xemnas with the Host down: he stays with the Host, no crash (1.432). [ ] Escablade and Sky Scraper: the buildings are there (C) (1.368). [ ] Xemnas's drain goes on with the one he marked (1.370). [ ] After the last desperation move both can move (1.369), also when one was down as it began (1.320). [ ] The ship fight: the Client has its own bike, its shots do damage, the Host's shots show on the Client's screen, and the stages move on (both) (1.50). |
 
 ## Optional fights, only if you go there
 | Part | Look at |
 |---|---|
 | Sephiroth | [ ] Both block his opening attack at once, with the block's motion and sparks (C) (1.387, 1.388). |
+| Absent Silhouettes | [ ] The Client opens the portal without the Host beside it (C) (1.508). [ ] Marluxia's number shows over both of you and reads right on both screens (both) (1.496). [ ] Zexion's book is only on the trapped player's menu (both) (1.502). |
 | Data Zexion | [ ] The book's menu works (C) (1.382). |
 | Data Larxene | [ ] After her RC the clone can be seen (C) (1.383). |
 | Data Luxord | [ ] His last attack stands where it should (C) (1.316). |

@@ -1129,7 +1129,9 @@ def run_late_hit(copies, forced=False):
               "[FORCED FAILURE CASE]: the old rule wrote a late hit into an enemy that was gone, or crashed a game")
 
 
-LABELS = {"late_hit": "[normal run]  [TEST SETTING: a late hit made up for every enemy that leaves]",
+LABELS = {**{f"big_enemy{r}": "[normal run]  [TEST SETTING: every mission opened in memory]" for r in (2, 3)},
+          **{f"big_enemy{r}_old": "[FORCED FAILURE CASE: 0.1.1, big enemies may freeze and leave in the Client's game]" for r in (2, 3)},
+          "late_hit": "[normal run]  [TEST SETTING: a late hit made up for every enemy that leaves]",
           "late_hit_old": "[FORCED FAILURE CASE: 0.1.0's rule, late hits are written into enemies that are gone]",
           "extras_fail1": "[FORCED FAILURE CASE: copy A has no memory for B's ship; B's Teeny Ships still show]",
           "extras_fail2": "[FORCED FAILURE CASE: their Teeny Ships' data missing; only their ship shows]",
@@ -1195,7 +1197,126 @@ def run_ownship(copies, alone=False):
     check(all(c.alive() for c in copies), f"filmed at frame rate setting {rate}")
 
 
-RUNS = {"main": (run_main, []), "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (run_lost, []),
+FIRST_ENEMY, NEXT_ENEMY, STRONG_HP = 0xAF7618, 0x474, 3000  # -> the enemies' list; the next one's handle; gummi_flight.cpp's kStrongHp
+
+
+def big_enemies(c):
+    """The enemies in this copy's list that had STRONG_HP or more: [(address, kind, age, hp, motion, along its path or None, place)]."""
+    out, e = [], q(c, FIRST_ENEMY)
+    while e and len(out) < 200:
+        try:
+            b = peek.read(c.game.h, e, 0x478)
+            kind = struct.unpack("<i", peek.read(c.game.h, struct.unpack_from("<Q", b, 0x238)[0], 4))[0]
+            path = struct.unpack_from("<Q", b, 0x460)[0]
+            along = struct.unpack("<f", peek.read(c.game.h, path + 0x1C, 4))[0] if path else None
+        except OSError:
+            break
+        out.append((e, kind, struct.unpack_from("<f", b, 0xB0)[0], struct.unpack_from("<i", b, 0x450)[0],
+                    struct.unpack_from("<i", b, 0xD4)[0], along, struct.unpack_from("<3f", b, 8)))
+        e = bench.decode(c, struct.unpack_from("<I", b, NEXT_ENEMY)[0]) if struct.unpack_from("<I", b, NEXT_ENEMY)[0] else 0
+    return out
+
+
+def watch_big(c, seen, stop, t0):
+    """Until stop: this copy's strong enemies, {(kind, place in that kind's order): [(s, hp, motion, along)]}."""
+    known, count = {}, {}
+    while not stop.is_set():
+        for e, kind, age, hp, motion, along, _ in big_enemies(c):
+            was = known.get(e)
+            if not was or was[0] != kind or age < was[1]:
+                if hp < STRONG_HP:
+                    continue
+                was = known[e] = [kind, age, count.get(kind, 0)]
+                count[kind] = was[2] + 1
+            was[1] = age
+            seen.setdefault((kind, was[2]), []).append((time.time() - t0, hp, motion, along))
+        time.sleep(0.05)
+
+
+def stuck_hits(lines):
+    """Seconds in which a big enemy counted a hit on nearly every step while its HP stood still: a hit's mark that never went."""
+    last, stuck = {}, 0
+    for l in lines:
+        g = re.search(r"gummi strong (\w+) age (\d+) motion -?\d+ hp (-?\d+) .*? hits (\d+) ", l)
+        if not g:
+            continue
+        age, hp, hits = (int(g[i]) for i in (2, 3, 4))
+        if g[1] in last:
+            age0, hp0, hits0 = last[g[1]]
+            stuck += 0 < age - age0 <= 90 and hp == hp0 and (hits - hits0) % 256 >= 0.7 * (age - age0)
+        last[g[1]] = age, hp, hits
+    return stuck
+
+
+def run_big_enemy(copies, route=2, forced=False):
+    """TODO 5.55: Mission 1 of a route (2, or 3 just before Halloween Town), both firing guns and lasers. Each strong
+    enemy must leave both games within 1.5 s and hold the same pose (within 0.5 s) in 80 % of the samples, and 90 % of the Host's
+    laser volleys must show in the Client's game."""
+    host, friend = copies
+    from test_gummi_door import WORLD_MENU
+    for c in copies:  # every mission open, in this copy's memory only
+        for i in range(54):
+            write_mem(c, c.game.base + RECORDS + i * RECORD_SIZE + REC_OPEN, b"\x01")
+    real_proceed = gummi.door.proceed
+
+    def proceed(c, cs):  # the key door under the ship, taken as route's (as run_ownship)
+        c.game.pad.run(["tap", "triangle"])
+        wait(f"copy {c.name}'s World Menu", lambda: gummi.door.q(c, WORLD_MENU), 10, cs, step=0.1)
+        time.sleep(0.7)
+        write_mem(c, gummi.door.q(c, WORLD_MENU) + 0x350, struct.pack("<i", route + 1))
+        c.game.pad.run(["tap", "cross"])
+
+    gummi.door.proceed = proceed
+    try:
+        m = flight_start(copies)
+    finally:
+        gummi.door.proceed = real_proceed
+    check(all(gummi.u32(c, 0x9A8788) == route for c in copies), f"route {route} is flown in both games")
+    stop, t0, seen = threading.Event(), time.time(), {c.name: {} for c in copies}
+    watchers = [threading.Thread(target=watch_big, args=(c, seen[c.name], stop, t0), daemon=True) for c in copies]
+    for w in watchers:
+        w.start()
+    fire = ["hold", "cross", "1500", "wait", "300"] + ["tap", "cross"] * 6
+    try:
+        while time.time() < t0 + FLIGHT_S and any(state(c) == FLYING for c in copies) and not any(c.crash for c in copies):
+            bench.both(lambda c: c.game.pad.run(fire), copies)
+            for c in copies:
+                c.lines()
+    finally:
+        stop.set()
+        for w in watchers:
+            w.join(5)
+    a, b = seen["A"], seen["B"]
+    bad = []
+    for key in sorted(set(a) | set(b)):
+        name, x, y = f"kind {key[0]:X} #{key[1]}", a.get(key), b.get(key)
+        if not x or not y:
+            bad.append(f"{name} only in {'the Host' if x else 'the Client'}'s game")
+            continue
+        poses = [(t, mo) for t, _, mo, _ in y]
+        both_in = [(t, mo) for t, _, mo, _ in x if y[0][0] <= t <= y[-1][0]]
+        same = sum(any(abs(t2 - t) <= 0.5 and mo2 == mo for t2, mo2 in poses) for t, mo in both_in) / max(1, len(both_in))
+        apart = y[-1][0] - x[-1][0]
+        print(f"  {name}: Host {x[0][0]:.1f}-{x[-1][0]:.1f} s, HP {x[0][1]} to {x[-1][1]}, along {x[-1][3]}; Client {y[0][0]:.1f}-{y[-1][0]:.1f} s, "
+              f"HP {y[-1][1]}, along {y[-1][3]}; left {apart:+.1f} s apart, same pose {same:.0%}", flush=True)
+        if abs(apart) > 1.5 or same < 0.8:
+            bad.append(f"{name} ({apart:+.1f} s, {same:.0%})")
+    fired = sum("we fired on sights" in l for l in host.since(m["A"]))
+    shown = sum("the other player's ship fired" in l and " fired 0 lasers" not in l for l in friend.since(m["B"]))
+    print(f"  the Host's laser volleys: {fired} fired, {shown} shown in the Client's game", flush=True)
+    stuck = stuck_hits(host.since(m["A"]))
+    print(f"  seconds a big enemy was 'hit' on every step with its HP standing still: {stuck}", flush=True)
+    if stuck:
+        bad.append(f"hits without damage for {stuck} s")
+    good = bool(set(a) & set(b)) and not bad and fired >= 5 and shown >= 0.9 * fired
+    if forced:  # the old version: it must show the report's fault
+        check(not good, f"[FORCED FAILURE CASE]: the old version parts the games ({'; '.join(bad) or 'enemies fine'}; volleys {shown} of {fired})")
+    else:
+        check(good, f"{len(set(a) & set(b))} big enemies the same in both games, lasers shown ({'; '.join(bad) or 'none apart'})")
+
+
+RUNS = {"main": (run_main, []), 
+        **{f"big_enemy{r}{'_old' * old}": (lambda c, r=r, old=old: run_big_enemy(c, r, bool(old)), ["KH2COOP_GUMMI_SHIP_TEST=1"]) for r in (2, 3) for old in (0, 1)}, "down": (run_down, ["KH2COOP_GOD=0"]), "lost": (run_lost, []),
         "silence_retry": (run_silence_retry, ["KH2COOP_GOD=0"]), "silence_clear": (run_silence_clear, ["KH2COOP_GOD=0"]),
         "silence_launch": (run_silence_launch, []),
         "shots": (run_shots, ["KH2COOP_GUMMI_SHIP_TEST=1"]),

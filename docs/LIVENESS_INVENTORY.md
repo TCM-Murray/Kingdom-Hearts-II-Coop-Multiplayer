@@ -110,6 +110,7 @@ every use, or the pointer is only compared.
 | g_flagHold (TODO 1.394) | the boss and its script's flag address | ptr + address + frame | R8+R5 (same frame) + R9 | PutFlagBack: the running script's actor compared, ReadAny before the write | the boss's next trap call, or the next frame | N |
 | g_combo[2] (TODO 1.394) | boss, its combo thread, our Sora or the copy | ptr + thread's +0x60 + epoch + frame | R8+R5 (kComboFrames, 2 s) + epoch | GrabSyncComboPlayer: running thread and asker compared, +0x60 read again; ComboVictim: the Sora compared with ours / PuppetCloneActor() now | its Sora's next combo capture, or dropped at a failed check | N |
 | the static `touched` in GrabSyncHolds (2026-12-27; TODO 1.287) | actors (the script's, the Sora it struck) | ptr + frame | R8+R5: `who` counts only in the same frame, for the same running script, and only if it is the copy or our Sora now | the 1/209 call | at the next 1/309 | N |
+| g_playerBody.from | actor (our old body as a die becomes another die or card, TODO 1.506) | ptr + frame | R8+R5 | BodyPending: only compared with the player's body; the game makes the new body before it frees the old (Ghidra) | once the state ran, or 60 frames | N |
 
 **shared_move.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -144,6 +145,8 @@ every use, or the pointer is only compared.
 | :437 g_toggles[].actor | actor | ptr | R8 | RepeatedCall :1657 | ring | N |
 | :421 g_hostStates[].key | actor offset or effect handle | u32 | R8; effect keys R3+R6 | at the state call | ring | N |
 | :1855 g_hiddenChecks[] | effect instance (research) | handle + part | R3+R6+R9 | the research loop | after one check | N |
+| g_digits[] | effects (a number's digit and its twin over the other Sora) + the boss actor (TODO 1.496) | handle + effect part + stamp | effects R3+R6, the twin R12+R6 (`live::TakeEffect`, `live::Unmoved`); boss R2 (`live::Listed`, `live::HolderHolds`) | DigitsFrame, each frame | EndDigitTwin: the digit ended, a room load, five numbers at once | N |
+| g_hostEffectBy[] | actor a host effect is bound to (TODO 1.496) | ptr + effect id | R8 | NoteDigit | the slot's next effect | N |
 
 **crowd_sync.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -183,6 +186,8 @@ every use, or the pointer is only compared.
 | :533 g_hostOnlyAttacks[] | attack objects (made by a host enemy's script in the friend's name) | ptr | R8+R7 | MotionMirrorHostOnly (HookCanHit, puppet.cpp HookApplyHit) | constructor hook HookAttackNew: made again at that address | N |
 | :1153 namedBar, :1188 logged[] (statics) | file place | ptr | R8 (+R5) | - | never | N |
 | g_reflect[].attack (2026-12-27) | attack handle | handle | R8: compared with the attack that struck | the barrier's hit | HookAttackNew, when that memory becomes an attack again | N |
+| g_ourProp | actor (the object our Limit made: Jack Sparrow's bird, TODO 1.501) | ptr + objId + stamp | R12 (`live::TakeActor` at the make; `live::Kept` at each use, `live::ActorStaying` before a read) | each frame of our Limit | the Limit's end | N |
+| g_theirProp | actor (that object, made here for the other player's Limit) | ptr + objId + stamp + room epoch | R12+R6 (`live::Kept`, and `live::ActorStaying` or `ActorValid` before a write) | TheirPropActor, HookMakeEffect | the Limit's end + 1 s, or another room epoch | N |
 
 **world_census.cpp**
 | name | kind | holds | rule | check | cleared | Try |
@@ -215,7 +220,7 @@ every use, or the pointer is only compared.
 |---|---|---|---|---|---|---|
 | :215 g_busy[] | actor (boss) | ptr + frame | R8+R5 | ReactionSyncBusy :1291 | never | N |
 | :236 g_hostUsed.boss, g_friendUsed.boss | actor | ptr + frame | R9+R5 | KeepUseWhileHeld (Model through `ReadAny`, 2026-12-22); ReactionSyncHitMark only compares it (R8, `GrabSyncCapturesCopy`, TODO 1.395) | never (set :694, :1039) | N |
-| :270 g_own | actor (NPC or enemy on its own brain) | ptr | R9 (log) + R5+R6 | ReactionSyncOwnBrain :1275 | :1450 | N |
+| :270 g_own (since 2026-12-28 only with `KH2COOP_FIELD_RC_LOCAL`; a Talk's NPC is g_talk) | actor (NPC or enemy on its own brain) | ptr | R9 (log) + R5+R6 | ReactionSyncOwnBrain :1275 | :1450 | N |
 | :513 g_kept[].actor | actor (boss) | ptr + epoch | R8+R6 | :540 | never | N |
 | :905 static listed | actor | ptr + frame | R8+R5 | :919 | never | N |
 | :257 g_atk.attack | attack object | handle + cmd + netId | R2+R6 (only an attack still in the game's attack list counts) | AttackFor :844 | never (the next offer) | N |
@@ -223,6 +228,7 @@ every use, or the pointer is only compared.
 | :741 g_atkWatch | attack object | handle | R8 | compared at the watch check | :791 | N |
 | :254 g_info, :380 g_copyLock, :1172 g_copySelf | target info: handles in our buffers that scripts read later (g_copySelf: the copy or, since TODO 1.416, the caster's aimed enemy from world sync's live list) | handle | R11 (scripts read them later with no check of ours; rebuilt at each use) | - | never | none |
 | :549 g_stock (TODO 1.393) | boss (kSoraStocks) and its team block | netId + instance + room epoch; the block is never held (TeamBlock :562 walks the team table at each use) | R6+R2 | StockOf :551, SoraStockFrame :599 (WorldSyncHostActor each frame) | SoraStockFrame: a new room epoch, or no kSoraStocks boss by that netId | N |
+| g_talk.with | actor (who our player talks to, TODO 1.504) | stamp | R12 (`live::TakeActor` at the press, `live::Kept` before every use) | TalkedTo: ReactionSyncOwnBrain, ReactionSyncTalkHolds (world_sync keeps it until the Talk ends) | the Talk's end + 2 s, gone, or another room epoch | N |
 
 **party_hud, menu_sora, target_row, watch, companion_sync, aggro**
 | name | kind | holds | rule | check | cleared | Try |
@@ -254,7 +260,7 @@ every use, or the pointer is only compared.
 | stand_in.cpp:97 g_blade, g_bladeHeld | weapon actor | ptr + objId + stamp | R2+R6 at every use, plus R12 (`live::Unmoved`, taken at its make; BladeOurs; your pick 2026-12-07) | InList + ObjId | Forget :215 | N |
 | stand_in.cpp:135 g_ourBike | actor (our bike) | ptr + objId | R9+R2+R6 | once a frame | Forget :215 | N |
 | stand_in.cpp g_copyHidden | actor (copy) | ptr | R8+R7 | compared | only while a copy is driven (:436, :540) | N |
-| stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride, copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |
+| stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride (the ship fight's bike too, TODO 1.50), copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |
 | mickey_sync.cpp:230 g_ourMickey | actor (our Mickey) | ptr | R7+R4; every other use R8 (no stamp: a static address, F17; TODO 8.15 step 4) | MickeySyncFrame :849, OurMickeyLeaves :396 | ForgetOurMickey :368 (:399) | N |
 | mickey_sync.cpp:231 g_loserSora, g_loserHeld | actor (our lying Sora) | ptr + stamp | R4+R12 at each use while our Mickey is out (HUD and camera sets, still under `__try`; menu owner); avatar_link's pose read R4 only (`*kKeptSora`, MickeyRescueSoraKept; ReadAt under `__try`); after his exit R12 or R4 (`*kPlayerPtr`) | LoserHeld at each use: a refusal takes it again while `*kKeptSora` names it | ForgetOurMickey | N |
 | mickey_sync.cpp:216 g_rescueSora, :241 g_handBackSora, g_handBackMickey | actor | ptr | R7+R4 (against the list head) | MickeyRescueSora :710, MickeyHandBackSora :717 | Reset :379 (:384), also once a frame when `live::ActorValid` says our lying Sora is gone (2026-12-24) | N (avatar_link reads them raw) |

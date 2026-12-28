@@ -29,6 +29,7 @@ from nav import Game  # noqa: E402
 
 TITLE_ROWS_LAYOUT = 0xB1D5D8  # u64: non-zero while the title menu is up (VERIFIED_OFFSETS 'Title menu state')
 TITLE_CURSOR = 0xB1D5E4       # s32: highlighted row (2 = LOAD (CO-OP))
+SAVE_LIST = 0xBEF650          # u64: the open save list (F1753)
 
 
 def wait_for(g, cond, timeout, what):
@@ -68,13 +69,31 @@ def open_save_list(g, coop=True):
     g.pad.run(["tap", "cross", "wait", "8000"])  # 'Checking PC for save data', then the save list
 
 
+def highlighted(g):
+    """The save the open list's cursor is on, as numbered on screen; None when it can't be read."""
+    try:
+        v = struct.unpack("<12h", peek.read(g.h, g.q(g.base + SAVE_LIST), 24))
+    except OSError:
+        return None
+    return (v[0] + v[9]) % v[11] + 1 if v[11] == 99 else None
+
+
 def load_slot(g, slot, expect=None, name=None, coop=True):
     """Load save <slot> (1-99) through LOAD (CO-OP), or LOAD with coop=False (the mod stays off; the game's own save
     file). The list opens on the last saved slot and stops at slots 1 and 99 (no wrap), so: hold to the nearer end,
-    then tap the rest (95 taps in a row lost some and opened the wrong save, 2026-11-10)."""
+    then tap the rest (95 taps in a row lost some and opened the wrong save, 2026-11-10), then put right what a busy PC
+    lost all the same (2026-12-28: saves 24 and 44 for 25 and 45)."""
     open_save_list(g, coop)
     hold, tap, taps = ("up", "down", slot - 1) if slot <= 50 else ("down", "up", 99 - slot)
     g.pad.run(["hold", hold, "8000", "wait", "500"] + ["tap", tap, "wait", "100"] * taps + ["wait", "500"])
+    for _ in range(20):
+        at = highlighted(g)
+        if at in (None, slot):
+            break
+        print(f"save list: on {at}, not {slot}: one more {'down' if at < slot else 'up'}")
+        g.pad.run(["tap", "down" if at < slot else "up", "wait", "400"])
+    else:
+        raise SystemExit(f"save list: could not reach save {slot} (on {highlighted(g)})")
     g.pad.run(["tap", "cross"])
     if expect:
         wait_for(g, lambda: g.room()[:2] == expect and g.sora(), 90, name or f"{expect[0]:02X}/{expect[1]:02X}")
