@@ -1,16 +1,15 @@
 # KH2 Co-op: master to-do list
 
-Last updated: 2026-12-27 (session 126: the crash in Minnie's escort found, twelve fixes built). What each session changed is in `MODLOG.md`.
+Last updated: 2026-12-28 (session 127: the fixes of the internal `0.1.2` built and benched). What each session changed is in `MODLOG.md`.
 
 This file is **the plan**: what's left, in what order, and what we're ignoring on purpose. `MODLOG.md` is the diary (what happened, with evidence), `VERIFIED_OFFSETS.md` the address book, `docs/DECISIONS.md` the rules we decided.
 
 ## What's next (2026-12-28)
 Next goal: the Beta. Only fixes until the second run is done, on `main` (0.1.1, 0.1.2 ...); then one branch per new feature, your pick first (0.2.0 ...). The rule is in `CLAUDE.md`; new ideas go under 'After the Alpha' in Parked.
-1. **`0.1.1` is the public version** (`v0.1.1`, build `da8dfeb8`). **`0.1.2` is internal** (your word, 2026-12-28): the test zip, build `38b1d3a3`, has 1.482 to 1.487, 5.55 and 5.54's log line, and more fixes join it until a soft lock, a crash or something as important calls for a public version. **Next: two PCs with it**, then the commits.
+1. **`0.1.1` is the public version** (`v0.1.1`, build `da8dfeb8`). **`0.1.2` is internal** (your word, 2026-12-28): the test zip, build `38b1d3a3`, has 1.482 to 1.487, 5.55 and a safer crash log, and more fixes join it until a soft lock, a crash or something as important calls for a public version. **Next: two PCs with it**, then the commits. Its patch notes, kept ready: `docs/PATCH_NOTES.md`.
 2. **On two PCs as you play on** (bench only so far): 1.468, 1.469, 1.479, 1.481, then 1.465, 1.472, 1.473, 1.475, 7.11; from 0.1.0: 1.464, 1.466, 1.467, 5.51, 1.462.
-3. **Your friend's other crash** (5.54) waits until it happens again (your word, 2026-12-27): then the new crash log's reason.
-4. **Then** installing by this repository's name in Mods Manager (your pick 2026-12-26; 7.10), then OpenKH's mod list. **Your picks:** what the Beta must have (my proposal: MODLOG 123's end), 1.306, 1.249, 5.21; and close these, which seem gone: 1.103, 1.125, 1.135, 1.231, 1.474.
-5. **The second run goes on, on two PCs,** at Agrabah 1 (Port Royal 1 and Halloween Town 1 done), with `docs/SECOND_RUN.md` beside you (the Mushrooms are under 'Optional fights'); both PCs on the `0.1.2` test zip, build `38b1d3a3`.
+3. **Then** installing by this repository's name in Mods Manager (your pick 2026-12-26; 7.10), then OpenKH's mod list. **Your picks:** what the Beta must have (my proposal: MODLOG 123's end), 1.306, 1.249, 5.21; and close these, which seem gone: 1.103, 1.125, 1.135, 1.231, 1.474.
+4. **The second run goes on, on two PCs,** at Agrabah 1 (Port Royal 1 and Halloween Town 1 done), with `docs/SECOND_RUN.md` beside you (the Mushrooms are under 'Optional fights'); both PCs on the `0.1.2` test zip, build `38b1d3a3`.
 
 ## The goal: what "playable" means
 Two players on two PCs play KH2FM **from Sora's first steps (right after the Roxas prologue) to the end of the final Xemnas fight**:
@@ -33,7 +32,7 @@ Two players on two PCs play KH2FM **from Sora's first steps (right after the Rox
 ## Where we are (2026-12-24)
 - **The story is beaten on two PCs, from Twilight Town to the final fight** (first run, done 2026-12-04), and all 13 Data Organization fights were played. The Prologue came with the second run.
 - **The second story run** looks for what broke since: Prologue to Halloween Town 1 played, Agrabah 1 is next. Its checklist: `docs/SECOND_RUN.md`; the route table: README.
-- **P0:** one open: 5.54 (the Host's game closed in Phil's training, cause unknown). Six are built and wait for two PCs: 1.468 (a freeze at Mickey's rescue in the Twin Lords fight), 1.469 (the Client stuck on the floor), 1.414 (a crash for the Host as an enemy lets go of the Client), 1.435 (the end list of a Gummi mission), 1.463 (a crash as an enemy loads during a Limit, Drive Form or summon) and 1.464 (a crash as one of you Drives during the other's Limit).
+- **P0:** none open. Six are built and wait for two PCs: 1.468 (a freeze at Mickey's rescue in the Twin Lords fight), 1.469 (the Client stuck on the floor), 1.414 (a crash for the Host as an enemy lets go of the Client), 1.435 (the end list of a Gummi mission), 1.463 (a crash as an enemy loads during a Limit, Drive Form or summon) and 1.464 (a crash as one of you Drives during the other's Limit).
 - **Biggest gaps (P1, open):** a ship shot down in a Gummi mission can leave the two saves with different results (5.2i); in the final ship fight the Client stays in the first stage (1.50); the Host's Limits freeze the enemies, the Client's don't (1.276); the link goes silent for some seconds now and then (1.152, 6.16); Atlantica's shared song (5.27, set aside).
 - **Built, waiting for two PCs:** the counts are in README.
 
@@ -705,7 +704,6 @@ A host kill is mirrored as a real kill in the friend's game, so each game drops 
 - [~] **5.51 P1. After Cerberus the Client was left in the Coliseum Foyer and the Host sat on black for 15 s** (your report, two PCs 2026-12-25; F1635). A skip runs through three rooms at once; the Client entered the second with the Host's newer story, where that room's scene counted as seen. **Built** (ecf7501), general: the Client keeps its own story in a room the Host has passed, comes in where the Host did, and goes to the Host by itself 0.5 s after a scene that led elsewhere. Bench `skip_passed` (this one and the scene before the 1000 Heartless) PASS, the version before FAILS. **Next:** two PCs: skip the scene after Cerberus.
 - [x] **5.52 P1. The co-op save file has a backup, and a power cut can't damage it** (your pick 2026-12-27, L2557). **Done** (c799984): each save is written to a copy that takes the file's name once it's whole; the saves from before each start of the game stay as `KHIIFM_WW.bak`. Two PCs 2026-12-27: both games kept theirs. The cut itself by bench: killed while saving, PASS.
 - [x] **5.53 P0. The game crashes in a Gummi mission, rarely** (the Host's game, two PCs 2026-12-27; in 0.1.0 too, in either game). The other player's hit was written to an enemy up to 2 frames gone, whose memory a new model has by then (F1683, F1685). **Done** (b2cc417): a hit counts only if the enemy moved in the frame just ended. Benches 2026-12-27: the old rule crashed at the same place, the new one didn't; closed on your word, as it is too rare to wait for.
-- [ ] **5.54 P0. The Host's game closed in Phil's training** (two PCs 2026-12-27, 12:19; once): it stood still for 3.2 s, then the graphics device was lost (L2580). Your friend gets AMD's driver box, only in this game; whether the driver or the mod is at fault isn't known. The crash log now writes the reason (F1686, 4dd4ce6). In 0.1.2 that line is the last one (built). **Next:** nothing until it happens again (your word, 2026-12-27); then that crash's log, and Windows' 'Sistema' log at that minute.
 - [~] **5.55 P1. A large Gummi enemy froze and vanished for the Client while the Host still fought it** (your report, two PCs 2026-12-27; F1695, F1700, F1704). The Client also saw few of the Host's lasers. **Built** (session 127): the Host decides its flinches and its place on its path, the Client's shots counted once. Bench, routes 2 and 3: same pose, every volley shown; the endless flinching of the first try is gone. **Next:** two PCs, then the commit.
 
 ---
