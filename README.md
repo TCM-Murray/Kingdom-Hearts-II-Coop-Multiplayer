@@ -109,13 +109,13 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 99 saves. Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Progress
-**Progress: about 84%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-28).
+**Progress: about 81%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-28).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 90 | 6 | 0 |
-| P1 (changes what happens) | 266 | 80 | 14 |
-| P2 (looks or sounds, or rare) | 101 | 39 | 58 |
+| P0 (blocks the start-to-finish run) | 90 | 6 | 4 |
+| P1 (changes what happens) | 266 | 80 | 29 |
+| P2 (looks or sounds, or rare) | 101 | 39 | 64 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
