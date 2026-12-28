@@ -1192,6 +1192,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1711 | Swings that hit nobody keep Sora's combo count (`actor+0xD74`) at 1, motion 151 each time. With Combo Master (ability 0x21B) switched on in Abilities it goes 1, 2, 3, 4 with motions 151, 153, 155, 154 (one early save, Roxas's body the same). | two-copy bench `chest_ability`, both players, watched | 2026-12-28 |
 | F1714 | When an attack meets a guard, `exe+0x3D61D0` draws the block spark (entry 11 or 12), turns Sora to the attack, pushes him off it (`exe+0x3D4960`, 200), plays motion 42 and sets `actor+0xD70` to 80, all in one call: every block has its spark, its push and 80 safe frames. | one-player bench, 8 blocks of 8; Ghidra | 2026-12-28 |
 | F1715 | The block's recoil is a shield too: the Keyblade's motion 42 carries attack 162 on frames 0 to 40, all around him (the guard's 161: 120 degrees). Another strike that meets it makes a bounce spark (entry 13), with no new block or push. | one-player bench, 2 of 8 blocks; motion and battle files | 2026-12-28 |
+| F1716 | A plain ground swing that meets an enemy's attack whose data `+0x14` is 1 ends like a block: the block spark (entry 11 or 12) and motion 42, though the swing's own `+0x13` is 0. The other attack's 0 or 2 gives the bounce spark (entry 13) instead. | bench logs, swings 151, 153, 154 into motion 42 (8 times); Ghidra | 2026-12-28 |
 
 ### RCs and grabs
 

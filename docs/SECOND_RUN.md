@@ -11,7 +11,7 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
   that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
-- [ ] Both have the `0.1.2` test zip, build `ee83ef82` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
+- [ ] Both have the `0.1.2` test zip, build `d217cf62` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
   that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
@@ -31,7 +31,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [x] The Start menu opens for both, and who leaves first waits (1.286).
 - [ ] Roxas looks right everywhere: forms, menus, costume worlds, close-ups (both) (3.30).
 - [ ] Hits show their sparks on Sora and on Roxas, in both games (1.304, 1.402).
-- [ ] With a zip newer than `ee83ef82`: every block by the Client shows its spark in both games and pushes them back, once (C) (1.489).
+- [ ] With the 0.1.2 test zip: every block by the Client shows its spark in both games and pushes them back, once (C) (1.489).
 - [ ] A Living Bone's Rodeo: only the rider steers it, and the rider is seen on its back (C) (1.266, 1.254).
 - [ ] A Game Over and Continue: companions there for both, no chest opened in the lost fight still open (1.391, 1.342).
 - [ ] The item and Cure target list shows the other player as the fourth row (3.17).
