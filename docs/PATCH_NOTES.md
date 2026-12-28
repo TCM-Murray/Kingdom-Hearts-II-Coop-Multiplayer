@@ -21,6 +21,7 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 - **Abilities in chests (randomizers):** When one player opens a chest with an ability in it, the other now learns it too. Before, they saw the "obtained" window but got a Potion. Abilities missed before this version don't come back. Playing with a randomizer isn't officially supported yet. <!-- 1.488, bench; GitHub issue 10 -->
 
 ## Fights
+- **Blocking:** Every block by the Client now shows its spark in both games and pushes them back. With the delay between the two games, some blocks had no spark and others no push. <!-- 1.489, bench -->
 - **Victory camera:** Now shows the same fighter first in both games: the one who landed the last hit. <!-- 1.487, bench -->
 - **Barbossa:** The Client's lock-on goes back to its usual reach when the darkness around the arena ends. <!-- 1.486, bench -->
 - **Genie Jafar:** The Client's lock-on now reaches as far as the Host's. <!-- 1.486, bench -->

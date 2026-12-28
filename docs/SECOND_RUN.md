@@ -31,6 +31,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [x] The Start menu opens for both, and who leaves first waits (1.286).
 - [ ] Roxas looks right everywhere: forms, menus, costume worlds, close-ups (both) (3.30).
 - [ ] Hits show their sparks on Sora and on Roxas, in both games (1.304, 1.402).
+- [ ] With a zip newer than `ee83ef82`: every block by the Client shows its spark in both games and pushes them back, once (C) (1.489).
 - [ ] A Living Bone's Rodeo: only the rider steers it, and the rider is seen on its back (C) (1.266, 1.254).
 - [ ] A Game Over and Continue: companions there for both, no chest opened in the lost fight still open (1.391, 1.342).
 - [ ] The item and Cure target list shows the other player as the fourth row (3.17).
