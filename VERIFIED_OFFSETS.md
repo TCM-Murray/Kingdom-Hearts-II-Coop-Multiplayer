@@ -2579,6 +2579,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1685 | A hit written to a Gummi enemy freed two frames before crashes the game at `exe+0x1BEB6C` (read of 0x23, r8 332F0004): the damage and the white flash (8.0, 0x41000000) land on a new model's draw commands. The crash of the two-PC run is this one. Fixed in our DLL. | two-copy bench late_hit_old, forced; same address and registers as the two-PC run | 2026-12-27 |
 | F1695 | A Gummi enemy's place (+0x08) can be in map units: past 150,000 from the centre on routes 2 and 3, where the ships' path goes past 280,000. Our DLL's limit of 100,000 drops the Host's word on such an enemy, and most laser targets. | two-PC run: 37 of the Host's 39 volleys never reached the Client's screen | 2026-12-28 |
 | F1700 | Gummi enemy 0x4C1: +0x470 bit 5 = hit in this step, bit 10 = it touched the ship; `*(enemy+0x460)` = its path, +0x1C how far along (up to 1,580,000 seen), +0x20 the raw value. With both marks and the path taken from the Host, the Client's copy kept the same pose and left with it. | two-copy bench, routes 2 and 3 | 2026-12-28 |
+| F1704 | A Gummi enemy's step (`exe+0x213370`) clears its hit mark (+0x470 bit 5) only while the flash timer (+0x454, f32) is above 0: a mark set without the flash stays, and every step counts as a hit. A hit with power 0 (attack +0x18) costs no HP but sets both. | Ghidra; two-copy bench, enemy 0x4C1 flinched for 27 s at the same HP | 2026-12-28 |
 ### Link, DLL runtime and crashes
 
 | # | Finding | How verified | Date |

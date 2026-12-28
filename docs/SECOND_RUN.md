@@ -11,6 +11,8 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
   that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
+- [ ] Both have the `0.1.2` test zip, build `38b1d3a3` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
+  that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
