@@ -20,6 +20,8 @@ void AggroAfterEffectBind(std::uintptr_t boss, std::uintptr_t onto, std::uint32_
 void AggroEffectEnded(std::uint32_t fxHandle, int index);
 // Host: the Sora a live bind of `boss` holds (above): 1 our Sora, 2 the friend's copy, 0 none.
 int AggroMarkedOf(std::uintptr_t boss);
+// Host: a script saved a copy of a target (1/131 trap_target_dup); `saved` is the call's answer (TODO 1.519).
+void AggroAfterTargetDup(std::uintptr_t maker, std::uint32_t saved);
 // Host: whom our enemy goes for now (world_sync.cpp sends it): 1 = our Sora, 2 = the friend's copy, 0 = neither / not
 // known. A boss: its current pick (the nearer player); others: their target slot.
 // The enemy's target rule now instead of at the next 10-frame sweep: the caller holds `enemy` live in this frame (an

@@ -39,6 +39,7 @@
 #include "downed.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
+#include "liveness.hpp"
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
 #include "scene_sync.hpp"
@@ -425,6 +426,33 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     if ((target == sora && !soraUp) || (target == copy && !copyUp)) ++g_offDowned;
 }
 
+// TODO 1.519 (your pick 2026-12-29): a target an enemy's script saved (1/131) follows DECISIONS row 160 too. Sephiroth aims
+// all 60 meteors, 10 s of them, with the one his Meteor thread saved at its start. By pool slot, the enemy that saved it:
+// 1/131 is the pool's only taker (L2618), so a slot used again is noted again.
+live::Held g_savedBy[game::kTargetSlots] = {};
+
+void RetargetSaved() {
+    const std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead), copy = PuppetCloneActor();
+    for (int i = 0; i < game::kTargetSlots; ++i) {
+        const std::uintptr_t by = g_savedBy[i].at;
+        if (!by) continue;
+        if (!live::Unmoved(g_savedBy[i])) {
+            g_savedBy[i] = {};
+            continue;
+        }
+        const int up = MissionUpSora(by);
+        auto* saved = reinterpret_cast<std::uint32_t*>(ExeBase() + game::kTargetPool + game::kTargetSize * i);
+        if (!up || !sora || DecodeHandle(saved[0]) != (up == 1 ? copy : sora)) continue;
+        saved[0] = reinterpret_cast<PFN_EncodeHandle>(ExeBase() + game::kEncodeHandle)(up == 1 ? sora : copy);
+        saved[1] = 0;
+        static std::uint32_t told = 0;
+        char model[33];
+        if (told++ < 60)
+            Log("aggro: %s's saved target (slot %d) goes from the downed player to %s (TODO 1.519)", Model(by, model), i,
+                up == 1 ? "our Sora" : "the copy");
+    }
+}
+
 void RetargetAll() {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t a = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
@@ -691,6 +719,12 @@ void AggroEffectEnded(std::uint32_t fxHandle, int index) {
 }
 
 int AggroMarkedOf(std::uintptr_t boss) { return g_bossNearest && AvatarLinkIsHost() ? LiveMark(boss) : 0; }
+
+void AggroAfterTargetDup(std::uintptr_t maker, std::uint32_t saved) {
+    const std::uintptr_t slot = DecodeHandle(saved), pool = ExeBase() + game::kTargetPool;
+    if (slot < pool || slot >= pool + game::kTargetSlots * game::kTargetSize) return;
+    g_savedBy[(slot - pool) / game::kTargetSize] = maker && Team(maker) == 2 ? live::TakeActor(maker) : live::Held {};
+}
 
 void AggroRetargetNow(std::uintptr_t enemy) {
     if (!g_realSetTarget || !(g_copyAggro || g_downedAggro) || !enemy) return;
@@ -1159,6 +1193,7 @@ void AggroFrame() {
     if ((g_copyAggro || g_downedAggro) && (g_frame % 10 == 0 || !AvatarLinkIsHost())) {
         __try {
             RetargetAll();
+            RetargetSaved();
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }

@@ -662,6 +662,7 @@ void Called(int k, std::uint64_t* args) {
     // after the game's call, args[0] its handle by then (aggro.cpp, TODO 1.370)
     const bool bindOther = name.table == 1 && name.index == 149 && AvatarLinkIsHost();
     const std::uintptr_t paxBy = name.table == 1 && name.index == 138 ? ScriptActor() : 0;  // for after the call (TODO 1.518)
+    const bool savedTarget = name.table == 1 && name.index == 131 && AvatarLinkIsHost();  // for after the call (TODO 1.519)
     // trap_damage_is_reaction (2/8): its hit, for after the game's call (PuppetQuietHitReaction, TODO 1.257 case B)
     bool isReaction = name.table == 2 && name.index == 8;
     std::uint64_t reactionHit = isReaction ? args[0] : 0;
@@ -697,6 +698,7 @@ void Called(int k, std::uint64_t* args) {
             args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept
         if (barrier) MotionMirrorReflectCount(barrier, args);
         if (paxBy) MotionMirrorAfterPaxStart(paxBy, at);
+        if (savedTarget) AggroAfterTargetDup(ScriptActor(), static_cast<std::uint32_t>(args[0]));
         return;
     }
     std::uint64_t in[16];
@@ -730,6 +732,7 @@ void Called(int k, std::uint64_t* args) {
         args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept (as above)
     if (barrier) MotionMirrorReflectCount(barrier, args);
     if (paxBy) MotionMirrorAfterPaxStart(paxBy, at);
+    if (savedTarget) AggroAfterTargetDup(ScriptActor(), static_cast<std::uint32_t>(args[0]));
     if (mirror) WorldMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (limitFx) MotionMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (unsent) LogUnsent(k, owner, in, argc);
