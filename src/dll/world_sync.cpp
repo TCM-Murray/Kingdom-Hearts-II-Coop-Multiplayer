@@ -1482,6 +1482,7 @@ struct PendingClaim {
     std::uint8_t stat;      // the HP channel: 0 the main bar, 1 to 31 a boss part
     float revenge;          // a HitClaim: the friend's revenge multiplier
     std::int32_t taken;     // a HitClaim on an enemy with HP: its cost when it takes HP only
+    bool heard;             // the mission was told of it, or never is: a summon's or Limit partner's hit (TODO 1.497)
 };
 // A claim waits for its enemy's next update here; one whose enemy is gone (left, recycled) never got it and stayed, and
 // at 32 every new claim was refused: the friend's hits did nothing from 23:27 on (two PCs 2026-10-30, the 1000 Heartless).
@@ -1563,7 +1564,9 @@ void ApplyPartClaim(LocalEnemy& le, const PendingClaim& c) {
         reinterpret_cast<PFN_RecordAttacker>(ExeBase() + game::kRecordAttacker)(le.actor, copy);
         g_recordingClaim = false;
     }
-    bool told = PuppetTellScriptHit(le.actor, damage, c.stat);
+    const std::uintptr_t actor = le.actor;
+    bool told = PuppetTellScriptHit(actor, damage, c.stat);
+    if (!c.heard) PuppetTellMissionHit(actor, damage, c.stat);
     if (++g_partClaims <= 60)
         Log("world: friend hit our#%u %s part %u for %d: HP %d -> %d; its scripts %s", le.netId, model, c.stat, c.damage,
             before, after, told ? "told" : "NOT told");
@@ -1619,6 +1622,7 @@ void ApplyClaims(LocalEnemy& le) {
                 Log("world: friend hit our#%u %s for %d dropped: %s; %s", le.netId, model, g_claims[i].damage, gone,
                     detail);
             damage = 0;
+            g_claims[i].heard = true;  // no hit: nothing to tell the mission
         }
         // Not on one our kill grant paid already (a combo's second hit on a Mushroom's copy dying with HP left): the game
         // takes nothing from a dead one, our cache said 0, and SameEnemy took it for a new enemy: the friend made another
@@ -1637,6 +1641,7 @@ void ApplyClaims(LocalEnemy& le) {
             Log("world: friend hit our#%u %s for %d: HP %d -> %d", le.netId, Model(le.objId), g_claims[i].damage,
                 before, after);
         }
+        if (before > 0 && !le.died && !g_claims[i].heard) PuppetTellMissionHit(le.actor, damage, 0);  // TODO 1.497
         g_claims[i] = g_claims[--g_claimCount];
     }
 }
@@ -2393,7 +2398,8 @@ void WorldSyncOnClaim(const char* buf, int n) {
     float revenge = hc.revenge >= 0.0f ? (std::min)(hc.revenge, kRevengeMultMax) : 1.0f;  // the other PC's word; NaN = 1
     std::uint32_t runGap = 0;
     std::uint64_t due = hit ? HitDue(hc.frame, &runGap) : 0;
-    g_claims[g_claimCount] = {c.netId, c.damage, c.react, g_frame, hit, hc.info, hc.shape, {}, due, runGap, c.stat, revenge, hc.taken};
+    g_claims[g_claimCount] = {c.netId, c.damage, c.react, g_frame, hit, hc.info, hc.shape, {}, due, runGap,
+                               c.stat, revenge, hc.taken, !hit};
     std::memcpy(g_claims[g_claimCount++].attack, hc.attack, sizeof(hc.attack));
 }
 
@@ -2439,7 +2445,7 @@ bool NotHittable(std::uintptr_t actor) {
     return (dead & 4) || (f120 & 8) || !entity || (ReadAny(entity, &first) && first <= 0);
 }
 
-bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
+bool PlayEnemyHit(LocalEnemy& le, PendingClaim& c, const char* gone) {
     // `le` points into g_enemies: if the hit handler frees the enemy, the free's swap-remove moves another entry (or
     // leaves the dead one) there, so after the handler only these locals are read and the entry is looked up again.
     const std::uintptr_t actor = le.actor;
@@ -2477,6 +2483,8 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
                 g_recordingClaim = false;
             }
             told = PuppetTellScriptHit(actor, 0, stat, c.attack, &c.shape, c.info & ~0xFF00u);
+            PuppetTellMissionHit(actor, 0, stat, c.attack, &c.shape, c.info & ~0xFF00u);
+            c.heard = true;
         }
         if (g_hitsHpOnly < 60)
             Log("world: friend hit our#%u %s for %d: takes HP only, %d (its sheet gives element %u a zero rate here: the "
@@ -2516,6 +2524,7 @@ bool PlayEnemyHit(LocalEnemy& le, const PendingClaim& c, const char* gone) {
     bool played = PuppetPlayHit(actor, damage, c.info, c.shape, c.attack, c.revenge, &out, holds == 1 && !g_testLoudHeld);
     g_playingHit = g_recordingClaim = false;
     if (!out.applied) {
+        c.heard = played && (status >> 13 & 1);  // the one early exit that still tells the mission (L2046)
         if (g_hitsHpOnly < 60)
             Log("world: friend hit our#%u %s for %d: takes HP only, %d (%s%s), its motion %d", netId, model, c.damage, c.taken,
                 played ? "the game's hit handler left before the damage: " : "not played: no copy or no class entry",
@@ -2572,7 +2581,10 @@ void PlayHitClaims() {
         const char* gone = ScriptGone(actor, why, sizeof(why));
         bool noStats = !ReadAt<std::uintptr_t>(actor + game::kActorStats);
         if (!noStats) {  // an enemy with HP (step 2); with the switch off here its damage still counts
-            if ((g_playHits && PlayEnemyHit(*le, c, gone)) || c.taken <= 0) {  // played, or the friend's game took none
+            const bool died = le->died;
+            const bool whole = g_playHits && PlayEnemyHit(*le, c, gone);
+            if (whole || c.taken <= 0) {  // played, or the friend's game took none
+                if (!whole && !died && !c.heard) PuppetTellMissionHit(actor, 0, static_cast<int>(c.info & 0xFF));
                 g_claims[i] = g_claims[--g_claimCount];
             } else {
                 c.hit = false;

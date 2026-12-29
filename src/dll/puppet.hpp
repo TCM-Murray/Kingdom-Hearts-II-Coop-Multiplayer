@@ -112,6 +112,12 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
 // 1.277), as the game's hit handler does after its own damage. `stat` = the HP channel that was hit.
 bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData = nullptr,
                          const HitShape* shape = nullptr, std::uint32_t info = 0);  // attackData: TODO 1.417
+// Host (TODO 1.497): tells the mission of a hit of the friend's that no hit handler of ours told it of (it took HP only, or
+// none), as that handler does last. The mission's answers to it count: hits, gauges.
+void PuppetTellMissionHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData = nullptr,
+                          const HitShape* shape = nullptr, std::uint32_t info = 0);
+// Host, after a trap_sysobj_player (1/3) of a script with no actor: a mission hearing of the friend's hit gets the copy.
+void PuppetMissionPlayer(std::uint64_t* answer);
 void PuppetClearMovement(std::uintptr_t actor);  // its velocity, carried and acceleration terms zeroed
 std::uintptr_t PuppetCloneActor();
 // Whether the script thread running now got this actor, the copy, from an empty party slot (1/93) this very frame.

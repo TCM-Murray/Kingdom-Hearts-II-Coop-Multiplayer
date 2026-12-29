@@ -628,6 +628,8 @@ void Called(int k, std::uint64_t* args) {
     // 1/3 trap_sysobj_player: for a Light Cycle enemy that rides with the other player, their cycle (after: args[0]
     // is the answer by then, TODO 1.274)
     const std::uintptr_t whoAsks = name.table == 1 && name.index == 3 ? ScriptActor() : 0;
+    // ... and for a script with no actor, a mission's, that hears of the friend's hit: the copy (TODO 1.497)
+    const bool missionAsks = name.table == 1 && name.index == 3 && !whoAsks;
     if (whoAsks) PuppetPartyAskOver();  // what it asks next is about the player, not a party member (Zexion's target)
     // 1/34 trap_event_is_exec on the host: 'yes' to a script whose scene camera plays in the friend's game (TODO 1.354)
     const std::uintptr_t eventAsker = name.table == 1 && name.index == 34 && AvatarLinkIsHost() ? ScriptActor() : 0;
@@ -674,6 +676,7 @@ void Called(int k, std::uint64_t* args) {
         if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
         if (whoAsks)
             StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args), PuppetHookedPlayer(whoAsks, args);
+        if (missionAsks) PuppetMissionPlayer(args);
         if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
         if (formAsk) GrabSyncAfterFormAsk(args);
         if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);
@@ -705,6 +708,7 @@ void Called(int k, std::uint64_t* args) {
     if (padRead) PuppetAfterPadRead(padThread, name.index == 81, padBit, args);
     if (whoAsks)
         StandInSharePlayer(whoAsks, args), GrabSyncComboPlayer(whoAsks, args), PuppetHookedPlayer(whoAsks, args);
+    if (missionAsks) PuppetMissionPlayer(args);
     if (eventAsker) GrabSyncAfterEventAsk(eventAsker, args);
     if (formAsk) GrabSyncAfterFormAsk(args);
     if (hideFxOf) WorldMirrorHideEffect(hideFxOf, args[0]);

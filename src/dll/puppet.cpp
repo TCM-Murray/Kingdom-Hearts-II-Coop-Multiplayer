@@ -2747,6 +2747,21 @@ std::uintptr_t __fastcall HookThreadInit(std::uintptr_t thread, std::uintptr_t p
 
 std::uint64_t ScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count, std::uint64_t fifth);
 
+// ---- A mission that counts the player's hits (TODO 1.497, F1729) ----
+// The hit handler's last step tells the area's unit scripts, the mission's among them (event 6: the actor, the hit; L2045).
+// The fights that end after a number of hits count one whose attacker is 'the player' (1/130 with 1/3), our Sora alone. So
+// while a mission hears of a hit of the friend's, its player is that hit's attacker, the copy: both players' hits add up.
+constexpr std::uintptr_t kMissionHit = 0x3F47B0;  // (actor, hit)
+const std::uint8_t* g_friendHit = nullptr;  // the stand-in record of the friend's hit, while we play or tell it
+bool g_missionHears = false;                // its event 6 runs in a script with no actor
+std::uint32_t g_missionAsks = 0;
+
+bool MissionHears(std::uintptr_t script, int event, const std::uint64_t* args, int count) {
+    std::uintptr_t owner = 0;
+    return g_friendHit && event == 6 && count == 2 && ReadAny(script + game::kThreadOwner, &owner) && !owner &&
+           DecodeHandle(static_cast<std::uint32_t>(args[1])) == reinterpret_cast<std::uintptr_t>(g_friendHit);
+}
+
 std::uint64_t __fastcall HookScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count,
                                         std::uint64_t fifth) {
     if (g_skipEnemyCallbacks && (event == 0x11 ? g_skipEnemyCallbacks & 1 : event == 0x10 ? g_skipEnemyCallbacks & 2 : 0)) {
@@ -2759,7 +2774,10 @@ std::uint64_t __fastcall HookScriptEvent(std::uintptr_t script, int event, std::
         }
     }
     WorldCensusScriptEventBegin(event);  // where a script call ran from: the census, and the host's rule B tag (TODO 1.322)
+    const bool outer = g_missionHears;
+    g_missionHears = MissionHears(script, event, args, count);  // off again in an event started inside it
     std::uint64_t result = ScriptEvent(script, event, args, count, fifth);
+    g_missionHears = outer;
     WorldCensusScriptEventEnd();
     return result;
 }
@@ -3765,7 +3783,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
             }
             std::uint32_t told = g_tells[kTellMain];
             g_replayShape = &shape;
-            g_replayHit = g_playHit;
+            g_replayHit = g_friendHit = g_playHit;
             g_quietPlayed = quiet ? reinterpret_cast<std::uintptr_t>(g_playHit) : 0;
             reinterpret_cast<PFN_PlayerReaction>(fn)(reinterpret_cast<void*>(cls), actor, g_playHit);
             ok = true;
@@ -3780,11 +3798,31 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     g_replayShape = nullptr;
-    g_replayHit = nullptr;
+    g_replayHit = g_friendHit = nullptr;
+    g_missionHears = false;
     g_quietPlayed = 0;
     // Also after a fault later in the handler: the game's hit apply marks the record once it took the HP.
     if (out) out->applied = built && (*reinterpret_cast<const std::uint32_t*>(g_playHit + 0x18) & 2) != 0;
     return ok;
+}
+
+// The stand-in record of a hit that is told, not played (the two tells below): the copy as its attacker.
+static void BuildToldHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData, const HitShape* shape,
+                         std::uint32_t info) {
+    auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
+    std::uint32_t copy = handle(g_clone);
+    const HitShape none{};
+    BuildHit(g_playHit, actor, damage, kHitInfoValid | (attackData ? info : static_cast<std::uint32_t>(stat)),
+             shape ? *shape : none);
+    std::memset(g_playAttack, 0, sizeof(g_playAttack));
+    std::memset(g_playAttackData, 0, sizeof(g_playAttackData));
+    if (attackData) std::memcpy(g_playAttackData, attackData, 0x30);
+    *reinterpret_cast<std::uint32_t*>(g_playAttack + 0xC) = copy;
+    *reinterpret_cast<std::uint32_t*>(g_playAttack + 0x10) = copy;
+    *reinterpret_cast<std::uint32_t*>(g_playHit + 0x10) = copy;
+    *reinterpret_cast<std::uint32_t*>(g_playHit + 0x18) |= attackData ? 2u | 4u : 2u;
+    *reinterpret_cast<std::uint32_t*>(g_playHit + 0x1C) = handle(reinterpret_cast<std::uintptr_t>(g_playAttack));
+    *reinterpret_cast<std::uint32_t*>(g_playHit + 0x20) = handle(reinterpret_cast<std::uintptr_t>(g_playAttackData));
 }
 
 // The end of the game's hit handler (exe+0x410D60, L347), for a hit whose damage we applied ourselves: the running
@@ -3804,19 +3842,7 @@ bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat, const std::
         std::uintptr_t script = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorMainScript);
         if (script) {  // the game's own check: no main script, nothing told
             auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
-            std::uint32_t copy = handle(g_clone);
-            const HitShape none{};
-            BuildHit(g_playHit, actor, damage,
-                     kHitInfoValid | (attackData ? info : static_cast<std::uint32_t>(stat)), shape ? *shape : none);
-            std::memset(g_playAttack, 0, sizeof(g_playAttack));
-            std::memset(g_playAttackData, 0, sizeof(g_playAttackData));
-            if (attackData) std::memcpy(g_playAttackData, attackData, 0x30);
-            *reinterpret_cast<std::uint32_t*>(g_playAttack + 0xC) = copy;
-            *reinterpret_cast<std::uint32_t*>(g_playAttack + 0x10) = copy;
-            *reinterpret_cast<std::uint32_t*>(g_playHit + 0x10) = copy;
-            *reinterpret_cast<std::uint32_t*>(g_playHit + 0x18) |= attackData ? 2u | 4u : 2u;
-            *reinterpret_cast<std::uint32_t*>(g_playHit + 0x1C) = handle(reinterpret_cast<std::uintptr_t>(g_playAttack));
-            *reinterpret_cast<std::uint32_t*>(g_playHit + 0x20) = handle(reinterpret_cast<std::uintptr_t>(g_playAttackData));
+            BuildToldHit(actor, damage, stat, attackData, shape, info);
             reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uint8_t*)>(ExeBase() + kActScriptHit)(
                 actor + game::kActorActScript, g_playHit);
             std::uint64_t arg = 0x52444140ull << 32 | handle(reinterpret_cast<std::uintptr_t>(g_playHit));  // '@ADR'
@@ -3827,6 +3853,29 @@ bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat, const std::
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     return ok;
+}
+
+void PuppetTellMissionHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData, const HitShape* shape,
+                          std::uint32_t info) {
+    // The actor still in the game's list (its own script may have heard of the hit first), and a copy to be the attacker.
+    if (!live::Listed(actor) || !g_clone || !CopyHeld("the mission's hit tell")) return;
+    __try {
+        BuildToldHit(actor, damage, stat, attackData, shape, info);
+        g_friendHit = g_playHit;
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, const std::uint8_t*)>(ExeBase() + kMissionHit)(actor, g_playHit);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    g_friendHit = nullptr;
+    g_missionHears = false;
+}
+
+void PuppetMissionPlayer(std::uint64_t* answer) {
+    if (!g_missionHears) return;
+    // The attacker's handle as the record has it (+0x10); the answer's type tag kept.
+    *answer = (*answer & 0xFFFFFFFF00000000ull) | *reinterpret_cast<const std::uint32_t*>(g_friendHit + 0x10);
+    if (++g_missionAsks <= 20 || g_missionAsks % 50 == 0)
+        Log("puppet: the mission asks who the player is on the friend's hit: told the copy, its attacker (%u so far) (TODO "
+            "1.497)", g_missionAsks);
 }
 
 // Our Sora's variant: the one its motion controller plays (+0x30, its entry at +0x2C; L2138), never worked out again
