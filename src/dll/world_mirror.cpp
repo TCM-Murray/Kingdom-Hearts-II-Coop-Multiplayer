@@ -184,6 +184,9 @@ Kind KindOf(int table, int index) {
             // trap_bg_set_animation_speed (exe+0x1626B0(2, speed), L2031): the room's own animations. Hostile Program's
             // Freeze sets 0 with its stop-all below, and 1 at its end (F821)
             case 326:
+            // trap_status_set_lockon_ratio (ratio; exe+0x4308D0): the player's lock-on range. The enemy behind the dark in
+            // Barbossa's fight cuts it and Barbossa puts it back as it dies; the friend's enemies run no script (TODO 1.486)
+            case 250:
                 return kRoom;
             // trap_light_create / set_flag / set_color / fadeout / fadein (Final Xemnas, Larxene)
             case 181: case 182: case 183: case 184: case 251:
