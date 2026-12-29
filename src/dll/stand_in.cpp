@@ -226,6 +226,10 @@ bool FadeBack(std::uintptr_t copy, const char* who) {
     return true;
 }
 
+constexpr std::int32_t kDashMotion = 154;  // the map ship's Dash (F764)
+bool g_dashShown = false;
+live::Held g_dashFx {};  // made on the stand-in's own holder, given up with it (Forget)
+
 void Forget() {
     g_body = 0;
     g_part = g_blade = 0;
@@ -237,6 +241,8 @@ void Forget() {
     g_failedObj = 0;
     g_shipPlace = false;
     g_shipFx = g_shipFxTried = false;  // the load frees the actor, its holder with it
+    g_dashShown = false;
+    g_dashFx = {};
     g_partFx = g_partFxTried = g_partFxMade = false;
     g_ourBike = 0;
     g_copyRide = g_ourRide = g_rideCopy = 0;  // the load frees the copy's ride with the room
@@ -840,6 +846,25 @@ bool StandInRidesAlong(std::uintptr_t passenger, float shift[3]) {
     return true;
 }
 
+// The other player's Dash light. No frame event of its motion: the game's Dash action makes effect 1 as it starts (exe+0x3F1F30)
+// and stops it as it ends (exe+0x3F1EC0), and the stand-in only plays the motion (TODO 5.61). Called in its own update.
+void DashLight(std::uintptr_t ship) {
+    const bool dash = g_shipMotion == kDashMotion && g_shipFx;
+    if (dash == g_dashShown) return;
+    g_dashShown = dash;
+    if (dash) {
+        using PFN_EffectStart = std::uint64_t(__fastcall*)(std::uintptr_t, std::uint64_t, std::uint64_t, std::uint32_t, std::uintptr_t);
+        const std::uintptr_t fx = reinterpret_cast<PFN_EffectStart>(ExeBase() + game::kEffectStart)(ship, 1, 1, 0, 0);
+        g_dashFx = fx ? live::TakeEffect(fx) : live::Held{};
+        if (static int logs = 0; logs++ < 20) Log("stand-in: the other player's ship's Dash light: %s", fx ? "made" : "NOT made");
+        return;
+    }
+    std::uintptr_t part = 0;
+    if (live::SameEffect(g_dashFx) && ReadAny(g_dashFx.at + 0x30, &part) && part)
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kStopEffect)(g_dashFx.at);
+    g_dashFx = {};
+}
+
 void StandInAfterUpdate(std::uintptr_t actor) {
     if (g_rideCopy && g_copyRide && actor && actor == g_copyRide) PlaceCopyRide();  // over its own rebuild
     // The stand-in's bike: placed where its rider is and facing its way, after its own update, as the rider is. The
@@ -893,6 +918,7 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     if (!ReadAny(ExeBase() + game::kListHead, &ours) || !ours || ObjId(ours) != g_bodyObj) return;
     PlayFrom(actor, ours, g_shipMotion, g_shipBlend, g_shipFxTried, g_shipFx, g_shipCaptures,
              g_bodyObj == kLightCycle || g_bodyObj == kSidecar ? "rider" : "ship");
+    if (g_bodyObj != kLightCycle && g_bodyObj != kSidecar) DashLight(actor);
 }
 
 // The Light Cycle's enemies (the Magnum Loaders) ride beside the player their script asks for each frame
