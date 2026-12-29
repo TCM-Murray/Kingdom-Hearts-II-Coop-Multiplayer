@@ -1236,6 +1236,7 @@ std::uint64_t __fastcall HookCmdExecute(std::uintptr_t menu, const std::uint16_t
         Log("menu: command %#x (type %#x) refused: our Limit waits for the host's answer", command[0], command[1]);
         return 0;
     }
+    if (command && ReactionSyncKeepsPress(command[0])) return 0;
     // An RC that starts a challenge for both: refused until both players pressed it (TODO 1.462).
     if (command && info && SceneSyncHoldStartRc(command[0], info)) return 0;
     std::uint64_t result = g_realCmdExecute(menu, command, info);

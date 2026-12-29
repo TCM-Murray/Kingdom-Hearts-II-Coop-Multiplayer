@@ -163,7 +163,7 @@ struct Packet {
     std::uint32_t seq;
     std::uint16_t netId;     // the host's number for the boss (world_sync.cpp)
     std::uint16_t instance;  // the host's room instance
-    std::uint16_t call;      // offer and end: 237 (cmds = the four top commands) or 165 (cmds = slot, command, flag, 1 = an attack's)
+    std::uint16_t call;      // offer and end: 237 (cmds = the four top commands) or 165 (cmds = slot, command, flag, 1 = an attack's; kStock)
     std::uint16_t cmds[4];   // offer: as above; use: [0] = the command used, [1] = 1 from the friend's own list (2: and its target info names an attack of its game), [3] = 1 its Sora's motion offered it
     std::uint32_t offer;     // offer and end: its number (new when its source starts or changes it); use: the number of the offer that listed the command (0 = none)
     float at[3];             // offer: the place of the attack carrying it (its +0xE4), else 0
@@ -322,6 +322,10 @@ bool Offers(const Offer& o, std::uint16_t cmd) {
         if (c && c == cmd) return true;
     return false;
 }
+
+// cmds[3] of a kSoraStocks boss's spending RC. Its button stays up while the friend has a count, as in the one-player game
+// (F1761; your word 2026-12-29, TODO 1.517). kStockWait: our own holds him, so the friend's presses wait in its menu.
+constexpr std::uint16_t kStock = 2, kStockWait = 3;
 
 void Send(Kind kind, std::uint16_t netId, std::uint16_t instance, std::uint16_t call, const std::uint16_t* cmds,
           std::uint32_t offer = 0, const float* at = nullptr) {
@@ -1016,7 +1020,7 @@ void PlaceRcIcon(std::uintptr_t menu) {
         (attack && DecodeHandle(attack)) || !ReadAny(rc + 0x32, &cmd))
         return;
     for (const Offer& o : g_offers) {
-        if (!o.no || o.ended || o.used || o.call != 165 || !o.cmds[3] || o.cmds[1] != cmd ||
+        if (!o.no || o.ended || o.used || o.call != 165 || o.cmds[3] != 1 || o.cmds[1] != cmd ||
             g_frame - o.frame > kOfferCapFrames || WorldSyncBoundActor(o.netId, o.instance) != DecodeHandle(boss))
             continue;
         if (!std::isfinite(o.at[0]) || !std::isfinite(o.at[1]) || !std::isfinite(o.at[2])) return;
@@ -1126,6 +1130,13 @@ void NoteCopyWindow() {
     g_copyWin.chain = chain;
 }
 
+// Host: our own press on this boss came first and a script still holds our Sora after it (or did a moment ago): the friend's
+// isn't run ('the first press wins'), unless the command is both players' own or he is in the friend's book.
+bool OurPressFirst(std::uintptr_t boss, std::uint32_t cmd) {
+    return boss && g_hostUsed.boss == boss && g_hostUsed.held && g_frame - g_hostUsed.frame <= kUseFrames &&
+           !ForBothPlayers(boss, cmd) && BookOwner(boss) != 2;
+}
+
 void RunUse() {
     g_use.pending = false;
     // netId 0: a press sent by spawn serial (kHostRcs). The game's own search of its actor list at this moment, and
@@ -1221,8 +1232,7 @@ void RunUse() {
         return;
     }
     KeepUseWhileHeld(g_hostUsed, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");  // same frame (above)
-    bool ourFirst = boss && g_hostUsed.boss == boss && g_hostUsed.held && g_frame - g_hostUsed.frame <= kUseFrames &&
-                    !ForBothPlayers(boss, g_use.cmd) && BookOwner(boss) != 2;
+    const bool ourFirst = OurPressFirst(boss, g_use.cmd);
     if (!boss || !copy || !offered || ourFirst) {
         if (ourFirst) ++g_firstPressDrops;
         if (boss && copy && tooOld) ++g_lateRefused;
@@ -1349,6 +1359,15 @@ void RunUse() {
         Log("reaction sync: the friend's command %u on %s not run: %s", g_use.cmd, Model(boss),
             atk ? "its offer's attack is gone, and no other attack of this boss carries it"
                 : "its press named an attack of its own game, and no live attack of ours carries it (TODO 1.381)");
+        return;
+    }
+    // A Jump pressed again before the friend sees its Sora leave the ground: the script started the same leap (252) anew, two Jumps
+    // for one flight (one PC 2026-12-07). In the flight (253) it chains. Refused unspent.
+    if (const SoraStockRow* row = SoraStockRowOf(boss);
+        row && g_use.cmd == row->spend && motion == 252 && GrabSyncCapturesCopy(boss)) {
+        ++g_usesRefused;
+        Log("reaction sync: the friend's command %u on %s not run: its Sora still leaps from the last one (TODO 1.517)", g_use.cmd,
+            Model(boss));
         return;
     }
     if (!StockUse(boss, g_use.cmd, 1, false)) {  // a kSoraStocks spend with none of the friend's own (TODO 1.393)
@@ -1771,8 +1790,10 @@ void SoraStockOffer(std::uintptr_t boss, const std::uint64_t* args) {
     std::uint16_t instance = 0;
     const std::uint16_t netId = WorldSyncNetIdOf(boss, &instance);
     if (theirs <= 0 || !netId) return;
+    // While our own holds him the presses wait there: each one sent would be refused, and still drop his hits on the friend.
+    const std::uint16_t state = OurPressFirst(boss, static_cast<std::uint16_t>(args[1])) ? kStockWait : kStock;
     const std::uint16_t cmds[4] = {static_cast<std::uint16_t>(args[0]), static_cast<std::uint16_t>(args[1]),
-                                   static_cast<std::uint16_t>(theirs), 0};
+                                   static_cast<std::uint16_t>(theirs), state};
     ++g_held;
     if (NoteOffer(netId, instance, 165, cmds, 0, g_offersSent) && s->logs++ < 80)
         Log("reaction sync: %s (host#%u) offers command %u: ours with %d, the friend's with %d (kSoraStocks, offer #%u)",
@@ -1869,6 +1890,24 @@ bool ReactionSyncHoldsUs(std::uint16_t netId, std::uint16_t instance) {
            (GrabSyncOurSoraHeldBy(netId, instance) ||
             (netId == g_ourUseNet && instance == g_ourUseInst &&
              GetTickCount64() - g_ourUseMs < (LateFrames() + kPressLateFrames) * 1000 / 60));
+}
+
+bool ReactionSyncKeepsPress(std::uint16_t cmd) {
+    if (!g_on || g_host) return false;
+    // The host's game leaps in the frame of the press and refuses the next ones; our Sora leaps a round trip later. Always
+    // shorter than the 1.34 s to the next Jump (F1761).
+    const bool sent = g_mashCmd == cmd && GetTickCount64() - g_ourUseMs < (LateFrames() + kPressLateFrames) * 1000 / 60;
+    for (const Offer& o : g_offers) {
+        if (!o.no || o.call != 165 || o.cmds[3] < kStock || o.cmds[1] != cmd || g_frame - o.frame > kOfferCapFrames ||
+            (!sent && o.cmds[3] != kStockWait))
+            continue;
+        static int logs = 0;
+        if (logs++ < 80)
+            Log("reaction sync: our command %u refused here, its count kept: %s (kSoraStocks, offer #%u)", cmd,
+                sent ? "our last one is on its way" : "the host's own holds him", o.no);
+        return true;
+    }
+    return false;
 }
 
 bool ReactionSyncOurUseWaits(std::uint32_t mark) {

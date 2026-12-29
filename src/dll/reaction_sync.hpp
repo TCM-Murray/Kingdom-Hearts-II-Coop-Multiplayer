@@ -36,6 +36,8 @@ int ReactionSyncRcUser(std::uintptr_t boss);
 bool ReactionSyncBothPressNow(std::uintptr_t boss, int player);
 // Friend: this field object, bound to the host's, runs its own brain now (our press of its reaction command).
 bool ReactionSyncOwnBrain(std::uintptr_t actor);
+// Friend: a counted RC (Xaldin's Jump) whose button is up but can't run now: refused in our menu, nothing sent or spent.
+bool ReactionSyncKeepsPress(std::uint16_t cmd);
 // Friend: we sent an RC use of ours to the host in the last 0.4 s: a hit on our Sora now came after the press, which
 // in one-player play has its user already (puppet.cpp: no reaction, no HP; TODO 1.279). Not for a host hit whose
 // mark (ReactionSyncHitMark) says the host had run a press of our mash before it (TODO 1.395).
