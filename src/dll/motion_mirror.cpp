@@ -2001,7 +2001,8 @@ std::uint64_t __fastcall HookCanHit(std::uintptr_t attack, std::uintptr_t actor)
     // card penalty on our Sora (Game Over). The friend's claims still take its HP (world_sync.cpp: not to 0 then).
     if (g_on && g_host && attack && actor) {
         std::uintptr_t copy = PuppetCloneActor();
-        if (copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10)) == copy && GrabSyncHolding(actor) == 1) {
+        if (copy && DecodeHandle(ReadAt<std::uint32_t>(attack + 0x10)) == copy && GrabSyncHolding(actor) == 1 &&
+            !ReactionSyncBothJump(actor)) {  // held too, the friend's game claims nothing: its Jump would do no damage
             if (GetTickCount64() - g_holdingHitLog >= 1000 && (g_holdingHitLog = GetTickCount64()))
                 Log("motion mirror: the copy's swing on our %s while it holds our Sora: no hit (no reaction; the "
                     "friend's claim takes its HP)", Model(actor));

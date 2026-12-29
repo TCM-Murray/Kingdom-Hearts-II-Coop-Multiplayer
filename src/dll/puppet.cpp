@@ -731,6 +731,13 @@ bool g_jumpPlaced = false;       // this hold is a jump both make and the copy t
 std::uint32_t g_holds = 0;
 std::uint32_t g_hookedPlayerLogs = 0;     // PuppetHookedPlayer lines
 std::uintptr_t g_hookedPlayerThread = 0;  // the hook its last line named: compared only, never read through
+// Host: the enemy's script event running now that a Sora's own motion set off, and that Sora (MotionEventOf). Only
+// for the length of that call, in which the game plays that motion on that Sora: both exist.
+struct MotionEvent {
+    std::uintptr_t asker;  // the enemy whose script runs it, 0 = none
+    std::uint32_t user;    // the Sora's handle
+};
+MotionEvent g_motionEvent{};
 
 bool CopyHeldByScript(std::uintptr_t actor) {
     if (!actor || actor != g_clone) return false;
@@ -870,6 +877,16 @@ void PuppetAfterPadRead(std::uintptr_t thread, bool pressed, int bit, std::uint6
 }
 
 void PuppetHookedPlayer(std::uintptr_t asker, std::uint64_t* answer) {
+    // An event a Sora's own motion set off: 'the player' is that Sora, as alone. By the enemy's pick, the blast at the
+    // end of one player's Jump on Xaldin was the other's, who had pressed last, and took no HP (TODO 1.528).
+    if (asker && asker == g_motionEvent.asker) {
+        static std::uint32_t told = 0;
+        if (static_cast<std::uint32_t>(*answer) != g_motionEvent.user && told++ < 40)
+            Log("puppet: %s's script, in an event %s's motion set off, asked for the player: told that one (TODO 1.528; "
+                "%u so far)", ModelOf(asker), ModelOf(DecodeHandle(g_motionEvent.user)), told);
+        *answer = (*answer & 0xFFFFFFFF00000000ull) | g_motionEvent.user;  // the answer's type tag kept
+        return;
+    }
     // Same proof as PuppetAfterPadRead: the thread running now is the copy's hook. Field objects only: bosses keep
     // aggro.cpp's player (your pick 2026-12-15).
     std::uintptr_t hook = 0;
@@ -1895,7 +1912,7 @@ void QuietHeldCopyHit(std::uintptr_t v, std::uintptr_t h) {
             std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
             if (!sora || HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != sora) return;
             // Held with no hook counts too (Axel's Overtaker and Clear Light never hook the copy, TODO 1.413).
-            if (GrabSyncHolding(v) != 2 && !GrabSyncCopyHeldBy(v)) return;
+            if ((GrabSyncHolding(v) != 2 && !GrabSyncCopyHeldBy(v)) || ReactionSyncBothJump(v)) return;
         }
         *reinterpret_cast<std::uint32_t*>(h + 0x18) |= 1;
         g_quietHit = h;
@@ -2744,6 +2761,19 @@ bool MissionHears(std::uintptr_t script, int event, const std::uint64_t* args, i
            DecodeHandle(static_cast<std::uint32_t>(args[1])) == reinterpret_cast<std::uintptr_t>(g_friendHit);
 }
 
+// Host: an effect event (0x10) of an enemy's script that its motion, played on a Sora, set off: args[0] is the actor
+// playing it, the script the motion's owner's (F1776). A Sora's own script is left out.
+MotionEvent MotionEventOf(std::uintptr_t script, int event, const std::uint64_t* args, int count) {
+    std::uintptr_t owner = 0;
+    if (event != 0x10 || count < 1 || !script || !AvatarLinkIsHost() || !CoopActive()) return {};
+    const std::uint32_t user = static_cast<std::uint32_t>(args[0]);
+    const std::uintptr_t actor = DecodeHandle(user), ours = ReadExe<std::uintptr_t>(game::kListHead);
+    if (!actor || (actor != ours && actor != g_clone) || !ReadAny(script + game::kThreadOwner, &owner) || !owner ||
+        owner == ours || owner == g_clone)
+        return {};
+    return {owner, user};
+}
+
 std::uint64_t __fastcall HookScriptEvent(std::uintptr_t script, int event, std::uint64_t* args, int count,
                                         std::uint64_t fifth) {
     if (g_skipEnemyCallbacks && (event == 0x11 ? g_skipEnemyCallbacks & 1 : event == 0x10 ? g_skipEnemyCallbacks & 2 : 0)) {
@@ -2758,7 +2788,10 @@ std::uint64_t __fastcall HookScriptEvent(std::uintptr_t script, int event, std::
     WorldCensusScriptEventBegin(event);  // where a script call ran from: the census, and the host's rule B tag (TODO 1.322)
     const bool outer = g_missionHears;
     g_missionHears = MissionHears(script, event, args, count);  // off again in an event started inside it
+    const MotionEvent outerMotion = g_motionEvent;
+    g_motionEvent = MotionEventOf(script, event, args, count);
     std::uint64_t result = ScriptEvent(script, event, args, count, fifth);
+    g_motionEvent = outerMotion;
     g_missionHears = outer;
     WorldCensusScriptEventEnd();
     return result;
@@ -4161,6 +4194,7 @@ void KeepSoraSheetForm() {
 void PuppetFrame() {
     if (!g_enabled) return;
     ++g_frame;
+    g_motionEvent = {};  // no event runs across two frames: a fault caught above one can't leave it set
     if (g_testCopyTeam >= 0 && g_clone) {
         __try {
             *reinterpret_cast<std::uint32_t*>(g_clone + game::kActorTeam) = static_cast<std::uint32_t>(g_testCopyTeam);

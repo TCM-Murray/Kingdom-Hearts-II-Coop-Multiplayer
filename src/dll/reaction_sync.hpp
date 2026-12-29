@@ -34,6 +34,9 @@ int ReactionSyncRcUser(std::uintptr_t boss);
 // Host: that player (1 our Sora, 2 the copy) pressed, in this very frame, a command on this boss that both players may
 // use at once (kBothRcs): its script's capture and jump of that player now are that press's (TODO 1.338).
 bool ReactionSyncBothPressNow(std::uintptr_t boss, int player);
+// Host: both players are in this boss's own Jump at once (kSoraStocks: Xaldin). Each one's hits on him are then the move's own,
+// as in the one-player game: they count and he reacts, though he holds the other one too (TODO 1.528).
+bool ReactionSyncBothJump(std::uintptr_t boss);
 // Friend: this field object, bound to the host's, runs its own brain now (our press of its reaction command).
 bool ReactionSyncOwnBrain(std::uintptr_t actor);
 // Friend: a counted RC (Xaldin's Jump) whose button is up but can't run now: refused in our menu, nothing sent or spent.

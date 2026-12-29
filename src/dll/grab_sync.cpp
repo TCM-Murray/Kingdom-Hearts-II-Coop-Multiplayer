@@ -4018,6 +4018,9 @@ void NoteSecondCapture(const std::uint64_t* args) {
     const int holds = GrabSyncHolding(grabber);  // 1 our Sora, 2 the copy
     const std::uintptr_t held = holds == 2 ? copy : holds == 1 ? sora : 0;
     if (!held || held == actor || !ReadAny(held + game::kActorHook, &hook) || !hook) return;
+    // Hooked itself already: a later step of the script's own sequence on that player, whose hook may end right after it (the
+    // flight of Xaldin's Jump, both players in one at once: it was freed in mid-air, F1218, TODO 1.528).
+    if (ReadAny(actor + game::kActorHook, &hook) && hook) return;
     // A kBothBlocks boss's block capture while its combo holds the other Sora: the script's own, let go by its push
     // (F1266, TODO 1.394).
     const BothBlockRow* blockRow = BothBlockRowOf(grabber);
