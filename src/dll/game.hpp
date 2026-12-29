@@ -85,6 +85,9 @@ constexpr std::uintptr_t kHolderAt = 0x80;
 // An actor's stop set (u16 mask of stop reasons): a stop-all puts its reason there and its end clears it; while set the
 // actor's motion holds (F823; a player's Sora too, F981).
 constexpr std::uintptr_t kActorStopSet = 0x64C;
+// (actor, reason, float frames; 0 = until its end call): adds a stop to that set, which then holds up to 4 records of
+// {s32 reason, f32 frames left} at +4 (exe+0x40A920). None free: it writes through null (Ghidra), so check first.
+constexpr std::uintptr_t kAddStop = 0x3B6730;
 // The handle of the actor this one is attached to, 0 when free (F243).
 constexpr std::uintptr_t kActorParent = 0x6A0;
 // What is attached to an actor: ptr to the first one's node (its actor+0x7B0; the next one's handle at node+0x104), kept by the

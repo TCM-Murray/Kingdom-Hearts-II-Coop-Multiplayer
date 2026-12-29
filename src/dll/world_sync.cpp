@@ -103,8 +103,9 @@ enum : std::uint8_t { kKindCompanion = 0, kKindEnemy = 1 };
 // Sora, not Donald or Goofy: F915); the friend's game, whose copy dies by HP 0 with no attacker, follows it (TODO 3.21).
 // kFlagCallbackMade: made in an enemy's callback or a thread one started (WorldCensusMadeInCallback): the friend's
 // game, skipping those callbacks (KH2COOP_SKIP_ENEMY_CALLBACKS=3), copies it with no wait (TODO 1.322 rule B).
+// kFlagStopped: the host's enemy stands in a stop (a Limit's stop-all, F823; TODO 1.498).
 enum : std::uint8_t { kFlagAirborne = 1, kFlagOtherBank = 2, kFlagAttached = 4, kFlagOnHost = 8, kFlagOnFriend = 16,
-                      kFlagBoostKill = 32, kFlagCallbackMade = 64 };
+                      kFlagBoostKill = 32, kFlagCallbackMade = 64, kFlagStopped = 128 };
 
 #pragma pack(push, 1)
 struct Header {
@@ -366,6 +367,7 @@ struct LocalEnemy {
     std::uint8_t hostBoost;       // friend: the host's verdict on its kill: 0 not known, 1 no boost, 2 boost (TODO 3.21)
     float ahead[3];               // friend: the push drawn last frame, a fast steady enemy (PushAhead, TODO 1.340)
     bool pushing;                 // friend: PushAhead wanted one last frame
+    bool stopHeld;                // friend: ours stands as the host's stopped one does (HoldAsHost, TODO 1.498)
 };
 LocalEnemy g_enemies[64];
 int g_enemyCount = 0;
@@ -1332,6 +1334,35 @@ void PushAhead(LocalEnemy& le, const Remote& r, std::uint32_t playback, Entry& e
     }
 }
 
+// Friend (TODO 1.498): while the host's enemy stands in a stop, ours does too, through the game's own stop: its motion,
+// attacks and effects all hold. Before, ours played on and our clock check set it back 5 times a second (F1730). The
+// record runs out by itself when we no longer renew it (unbound, the host gone).
+constexpr std::uint8_t kAddStopBytes[] = {0x8B, 0x81, 0xB8, 0x09, 0x00, 0x00, 0xC1, 0xE8, 0x02, 0xA8,
+                                          0x01, 0x75, 0x0C, 0x48, 0x81, 0xC1, 0x4C, 0x06, 0x00, 0x00};
+constexpr int kStopOnly = 1;          // a Limit's own reason: it only stops (L2571), and until its end call: 0 frames left
+constexpr float kStopFrames = 15.0f;  // above any one frame's step (6 at most)
+std::uint32_t g_stopLogs = 0;
+
+void HoldAsHost(LocalEnemy& le, bool stopped) {
+    static const bool ok = !std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kAddStop), kAddStopBytes, sizeof(kAddStopBytes));
+    const std::uintptr_t set = le.actor + game::kActorStopSet;
+    float* ours = nullptr;
+    bool room = false;
+    for (std::uintptr_t rec = set + 4; rec < set + 4 + 4 * 8; rec += 8) {
+        const std::int32_t reason = ReadAt<std::int32_t>(rec);
+        if (!reason) room = true;
+        if (reason == kStopOnly && ReadAt<float>(rec + 4) > 0.0f) ours = reinterpret_cast<float*>(rec + 4);
+    }
+    if (ours)
+        *ours = stopped ? kStopFrames : 0.001f;  // over: gone at its next update
+    else if (stopped && ok && room && !(ReadAt<std::uint16_t>(set) & 1))  // one our own game stopped already stays its own
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, int, float)>(ExeBase() + game::kAddStop)(le.actor, kStopOnly, kStopFrames);
+    if (stopped != le.stopHeld && g_stopLogs++ < 80)
+        Log("world: ours#%u %s %s (TODO 1.498)", le.netId, Model(le.objId),
+            stopped ? ok ? "stands still: the host's is stopped" : "NOT stopped as the host's: the game's stop differs" : "goes on: the host's stop is over");
+    le.stopHeld = stopped;
+}
+
 void ApplyEnemy(LocalEnemy& le) {
     std::uintptr_t entity = le.actor + game::kActorEntity;
     auto* pos = reinterpret_cast<float*>(entity + game::kEntityPos);
@@ -1352,6 +1383,7 @@ void ApplyEnemy(LocalEnemy& le) {
             target == 2 ? "our Sora" : target == 1 ? "the host's copy" : "neither player");
     }
     le.hostTarget = target;
+    HoldAsHost(le, !le.killed && (e.flags & kFlagStopped));
     if (const Sample* s = SampleAt(*r, playback)) {
         if (s->scaleY) *reinterpret_cast<float*>(le.actor + kActorScaleY) = s->scaleY / 4096.0f;
         if (s->scaleW) *reinterpret_cast<float*>(le.actor + kActorScaleW) = s->scaleW / 4096.0f;
@@ -1624,6 +1656,7 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
             int target = AggroTargetOf(a);
             e.flags |= target == 1 ? kFlagOnHost : target == 2 ? kFlagOnFriend : 0;
             if (WorldCensusMadeInCallback(a)) e.flags |= kFlagCallbackMade;
+            if (ReadAt<std::uint16_t>(a + game::kActorStopSet) & 1) e.flags |= kFlagStopped;
         }
         std::memcpy(e.pos, reinterpret_cast<const void*>(entity + game::kEntityPos), sizeof(e.pos));
         e.angle = ReadAt<float>(entity + game::kEntityAngle);
