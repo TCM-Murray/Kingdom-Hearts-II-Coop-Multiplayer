@@ -303,18 +303,56 @@ def jump_ends(lines):
     return got
 
 
+def jump_blasts(lines):
+    """1.528: each blast at the end of a Jump on Xaldin (attack 582), from the Host's lines: (time, whose Jump set it off, whose
+    attack it is or None if that line is past the log's cap, that Jump's own swing landed, the blast landed)."""
+    who = lambda model: "Client" if "RX" in model else "Host"
+    made = [(i11.at(l), who(k[1])) for l in lines if (k := re.search(r"trap_attack_new\((P_EX100\w*)#\w+, 582,", l))]
+    hits = [(i11.at(l), "Host" if k[1] == "our Sora" else "Client") for l in lines
+            if (k := re.search(r" hit: B_EX130\S* \S+ -\d+, attacker (our Sora|the Sora copy)", l))]
+    rows = []
+    for l in lines:
+        if k := re.search(r"trap_attack_set_obj_pax\(\S+, (P_EX100\w*)#\w+\) by B_EX130", l):
+            n, by = i11.at(l), who(k[1])
+            rows.append((n, by, next((o for x, o in made if abs(x - n) < 0.004), None),
+                         any(o == by and 0.02 < n - x < 0.2 for x, o in hits), any(abs(x - n) <= 0.02 for x, _ in hits)))
+    return rows
+
+
 def double_jump(copies, a, out):
     """1.517: Data Xaldin (05/0F, 61), the Client beside him: Triangle alone (Learn: 6 to 8 per lance attack, F1212) until it has
     5 Jumps, then Cross alone until they're gone, and again (your word 2026-12-29); --case both: the Host too. PASS = the Client's Jump button never gone while it has charges (your word 2026-12-29), a Jump right after another at
     most 1.6 s later (the Host's own Sora: 1.34 s, F1761; plus the lag), and no leap (252) started again within its own take-off.
     Whoever jumps is locked on to Xaldin with R1 (your ask 2026-12-29), so the Jump comes down on him.
     After every other row of Jumps Cross goes on for 2.5 s (Attack), after the rest nobody presses for 2.5 s: 1.526, PASS = our
-    Sora is held no more than 0.1 s once its own attack started, and its hits then count."""
+    Sora is held no more than 0.1 s once its own attack started, and its hits then count.
+    --case both, 1.528 (your pick 2026-12-29): both may be in a Jump at once. PASS = their flights overlap 3 times and more, none
+    of either is cut under 0.7 s, no press of one waits for the other's Jump, and in the Host's game both players' hits land on him
+    in overlapping flights, and each blast is the attack of the player whose Jump set it off. Both start their row of Jumps at the
+    same moment (your word 2026-12-29). The old version: REPRODUCED by the presses that waited."""
     host, friend = copies
     m, fm, seen, done = host.mark(), friend.mark(), [], threading.Event()
     a.warp, a.near, a.seconds = "5,F,61,61,61", "B_EX130_LV99", a.seconds if a.seconds != 420 else 100
     a.keys, a.host_keys, a.near_both = "wait,500", "wait,500", CASE == "both"  # the presses: press() below, over these
     stock, spending, aimed, downs = {host.name: 0, friend.name: 0}, {}, {}, []
+    flights = {host.name: [], friend.name: []}  # each game's own player in the flight (253): [start, last look], seconds of the day
+
+    def day():
+        n = time.time()
+        return (n - time.timezone + (3600 if time.localtime().tm_isdst else 0)) % 86400
+
+    def fly(c):
+        while not done.is_set():
+            try:
+                if read_u(c, head(c) + MOTION, 4) == 253:
+                    n, f = day(), flights[c.name]
+                    if f and n - f[-1][1] < 0.3:  # a look can come late; between two flights there is a take-off (252) of 0.5 s
+                        f[-1][1] = n
+                    else:
+                        f.append([n, n])
+            except (OSError, struct.error):
+                pass
+            time.sleep(0.008)
 
     def locked(c):  # R1's own lock (state 2) on him; as fight() of the Pete bench: a second R1 lets go of him
         menu = read_u(c, read_u(c, c.game.base + 0x2A171C8, 8) + 0xDC0, 8)
@@ -342,7 +380,8 @@ def double_jump(copies, a, out):
             if n != had:
                 had, since = n, time.time()
             after = time.time() < tail
-            spending[c.name] = after or n > 0 and (spending.get(c.name) or n >= 5 or time.time() - since > 12)
+            ready = min(stock.values()) >= 4 if CASE == "both" else n >= 5
+            spending[c.name] = after or n > 0 and (spending.get(c.name) or ready or time.time() - since > 12)
             a.near = None if any(spending.values()) else "B_EX130_LV99"  # not put beside him again in the middle of a leap
             for b in (0 if after and rows % 2 == 0 else vpad.buttons("cross" if spending[c.name] else "triangle"), 0):
                 c.game.pad.override = b
@@ -378,6 +417,7 @@ def double_jump(copies, a, out):
             time.sleep(0.008)
     ths = [threading.Thread(target=watch, daemon=True), threading.Thread(target=count, daemon=True)]
     ths += [threading.Thread(target=press, args=(c,), daemon=True) for c in (copies if CASE == "both" else [friend])]
+    ths += [threading.Thread(target=fly, args=(c,), daemon=True) for c in copies]
     begin = time.time()
 
     def later():  # once both are in his room: Triangle in the menus before that would do other things
@@ -419,6 +459,26 @@ def double_jump(copies, a, out):
     out.append(f"the Client's button gone with charges left: {len(gaps)} times, {sum(g for _, g in gaps):.2f} s in all, the longest "
                f"{max((g for _, g in gaps), default=0):.2f} s, of {len(seen)} looks; Jump after Jump: {[round(c, 2) for c in chain]}")
     out.append(f"one player's Jump within 1.3 s of the other's: {len(cut)} {cut[:6]}")
+    waited = len(find(host.since(m), "command 647 on B_EX130_LV99 dropped: a script holds the friend")) + len(
+        find(friend.since(fm), "647 refused here, its count kept: the host's own holds him")) + len(
+        [l for l in host.since(m) if re.search(r"the friend's command 647 on .* not run: a script holds our player", l)])
+    mine, yours = (flights[c.name][:-1] for c in copies)  # the last one may be cut by the test's own end
+    pairs = [(x, y) for x in mine for y in yours if min(x[1], y[1]) - max(x[0], y[0]) > 0.1]
+    short = [(n, round(e - s, 2)) for n, f in (("Host", mine), ("Client", yours)) for s, e in f if e - s < 0.7]
+    freed = find(host.since(m), "while it held the other player freed: no hook came")
+    lands = {}
+    for n, who, i in (("Host", "our Sora", 0), ("Client", "the Sora copy", 1)):
+        at = [i11.at(l) for l in host.since(m) if re.search(rf" hit: B_EX130\S* \S+ -\d+, attacker {who} ", l)]
+        lands[n] = sum(any(p[i][0] <= h <= p[i][1] + 0.3 for h in at) for p in pairs)
+    out.append(f"1.528: flights: the Host {len(mine)}, the Client {len(yours)}; at the same time {len(pairs)}; under 0.7 s {short[:6]}; "
+               f"freed in mid-air {len(freed)}; presses that waited for the other's Jump {waited}; of the shared flights, with a hit of the "
+               f"Host's {lands['Host']}, of the Client's {lands['Client']}")
+    blasts = jump_blasts(host.since(m))
+    wrong = [f"{by}'s, made for the {own}" for _, by, own, _, _ in blasts if own and own != by]
+    both_up = lambda n: any(max(x[0], y[0]) - 0.1 <= n <= min(x[1], y[1]) + 0.1 for x, y in pairs)
+    shares = {k: [b[4] for b in blasts if b[3] and both_up(b[0]) == s] for k, s in (("shared", True), ("alone", False))}
+    out.append(f"1.528: blasts {len(blasts)}; of the wrong player {len(wrong)} {wrong[:3]}; after a swing that landed, the blast landed too: "
+               + ", ".join(f"{k} {sum(v)} of {len(v)}" for k, v in shares.items()))
     held, ends = jump_ends(friend.since(fm)), jump_ends(host.since(m))
     pinned = [round(e - a, 2) for _, a, e in held if a and e]
     hits = [i11.at(l) for l in find(friend.since(fm), "raw: sent whole to the host")]
@@ -431,12 +491,16 @@ def double_jump(copies, a, out):
     if len(leaps) < 3 or (not chain and CASE != "both") or not any(up for _, up in seen) or (CASE == "both" and not hosts):
         out.append("SETUP FAILURE: under 3 Jumps, none after another, or the Host never jumped (--case both)")
         return False
-    slow = CASE != "both" and chain[len(chain) // 2] > 1.7 + (0.2 if any("NET_SIM=100" in e for e in a.env) else 0)
-    if not pinned:
+    slow = bool(chain) and chain[len(chain) // 2] > 1.7 + (0.2 if any("NET_SIM=100" in e for e in a.env) else 0)
+    if CASE == "both" and not waited and len(pairs) < 3:
+        out.append("SETUP FAILURE: under 3 flights at the same time, and nobody waited for the other")
+        return False
+    if CASE != "both" and not pinned:
         out.append("SETUP FAILURE: no attack after a last Jump (1.526)")
         return False
-    out.append("REPRODUCED" if again or gaps or slow or cut or slow_end else "not reproduced")
-    return ok and not again and not gaps and not slow and not cut and not slow_end
+    apart = CASE == "both" and (waited or len(pairs) < 3 or short or freed or wrong or not all(lands.values()))
+    out.append("REPRODUCED" if again or gaps or slow or apart or slow_end else "not reproduced")
+    return ok and not again and not gaps and not slow and not apart and not slow_end
 
 
 def cure_glow(copies, a, out):

@@ -11,7 +11,7 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
   that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
-- [ ] Both have the `0.1.2` test zip, build `a3babd3d` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
+- [ ] Both have the `0.1.2` test zip, build `4a895853` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
   that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
@@ -106,7 +106,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The Host's Limit: enemies stand still for the Client too, and don't jump about (C looks) (1.498). Trinity doesn't cover the other's screen (1.499).
 - [ ] Only if it happens: after the Client restarts without Join Game, a line on screen says that both are the Host (both) (6.20).
 
-### From GitHub issue 11's second list: needs the 0.1.2 test zip `a3babd3d`
+### From GitHub issue 11's second list: needs the 0.1.2 test zip `4a895853`
 - [ ] On the World Map after a world: the two ships come out side by side and stay put (both) (5.60). The other's Dash shows its light (both) (5.61).
 - [ ] Leave a room in a Drive Form, by a plain door and by a story door: the form and the HP are the same for both after it (both) (1.516).
 - [ ] Only if you play it again, Disney Castle: the Host skips the scene that leads into the Hall of the Cornerstone: both land there, and the
@@ -118,6 +118,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] An RC that simply ends (a Minute Bomb's, the carousel's): the Client's player keeps looking the way it ended (C) (1.526, 1.245).
 - [ ] A boss that grabs twice in one RC: the Client doesn't jerk between the two (C) (1.526).
 - [ ] Only if you play them again: Xaldin's Jump, several in a row (C) (1.517), and attack right after the last one: no pause in the air (C) (1.526).
+- [ ] Xaldin again: both Jump at the same moment. Nobody is stopped, and both do damage (both) (1.528).
 - [ ] Sephiroth: roll out of his opening attack (C) (1.512); hits after it don't leave the Client frozen (C) (1.511); his pillars stand in the same
   place for both (1.515); with one of you down, his meteors go for the other (both) (1.519);
   R1 while he teleports: the lock-on never goes below the ground (C) (1.521).

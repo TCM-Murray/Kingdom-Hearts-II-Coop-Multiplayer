@@ -21,7 +21,7 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 - **Summons:** A cutscene that starts while the other player has a summon out no longer crashes the game. <!-- 1.505, bench; GitHub issue 11 -->
 - **Talking to people:** The Client's game no longer crashes when the person it talks to has already left in the Host's game. <!-- 1.504, bench; GitHub issue 11 -->
 - **Arriving in the middle of a boss fight:** The Client now waits outside until the fight is over, with a line on screen. Before, it stood in the fight and couldn't move. <!-- 1.493, bench; GitHub issue 11 -->
-- **Sephiroth's opening RC attack:** The Client no longer stands frozen after being hit with it, until something makes them flinch back to normal. <!-- 1.511, bench; GitHub issue 11 -->
+- **Sephiroth's opening RC attack:** The Client no longer stands frozen after being hit (and trigger Once More) with it, until something makes them flinch back to normal. <!-- 1.511, bench; GitHub issue 11 -->
 - **Magnet:** Pulling Sephiroth's spheres while the other player attacks no longer risks a crash. <!-- 1.525, bench -->
 
 ## Story
@@ -37,7 +37,7 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 - **Maps:** A map from the other player's chest now shows at once, not only in the next room. <!-- 1.491, bench; GitHub issue 11 -->
 
 ## Fights
-- **Xaldin's Jump:** The Client's Jump button no longer disappears after each Jump, so Jumps chain as they do for the Host. A press too early, or during the Host's Jump, costs nothing. After the last Jump, the Client can attack at once: it no longer hangs in the air for up to a second. <!-- 1.517, 1.526, bench; GitHub issue 11 -->
+- **Xaldin's Jump:** Both players can now Jump at the same time, each with their own Jumps, and both do damage. Before, one player's Jump blocked the other's, and with Jump in Attack's place the other couldn't attack either. The Client's Jump button no longer disappears after each Jump, so Jumps chain as they do for the Host, and a press too early costs nothing. After the last Jump, the Client can attack at once: it no longer hangs in the air for up to a second. <!-- 1.517, 1.526, 1.528, bench; GitHub issue 11 -->
 - **Sephiroth's opening attack and Dodge Roll:** A roll at the right moment now saves the Client too. <!-- 1.512, bench; GitHub issue 11 -->
 - **Sephiroth's Meteor:** The remaining meteors now turn to the player still up when their target goes down. <!-- 1.519, bench; GitHub issue 11 -->
 - **Lock-on against Sephiroth:** After he teleports, the Client no longer locks on to something below the ground. <!-- 1.521, bench; GitHub issue 11 -->

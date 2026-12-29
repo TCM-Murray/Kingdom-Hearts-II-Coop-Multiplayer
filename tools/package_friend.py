@@ -218,8 +218,8 @@ Story:
   drops into the Postern's hole before the Host comes back up.
 - A map or, with a randomizer, an ability in a chest is learned by both players at once.
 Fights:
-- Xaldin: the Client's Jump button no longer disappears, Jumps chain, and after the last one the
-  Client can attack at once.
+- Xaldin: both players can Jump at the same time. The Client's Jump button no longer disappears,
+  Jumps chain, and after the last one the Client can attack at once.
 - Sephiroth: a Dodge Roll saves the Client from his opening attack, his Meteor turns to the player
   still up, and his pillars no longer flash in the middle of the arena. The Client no longer locks
   on to something below the ground after he teleports.

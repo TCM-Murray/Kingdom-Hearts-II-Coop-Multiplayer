@@ -29338,11 +29338,12 @@ SETTING_QUIET = ("LOG", "TRACE", "PARITY", "DIAG_HUD", "KH2COOP_GOD=", "COOP_SAV
 
 
 def setting_words(env, own):
-    """The settings the scenario itself adds: known ones in words, others by name (own = already shown in the title)."""
+    """The settings the scenario itself adds: known ones in words, others by name (own = already shown in the title;
+    a setting of its own name there wins)."""
     words = []
     for e in env:
         who, _, rest = e.rpartition(":") if e[:2] in ("A:", "B:") else ("", "", e)
-        if e in own or any(q in rest for q in SETTING_QUIET) and rest not in SETTING_WORDS:
+        if e.partition("=")[0] in [o.partition("=")[0] for o in own] or any(q in rest for q in SETTING_QUIET) and rest not in SETTING_WORDS:
             continue
         words.append({"A": "Host: ", "B": "Client: "}.get(who, "") + SETTING_WORDS.get(rest, rest))
     return words
