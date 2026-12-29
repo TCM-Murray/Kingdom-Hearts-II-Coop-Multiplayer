@@ -53,7 +53,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] After a drop of some seconds: both go on together, nobody is left on a black screen or on the floor (1.453, 1.457).
 - [ ] The camera goes on following you while the other player hangs from a ledge (1.446).
 - [ ] A player who was hit while knocked out can move after getting up, also as a lion (1.263).
-- [ ] A mission's or minigame's Retry / Quit menu waits for both picks (1.228, 1.240).
+- [x] A mission's or minigame's Retry / Quit menu waits for both picks (1.228, 1.240).
 - [ ] The other player opened a chest or broke a crate before you came in: it's open or gone for you too (5.34, 1.233).
 - [ ] A Gummi mission: Retry and Start take both along, also right after a drop (1.455, 1.435).
 - [ ] A Gummi boss dies: no crash for the Host (5.2d).
@@ -142,10 +142,10 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Twilight Town, if you pass by | [ ] "Help wanted!" jobs start once both have picked the same one (both) (1.429). |
 | Land of Dragons 1 | [x] Shang's missions wait for both picks (both) (1.429). [x] The second morale mission ends (1.426). [x] The end of the climb waits for both, then the cutscene plays (both) (1.430). [ ] Shan-Yu's hawk carries the one it grabs (C) (1.71). |
 | Beast's Castle 1 | [ ] The wardrobe: the Client's push goes on for as long as they mash (C) (1.444). [ ] The failed 'Awake' knocks them down (C) (1.445). |
-| Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] Skip the scene after Cerberus: both land at the Coliseum Gates at once, side by side (both) (5.51). [ ] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
+| Olympus Coliseum 1 | [ ] After a skipped scene both go on to the same room, with no long black screen (both) (5.50). [ ] Skip the scene after Cerberus: both land at the Coliseum Gates at once, side by side (both) (5.51). [x] The Hydra gives Urninator after Phil One-Two (C) (1.191). |
 | Disney Castle | [x] With the 0.1.1 test zip only (the Alpha crashes there): Minnie's escort to its end, both parts (C) (1.477). [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
-| Timeless River | [ ] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [ ] The scaffold: both can Air Slash at once (1.212). |
-| Port Royal 1 | [ ] Throwing the burning barrels, and the camera while doing it (C) (1.225). [x] The pirate's High Counter right after Backshuffle (C) (1.293). [ ] Later visits: the undead pirates' fight counts both players' hits (both) (1.497). [ ] Jack Sparrow's Limit shows on the other screen (both) (1.501). |
+| Timeless River | [x] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [x] The scaffold: both can Air Slash at once (1.212). |
+| Port Royal 1 | [x] Throwing the burning barrels, and the camera while doing it (C) (1.225). [x] The pirate's High Counter right after Backshuffle (C) (1.293). [ ] Later visits: the undead pirates' fight counts both players' hits (both) (1.497). [ ] Jack Sparrow's Limit shows on the other screen (both) (1.501). |
 | Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). [ ] The carpet flights: the Client can't end them alone, and the end scene waits for both (both) (5.58). |
 | Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [x] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). [ ] The Toy Factory's shooting game: the Client's hits score (C) (1.331). [ ] Oogie's broken bags are gone at once (C) (1.251). |
 
@@ -168,7 +168,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Part | Look at |
 |---|---|
 | Any Samurai | [ ] Its duel while the other player is down: they still get up afterwards (1.355). |
-| The World That Never Was | [ ] Xigbar's sniper camera shows for both (1.356). [ ] Luxord's change of arena shows for both (1.317). [ ] Luxord: turned into a card or die, the Client can move (1.172); the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). [ ] Roxas: once one of you has his Keyblades he goes only for that one until he has them back; the Client's hurt him too (both) (1.374). [ ] The Client's Rising Sun follow-up works when the first strike defeats the knight (C) (1.492). |
+| The World That Never Was | [ ] Xigbar's sniper camera shows for both (1.356). [ ] Luxord's change of arena shows for both (1.317). [x] Luxord: turned into a card or die, the Client can move (1.172). [ ] Luxord: the other's hits don't free the one he holds (1.257). [ ] After his card the other player is seen again (1.173). [ ] Roxas: once one of you has his Keyblades he goes only for that one until he has them back; the Client's hurt him too (both) (1.374). [ ] The Client's Rising Sun follow-up works when the first strike defeats the knight (C) (1.492). |
 | Final fights | [ ] Final Xemnas with the Host down: he stays with the Host, no crash (1.432). [ ] Escablade and Sky Scraper: the buildings are there (C) (1.368). [ ] Xemnas's drain goes on with the one he marked (1.370). [ ] After the last desperation move both can move (1.369), also when one was down as it began (1.320). [ ] The ship fight: the Client has its own bike, its shots do damage, the Host's shots show on the Client's screen, and the stages move on (both) (1.50). |
 
 ## Optional fights, only if you go there
@@ -179,7 +179,7 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Data Zexion | [ ] The book's menu works (C) (1.382). |
 | Data Larxene | [ ] After her RC the clone can be seen (C) (1.383). |
 | Data Luxord | [ ] His last attack stands where it should (C) (1.316). |
-| Data Final Xemnas | [ ] No crash for the Client (1.113). |
+| Data Final Xemnas | [x] No crash for the Client (1.113). |
 | Mushroom XIII, any of the 12 | [ ] One uses the RC and waits, free to move; it starts for both when the other uses it too (both). [ ] Both players' hits count, and it ends for both with the same result (both) (1.462). |
 | Mushroom XIII: Vexen's, Luxord's, Larxene's, Axel's | [ ] The copies look the same on both screens. [ ] Vexen's ends when either of you is hit (C). [ ] Luxord's: no crash, and the real one is the same for both. [ ] Axel's flies up for both (C) (1.462). |
 | The last Mushroom (Hollow Bastion, the Great Maw) | [ ] Each of you talks to it and gets your own proofs (both) (1.462). |

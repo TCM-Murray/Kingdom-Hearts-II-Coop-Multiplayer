@@ -7667,3 +7667,7 @@ You: "build those three fixes, including the save backup, and run this list of b
   - *By reckoning, not measured:* a block counts only if pressed one round trip + 2 playback delays before the picture (about 0.31 s for them, 0.15 s on our link); an enemy flinches one round trip + 1 delay after the Client's hit (about 0.26 s).
   - *Proposed order:* the flinch at once, with an attack that flinch cut short no longer hitting (alone it would look worse: an enemy flinches and still hits); RCs at the press; rides. Rollback stays ruled out.
   - *Your answer:* the exception is made for the flinch alone, once `0.1.2` is released (TODO 1.529, DECISIONS). RCs and rides stay under 'After the Alpha'. Next TODO number 1.530.
+- **Your look through the open TODOs (2026-12-29):** closed on your word: 1.113, 1.130, 1.172, 1.190, 1.191, 1.196, 1.197, 1.205, 1.212, 1.225, 1.228 (1.101 was closed already); 1.210 stays open, not seen again.
+  - *Read in the logs of 2026-12-27:* the Client's Urninator (12:37), RC 307 three times at Pete with its timer set back by 112 to 141 frames (12:34), 28 changes into or out of a form, all shown.
+  - *1.181 stays open:* that day never had its case (a form ended while the copy was away), and the line suspected since 2026-11-29 is still in the code.
+  - *Timeless River:* you were right, the forms but Anti are the same Sora in the game's files (F1778; L158 confirmed).
