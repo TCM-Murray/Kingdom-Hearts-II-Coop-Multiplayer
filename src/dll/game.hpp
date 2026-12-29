@@ -253,6 +253,9 @@ constexpr std::uintptr_t kLastGimmick = 0x2A11270;
 // Frozen entity groups (u32): 0 = none, 3 during a cutscene (event); an Examine task sets bit 0, a script's
 // control_off bits 0 and 1 (L1554).
 constexpr std::uintptr_t kFrozenGroups = 0x2A171E8;
+// *: the command menu's drawing (dk::COMMAND_DRAW), 0 = none now. The task that puts the menu's own pictures back
+// (1/360, exe+0x15DB50) writes to it with no check (Ghidra).
+constexpr std::uintptr_t kCommandDraw = 0xABC508;
 // u64: the actor list's head: the player body (our Sora, a Drive Form's actor, Mickey in his rescue, the World Map's
 // ship); next = the handle at +0xA90 (F17, F78, F99).
 constexpr std::uintptr_t kListHead = 0x2A171C8;

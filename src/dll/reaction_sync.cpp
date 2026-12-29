@@ -76,6 +76,7 @@
 #include "avatar_link.hpp"
 #include "game.hpp"
 #include "common.hpp"
+#include "downed.hpp"
 #include "grab_sync.hpp"
 #include "liveness.hpp"
 #include "motion_mirror.hpp"
@@ -151,7 +152,8 @@ constexpr std::uint32_t kExamineType = 0x1E, kTalkType = 0x1F;  // the command's
 // back in its idle step, if one is seen cut short.
 constexpr std::uint64_t kAfterTalkFrames = 120;
 
-enum Kind : std::uint8_t { kOffer = 1, kUse = 2, kOfferEnd = 3, kLock = 4 };  // kLock: the friend's lock-on target
+// kLock: the friend's lock-on target. kBook: the book's look on the friend's menu (cmds[0]: 1 on, 0 off; TODO 1.502)
+enum Kind : std::uint8_t { kOffer = 1, kUse = 2, kOfferEnd = 3, kLock = 4, kBook = 5 };
 #pragma pack(push, 1)
 struct Packet {
     std::uint32_t magic;
@@ -211,9 +213,11 @@ struct Offer {
     // Friend: we pressed this one-time (1/165) offer. The host takes it at the run, so it is neither put into our menu
     // nor counted as the host's again; a later press is our own list's (the Berserker's claymore: Eclipse 528's first
     // press is a 1/165 offer, the next ones its list's, F783). A new 1/165 call by the host has a new number.
-    // shortcut: used from our press, not from the host's run: a press the link gives up on (kUseGiveUpMs) loses the
-    // offer unless our own list offers it again. Real state: the host's run confirmed back to us. TODO 8.11.
-    bool used;
+    // The frame of our press, 0 = not pressed. A run gives the host's next call a new number, so the same number still
+    // coming a round trip + kPressLateFrames later means our press didn't run: the offer comes back (TODO 1.502).
+    // shortcut: a call its script makes only once sends nothing more, so a lost press still loses it. Upgrade: the
+    // host's run confirmed back to us. TODO 8.11.
+    std::uint64_t used;
 };
 // Host: the offers of the last seconds, each source's current one among them, so a friend's press that names a
 // replaced one still counts (FindOffer); friend: the current offer of each source the host sent.
@@ -329,7 +333,7 @@ void Send(Kind kind, std::uint16_t netId, std::uint16_t instance, std::uint16_t 
         AvatarLinkSendReliable(&p, sizeof(p), kUseGiveUpMs);
         return;
     }
-    if (kind == kOfferEnd) return AvatarLinkSendReliable(&p, sizeof(p));
+    if (kind == kOfferEnd || kind == kBook) return AvatarLinkSendReliable(&p, sizeof(p));
     for (int i = 0; i < 2; ++i) AvatarLinkSendRaw(&p, sizeof(p));  // an offer: twice; the newest counts
 }
 
@@ -772,6 +776,7 @@ void NoteOurUse(std::uint32_t command, std::uint16_t netId, std::uint16_t instan
 }
 
 std::uintptr_t NextAttack(std::uintptr_t a);  // below
+int BookOwner(std::uintptr_t boss);           // below
 
 // Friend: our brain-off boss would tell its (stopped) script that we used its reaction command: the host's does it.
 void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, std::uint32_t command, void* info) {
@@ -842,7 +847,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
             Log("reaction sync: our target info for command %u: %s", command, text);
             Send(kUse, netId, instance, 0, cmds, hostOffered ? from->no : 0);
             NoteOurUse(command, netId, instance);
-            if (hostOffered && from->call == 165 && !from->cmds[3]) from->used = true;  // a script's, not an attack's
+            if (hostOffered && from->call == 165 && !from->cmds[3]) from->used = g_frame;  // a script's, not an attack's
             ++g_usesSent;
             Log("reaction sync: we used command %u of our %s (bound to host#%u)%s: sent to the host, whose boss "
                 "goes on with it", command, Model(target), netId,
@@ -881,7 +886,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
         // 1 ms apart: both card games ran, run 2026-11-19).
         KeepUseWhileHeld(g_friendUsed, PuppetCloneActor(), "the friend's");
         if (g_friendUsed.boss == target && g_friendUsed.held && g_frame - g_friendUsed.frame <= kUseFrames &&
-            !ForBothPlayers(target, static_cast<std::uint32_t>(command))) {
+            !ForBothPlayers(target, static_cast<std::uint32_t>(command)) && BookOwner(target) != 1) {
             ++g_firstPressDrops;
             Log("reaction sync: our command %u on %s dropped: a script holds the friend after its command %u on it",
                 command, Model(target), g_friendUsed.cmd);
@@ -1217,7 +1222,7 @@ void RunUse() {
     }
     KeepUseWhileHeld(g_hostUsed, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");  // same frame (above)
     bool ourFirst = boss && g_hostUsed.boss == boss && g_hostUsed.held && g_frame - g_hostUsed.frame <= kUseFrames &&
-                    !ForBothPlayers(boss, g_use.cmd);
+                    !ForBothPlayers(boss, g_use.cmd) && BookOwner(boss) != 2;
     if (!boss || !copy || !offered || ourFirst) {
         if (ourFirst) ++g_firstPressDrops;
         if (boss && copy && tooOld) ++g_lateRefused;
@@ -1412,14 +1417,26 @@ void RunUse() {
 // Friend: our bound copy runs no book of its own: its 1/359 put the book's look on our menu and its threads its own
 // page, with no 1/360 ever (one-PC run 2026-12-07), so its 1/359 and 1/360 are dropped, and its 1/165 and 1/237 from
 // its 1/359 until its 1/360 or the room's end. The host's offers reach our menu through the real calls, not this hook.
+// The two calls also change the menu's pictures in the game that runs them, so the host keeps the 1/359 back until the
+// owner is known and it runs in that player's game (F1722, TODO 1.502). An owner who goes down or leaves can't end the
+// book, so the host posts its own way out. Only B_EX370's script makes these calls (all 1,887 decoded scripts, 2026-12-28).
 struct Book {
     std::uint16_t netId, instance;
     std::uint32_t epoch;
     std::uint64_t started;  // host: the 1/359's frame
     int owner;              // host: 0 none (yet), 1 our Sora, 2 the friend's copy
+    bool look;              // host: our own menu wears it
+    std::uint64_t outSince; // host: since when its owner is down or gone, 0 = isn't
 };
 Book g_book{};      // host: the book open now
 Book g_copyBook{};  // friend: our bound copy whose own book's calls are dropped
+struct BookLook {   // friend: the look the host gave our menu; its boss is looked up by number each frame, never kept
+    std::uint16_t netId, instance;
+    std::uint32_t seq;  // its packet's number: an older one that comes late is dropped
+    bool wanted, on;
+} g_look{};
+constexpr std::uint32_t kBookExit = 711;  // his 711, 762, 763 and 764 all do the same: the book is over
+constexpr std::uint64_t kBookOutFrames = 60;  // a copy rebuilt or late for a moment isn't gone
 std::uint32_t g_bookLogs = 0, g_copyBookDrops = 0;
 
 bool BookIs(const Book& b, std::uintptr_t boss) {
@@ -1428,7 +1445,70 @@ bool BookIs(const Book& b, std::uintptr_t boss) {
     return b.netId && netId == b.netId && instance == b.instance && b.epoch == live::RoomEpoch();
 }
 
-// 1/359 or 1/360 by `boss` (both games): true when dropped (the friend's bound copy's own).
+// Host: the player an open book of `boss` holds: 1 our Sora, 2 the friend's copy, 0 none.
+int BookOwner(std::uintptr_t boss) { return g_host && BookIs(g_book, boss) ? g_book.owner : 0; }
+
+// The game's own 1/359 (the book's pictures, from the file of `boss`) or 1/360 (the menu's own back) in this game.
+// Must exist: for the 1/359 the boss, live, with its files; for the 1/360 the menu's drawing (none: no look either) and
+// any live actor, which the call only decodes. In the field only: a room on its way out frees that drawing.
+bool RunBookLook(bool on, std::uintptr_t boss) {
+    const std::uintptr_t actor = on ? boss : ReadExe<std::uintptr_t>(game::kListHead);
+    const auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, on ? 359 : 360));
+    if (!fn || !live::ActorValid(actor) || (on ? !ReadAt<std::uintptr_t>(actor + 0x928) : !ReadExe<std::uintptr_t>(game::kCommandDraw)))
+        return false;
+    std::uint64_t args[16] = {kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(actor)};
+    __try {
+        fn(args);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("reaction sync: the book's look %s our menu failed (exception)", on ? "on" : "off");
+        return false;
+    }
+    if (g_bookLogs++ < 40) Log("reaction sync: the book's look is %s our menu", on ? "on" : "off");
+    return true;
+}
+
+// Host, each frame: a book with no hit seen, one whose owner is out, one whose boss is gone.
+void BookFrame() {
+    if (!g_book.netId || !ReadExe<std::uint8_t>(game::kInField)) return;
+    const std::uintptr_t boss = WorldSyncHostActor(g_book.netId, g_book.instance);
+    if (g_book.epoch != live::RoomEpoch() || !live::ActorValid(boss)) {
+        if (g_book.look) RunBookLook(false, 0);  // no 1/360 comes now, and the pictures go with his file
+        g_book = {};                             // the friend's game sees its own copy go
+        return;
+    }
+    if (!g_book.owner) {
+        if (g_frame == g_book.started + 2) {
+            if (g_bookLogs++ < 40)
+                Log("reaction sync: no hit of the book's boss landed on a player in its 1/359's frame: its menu follows "
+                    "the usual rule");
+            g_book.look = g_book.look || RunBookLook(true, boss);
+        }
+        return;
+    }
+    PeerPose p;
+    const bool out = g_book.owner == 1 ? DownedIsDown()
+                                       : (!PuppetCloneActor() && !PuppetCopyPaused()) || (AvatarLinkPeerNow(p) && p.downed);
+    if (!out) g_book.outSince = 0;
+    else if (!g_book.outSince) g_book.outSince = g_frame;
+    if (!out || g_frame - g_book.outSince < kBookOutFrames) return;
+    g_book.outSince = g_frame;  // posted again if the book is still open by then
+    if (g_bookLogs++ < 40)
+        Log("reaction sync: the player %s's book holds is down or gone: command %u ends it (TODO 1.502)", Model(boss),
+            kBookExit);
+    reinterpret_cast<PFN_TargetInit>(ExeBase() + game::kTargetInit)(g_info);
+    reinterpret_cast<PFN_TargetSet>(ExeBase() + game::kTargetSet)(g_info, boss, 0);
+    g_realReactionEvent(boss, ReadExe<std::uintptr_t>(game::kListHead), kBookExit, g_info);  // his sound plays at the user
+}
+
+// Friend, each frame: the look goes on once our copy of the boss is there, and off by the host's word or with that copy.
+void BookLookFrame() {
+    if ((!g_look.wanted && !g_look.on) || !ReadExe<std::uint8_t>(game::kInField)) return;
+    const std::uintptr_t boss = g_look.wanted ? WorldSyncBoundActor(g_look.netId, g_look.instance) : 0;
+    if (boss && !g_look.on) g_look.on = RunBookLook(true, boss);
+    if (!boss && g_look.on) RunBookLook(false, 0), g_look.on = false;
+}
+
+// 1/359 or 1/360 by `boss` (both games): true when not run here (the friend's bound copy's own; the host's, see Book).
 bool BookCall(int index, std::uintptr_t boss) {
     if (!boss) return false;
     std::uint16_t instance = 0;
@@ -1436,16 +1516,19 @@ bool BookCall(int index, std::uintptr_t boss) {
         if (index == 360) {
             if (BookIs(g_book, boss) && g_bookLogs++ < 40)
                 Log("reaction sync: %s's book ends (1/360): its menu follows the usual rule again", Model(boss));
+            const int owner = BookOwner(boss);
+            const std::uint16_t off[4] = {};
+            if (owner == 2) Send(kBook, g_book.netId, g_book.instance, 0, off);
             if (BookIs(g_book, boss)) g_book = {};
-            return false;
+            return owner == 2;
         }
         const std::uint16_t netId = WorldSyncNetIdOf(boss, &instance);
         if (!netId) return false;  // not one of ours to share: as the game does it
-        g_book = {netId, instance, live::RoomEpoch(), g_frame, 0};
+        g_book = {netId, instance, live::RoomEpoch(), g_frame, 0, !PuppetCloneActor()};
         if (g_bookLogs++ < 40)
             Log("reaction sync: %s (host#%u) opens its book (1/359): its menu goes to the player its hit lands on now",
                 Model(boss), netId);
-        return false;
+        return !g_book.look;  // alone here: as the game does it
     }
     const std::uint16_t netId = WorldSyncBoundTo(boss, &instance);
     if (!netId || !WorldSyncSkipsBrain(boss)) return false;  // not a bound copy: its own game's
@@ -1721,7 +1804,9 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
     if (!copy) return false;
     auto* player = reinterpret_cast<std::uintptr_t*>(ExeBase() + game::kPlayerPtr);
     const char* why = "";
-    int to = OfferTo(boss, &why);  // 1 our Sora, 2 the friend's copy, 0 the script's player
+    int to = BookOwner(boss);  // before the grab rules: a script of his may hold the other one (TODO 1.502)
+    if (to) why = "its book holds that player";
+    else to = OfferTo(boss, &why);  // 1 our Sora, 2 the friend's copy, 0 the script's player
     if (to == 0 && *player != copy) return false;  // ours: as the game does it
     std::uint16_t instance = 0;
     std::uint16_t netId = WorldSyncNetIdOf(boss, &instance);
@@ -1832,6 +1917,9 @@ void ReactionSyncNoteHit(std::uintptr_t victim, std::uintptr_t hit) {
     if (g_bookLogs++ < 40)
         Log("reaction sync: the book's hit landed on %s: its menu stays there until the 1/360 (your pick 'The hit "
             "player')", who == 1 ? "our Sora" : "the friend's copy");
+    const std::uint16_t on[4] = {1};
+    if (who == 2) Send(kBook, g_book.netId, g_book.instance, 0, on);
+    else if (!g_book.look) g_book.look = RunBookLook(true, DecodeHandle(by));
 }
 
 int ReactionSyncPlayerOf(std::uintptr_t source) {
@@ -1845,7 +1933,10 @@ bool ReactionSyncBusy(std::uintptr_t boss) {
     return false;
 }
 
-void ReactionSyncOnPeerRestart() { g_peerLock = {}; }
+void ReactionSyncOnPeerRestart() {
+    g_peerLock = {};
+    g_look = {0, 0, 0, false, g_look.on};  // the book of the game that ended: off next frame
+}
 
 void ReactionSyncAfterMenu(std::uintptr_t menu) {
     if (g_on && !g_host) PlaceRcIcon(menu);
@@ -1865,7 +1956,7 @@ void ReactionSyncOnPacket(const char* buf, int n) {
         if (o && p.offer < o->no) return;  // a replaced offer's end: we have the newer one
         if (!o) o = FreeOffer();
         if (!o->no) o->netId = p.netId, o->instance = p.instance, o->call = p.call, o->frame = g_frame;
-        if (p.offer > o->no) o->no = p.offer, o->used = false, std::memcpy(o->cmds, p.cmds, sizeof(p.cmds));
+        if (p.offer > o->no) o->no = p.offer, o->used = 0, std::memcpy(o->cmds, p.cmds, sizeof(p.cmds));
         if (!o->ended && g_logs++ < 40)
             Log("reaction sync: the host's boss host#%u offers us nothing now by 1/%u (offer #%u)", p.netId, p.call,
                 p.offer);
@@ -1877,7 +1968,17 @@ void ReactionSyncOnPacket(const char* buf, int n) {
         if (o && (p.offer < o->no || (p.offer == o->no && o->ended))) return;  // older, or sent before its end
         if (!o) o = FreeOffer();
         bool changed = !o->no || std::memcmp(o->cmds, p.cmds, sizeof(p.cmds)) != 0;
-        if (p.offer != o->no) o->used = false;  // another offer: live (a copy of the one we pressed stays used)
+        const std::uint64_t pressed = g_frame - o->used;
+        if (p.offer != o->no) {
+            o->used = 0;  // another offer: live
+        } else if (o->used && pressed > LateFrames() + kUseGiveUpMs * 60 / 1000) {
+            // The one we pressed, never run (see Offer). Not before the link gives that press up: a second one would run too.
+            o->used = 0;
+            static int logs = 0;
+            if (logs++ < 40)
+                Log("reaction sync: the host still offers command %u (offer #%u) %llu frames after our press: not run "
+                    "there, so it is ours to press again", p.cmds[1], p.offer, static_cast<unsigned long long>(pressed));
+        }
         o->ended = false;
         o->netId = p.netId;
         o->instance = p.instance;
@@ -1895,6 +1996,9 @@ void ReactionSyncOnPacket(const char* buf, int n) {
                 Log("reaction sync: the host's boss host#%u offers us command %u in slot %u (offer #%u)", p.netId,
                     p.cmds[1], p.cmds[0], p.offer);
         }
+    } else if (p.kind == kBook && !g_host) {
+        if (p.seq > g_look.seq || g_look.seq - p.seq > 1000000)
+            g_look = {p.netId, p.instance, p.seq, p.cmds[0] == 1, g_look.on};
     } else if (p.kind == kLock && g_host) {
         if (p.seq > g_peerLock.seq || g_peerLock.seq - p.seq > 1000000)
             g_peerLock = {p.netId, p.instance, p.cmds[0], p.seq, g_frame};
@@ -2112,9 +2216,7 @@ void ReactionSyncFrame() {
         }
     }
     if (g_host) {
-        if (g_book.netId && !g_book.owner && g_frame == g_book.started + 2 && g_bookLogs++ < 40)
-            Log("reaction sync: no hit of the book's boss landed on a player in its 1/359's frame: its menu follows the "
-                "usual rule");
+        BookFrame();
         NoteCopyWindow();  // before RunUse below
         OfferAttackCommands();
         for (Offer& o : g_offers)  // each source's current offer the boss stopped making (a replaced one has none)
@@ -2124,6 +2226,7 @@ void ReactionSyncFrame() {
             }
         if (g_use.pending && !WaitForCopyOffer()) RunUse();
     } else {
+        BookLookFrame();
         std::uintptr_t player = 0;  // the game's 1/165 and 1/237 read its menu with no check (exe+0x430067)
         const bool menu = ReadAny(ExeBase() + game::kPlayerPtr, &player) && PlayerMenu(player);
         for (Offer& o : g_offers) {  // every live offer: Zexion's Turn (1/165 slot 1) and his page (1/237) both

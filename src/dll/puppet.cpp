@@ -1981,8 +1981,9 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     const bool downed = own && DownedBlocksMotion(v);
     const std::uint64_t hitMs = GetTickCount64();
     // An own hit with no reaction (+0x26 is 0 after our states: Sephiroth's strike out of its RC, F1263) played none,
-    // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11). Nor did the same attack's second
-    // touch: the game records it with +0x18 bits 0 and 1 set, no reaction and no HP (exe+0x3D23C0; TODO 1.495).
+    // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11). Nor did a touch the
+    // game refuses (the same attack again, or another enemy's right after a hit, exe+0x3CF600): it records it with +0x18
+    // bits 0 and 1 set, no reaction and no HP (exe+0x3D23C0; TODO 1.495).
     const bool reacts = own && h && *reinterpret_cast<const std::uint8_t*>(h + 0x26) != 0 &&
                         !(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 3);
     // Right after a replayed one it isn't played either (below), so the host's next hit still is (TODO 1.459).
