@@ -388,6 +388,8 @@ struct BoundBy {
     std::uintptr_t actor;  // 0: not started by 1/87
     std::uint64_t id;
 };
+std::uint64_t g_hostEffectAt[kEffectSlots];    // the frame of its start, and the kinds of state its script gave it right then,
+std::uint8_t g_hostEffectFirst[kEffectSlots];  // sent behind the start as calls (OnStateCall)
 BoundBy g_hostEffectBy[kEffectSlots];  // whose they are and the effect id, for a number's second digit (Digit)
 int g_hostEffectNext = 0;
 std::uint32_t g_sentEvents = 0;
@@ -1481,6 +1483,8 @@ void DigitsFrame() {
     }
 }
 
+void ApplyState(const StateEntry& s);
+
 void Run(const Event& e) {
     if (e.table == 1 && e.index == 353) {
         ApplyMpDrive(e);
@@ -1497,6 +1501,14 @@ void Run(const Event& e) {
     Kind kind = KindOf(e.table, e.index);
     if (kind == kPicture) {
         ApplyPicture(e);
+        return;
+    }
+    if (kind == kState) {  // an effect's first values, sent behind its start (OnStateCall)
+        StateEntry s{};
+        s.kind = StateOf(e.table, e.index);
+        s.key = e.target;
+        std::memcpy(s.v, e.args, sizeof(s.v));
+        ApplyState(s);
         return;
     }
     if (WaitsForMode(e)) {  // given up on after its wait: not run (see game::kEffectMode)
@@ -2084,6 +2096,19 @@ void OnStateCall(int table, int index, const std::uint64_t* args, int argc) {
                 }
                 for (HostState& x : g_hostStates)  // the other kind's last value must not come after this one
                     if (x.e.key == h && x.e.kind != s.kind && (x.e.kind == kFxPos || x.e.kind == kFxDigit)) x = {};
+            }
+            // The place, size, turn and colour its script gives it right at its start go behind that start too: as states they
+            // showed a playback delay later, and Sephiroth's pillars and meteors stood in the arena's middle (issue 11, TODO 1.515).
+            if (s.kind <= kFxColor && g_mirrorFrame - g_hostEffectAt[i] <= 1 && !(g_hostEffectFirst[i] >> s.kind & 1)) {
+                g_hostEffectFirst[i] |= 1 << s.kind;
+                Event e{};
+                e.id = g_nextId++;
+                e.table = static_cast<std::uint8_t>(table);
+                e.index = static_cast<std::uint16_t>(index);
+                e.argc = 2;
+                e.target = h;
+                std::memcpy(e.args, s.v, sizeof(s.v));
+                Queue(e);
             }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -2944,6 +2969,8 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
                     [](int i) { return EffectPart(g_hostEffects[i]) != g_hostEffectParts[i]; });
                 g_hostEffectParts[slot] = EffectPart(e.result);
                 g_hostEffects[slot] = e.result;
+                g_hostEffectAt[slot] = g_mirrorFrame;
+                g_hostEffectFirst[slot] = 0;
                 g_hostEffectBy[slot] = index == 87 ? BoundBy{actor, args[1]} : BoundBy{};
                 for (HostState& x : g_hostStates)  // the old effect's values: the same one set on this one must be sent
                     if (x.e.key == e.result) x = {};
