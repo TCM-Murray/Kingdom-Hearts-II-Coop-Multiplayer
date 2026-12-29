@@ -62,6 +62,8 @@ bool MotionMirrorCopySpellRunning();
 void MotionMirrorBarrierCall(int index, std::uint64_t* args);
 // After a script's 2/66 trap_attack_get_reflect_count(attack): the host's count for a Reflect (TODO 1.404)
 void MotionMirrorReflectCount(std::uint32_t attack, std::uint64_t* args);
+// After a script's 1/138 trap_pax_start(set, entry, ...): the other player's Cure gets its own glow (TODO 1.518).
+void MotionMirrorAfterPaxStart(std::uintptr_t by, const std::uint64_t* args);
 // The copy's cast trigger reached `record` (its +0xDA0): true once for the spell we cast on it, while it runs.
 bool MotionMirrorCastTrigger(std::uintptr_t actor, std::uintptr_t record);
 bool MotionMirrorCasting(std::uintptr_t actor);  // we're casting the peer's spell on `actor` right now

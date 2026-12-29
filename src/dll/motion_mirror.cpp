@@ -576,6 +576,7 @@ constexpr std::uint64_t kFileWaitMs = 3000;    // events wait this long for it a
 std::uint32_t g_filesAsked = 0, g_filesLoaded = 0, g_filesFailed = 0;
 // Spells cast on our copy: its newest one (the cast trigger lets it go once), and the attacks its script made.
 std::uintptr_t g_castActor = 0, g_castEntry = 0;
+std::uint32_t g_castSpell = 0;
 bool g_castTriggered = false;
 bool g_casting = false;  // inside our cast call: its cast motion may go through the puppet's motion block
 std::uintptr_t g_quietAttacks[32] = {};
@@ -2477,6 +2478,7 @@ void PlaySpell(const Event& e) {
     if (!entry) return Skip(e, "the game didn't start it");
     g_castActor = copy;
     g_castEntry = entry;
+    g_castSpell = static_cast<std::uint32_t>(e.motion);
     g_castTriggered = false;
     g_reflect[1].cast = e.id;
     ++g_spellsCast;
@@ -3520,6 +3522,28 @@ void MotionMirrorBarrierCall(int index, std::uint64_t* args) {
 // After the game's own 2/66 trap_attack_get_reflect_count(attack): only Reflect's script asks, each frame its barrier is
 // up (L2502). The host tells the friend each time a count rises; the friend's script gets the larger of the two games'
 // counts (melee is blocked in both), so it sparkles, bursts and sizes the burst as it does alone.
+// Cure's script makes its burst (entry 2), then asks for party members 0 to 2 and lights each: entry 3 on the one who casts, 4 on
+// the others. With both companions here the copy isn't one of them, so the friend who cast had no glow (issue 11). Asked as the
+// script is about to ask: with a slot empty the copy is in it and gets its own.
+void MotionMirrorAfterPaxStart(std::uintptr_t by, const std::uint64_t* args) {
+    using PFN_Trap = void(__fastcall*)(std::uint64_t*);
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (static_cast<std::uint32_t>(args[1]) != 2 || !copy || by != copy || g_castActor != copy ||
+        (g_castSpell != 0x34 && g_castSpell != 0x7D && g_castSpell != 0x7E))  // Cure, Cura, Curaga (00battle.bin, magc)
+        return;
+    const auto party = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 93));   // trap_sysobj_party
+    const auto start = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 139));  // trap_pax_start_bind
+    if (!party || !start) return;
+    for (std::uint64_t i = 0; i < 3; ++i) {
+        std::uint64_t ask[16] = {i};
+        party(ask);
+        if (DecodeHandle(static_cast<std::uint32_t>(ask[0])) == copy) return;
+    }
+    std::uint64_t glow[16] = {args[0], 3, kTagAddr | HandleOf(copy), 1, 0};
+    start(glow);
+    if (static int logs = 0; logs++ < 20) Log("motion mirror: the other player's Cure: its own glow made on the copy (TODO 1.518)");
+}
+
 void MotionMirrorReflectCount(std::uint32_t attack, std::uint64_t* args) {
     if (!g_on) return;
     const std::uintptr_t by = ScriptActor(), copy = PuppetCloneActor();

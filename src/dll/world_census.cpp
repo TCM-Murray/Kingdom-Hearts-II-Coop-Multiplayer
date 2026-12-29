@@ -661,13 +661,14 @@ void Called(int k, std::uint64_t* args) {
     // Host: 1/149 trap_obj_effect_start_bind_other(owner, effect, onto, keep, ...): a boss's bind its script keeps, for
     // after the game's call, args[0] its handle by then (aggro.cpp, TODO 1.370)
     const bool bindOther = name.table == 1 && name.index == 149 && AvatarLinkIsHost();
+    const std::uintptr_t paxBy = name.table == 1 && name.index == 138 ? ScriptActor() : 0;  // for after the call (TODO 1.518)
     // trap_damage_is_reaction (2/8): its hit, for after the game's call (PuppetQuietHitReaction, TODO 1.257 case B)
     bool isReaction = name.table == 2 && name.index == 8;
     std::uint64_t reactionHit = isReaction ? args[0] : 0;
     // 2/66 trap_attack_get_reflect_count: its attack, for after the game's call (TODO 1.404)
     const std::uint32_t barrier = name.table == 2 && name.index == 66 ? static_cast<std::uint32_t>(args[0]) : 0;
     std::uint64_t at[4] = {};
-    if (after || bindOther) std::memcpy(at, args, sizeof(at));
+    if (after || bindOther || paxBy) std::memcpy(at, args, sizeof(at));
     if (g_depth < 8) {
         g_curTrap[g_depth] = k;
         g_curArgs[g_depth] = args;
@@ -695,6 +696,7 @@ void Called(int k, std::uint64_t* args) {
         if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
             args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept
         if (barrier) MotionMirrorReflectCount(barrier, args);
+        if (paxBy) MotionMirrorAfterPaxStart(paxBy, at);
         return;
     }
     std::uint64_t in[16];
@@ -727,6 +729,7 @@ void Called(int k, std::uint64_t* args) {
     if (isReaction && PuppetQuietHitReaction(DecodeHandle(static_cast<std::uint32_t>(reactionHit))))
         args[0] &= 0xFFFFFFFF00000000ull;  // the answer 0, its type tag kept (as above)
     if (barrier) MotionMirrorReflectCount(barrier, args);
+    if (paxBy) MotionMirrorAfterPaxStart(paxBy, at);
     if (mirror) WorldMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (limitFx) MotionMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (unsent) LogUnsent(k, owner, in, argc);
