@@ -48,6 +48,8 @@ std::uint32_t ReactionSyncHitMark();
 void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t type);  // friend: our Sora talks or examines (1.163)
 // Friend: our Talk or Examine with this actor is still open: the game's task reads it to the end, so it must stay (1.504).
 bool ReactionSyncTalkHolds(std::uintptr_t actor);
+// Friend: the host's enemy `netId` holds our Sora, or we pressed an RC on it so lately that its answer isn't here (1.492).
+bool ReactionSyncHoldsUs(std::uint16_t netId, std::uint16_t instance);
 // This RC on this object starts a challenge for both players (Mushroom XIII, kBothStarts; TODO 1.462).
 bool ReactionSyncStartsForBoth(std::uintptr_t on, std::uint32_t cmd);
 bool ReactionSyncChallenger(std::uintptr_t actor);  // a Mushroom XIII, or one of its copies

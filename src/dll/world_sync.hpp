@@ -43,6 +43,7 @@ std::uint16_t WorldSyncTrackNow(std::uintptr_t actor);
 // a grab event naming it may wait for it, and it is made here with no 0.5 s wait (TODO 1.339).
 bool WorldSyncHostPending(std::uint16_t netId, std::uint16_t instance);
 std::uintptr_t WorldSyncBoundActor(std::uint16_t hostNetId, std::uint16_t hostInstance);
+bool WorldSyncDeathWaits(std::uintptr_t actor);  // friend: the host's enemy died, ours waits for our Sora's let go (1.492)
 // Friend: our copy of that host enemy, killed with the host's (its death, not a removal) and not yet freed by the game
 // (its entry goes at the free, WorldSyncOnActorFree), so the same object: 0 if none. Grab sync (F740).
 std::uintptr_t WorldSyncDyingActor(std::uint16_t hostNetId, std::uint16_t hostInstance);

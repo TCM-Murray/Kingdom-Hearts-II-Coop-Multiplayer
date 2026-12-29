@@ -1779,6 +1779,13 @@ bool ReactionSyncOwnBrain(std::uintptr_t actor) {
 
 bool ReactionSyncTalkHolds(std::uintptr_t actor) { return g_on && !g_host && g_talk.open && TalkedTo(actor); }
 
+bool ReactionSyncHoldsUs(std::uint16_t netId, std::uint16_t instance) {
+    return g_on && !g_host && netId &&
+           (GrabSyncOurSoraHeldBy(netId, instance) ||
+            (netId == g_ourUseNet && instance == g_ourUseInst &&
+             GetTickCount64() - g_ourUseMs < (LateFrames() + kPressLateFrames) * 1000 / 60));
+}
+
 bool ReactionSyncOurUseWaits(std::uint32_t mark) {
     if (!g_on || g_host || !g_ourUseMs || GetTickCount64() - g_ourUseMs >= kOurUseWaitMs) return false;
     // The host had run a press of our mash before its hit: its game hit our copy after our press (TODO 1.395).
@@ -2146,6 +2153,10 @@ void ReactionSyncFrame() {
                 args[3] = kTagInt | o.cmds[2];
             }
             __try {
+                // Dead in the host's game, this enemy is already being taken away there, and the menu doesn't ask such a
+                // target whether it takes RCs (exe+0x408080). Ours waits with its death, so the 'no RCs' mark its script
+                // set as it died (bit 6, exe+0x3BA4C0) would refuse the offer (TODO 1.492).
+                if (WorldSyncDeathWaits(boss)) *reinterpret_cast<std::uint32_t*>(boss + game::kActorState) &= ~0x40u;
                 fn(args);
                 ++g_offersApplied;
             } __except (EXCEPTION_EXECUTE_HANDLER) {

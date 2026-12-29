@@ -368,6 +368,7 @@ struct LocalEnemy {
     float ahead[3];               // friend: the push drawn last frame, a fast steady enemy (PushAhead, TODO 1.340)
     bool pushing;                 // friend: PushAhead wanted one last frame
     bool stopHeld;                // friend: ours stands as the host's stopped one does (HoldAsHost, TODO 1.498)
+    std::uint64_t killSince;      // friend: the frame killPending came
     bool killWaited;              // friend: killPending has waited (KillWaits; logged once)
 };
 LocalEnemy g_enemies[64];
@@ -973,6 +974,7 @@ void KillLocal(LocalEnemy& le, const char* why, bool death) {
     if (le.killed || le.killPending) return;
     le.killPending = why;
     le.killIsDeath = death;
+    le.killSince = g_frame;
     le.killWaited = false;
 }
 
@@ -1001,11 +1003,25 @@ const char* ScriptGone(std::uintptr_t actor, char* detail, int n) {
     return why;
 }
 
-// Friend: the game's Talk task reads its NPC to its end: a removal waits for it (TODO 1.504).
+// Friend: the game's Talk task reads its NPC to its end: a removal waits for it (TODO 1.504). An enemy the host's RC
+// killed can go on with its script, our Sora on it, and offer the next RC (Rising Sun, F1720): its death waits for the let
+// go, so that offer works here as on a living one (TODO 1.492). Not a boss's: that starts its end in both games at once.
+constexpr std::uint64_t kDeathWaitFrames = 1800;  // 30 s, as long as grab sync takes a hold for one
 bool KillWaits(LocalEnemy& le) {
-    if (le.killIsDeath || !ReactionSyncTalkHolds(le.actor)) return false;
-    if (!le.killWaited)
-        Log("world: ours#%u %s stays until our talk with it ends (%s)", le.netId, Model(le.objId), le.killPending);
+    if (le.killIsDeath) {
+        const std::uintptr_t row = ReadAt<std::uintptr_t>(le.actor + game::kObjRow);
+        const std::uint8_t type = InExe(row) ? ReadAt<std::uint8_t>(row + 4) : 0;  // 4 enemy, 0x15 large enemy
+        const Remote* r = FindRemote(kKindEnemy, le.bound);                        // gone there: nothing goes on
+        if ((type != 4 && type != 0x15) || !r || !r->count || g_frame - le.killSince > kDeathWaitFrames ||
+            !ReactionSyncHoldsUs(le.bound, g_remoteInstance))
+            return false;
+    } else if (!ReactionSyncTalkHolds(le.actor)) {
+        return false;
+    }
+    static int logs = 0;
+    if (!le.killWaited && logs++ < 60)
+        Log("world: ours#%u %s stays until %s (%s)", le.netId, Model(le.objId),
+            le.killIsDeath ? "the host's lets our Sora go" : "our talk with it ends", le.killPending);
     return le.killWaited = true;
 }
 
@@ -3009,6 +3025,11 @@ std::uintptr_t WorldSyncBoundActor(std::uint16_t hostNetId, std::uint16_t hostIn
     for (int k = 0; k < g_enemyCount; ++k)
         if (g_enemies[k].bound == hostNetId && !g_enemies[k].killed) return g_enemies[k].actor;
     return 0;
+}
+
+bool WorldSyncDeathWaits(std::uintptr_t actor) {
+    const LocalEnemy* le = g_on && !g_host ? LocalFor(actor) : nullptr;
+    return le && le->killPending && le->killIsDeath && le->killWaited;
 }
 
 std::uintptr_t WorldSyncDyingActor(std::uint16_t hostNetId, std::uint16_t hostInstance) {
