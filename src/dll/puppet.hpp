@@ -130,6 +130,7 @@ void PuppetHookedPlayer(std::uintptr_t asker, std::uint64_t* answer);
 // only not to be touched now (PuppetCloneActor is 0 meanwhile).
 std::uintptr_t PuppetCopyPaused();
 std::uintptr_t PuppetCopyDrawn();  // the copy as CloneAlive checks it, its frame stamp left out (a clash pause)
+bool PuppetTakeOwnFlinch();  // friend: our own game's newest flinch, not the host's (yet); used up
 // Why the copy isn't in a quiet moment for a Keyblade rebuild (the crash review's 5.2.3), or null: held by a script,
 // grabbed, down, captured, airborne, in another bank's motion (a Limit, a reaction command) or attacking (150-199).
 const char* PuppetCopyBusy();

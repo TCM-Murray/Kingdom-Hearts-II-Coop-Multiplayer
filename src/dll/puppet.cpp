@@ -4031,6 +4031,16 @@ live::Held PuppetCloneHeld() {
 
 // CloneAlive's checks without its frame stamp: the copy for an effect drawn at it while the game holds its update for a
 // few frames (a clash, TODO 1.388 / 1.402); the handle and the class prove the slot still holds a player.
+// Friend (TODO 1.489): our game played a flinch the host's hasn't answered yet: true, and used up.
+bool PuppetTakeOwnFlinch() {
+    for (OwnPlayed& own : g_ownPlayed) {
+        if (own.kind != kHitFlinch || !own.ms || own.ms + kOwnHitBeforeMs < GetTickCount64()) continue;
+        own.ms = 0;
+        return true;
+    }
+    return false;
+}
+
 std::uintptr_t PuppetCopyDrawn() {
     if (!g_enabled || !g_clone || g_clone == g_removed) return 0;
     if (*reinterpret_cast<const volatile std::uint16_t*>(ExeBase() + game::kNow) != g_cloneRoom) return 0;

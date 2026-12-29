@@ -72,7 +72,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4D32484B;  // "KH2M"
-constexpr std::uint16_t kVersion = 12;  // v12: a Reflect's block count (kHitBlocks, TODO 1.404); v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
+constexpr std::uint16_t kVersion = 13;  // v13: the friend sends its own Sora's clash sparks too (TODO 1.489); v12: a Reflect's block count (kHitBlocks, TODO 1.404); v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
 constexpr std::uintptr_t kFileMotion = 0x3C63E0;
 constexpr std::uint8_t kFileMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48,
                                              0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56,
@@ -174,7 +174,7 @@ struct Event {
                                       // kKindSpell: source = in the air (the cast's flag); its aim (TODO 1.416):
                                       // sourceNet / sourceInstance the enemy by world sync's number, hitA its part,
                                       // hitB the caster's slot mode
-    std::int32_t motion;              // kKindSpell: the spell id
+    std::int32_t motion;              // kKindSpell: the spell id; kHitClash: the motion that Sora blocked with
     float blend;
     std::uint32_t file, fileCount;  // the motion file (exe offset; for a capture only logged) and its entry count
     std::uint32_t pax;              // kKindFile: its effects (PAX) as an exe offset (not played yet)
@@ -182,9 +182,10 @@ struct Event {
     std::uint16_t sourceNet, sourceInstance;  // kKindCapture: world sync's host number for the source and the host's
                                               // room instance (0 = not an enemy world sync pairs)
     float place[4];                           // kKindHit: where the hit's effect goes (source = 0 the companion,
-    std::uint32_t hitA, hitB, hitC;           // 1-2 its weapon) and its three values,
+    std::uint32_t hitA, hitB, hitC;           // 1-2 its weapon) and its three values (kHitClash: hitC = 1 a guard, not a swing),
     std::uint64_t hitMask;                    // and which effect: the instance's first entry with all these bits
-    float rot[4];                             // kKindFormFx's and kKindLimitFx's start: the effect's rotation (kKindFormFx: motion = its 4th number)
+    float rot[4];                             // kKindFormFx's and kKindLimitFx's start: the effect's rotation (kKindFormFx: motion = its 4th number);
+                                              // kHitClash: the other attack's place from that Sora
 };
 struct Packet {
     std::uint32_t magic;
@@ -381,8 +382,8 @@ constexpr std::uint32_t kHitOnUs = 9, kHitOnUsOwn = 10;
 // and a host enemy's (Sephiroth's block, a deflected swing; F1231). The host's game draws them for both Soras, the
 // friend's only for attacks it also has, e.g. not a script's 1354 (F1229), and both draw a deflected swing (F1232). So
 // they're the host's: it sends each one, hitA = its entry, hitB = 1 on the copy (made at the friend's own Sora) or 0 on
-// our Sora (made at the friend's copy of it), place = from that Sora; the friend's game drops its own with an enemy it
-// doesn't run. KH2COOP_CLASH_FX=0: off (both PCs).
+// our Sora (made at the friend's copy of it), place = from that Sora; the friend's game drops its own on that copy with an
+// enemy it doesn't run. On the friend's Sora both games' count: ShownAlready. KH2COOP_CLASH_FX=0: off (both PCs).
 constexpr std::uint32_t kHitClash = 11;
 // Sources 12 and 13 (TODO 1.402, your pick 2026-12-10 'General, host's only'): 9 and 10 for the host's own Sora. Its
 // hits land in the host's game (a script's attack like Sephiroth's combo 1354 only there, F1229); the host sends each
@@ -419,7 +420,7 @@ std::uint32_t g_hostHitKept = 0, g_hostHitKeptMode = 0, g_hostHitSkips = 0;  // 
 constexpr std::uintptr_t kHitFxRing = 0x3D9BE0;  // (effect): into the game's ring of 8 hit effects, which ends the 9th
 bool g_clashFx = false;
 int g_testClashMiss = 0;  // KH2COOP_TEST_CLASH_MISS=1 (bench, friend): every spark finds no effect set (its skip)
-std::uint32_t g_clashSent = 0, g_clashPlayed = 0, g_clashDropped = 0, g_clashFxLogged = 0;
+std::uint32_t g_clashSent = 0, g_clashPlayed = 0, g_clashDropped = 0, g_clashTwice = 0, g_clashFxLogged = 0;
 bool g_onUsFx = false;
 std::uintptr_t g_hitVictim = 0;  // inside exe+0x3D1B40: the copy, Mickey or our Sora (host); our Sora or the copy (friend)
 
@@ -1703,13 +1704,57 @@ std::uintptr_t ClashSide(std::uintptr_t record, std::uint32_t* flags, float* pla
     return handle ? DecodeHandle(handle) : 0;
 }
 
-// The game's own end of exe+0x3D0F00 without its effect: each attack (but a kind-2 one) counts as sparked.
-void MarkSparked(std::uintptr_t record) {
+// A clash record's attack: what it does to one it meets (data +0x13): 0 a swing, 1 a guard, 2 a shield; 2 if unreadable.
+std::uint8_t AttackKind(std::uintptr_t record) {
     std::uintptr_t attack = 0, data = 0;
     std::uint8_t kind = 2;
-    if (ReadAny(record, &attack) && attack && ReadAny(attack + 0x30, &data) && data && ReadAny(data + 0x13, &kind) &&
-        kind != 2)
-        *reinterpret_cast<volatile std::uint32_t*>(attack + 8) |= 0x80;
+    return ReadAny(record, &attack) && attack && ReadAny(attack + 0x30, &data) && data && ReadAny(data + 0x13, &kind) ? kind : 2;
+}
+
+// The game's own end of exe+0x3D0F00 without its effect: each attack (but a kind-2 one) counts as sparked.
+void MarkSparked(std::uintptr_t record) {
+    if (AttackKind(record) != 2) *reinterpret_cast<volatile std::uint32_t*>(ReadAt<std::uintptr_t>(record) + 8) |= 0x80;
+}
+
+// TODO 1.489: the friend's Sora blocks in the friend's game, and the lag can keep the host's from seeing it. So on that
+// Sora each game shows the clash it sees at once and tells the other (a script's attack is only in the host's).
+// A block (entry 11, 12): no new one within kOneBlockMs of the last, whichever game saw it: the recoil lets Sora act from
+// its frame 40 and a guard blocks from its frame 6 (F1712), so a combo's next strikes belong to the same block.
+// A bounced swing (13): the one that comes second within kSameClashMs is the same clash. shortcut: matched by time, by
+// the attack if a spark is ever missed for it; a block whose attack has a clash effect of its own (exe+0x3D10C0, no enemy
+// known) isn't told.
+constexpr std::uint32_t kBounceSpark = 13;
+constexpr std::int32_t kBlockRecoil = 42;
+constexpr std::uint64_t kOneBlockMs = 700, kSameClashMs = 800;  // up to ~0.4 s apart in the kept logs (60 ms ping)
+std::uint64_t g_blockAt = 0;  // the friend's Sora's last block shown here
+std::uint64_t g_toldAt = 0;   // the last one that only the other game had seen
+std::uint32_t g_clashRecoils = 0;
+struct ShownSpark {
+    std::uint64_t at;
+    bool theirs;  // the other game's, made here
+};
+ShownSpark g_shownSparks[8] = {};  // bounced swings
+int g_shownNext = 0;
+
+bool ShownAlready(bool theirs, std::uint32_t entry) {
+    const std::uint64_t now = GetTickCount64();
+    if (entry != kBounceSpark) {
+        if (now - g_blockAt >= kOneBlockMs) return false;
+        ++g_clashTwice;
+        return true;
+    }
+    for (ShownSpark& s : g_shownSparks) {
+        if (!s.at || s.theirs == theirs || now - s.at > kSameClashMs) continue;
+        s.at = 0;  // one for one
+        ++g_clashTwice;
+        return true;
+    }
+    return false;
+}
+
+void NoteShown(bool theirs, std::uint32_t entry) {
+    if (entry != kBounceSpark) g_blockAt = GetTickCount64();
+    else g_shownSparks[g_shownNext++ % 8] = {GetTickCount64(), theirs};
 }
 
 void __fastcall HookClashSpark(std::uintptr_t a, std::uintptr_t set, std::uint32_t entry, std::uintptr_t b) {
@@ -1736,27 +1781,36 @@ void __fastcall HookClashSpark(std::uintptr_t a, std::uintptr_t set, std::uint32
     }
     const std::uintptr_t mine = who == 0 ? sora : who == 1 ? copy : 0;  // the Sora in it
     const std::uintptr_t other = mine ? (oa == mine ? ob : oa) : 0;
-    if (g_clashFx && drawn && mine && other && other != sora && other != copy) {
-        if (g_host && WorldSyncShared(other)) {
-            Event e{};
-            e.kind = kKindHit;
-            e.source = kHitClash;
-            e.hitA = entry;
-            e.hitB = who;
-            const float* at = reinterpret_cast<const float*>(mine + 0x40) + 12;  // where that Sora is drawn
-            for (int i = 0; i < 3; ++i) e.place[i] = place[i] - at[i];
-            Queue(e, 0, kRoleNone);
-            if (g_clashSent++ < 5 || g_clashLog)
-                Log("motion mirror: clash spark #%u (entry %u) on %s with our %s: sent to the friend", g_clashSent, entry,
-                    who ? "the copy" : "our Sora", Model(other));
-        } else if (!g_host && WorldSyncSkipsBrain(other)) {
+    if (g_clashFx && drawn && mine && other && other != sora && other != copy &&
+        (g_host || who == 0 ? WorldSyncShared(other) : WorldSyncSkipsBrain(other))) {
+        const bool friends = g_host ? who == 1 : who == 0;  // the friend's Sora
+        // The recoil is itself a shield (entry 13, L2596): the strike the other game saw blocked still meets it here, as
+        // nothing in this game has marked it as sparked.
+        const bool sameStrike = friends && entry == kBounceSpark && GetTickCount64() - g_toldAt < 300;
+        const bool twice = sameStrike || (friends && ShownAlready(false, entry));
+        if (twice || (!g_host && !friends)) {
             MarkSparked(a);
             MarkSparked(b);
-            if (g_clashDropped++ < 5 || g_clashLog)
-                Log("motion mirror: our own clash spark #%u (entry %u) on %s with our %s not drawn: the host's game sends it",
-                    g_clashDropped, entry, who ? "the copy" : "our Sora", Model(other));
+            if (!twice) ++g_clashDropped;
+            if (g_clashTwice + g_clashDropped <= 5 || g_clashLog)
+                Log("motion mirror: our own clash spark (entry %u) on %s with our %s not drawn: %s", entry,
+                    who ? "the copy" : "our Sora", Model(other), twice ? "shown already" : "the host's game sends it");
             return;
         }
+        if (friends) NoteShown(false, entry);
+        Event e{};
+        e.kind = kKindHit;
+        e.source = kHitClash;
+        e.hitA = entry;
+        e.hitB = who;
+        const float* at = reinterpret_cast<const float*>(mine + 0x40) + 12;  // where that Sora is drawn
+        for (int i = 0; i < 3; ++i) e.place[i] = place[i] - at[i], e.rot[i] = (oa == mine ? pb : pa)[i] - at[i];
+        e.motion = ReadAt<std::int32_t>(mine + game::kActorMotion);
+        e.hitC = AttackKind(oa == mine ? a : b) == 1;
+        Queue(e, 0, kRoleNone);
+        if (g_clashSent++ < 5 || g_clashLog)
+            Log("motion mirror: clash spark #%u (entry %u) on %s with our %s: drawn and sent", g_clashSent, entry,
+                who ? "the copy" : "our Sora", Model(other));
     }
     g_realClashSpark(a, set, entry, b);
 }
@@ -2642,6 +2696,8 @@ void PlayHitOnUs(const Event& e) {
     std::uintptr_t sora = onHost ? (g_testHostHitMiss ? 0 : CopyHere()) : ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
     if (!sora) return skip(!onHost ? "our Sora isn't there" : g_testHostHitMiss ? "TEST (KH2COOP_TEST_HOST_HIT_MISS): no copy"
                                                                             : "no copy of the host's Sora here");
+    if (!onHost && ReadAt<std::int32_t>(sora + game::kActorMotion) == kBlockRecoil && ReadAt<float>(sora + game::kActorStar) > 0)
+        return skip("our Sora blocked it here (TODO 1.489)");
     std::uintptr_t from = sora;
     if (e.source == kHitOnUs || e.source == kHitOnHost) from = ActorOfObj(e.sourceObj);
     std::uintptr_t pax = 0;  // the game makes none from a holder with no effects (exe+0x3D1B40)
@@ -2670,14 +2726,53 @@ void PlayHitOnUs(const Event& e) {
             static_cast<unsigned long long>(e.hitMask), Model(from));
 }
 
-// Friend: the host's clash spark (kHitClash), at the same Sora here, from the same effect set the game uses
+// Friend: the rest of a block that only the host's game saw (exe+0x3D61D0 does it with the spark, L2594): our Sora turns to
+// the attack, is pushed off it, recoils and can't be hit for 80 frames. Only while it still plays the guard it blocked
+// with, or a flinch of our own game's (that strike reached our Sora here just after its guard; the host's game decides):
+// nothing the player started since is cut.
+void BlockRecoil(std::uintptr_t sora, const Event& e) {
+    const std::uintptr_t exe = ExeBase(), motions = sora + game::kActorMotCtrl;
+    const int now = ReadAt<std::int32_t>(sora + game::kActorMotion);
+    // A swing that clashed recoils too in the game (F1716), but a push 0.2 s late would cut the combo: only a guard here.
+    if ((!(e.hitC && now == e.motion) && !PuppetTakeOwnFlinch()) ||
+        reinterpret_cast<int(__fastcall*)(std::uintptr_t, int)>(exe + game::kFindMotion)(motions, kBlockRecoil) < 0) {
+        Log("motion mirror: a block only the host's game saw: no recoil, our Sora plays %d now (it blocked with %d, %s)", now, e.motion, e.hitC ? "a guard" : "a swing");
+        return;
+    }
+    *reinterpret_cast<std::uint32_t*>(sora + game::kActorState) |= 0x2000000;
+    if (e.rot[0] * e.rot[0] + e.rot[2] * e.rot[2] > 1.0f) {
+        float to[4] = {e.rot[0], 0, e.rot[2], 1}, off[4] = {-e.rot[0], 0, -e.rot[2], 1};
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, float*)>(exe + game::kSetDir)(sora, to);
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, float*, float)>(exe + game::kHitback)(sora, off, 200.0f);
+    }
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, int, float, float)>(exe + game::kSetMotion)(motions, kBlockRecoil, 0, 0);
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, int, float, float, std::uintptr_t)>(exe + game::kNextMotion)(motions, 0, 0, 0, 0);
+    *reinterpret_cast<float*>(sora + game::kActorStar) = 80.0f;
+    if (g_clashRecoils++ < 5 || g_clashLog) Log("motion mirror: a block only the host's game saw: our Sora recoils (#%u, it played %d)", g_clashRecoils, now);
+}
+
+// The other game's clash spark (kHitClash), at the same Sora here, from the same effect set the game uses
 // (game::kSystemFx, as exe+0x3D0F00 does: start, place, the ring of hit effects).
 void PlayClash(const Event& e) {
     std::uintptr_t sora = 0;
     if (e.hitB == 1) ReadAny(ExeBase() + game::kListHead, &sora);
     else sora = CopyHere();
-    if (g_host || !g_clashFx) return Skip(e, "KH2COOP_CLASH_FX is off here");
+    if (!g_clashFx) return Skip(e, "KH2COOP_CLASH_FX is off here");
+    const bool friends = g_host ? e.hitB == 0 : e.hitB == 1;  // on the friend's Sora
+    const std::uint32_t playback = AvatarLinkPlaybackSenderMs();
+    if (friends && playback && static_cast<std::int32_t>(playback - e.senderMs) > 400)  // a resend: ShownAlready may have
+        return Skip(e, "a clash of the friend's Sora that came too late");               // forgotten ours, and he may guard again
+    if (friends && ShownAlready(true, e.hitA)) {
+        if (g_clashTwice <= 5 || g_clashLog)
+            Log("motion mirror: the other game's clash spark (entry %u) not made at %s: shown already", e.hitA,
+                e.hitB == 1 ? "our Sora" : "our copy of theirs");
+        return;
+    }
     if (!sora) return Skip(e, e.hitB == 1 ? "our Sora isn't there" : "no copy of their Sora here");
+    if (friends && e.hitA != kBounceSpark) {
+        g_toldAt = GetTickCount64();
+        if (!g_host) BlockRecoil(sora, e);
+    }
     std::uint32_t mode = 0;
     std::uintptr_t holder = ExeBase() + game::kSystemFx, pax = 0;
     if (g_testClashMiss) pax = 0;  // the forced case: as if the set weren't loaded
@@ -2691,8 +2786,9 @@ void PlayClash(const Event& e) {
     if (float* p = WorldMirrorFxField(38, fx))
         for (int i = 0; i < 3; ++i) p[i] = at[i] + e.place[i];
     reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + kHitFxRing)(fx);
+    if (friends) NoteShown(true, e.hitA);
     if (g_clashPlayed++ < 5 || g_clashLog)
-        Log("motion mirror: the host's clash spark #%u (entry %u) made at %s", g_clashPlayed, e.hitA,
+        Log("motion mirror: the other game's clash spark #%u (entry %u) made at %s", g_clashPlayed, e.hitA,
             e.hitB == 1 ? "our Sora" : "our copy of theirs");
 }
 
@@ -2994,9 +3090,9 @@ void MotionMirrorInit(bool host) {
     g_testClashMiss = EnvInt("KH2COOP_TEST_CLASH_MISS", 0);
     if ((g_clashFx || g_clashLog) &&
         !HookFunction(kClashSpark, kClashSparkBytes, sizeof(kClashSparkBytes), reinterpret_cast<void*>(HookClashSpark),
-                      reinterpret_cast<void**>(&g_realClashSpark), "clash spark (TODO 1.388: the host's are sent)"))
+                      reinterpret_cast<void**>(&g_realClashSpark), "clash spark (TODO 1.388, 1.489: sent)"))
         g_clashFx = g_clashLog = false;
-    Log("motion mirror: clash sparks (TODO 1.388): %s%s%s", g_clashFx ? "the host's sent, the friend's own with a host enemy not drawn" : "each game's own",
+    Log("motion mirror: clash sparks (TODO 1.388): %s%s%s", g_clashFx ? "the host's sent; the friend's Sora's from both games, each clash once" : "each game's own",
         g_clashLog ? "; logged (KH2COOP_CLASH_LOG)" : "", g_testClashMiss ? "; TEST: the friend finds no effect set" : "");
     g_stepTrace = HookFunction(kStepSound, kStepSoundBytes, sizeof(kStepSoundBytes), reinterpret_cast<void*>(HookStepSound),
                                reinterpret_cast<void**>(&g_realStepSound), "step sound (the copy's stop scuff, TODO 1.424)") &&
@@ -3230,10 +3326,10 @@ void MotionMirrorFrame() {
         Log("motion mirror: replayed motions held for the field's effect mode (TODO 1.403): %u, skipped after %u ms %u",
             g_motionModeHeld, kLateMs, g_motionModeSkipped);
     }
-    if (std::uint32_t n = g_clashSent + g_clashPlayed + g_clashDropped; n != g_clashFxLogged) {
+    if (std::uint32_t n = g_clashSent + g_clashPlayed + g_clashDropped + g_clashTwice; n != g_clashFxLogged) {
         g_clashFxLogged = n;
-        Log("motion mirror: clash sparks (TODO 1.388): sent %u, made here %u, our own not drawn %u", g_clashSent,
-            g_clashPlayed, g_clashDropped);
+        Log("motion mirror: clash sparks (TODO 1.388): sent %u, made here %u, our own not drawn %u, the second of one clash left out %u, recoils from the host's block %u", g_clashSent,
+            g_clashPlayed, g_clashDropped, g_clashTwice, g_clashRecoils);
     }
     if (std::uint32_t n = g_clashDrawn[0] + g_clashDrawn[1] + g_clashDrawn[2] + g_clashSkipped; n != g_clashLogged) {
         g_clashLogged = n;
