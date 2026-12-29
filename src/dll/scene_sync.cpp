@@ -412,8 +412,8 @@ std::uint32_t SettingsEvent(std::uint32_t settings, std::int32_t arg) {
 
 // The entry moves to another room with no cutscene here first (Port Royal's: the scene plays in the next room).
 // story: only a named room with an event program of its own.
-// shortcut: a scene's room entered on its default programs is not seen as one, read the room's own programs if a run
-// shows such an area.
+// shortcut: another room entered on its default programs is not seen as a scene's (this one is: IsSceneArea), read that
+// room's own programs if a run shows such an area.
 bool SettingsMoves(std::uint32_t settings, std::int32_t arg, bool story) {
     std::uintptr_t e = SettingsEntry(settings, arg);
     std::int32_t kind = e ? ReadAt<std::int32_t>(e + kMoveKind) : 0;
@@ -456,15 +456,22 @@ bool OpensShopOrMenu(std::uint32_t n) {
     }
 }
 
-// A walk-in area this module handles: type 3 whose settings play a cutscene, here or in the room they move to, or a
-// door whose settings play one here.
+// A walk-in area this module handles: type 3 whose settings play a cutscene, here or in the room they move to, or start
+// this room again on its default programs (the end of both carpet flights: the host's arrival took the friend along,
+// TODO 5.58), or a door whose settings play one here.
 bool IsSceneArea(std::uintptr_t group, std::uint32_t* event) {
     std::uintptr_t desc = Desc(group);
     if (!desc) return false;
     bool door = IsDoor(group);
     if (door ? !g_eventsOn : ReadAt<std::uint8_t>(desc) != kTypeEvent) return false;
-    *event = SettingsEvent(GroupSettings(group), GroupId(group));
-    return *event != 0 || (!door && SettingsMoves(GroupSettings(group), GroupId(group), true));
+    const std::uint32_t settings = GroupSettings(group);
+    const std::uint16_t id = GroupId(group);
+    *event = SettingsEvent(settings, id);
+    if (*event != 0) return true;
+    if (door) return false;
+    std::int32_t kind = 0;
+    const bool named = MoveTarget(SettingsEntry(settings, id), &kind) && kind != 3;  // an exit's way back (3) is no scene
+    return SettingsMoves(settings, id, true) || (named && SettingsMovesHere(settings, id));
 }
 
 void Send(std::uint8_t kind, const Place& where, std::uint16_t group, std::uint32_t settings, std::uint16_t seq) {
