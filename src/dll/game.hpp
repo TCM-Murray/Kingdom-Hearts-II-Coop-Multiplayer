@@ -103,6 +103,10 @@ constexpr std::uintptr_t kActorActScript = 0x390, kActorMainScript = 0x5B0;
 // (actor + 0x158, motion id, float blend frames, float start frame): plays the actor's own motion; looks it up only when
 // the controller's file (+0x158 +0) is set (F564).
 constexpr std::uintptr_t kSetMotion = 0x3C86A0;
+constexpr std::uintptr_t kNextMotion = 0x3C8310;  // (actor + 0x158, motion id, float blend, float start, 0): the one that follows (L2595)
+constexpr std::uintptr_t kSetDir = 0x3B6420;      // (actor, float[4]): turns it to that direction (F1125)
+constexpr std::uintptr_t kHitback = 0x3D4960;     // (actor, float[4], float power): trap_obj_hitback (1/146, exe+0x42B720)
+constexpr std::uintptr_t kActorStar = 0xD70;      // f32: frames left in which nothing hits it (F973)
 constexpr std::uintptr_t kCapture = 0x3C6CC0;  // (grabber + 0x158, actor, motion, float blend) -> int
 // (actor + 0x158, motion id) -> its entry (id x 4 + variant) in the secondary, then the primary motion set; -1 if it
 // has none. A motion the actor lacks must never be set: SetMotion then leaves it in a T-pose (F242).

@@ -157,14 +157,12 @@ constexpr std::uintptr_t kSysJumper = 0xC;        // actor: handle of the object
 constexpr std::uintptr_t kStopAction = 0x3BFB70;    // (actor)          trap_obj_idle, first part
 constexpr std::uintptr_t kSetAction = 0x3B4DA0;     // (actor, action)  trap_obj_idle(actor) = action 0
 constexpr std::uintptr_t kSetPos = 0x3B6100;        // (actor, float[4])
-constexpr std::uintptr_t kSetDir = 0x3B6420;        // (actor, float[4])
 constexpr std::uintptr_t kAttach = 0x3D9FE0;        // (actor, parent, a, b): actor + 0x6A0 = the parent's handle
 constexpr std::uintptr_t kDetach = 0x3DA250;        // (actor)
 constexpr std::uintptr_t kMoveToSpace = 0x3B9AC0;   // (actor, float, flag): the script gives a float and a flag (low 32 bits)
 constexpr std::uintptr_t kCameraStart = 0x3DB2F0;   // (owner, 4-letter name, target or 0)
 constexpr std::uintptr_t kShotBase = 0xB64F90;      // research: the running shot's base matrix pointer (L282)
 constexpr std::uintptr_t kShotEye = 0x740A88, kShotLook = 0x740A98;  // research: its camera's eye and look-at (L282)
-constexpr std::uintptr_t kHitback = 0x3D4960;       // (actor, float[4], float power): trap_obj_hitback (1/146, exe+0x42B720)
 // trap_camera_reset (1/295, no arguments) is run through the game's own trap: exe+0x430B60 = exe+0x165A40(the camera).
 // trap_camera_watch (1/207, exe+0x430B80; F390) = these three on a 24-byte target {handle, mode, handle, -1, ...}:
 constexpr std::uintptr_t kWatch = 0x176310;         // (target): the camera's mode 3, watching it
@@ -1972,7 +1970,7 @@ void Apply(const Event& e) {
                 float v[4];
                 std::memcpy(v, e.v, sizeof(v));
                 DirTrace(sora, "before the facing call: its x, z", v[0], v[2]);
-                reinterpret_cast<PFN_Vec>(exe + kSetDir)(sora, v);
+                reinterpret_cast<PFN_Vec>(exe + game::kSetDir)(sora, v);
                 std::memcpy(g_dirV, v, sizeof(v)), g_dirSet = true;
                 DirTrace(sora, "after the facing call");
                 // after a script's place, the held stream's next write turns from this facing (its step's own)
@@ -2101,7 +2099,7 @@ void Apply(const Event& e) {
                 float v[4], power;
                 std::memcpy(v, e.v, sizeof(v));
                 std::memcpy(&power, &e.a, sizeof(power));
-                reinterpret_cast<PFN_Hitback>(exe + kHitback)(sora, v, power);
+                reinterpret_cast<PFN_Hitback>(exe + game::kHitback)(sora, v, power);
                 break;
             }
             case kOpJump: {  // as exe+0x42CC80 does it on its actor
@@ -4901,7 +4899,7 @@ int GrabSyncJumpCopyCalls(std::uintptr_t copy) {
     // The facing and the turn it keeps to: without it the copy turned back to its old one (bench 2026-12-03).
     if (g_dirSet) {
         std::memcpy(v, g_dirV, sizeof(v));
-        reinterpret_cast<PFN_Vec>(ExeBase() + kSetDir)(copy, v);
+        reinterpret_cast<PFN_Vec>(ExeBase() + game::kSetDir)(copy, v);
         ran |= 2;
     }
     return ran;
