@@ -371,6 +371,7 @@ struct LocalEnemy {
     bool stopHeld;                // friend: ours stands as the host's stopped one does (HoldAsHost, TODO 1.498)
     std::uint64_t killSince;      // friend: the frame killPending came
     bool killWaited;              // friend: killPending has waited (KillWaits; logged once)
+    bool noLockOn;                // friend: we set the game's 'can't be locked on to' on it while parked
 };
 LocalEnemy g_enemies[64];
 int g_enemyCount = 0;
@@ -1413,6 +1414,17 @@ void HoldAsHost(LocalEnemy& le, bool stopped) {
         Log("world: ours#%u %s %s (TODO 1.498)", le.netId, Model(le.objId),
             stopped ? ok ? "stands still: the host's is stopped" : "NOT stopped as the host's: the game's stop differs" : "goes on: the host's stop is over");
     le.stopHeld = stopped;
+}
+
+// A parked enemy can't be locked on to: R1 takes the nearest enemy the game allows, some at any distance, so with Sephiroth
+// away in a teleport the Client's lock-on went to a sphere hidden 5000 below the arena and stayed there (TODO 1.521).
+void KeepParkedOffLockOn(LocalEnemy& le) {
+    constexpr std::uint32_t kNoLockOn = 1u << 5;  // the game's own flag 5 (trap_obj_set_flag), read by exe+0x3BA260
+    auto& flags = *reinterpret_cast<std::uint32_t*>(le.actor + game::kActorState);
+    if (le.parked && !(flags & kNoLockOn))
+        flags |= kNoLockOn, le.noLockOn = true;
+    else if (!le.parked && le.noLockOn)
+        flags &= ~kNoLockOn, le.noLockOn = false;
 }
 
 void ApplyEnemy(LocalEnemy& le) {
@@ -2782,6 +2794,7 @@ void WorldSyncAfterUpdate(std::uintptr_t actor) {
     if (LocalEnemy* le = LocalFor(actor)) {
         if (le->killPending) ApplyPendingKill(*le);
         FinishRemoval(*le);
+        KeepParkedOffLockOn(*le);
         if ((le->bound || le->parked) && !OwnBrain(le->actor)) ApplyEnemy(*le);
     }
     ParitySample(actor);
