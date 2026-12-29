@@ -111,11 +111,18 @@ constexpr float kHoldFrame = 18.0f;                // most collapsed frame of 54
 constexpr std::uint16_t kStart = 0x0008;
 constexpr int kGetUpFrames = 10;                   // a short beat standing before control returns
 constexpr int kAfterBattleFrames = 360;            // the game's companions: up ~6 s after the fight
+// A Light Cycle's rider (action 0x17; TODO 1.507) got up touching the wall, and its next hit cost more HP than he had
+// (F1080). No HP lost until the wall's own bounce (motion 16) has played, so he has a crash's usual time to turn.
+constexpr std::uint8_t kActionCycle = 0x17;
+constexpr int kMotionCrash = 16;
+constexpr std::uint64_t kWallGuardFrames = 300;  // at most: one who got up away from a wall
 
 enum class State { Up, Down, GettingUp };
 bool g_on = false;
 State g_state = State::Up;
 std::uintptr_t g_actor = 0;        // our Sora while down / getting up
+std::uint64_t g_wallGuard = 0;     // the frame that guard began, 0 = none; it belongs to whoever is our Sora now
+bool g_wallCrash = false;          // the bounce has begun
 live::Held g_actorHeld;            // ... as taken (TODO 8.15): the Keyblade reads need it the list head and still the same
 bool g_retakeOk = true;            // the last take again (DownedFrame) got a stamp; logged at each change
 std::uint32_t g_retakeLines = 0;
@@ -536,7 +543,7 @@ bool DownedIsLying() { return g_on && g_state == State::Down; }
 bool DownedInterceptDamage(std::uintptr_t actor, int delta, int react, int* hpOut) {
     if (!g_on || delta >= 0 || actor == 0 || actor != Sora()) return false;
     int hp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
-    if (g_state != State::Up) {  // down or getting up: nothing hurts
+    if (g_state != State::Up || g_wallGuard) {  // down or getting up: nothing hurts
         ++g_hitsDropped;
         *hpOut = hp;
         return true;
@@ -805,6 +812,24 @@ void CopyHoldFrame() {
             down == kMotionLying ? "lies" : "gets up");
 }
 
+// Once a frame while the wall guard is on (TODO 1.507). No actor kept: our Sora is asked for each time, and a room load or
+// the ride's end (another action) ends it.
+void WallGuardFrame() {
+    if (ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF) {  // a pause doesn't run it out
+        ++g_wallGuard;
+        return;
+    }
+    const std::uintptr_t sora = ReadExe<std::uint8_t>(game::kInField) ? Sora() : 0;
+    std::int32_t motion = -1;
+    const bool riding = sora && GrabSyncActionId(sora) == kActionCycle && ReadAny(sora + game::kActorMotion, &motion);
+    if (riding && motion == kMotionCrash) g_wallCrash = true;
+    else if (!riding || g_wallCrash || g_frame - g_wallGuard >= kWallGuardFrames) {
+        Log("downed: hits cost HP again %llu frames after the get-up (%s)", static_cast<unsigned long long>(g_frame - g_wallGuard),
+            !riding ? "off the cycle" : g_wallCrash ? "the wall's bounce has played" : "no wall hit");
+        g_wallGuard = 0;
+    }
+}
+
 void DownedFrame() {
     if (!g_on) return;
     ++g_frame;
@@ -813,6 +838,7 @@ void DownedFrame() {
         Log("downed: downs %u, revives %u (by a heal %u), both down %u, hits dropped while down %u, heals dropped %u, "
             "Keyblade flashes skipped %u", g_downs, g_revives, g_healRevives, g_bothDown, g_hitsDropped, g_healsDropped,
             g_flashesSkipped);
+    if (g_wallGuard) WallGuardFrame();
     if (g_state == State::Up) return;
     __try {
         // The Drive Form ended: the game made a new normal Sora the player. The down continues on it.
@@ -866,7 +892,14 @@ void DownedFrame() {
             stopFrames = 0;
         }
         if (g_state == State::GettingUp) {
-            if (g_standDone && g_frame - g_since >= kGetUpFrames) GoUp("control is back");
+            if (g_standDone && g_frame - g_since >= kGetUpFrames) {
+                if (GrabSyncActionId(g_actor) == kActionCycle) {
+                    g_wallGuard = g_frame;
+                    g_wallCrash = false;
+                    Log("downed: on a Light Cycle: no HP lost until a wall's bounce has played (TODO 1.507)");
+                }
+                GoUp("control is back");
+            }
             return;
         }
         if (g_mickeyHold) return;  // the other player's Mickey decides (mickey_sync.cpp)
