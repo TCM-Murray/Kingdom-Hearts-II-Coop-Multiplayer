@@ -372,6 +372,8 @@ struct LocalEnemy {
     std::uint64_t killSince;      // friend: the frame killPending came
     bool killWaited;              // friend: killPending has waited (KillWaits; logged once)
     bool noLockOn;                // friend: we set the game's 'can't be locked on to' on it while parked
+    bool sunk;                    // friend: parked, so its place is ours, far below (EndSunk)
+    float kept[3];                // friend: the place it had before that
 };
 LocalEnemy g_enemies[64];
 int g_enemyCount = 0;
@@ -1427,13 +1429,35 @@ void KeepParkedOffLockOn(LocalEnemy& le) {
         flags &= ~kNoLockOn, le.noLockOn = false;
 }
 
+// Where a parked enemy is held: y grows downward, so far below the room.
+bool AtSunkPlace(const LocalEnemy& le, const float* pos) {
+    return pos[0] == le.spawn[0] && pos[1] == le.spawn[1] + 5000.0f && pos[2] == le.spawn[2];
+}
+
+// No longer parked. One that hangs from another (Oogie in his container) has its offset from it as its place, and nothing
+// writes that while the host's hangs too: parked for the frame before the host's word came, it stayed 5000 below until it was
+// let go (TODO 1.530). One that hangs from nothing gets the host's place.
+void EndSunk(LocalEnemy& le) {
+    if (le.parked || !le.sunk) return;
+    le.sunk = false;
+    auto* pos = reinterpret_cast<float*>(le.actor + game::kActorEntity + game::kEntityPos);
+    if (!AttachedTo(le.actor) || !AtSunkPlace(le, pos)) return;  // attached since the last hiding: the game set it
+    std::copy(le.kept, le.kept + 3, pos);
+    static int logged = 0;
+    if (logged++ < 40)
+        Log("world: ours#%u %s hangs from another: back in its place (%.0f, %.0f, %.0f) after its hiding", le.netId, Model(le.objId),
+            pos[0], pos[1], pos[2]);
+}
+
 void ApplyEnemy(LocalEnemy& le) {
     std::uintptr_t entity = le.actor + game::kActorEntity;
     auto* pos = reinterpret_cast<float*>(entity + game::kEntityPos);
     if (le.parked) {
+        if (!AtSunkPlace(le, pos)) std::copy(pos, pos + 3, le.kept);
         pos[0] = le.spawn[0];
-        pos[1] = le.spawn[1] + 5000.0f;  // y grows downward: far below the room
+        pos[1] = le.spawn[1] + 5000.0f;
         pos[2] = le.spawn[2];
+        le.sunk = true;
         return;
     }
     Remote* r = FindRemote(kKindEnemy, le.bound);
@@ -2795,6 +2819,7 @@ void WorldSyncAfterUpdate(std::uintptr_t actor) {
         if (le->killPending) ApplyPendingKill(*le);
         FinishRemoval(*le);
         KeepParkedOffLockOn(*le);
+        EndSunk(*le);
         if ((le->bound || le->parked) && !OwnBrain(le->actor)) ApplyEnemy(*le);
     }
     ParitySample(actor);
