@@ -222,9 +222,10 @@ def check_save_guard(c, timeout=30):
         raise SystemExit(f"copy {c.name}: the save guard is not on ({line.strip() if line else 'no line'}): stopped")
 
 
-# Your usual link without its loss (your rule 2026-12-17: every bench runs with simulated lag, so timing bugs show
-# up on this PC): 30 ms each way, 20 ms jitter, no loss, Steam's rate cap (KB/s).
-NET_SIM = "KH2COOP_NET_SIM=30,20,0,256"
+# Every bench runs with simulated lag, so timing bugs show up on this PC (your rule 2026-12-17): about 200 ms there and
+# back, as GitHub issue 11's reporters have (your word 2026-12-29; before, your usual link: 30,20,0,256). 100 ms each way,
+# 45 ms jitter, no loss, Steam's rate cap (KB/s).
+NET_SIM = "KH2COOP_NET_SIM=100,45,0,256"
 
 
 def other_pairs():
