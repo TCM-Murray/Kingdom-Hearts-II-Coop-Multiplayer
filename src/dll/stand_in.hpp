@@ -10,8 +10,13 @@ namespace kh2coop {
 // From PuppetFrame (game thread): the copy we drive (0 none), the peer's last pose (null when stale or elsewhere),
 // and whether the room changed or is loading (its actors are gone then).
 void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone);
+// Our own ride where the room makes no copy of either player (the ship fight's bike, TODO 1.50), else 0. Use it at once.
+std::uintptr_t StandInOurRide();
 // TODO 1.312: our ride relative to our Sora for the pose (PeerPose's ride fields): false when we ride none.
 bool StandInOurRidePose(float rel[12], float turn[3], bool* euler, std::int32_t* motion);
+// Friend (TODO 1.50): the other player's rider is pinned to our own path (the ship fight). `shift` = how far that moves
+// it from its pose: its passenger, a companion the host runs, takes the same and is no longer solid, as its bike.
+bool StandInRidesAlong(std::uintptr_t passenger, float shift[3]);
 // From spawn_sync.cpp's SpawnTask hook: makes the body asked for, with the game's actor factory.
 void StandInSpawnStep();
 // From puppet.cpp's per-actor update hook, after the actor's own update: places the World Map ship and plays its motion.
@@ -29,6 +34,9 @@ void StandInSharePlayer(std::uintptr_t asker, std::uint64_t* answer);
 int StandInOurBikeEffect(std::uintptr_t mgr, int entry);
 // The other player's bike made this effect of its file: the same one on their stand-in's bike (motion mirror).
 void StandInPartEffect(int entry);
+// Friend, the ship fight (TODO 1.50): the bike drawn for the host, if `objId` is that bike's and its effects are filled: the
+// host's shots and beam start on it (world mirror), as no bike of ours stands for his. Else 0. Use it at once.
+std::uintptr_t StandInEffectBike(std::uint32_t objId);
 // From grab_sync.cpp: a boss's trap_player_capture_form (1/242) is running on our own player (the die / a card).
 void StandInOurCapture();
 // From grab_sync.cpp (TODO 1.506): a boss's change of this Sora was refused after its script faded him out: fades him

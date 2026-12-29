@@ -701,6 +701,18 @@ void ApplyMirror(Mirror& m) {
     Remote* r = FindRemote(kKindCompanion, m.netId);
     Entry e;
     if (!r || !PoseAt(*r, AvatarLinkPlaybackSenderMs(), e)) return;
+    // TODO 1.50: our own bike's script attaches Riku to it in our game too; he rides beside the host's Sora only.
+    // shortcut: the host gone for good, he isn't put back on our bike; attach him again if a run shows it matters.
+    if (WorldSyncOwnRide(AttachedTo(m.actor))) {
+        GrabSyncDetach(m.actor);
+        static int logged = 0;
+        if (logged++ < 20)
+            Log("world: our companion %s taken off our own ride: it rides with the host's Sora%s", Model(ObjId(m.actor)),
+                AttachedTo(m.actor) ? ", STILL ON" : "");
+    }
+    float shift[3];
+    if (!Warped(e) && StandInRidesAlong(m.actor, shift))
+        for (int i = 0; i < 3; ++i) e.pos[i] += shift[i];
     ApplyPose(m.actor, e, m.lastMotion, true);
     ++g_mirrorWrites;
 }
@@ -3154,6 +3166,7 @@ std::uint32_t g_heldCopyHits = 0, g_heldCopyDamage = 0, g_heldClaimsDropped = 0;
 int HitSideOf(std::uintptr_t who, bool known) {
     if (!known || !who) return kHitUnknown;
     if (who == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return kHitSora;  // any form: the form is the player
+    if (WorldSyncOwnRide(who)) return kHitSora;  // its bike's shots: only our game makes them (TODO 1.50)
     if (who == PuppetCloneActor()) return kHitCopy;
     bool ourLimit = PuppetOurLimitRunning() || PuppetLimitCommand();
     if (MirrorFor(who)) return ourLimit ? kHitLimit : kHitCompanion;  // our Limit's partner runs locally

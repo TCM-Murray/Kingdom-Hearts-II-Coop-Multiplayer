@@ -4110,6 +4110,16 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
     if (!g_host && g_scriptGrabGuard && table == 1 && (index == 29 || index == 112 || index == 18) && CoopActive() &&
         RefuseOwnGrab(index, args))
         return true;
+    // Friend (TODO 1.50): our own bike's beam hooks its rider and Riku; he rides with the host's Sora, so ours fires it
+    // without him (his captures run on that hook's thread; nothing waits for it).
+    if (!g_host && table == 1 && index == 112 && CoopActive() && WorldSyncOwnRide(WorldCensusScriptActor()) &&
+        WorldSyncSkipAi(ActorArg(args[0]))) {
+        static std::uint32_t logged = 0;
+        if (logged++ < 20)
+            Log("grab sync: our own %s's hook of %s not run: the host runs that companion", Model(WorldCensusScriptActor()),
+                Model(ActorArg(args[0])));
+        return true;
+    }
     if (!g_on || !g_host || !CoopActive()) return false;
     if (((table == 1 && index == 309) || (table == 2 && index == 25)) && NoteStrikeHit(table, args)) return true;  // 1.387
     // A script that kills the player outright (1/209: Marluxia's count at 0) takes no HP: the game starts its Game Over at

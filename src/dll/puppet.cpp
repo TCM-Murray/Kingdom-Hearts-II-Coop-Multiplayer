@@ -1803,6 +1803,15 @@ void LogNoHpHit(std::uintptr_t v, std::uintptr_t h) {
     }
 }
 
+// Friend: this hit is our player's: our Sora's, or its own ride's, which the host's game never makes (the ship fight's
+// bike fires the shots, TODO 1.50). `ride` = the latter. Call it inside a __try.
+bool OurOwnHit(std::uintptr_t h, bool* ride = nullptr) {
+    const std::uintptr_t who = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10));
+    const bool own = WorldSyncOwnRide(who);
+    if (ride) *ride = own;
+    return own || who == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
+}
+
 // Friend (TODO 1.201): our Sora's hit on an object with no stat block goes to the host as a hit claim, with the
 // hit's shape (world_sync.cpp: only for one of ours bound to the host's). Also with no copy of the host here: the Toy
 // Factory's shooting minigame has none, and no hit of the friend's scored there (TODO 1.331).
@@ -1810,8 +1819,7 @@ void ClaimNoHpHit(std::uintptr_t v, std::uintptr_t h) {
     if (!v || AvatarLinkIsHost()) return;
     __try {
         if (*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats) || (*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2)) return;
-        if (HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead))
-            return;
+        if (!OurOwnHit(h)) return;
         // While the host's script of this very object holds our Sora, the host's game lands the copy's swing itself
         // (motion_mirror.cpp HookCanHit, TODO 1.225): a claim would count the hit twice.
         std::uint16_t inst = 0;
@@ -1875,11 +1883,11 @@ void ScaleOwnRevenge(std::uintptr_t v, std::uintptr_t h) {
 // as their attacker), a Limit's own attack (its attack object's effects handle, F156) and hit kind 5 (it reads the
 // attack object, of which the host has only a stand-in).
 bool ClaimEnemyHit(std::uintptr_t v, std::uintptr_t h) {
-    if (!v || AvatarLinkIsHost() || !g_active) return false;
+    if (!v || AvatarLinkIsHost()) return false;
     __try {
         if (!*reinterpret_cast<const std::uintptr_t*>(v + game::kActorStats) || (*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2)) return false;
-        if (HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10)) != *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead))
-            return false;
+        bool ride = false;
+        if (!OurOwnHit(h, &ride) || (!g_active && !ride)) return false;  // no copy where the bike rides (TODO 1.50)
         std::uintptr_t attack = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x20));
         if (!attack || static_cast<std::uint8_t>(*reinterpret_cast<const std::uint8_t*>(attack + 4) - 5) < 2) return false;  // a heal
         if ((*reinterpret_cast<const std::uint8_t*>(attack + 0x12) & 2) || *reinterpret_cast<const std::uint8_t*>(h + 0x27) == 5)
@@ -3747,9 +3755,13 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
                    float revengeMult, PlayedHit* out, bool quiet) {
     if (out) *out = {};
     if (!(info & kHitInfoValid)) return false;
+    // No copy in the ship fight: our own bike stands in for theirs, the same object in the same role (TODO 1.50).
+    const std::uintptr_t ride = g_clone ? 0 : StandInOurRide();
     std::uintptr_t attacker = g_clone;
     if (attacker) {
         if (!CopyHeld("the friend's hit")) return false;
+    } else if (ride) {
+        attacker = ride;
     } else if (!ReadAny(ExeBase() + game::kListHead, &attacker) || !attacker || !PuppetIsFieldPlayer(attacker)) {
         return false;  // no copy in this room (TODO 1.331): our own player stands in, never a scene's actor
     }
@@ -3757,7 +3769,7 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
     __try {
         // An enemy with HP: its handler records the attacker and its scripts may ask for it, so the copy must be alive.
         bool hp = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorStats) != 0;
-        if (hp && !PuppetCloneActor()) return false;
+        if (hp && !ride && !PuppetCloneActor()) return false;
         std::uintptr_t cls = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(actor));
         std::uintptr_t fn = cls ? *reinterpret_cast<const std::uintptr_t*>(*reinterpret_cast<const std::uintptr_t*>(cls) + 0xC0) : 0;
         if (fn > ExeBase() && fn < ExeBase() + 0x700000) {  // the game's code, not a class we misread
@@ -3807,11 +3819,11 @@ bool PuppetPlayHit(std::uintptr_t actor, int damage, std::uint32_t info, const H
     return ok;
 }
 
-// The stand-in record of a hit that is told, not played (the two tells below): the copy as its attacker.
-static void BuildToldHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData, const HitShape* shape,
-                         std::uint32_t info) {
+// The stand-in record of a hit that is told, not played (the two tells below).
+static void BuildToldHit(std::uintptr_t attacker, std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData,
+                         const HitShape* shape, std::uint32_t info) {
     auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
-    std::uint32_t copy = handle(g_clone);
+    const std::uint32_t copy = handle(attacker);
     const HitShape none{};
     BuildHit(g_playHit, actor, damage, kHitInfoValid | (attackData ? info : static_cast<std::uint32_t>(stat)),
              shape ? *shape : none);
@@ -3837,13 +3849,14 @@ static void BuildToldHit(std::uintptr_t actor, int damage, int stat, const std::
 // L2278), so a script that asks its element or attack (the Grim Reaper's, F1395) reads the friend's.
 bool PuppetTellScriptHit(std::uintptr_t actor, int damage, int stat, const std::uint8_t* attackData, const HitShape* shape,
                          std::uint32_t info) {
-    if (!g_clone || stat < 0 || stat > 0xFF || !CopyHeld("the script's hit tell")) return false;
+    const std::uintptr_t attacker = g_clone ? g_clone : StandInOurRide();  // as PuppetPlayHit
+    if (!attacker || stat < 0 || stat > 0xFF || (g_clone && !CopyHeld("the script's hit tell"))) return false;
     bool ok = false;
     __try {
         std::uintptr_t script = *reinterpret_cast<const std::uintptr_t*>(actor + game::kActorMainScript);
         if (script) {  // the game's own check: no main script, nothing told
             auto handle = reinterpret_cast<std::uint32_t(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kEncodeHandle);
-            BuildToldHit(actor, damage, stat, attackData, shape, info);
+            BuildToldHit(attacker, actor, damage, stat, attackData, shape, info);
             reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uint8_t*)>(ExeBase() + kActScriptHit)(
                 actor + game::kActorActScript, g_playHit);
             std::uint64_t arg = 0x52444140ull << 32 | handle(reinterpret_cast<std::uintptr_t>(g_playHit));  // '@ADR'
@@ -3861,7 +3874,7 @@ void PuppetTellMissionHit(std::uintptr_t actor, int damage, int stat, const std:
     // The actor still in the game's list (its own script may have heard of the hit first), and a copy to be the attacker.
     if (!live::Listed(actor) || !g_clone || !CopyHeld("the mission's hit tell")) return;
     __try {
-        BuildToldHit(actor, damage, stat, attackData, shape, info);
+        BuildToldHit(g_clone, actor, damage, stat, attackData, shape, info);
         g_friendHit = g_playHit;
         reinterpret_cast<void(__fastcall*)(std::uintptr_t, const std::uint8_t*)>(ExeBase() + kMissionHit)(actor, g_playHit);
     } __except (EXCEPTION_EXECUTE_HANDLER) {

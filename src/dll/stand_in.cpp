@@ -118,8 +118,9 @@ bool g_shipFxTried = false;
 // The Light Cycle's bike (g_part). The game plays the rider's motion number on a real bike too, from the bike's own
 // motion file, and that motion makes the bike's effects (the crash's sparks, the Charge's glow: F856). Played on
 // ours, a cutscene actor, one of that motion's frame events read a field such an actor doesn't keep and the game
-// faulted (bench 2026-11-23): so ours plays no motion. Each game tells the other of every effect its own bike
-// makes, and the other starts the same one here, from our own bike's PAX in the stand-in bike's effect holder.
+// faulted (bench 2026-11-23): so ours plays no motion (the ship fight's bike does: its file has no such event, TODO
+// 1.50). Each game tells the other of every effect its own bike makes, and the other starts the same one here, from
+// our own bike's PAX in the stand-in bike's effect holder.
 // g_ourBike: our own bike, found in the actor list and checked each frame. g_partFxMade: effects started on
 // ours since the other player's motion last changed; with no motion of its own to end them, they end then.
 bool g_partFx = false, g_partFxTried = false, g_partFxMade = false;
@@ -260,7 +261,7 @@ void ShowPart(bool shown) {
     }
 }
 
-// Our own ride: the listed actor of a ride object (solo_copy.cpp's rule) nearest our Sora, not the copy's twin.
+// Our own ride: the listed actor of a ride object (solo_copy.cpp's rule) nearest our Sora, not one we made.
 std::uintptr_t NearestRide(std::uintptr_t sora) {
     std::uintptr_t best = 0;
     float bestD = 1e30f;
@@ -269,7 +270,7 @@ std::uintptr_t NearestRide(std::uintptr_t sora) {
         auto decode = reinterpret_cast<PFN_Decode>(ExeBase() + game::kDecodeHandle);
         std::uintptr_t a = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         for (int n = 0; a && n < 512; ++n, a = decode(ReadAt<std::uint32_t>(a + game::kNextActor))) {
-            if (a == g_copyRide || !SoloCopyRideObject(ObjId(a))) continue;
+            if (a == g_copyRide || a == g_part || !SoloCopyRideObject(ObjId(a))) continue;
             const auto* p = reinterpret_cast<const float*>(a + game::kActorEntity + game::kEntityPos);
             const float dx = p[0] - s[0], dy = p[1] - s[1], dz = p[2] - s[2], d = dx * dx + dy * dy + dz * dz;
             if (d < bestD) bestD = d, best = a;
@@ -427,7 +428,7 @@ void Stop(std::uintptr_t copy) {
     // our ship's PAX (the kill reads it) is in place.
     if (g_shipFx && OurMapShip() && InList(g_body) && ObjId(g_body) == g_bodyObj) FormLookHolderEnd(g_body + kFxHolder);
     g_shipFx = g_shipFxTried = false;
-    if (g_partFx && g_part && InList(g_part) && ObjId(g_part) == kLightCycleBike) FormLookHolderEnd(g_part + kFxHolder);
+    if (g_partFx && g_part && InList(g_part) && ObjId(g_part) == g_partObj) FormLookHolderEnd(g_part + kFxHolder);
     g_partFx = g_partFxTried = g_partFxMade = false;
     if (g_body && g_bodyShown) {
         SetShown(g_body, false);
@@ -692,6 +693,7 @@ void StandInSpawnStep() {
     g_bodyHeld = live::TakeActor(made);
     g_part = part;
     g_partObj = part ? partObj : 0;
+    g_partFx = g_partFxTried = g_partFxMade = false;  // a bike made again gets its effects again
     g_partBound = part && bound;
     if (g_partBound) SetShown(part, false);
     g_blade = blade;
@@ -765,6 +767,11 @@ bool StandInOurRidePose(float rel[12], float turn[3], bool* euler, std::int32_t*
     return true;
 }
 
+std::uintptr_t StandInOurRide() {
+    const std::uintptr_t ride = OurMapShip() ? g_ourRide : 0;  // CopyRideFrame's, checked again here
+    return ride && InList(ride) && SoloCopyRideObject(ObjId(ride)) ? ride : 0;
+}
+
 void StandInCopyPlaced(std::uintptr_t copy) {
     if (g_rideCopy && g_copyRide && copy == g_rideCopy) PlaceCopyRide();
 }
@@ -826,6 +833,13 @@ const float* PlaceOf() {
     return g_pinAt;
 }
 
+bool StandInRidesAlong(std::uintptr_t passenger, float shift[3]) {
+    if (!g_shipPlace || PlaceOf() != g_pinAt) return false;
+    for (int i = 0; i < 3; ++i) shift[i] = g_pinAt[i] - g_shipAt[i];
+    *reinterpret_cast<std::uint8_t*>(passenger + game::kActorMotionFlags) |= kNoCollide;
+    return true;
+}
+
 void StandInAfterUpdate(std::uintptr_t actor) {
     if (g_rideCopy && g_copyRide && actor && actor == g_copyRide) PlaceCopyRide();  // over its own rebuild
     // The stand-in's bike: placed where its rider is and facing its way, after its own update, as the rider is. The
@@ -846,6 +860,11 @@ void StandInAfterUpdate(std::uintptr_t actor) {
         // Not solid, as an attached bike isn't: a free one on the rider's spot pushed our own cycle back when the two
         // rode on the same spot (seen on the bench windows, 2026-11-23).
         *reinterpret_cast<std::uint8_t*>(actor + game::kActorMotionFlags) |= kNoCollide;
+        // The ship fight's bike plays its one motion, 0 (TODO 1.50): without it it is drawn in its bind pose. That motion
+        // has no frame events, so F856's fault (the Light Cycle's motion 44, an event of type 51) can't come from it.
+        if (const std::uintptr_t ours = g_partObj == kSidecarBike ? StandInOurRide() : 0) {
+            PlayFrom(actor, ours, 0, 0.0f, g_partFxTried, g_partFx, g_partFxLogs, "bike");
+        }
         // Its effect holder from our own bike's PAX (ours is in the actor list as of this frame's StandInFrame).
         std::uintptr_t pax = 0;
         if (g_ourBike && !g_partFxTried && ReadAny(g_ourBike + kFxHolder, &pax) && pax) {
@@ -925,9 +944,17 @@ void StandInPartEffect(int id) {
         Log("stand-in: the other player's bike's effect %d: %s", entry, made ? "made" : "NOT made");
 }
 
+std::uintptr_t StandInEffectBike(std::uint32_t objId) {
+    return objId == kSidecarBike && g_partObj == objId && g_part && g_partFx && g_bodyShown && !g_partBound &&
+                   InList(g_part) && ObjId(g_part) == objId
+               ? g_part
+               : 0;
+}
+
 bool StandInBlocksMotion(std::uintptr_t actor) {
     if (!actor || g_shipSetting) return false;  // our own set goes through
-    return (actor == g_body && g_shipPlace) || actor == g_copyRide;  // the game's per-frame idle would undo it (F768)
+    return ((actor == g_body || (actor == g_part && g_partObj == kSidecarBike)) && g_shipPlace) ||
+           actor == g_copyRide;  // the game's per-frame idle would undo it (F768)
 }
 
 }  // namespace kh2coop

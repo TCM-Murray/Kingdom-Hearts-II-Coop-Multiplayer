@@ -17,7 +17,8 @@
 // AL14_PLAYER 0x5E9, the Light Cycle 0x5F5, the ship fight's sidecar 0x840 (L2131). With KH2COOP_DIRECT_COPY=1 the
 // copy is made from that body's own record and object, before ours, as for 0x236 (off by default: F211, a second
 // sidecar rider crashed; for now the carpet's two only, see DirectBody). Each such body's ride, the battle-NPC or minigame object in its spawn group, is that
-// player's own (TODO 1.302): world sync leaves it out (SoloCopyOwnRide).
+// player's own (TODO 1.302): world sync leaves it out (SoloCopyOwnRide). The sidecar's bike too, with no copy made of
+// its rider (TODO 1.50): bound to the host's, the friend's Sora had no bike of its own to steer or shoot with.
 //
 // Roxas branch (DECISIONS row 107): each Sora body row has a twin row (tools/make_roxas's table), the same row with
 // its own model and .a.us (Roxas, the prologue face) and Sora's motions. The room asks the twin's two files with the
@@ -75,6 +76,8 @@ bool ObjectKind(std::uint32_t objId, std::uint8_t* type, std::uint16_t* status) 
     std::uintptr_t row = ObjRow(objId);
     return row && ReadAny(row + 4, type) && ReadAny(row + 0x4C, status);
 }
+
+constexpr std::uint32_t kSidecarRider = 0x840;  // P_EX100_SIDECAR: never copied (F211)
 
 bool DirectBody(std::uint32_t objId) {  // a Sora body the room spawns itself
     // shortcut: only the bodies benched with the switch, the carpet rides; the Light Cycle 0x5F5 and the sidecar 0x840
@@ -392,13 +395,11 @@ std::uintptr_t __fastcall HookSpawnEntry(std::uint32_t* record, std::uintptr_t g
         object = 0;
     }
     bool body = false;
-    if (g_directCopy) {  // the bodies and their own rides only with the switch (the default world sync untouched)
-        __try {
-            body = object && object != kObjPlayer && DirectBody(object);
-            NoteRecord(record, group, object, body);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            body = false;
-        }
+    __try {
+        body = g_directCopy && object && object != kObjPlayer && DirectBody(object);  // only with the switch
+        NoteRecord(record, group, object, body || object == kSidecarRider);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        body = false;
     }
     if ((object != kObjPlayer && !(body && g_directCopy)) || !PuppetEnabled() || PuppetSolo())
         return g_real(record, group);

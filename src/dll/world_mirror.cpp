@@ -66,6 +66,7 @@
 #include "puppet.hpp"
 #include "reliable.hpp"
 #include "reaction_sync.hpp"
+#include "stand_in.hpp"
 #include "world_census.hpp"
 #include "world_mirror.hpp"
 #include "world_sync.hpp"
@@ -1562,6 +1563,7 @@ void Run(const Event& e) {
         for (int i = 0; i < 2 && !bound && !e.netId && !mirrored && IsMotionHook(e.table, e.index); ++i)
             if (std::uintptr_t a = ReadExe<std::uintptr_t>(game::kFriendSlots + i * 8); live::Listed(a) && ObjId(a) == e.objId) mirrored = a;
         companionHook = mirrored && IsMotionHook(e.table, e.index);
+        if (!bound && !mirrored && IsEffectStart(e)) mirrored = StandInEffectBike(e.objId);  // his bike's shots (TODO 1.50)
         actor = bound ? bound : mirrored ? mirrored : AtHostAddress(e.netId, e.target);
         bool listed = bound || mirrored || live::Listed(actor);
         std::uint32_t obj = listed ? ObjId(actor) : 0;
@@ -1816,6 +1818,7 @@ bool WaitsForBind(const Event& e) {
     // A prize for our copy killed here runs at once: held 1 s it came at about the game's free (TODO 1.285).
     bool dying = (kind == kPrize || kind == kPrizeAt) && WorldSyncDyingActor(e.netId, e.instance);
     return IsActorKind(kind) && e.netId && !WorldSyncBoundActor(e.netId, e.instance) && !dying &&
+           !(IsEffectStart(e) && StandInEffectBike(e.objId)) &&  // drawn on the stand-in's bike: no wait
            !CallerGone(kind, e.netId, e.instance);  // nothing to wait for: its copy is gone, not still to come
 }
 bool AfterHeldStart(const Event& e, int count) {
