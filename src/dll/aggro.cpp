@@ -163,6 +163,16 @@ bool IsFinalXemnas(const char* model) {
     return std::strncmp(model, "B_EX170_LAST", 12) == 0 && (model[12] == 0 || model[12] == '_');
 }
 
+// A boss by its name, or by the game's own object type (row +4: 3 boss, 12 large boss): Marluxia is N_CM000_BTL, Sephiroth
+// N_HB630 (TODO 1.496). Not a boss's field pieces (F_...), which have those types too: those keep the enemies' rule.
+bool NamedBoss(const char* model) { return model[0] == 'B' && model[1] == '_'; }
+bool TypedBoss(std::uintptr_t actor, const char* model) {
+    std::uintptr_t row = 0;
+    std::uint8_t type = 0;
+    return !NamedBoss(model) && model[0] != 'F' && ReadAny(actor + game::kObjRow, &row) && row && ReadAny(row + 4, &type) &&
+           (type == 3 || type == 12);
+}
+
 bool IsPlayerClass(std::uintptr_t actor) {
     __try {
         std::uintptr_t exe = ExeBase();
@@ -371,6 +381,7 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     bool soraUp = !(g_downedAggro && DownedIsDown());
     bool copyUp = copy && !(g_downedAggro && PeerDowned());
     std::uintptr_t want = target;
+    char name[33];
     if (ExamineOnly(enemy)) {
         want = AggroPlayerSwapFor(enemy) ? copy : sora;
         static int told = 0;
@@ -390,6 +401,10 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     } else if (soraUp && copyUp && WorldSyncIsNpc(enemy)) {
         // NPCs follow the nearer Sora both ways (your pick 2026-11-01, TODO 1.163): an enemy, once on the copy, stays
         // there; BC's helpers then kept the friend's Sora all the minigame (bench 2026-11-01 15:26 and 15:32).
+        want = AggroPlayerSwapFor(enemy) ? copy : sora;
+    } else if (g_bossNearest && soraUp && copyUp && AvatarLinkIsHost() && TypedBoss(enemy, Model(enemy, name))) {
+        // Its target is its player, both ways: Marluxia's script asks for the target, hardly ever 'the player' (TODO 1.496).
+        // shortcut: a B_ boss's target still only goes to the copy, never back; the same line if a run shows one stuck.
         want = AggroPlayerSwapFor(enemy) ? copy : sora;
     } else if (target == sora) {
         if (!soraUp && copyUp) {
@@ -605,7 +620,7 @@ bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, c
 void AggroBossActedOn(std::uintptr_t boss, bool copy, const char* what) {
     if (!g_bossNearest || !boss) return;
     char model[33];
-    if (Model(boss, model)[0] != 'B' || model[1] != '_') return;  // bosses only (BossOnCopy)
+    if (!NamedBoss(Model(boss, model)) && !TypedBoss(boss, model)) return;  // bosses only (BossOnCopy)
     if (const int marked = LiveMark(boss)) {  // its bind's Sora stays its player (TODO 1.370)
         if ((marked == 2) != copy && g_markDropLogs++ < 40)
             Log("aggro: boss %s %s %s: its player stays %s, the Sora its bind is on (TODO 1.370)", model, what,
@@ -636,7 +651,7 @@ void AggroBossActedOn(std::uintptr_t boss, bool copy, const char* what) {
 void AggroAfterEffectBind(std::uintptr_t boss, std::uintptr_t onto, std::uint32_t keep, std::uint32_t fxHandle) {
     if (!g_bossNearest || keep != 0 || !boss || !onto || !AvatarLinkIsHost()) return;
     char model[33];
-    if (Model(boss, model)[0] != 'B' || model[1] != '_' || IsFinalXemnas(model)) return;  // bosses (BossOnCopy)
+    if ((!NamedBoss(Model(boss, model)) && !TypedBoss(boss, model)) || IsFinalXemnas(model)) return;  // bosses (BossOnCopy)
     const std::uintptr_t sora = *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
     const std::uintptr_t copy = PuppetCloneActor();
     if (onto != sora && (!copy || onto != copy)) return;
@@ -688,7 +703,8 @@ int AggroTargetOf(std::uintptr_t actor) {
         std::uintptr_t copy = PuppetCloneActor();
         if (!actor || !copy) return 0;
         char model[33];
-        if (g_bossNearest && Model(actor, model)[0] == 'B' && model[1] == '_') {
+        // (a boss known by its type: its target slot, which MaybeRetarget keeps on its player)
+        if (g_bossNearest && NamedBoss(Model(actor, model))) {
             if (IsFinalXemnas(model)) return 1;  // always our Sora (AggroPlayerSwapFor)
             BossPick* oldest;
             if (BossPick* p = FindPick(actor, &oldest)) return p->copy ? 2 : 1;
@@ -811,7 +827,8 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
         if (AttachedTo(sora) == actor) return 0;
         if (g_bossNearest && AvatarLinkIsHost()) {  // the friend's bosses don't think (one brain)
             char model[33];
-            if (Model(actor, model)[0] == 'B' && model[1] == '_') {
+            const bool named = NamedBoss(Model(actor, model));
+            if (named || TypedBoss(actor, model)) {
                 // Final Xemnas always goes for our Sora (you, 2026-10-14, option 3): his grab hands "the player" over
                 // to Riku, so the host is the one grabbed and plays Riku while the friend fights on as Sora. His grab
                 // of the friend's copy crashed our game (session 35 bench). An exception to the nearer-player rule.
@@ -819,7 +836,9 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
                     if (g_xemnasOnUs++ == 0) Log("aggro: boss %s always goes for our Sora (his grab gives Riku to the host)", model);
                     return 0;
                 }
-                if (!BossOnCopy(actor, sora, copy, model)) return 0;
+                // One known by its type keeps the rule it had: a player whose RC runs on it stays its player (Sephiroth).
+                const int rc = named ? 0 : ReactionSyncPlayerOf(actor);
+                if (rc ? rc == 1 : !BossOnCopy(actor, sora, copy, model)) return 0;
                 ++g_aiSwaps;
                 return copy;
             }
@@ -836,7 +855,7 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
         if (!onCopy) return 0;
         if (!g_swapBosses) {
             char model[33];
-            if (Model(actor, model)[0] == 'B' && model[1] == '_') {
+            if (NamedBoss(Model(actor, model))) {
                 if (g_bossSwapsSkipped++ == 0)
                     Log("aggro: boss %s is far from our Sora: it keeps our Sora as the player (bosses are left out)",
                         model);

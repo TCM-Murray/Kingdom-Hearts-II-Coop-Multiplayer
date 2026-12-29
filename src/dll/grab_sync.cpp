@@ -4758,6 +4758,7 @@ void GrabSyncShowRide(std::uintptr_t board, std::uintptr_t rider, int motion) {
 }
 
 std::uintptr_t GrabSyncScopeActor() { return g_scopeActor; }
+bool GrabSyncDrawnView(float* eye, float* look, std::int32_t* mode) { return DrawnView(eye, look, mode); }
 
 void GrabSyncOnActorFree(std::uintptr_t actor) {
     if (!g_on || !actor) return;

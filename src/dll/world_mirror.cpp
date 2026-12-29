@@ -51,6 +51,7 @@
 #include <algorithm>
 #include <windows.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -254,7 +255,8 @@ Kind KindOf(int table, int index) {
 // The scope view's (TODO 1.82 Part 2, L2162, L2163): 1/312 zoom, 1/313 close-up distance, 1/314 target place, key 1;
 // 1/315 a picture's place, key = the host's picture handle. Not kState's path: that one takes an effect handle.
 enum StateKind : std::uint8_t {
-    kFxPos = 1, kFxScale, kFxRot, kFxColor, kActorRot, kScopeZoom, kScopeCloseup, kScopeTarget, kPicPos
+    kFxPos = 1, kFxScale, kFxRot, kFxColor, kActorRot, kScopeZoom, kScopeCloseup, kScopeTarget, kPicPos,
+    kFxDigit  // kFxPos's of a number's digit above a Sora: v = its step to the side, its height (TODO 1.496)
 };
 StateKind StateOf(int table, int index) {
     if (table == 8) return kActorRot;
@@ -381,6 +383,11 @@ std::uint32_t g_hostEffects[kEffectSlots];  // effect handles we sent a start fo
 // Their part (+0x30) at the start: an effect that ends by itself leaves its handle here, and the game gives the
 // handle to a new effect (Goofy's set_dir calls went out as Final Xemnas's effect's, bench 2026-10-15 00:53).
 std::uintptr_t g_hostEffectParts[kEffectSlots];
+struct BoundBy {
+    std::uintptr_t actor;  // 0: not started by 1/87
+    std::uint64_t id;
+};
+BoundBy g_hostEffectBy[kEffectSlots];  // whose they are and the effect id, for a number's second digit (Digit)
 int g_hostEffectNext = 0;
 std::uint32_t g_sentEvents = 0;
 // Vacuums (trap_vacuum_create, exe+0x433200): a 0x34-byte record in the list head exe+0x2AE7DC0 / tail
@@ -392,6 +399,7 @@ constexpr std::uintptr_t kFree = 0x152570, kVacuumUnlink = 0x3F8FB0;
 bool IsVacuumCall(int table, int index) { return table == 2 && index >= 77 && index <= 84; }
 bool IsVoiceCall(int table, int index) { return table == 1 && (index == 262 || index == 318); }
 bool IsMotionHook(int table, int index) { return table == 1 && (index == 75 || index == 76); }
+bool IsCameraEye(int table, int index) { return table == 1 && index == 305; }  // trap_camera_eye: a number's digits (Digit)
 // The scope view's begin (1/281: the host forgets its scope states) and its per-frame setters (1/312 to 1/315).
 bool IsScopeCall(int table, int index) { return table == 1 && (index == 281 || (index >= 312 && index <= 315)); }
 std::uint32_t g_hostVacuums[16];  // host: the vacuums whose making we sent
@@ -484,6 +492,7 @@ struct EffectPair {
     std::uint8_t checks;
     char what[40];
     live::Held held;  // ours, taken after its start: an effect made at its address since is counted (8.15)
+    BoundBy by;       // friend: as g_hostEffectBy
 };
 EffectPair g_effects[kEffectSlots];
 int g_effectNext = 0;
@@ -1252,6 +1261,225 @@ void ApplyMpDrive(const Event& e) {
     Log("world mirror: the host's MP drain run on our Sora (%u so far)", g_mpDrivesRun);
 }
 
+// A number a script shows above a Sora (Marluxia's count, Mushroom XI's; TODO 1.496, F1604, F1726): one effect per digit,
+// its place set each frame a step to the side along its game's camera from a point above the script's target. The friend's
+// game gets that step and height instead of the place, so each game lays the digits out by its own camera, and each shows
+// the one number over both players (your pick): a second effect of the same digit goes over the other Sora.
+struct Digit {
+    std::uint32_t h;       // the digit: the script's own effect (host), ours paired with it (friend)
+    std::uintptr_t part;   // the rule that it is still that effect, as EffectPair's: its part, unchanged
+    std::uintptr_t actor;  // whose effect it is: used only while the digit is on its holder
+    std::uint64_t id;      // the effect id its 1/87 was given
+    float step, up;
+    int over;              // the Sora it is over: 1 ours, 2 the copy
+    std::uint32_t twin;    // the same digit over the other one, started and ended by us
+    live::Held twinHeld;   // the rule that it is still that effect: not remade (live::Unmoved) and the part it had
+    std::uint32_t retry;   // g_mirrorFrame of the next try, after a start that failed
+};
+Digit g_digits[16];
+std::uint32_t g_digitLogs = 0;
+constexpr float kHalfStep = 17.5f;  // both scripts put their digits 35 apart, centred: every step is a multiple of this
+
+// A script that asks for the camera's eye (1/305): its thread (only compared, within the frame), the camera's side axis
+// and both Soras' places as it asked, this time and the time before: it reads its target's place after the digits.
+struct CameraAsk {
+    std::uintptr_t thread;
+    std::uint32_t frame;
+    float side[2];
+    float at[2][2][3];  // [now, before][our Sora, the copy]
+    bool has[2][2];
+};
+CameraAsk g_cameraAsks[4];
+int g_cameraAskNext = 0;
+
+bool CameraSide(float side[2]) {
+    float eye[3], look[3];
+    std::int32_t mode = 0;
+    if (!GrabSyncDrawnView(eye, look, &mode)) return false;
+    const float x = look[0] - eye[0], z = look[2] - eye[2], len = std::sqrt(x * x + z * z);
+    if (!(len > 0.01f)) return false;  // straight down
+    side[0] = z / len, side[1] = -x / len;
+    return true;
+}
+
+// Where trap_obj_pos (1/147) says an actor is: its place, or its matrix's while it is attached (exe+0x3B5B40).
+bool PlaceOf(std::uintptr_t a, float at[3]) {
+    std::uint32_t parent = 0;
+    if (!a || !ReadAny(a + game::kActorParent, &parent)) return false;
+    const std::uintptr_t p = a + (parent && DecodeHandle(parent) ? 0x70 : game::kActorPlace);
+    return ReadAny(p, &at[0]) && ReadAny(p + 4, &at[1]) && ReadAny(p + 8, &at[2]);
+}
+
+// Host: an enemy's script asked for the camera's eye.
+void OnCameraEye() {
+    const std::uintptr_t thread = WorldCensusScriptThread();
+    if (!thread || !WorldSyncShared(WorldCensusScriptActor())) return;
+    CameraAsk* ask = nullptr;
+    for (CameraAsk& c : g_cameraAsks)
+        if (c.thread == thread) ask = &c;
+    if (!ask) {
+        ask = &g_cameraAsks[g_cameraAskNext++ % 4];
+        *ask = {};
+    }
+    std::memcpy(ask->at[1], ask->at[0], sizeof(ask->at[0]));
+    std::memcpy(ask->has[1], ask->has[0], sizeof(ask->has[0]));
+    ask->has[0][0] = PlaceOf(ReadExe<std::uintptr_t>(game::kListHead), ask->at[0][0]);
+    ask->has[0][1] = PlaceOf(PuppetCloneActor(), ask->at[0][1]);
+    ask->thread = CameraSide(ask->side) ? thread : 0;
+    ask->frame = g_mirrorFrame;
+}
+
+// Host: whether a script's place for one of its effects is a digit's: right above a Sora, a whole number of half steps
+// along the camera's side axis, by the thread that asked for the camera this frame.
+bool DigitPlace(const float* v, float* step, float* up, int* over) {
+    const std::uintptr_t thread = WorldCensusScriptThread();
+    for (const CameraAsk& c : g_cameraAsks) {
+        if (!thread || c.thread != thread || c.frame != g_mirrorFrame) continue;
+        for (int k = 3; k >= 0; --k) {  // before (what its loop used), then now (its first turn)
+            const int when = k >> 1, who = (k & 1) ^ 1;
+            if (!c.has[when][who]) continue;
+            const float* p = c.at[when][who];
+            const float x = v[0] - p[0], z = v[2] - p[2], along = x * c.side[0] + z * c.side[1];
+            const float turns = along / kHalfStep, high = p[1] - v[1];
+            if (std::fabs(x * c.side[1] - z * c.side[0]) > 0.5f || std::fabs(turns) > 4.1f ||
+                std::fabs(turns - std::round(turns)) > 0.05f || high < 50.0f || high > 400.0f)
+                continue;
+            *step = along, *up = high, *over = who + 1;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Kills our second effect of a digit if it is still ours: playing, or ended by itself but not finished (its record would
+// keep its boss from being removed: EndedNotFinished).
+void EndDigitTwin(Digit& d) {
+    if (d.twin && live::Unmoved(d.twinHeld) && (EffectPart(d.twin) == d.twinHeld.id || EndedNotFinished(d.twin)))
+        if (const auto kill = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(0, 51))) {
+            std::uint64_t args[16] = {kTagAddr | d.twin};
+            __try {
+                kill(args);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                ++g_failed;
+            }
+        }
+    d.twin = 0;
+    d.twinHeld = {};
+}
+
+void DropDigit(std::uint32_t h) {
+    for (Digit& d : g_digits)
+        if (h && d.h == h) EndDigitTwin(d), d = {};
+}
+
+// The digit's own end call (0/44, 0/51, 0/52, 0/85) just ran: the same one on the second, so both go the same way.
+void EndDigitLike(std::uint32_t h, int index, const std::uint64_t* args) {
+    for (Digit& d : g_digits) {
+        if (!h || d.h != h) continue;
+        const auto end = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(0, index));
+        if (end && d.twin && live::SameEffect(d.twinHeld) && EffectPart(d.twin) == d.twinHeld.id) {
+            std::uint64_t a[16] = {kTagAddr | d.twin, args[1], args[2]};
+            __try {
+                end(a);
+                if (EndsEffect(0, index)) d.twin = 0;  // the game finishes it
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                ++g_failed;
+            }
+        }
+        d.actor = 0;  // no new second one while it goes
+        if (EndsEffect(0, index)) EndDigitTwin(d), d = {};
+    }
+}
+
+void NoteDigit(std::uint32_t h, std::uintptr_t part, std::uintptr_t actor, std::uint64_t id, float step, float up, int over) {
+    Digit* slot = nullptr;
+    for (Digit& d : g_digits)
+        if (d.h == h && d.part == part) slot = &d;
+    if (!slot) {
+        DropDigit(h);  // the handle of a digit that is gone
+        for (Digit& d : g_digits)
+            if (!slot && !d.h) slot = &d;
+        if (!slot) EndDigitTwin(*(slot = &g_digits[0]));  // five numbers at once: the first one's gives way
+        *slot = {};
+        slot->h = h, slot->part = part, slot->actor = actor, slot->id = id;
+    }
+    slot->step = step, slot->up = up, slot->over = over;
+}
+
+void StartDigitTwin(Digit& d) {
+    if (EffectModeOff() || g_mirrorFrame < d.retry || !d.actor) return;
+    d.retry = g_mirrorFrame + 30;
+    // Its boss is there while the digit is on its holder: the game takes an actor's effects with it.
+    const auto start = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 87));
+    if (!start || !live::Listed(d.actor) || !live::HolderHolds(d.actor + game::kHolderAt, DecodeHandle(d.h))) return;
+    std::uint64_t args[16] = {kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(d.actor), d.id,
+                              kTagInt, kTagInt};
+    __try {
+        g_inRun = true;  // not an effect of the enemy's own (WorldMirrorEffectMade)
+        start(args);
+        g_inRun = false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_inRun = false;
+        ++g_failed;
+        return;
+    }
+    d.twin = static_cast<std::uint32_t>(args[0]);
+    d.twinHeld = live::TakeEffect(DecodeHandle(d.twin));
+    if (d.twin && d.twinHeld.at) d.retry = 0;
+}
+
+bool PlaceDigit(std::uint32_t h, std::uintptr_t over, const Digit& d, const float side[2]) {
+    float at[3];
+    float* field = PlaceOf(over, at) ? WorldMirrorFxField(38, DecodeHandle(h)) : nullptr;
+    if (!field) return false;
+    field[0] = at[0] + side[0] * d.step, field[1] = at[1] - d.up, field[2] = at[2] + side[1] * d.step, field[3] = 1.0f;
+    return true;
+}
+
+// Both games, each frame: every digit by our own camera, over our Sora and over the copy.
+void DigitsFrame() {
+    float side[2];
+    bool view = false, asked = false;
+    for (Digit& d : g_digits) {
+        if (!d.h) continue;
+        if (EffectPart(d.h) != d.part) {  // the script ended it (its number changed, or is over), or its boss is gone
+            EndDigitTwin(d);
+            d = {};
+            continue;
+        }
+        if (!asked) view = CameraSide(side), asked = true;
+        if (g_host && g_mirrorFrame % 30 == 0)  // it holds still, so a lost packet would stay lost: again twice a second
+            for (HostState& s : g_hostStates)
+                if (s.e.kind == kFxDigit && s.e.key == d.h) s.sendsLeft = 1;
+        const std::uintptr_t ours = ReadExe<std::uintptr_t>(game::kListHead), copy = PuppetCloneActor();
+        const std::uintptr_t other = d.over == 1 ? copy : ours;
+        __try {
+            if (view && !g_host) PlaceDigit(d.h, ours, d, side);  // the host's own one is placed by the script
+            if (!other) {
+                if (!PuppetCopyPaused()) EndDigitTwin(d);
+                continue;
+            }
+            if (d.twin && EffectPart(d.twin) != d.twinHeld.id) EndDigitTwin(d);
+            const bool started = !d.twin;
+            if (started) StartDigitTwin(d);
+            if (!view || !d.twin || !live::SameEffect(d.twinHeld) || !PlaceDigit(d.twin, other, d, side)) continue;
+            const float* color = WorldMirrorFxField(67, DecodeHandle(d.h));
+            float* twinColor = WorldMirrorFxField(67, DecodeHandle(d.twin));
+            if (color && twinColor) std::memcpy(twinColor, color, 4 * sizeof(float));
+            if (started && g_digitLogs++ < 60) {
+                float a[3] = {}, b[3] = {};
+                PlaceOf(ours, a), PlaceOf(copy, b);
+                Log("world mirror: %s's number, effect %d: %.1f to the side, %.0f up, by our camera (side %.2f, %.2f), over our "
+                    "Sora (%.0f, %.0f, %.0f) and the copy (%.0f, %.0f, %.0f) (TODO 1.496)", Model(d.actor),
+                    static_cast<int>(static_cast<std::uint32_t>(d.id)), d.step, d.up, side[0], side[1], a[0], a[1], a[2], b[0],
+                    b[1], b[2]);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            if (g_failed++ < 5) Log("world mirror: a number's digit failed here (exception)");
+        }
+    }
+}
+
 void Run(const Event& e) {
     if (e.table == 1 && e.index == 353) {
         ApplyMpDrive(e);
@@ -1522,6 +1750,7 @@ void Run(const Event& e) {
                 e.index, actor ? Model(actor) : "(gone) host enemy", freeBefore - freeAfter, freeBefore, freeAfter);
     }
     if (kind == kEffectEnd) {
+        EndDigitLike(static_cast<std::uint32_t>(args[0]), index, args);
         static int endLogs = 0;
         if (endLogs++ < 40) {
             std::uint32_t flags = 0;
@@ -1550,6 +1779,7 @@ void Run(const Event& e) {
             p = {e.result, ours, EffectPart(ours), GetTickCount64(), 0, {}};
             std::snprintf(p.what, sizeof(p.what), "%s effect %d", Model(actor),
                           static_cast<int>(static_cast<std::uint32_t>(e.args[0])));
+            if (e.table == 1 && e.index == 87) p.by = {actor, e.args[0]};
             p.held = live::TakeEffect(DecodeHandle(ours));  // after the start returned: its make came first
             ++(p.held.at ? g_fxHeld : g_fxNotHeld);
             if (p.held.at && g_testFxMiss > 0 && g_fxHeld % g_testFxMiss == 0)
@@ -1703,12 +1933,19 @@ void ApplyState(const StateEntry& s) {
             }
             float v[4] = {s.v[0], s.v[1], s.v[2], s.v[3]};
             reinterpret_cast<void(__fastcall*)(std::uintptr_t, float*)>(exe + kActorSetXyzRot)(actor, v);
-        } else if (s.kind >= kFxPos && s.kind <= kFxColor) {
+        } else if ((s.kind >= kFxPos && s.kind <= kFxColor) || s.kind == kFxDigit) {
             const int i = OurEffect(s.key);
             if (i < 0) {
                 if (!WaitBehindStart(s)) ++g_statesNoEffect;
                 return;
             }
+            if (s.kind == kFxDigit) {
+                const EffectPair& p = g_effects[i];
+                NoteDigit(p.ours, p.part, p.by.actor, p.by.id, s.v[0], s.v[1], 1);  // over ours; its twin over the copy
+                ++g_statesApplied;
+                return;
+            }
+            if (s.kind == kFxPos) DropDigit(g_effects[i].ours);
             float* field = reinterpret_cast<PFN_FxField>(exe + kFxGetter[s.kind])(DecodeHandle(g_effects[i].ours));
             if (!field) return;
             std::memcpy(field, s.v, sizeof(s.v));
@@ -1829,6 +2066,19 @@ void OnStateCall(int table, int index, const std::uint64_t* args, int argc) {
             float* field = reinterpret_cast<PFN_FxField>(ExeBase() + kFxGetter[s.kind])(DecodeHandle(h));
             if (!field) return;
             std::memcpy(s.v, field, sizeof(s.v));  // what the call left there (set_dir: the rotation)
+            if (s.kind == kFxPos) {
+                float step = 0, up = 0;
+                int over = 0;
+                if (DigitPlace(s.v, &step, &up, &over)) {
+                    NoteDigit(h, g_hostEffectParts[i], g_hostEffectBy[i].actor, g_hostEffectBy[i].id, step, up, over);
+                    step = std::round(step / kHalfStep) * kHalfStep, up = std::round(up);  // no new packet for a rounding
+                    s = {kFxDigit, h, 0, 0, 0, {step, up, 0.0f, 0.0f}};
+                } else {
+                    DropDigit(h);
+                }
+                for (HostState& x : g_hostStates)  // the other kind's last value must not come after this one
+                    if (x.e.key == h && x.e.kind != s.kind && (x.e.kind == kFxPos || x.e.kind == kFxDigit)) x = {};
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
@@ -1942,6 +2192,8 @@ void WorldMirrorOnStatePacket(const char* buf, int n) {
         q.senderMs = p.senderMs;
         q.arrived = now;
         std::memcpy(&q.e, buf + sizeof(StatePacket) + i * sizeof(StateEntry), sizeof(StateEntry));
+        // A digit's step holds at once too: it isn't a place of that moment, and till then it hangs at its boss (TODO 1.496).
+        if (q.e.kind == kFxDigit && OurEffect(q.e.key) >= 0) ApplyState(q.e);
         g_pendingTail = (g_pendingTail + 1) % 512;
         if (g_pendingTail == g_pendingHead) g_pendingHead = (g_pendingHead + 1) % 512;  // full: the oldest goes
     }
@@ -1956,7 +2208,7 @@ void WorldMirrorEffectMade(std::uintptr_t holder, std::int32_t entry, std::uintp
         if (r.fx == fx) r = {};  // the game made a new effect at that address: the old one is gone
     const std::uintptr_t actor = holder - game::kHolderAt;
     bool early = false;
-    if (!g_host && g_inRun) {
+    if (g_inRun) {
         g_runActor = actor, g_runEntry = entry;
         return;
     }
@@ -2014,7 +2266,7 @@ bool IsAttackCall(int table, int index) { return table == 2 && (index == 10 || i
 
 bool WorldMirrorWants(int table, int index) {
     return g_on && g_host && (KindOf(table, index) != kNone || IsAttackCall(table, index) || IsVacuumCall(table, index) ||
-                              IsScopeCall(table, index));
+                              IsScopeCall(table, index) || IsCameraEye(table, index));
 }
 
 std::uintptr_t WorldMirrorActorArg(std::uint64_t arg) { return ActorArg(arg); }
@@ -2464,6 +2716,10 @@ bool WorldMirrorScriptAttack(std::uintptr_t attack, std::uintptr_t* owner, std::
 void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result) {
     // No argument: only a mission's call or a room's (Pete's curtain, secure mode) is one of ours.
     if (!g_on || !g_host) return;
+    if (IsCameraEye(table, index)) {
+        OnCameraEye();
+        return;
+    }
     if (argc < 1 && KindOf(table, index) != kMission && KindOf(table, index) != kRoom) return;
     if (IsAttackCall(table, index)) {
         OnAttackCall(index, args, argc, result);
@@ -2507,6 +2763,10 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
     std::uint64_t boundOn = 0;  // 1/149: 1 = onto our Sora, 2 = onto the friend's copy
     if (kind == kEffectEnd || kind == kEffectCall) {
         std::uint32_t h = static_cast<std::uint32_t>(args[0]);
+        if (kind == kEffectEnd) {
+            const std::uint64_t given[3] = {args[0], argc > 1 ? args[1] : 0, argc > 2 ? args[2] : 0};
+            EndDigitLike(h, index, given);
+        }
         int i = 0;
         while (i < kEffectSlots && g_hostEffects[i] != h) ++i;
         // TODO 1.295, 1.341: an end names its effect's owner, PAX entry and age, for the friend's own one of it (its
@@ -2677,6 +2937,9 @@ void WorldMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc
                     [](int i) { return EffectPart(g_hostEffects[i]) != g_hostEffectParts[i]; });
                 g_hostEffectParts[slot] = EffectPart(e.result);
                 g_hostEffects[slot] = e.result;
+                g_hostEffectBy[slot] = index == 87 ? BoundBy{actor, args[1]} : BoundBy{};
+                for (HostState& x : g_hostStates)  // the old effect's values: the same one set on this one must be sent
+                    if (x.e.key == e.result) x = {};
                 // Research: the same alive checks as the friend's, to compare.
                 EffectPair& p = g_effects[g_effectNext++ % kEffectSlots];
                 p = {e.result, e.result, EffectPart(e.result), GetTickCount64(), 0, {}};
@@ -2809,6 +3072,7 @@ void WorldMirrorFrame() {
         PicturesFrame();
         RoomPartsFrame();
     }
+    DigitsFrame();
     std::uint64_t now = GetTickCount64();
     // The host's RC stop holds until its end comes (6/47, on the reliable stream): not every stop repeats (M_EX950's 16 is
     // called once, TODO 1.401). With the host gone, or its room loaded again, for 2 s that end may never come: ours ends
