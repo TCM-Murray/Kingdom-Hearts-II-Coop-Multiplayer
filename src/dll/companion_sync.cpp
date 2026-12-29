@@ -17,6 +17,8 @@
 //   - The bring-back exe+0x400440 builds only the places nobody holds any more: the other player's form, summon or
 //     Limit (limit_sync.cpp, not its partner) still holding one keeps it on the list, and so does our own form or
 //     summon unless this is its own end. When the other player lets a place go, we call the bring-back ourselves.
+//   - No bring-back while someone it would build still stands in a party slot (a menu stops our game before they can
+//     leave): it waits, as the game's own Revert does (TODO 1.509).
 //
 // Their state (TODO 1.98 part 2, 1.43; DECISIONS C3): the friend's companions copy the host's (world_sync.cpp), but
 // only pose and HP above 0. The host's game alone runs them, so here:
@@ -77,6 +79,8 @@ constexpr std::uint8_t kLeaveBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48
 constexpr std::uintptr_t kLeaveBoth = 0x400A30;       // (float fade): both members (summon, Mickey's Game Over)
 constexpr std::uint8_t kLeaveBothBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x7C, 0x24, 0x18, 0x41, 0x56};
 constexpr std::uint8_t kBringBackBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18};
+constexpr std::uintptr_t kAllLeft = 0x400330;         // () -> 1: nobody on the list stands in a party slot any more
+constexpr std::uint8_t kAllLeftBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x33, 0xDB, 0x39, 0x1D};
 // Return addresses of the game's calls (after the CALL).
 constexpr std::uint32_t kFromDriveLeave = 0x400B92;   // exe+0x400B20 -> exe+0x400990
 constexpr std::uint32_t kFromSummonLeave = 0x3DE5B6;  // exe+0x3DE460 -> exe+0x400A30
@@ -202,6 +206,7 @@ std::uint8_t g_peerWas = 0;     // the other player's held places as last applie
 const char* g_peerWhy = "Drive Form";  // what the other player holds them for (the log)
 std::uint16_t g_room = 0;
 std::uint32_t g_kept = 0;       // list entries the bring-back kept (log)
+bool g_waiting = false;         // a bring-back waits for ours to leave their party slots
 // Status (part 2)
 using PFN_Think = void(__fastcall*)(std::uintptr_t);
 PFN_Think g_realThink = nullptr;
@@ -510,6 +515,8 @@ std::uint32_t PartyObjId(int place) {
     }
 }
 
+bool AllLeft() { return reinterpret_cast<PFN_Bool>(ExeBase() + kAllLeft)() != 0; }
+
 // Who still holds a place on the list: the other player (form, summon, or its Limit unless that member is the
 // Limit's partner), or our own form or summon unless this call is its end.
 bool StillHeld(int place, bool ourEnd) {
@@ -533,6 +540,7 @@ void __fastcall HookBringBack() {
         g_realBringBack();
         return;
     }
+    const ListSnap all = TakeList();
     std::uint32_t build[kListMax] = {};
     int builds = 0;
     for (int i = 0; i < n; ++i) {
@@ -556,6 +564,18 @@ void __fastcall HookBringBack() {
                                                                 : "the other player's Limit holds it");
         for (int i = 0; i < builds; ++i) list[i] = build[i];
         *count = builds;
+    }
+    // Built while both party slots are taken, a member gets none: the game never sets its place in the formation (+0xE0C)
+    // and crashes on it at exe+0x1B424F. The list now holds only who would be built.
+    const bool left = AllLeft();
+    if (left == g_waiting)
+        Log("companion sync: %s", left ? "none of ours stands in a party slot any more: the bring-back that waited runs now"
+                                       : "the bring-back waits: ours still stand in their party slots");
+    g_waiting = !left;
+    if (!left) {
+        for (int i = 0; i < n; ++i) list[i] = all.e[i];
+        *count = n;
+        return;
     }
     g_realBringBack();
     for (int i = 0; i < kept; ++i) list[i] = keep[i];
@@ -727,7 +747,7 @@ void FollowParty(std::uint8_t bench) {
     std::uint32_t now = AvatarLinkNowMs();
     if (!g_target || !bench || g_target == bench || now - g_swapStartMs < kSwapGapMs) return;
     // A member away for a Limit, form or summon comes back through the bring-back list: not while any of that runs.
-    if (PeerPlaces() || g_ours || g_ourSent || PuppetOurLimitRunning() || LimitSyncPeerLimit()) return;
+    if (PeerPlaces() || g_ours || g_ourSent || g_waiting || PuppetOurLimitRunning() || LimitSyncPeerLimit()) return;
     // An open menu holds its own copy of the party and starts a swap of its own when it closes (exe+0x36B460).
     if (ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) return;
     if (!reinterpret_cast<PFN_Bool>(ExeBase() + kSwapAllowed)()) return;
@@ -850,23 +870,28 @@ void SendAway(std::uint8_t places, bool start) {
     }
 }
 
+bool OwnBringBack() {
+    __try {
+        g_ourCall = true;
+        HookBringBack();
+        g_ourCall = false;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_ourCall = false;
+        Log("companion sync: bringing our members back failed (exception)");
+        return false;
+    }
+}
+
 // The other player let places go: build ours again (the bring-back keeps what anyone still holds).
 void BringBack(std::uint8_t freed) {
     ListSnap now = TakeList();
     bool listed = false;
     for (int i = 0; i < now.n; ++i) listed = listed || (freed & Bit(static_cast<int>(now.e[i])));
     g_ourSent &= static_cast<std::uint8_t>(~freed);
-    if (!listed) return;
-    __try {
-        g_ourCall = true;
-        HookBringBack();
-        g_ourCall = false;
-        Log("companion sync: the other player's %s let places 0x%X go: ours brought back (the game's own call)", g_peerWhy,
-            freed);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_ourCall = false;
-        Log("companion sync: bringing our members back failed (exception)");
-    }
+    if (!listed || !OwnBringBack()) return;
+    Log("companion sync: the other player's %s let places 0x%X go: ours %s", g_peerWhy, freed,
+        g_waiting ? "come back once they have left" : "brought back (the game's own call)");
 }
 
 bool CodeMatches(std::uintptr_t rva, const std::uint8_t* bytes, std::size_t n, const char* name) {
@@ -945,7 +970,8 @@ void CompanionSyncInit(bool host) {
         Log("companion sync: off (COMPANION_SYNC=0)");
         return;
     }
-    g_on = HookFunction(game::kLeave, kLeaveBytes, sizeof(kLeaveBytes), reinterpret_cast<void*>(HookLeave),
+    g_on = CodeMatches(kAllLeft, kAllLeftBytes, sizeof(kAllLeftBytes), "the bring-back's test") &&
+           HookFunction(game::kLeave, kLeaveBytes, sizeof(kLeaveBytes), reinterpret_cast<void*>(HookLeave),
                         reinterpret_cast<void**>(&g_realLeave), "party member leave (Drive Form, Limit)") &&
            HookFunction(kLeaveBoth, kLeaveBothBytes, sizeof(kLeaveBothBytes), reinterpret_cast<void*>(HookLeaveBoth),
                         reinterpret_cast<void**>(&g_realLeaveBoth), "both party members leave (summon)") &&
@@ -998,6 +1024,7 @@ void CompanionSyncFrame() {
             g_room = room;
             g_ourSent = 0;
             g_peerWas = 0;
+            g_waiting = false;
             g_bench = Bench();  // the entry is per world: a new room's bench is no swap
             g_target = g_host ? g_bench : 0;
             g_swapStuck = 0;
@@ -1030,6 +1057,9 @@ void CompanionSyncFrame() {
         if (peer) SendAway(peer, (peer & ~g_peerWas) != 0);
         std::uint8_t freed = static_cast<std::uint8_t>(g_peerWas & ~peer);
         if (freed) BringBack(freed);
+        // Not in our own Limit: the places it emptied are on the list too, and its end builds them. Not in a load: the slots
+        // can still hold members already freed, whose type the test reads.
+        if (g_waiting && ReadExe<std::uint8_t>(game::kInField) && !PuppetOurLimitRunning() && AllLeft()) OwnBringBack();
         if (peer != g_peerWas)
             Log("companion sync: the other player holds places 0x%X (form %u, summon %u)", peer, g_peer.form,
                 g_peer.summon);
