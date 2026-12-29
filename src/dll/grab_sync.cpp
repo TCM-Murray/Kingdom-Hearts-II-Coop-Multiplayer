@@ -4520,10 +4520,13 @@ int GrabSyncLastHooked(std::uintptr_t grabber) {
 namespace {
 // The capture bit of a grab still playing on that player. Its own Limit's motions set the bit too (F1674): after one grab in
 // the room, every later Limit read as held by that boss, which took no reaction and no last hit from it (TODO 1.481).
-bool CaptureShows(std::uintptr_t player, bool copy) {
+// In the second after a Limit, which still counts as running, a grab is known by its motion's file: the grabber's own (F151).
+bool CaptureShows(std::uintptr_t player, bool copy, std::uintptr_t grabber) {
     std::uint32_t flags = 0;
+    std::uintptr_t bank = 0, file = 0;
     return ReadAny(player + game::kActorMotionFlags, &flags) && (flags & kCaptured) &&
-           (g_oldArena || !(copy ? MotionMirrorInLimit(player) : PuppetOurLimitRunning()));
+           (g_oldArena || !(copy ? MotionMirrorInLimit(player) : PuppetOurLimitRunning()) ||
+            (ReadAny(player + game::kActorMotionBank, &bank) && ReadAny(grabber + 0x158, &file) && bank && bank == file));
 }
 }  // namespace
 
@@ -4537,7 +4540,7 @@ int GrabSyncHolding(std::uintptr_t enemy) {
             if (!player) return 0;
             if (ReadAt<std::uintptr_t>(player + game::kActorHook) != 0) return v.copy ? 2 : 1;
             // Its hook ended, a capture it started still plays (F749): it holds that player until the capture ends.
-            if (g_capturedBy[v.copy] == enemy && CaptureShows(player, v.copy)) {
+            if (g_capturedBy[v.copy] == enemy && CaptureShows(player, v.copy, enemy)) {
                 if (GetTickCount64() - g_heldByCaptureLog >= 1000 && (g_heldByCaptureLog = GetTickCount64()))
                     Log("grab sync: %s holds %s by its capture (hook ended, motion %d)", Model(enemy),
                         v.copy ? "the friend's copy" : "our Sora", ReadAt<std::int32_t>(player + game::kActorMotion));
@@ -4570,7 +4573,7 @@ bool GrabSyncCapturing(std::uintptr_t enemy, bool copy) {
     if (!g_on || !g_host || !enemy) return false;
     ClearVictimsOnRoomChange();
     const std::uintptr_t player = copy ? PuppetCloneActor() : ReadExe<std::uintptr_t>(game::kListHead);
-    return player && g_capturedBy[copy] == enemy && CaptureShows(player, copy);
+    return player && g_capturedBy[copy] == enemy && CaptureShows(player, copy, enemy);
 }
 
 namespace {
