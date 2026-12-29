@@ -397,6 +397,7 @@ constexpr std::uint32_t kHitBlocks = 14;
 struct Reflect {  // the barrier of one Sora's last cast here: [0] our own, [1] the copy's
     std::uint32_t cast, tied, attack, count;  // the newest cast; the one `attack` (its barrier's handle) belongs to
     std::uint64_t readAt;                     // the script's last look at the count
+    float radius;                             // its barrier's (TODO 1.494)
 };
 Reflect g_reflect[2];
 struct BlockCount {
@@ -3016,6 +3017,52 @@ void Play(const Event& e) {
             source ? " from our " : "", source ? Model(source) : "", paired ? " (paired with the host's)" : "");
 }
 
+// TODO 1.494: the game keeps one record of 'a barrier is up' for every Sora, team block 0x10002 (+4 its effect), so one
+// Sora's Reflect protected both anywhere and ended the other's (F1717, F1718). The copy's Reflect gets a block of its own,
+// and the protection checks ask whose barrier it is. Nothing is kept: the blocks are looked up at each question.
+constexpr std::int32_t kBarrierTeam = 0x10002, kCopyBarrierTeam = 0x40010002;  // the second: no script's id
+constexpr std::uint32_t kBarrierAttack = 573, kAttackId = 0x18;                // +0x18: what 2/25 answers (L349)
+constexpr std::uint8_t kPlayerProtectedBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xDA, 0xB9, 0x02, 0x00, 0x01, 0x00};
+constexpr std::uint8_t kPartyProtectedBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0xBA, 0x0C, 0x00, 0x00, 0x00};
+using PFN_PlayerProtected = bool(__fastcall*)(std::uintptr_t cls, std::uintptr_t actor);
+using PFN_Protected = bool(__fastcall*)(std::uintptr_t actor);
+PFN_PlayerProtected g_realPlayerProtected = nullptr;
+PFN_Protected g_realPartyProtected = nullptr;
+bool g_barriersApart = false;                 // both hooks are on
+std::uint32_t g_barrierShared = 0xFFFFFFFFu;  // the room load in which the copy's had to stay in the game's own block
+std::uint32_t g_barrierOwn = 0, g_barrierInside = 0, g_barrierOutside = 0;
+
+bool BarrierUp(bool ofCopy) {
+    std::uint32_t effect = 0;
+    const std::uintptr_t block = TeamBlock(ofCopy ? kCopyBarrierTeam : kBarrierTeam);
+    return block && ReadAny(block + 4, &effect) && DecodeHandle(effect);  // as the game asks
+}
+
+// Safe behind its own barrier, or standing inside the other Sora's; else only by its own states.
+bool __fastcall HookPlayerProtected(std::uintptr_t cls, std::uintptr_t actor) {
+    const std::uintptr_t copy = PuppetCloneActor();
+    std::uintptr_t sora = 0;
+    ReadAny(ExeBase() + game::kListHead, &sora);
+    if (!g_barriersApart || !copy || !sora || (actor != sora && actor != copy) || g_barrierShared == live::RoomEpoch())
+        return g_realPlayerProtected(cls, actor);
+    const bool ofCopy = actor == copy;
+    if (BarrierUp(ofCopy)) return true;
+    if (BarrierUp(!ofCopy)) {
+        const float gap = TraceGap(actor, reinterpret_cast<const float*>((ofCopy ? sora : copy) + 0x40) + 12);
+        const bool inside = gap <= g_reflect[!ofCopy].radius;
+        std::uint32_t& count = inside ? g_barrierInside : g_barrierOutside;
+        if (count++ % 20 == 0 && count < 2000)
+            Log("motion mirror: %s stands %.0f from the other Sora's Reflect (radius %.0f): %s (asked %u times, TODO 1.494)",
+                ofCopy ? "the copy" : "our Sora", gap, g_reflect[!ofCopy].radius, inside ? "inside, safe" : "not protected by it", count);
+        if (inside) return true;
+    }
+    return reinterpret_cast<PFN_Protected>(ExeBase() + game::kActorProtected)(actor);
+}
+
+// Donald, Goofy and the other party members: safe anywhere while a Sora's barrier is up, the game's own rule.
+bool __fastcall HookPartyProtected(std::uintptr_t actor) {
+    return g_realPartyProtected(actor) || (PuppetCloneActor() && BarrierUp(true));
+}
 }  // namespace
 
 void MotionMirrorTraceHit(std::uintptr_t victim, std::uintptr_t hit, bool applied) { TraceHitRecord(victim, hit, applied); }
@@ -3040,6 +3087,13 @@ void MotionMirrorInit(bool host) {
     bool g = HookFunction(kCanHit, kCanHitBytes, sizeof(kCanHitBytes), reinterpret_cast<void*>(HookCanHit),
                           reinterpret_cast<void**>(&g_realCanHit), "attack can hit (not the copy's spells')");
     g_on = a && b && c && d && f && g;
+    g_barriersApart = g_on &&
+        HookFunction(game::kPlayerProtected, kPlayerProtectedBytes, sizeof(kPlayerProtectedBytes),
+                     reinterpret_cast<void*>(HookPlayerProtected), reinterpret_cast<void**>(&g_realPlayerProtected),
+                     "a player is protected (one Reflect barrier per Sora, TODO 1.494)") &&
+        HookFunction(game::kPartyProtected, kPartyProtectedBytes, sizeof(kPartyProtectedBytes),
+                     reinterpret_cast<void*>(HookPartyProtected), reinterpret_cast<void**>(&g_realPartyProtected),
+                     "a party member is protected (either Sora's Reflect)");
     g_fileOnDemand = EnvInt("KH2COOP_LIMIT_FILE_ON_DEMAND", 1) == 1;
     g_hitsOn = g_on && HookFunction(kHitEffect, kHitEffectBytes, sizeof(kHitEffectBytes),
                                     reinterpret_cast<void*>(HookHitEffect), reinterpret_cast<void**>(&g_realHitEffect),
@@ -3104,6 +3158,33 @@ void MotionMirrorInit(bool host) {
             g_stepTrace ? "on" : "off");
     Log("motion mirror: a form body's script effects (Wisdom's shots) and its hits on the other player's copy: %s",
         g_formShots ? "on (KH2COOP_FORM_FX_SHOTS; made only while the copy's effects come from its form file)" : "off");
+}
+
+// Reflect's script on the copy asks for the barrier's block (2/21, before the call): its own. And the size of each Sora's
+// barrier as its script sets it (2/11: attack, radius).
+void MotionMirrorBarrierCall(int index, std::uint64_t* args) {
+    if (!g_on || !g_barriersApart) return;
+    const std::uint32_t arg = static_cast<std::uint32_t>(args[0]);
+    if (index == 21 && arg != kBarrierTeam) return;
+    const std::uintptr_t by = ScriptActor(), copy = PuppetCloneActor();
+    if (!by || (by != copy && by != ReadExe<std::uintptr_t>(game::kListHead))) return;
+    if (index == 11) {
+        std::uint32_t id = 0;
+        const std::uintptr_t attack = DecodeHandle(arg);
+        if (attack && ReadAny(attack + kAttackId, &id) && id == kBarrierAttack)
+            std::memcpy(&g_reflect[by == copy].radius, &args[1], sizeof(float));
+        return;
+    }
+    if (by != copy) return;
+    // The table takes 8 and the game never checks: one is left free for the room. shortcut: a room whose own scripts need
+    // all 8 would overflow it once the copy has cast; none is known (4 at most in the kept logs).
+    if (!TeamBlock(kCopyBarrierTeam) && ReadExe<std::int32_t>(game::kTeamCount) > 6) {
+        if (g_barrierShared != live::RoomEpoch()) Log("motion mirror: no free team block: this room's Reflects share one barrier (TODO 1.494)");
+        g_barrierShared = live::RoomEpoch();
+        return;
+    }
+    args[0] = (args[0] & 0xFFFFFFFF00000000ull) | kCopyBarrierTeam;
+    if (g_barrierOwn++ < 20) Log("motion mirror: the copy's Reflect keeps its own barrier (TODO 1.494)");
 }
 
 // After the game's own 2/66 trap_attack_get_reflect_count(attack): only Reflect's script asks, each frame its barrier is

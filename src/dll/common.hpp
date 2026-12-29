@@ -93,6 +93,20 @@ inline T ReadAt(std::uintptr_t address) {
     return value;
 }
 
+// The script team block of id `team` now (F721), or 0. Look it up each time: the room's teardown frees it (L1577).
+inline std::uintptr_t TeamBlock(std::int32_t team) {
+    const std::uintptr_t exe = ExeBase();
+    std::int32_t count = 0;
+    if (!ReadAny(exe + game::kTeamCount, &count) || count < 0 || count > 8) return 0;
+    for (std::int32_t k = 0; k < count; ++k) {
+        std::int32_t id = 0;
+        std::uintptr_t block = 0;
+        if (!ReadAny(exe + game::kTeamRows + 16 * k, &id)) return 0;
+        if (id == team) return ReadAny(exe + game::kTeamRows + 16 * k + 8, &block) ? block : 0;
+    }
+    return 0;
+}
+
 // The caller's call chain as exe offsets ("0x152A1C <- 0x3A4F90 <- ..."; "?" outside the exe),
 // skipping `skip` frames above the function that calls this.
 void CallerChain(char* out, unsigned size, int skip);

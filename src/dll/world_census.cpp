@@ -607,6 +607,7 @@ void Called(int k, std::uint64_t* args) {
         AggroEffectEnded(static_cast<std::uint32_t>(args[0]), name.index);
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
     if (ReadsGoneEffect(name, args)) return;  // 0/50, 0/53, 0/54 on an effect that is gone (TODO 1.295, 1.298)
+    if (name.table == 2 && (name.index == 11 || name.index == 21)) MotionMirrorBarrierCall(name.index, args);  // TODO 1.494
     if (RefusesAttack(name, args)) return;  // 2/10 in an endless loop, and 2/38 on no attack (GitHub issue 9)
     if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
         std::uintptr_t rider = ActorOf(args[0]), vec = DecodeHandle(static_cast<std::uint32_t>(args[1]));

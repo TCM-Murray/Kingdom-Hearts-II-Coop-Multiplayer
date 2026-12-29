@@ -58,6 +58,8 @@ void MotionMirrorOnTrap(int table, int index, const std::uint64_t* args, int arg
 void MotionMirrorOnShotPacket(const char* buf, int n);
 // The copy's spell script (a spell the peer cast, cast again on our copy) is running now: its HP changes are dropped.
 bool MotionMirrorCopySpellRunning();
+// Before a script's 2/21 trap_teamwork_alloc or 2/11 trap_attack_set_radius: one Reflect barrier per Sora (TODO 1.494)
+void MotionMirrorBarrierCall(int index, std::uint64_t* args);
 // After a script's 2/66 trap_attack_get_reflect_count(attack): the host's count for a Reflect (TODO 1.404)
 void MotionMirrorReflectCount(std::uint32_t attack, std::uint64_t* args);
 // The copy's cast trigger reached `record` (its +0xDA0): true once for the spell we cast on it, while it runs.

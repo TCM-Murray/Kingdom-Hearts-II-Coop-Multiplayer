@@ -561,20 +561,6 @@ SoraStock* StockOf(std::uintptr_t boss, bool make) {
     return &g_stock;
 }
 
-// The team block of id `team` now (F721), or 0.
-std::uintptr_t TeamBlock(std::int32_t team) {
-    const std::uintptr_t exe = ExeBase();
-    std::int32_t count = 0;
-    if (!ReadAny(exe + game::kTeamCount, &count) || count < 0 || count > 8) return 0;
-    for (std::int32_t k = 0; k < count; ++k) {
-        std::int32_t id = 0;
-        std::uintptr_t block = 0;
-        if (!ReadAny(exe + game::kTeamRows + 16 * k, &id)) return 0;
-        if (id == team) return ReadAny(exe + game::kTeamRows + 16 * k + 8, &block) ? block : 0;
-    }
-    return 0;
-}
-
 // Host: an earn or spend of a kSoraStocks boss about to be posted to its script by `who` (0 our Sora, 1 the copy).
 // False: a spend with none of its own (refused). `post` false: only asks.
 bool StockUse(std::uintptr_t boss, std::uint32_t cmd, int who, bool post) {
