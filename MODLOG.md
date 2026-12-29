@@ -7643,3 +7643,11 @@ You: "build those three fixes, including the save backup, and run this list of b
 - **No two-PC test has seen any fix in the 0.1.2 zips since 0.1.1's session.** The list is `docs/SECOND_RUN.md`.
 - **Debt counts:** `__try` 400, hook calls 209, `shortcut:` 92, private `Read` 0, all as before; lines 66,598.
 - **Touched:** TODO 1.517, 1.528, 'What's next'; VERIFIED_OFFSETS F1218, F1775 to F1777, L187, L257, L2624, L2625; DECISIONS, SECOND_RUN, PATCH_NOTES, README's counts. **Next free numbers:** F1778, L2626; TODO 1.529, 3.48, 5.64, 6.21, 7.13.
+
+### The patch notes checked line by line (2026-12-29, afternoon)
+- **You installed the zip** (`4a895853` in both places) and asked if the patch notes are right. Six readers compared each line with the code, the public 0.1.1's code and the bench results; I checked each serious point again in the code. 28 of the 51 lines were right.
+- **Wrong:** Tron's Limit was never changed (its object has nothing to see), and Riku's was never run. Two Hosts did half connect in 0.1.1 over Steam. After a boss the victory camera is as before.
+- **Said more than we know:** no test shows the Client's shots on the dragon; enemies in the Light Cycle still step back now and then on a slow link; a refill can still be missed after a cutscene nobody skips; Zexion's lost button press was never lost in a bench (taken out).
+- **My mistake, 5.60:** I called the ships' arrival benched. The bench starts on the map, and the old version passed that part too; only the Dash's light (5.61) was shown. Two PCs have to show the arrival.
+- **Missing until now:** rooms the Host's story opened (5.56), Gummi missions in 1.503, the book that ends when its player goes down (1.502), other Limits in 1.499, both players' lasers (5.55), coming back after Continue Alone (1.493), and that Sephiroth's fixes hold for every enemy.
+- **Changed:** `docs/PATCH_NOTES.md` (with a new rule in its header: a line says only what a test has shown), 'New in this version' in `tools/package_friend.py`, TODO 1.50, 1.501, 5.60, SECOND_RUN. The zip's code is untouched, so it isn't made again: its short list still has the old text, Tron included.

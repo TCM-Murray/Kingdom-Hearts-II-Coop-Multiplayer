@@ -203,46 +203,53 @@ New in this version
 Crashes and freezes that are gone:
 - Two large chests opened at the same moment, one by each player.
 - A die or card (Gambler, Luxord) that turns back into a player in a Drive Form.
-- Closing a menu after the other player used a Drive Form and left the room.
+- Closing a menu that was open while the other player used a Drive Form and changed back or left
+  the room.
 - A cutscene that starts while the other player has a summon out.
 - The Client talking to somebody who has already left in the Host's game.
-- A Client who arrives in the middle of a boss fight waits outside until it's over. Before, it
-  stood in the fight and couldn't move.
+- A Client who arrives (or comes back) in the middle of a boss fight waits outside until the next
+  try or the fight's end. Before, it could stand in the fight unable to move.
 - The Client standing frozen after Sephiroth's opening attack, until something hit it.
+- Magnet on something that has no HP, like Sephiroth's spheres.
 Story:
 - The Client gets the story's items, Drive Forms, magic, bonuses and party members it missed (in
-  a menu, on an older save, or when the Host skipped a scene), in the next quiet room.
-- Nobody can run or jump past a cutscene's spot while the screen goes black, and the Client no
-  longer ends Agrabah's carpet flights alone.
-- Doors, fights and cups that end a Drive Form or refill HP do so for the Client too. A Client who
-  drops into the Postern's hole before the Host comes back up.
-- A map or, with a randomizer, an ability in a chest is learned by both players at once.
+  a menu or on an older save) in the next quiet room, no longer misses them when the Host skips a
+  scene, and can enter the rooms the Host's story has opened.
+- Nobody can run or jump past a cutscene's spot while the screen goes black, and Agrabah's carpet
+  flights end only when both players have reached the end.
+- Doors, fights and cups that end a Drive Form or refill HP do so for the Client too (it can still
+  miss the refill after a cutscene nobody skips). A Client who drops into the Postern's hole
+  before the Host comes back up.
+- A map from the other player's chest shows at once. With a randomizer, an ability in a chest is
+  learned by both players.
 Fights:
 - Xaldin: both players can Jump at the same time. The Client's Jump button no longer disappears,
   Jumps chain, and after the last one the Client can attack at once.
 - Sephiroth: a Dodge Roll saves the Client from his opening attack, his Meteor turns to the player
   still up, and his pillars no longer flash in the middle of the arena. The Client no longer locks
   on to something below the ground after he teleports.
-- Trinity works to its end for a Sora alone. Strike Raid's Keyblade points the right way. The
-  player who casts Cure glows on both screens.
+- Solo Trinity works to its end, and with no companions in the party. Strike
+  Raid's Keyblade points the right way. The player who casts Cure glows on both screens.
 - Fights that count hits (the first Dusks, Hades, the undead pirates) count both players' hits.
 - Each player has their own Reflect. It protects the other player only while they stand in it.
-- The Client no longer staggers without losing HP, and every block by the Client shows its spark
-  in both games and pushes them back.
-- Fights and rides start at about the same time for both, also on a slow connection.
+- The Client no longer staggers without losing HP, and the Client's blocks show their spark in
+  both games and push the Client back.
+- Fights, rides and Gummi missions start at about the same time for both, also on a slow
+  connection.
 - Absent Silhouettes: the Client can examine the portal alone; Marluxia's number shows over both
   players; Zexion's book is only on the trapped player's menu.
 - The Client's Rising Sun follow-up works when the first strike defeats the knight.
-- The Host's Limits no longer make enemies jump back and forth for the Client, Trinity no longer
-  covers the other player's screen, and Jack Sparrow's, Tron's and Riku's Limits show on it.
-- The Light Cycle and the final ship fight work better for the Client, who now has its own bike
-  there, and its shots do damage.
-- The victory camera first shows the same fighter in both games; the Client's lock-on is right
-  against Barbossa and Genie Jafar; smaller fixes for Return Fire, Pete and bosses who grab.
+- Enemies stand still for the Client too during the Host's Limits, Trinity no longer covers the
+  other player's screen, and Jack Sparrow's and Riku's Limits show on it.
+- Light Cycle: enemies rarely jump back on a slow connection, and getting up at the wall doesn't
+  put you down again. Final ship fight: the Client has its own bike, and its shots do damage.
+- The victory camera (not after a boss) first shows the same fighter in both games; the
+  Client's lock-on is right against Barbossa and Genie Jafar; smaller fixes for Return Fire,
+  Pete and bosses who grab.
 Other:
-- World Map: both ships arrive side by side and no longer push each other away, and the other
-  ship's Dash shows its light.
-- Gummi missions: large enemies no longer disappear for the Client, who sees all of the lasers.
+- World Map: after a world both ships arrive side by side, and the other ship's Dash shows its
+  light.
+- Gummi missions: large enemies no longer disappear for the Client, and both see all of the lasers.
 - When both games are the Host, or a co-op save can't be used, the screen says so.
 - The crash log is written in full even if the graphics driver no longer answers.
 
