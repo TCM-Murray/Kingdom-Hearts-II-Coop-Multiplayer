@@ -119,6 +119,7 @@ constexpr std::uintptr_t kFriendSlot = 0x438;       // i32: gb::FRIEND's Teeny S
 constexpr std::uintptr_t kFriendMatrix = 0x22B4B0;  // (its VTABLE object, friend): builds what's drawn from those vectors
 constexpr std::uint8_t kFriendMatrixBytes[] = {0x48, 0x8B, 0xCA, 0xE9, 0x38, 0x9F, 0xFB, 0xFF};
 constexpr float kPoseLimit = 100000.0f;  // the farthest a value in a pose from the network may be
+constexpr float kMapLimit = 1000000.0f;  // the same for a place on the mission's map: routes go past 280,000 (F1695)
 constexpr float kHiddenY = 30000.0f;     // an extra ship with nowhere to be goes this far below the rail (y points down)
 // A friend's stats add to the player's: the other player's go to a state of their own.
 constexpr std::uintptr_t kShipStats = 0x1FB8B0;  // (gumiship, gb::PLAYER_STATE)
@@ -201,7 +202,12 @@ constexpr std::uintptr_t kObjTint = 0xA8;        // u32: its colour during the f
 constexpr std::uintptr_t kObjAge = 0xB0;         // f32: frames since it was made, advanced by its own step
 constexpr float kHitFlash = 8.0f;                // the values exe+0x214190 writes
 constexpr std::uint32_t kHitTint = 0x80FFFFFF;
+constexpr std::uintptr_t kAttackPower = 0x18;    // i32 in the attack exe+0x214190 takes: 0 costs no HP but still marks the enemy
 constexpr std::uint32_t kEnemyFlashed = 0x20, kEnemyNoFlash = 0x0A;
+constexpr std::uint32_t kEnemyTouched = 0x400;  // in kEnemyFlags: it touched our ship; its script reads both marks in its step (L2589)
+// ptr: an enemy's own path through the map, 0 = none; how far along it is: +0x1C, eased from +0x20 (L2589).
+constexpr std::uintptr_t kEnemyPath = 0x460, kPathAlong = 0x1C, kPathRaw = 0x20;
+constexpr float kPathLimit = 1e8f;  // the farthest along from the network: 950,000 seen halfway through route 2
 constexpr std::uintptr_t kScriptRandom = 0x7535C0;  // u32: what scripts roll (L243); not the flight's number
 constexpr std::uintptr_t kScriptRoll = 0x41DBF0;     // trap_random_get: its first instruction names kScriptRandom
 constexpr std::uint8_t kScriptRollBytes[] = {0x69, 0x05, 0xC6, 0x59, 0x33, 0x00, 0xCD, 0x0D, 0x01, 0x00};
@@ -314,6 +320,7 @@ constexpr int kStrongEvery = 3;           // frames between the Host's messages:
 constexpr int kStrongStale = 30;          // with no message for this long the Client's copy acts for itself again
 constexpr float kStrongEase = 0.5f;       // share of the way to the Host's place moved each frame
 constexpr float kStrongSnap = 200.0f;     // further off than this it jumps there
+constexpr float kPathEase = 0.25f;        // share of the way to the Host's place on its path, once per message
 constexpr std::int32_t kMaxMotionId = 0xFFFF;
 constexpr float kMaxBlend = 120.0f;       // frames; the game asks for 0 or 8
 constexpr int kScoreEvery = 6;            // frames between score messages
@@ -324,7 +331,7 @@ constexpr int kStatusEvery = 10;         // frames
 constexpr int kLoadGraceFrames = 1800;   // the tips wait this long for a game that hasn't reached its flight
 
 constexpr std::uint32_t kMagic = 0x6632484B;  // "KH2f"
-constexpr std::uint8_t kVersion = 4;  // 2: Teeny Ships in the ship and pose packets (TODO 5.2h); 3: their fire and view, a kill's treasure (5.2e, 5.2f); 4: kWaiting (5.2c)
+constexpr std::uint8_t kVersion = 5;  // 5: a strong enemy's marks and path, a hit's touch (5.55); 2: Teeny Ships in the ship and pose packets (TODO 5.2h); 3: their fire and view, a kill's treasure (5.2e, 5.2f); 4: kWaiting (5.2c)
 
 enum Phase : std::uint8_t { kOutside, kTips, kTipsPressed, kFlying, kPaused, kDown, kBusy, kAtList, kWaiting, kPhaseCount };
 const char* const kPhaseName[kPhaseCount] = {"outside a flight", "at the tips",       "at the tips, pressed",
@@ -366,7 +373,9 @@ struct KillPacket {
 };
 struct HitEntry {
     std::uint32_t id;
-    std::int32_t damage;
+    std::int32_t damage;   // 0: only a touch
+    std::uint8_t touched;  // the Client's: this strong enemy touched its ship
+    std::uint8_t flashes;  // the Client's: a strong enemy's steps that its shots marked
 };
 struct HitPacket {
     std::uint32_t magic, build;
@@ -379,10 +388,13 @@ struct StrongState {
     float blend;
     float at[3];  // kObjVectors[0]
     std::uint8_t aimsAtClient;  // which ship it's after: both games must agree, or a hit lands on both players or neither
+    std::uint8_t flashes, touches;  // its steps so far with each mark, counted round
+    float along;                    // how far along its own path, -1 = it has none
 };
 struct StrongPacket {
     std::uint32_t magic, build;
     std::uint8_t version, kind, count;
+    std::uint16_t seq;  // counts up all session: a late older one is dropped
     StrongState list[kMaxStrong];
 };
 struct ScorePacket {
@@ -1310,6 +1322,10 @@ struct Tracked {
     bool aimedAtOther; // in its last step
     float blend;       // Host: how its last motion was blended in
     std::uint32_t scriptDice;  // its script's number between its steps (0: not started): by roll order, so frame pacing can't part the games
+    std::uint8_t flashes, touches;  // a strong one's steps that had each mark: the Client's follow the Host's (FollowMarks)
+    bool theirTouch;                // Host: it touched the Client's ship; its next step has the mark
+    std::uint8_t theirFlashes;      // Host: steps the Client's shots marked, to come, one a step
+    bool ourShot;                   // Client: a shot of ours marked it since its last step
 };
 Tracked g_tracked[kMaxTracked] = {};
 int g_trackedCount = 0;
@@ -1392,6 +1408,8 @@ struct Follow {
     std::int32_t motion, hp;
     float blend;
     float target[3];
+    float along;  // -1: nothing new since it was used
+    std::uint8_t flashes, touches;
     int frame;
     float at[3];  // where the Client's copy was put last
     bool placed;
@@ -1428,24 +1446,112 @@ void __fastcall HookMotionSet(std::uintptr_t player, std::int32_t motion, float 
     g_realMotionSet(player, motion, blend, start);
 }
 
-// On the Client, right after a strong enemy's own step.
-void FollowHost(std::uintptr_t obj, std::uint32_t id) {
+void SendHits() {
+    if (!g_hitCount) return;
+    HitPacket p {kMagic, AvatarLinkBuild(), kVersion, kHit, static_cast<std::uint8_t>(g_hitCount), {}};
+    std::memcpy(p.hits, g_hits, g_hitCount * sizeof(HitEntry));
+    AvatarLinkSendReliable(&p, sizeof(p));
+    g_hitCount = g_hitFrames = 0;
+}
+
+// The entry for an enemy in the hit message going out next.
+HitEntry* HitFor(std::uint32_t id) {
+    for (int i = 0; i < g_hitCount; ++i)
+        if (g_hits[i].id == id) return &g_hits[i];
+    if (g_hitCount == kMaxHits) SendHits();
+    g_hits[g_hitCount] = {id, 0, 0, 0};
+    return &g_hits[g_hitCount++];
+}
+
+// TODO 5.55: a big enemy's script ends an attack on its own count of hits, or once it touched a ship. Each game counted only
+// what it saw, so the two copies went separate ways and the Client's left the mission early. The Host's steps decide now: a
+// step here has a mark only when one of the Host's had it that ours hasn't had yet.
+bool TakeMark(std::uint8_t* mine, std::uint8_t host) {
+    const std::uint8_t behind = static_cast<std::uint8_t>(host - *mine);
+    if (behind > kStrongStale) *mine = host;  // ahead of it, or too far behind (a gap in the link): count from here
+    if (*mine == host) return false;
+    ++*mine;
+    return true;
+}
+
+// Just before a strong enemy's step: f = what the Host said, null on the Host or with no word from it.
+void FollowMarks(std::uintptr_t obj, Tracked* t, const Follow* f) {
+    std::uint32_t flags = 0;
+    if (!ReadAny(obj + kEnemyFlags, &flags)) return;
+    if (t->theirTouch) flags |= kEnemyTouched;
+    if (t->theirFlashes) {
+        flags |= kEnemyFlashed;
+        --t->theirFlashes;
+    }
+    if (t->ourShot) ++HitFor(t->id)->flashes;
+    t->theirTouch = t->ourShot = false;
+    if (f) {
+        if (flags & kEnemyTouched) HitFor(t->id)->touched = 1;  // the Host's copy ends its attack, then ours does
+        flags &= ~(kEnemyFlashed | kEnemyTouched);
+        if (TakeMark(&t->flashes, f->flashes)) flags |= kEnemyFlashed;
+        if (TakeMark(&t->touches, f->touches)) flags |= kEnemyTouched;
+    } else {
+        if (flags & kEnemyFlashed) ++t->flashes;
+        if (flags & kEnemyTouched) ++t->touches;
+    }
+    *reinterpret_cast<std::uint32_t*>(obj + kEnemyFlags) = flags;
+}
+
+// How far along its own path a strong enemy is, -1 without one.
+float PathAlong(std::uintptr_t obj) {
+    std::uintptr_t path = 0;
+    float along = -1.0f;
+    return ReadAny(obj + kEnemyPath, &path) && path && ReadAny(path + kPathAlong, &along) && std::isfinite(along) ? along : -1.0f;
+}
+
+// On the Client, right after a strong enemy's own step; before = PathAlong just before it.
+void FollowHost(std::uintptr_t obj, std::uint32_t id, float before) {
     Follow* const f = FreshFollow(id);
     if (!f) return;
+    // The marks are for that one step: the game clears the hit's only while the flash runs.
+    *reinterpret_cast<std::uint32_t*>(obj + kEnemyFlags) &= ~(kEnemyFlashed | kEnemyTouched);
+    const float along = PathAlong(obj);
+    const bool onPath = along >= 0.0f && along != before;  // its step moved it along its path, which places it
+    if (along >= 0.0f && f->along >= 0.0f) {
+        const std::uintptr_t path = ReadAt<std::uintptr_t>(obj + kEnemyPath);
+        const float by = (f->along - along) * kPathEase;
+        *reinterpret_cast<float*>(path + kPathAlong) += by;
+        *reinterpret_cast<float*>(path + kPathRaw) += by;
+    }
+    f->along = -1.0f;
     std::int32_t motion = -1, hp = 0;
     if (ReadAny(obj + kObjMotion, &motion) && motion != f->motion) ++g_statFollowMotion;  // a count only: setting it here would restart the clock a queued motion waits on (L249)
-    if (!f->placed || Dist2(f->at, f->target) > kStrongSnap * kStrongSnap) {
-        std::memcpy(f->at, f->target, sizeof(f->at));
+    if (onPath) {
+        f->placed = false;
     } else {
-        for (int i = 0; i < 3; ++i) f->at[i] += (f->target[i] - f->at[i]) * kStrongEase;
+        if (!f->placed || Dist2(f->at, f->target) > kStrongSnap * kStrongSnap) {
+            std::memcpy(f->at, f->target, sizeof(f->at));
+        } else {
+            for (int i = 0; i < 3; ++i) f->at[i] += (f->target[i] - f->at[i]) * kStrongEase;
+        }
+        f->placed = true;
+        std::memcpy(reinterpret_cast<void*>(obj + kObjVectors[0]), f->at, sizeof(f->at));
     }
-    f->placed = true;
-    std::memcpy(reinterpret_cast<void*>(obj + kObjVectors[0]), f->at, sizeof(f->at));
     if (ReadAny(obj + kEnemyHp, &hp) && hp > 0 && hp != f->hp) *reinterpret_cast<std::int32_t*>(obj + kEnemyHp) = f->hp;  // not once it's shot down: the kill comes as its own message
 }
 
+// Once a second, in both games: what a two-PC log needs to tell whether the two copies agree (TODO 5.55).
+void LogStrong(std::uintptr_t obj, const Tracked& t) {
+    static int logs = 0;
+    if (static_cast<int>(t.age) % 60 || logs >= 3000) return;
+    ++logs;
+    std::int32_t motion = -1, hp = 0;
+    float at[3] = {};
+    ReadAny(obj + kObjMotion, &motion);
+    ReadAny(obj + kEnemyHp, &hp);
+    ReadPlace(obj, at);
+    Log("gummi strong %08X age %.0f motion %d hp %d along %.0f hits %u touches %u at %.0f %.0f %.0f", t.id, t.age, motion, hp,
+        PathAlong(obj), t.flashes, t.touches, at[0], at[1], at[2]);
+}
+
 void SendStrong() {
-    StrongPacket p {kMagic, AvatarLinkBuild(), kVersion, kStrong, 0, {}};
+    static std::uint16_t seq = 0;
+    StrongPacket p {kMagic, AvatarLinkBuild(), kVersion, kStrong, 0, ++seq, {}};
     for (int i = 0; i < g_trackedCount && p.count < kMaxStrong; ++i) {
         const Tracked& t = g_tracked[i];
         std::int32_t motion = -1, hp = 0;
@@ -1457,6 +1563,9 @@ void SendStrong() {
         out.hp = hp;
         out.blend = t.blend;
         out.aimsAtClient = t.aimedAtOther ? 1 : 0;
+        out.flashes = t.flashes;
+        out.touches = t.touches;
+        out.along = PathAlong(t.obj);
         std::memcpy(out.at, at, sizeof(at));
     }
     if (p.count) AvatarLinkSendRaw(&p, sizeof(p));
@@ -1466,10 +1575,16 @@ void OnStrongPacket(const char* buf) {
     StrongPacket p;
     std::memcpy(&p, buf, sizeof(p));
     if (p.magic != kMagic || p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kStrong || p.count > kMaxStrong || AvatarLinkIsHost()) return;
+    static std::uint16_t last = 0;
+    static int lastFrame = -kStrongStale - 1;
+    if (static_cast<std::int16_t>(p.seq - last) <= 0 && g_frame - lastFrame <= kStrongStale) return;  // older; after a silence any counts (a new Host game)
+    last = p.seq;
+    lastFrame = g_frame;
     for (int i = 0; i < p.count; ++i) {
         const StrongState s = p.list[i];
         bool sane = s.motion >= 0 && s.motion <= kMaxMotionId && s.hp > 0 && s.hp <= kMaxHitDamage && std::isfinite(s.blend) && s.blend >= 0.0f && s.blend <= kMaxBlend && s.aimsAtClient <= 1;
-        for (const float v : s.at) sane = sane && std::isfinite(v) && std::fabs(v) <= kPoseLimit;
+        for (const float v : s.at) sane = sane && std::isfinite(v) && std::fabs(v) <= kMapLimit;
+        sane = sane && std::isfinite(s.along) && s.along <= kPathLimit;
         if (!sane) continue;
         Follow* entry = nullptr;
         Follow* old = nullptr;
@@ -1487,6 +1602,9 @@ void OnStrongPacket(const char* buf) {
         entry->hp = s.hp;
         entry->blend = s.blend;
         entry->aimsAtClient = s.aimsAtClient != 0;
+        entry->flashes = s.flashes;
+        entry->touches = s.touches;
+        entry->along = s.along;
         std::memcpy(entry->target, s.at, sizeof(entry->target));
         entry->frame = g_frame;
     }
@@ -1614,7 +1732,7 @@ void OnVolleyPacket(const char* buf) {
         VolleySight s;
         std::memcpy(&s, &p.sights[i], sizeof(s));
         for (const float v : s.place)
-            if (!std::isfinite(v) || std::fabs(v) > kPoseLimit) return;  // the game flies lasers from these
+            if (!std::isfinite(v) || std::fabs(v) > kMapLimit) return;  // the game flies lasers from these
         if (s.group > kMaxGroup) return;
         VolleyAim& aim = g_volley[i];
         std::memcpy(aim.place, s.place, sizeof(aim.place));
@@ -1681,6 +1799,9 @@ void __fastcall HookObjectStep(std::uintptr_t obj) {
     const bool firstScriptStep = scriptDice && !tracked->scriptDice;  // TEMP script dice
     if (scriptDice) *g_scriptRandom = tracked->scriptDice ? tracked->scriptDice : Dice(id, 0.0f);
     const std::uint32_t scriptBefore = scriptDice ? *g_scriptRandom : 0;  // TEMP script dice
+    const bool strong = tracked && tracked->strong;
+    if (strong) FollowMarks(obj, tracked, host);
+    const float along = strong ? PathAlong(obj) : -1.0f;
     g_realObjectStep(obj);
     if (tracked) *random = otherRolls;
     if (scriptDice) {
@@ -1692,7 +1813,10 @@ void __fastcall HookObjectStep(std::uintptr_t obj) {
     }
     if (g_aimingAtOther) std::memcpy(reinterpret_cast<void*>(ship + kObjVectors[0]), mine, sizeof(mine));
     g_aimingAtOther = false;
-    if (tracked && tracked->strong && !AvatarLinkIsHost()) FollowHost(obj, id);
+    if (strong && !AvatarLinkIsHost()) FollowHost(obj, id, along);
+    // One step's mark: the game clears it only while the flash runs, and the Client's marks can come after it.
+    if (strong && AvatarLinkIsHost()) *reinterpret_cast<std::uint32_t*>(obj + kEnemyFlags) &= ~kEnemyFlashed;
+    if (strong) LogStrong(obj, *tracked);
     if (g_killCount) DownIfKilled(obj, id);
     if (g_volleyCount && g_volleyFrames > 0) MatchVolley(obj);
 }
@@ -1927,30 +2051,25 @@ constexpr bool SizesDiffer() {
 }
 static_assert(SizesDiffer(), "every Gummi flight packet needs its own size");
 
-void SendHits() {
-    if (!g_hitCount) return;
-    HitPacket p {kMagic, AvatarLinkBuild(), kVersion, kHit, static_cast<std::uint8_t>(g_hitCount), {}};
-    std::memcpy(p.hits, g_hits, g_hitCount * sizeof(HitEntry));
-    AvatarLinkSendReliable(&p, sizeof(p));
-    g_hitCount = g_hitFrames = 0;
-}
-
 // A hit that doesn't shoot it down also lands on the other game's copy; the last hit goes as the kill message instead.
 std::int32_t __fastcall HookEnemyHit(std::uintptr_t enemy, std::uintptr_t attack) {
-    std::int32_t before = 0, after = 0;
+    std::int32_t before = 0, after = 0, power = 0;
+    std::uint32_t flags = 0;
     const bool had = ReadAny(enemy + kEnemyHp, &before);
+    const bool marked = ReadAny(enemy + kEnemyFlags, &flags) && (flags & kEnemyFlashed);
+    const bool forShow = ReadAny(attack + kAttackPower, &power) && !power;  // the other player's shot (HookShotAim, HookGunTake)
     const std::int32_t result = g_realEnemyHit(enemy, attack);
+    if (ReadAny(enemy + kEnemyFlags, &flags) && (flags & kEnemyFlashed))
+        for (int i = 0; i < g_trackedCount; ++i) {
+            if (g_tracked[i].obj != enemy || !g_tracked[i].strong) continue;
+            if (!forShow) g_tracked[i].ourShot |= !AvatarLinkIsHost();  // the Host counts it (FollowMarks)
+            else if (!marked) *reinterpret_cast<std::uint32_t*>(enemy + kEnemyFlags) = flags & ~kEnemyFlashed;  // counted by its own game
+        }
     if (!had || before <= 0 || !ReadAny(enemy + kEnemyHp, &after) || after <= 0 || after >= before || !GummiMenuLinked() || Mine() != kFlying) return result;
     const std::uint32_t id = IdOf(enemy);
     if (!id) return result;
     ++g_statHitsSent;
-    for (int i = 0; i < g_hitCount; ++i)
-        if (g_hits[i].id == id) {
-            g_hits[i].damage += before - after;
-            return result;
-        }
-    if (g_hitCount == kMaxHits) SendHits();
-    g_hits[g_hitCount++] = {id, before - after};
+    HitFor(id)->damage += before - after;
     return result;
 }
 
@@ -1970,6 +2089,16 @@ void NoteLateHit(std::uint32_t id, bool written) {
 }
 
 void TakeHit(const HitEntry& hit) {
+    bool strong = false;
+    for (int i = 0; i < g_trackedCount; ++i) {
+        Tracked& t = g_tracked[i];
+        if (t.id != hit.id || !t.strong) continue;
+        strong = true;
+        if (!AvatarLinkIsHost()) break;
+        t.theirTouch |= hit.touched != 0;
+        t.theirFlashes = static_cast<std::uint8_t>((std::min)(t.theirFlashes + hit.flashes, kStrongStale));
+    }
+    if (!hit.damage) return;
     const std::uintptr_t enemy = hit.damage > 0 && hit.damage <= kMaxHitDamage ? LiveEnemy(hit.id) : 0;
     std::int32_t hp = 0;
     std::uint32_t flags = 0;
@@ -1984,7 +2113,7 @@ void TakeHit(const HitEntry& hit) {
     if (flags & kEnemyNoFlash) return;
     *reinterpret_cast<float*>(enemy + kEnemyFlash) = kHitFlash;
     *reinterpret_cast<std::uint32_t*>(enemy + kObjTint) = kHitTint;
-    *reinterpret_cast<std::uint32_t*>(enemy + kEnemyFlags) = flags | kEnemyFlashed;
+    if (!strong) *reinterpret_cast<std::uint32_t*>(enemy + kEnemyFlags) = flags | kEnemyFlashed;  // a strong one's: FollowMarks
 }
 
 void OnHitPacket(const char* buf) {
@@ -2000,7 +2129,7 @@ void TestLateHits() {
     static const bool test = EnvInt("KH2COOP_TEST_GUMMI_LATE_HIT", 0) != 0;
     if (!test) return;
     for (int i = 0; i < g_trackedCount; ++i)
-        if (g_frame - g_tracked[i].frame == kLiveFrames) TakeHit({g_tracked[i].id, 32});
+        if (g_frame - g_tracked[i].frame == kLiveFrames) TakeHit({g_tracked[i].id, 32, 0, 0});
 }
 
 void __fastcall HookEnemyContact(std::uintptr_t enemy) {
