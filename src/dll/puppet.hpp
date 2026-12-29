@@ -40,6 +40,7 @@ struct PeerPose {
     std::uint8_t motionVariant = 0xFF;  // the variant (0-3) of `motion` the peer's Sora plays, 0xFF unknown (1.309)
     std::uint8_t action = 0xFF;  // the peer's Sora's action id (0xA the carpet), 0xFF unknown (TODO 1.373)
     // TODO 1.312: the peer's ride relative to its Sora: bit 0 it rides, bit 1 both turn by three angles (the rails);
+    // bit 2: nothing hits its Sora now (a roll; TODO 1.512);
     // rotation rows 0-8 and place 9-11 in its Sora's frame, the turn minus its Sora's, the ride's motion.
     std::uint8_t ride = 0;
     float rideRel[12] = {};

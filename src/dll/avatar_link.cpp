@@ -193,7 +193,8 @@ struct AvatarPacket {
     std::uint8_t motionBlend;   // the blend, in frames, the game passed when our Sora went into `motion` (TODO 1.56)
     std::uint8_t hudHit;        // the hit events our own gauge played (party_hud.cpp's hit byte; TODO 3.18)
     std::uint8_t motionVariant; // the variant (0-3) of `motion` our Sora plays, 0xFF unknown (TODO 1.309)
-    std::uint8_t ride;          // TODO 1.312: bit 0 our Sora rides, bit 1 both turn by three angles (PeerPose's ride)
+    std::uint8_t ride;          // TODO 1.312: bit 0 our Sora rides, bit 1 both turn by three angles (PeerPose's ride);
+                                // bit 2: nothing hits our Sora now (game::kActorStar: a roll; TODO 1.512)
     float rideRel[12];          // ... our ride's rotation (rows 0-8) and place (9-11) in our Sora's frame
     float rideTurn[3];          // ... its turn minus our Sora's (the rails)
     std::int32_t rideMotion;    // ... its motion
@@ -566,6 +567,7 @@ bool Capture(AvatarPacket& p) {
         p.motionBlend = PuppetOurMotionBlend(actor, p.motion);
         bool rideEuler = false;
         if (StandInOurRidePose(p.rideRel, p.rideTurn, &rideEuler, &p.rideMotion)) p.ride = rideEuler ? 3 : 1;
+        if (ReadAt<float>(actor + game::kActorStar) > 0.0f) p.ride |= 4;
         p.hudHit = PartyHudOwnHit();
         std::uintptr_t row = ReadAt<std::uintptr_t>(actor + 0x918);  // object table row: u32 object id at +0
         p.body = row > exe && row < exe + 0x3000000 ? static_cast<std::uint16_t>(ReadAt<std::uint32_t>(row)) : 0;

@@ -338,16 +338,21 @@ void StarReport(std::uint64_t arg, std::uint64_t result) {
 
 // Host: before a big move a boss's script waits while the player it's after is protected, as a Sora in its Limit is (F1673). The
 // copy isn't, so the friend's Limit didn't hold him back: while it runs, the answer for the copy is yes too (TODO 1.276, your pick).
+// The same for a roll's safe frames: the roll's action sets that timer, not its motion, and the copy only plays the motion, so
+// Sephiroth caught a rolling friend (issue 11, TODO 1.512). The newest packet's: the roll itself is shown a moment later.
 void StarForPeerLimit(std::uint64_t asked, std::uint64_t* answer) {
     static const bool old = EnvInt("KH2COOP_TEST_OLD_ARENA", 0) == 1;  // bench only
-    if (old || static_cast<std::uint32_t>(*answer) || !AvatarLinkIsHost() || !LimitSyncPeerLimit()) return;
+    if (old || static_cast<std::uint32_t>(*answer) || !AvatarLinkIsHost()) return;
+    PeerPose peer;
+    const bool limit = LimitSyncPeerLimit();
+    if (!limit && !(AvatarLinkPeerNow(peer) && (peer.ride & 4))) return;
     const std::uintptr_t a = ActorOf(asked);
     if (!a || a != PuppetCloneActor()) return;
     *answer |= 1;  // its type tag kept
     static std::uint32_t told = 0;
     if (told++ % 60 == 0 && told < 2400)
-        Log("star: a script (host#%u) asks about the friend's copy during the friend's Limit: answered yes, it waits (asked %u times)",
-            WorldSyncNetIdOf(ScriptActor(), nullptr), told);
+        Log("star: a script (host#%u) asks about the friend's copy %s: answered yes, it waits (asked %u times)",
+            WorldSyncNetIdOf(ScriptActor(), nullptr), limit ? "during the friend's Limit" : "while nothing hits the friend's Sora", told);
 }
 
 // A script ending the loop of an effect that has already run out (TODO 5.2d, L1563): 0/44 and 0/85 write through the
