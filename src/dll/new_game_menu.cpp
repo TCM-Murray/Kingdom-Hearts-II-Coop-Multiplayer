@@ -12,7 +12,7 @@
 //   Game Mode   Back    -> Play Style (the game: leave)
 //   summary     No      -> Play Style (the game: Game Mode, its first page)
 // Picking Co-op opens the co-op save file there and then (an empty one if missing); if it can't be used, the page
-// comes back and the log says why.
+// comes back and its help line says why (TODO 7.12).
 //
 // The summary's third line is two sprites of our own (label, value) in game memory, set up after the game's two
 // lines like them (L2441): init lists them in the 2D list, the value hangs on the label and the label on the window
@@ -26,6 +26,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 
@@ -98,7 +99,7 @@ std::uint8_t* g_pair = nullptr;  // our label and value sprites, game memory (2 
 bool g_made = false;           // constructed for this window open
 bool g_wasListed = false;      // one of ours was listed at the last busy check
 
-std::uint8_t g_title[40], g_single[24], g_coop[16], g_helpSingle[96], g_helpCoop[96], g_label[16];
+std::uint8_t g_title[40], g_single[24], g_coop[16], g_helpSingle[96], g_helpCoop[96], g_helpRefused[96], g_label[16];
 
 template <typename F>
 F Fn(std::uintptr_t rva) {
@@ -152,6 +153,11 @@ bool __fastcall HookStep() {
         if (s->next == 2) {  // confirm
             if (choices[1] == 1 && !CoopSavePrepare()) {
                 s->next = 1;
+                char help[96];
+                const CoopSaveRefusal* r = CoopSaveRefused();
+                std::snprintf(help, sizeof(help), "%s\n%s", r ? r->why : "", r && r->bak ? "Its .bak is there. See F3."
+                                                                                       : "The F3 panel says what to do.");
+                LinkMenuEncode(help, g_helpRefused, sizeof(g_helpRefused));
                 Log("new game: Play Style Co-op picked, but the co-op save file can't be used (above); the page stays");
                 return false;
             }
@@ -273,7 +279,7 @@ const std::uint8_t* NewGameText(int id) {
     case kMsgRow0: return g_single;
     case kMsgRow1: return g_coop;
     case kMsgHelp0: return g_helpSingle;
-    case kMsgHelp1: return g_helpCoop;
+    case kMsgHelp1: return CoopSaveRefused() && *g_helpRefused ? g_helpRefused : g_helpCoop;
     default: return nullptr;
     }
 }

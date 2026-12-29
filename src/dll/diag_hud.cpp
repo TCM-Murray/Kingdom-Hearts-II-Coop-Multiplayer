@@ -12,6 +12,7 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "coop_save.hpp"
 #include "diag_hud.hpp"
 #include "game.hpp"
 #include "world_sync.hpp"
@@ -24,7 +25,7 @@ constexpr COLORREF kWhite = RGB(235, 235, 240), kGrey = RGB(160, 165, 180), kGoo
                    kWarn = RGB(240, 200, 70), kBad = RGB(240, 80, 80);
 
 struct Line {
-    wchar_t text[96];
+    wchar_t text[128];
     COLORREF color;
 };
 SRWLOCK g_lock = SRWLOCK_INIT;
@@ -32,6 +33,7 @@ Line g_lines[kMaxLines];
 int g_lineCount = 0;
 COLORREF g_accent = kGrey;
 volatile LONG g_visible = 0;
+volatile LONG g_notice = 0;  // shown by itself, for a co-op save that can't be used (TODO 7.12)
 
 // ---- Game thread: the numbers ----
 
@@ -82,6 +84,12 @@ void Gather() {
         Add(kWhite, L"KH2 CO-OP   (F3 hides)");
         Add(kGrey, L"Version %hs   build %08x", kModVersion, AvatarLinkBuild());
         Add(kGrey, L"Co-op is off");
+        if (const CoopSaveRefusal* r = CoopSaveRefused()) {
+            accent = kBad;
+            Add(kBad, L"LOAD (CO-OP): %hs", r->why);
+            Add(kWarn, L"%.120hs", r->fix);
+            Add(kGrey, L"Folder: %.110hs", r->folder);
+        }
         Add(kGrey, L"Room %02X/%02X   FPS %d", world, room, g_fps);
     } else {
         LinkDiag l;
@@ -201,12 +209,14 @@ void Place() {
     bool front = g_game && static_cast<HWND>(RealForegroundWindow()) == g_game;
     bool f3 = front && (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
     if (f3 && !g_f3Down) {
-        LONG now = InterlockedXor(&g_visible, 1) ^ 1;
+        const LONG now = !(g_visible || g_notice);
+        InterlockedExchange(&g_notice, 0);
+        InterlockedExchange(&g_visible, now);
         Log("diagnostic panel: %s (F3)", now ? "shown" : "hidden");
     }
     g_f3Down = f3;
     RECT client {};
-    bool show = g_visible && front && !IsIconic(g_game) && GetClientRect(g_game, &client) && client.bottom > 0;
+    bool show = (g_visible || g_notice) && front && !IsIconic(g_game) && GetClientRect(g_game, &client) && client.bottom > 0;
     if (!show) {
         if (IsWindowVisible(g_panel)) ShowWindow(g_panel, SW_HIDE);
         return;
@@ -337,12 +347,18 @@ void DiagHudInit() {
 
 int DiagHudFps() { return g_fps; }
 
+void DiagHudNotice(bool on) {
+    if (InterlockedExchange(&g_notice, on) != static_cast<LONG>(on))
+        Log("diagnostic panel: %s", on ? "shown by itself: the co-op save can't be used" : "no longer shown by itself");
+}
+
 void DiagHudFrame() {
     ++g_frames;
     ULONGLONG now = GetTickCount64();
     if (!g_lastMs) g_lastMs = now;
-    if (now - g_lastMs < 250 || !g_visible) {
-        if (!g_visible) g_lastMs = 0, g_frames = 0;
+    const bool shown = g_visible || g_notice;
+    if (now - g_lastMs < 250 || !shown) {
+        if (!shown) g_lastMs = 0, g_frames = 0;
         return;
     }
     ULONGLONG elapsed = now - g_lastMs;

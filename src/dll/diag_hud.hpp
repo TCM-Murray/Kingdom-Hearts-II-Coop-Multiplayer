@@ -8,6 +8,7 @@ namespace kh2coop {
 
 void DiagHudInit();   // from OnInit: reads DIAG_HUD, starts the panel's own thread
 void DiagHudFrame();  // from OnFrame (game thread): gathers the numbers a few times a second
+void DiagHudNotice(bool on);  // the panel shows itself at the title: the co-op save can't be used (TODO 7.12)
 int DiagHudFps();     // the panel's frames per second (0 while it is hidden); the 'ping' test command answers it
 
 }  // namespace kh2coop

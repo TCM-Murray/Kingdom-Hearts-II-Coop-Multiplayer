@@ -111,7 +111,7 @@ bool __fastcall HookMenuInput(void* task) {
         }
         return g_realMenuInput(task);
     }
-    if (!CoopSaveSelect(true)) {  // the row does nothing (the reason is in the log)
+    if (!CoopSaveSelect(true)) {  // the row does nothing; the F3 panel shows itself and says why (TODO 7.12)
         Log("title: LOAD (CO-OP) confirmed, but the co-op save file can't be used; nothing happens");
         auto pad = reinterpret_cast<volatile std::uint64_t*>(ExeBase() + kPadPressed);
         std::uint64_t pressed = *pad;

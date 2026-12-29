@@ -39,6 +39,7 @@
 
 #include "common.hpp"
 #include "coop_save.hpp"
+#include "diag_hud.hpp"
 #include "game.hpp"
 
 namespace kh2coop {
@@ -88,6 +89,8 @@ char g_file[kFileSize] = {};  // the Steam save's file name ("\KHIIFM_WW.png"): 
 void* g_real = nullptr;     // the game's own container (the Steam save)
 void* g_coop = nullptr;     // ours
 bool g_kept = false;        // this start of the game has made its .bak
+CoopSaveRefusal g_refusal;   // why the last try to open ours failed (TODO 7.12)
+bool g_refused = false;
 
 // A path for the log: from "My Games" on, without the Windows user name.
 const char* Shown(const char* path) {
@@ -271,13 +274,33 @@ void MoveOldSaves(const char* file) {
         renamed ? "kept beside it as a backup" : "still in the old folder (it couldn't be renamed)");
 }
 
+// The file can't be used: the title shows why and what to do (TODO 7.12; the log has the details). It's never replaced here
+// (your pick 2026-12-28). `fix` null = the file itself is bad: its .bak takes its place if there is one, else a new one.
+bool Refuse(const char* why, const char* fix = nullptr) {
+    CoopSaveRefusal& r = g_refusal;
+    const std::string bak = Beside(".bak");
+    const char *png = *g_file ? g_file + 1 : "", *old = bak.c_str() + bak.rfind('\\') + 1;
+    r.bak = *g_file && !Missing(bak.c_str());
+    std::snprintf(r.why, sizeof(r.why), "%s", why);
+    if (fix) std::snprintf(r.fix, sizeof(r.fix), "%s", fix);
+    else if (r.bak) std::snprintf(r.fix, sizeof(r.fix), "Move %s away, rename its backup %s to %s and try again.", png, old, png);
+    else std::snprintf(r.fix, sizeof(r.fix), "Move %s to another folder: the next try starts a new, empty one.", png);
+    const char* shown = Shown(g_dir);
+    std::snprintf(r.folder, sizeof(r.folder), "%s%s", shown == g_dir ? "" : "Documents\\", shown);
+    g_refused = true;
+    DiagHudNotice(true);
+    Log("co-op save: the title says: %s %s", r.why, r.fix);
+    return false;
+}
+
 // Opens our container the first time; a missing file starts empty (see the top).
 bool OpenCoop() {
     if (g_coop) return true;
+    if (!g_on) return Refuse("Co-op saves are off.", "The start of the mod's log says why (\"co-op save: OFF\").");
     void* real = ReadExe<void*>(kContainer);
     if (!real) {
         Log("co-op save: the game has no save file open (no Steam save yet?); LOAD (CO-OP) can't be used");
-        return false;
+        return Refuse("The game has no save file open.", "Restart the game and try again.");
     }
     strcpy_s(g_file, Str(real, kFileOff));
     MoveOldSaves(g_file);
@@ -287,17 +310,20 @@ bool OpenCoop() {
     const DWORD error = fresh ? GetLastError() : 0;
     if (fresh && error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {  // never an empty file over real saves
         Log("co-op save: %s can't be checked (error %lu); LOAD (CO-OP) can't be used now", Shown(coopPath), error);
-        return false;
+        return Refuse("Windows can't open the co-op save.", "Check that its folder opens (OneDrive, permissions) and try again.");
     }
     if (fresh && *g_backup && !Missing(g_backup)) {
         Log("co-op save: %s isn't there, but your saves were moved there before: no empty list is started. Put that file "
             "back, or the .bak beside it if there is one, or the older backup %s, under its name; to start over, delete the "
             "older backup", Shown(coopPath), g_backup);
-        return false;
+        return Refuse("The co-op save file is missing.", Missing(Beside(".bak").c_str())
+                          ? "Put it back. An older backup is in the game's own folder, under KH2 Coop saves."
+                          : "Put it back, or rename its backup, the .bak file there, to .png, and try again.");
     }
     if (fresh) {
         MakeFolder(g_dir);
-        if (!SetBakAside()) return false;  // never an empty list that a later save copies over the last backup
+        if (!SetBakAside())  // never an empty list that a later save copies over the last backup
+            return Refuse("The co-op save file is missing.", "Rename its backup, the .bak file there, to .png and try again.");
     } else {
         // The game's open hands any non-empty file to its PNG reader, which froze on a cut-short one (F1495). A save
         // file holds the data raw, so one smaller than the data (the game's own size, exe+0xFEF80) is refused first.
@@ -318,11 +344,12 @@ bool OpenCoop() {
             else
                 Log("co-op save: %s is not a file; LOAD (CO-OP) can't be used. Remove it: the next LOAD (CO-OP) "
                     "starts a new, empty one", Shown(coopPath));
-            return false;
+            return file ? Refuse("The co-op save file is damaged.")
+                        : Refuse("A folder has the save's name.", "Move that folder away and try again.");
         }
     }
     void* memory = reinterpret_cast<PFN_New>(ExeBase() + game::kNew)(kContainerSize);
-    if (!memory) return false;
+    if (!memory) return Refuse("The game is out of memory.", "Restart the game and try again.");
     std::snprintf(name, sizeof(name), "KH2 Coop saves%s", Str(real, kFileOff));
     g_opening = true;
     void* coop = reinterpret_cast<PFN_Open>(ExeBase() + kOpen)(memory, ReadExe<std::int32_t>(kSlotSize),
@@ -339,10 +366,14 @@ bool OpenCoop() {
             "(CO-OP) starts a new, empty one",
             Shown(coopPath), status, Shown(Str(coop, kDirOff)),
             std::memcmp(coop, real, kHeaderSize) != 0 ? "not this Steam account's save" : "no save data");
-        return false;  // the container stays allocated: freeing it needs more of the game's code
+        // The container stays allocated: freeing it needs more of the game's code.
+        return Refuse(std::memcmp(coop, real, kHeaderSize) != 0 ? "Another account's co-op save."
+                                                                : "The co-op save file can't be read.");
     }
     g_real = real;
     g_coop = coop;
+    g_refused = false;
+    DiagHudNotice(false);
     Log("co-op save: %s %s (slot size %d, %d slots)%s", fresh ? "started an empty" : "opened", Shown(coopPath),
         ReadExe<std::int32_t>(kSlotSize), ReadExe<std::int32_t>(kSlotCount),
         !fresh ? "" : GetFileAttributesA(coopPath) != INVALID_FILE_ATTRIBUTES ? ", written now" : ", written at the first save");
@@ -397,18 +428,21 @@ void CoopSaveInit() {
         g_on ? Shown(g_dir) : "");
 }
 
-bool CoopSavePrepare() { return g_on && OpenCoop(); }
+bool CoopSavePrepare() { return OpenCoop(); }
+
+const CoopSaveRefusal* CoopSaveRefused() { return g_refused ? &g_refusal : nullptr; }
 
 bool CoopSaveSelect(bool coop) {
     void* now = ReadExe<void*>(kContainer);
     if (!coop) {
+        DiagHudNotice(false);
         if (g_coop && now == g_coop) {
             *reinterpret_cast<void* volatile*>(ExeBase() + kContainer) = g_real;
             Log("co-op save: back to your Steam save");
         }
         return true;
     }
-    if (!g_on || !OpenCoop()) return false;
+    if (!OpenCoop()) return false;
     if (now != g_coop) {
         if (now != g_real) {
             Log("co-op save: the game's own save container changed since we opened ours; keeping the new one as the "
