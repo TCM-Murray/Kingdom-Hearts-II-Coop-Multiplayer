@@ -25,7 +25,8 @@
 //   both:   at the end of the load, hold on the black screen. The friend sends READY(seq).
 //   host:   releases on READY, on NACK, with no answer and the friend's game silent kAckMs, or after
 //           LOAD_BARRIER_MS
-//                                                              -> GO(seq), then fades in
+//                                                              -> GO(seq), then fades in; after a READY only once
+//                                                                 the GO has had time to get there (TODO 1.503)
 //   friend: releases on GO, or after LOAD_BARRIER_MS + 1 s. The channel doesn't keep order: a LOADING older than
 //           the one we have (same host run) is ignored.
 // No friend in the field (title, other menus, not connected) = no hold. Same-room reloads (event ->
@@ -127,7 +128,9 @@ bool g_active = false;            // this load waits for the friend
 bool g_acked = false, g_nacked = false, g_friendReady = false;
 bool g_sceneWait = false;         // the friend's own cutscene still runs: this load waits for it to end (kAckScene)
 ULONGLONG g_loadStart = 0, g_readySince = 0;
-std::uint32_t g_holds = 0;
+const char* g_released = nullptr;  // GO is sent and we go in at g_goInAt: why, nullptr = no release waits
+ULONGLONG g_goInAt = 0;
+std::uint32_t g_goTrip = 0;
 
 // ---- friend ----
 std::uint16_t g_fSeq = 0;
@@ -147,21 +150,28 @@ bool FriendInField() {
     return (LinkWaits() ? AvatarLinkPeerLast(p) : AvatarLinkPeerNow(p)) && p.hasActor && p.world != 0xFF;
 }
 
-void HostRelease(const char* why) {
-    ULONGLONG now = GetTickCount64();
-    Log("load barrier: released 0x%02X/0x%02X (load #%u): %s; held %llu ms, load to release %llu ms", g_dest.world,
-        g_dest.room, g_seq, why, static_cast<unsigned long long>(g_readySince ? now - g_readySince : 0),
-        static_cast<unsigned long long>(now - g_loadStart));
+// trip: how long the GO takes to a friend that waits for it; we go in when it does (TODO 1.503: we were that much ahead).
+void HostRelease(const char* why, std::uint32_t trip = 0) {
     g_active = false;
-    g_readySince = 0;
+    g_released = why;
+    g_goTrip = trip;
+    g_goInAt = GetTickCount64() + trip;
     Send(kGo, g_seq, g_dest);
-    ++g_holds;
 }
 
 // Host: true while the finished room must wait.
 bool HostHolds() {
-    if (!g_active) return false;
     ULONGLONG now = GetTickCount64();
+    if (g_released) {
+        if (now < g_goInAt) return true;
+        Log("load barrier: released 0x%02X/0x%02X (load #%u): %s; held %llu ms (%u ms of it for the GO's way), load to release "
+            "%llu ms", g_dest.world, g_dest.room, g_seq, g_released,
+            static_cast<unsigned long long>(g_readySince ? now - g_readySince : 0), g_goTrip,
+            static_cast<unsigned long long>(now - g_loadStart));
+        g_released = nullptr;
+        g_readySince = 0;
+    }
+    if (!g_active) return false;
     if (!g_readySince) {
         g_readySince = now;
         Log("load barrier: our room 0x%02X/0x%02X is ready after %llu ms; the friend %s", g_dest.world, g_dest.room,
@@ -172,7 +182,7 @@ bool HostHolds() {
                           : "hasn't answered yet: waiting");
     }
     if (g_friendReady) {
-        HostRelease("the friend is ready");
+        HostRelease("the friend is ready", AvatarLinkTripMs());
     } else if (g_nacked) {
         HostRelease("the friend can't follow right now");
     } else if (!g_acked && AvatarLinkPeerAgeMs() >= kAckMs) {
@@ -180,7 +190,7 @@ bool HostHolds() {
     } else if (now - g_readySince >= static_cast<ULONGLONG>(g_maxHoldMs) + (g_sceneWait ? kOwnMoveMs : 0)) {
         HostRelease("time limit, going in alone");
     }
-    return g_active;
+    return g_active || HostHolds();
 }
 
 // Friend: true while our finished room must wait for the host's GO.
@@ -234,6 +244,7 @@ void HostFrame() {
         bool gummi = !g_wasLoading && g_lastWorld == kWorldMap && now.world == kWorldMap;
         g_active = FriendInField() && !gummi;
         g_acked = g_nacked = g_friendReady = g_sceneWait = false;
+        g_released = nullptr;
         g_loadStart = GetTickCount64();
         g_readySince = 0;
         Log("load barrier: loading world 0x%02X room 0x%02X (programs %u/%u/%u, load #%u)%s", now.world, now.room,

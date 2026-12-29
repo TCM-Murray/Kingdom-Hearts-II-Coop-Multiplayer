@@ -596,6 +596,7 @@ int g_hitCount = 0, g_hitFrames = 0;
 Phase g_mine = kOutside;
 std::uint8_t g_peer = kOutside;  // the other game's Phase
 bool g_tipsPressed = false;      // our player pressed at the tips window
+std::uint32_t g_tipsGoAt = 0;    // our clock: not before this, the other game hears of our press then (TODO 1.503)
 int g_tipsFrames = 0;            // frames at the tips window while the other game was outside its flight
 int g_pick = -1;                 // the Client: the Host's pick, kept until the list closes
 bool g_restart = false;          // the other player's Retry from their pause, for when we're not in the pause
@@ -790,8 +791,12 @@ std::uintptr_t __fastcall HookStartEvent(std::uintptr_t event) {
     const std::uint64_t saved = *pressed;
     bool go = false;  // the count-in's presses (states 2 and 5) stay masked: a skip would split the two starts
     if (state == 3) {
-        if (saved & kConfirm) g_tipsPressed = true;
-        go = g_tipsPressed && (g_peer == kTipsPressed || g_peer == kFlying);
+        if ((saved & kConfirm) && !g_tipsPressed) {
+            g_tipsPressed = true;
+            g_tipsGoAt = AvatarLinkNowMs() + (g_peer == kTipsPressed ? AvatarLinkTripMs() : 0);
+        }
+        go = g_tipsPressed && (g_peer == kFlying || (g_peer == kTipsPressed &&
+                                                     static_cast<std::int32_t>(AvatarLinkNowMs() - g_tipsGoAt) >= 0));
         if (go) Note("both pressed at the tips: the flight starts");
         else if (g_tipsPressed) Note("our press at the tips is held for the other player");
     }

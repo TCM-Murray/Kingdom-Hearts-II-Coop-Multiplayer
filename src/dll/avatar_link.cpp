@@ -111,6 +111,11 @@ struct FeaturesPacket {
 #pragma pack(pop)
 int g_rttMs = -1;  // the last ping's round trip
 float g_rttLow = -1.0f;  // its low line: drops at once, rises 5 % a ping (PredictAhead: the fastest trip, steady)
+constexpr int kTripPings = 9;  // AvatarLinkTripMs: the middle one of these; a room load's long frames stretch single pings
+constexpr std::uint32_t kTripFreshMs = 3000, kTripMaxMs = 250;
+int g_trips[kTripPings] = {};  // the last round trips
+int g_tripCount = 0;           // since the last silence
+std::uint32_t g_tripAt = 0;    // our clock at the last one
 struct PingPacket {
     std::uint32_t magic;
     std::uint16_t version;
@@ -1131,6 +1136,9 @@ void DrainReceive() {
                 g_rttMs = static_cast<int>(NowMs() - q.senderMs);
                 g_rttLow = (g_rttLow < 0.0f || g_rttMs < g_rttLow) ? static_cast<float>(g_rttMs)
                                                                     : g_rttLow + (g_rttMs - g_rttLow) * 0.05f;
+                if (NowMs() - g_tripAt > kTripFreshMs) g_tripCount = 0;
+                g_trips[g_tripCount++ % kTripPings] = g_rttMs;
+                g_tripAt = NowMs();
             }
         } else if (magic == kFeaturesMagic && n == sizeof(FeaturesPacket)) {
             FeaturesPacket f;
@@ -1540,6 +1548,13 @@ void AvatarLinkSendReliable(const void* data, int len, std::uint32_t giveUpMs, i
 std::uint32_t AvatarLinkPlaybackSenderMs() { return PlaybackTarget(); }
 int AvatarLinkInterpMs() { return g_interpMs; }
 std::uint32_t AvatarLinkNowMs() { return NowMs(); }
+std::uint32_t AvatarLinkTripMs() {
+    if (g_tripCount < kTripPings || NowMs() - g_tripAt > kTripFreshMs) return 0;
+    int sorted[kTripPings];
+    std::copy(std::begin(g_trips), std::end(g_trips), sorted);
+    std::nth_element(sorted, sorted + kTripPings / 2, sorted + kTripPings);
+    return (std::min)(static_cast<std::uint32_t>(sorted[kTripPings / 2]) / 2, kTripMaxMs);
+}
 std::uint32_t AvatarLinkBuild() { return g_build; }
 std::uint32_t AvatarLinkPeerAgeMs() { return g_remote.seen ? NowMs() - g_lastArrivalMs : 0xFFFFFFFFu; }
 

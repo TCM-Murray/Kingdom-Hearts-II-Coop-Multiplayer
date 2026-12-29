@@ -90,6 +90,8 @@ void AvatarLinkDiag(LinkDiag& out);
 
 // Our clock, the same one stamped into outgoing packets.
 std::uint32_t AvatarLinkNowMs();
+// How long a packet takes to the other game: half the usual round trip, 250 ms at most; 0 without a good reading.
+std::uint32_t AvatarLinkTripMs();
 
 // Milliseconds since the peer's last packet arrived (0xFFFFFFFF if none yet).
 std::uint32_t AvatarLinkPeerAgeMs();
