@@ -62,6 +62,7 @@
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
 #include "shared_move.hpp"
+#include "spawn_sync.hpp"
 #include "stand_in.hpp"
 #include "reliable.hpp"
 #include "world_census.hpp"
@@ -72,7 +73,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4D32484B;  // "KH2M"
-constexpr std::uint16_t kVersion = 13;  // v13: the friend sends its own Sora's clash sparks too (TODO 1.489); v12: a Reflect's block count (kHitBlocks, TODO 1.404); v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
+constexpr std::uint16_t kVersion = 14;  // v14: a Limit's own prop (TODO 1.501); v13: the friend sends its own Sora's clash sparks too (TODO 1.489); v12: a Reflect's block count (kHitBlocks, TODO 1.404); v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
 constexpr std::uintptr_t kFileMotion = 0x3C63E0;
 constexpr std::uint8_t kFileMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48,
                                              0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56,
@@ -156,11 +157,12 @@ std::uint32_t g_preloadTook = 0;  // limt ids (row +0, under 32) already logged 
 enum : std::uint8_t { kKindFile = 1, kKindCapture = 2, kKindSpell = 3, kKindHit = 4, kKindLimitFx = 5, kKindFormFx = 6,
                       kKindAgain = 7,    // the doer's body started `motion` twice in one frame (TODO 1.205)
                       kKindFileName = 8,    // the name of the doer's Limit file, ahead of its motions (TODO 1.60)
-                      kKindPartFx = 9 };    // the doer's Light Cycle bike made the effect of id `motion` (TODO 1.274)
+                      kKindPartFx = 9,      // the doer's Light Cycle bike made the effect of id `motion` (TODO 1.274)
+                      kKindLimitProp = 10 };  // the doer's Limit's own prop: its state now (TODO 1.501, OurProp below)
 // Who an actor is, in terms both games share: the sender's Sora (the receiver's copy of it), one of the host's
 // companions (the friend's mirrored one with that object id), or the actor at the same exe offset (actors from a
-// room load have the same address in both games, VERIFIED_OFFSETS).
-enum : std::uint8_t { kRoleNone, kRoleSora, kRoleCompanion, kRoleSameAddress };
+// room load have the same address in both games, VERIFIED_OFFSETS), or the sender's Limit's own prop (ours made for it).
+enum : std::uint8_t { kRoleNone, kRoleSora, kRoleCompanion, kRoleSameAddress, kRoleProp };
 
 #pragma pack(push, 1)
 struct Event {
@@ -186,6 +188,9 @@ struct Event {
     std::uint64_t hitMask;                    // and which effect: the instance's first entry with all these bits
     float rot[4];                             // kKindFormFx's and kKindLimitFx's start: the effect's rotation (kKindFormFx: motion = its 4th number);
                                               // kHitClash: the other attack's place from that Sora
+    // kKindLimitProp: target = who it is on; source its number, sourceObj its object; hitA its bone (low half) and
+    // attach flags as the game keeps them; hitB kProp...; motion, blend its motion and that motion's time; let go of:
+    // place, and rot[0] its facing
 };
 struct Packet {
     std::uint32_t magic;
@@ -318,6 +323,7 @@ struct OurFx {  // doer: an effect our Limit's script started
     std::uint32_t flags, changed;
     float place[4], rot[4], before[4], beforeRot[4];  // the last polled, and the one before it (the trace)
     std::uint8_t sendsLeft;
+    std::uint32_t b;  // start kShotStartBound: the call's 4th number
 };
 constexpr int kFxRing = 128;  // live effects of one Limit (Duck Flare: 295 starts, dozens alive at once)
 OurFx g_ourFx[kFxRing] = {};
@@ -327,9 +333,50 @@ struct TheirFx {  // receiver: an effect we made for the other player's Limit
     std::uintptr_t fx, record, part;
     float from[3];          // where it was made (the bench's trace)
     std::uint32_t lastMs;   // the doer's time of its newest place written here (its start's, then its states')
+    std::uintptr_t holder;  // the prop's own (kShotStartBound), 0: our holder of that Limit
 };
 TheirFx g_theirFx[kFxRing] = {};
 int g_theirFxNext = 0;
+// A Limit's own prop (TODO 1.501: Jack Sparrow's F_EX040_SPARROW, Riku's P_EH010): the Limit's script makes it (1/0),
+// puts it on Sora or lets it go, plays its motions and binds effects to it (2/59, or 1/87 from its own). The doer looks
+// at it each frame and sends what changed; the watcher makes its own from the object's files in a negative group of ours
+// (form_look.cpp), which no drop of the game's takes, and puts it in the same state. Only one with no script of its own,
+// so nothing thinks on ours, and its motions' attacks aren't made (HookMotionAttack): the doer's game deals the damage.
+// Tron's P_TR010 has a script, no model and is never put on Sora: nothing to see, not sent.
+// Kept rule, both sides: live::Kept with its take. The watcher's goes with the doer's, else at that Limit's end; a load
+// takes it with the room.
+// shortcut: one prop at a time (each Limit has one); a list by number once a Limit makes two.
+enum : std::uint32_t { kPropGone = 1, kPropHidden = 2, kPropMotion = 4 };  // Event::hitB; kPropMotion: start it (again)
+constexpr std::uint8_t kPropType = 9;  // both props' object type (battle NPC, L177)
+struct OurProp {  // doer
+    std::uintptr_t actor;
+    live::Held held;
+    std::uint32_t n, obj;
+    bool sent;
+    Event last;  // the state sent last
+    float time;  // its motion's time at the last look: a fall back = started again
+    int frames;  // since the last one sent
+};
+OurProp g_ourProp = {};
+struct TheirProp {  // watcher
+    std::uint32_t n, obj;  // the doer's number and object, 0: none
+    std::uint64_t since;
+    std::uint32_t epoch;
+    std::uintptr_t actor;  // 0: its files are on their way, or `failed`
+    live::Held held;
+    Event want;            // its state in the doer's game
+    bool dirty, motion;    // `want` isn't on ours yet; its motion starts then
+    bool failed, leaving;
+};
+TheirProp g_theirProp = {};
+struct {
+    std::uint32_t obj, epoch;
+    int group;
+} g_propFiles = {};  // kept for the room: the Limit's next use has them
+std::uint32_t g_propLogs = 0;
+std::uint32_t g_propCount = GetTickCount();  // our numbers: never those of the game before a restart
+std::uint32_t g_propOver = 0;                // watcher: the number that ended last; a later word about it is void
+constexpr std::uint64_t kPropWaitMs = 1000;  // how long that Limit's effects wait for ours to be made
 std::uint32_t g_scriptFxSent = 0, g_scriptFxEnds = 0, g_scriptFxMade = 0, g_scriptFxSkipped = 0, g_scriptFxEndsRun = 0,
               g_scriptFxEndsGone = 0;
 bool g_limitFxMoves = false, g_movesTrace = false;  // KH2COOP_LIMIT_FX_MOVES; its per-effect lines (KH2COOP_DEBUG)
@@ -851,6 +898,8 @@ std::uintptr_t FxPart(std::uintptr_t fx) {
 }
 
 bool EndsScriptFx(std::uint32_t index) { return index == 51 || index == 85; }  // kill, loop end + kill
+// A kKindLimitFx that starts one: 2/57 to 2/59, or 1/87 on the Limit's prop.
+bool StartsScriptFx(std::uint32_t index) { return (index >= 57 && index <= 59) || index == kShotStartBound; }
 
 bool HolderKeeps(std::uintptr_t record, std::uintptr_t fx, std::uintptr_t holder = 0);
 
@@ -911,8 +960,82 @@ void SendScriptFxStart(OurFx& f) {
     e.kind = kKindLimitFx;
     e.source = f.start;
     e.hitA = f.n, e.hitB = f.id, e.hitC = f.a;
+    e.motion = static_cast<std::int32_t>(f.b);
     Queue(e, f.owner, f.role);
     ++g_scriptFxSent;
+}
+
+std::uintptr_t OurBody();
+
+// Doer, each frame (and before a new one is taken): our Limit's prop against what we sent last.
+void SendLimitProp() {
+    OurProp& p = g_ourProp;
+    if (!p.actor) return;
+    Event e{};
+    e.kind = kKindLimitProp;
+    e.source = p.n;
+    e.sourceObj = p.obj;
+    std::uint32_t on = 0, where = 0;
+    std::uintptr_t script = 0;
+    if (!LimitSyncOurLimitEffects() || !live::Kept(p.held, p.actor) || !live::ActorStaying(p.actor) ||
+        !ReadAny(p.actor + game::kActorMainScript, &script) || script) {
+        e.hitB = kPropGone;
+        if (p.sent) Queue(e, 0, kRoleNone);
+        p = {};
+        return;
+    }
+    if (!ReadAny(p.actor + game::kActorParent, &on)) return;
+    const std::uintptr_t parent = on ? DecodeHandle(on) : 0;
+    const std::uint8_t role = RoleOf(parent, where);
+    // Ours to show once the script puts it on our Sora or partner; never on someone the other game can't name.
+    if (parent ? role != kRoleSora && role != kRoleCompanion : !p.sent) return;
+    float fade[2] = {1.0f, 0.0f}, time = 0.0f;
+    ReadAny(p.actor + game::kActorFade, &fade[0]);
+    ReadAny(p.actor + game::kActorFade + 4, &fade[1]);
+    std::int32_t playing = 0;
+    ReadAny(p.actor + game::kActorMotion, &playing);
+    ReadAny(p.actor + game::kActorMotionClock, &time);
+    e.motion = playing;
+    bool moved = false;
+    if (parent) {
+        ReadAny(p.actor + game::kActorParent + 4, &where);  // `where` isn't used for these two roles
+        e.hitA = where;
+    } else {
+        float at = 0.0f;
+        for (int i = 0; i < 3; ++i) {
+            if (ReadAny(p.actor + game::kActorPlace + 4 * i, &at)) e.place[i] = at;
+            moved = moved || std::fabs(e.place[i] - p.last.place[i]) > 10.0f;
+        }
+        if (ReadAny(p.actor + game::kActorEntity + game::kEntityAngle, &at)) e.rot[0] = at;
+    }
+    if (fade[1] < 0.0f || (fade[0] <= 0.0f && fade[1] <= 0.0f)) e.hitB |= kPropHidden;
+    const bool motion = !p.sent || e.motion != p.last.motion || time + 4.0f < p.time;
+    p.time = time;
+    ++p.frames;
+    if (!motion && role == p.last.targetRole && e.hitA == p.last.hitA && !((e.hitB ^ p.last.hitB) & kPropHidden) &&
+        !(moved && p.frames >= 6))
+        return;
+    if (motion) e.hitB |= kPropMotion;
+    e.blend = time;
+    if (!p.sent && g_propLogs++ < 60)
+        Log("motion mirror: our Limit's prop %s goes to the other game (#%u, TODO 1.501)", Model(p.actor), p.n);
+    Queue(e, parent, role);
+    p.last = e;
+    p.sent = true;
+    p.frames = 0;
+}
+
+// Doer: a script made an actor (1/0). Our Limit's prop if that Limit's script did, or one it hooked on our Sora.
+void OnLimitActor(std::uintptr_t a) {
+    const std::uintptr_t by = ScriptActor();
+    std::uintptr_t row = 0;
+    std::uint8_t type = 0;
+    if (!a || !LimitSyncOurLimitEffects() || (by && by != OurBody()) || !ReadAny(a + game::kObjRow, &row) || !row ||
+        !ReadAny(row + 4, &type) || type != kPropType)
+        return;
+    SendLimitProp();  // the one before may be on its way out: its end goes first
+    if (g_ourProp.actor) return;
+    g_ourProp = {a, live::TakeActor(a), ++g_propCount, ObjId(a)};
 }
 
 // One of our Limit's effects at its end (end 0: our Limit is over; 1: its slot written over), counted into the
@@ -933,20 +1056,26 @@ void TraceOurFx(const OurFx& f, std::uint32_t end) {
 // Doer, from world_census.cpp's script call thunks (after the call): our Limit script's effect starts and the end
 // calls on those effects.
 void OnLimitTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result) {
-    if (table == 2) {
+    if (table == 1 && index == 0) return OnLimitActor(DecodeHandle(static_cast<std::uint32_t>(result)));
+    if (table != 0) {
+        const bool onProp = table == 1;  // 1/87 (actor, id, a, b): from the actor's own effects, bound to it
         std::uintptr_t ours = LimitSyncOurLimitEffects();
         std::uint32_t h = static_cast<std::uint32_t>(result);
-        if (!ours || argc < 3 || DecodeHandle(static_cast<std::uint32_t>(args[0])) + 0x18 != ours) return;
+        if (!ours || argc < (onProp ? 4 : 3) || (onProp && !g_ourProp.actor) ||
+            (!onProp && DecodeHandle(static_cast<std::uint32_t>(args[0])) + 0x18 != ours))
+            return;
         std::uintptr_t part = FxPart(DecodeHandle(h)), owner = 0;
         if (!part) return;
         std::uint8_t role = kRoleNone;
-        if (index == 59) {  // bound to an object whose +4 is its actor's handle
-            std::uintptr_t obj = DecodeHandle(static_cast<std::uint32_t>(args[2]));
+        if (index == 59 || onProp) {  // bound to an object whose +4 is its actor's handle
+            std::uintptr_t obj = DecodeHandle(static_cast<std::uint32_t>(args[onProp ? 0 : 2]));
             std::uint32_t ah = 0;
             owner = obj && ReadAny(obj + 4, &ah) ? DecodeHandle(ah) : 0;
             std::uint32_t where;
-            role = RoleOf(owner, where);
-            if (role != kRoleSora && role != kRoleCompanion) return;  // an owner the other game can't name
+            const bool prop = owner && owner == g_ourProp.actor && live::Kept(g_ourProp.held, owner);
+            role = prop ? kRoleProp : RoleOf(owner, where);
+            if (onProp ? !prop : !prop && role != kRoleSora && role != kRoleCompanion)
+                return;  // an owner the other game can't name
         }
         OurFx* f = nullptr;  // the slot with this handle (its old effect is gone), else an empty one, else the next
         for (OurFx& o : g_ourFx)
@@ -961,8 +1090,12 @@ void OnLimitTrap(int table, int index, const std::uint64_t* args, int argc, std:
             }
         }
         *f = {h, ++g_ourFxCount, static_cast<std::uint32_t>(args[1]),
-              static_cast<std::uint32_t>(args[index == 57 ? 2 : 3]), part, owner, static_cast<std::uint8_t>(index), role,
-              false};
+              static_cast<std::uint32_t>(args[index == 57 || onProp ? 2 : 3]), part, owner,
+              static_cast<std::uint8_t>(onProp ? kShotStartBound : index), role, false};
+        if (onProp) {
+            f->b = static_cast<std::uint32_t>(args[3]);
+            return;
+        }
         std::uintptr_t record = 0;  // the newest record on our holder: this start's, if it holds this effect
         if (g_limitFxMoves && ReadAny(ours + 0x18, &record) && HolderKeeps(record, DecodeHandle(h), ours))
             f->record = record, f->listed = ReadAny(record + 0x70, &f->flags);
@@ -1045,7 +1178,7 @@ void SendScriptFx() {
             f = {};
         } else if (!f.sent) {
             SendScriptFxStart(f);
-        } else if (g_limitFxMoves) {
+        } else if (g_limitFxMoves && f.start != kShotStartBound) {  // on the prop: the game places it, in both games
             PollOurFx(f, ours, out, added);
         }
     }
@@ -1067,7 +1200,6 @@ void SendScriptFx() {
 // Doer, each frame: our Keyblade off our body while our Limit runs (Strike Raid's throw: the form's script detaches
 // it and moves it itself, F614): its place and facing go as a latest-value state; the watcher's copy's Keyblade
 // follows and goes back to the hand when the states stop (TODO 1.205).
-std::uintptr_t OurBody();
 void SendThrownWeapon() {
     std::uintptr_t body = OurBody(), weapon = 0;
     float v[8];
@@ -1951,6 +2083,12 @@ bool PlaysSentMotion(std::uintptr_t actor) {
     return false;
 }
 
+// Our actor for the other player's Limit's prop, while it is still that one and stays (TODO 1.501), else 0.
+std::uintptr_t TheirPropActor() {
+    const TheirProp& p = g_theirProp;
+    return p.actor && !p.leaving && live::Kept(p.held, p.actor) && live::ActorStaying(p.actor) ? p.actor : 0;
+}
+
 // The game's attack maker writes decode(owner)+0xCF0 unchecked (TODO 1.132, L114): an owner that no longer decodes
 // (its handle's base slot empty, as the game's decode exe+0x4AD3F0 reads it) crashed the friend's game at
 // exe+0x3D26A5 while a Drive or a Game Over sent a companion away. Such an attack can't be made: skip it.
@@ -1972,7 +2110,8 @@ void __fastcall HookMotionAttack(std::uint32_t* set, int a, int b, std::uintptr_
         return;
     }
     std::uintptr_t owner = g_on ? DecodeHandle(h) : 0;
-    if (owner && (owner == g_replayTarget || PlaysSentMotion(owner))) {
+    if (owner && (owner == g_replayTarget || PlaysSentMotion(owner) ||
+                  (owner == g_theirProp.actor && live::Kept(g_theirProp.held, owner)))) {
         if (g_attacksDropped++ < 10)
             Log("motion mirror: no attack for our %s's sent motion (the sender's game makes it)", Model(owner));
         return;
@@ -1990,6 +2129,8 @@ std::uintptr_t Resolve(std::uint8_t role, std::uint32_t where, std::uint32_t obj
             std::uintptr_t a = ExeBase() + where;
             return live::Listed(a) && ObjId(a) == obj ? a : 0;
         }
+        case kRoleProp:
+            return g_theirProp.obj == obj ? TheirPropActor() : 0;
     }
     return 0;
 }
@@ -2009,6 +2150,7 @@ void Skip(const Event& e, const char* why) {
             : e.kind == kKindSpell   ? "spell"
             : e.kind == kKindHit     ? "hit effect"
             : e.kind == kKindLimitFx ? "Limit effect, call"
+            : e.kind == kKindLimitProp ? "Limit's prop, number"
                                      : "form effect, call",
             e.kind >= kKindHit ? static_cast<int>(e.source) : e.motion, why);
 }
@@ -2027,7 +2169,7 @@ int TestMotion(int motion) {
 // (its effect would stay), a motion or a spell last.
 int DropOrder(const Event& e) {
     if (e.kind == kKindHit) return 2;
-    if (e.kind == kKindLimitFx) return e.source >= 57 && e.source <= 59 ? 2 : 1;
+    if (e.kind == kKindLimitFx) return StartsScriptFx(e.source) ? 2 : 1;
     if (e.kind == kKindFormFx) return e.source == kShotStart ? 2 : 1;
     return 0;
 }
@@ -2093,7 +2235,7 @@ bool LimitFxLive() {
 // for that Limit ends), against where it was made: the first 80 lines of a Limit, for the bench's moves_check. Fields
 // read only through its checked part.
 void TraceTheirFx(const TheirFx& t, std::uint32_t end) {
-    if (!g_movesTrace || !t.n || g_theirTraced >= 80) return;
+    if (!g_movesTrace || !t.n || t.holder || g_theirTraced >= 80) return;
     ++g_theirTraced;
     bool same = LimitFxLive() && HolderKeeps(t.record, t.fx) && FxPart(t.fx) == t.part;
     float* place = same ? WorldMirrorFxField(38, t.fx) : nullptr;
@@ -2221,13 +2363,21 @@ void __fastcall HookLimitPreload() {
 }
 
 // TODO 1.499: an effect tied to the camera (its entry's flag 0x20000: the game puts it before our camera each frame,
-// F1731) belongs to the doer's screen only. Every start by an effect set goes through here; only the two sets that play
+// F1731) belongs to the doer's screen only. Every start by an effect set goes through here; only the sets that play
 // the other player's moves are looked at, so a boss's, our own Limit's and our own form's stay.
 constexpr std::uint8_t kHolderStartBytes[] = {0x40, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0xF1};
 constexpr std::uint32_t kFxOnCamera = 0x20000;
 using PFN_HolderStart = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uint32_t,
                                                     std::uint32_t, std::uintptr_t);
 PFN_HolderStart g_realHolderStart = nullptr;
+
+// The other player's moves' effect sets here: their Limit's, our copy's own, their Limit's prop's own.
+bool TheirHolder(std::uintptr_t holder) {
+    const std::uintptr_t copy = PuppetCloneActor();
+    return holder == LimitFxHolder() || (copy && holder == copy + game::kHolderAt) ||
+           (g_theirProp.actor && holder == g_theirProp.actor + game::kHolderAt &&
+            live::Kept(g_theirProp.held, g_theirProp.actor));
+}
 
 bool OnCamera(std::uintptr_t holder, std::uint32_t id) {  // as the game picks it: the first entry with that id
     std::uintptr_t pax = 0, entries = 0;
@@ -2245,8 +2395,7 @@ bool OnCamera(std::uintptr_t holder, std::uint32_t id) {  // as the game picks i
 // 0 is the game's own answer for an id its set hasn't got, so every caller takes it.
 std::uintptr_t __fastcall HookHolderStart(std::uintptr_t holder, std::uint32_t id, std::uint32_t a, std::uint32_t b,
                                           std::uint32_t c, std::uintptr_t owner) {
-    const std::uintptr_t copy = PuppetCloneActor();
-    if ((holder == LimitFxHolder() || (copy && holder == copy + game::kHolderAt)) && OnCamera(holder, id)) {
+    if (TheirHolder(holder) && OnCamera(holder, id)) {
         static std::uint32_t kept = 0;
         if (kept++ < 40)
             Log("motion mirror: the other player's %s effect %u not made: it belongs to their camera (TODO 1.499; %u so far)",
@@ -2431,9 +2580,11 @@ bool HolderKeeps(std::uintptr_t record, std::uintptr_t fx, std::uintptr_t holder
 // put where the doer's script put it, or one of its end calls run on ours by its number.
 void PlayLimitFx(const Event& e) {
     std::uint32_t index = e.source;
-    if (index == 57 || index == 58 || index == 59) {
+    if (StartsScriptFx(index)) {
+        const bool onProp = index == kShotStartBound;  // from the prop's own effects (TODO 1.501)
         std::uintptr_t owner = e.targetRole == kRoleNone ? 0 : Resolve(e.targetRole, 0, e.targetObj);
-        const char* why = !LimitFxLive() ? "no effects of the other player's Limit here (yet)"
+        const std::uintptr_t holder = onProp && owner ? owner + game::kHolderAt : 0;
+        const char* why = !onProp && !LimitFxLive() ? "no effects of the other player's Limit here (yet)"
                           : ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode) != 1 ? "the effects aren't in their field mode"
                           : e.targetRole != kRoleNone && !owner ? "its owner isn't in our game"
                           : !Sane(e.place) ? "its place isn't one we'd write"
@@ -2441,11 +2592,17 @@ void PlayLimitFx(const Event& e) {
         std::uintptr_t fx = 0, record = 0, part = 0;
         if (!why) {
             using PFN_Start = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uintptr_t);
+            using PFN_Bound = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uint32_t,
+                                                         std::uintptr_t);
             g_replaying = true;
-            fx = reinterpret_cast<PFN_Start>(ExeBase() + kLimitEffectStart)(LimitFxHolder() - 0x18, e.hitB, e.hitC, owner);
+            fx = onProp ? reinterpret_cast<PFN_Bound>(ExeBase() + game::kEffectStart)(
+                              owner, e.hitB, e.hitC, static_cast<std::uint32_t>(e.motion), 0)
+                        : reinterpret_cast<PFN_Start>(ExeBase() + kLimitEffectStart)(LimitFxHolder() - 0x18, e.hitB,
+                                                                                    e.hitC, owner);
             g_replaying = false;
             part = FxPart(fx);
-            if (!part || !ReadAny(LimitFxHolder() + 0x18, &record) || !HolderKeeps(record, fx))
+            if (!part || !ReadAny((onProp ? holder : LimitFxHolder()) + 0x18, &record) ||
+                !HolderKeeps(record, fx, holder))
                 why = "the game made no effect";
         }
         if (why) {
@@ -2453,8 +2610,8 @@ void PlayLimitFx(const Event& e) {
                 Log("motion mirror: the other player's Limit script effect %u (start 2/%u) not made: %s", e.hitB, index, why);
             return;
         }
-        std::memcpy(reinterpret_cast<void*>(part), e.place, sizeof(e.place));  // where the doer's script put it
-        float* rot = g_limitFxMoves ? WorldMirrorFxField(41, fx) : nullptr;    // and which way (TODO 1.189)
+        if (!onProp) std::memcpy(reinterpret_cast<void*>(part), e.place, sizeof(e.place));  // where the doer's is
+        float* rot = g_limitFxMoves && !onProp ? WorldMirrorFxField(41, fx) : nullptr;  // and which way (TODO 1.189)
         if (rot && Sane(e.rot)) std::memcpy(rot, e.rot, sizeof(e.rot));
         else if (rot) ++g_statesBad;
         for (TheirFx& o : g_theirFx)
@@ -2468,10 +2625,11 @@ void PlayLimitFx(const Event& e) {
             slot = &g_theirFx[g_theirFxNext++ % kFxRing];
             if (slot->fx && FxPart(slot->fx) == slot->part) ++g_theirFxOverwritten;  // alive: its end won't find it
         }
-        *slot = {e.hitA, fx, record, part, {e.place[0], e.place[1], e.place[2]}, e.senderMs};
+        *slot = {e.hitA, fx, record, part, {e.place[0], e.place[1], e.place[2]}, e.senderMs, holder};
         if (g_scriptFxMade++ < 3)
-            Log("motion mirror: the other player's Limit script effect %u (start 2/%u) made at (%.0f, %.0f, %.0f)%s%s",
-                e.hitB, index, e.place[0], e.place[1], e.place[2], owner ? " on our " : "", owner ? Model(owner) : "");
+            Log("motion mirror: the other player's Limit script effect %u (start %s%u) made at (%.0f, %.0f, %.0f)%s%s",
+                e.hitB, onProp ? "1/" : "2/", onProp ? index - 100 : index, e.place[0], e.place[1], e.place[2],
+                owner ? " on our " : "", owner ? Model(owner) : "");
         return;
     }
     TheirFx* t = nullptr;
@@ -2485,7 +2643,9 @@ void PlayLimitFx(const Event& e) {
     if (EndsScriptFx(index)) *t = {};
     std::uint32_t flags = 0;
     std::uintptr_t part = 0;
-    bool listed = LimitFxLive() && HolderKeeps(f.record, f.fx) && ReadAny(f.fx + kFxFlags, &flags) &&
+    const std::uintptr_t prop = f.holder ? TheirPropActor() : 0;
+    bool listed = (f.holder ? prop && prop + game::kHolderAt == f.holder : LimitFxLive()) &&
+                  HolderKeeps(f.record, f.fx, f.holder) && ReadAny(f.fx + kFxFlags, &flags) &&
                   ReadAny(f.fx + kFxPart, &part);
     bool same = listed && !(flags & kFxKilled) && part == f.part;
     // Ours ran out by itself before the doer's kill: the kill finishes it (world_mirror.cpp EndedNotFinished).
@@ -2503,6 +2663,133 @@ void PlayLimitFx(const Event& e) {
     fn(args);
     g_replaying = false;
     ++g_scriptFxEndsRun;
+}
+
+// `want` on ours: on whom, or where it was let go, its motion, hidden or not. Our copy away for a moment: tried again at
+// each step.
+void ApplyTheirProp() {
+    TheirProp& p = g_theirProp;
+    const std::uintptr_t actor = TheirPropActor();
+    if (!actor) return;
+    const Event& e = p.want;
+    const std::uintptr_t parent = e.targetRole == kRoleNone ? 0 : Resolve(e.targetRole, 0, e.targetObj);
+    std::uint32_t on = 0, how = 0;
+    ReadAny(actor + game::kActorParent, &on);
+    ReadAny(actor + game::kActorParent + 4, &how);
+    const std::uintptr_t had = on ? DecodeHandle(on) : 0;
+    if (p.dirty && (parent || e.targetRole == kRoleNone)) {
+        p.dirty = false;
+        if (parent && (had != parent || how != e.hitA))
+            GrabSyncAttach(actor, parent, static_cast<int>(e.hitA & 0xFFFF), static_cast<int>(e.hitA >> 16));
+        if (!parent && had) GrabSyncDetach(actor);
+        if (p.motion && PuppetHasMotion(actor, e.motion)) PuppetSetMotion(actor, e.motion, 0.0f, e.blend);
+        p.motion = false;
+        auto* fade = reinterpret_cast<float*>(actor + game::kActorFade);
+        const bool hidden = fade[0] <= 0.0f && fade[1] <= 0.0f;
+        if (hidden != ((e.hitB & kPropHidden) != 0)) fade[0] = hidden ? 1.0f : 0.0f, fade[1] = 0.0f;
+    }
+    if (e.targetRole != kRoleNone || p.dirty || !Sane(e.place) || !(std::fabs(e.rot[0]) < 100.0f)) return;
+    // Let go of: held where the doer's is, and not solid, as it isn't while it rides (stand_in.cpp's free bike too).
+    std::memcpy(reinterpret_cast<void*>(actor + game::kActorPlace), e.place, 3 * sizeof(float));
+    *reinterpret_cast<float*>(actor + game::kActorEntity + game::kEntityAngle) = e.rot[0];
+    *reinterpret_cast<float*>(actor + game::kActorEntity + game::kEntitySin) = std::sin(e.rot[0]);
+    *reinterpret_cast<float*>(actor + game::kActorEntity + game::kEntityCos) = std::cos(e.rot[0]);
+    std::memset(reinterpret_cast<void*>(actor + game::kActorVelocity), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorCarried), 0, 3 * sizeof(float));
+    std::memset(reinterpret_cast<void*>(actor + game::kActorAccel), 0, 0x18);
+    *reinterpret_cast<std::uint8_t*>(actor + game::kActorMotionFlags) |= 0x40;
+}
+
+// Ours leaves the game's way (trap_obj_leave's flag, faded out). `stop`: nothing ends its effects any more, and the game
+// keeps an actor until they end, so they stop here; else the doer's script ended them, and it is looked at once more at
+// that Limit's end.
+void EndTheirProp(const char* why, bool stop) {
+    TheirProp& p = g_theirProp;
+    const bool here = p.actor && live::Kept(p.held, p.actor) && live::ActorValid(p.actor);
+    g_propOver = p.n;
+    if (here && stop) FormLookStopEffectsOf(p.actor);
+    if (here && !p.leaving) {
+        WorldSyncFadeOut(p.actor);
+        p.leaving = true;
+        if (g_propLogs++ < 60) Log("motion mirror: the other player's Limit's prop #%u leaves here too: %s", p.n, why);
+    }
+    if (stop || !here) p = {};
+}
+
+void PlayLimitProp(const Event& e) {
+    TheirProp& p = g_theirProp;
+    if (e.hitB & kPropGone) {
+        if (p.n == e.source) EndTheirProp("their Limit's script let it go", false);
+        return;
+    }
+    if (e.source == g_propOver) return;
+    if (p.n != e.source) {
+        if (p.n) EndTheirProp("their Limit made another", true);
+        p = {};
+        p.n = e.source;
+        p.obj = e.sourceObj;
+        p.since = GetTickCount64();
+        p.epoch = live::RoomEpoch();
+    }
+    if (p.failed) return;
+    p.want = e;
+    p.dirty = true;
+    p.motion = p.motion || (e.hitB & kPropMotion);
+    ApplyTheirProp();
+}
+
+// That Limit's effects wait while its prop is on its way: one bound to it has no owner before that.
+bool PropPending() {
+    const TheirProp& p = g_theirProp;
+    return p.n && !p.actor && !p.failed && GetTickCount64() - p.since < kPropWaitMs;
+}
+
+// In the spawn task, as the game's own actors: the prop made once its files are in (summon_sync.cpp's way), then kept to
+// the doer's state.
+void TheirPropStep() {
+    TheirProp& p = g_theirProp;
+    if (!p.n || p.failed || p.leaving || p.epoch != live::RoomEpoch()) return;
+    if (p.actor) return ApplyTheirProp();
+    const std::uintptr_t copy = PuppetCloneActor();
+    if (!copy) return;
+    if (g_propFiles.obj != p.obj || g_propFiles.epoch != p.epoch || !FormLookCopyFilesOurs(g_propFiles.group)) {
+        char what[64];
+        std::snprintf(what, sizeof(what), "the other player's Limit's prop (object %#x)", p.obj);
+        const int group = FormLookAskObjectFiles(what, p.obj, &p.failed);
+        if (group) g_propFiles = {p.obj, p.epoch, group};
+        else if (p.failed) Log("motion mirror: %s not made: its files were declined", what);
+        return;  // else the room isn't settled yet: asked again next step
+    }
+    if (!FormLookCopyFilesLoaded(g_propFiles.group)) return;
+    float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 3; ++i) ReadAny(copy + game::kActorPlace + 4 * i, &at[i]);
+    FormLookCopyFilesFill(true);  // its any-group file lookups take our entries
+    p.actor = SpawnSyncMake(p.obj, at, 0.0f);
+    FormLookCopyFilesFill(false);
+    p.failed = !p.actor;
+    if (p.failed) {
+        Log("motion mirror: the other player's Limit's prop (object %#x) not made: the factory made nothing", p.obj);
+        return;
+    }
+    p.held = live::TakeActor(p.actor);
+    std::uintptr_t script = 1, row = 0;
+    std::uint8_t type = 0;
+    bool ours = ReadAny(p.actor + game::kActorMainScript, &script) && !script &&
+                ReadAny(p.actor + game::kObjRow, &row) && row && ReadAny(row + 4, &type) && type == kPropType;
+    constexpr std::uintptr_t kSetFiles[] = {0x920, 0x928, 0x930};  // its set: model, effects, motions
+    for (std::uintptr_t off : kSetFiles) {
+        std::uintptr_t file = 0, entry = 0;
+        int group = 0;
+        if (!ReadAny(p.actor + off, &file) || !file) continue;
+        entry = FormLookLiveFileAt(file);
+        ours = ours && entry && ReadAny(entry + 0x48, &group) && FormLookCopyFilesOurs(group);
+    }
+    Log("motion mirror: the other player's Limit's prop %s made here (#%u, %llu ms after its word, TODO 1.501)%s",
+        Model(p.actor), p.n, static_cast<unsigned long long>(GetTickCount64() - p.since),
+        ours ? "" : ": it has a script or reads a file that isn't ours: taken away again");
+    if (ours) return ApplyTheirProp();
+    WorldSyncFadeOut(p.actor);
+    p.failed = true;
 }
 
 // The effect system is in its field mode (F292).
@@ -2974,11 +3261,12 @@ void Play(const Event& e) {
     if (e.kind == kKindSpell) return PlaySpell(e);
     if (e.kind == kKindHit) return PlayHit(e);
     if (e.kind == kKindLimitFx) {
-        bool end = e.source != 57 && e.source != 58 && e.source != 59;
+        bool end = !StartsScriptFx(e.source);
         for (const TheirFx& t : g_theirFx)
             if (end && e.hitA && t.n == e.hitA) TraceTheirFx(t, e.source);
         return PlayLimitFx(e);
     }
+    if (e.kind == kKindLimitProp) return PlayLimitProp(e);
     if (e.kind == kKindFormFx) return g_formShots ? PlayFormFx(e) : Skip(e, "KH2COOP_FORM_FX_SHOTS is off here");
     if (e.kind == kKindAgain) {
         PuppetMotionTwice(e.motion);
@@ -3343,6 +3631,10 @@ void MotionMirrorFrame() {
     const bool roomGone = Room() != g_limitFxRoom || live::RoomEpoch() != g_limitFxEpoch;
     if (g_limitFxPax && (roomGone || !PreloadHold()))
         EndLimitFx(roomGone ? "another room or a reload of it" : "the other player's Limit is over");
+    if (g_theirProp.n && g_theirProp.epoch != live::RoomEpoch())
+        g_theirProp = {};  // the load took it
+    else if (g_theirProp.n && !LimitSyncPeerLimit() && GetTickCount64() - g_theirProp.since > 1000)
+        EndTheirProp("their Limit is over", true);  // the 1 s: the prop's first word can come before that Limit's
     // A kept ride whose copy is gone (TODO 1.268). Our room changed or reloads: its boards go with it, and a new board
     // can come at the same address (host log 2026-11-22: the old ride 'ended' on the next room's board 4.5 s later), so
     // the ride is forgotten untouched. The copy removed in our room (its player left): our board lets go now and offers
@@ -3363,6 +3655,7 @@ void MotionMirrorFrame() {
         }
     SendNumbered();
     g_statePacketsLeft = kStatePacketsPerFrame;
+    if (g_limitFxScript) SendLimitProp();  // before the effects bound to it
     if (g_limitFxScript) SendScriptFx();
     if (g_formShots) SendFormShots();
     if (g_formShots) SendThrownWeapon();
@@ -3380,6 +3673,7 @@ void MotionMirrorFrame() {
             due = false;
         }
         if (due && HoldForFile(p.e)) due = false;  // the other player's Limit file is on its way (TODO 1.60)
+        if (due && p.e.kind == kKindLimitFx && PropPending()) due = false;
         if (due && !late && (p.e.kind == kKindCapture || p.e.kind == kKindFile) && !MotionsInField()) {
             if (!p.modeHeld) ++g_motionModeHeld;
             p.modeHeld = true;
@@ -3475,12 +3769,21 @@ void MotionMirrorFrame() {
 
 bool MotionMirrorWantsTrap(int table, int index) {
     bool end = table == 0 && (index == 44 || index == 51 || index == 52 || index == 85);
-    return (g_limitFxScript && (end || (table == 2 && index >= 57 && index <= 59))) ||
+    return (g_limitFxScript && (end || (table == 2 && index >= 57 && index <= 59) ||
+                                (table == 1 && (index == 0 || index == 87)))) ||
            (g_formShots && (end || (table == 1 && (index == 21 || index == 22 || index == 87 || index == 149))));
 }
 
 void MotionMirrorSpawnStep() {
-    if (!g_on || !g_fileOnDemand) return;
+    if (!g_on) return;
+    __try {
+        TheirPropStep();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("motion mirror: exception with the other player's Limit's prop: left out for this Limit");
+        FormLookCopyFilesFill(false);
+        g_theirProp.failed = true;
+    }
+    if (!g_fileOnDemand) return;
     std::uint64_t now = GetTickCount64();
     for (TheirFile& t : g_theirFiles) {
         if (!t.used || t.state == kFileKnown || t.state == kFileLoaded) continue;
@@ -3557,7 +3860,7 @@ void MotionMirrorSendPartFx(int id) {
 
 void MotionMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result) {
     if (g_replaying) return;
-    if (g_limitFxScript && table != 1) OnLimitTrap(table, index, args, argc, result);
+    if (g_limitFxScript && (table != 1 || index == 0 || index == 87)) OnLimitTrap(table, index, args, argc, result);
     if (g_formShots && table != 2) OnFormTrap(table, index, args, argc, result);
 }
 
