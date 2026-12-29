@@ -241,7 +241,12 @@ struct PeerArea {
     bool valid;
 } g_peerArea {};
 bool g_blackOn = false;  // the fade's code is as expected and the input hook is in
+std::uint64_t g_blackFrom = 0;  // the frame it went black
 bool g_black = false;    // our screen is black and our buttons are blocked: we wait in g_heldGroup
+// Where our Sora stood as that wait began (x, y, z, w): his run, glide or jump carried him out of the area, and the wait
+// ended before the other player came (TODO 5.57).
+alignas(16) float g_blackAt[4] = {};
+bool g_blackHeld = false;    // g_blackAt is this wait's
 bool g_circleArmed = false;  // Circle was seen up since the wait began: a press now calls it off
 bool g_calledOff = false;    // called off: no scene area counts until our Sora has left them all (they may overlap)
 std::uint64_t g_inAreaFrame = 0;  // when the game last tested a scene area our Sora stands in
@@ -593,6 +598,8 @@ bool __fastcall HookGroupTrigger(std::uintptr_t group, std::uintptr_t box) {
     }
     if (g_blackOn && !g_black && !InFight() && !LinkLost()) {  // in a fight the area still waits for both to stand in it
         g_black = true;
+        g_blackFrom = g_frame;
+        g_blackHeld = false;
         g_circleArmed = false;
         // Start too: with no fight on it would open our own full menu, with every other button blocked. The other
         // player's shared pause still opens ours: pause sync's press is added after the block.
@@ -618,9 +625,36 @@ void EndBlack(const char* why, bool calledOff, bool loading) {
     Log("scene sync: our wait on the black screen is over without the scene: %s", why);
 }
 
-// After the game's own check of a group: run an allowed area that our Sora isn't standing in.
+bool IsHeldGroup(std::uintptr_t group) {
+    std::uintptr_t desc = 0;
+    std::uint16_t id = 0;
+    return g_heldGroup != 0xFFFF && ReadAny(group + kGroupDesc, &desc) && desc && ReadAny(desc + 2, &id) && id == g_heldGroup;
+}
+
+// Our Sora stays where the black screen began; his height is left alone, so a jump still lands. Must exist: our Sora, free to
+// move (a script may place him otherwise) and not attached to anything (his place is an offset then).
+void StandStill() {
+    std::uintptr_t sora = 0;
+    std::uint32_t frozen = 0, parent = 0;
+    if (!g_blackHeld || !ReadAny(ExeBase() + game::kListHead, &sora) || !sora || !ReadAny(ExeBase() + game::kFrozenGroups, &frozen) ||
+        frozen || !ReadAny(sora + game::kActorParent, &parent) || parent)
+        return;
+    auto* at = reinterpret_cast<float*>(sora + game::kActorPlace);
+    at[0] = g_blackAt[0];
+    at[2] = g_blackAt[2];
+}
+
+// After the game's own check of a group: run an allowed area that our Sora isn't standing in. During our wait on the black
+// screen its area is checked against the place where the wait began.
 void __fastcall HookGroupCheck(std::uintptr_t group, const float* pos) {
-    g_realCheck(group, pos);
+    const bool black = g_black;
+    g_realCheck(group, black && g_blackHeld && IsHeldGroup(group) ? g_blackAt : pos);
+    if (!black && g_black) {
+        std::memcpy(g_blackAt, pos, sizeof(g_blackAt));
+        g_blackHeld = true;
+        Log("scene sync: our Sora stands still at (%.0f, %.0f, %.0f) and counts as in the area until the wait ends (TODO 5.57)",
+            g_blackAt[0], g_blackAt[1], g_blackAt[2]);
+    }
     if (!g_allowed.valid) return;
     __try {
         if (GetTickCount64() - g_allowed.since > kAllowMs) {
@@ -1534,7 +1568,9 @@ void SceneSyncFrame() {
     if (g_black) {
         bool menu = ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF;
         bool circle = (InputRawButtons() & kCircle) != 0;
-        if (!circle) g_circleArmed = true;  // a Circle held since before the wait (a jump into the area) doesn't count
+        // A Circle held since before the wait, or pressed in its first second, is a jump: the fade had only begun and the line
+        // that offers it wasn't up (2 of 8 waits in the reporter's logs, GitHub issue 11, TODO 5.57).
+        if (!circle && g_frame - g_blackFrom > 60) g_circleArmed = true;
         bool off = !menu && circle && g_circleArmed;
         const char* why = loading                                         ? "a room load started"
                           : g_heldGroup == 0xFFFF                         ? "our Sora is no longer in the area"
@@ -1543,7 +1579,10 @@ void SceneSyncFrame() {
                           : off                                           ? "our player called it off"
                                                                           : nullptr;
         if (why) EndBlack(why, off && !loading && g_heldGroup != 0xFFFF && !LinkLost() && !InFight(), loading);
-        else if (!MenuLately()) KeepInfo(7);
+        else {
+            StandStill();
+            if (!MenuLately()) KeepInfo(7);
+        }
     } else if (!loading && !MenuLately() && g_heldGroup != 0xFFFF) {
         KeepInfo(12);  // our wait in a fight: no black screen, nothing to call off
     } else if (!loading && !MenuLately() && g_heldGroup == 0xFFFF && g_peerArea.valid &&
