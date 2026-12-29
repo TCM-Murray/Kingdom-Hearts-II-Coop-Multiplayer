@@ -37,6 +37,7 @@
 #include "game_over.hpp"
 #include "link_watch.hpp"
 #include "scene_sync.hpp"
+#include "story_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -120,9 +121,11 @@ std::uint32_t g_trailAllowed = 0;
 // TODO 5.51: our scene's move into a room of that list, or any room but the host's while we follow its skip (a chain back
 // through our own room empties the list): the load it starts keeps our story. The host's is from after that room, so its
 // scene counted as seen and our chain ended there (two PCs 2026-12-25).
+// TODO 1.485: into the host's own room too, while it skips: story_sync.cpp then keeps ours only if the host's is past the
+// version of the room ours leads to, whose short scene gives something (a party window) in each game.
 struct {
     std::uint8_t world, room;
-    bool valid;
+    bool valid, hostThere;
 } g_ownStory {};
 // The host skipped a cutscene (skip_sync.cpp): until this frame our own moves pass the door lock. A skip
 // races through the chained scenes' rooms (bench 2026-10-11: host 04/08 -> 04/01 -> 04/08 -> Bailey in
@@ -249,9 +252,10 @@ int TrailIndex(std::uint8_t world, std::uint8_t room);
 // Every room change that reaches the game goes through here (ours and, with the door lock, the game's own).
 void Request(const LocationPacket* p, std::uint32_t fade, int mode, std::uint8_t flag, int extra) {
     if (Held(p)) return;
+    const bool hostThere = p->world == g_hostWorld && p->room == g_hostRoom;
     g_ownStory = {p->world, p->room, (ReadExe<std::uint32_t>(kFrozenGroups) & 2) &&
-                                         (p->world != g_hostWorld || p->room != g_hostRoom) &&
-                                         (g_frame < g_skipUntil || TrailIndex(p->world, p->room) >= 0)};
+                                         (g_frame < g_skipUntil || (!hostThere && TrailIndex(p->world, p->room) >= 0)) &&
+                                         (!hostThere || p->evt == 0xFFFF), hostThere};
     g_asked = {p->world, p->room, g_frame, true};
     g_request(p, fade, mode, flag, extra);
 }
@@ -302,6 +306,13 @@ void LogTransition(const LocationPacket* p, std::uint32_t fade, int mode, std::u
 bool OurProgramsDiffer();
 bool HostAtSkip();
 void TakeHostPrograms(LocationPacket& q);
+
+// TODO 1.485: our scene goes to a room by the save's version while the host skips, and the host's story is already past that
+// version: we go through it ourselves (its short scene can give something), not straight to where the host is.
+bool KeepOwnVersion(const LocationPacket* p) {
+    return g_frame < g_skipUntil && p->evt == 0xFFFF && (ReadExe<std::uint32_t>(kFrozenGroups) & 2) &&
+           StorySyncHostPast(p->world, p->room);
+}
 
 void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fade, int mode, std::uint8_t flag,
                                       int extra) {
@@ -363,7 +374,7 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
     // 2/0/14: our Sora at the door, follow's reload, the scene 1 s late). With the host in this room in other programs
     // than ours, the move takes the host's; while the host is still in ours, it waits for the host's load of this room
     // (ReplayRefusedMove, which takes the host's then) for kShortWaitFrames at most, then goes as it is.
-    if (g_follow && g_lockDoors && sameRoom && hostRoom && p->map == 0xFFFF && HostPresent() &&
+    if (g_follow && g_lockDoors && sameRoom && hostRoom && p->map == 0xFFFF && HostPresent() && !KeepOwnVersion(p) &&
         ReadExe<std::uint8_t>(game::kInField) != 0) {  // not a skip chain's move during a load (F538)
         if (g_hostPrograms[0] != 0xFFFF && OurProgramsDiffer()) {
             LocationPacket q = *p;
@@ -382,6 +393,7 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
     // TODO 5.51: our scene's move into the host's room by another door: the host came in a scene later. We come in as it did
     // (our story copy skips that scene, and left us at the first one's door). Not HostPresent(): false while the host loads.
     if (g_follow && g_frame - g_hostSeenFrame < 120 && !HostAtSkip() && hostRoom && !sameRoom && p->map == 0xFFFF && p->door != g_hostDoor && g_hostPrograms[0] != 0xFFFF &&
+        !KeepOwnVersion(p) &&
         (ReadExe<std::uint32_t>(kFrozenGroups) & 2)) {
         LocationPacket q = *p;
         q.door = g_hostDoor;
@@ -585,7 +597,8 @@ void GummiProbe() {
 
 bool FollowHostElsewhere() { return HostElsewhere(); }
 
-bool FollowTakeOwnStory(std::uint8_t world, std::uint8_t room) {
+bool FollowTakeOwnStory(std::uint8_t world, std::uint8_t room, bool* hostThere) {
+    *hostThere = g_ownStory.hostThere;
     const bool own = g_ownStory.valid && g_ownStory.world == world && g_ownStory.room == room;
     g_ownStory.valid = false;
     return own;

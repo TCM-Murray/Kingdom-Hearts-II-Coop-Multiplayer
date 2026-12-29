@@ -308,6 +308,12 @@ std::uint32_t InBlock(std::uint32_t offset) {
 
 std::uint32_t ChestsInBlock() { return InBlock(kChestsOffset); }
 
+bool HostPastVersion(std::uint8_t world, std::uint8_t room) {
+    if (!g_on || g_host || !g_haveHost || world >= 0x13 || room >= 0x40) return false;
+    const std::uint32_t at = 0x180u * world + 6u * room + 4;  // map, btl, evt programs of each room
+    return std::memcmp(g_hostBlock + InBlock(kAreas[0].offset) + at, reinterpret_cast<const void*>(Save() + kAreas[0].offset + at), 2) != 0;
+}
+
 void Gather(std::uint8_t* out) {
     std::uint32_t at = 0;
     for (const Area& a : kAreas) {
@@ -1045,7 +1051,8 @@ void __fastcall HookCommitLocation(void* packet) {
             }
             CheckSave();
             const std::uint8_t* to = static_cast<const std::uint8_t*>(packet);
-            const bool passed = FollowTakeOwnStory(to[0], to[1]);
+            bool hostThere = false;
+            const bool passed = FollowTakeOwnStory(to[0], to[1], &hostThere) && (!hostThere || HostPastVersion(to[0], to[1]));
             if (!g_accepted && !GameOverAlone() && ContinueLoad(packet)) {
                 // Our save has the story of the room's start, as the host's now; its last block may be from before its
                 // own Continue, with a chest of the lost fight open (TODO 1.342). Alone, the host didn't go back.
@@ -1063,8 +1070,9 @@ void __fastcall HookCommitLocation(void* packet) {
             } else if (passed && !g_accepted) {
                 static int logged = 0;
                 if (logged++ < 40)
-                    Log("story sync: our scene leads to %02X/%02X, which the host has left already: our story stays, so that "
-                        "room's own scene still runs (TODO 5.51)", to[0], to[1]);
+                    Log("story sync: our scene leads to %02X/%02X, %s: our story stays, so that room's own scene still runs "
+                        "(TODO %s)", to[0], to[1], hostThere ? "and the host's story is past the version of it ours leads to"
+                                                             : "which the host has left already", hostThere ? "1.485" : "5.51");
             } else if (g_haveHost && GetTickCount64() - g_hostAt < kFreshMs && SaveReady()) {
                 static std::uint8_t ours[kBlockSize];
                 Gather(ours);
@@ -1338,6 +1346,8 @@ void StorySyncChoose(bool hostStory) {
 void StorySyncNoteGummiClear(int record) {
     if (g_on && !g_host && record >= 0 && record < kGummiRecords) g_gummiClears |= 1ull << record;
 }
+
+bool StorySyncHostPast(std::uint8_t world, std::uint8_t room) { return HostPastVersion(world, room); }
 
 void StorySyncOnLeave() {
     if (!g_on || g_host) return;
