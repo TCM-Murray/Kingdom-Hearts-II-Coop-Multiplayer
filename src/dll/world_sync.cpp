@@ -367,6 +367,7 @@ struct LocalEnemy {
     std::uint8_t hostBoost;       // friend: the host's verdict on its kill: 0 not known, 1 no boost, 2 boost (TODO 3.21)
     float ahead[3];               // friend: the push drawn last frame, a fast steady enemy (PushAhead, TODO 1.340)
     bool pushing;                 // friend: PushAhead wanted one last frame
+    float coastV[3];              // friend: its speed then, units per ms, for a frame past the newest sample
     bool stopHeld;                // friend: ours stands as the host's stopped one does (HoldAsHost, TODO 1.498)
     std::uint64_t killSince;      // friend: the frame killPending came
     bool killWaited;              // friend: killPending has waited (KillWaits; logged once)
@@ -1345,8 +1346,8 @@ void ApplyHostParts(LocalEnemy& le) {
 
 // Fast, steady host enemies (TODO 1.340, your pick 2026-12-03): drawn where the host's game has them now, as the other
 // player's copy is (AvatarLinkPredictPush). A Light Cycle enemy riding beside our cycle there was drawn 200-300 units
-// behind it here (F1079), out of our attack's reach after one hit. Past the newest sample (a late packet) the speed is
-// that window's and the push grows by the time past it, up to kEnemyCoastMaxMs, as the copy coasts.
+// behind it here (F1079), out of our attack's reach after one hit. Past the newest sample (a late packet) it goes on at
+// its last speed, up to kEnemyCoastMaxMs, as the copy does (PredictAhead; TODO 1.500).
 constexpr std::int32_t kEnemyCoastMaxMs = 100;
 std::uint32_t g_pushStarts = 0;
 
@@ -1360,21 +1361,27 @@ void PushAhead(LocalEnemy& le, const Remote& r, std::uint32_t playback, Entry& e
     std::uintptr_t ours = 0;
     const bool oursMoved =
         GrabSyncOurSoraHeld() || (ReadAny(ExeBase() + game::kListHead, &ours) && ours && AttachedTo(ours));
+    if (over > 0 && le.pushing && !oursMoved) {
+        // Its last speed, not one worked out from the newest sample: an uneven step there took all of this back at once.
+        const float coast = static_cast<float>((std::min)(over, kEnemyCoastMaxMs));
+        for (int i = 0; i < 3; ++i) e.pos[i] += le.ahead[i] + le.coastV[i] * coast;
+        return;
+    }
     if (!oursMoved && PoseAt(r, at, now) && PoseAt(r, at - kPredictSlopeMs, back) &&
         PoseAt(r, at - kPredictSlopeMs / 2, mid) && !Warped(now) && !Warped(back) && !Warped(mid)) {
         // Across the ground only: a fall pushed ahead would sink into the floor at its landing as the push eases out
         // (census bench: Shadow Stalker's F_BB050 at 4,500 units/s).
         back.pos[1] = mid.pos[1] = now.pos[1];
-        weight = AvatarLinkPredictPush(now.pos, back.pos, mid.pos, want, v, &speed);
-        const float coast = over > 0 ? static_cast<float>((std::min)(over, kEnemyCoastMaxMs)) * weight : 0.0f;
-        for (int i = 0; i < 3; ++i) want[i] += v[i] * coast;
+        const bool euler = ReadAt<std::uint32_t>(le.actor + game::kActorFlags) & game::kFlagTurnEuler;
+        weight = AvatarLinkPredictPush(now.pos, back.pos, mid.pos, euler ? nullptr : &now.angle, want, v, &speed);
     }
     if (weight > 0.0f && !le.pushing && ++g_pushStarts <= 30)
         Log("world: ours#%u %s drawn ahead of its playback (moving %.0f units/s; push %.0f units)", le.netId,
             Model(le.objId), speed, std::sqrt(want[0] * want[0] + want[1] * want[1] + want[2] * want[2]));
     le.pushing = weight > 0.0f;
+    AvatarLinkEasePush(le.ahead, want, v);
     for (int i = 0; i < 3; ++i) {
-        le.ahead[i] += (want[i] - le.ahead[i]) * kPredictEase;
+        le.coastV[i] = v[i] * weight;
         e.pos[i] += le.ahead[i];
     }
 }

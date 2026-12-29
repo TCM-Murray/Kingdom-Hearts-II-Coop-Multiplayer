@@ -668,7 +668,8 @@ void SendOwnAvatar() {
     p.build = g_build;
     if (!Capture(p)) return;
     p.roomState = LoadBarrierRoomState();
-    p.host = g_isHost;
+    static const bool saysHost = EnvInt("KH2COOP_TEST_POSE_HOST", 0) == 1;  // bench: a second Host over Steam (6.20)
+    p.host = g_isHost || saysHost;
     reliable::Ack a = g_relRecv.Current();
     p.ackEpoch = a.epoch;
     p.ackBase = a.base;
@@ -832,8 +833,8 @@ float PredictAheadMs() {
 
 }  // namespace
 
-float AvatarLinkPredictPush(const float pos[3], const float back[3], const float mid[3], float want[3], float v[3],
-                            float* speedOut) {
+float AvatarLinkPredictPush(const float pos[3], const float back[3], const float mid[3], const float* facing,
+                            float want[3], float v[3], float* speedOut) {
     float speed = 0.0f, odd = 0.0f;  // units per ms; odd: the two halves' difference
     for (int i = 0; i < 3; ++i) {
         v[i] = (pos[i] - back[i]) / kPredictSlopeMs;
@@ -848,13 +849,29 @@ float AvatarLinkPredictPush(const float pos[3], const float back[3], const float
     const float weight =
         steady ? (std::min)(1.0f, (std::max)(0.0f, (speed - kPredictFrom) / (kPredictFull - kPredictFrom))) : 0.0f;
     const float ahead = PredictAheadMs();
-    for (int i = 0; i < 3; ++i) want[i] = v[i] * ahead * weight;
+    // A slide across the way it faces (the Light Cycle's Charge) isn't pushed: its motion and its attack play at
+    // playback, and pushed it overshot and slid back before they did (TODO 1.500). One that moves more across than along
+    // doesn't face where it goes (turned to its target): all of it is pushed.
+    float slide[3] = {};
+    if (facing) {
+        const float s = std::sin(*facing), c = std::cos(*facing);
+        const float across = v[0] * c - v[2] * s;
+        if (std::fabs(across) <= std::fabs(v[0] * s + v[2] * c)) slide[0] = across * c, slide[2] = -across * s;
+        static std::uint32_t logs = 0, lastMs = 0;
+        if (slide[0] * slide[0] + slide[2] * slide[2] > 0.25f && weight > 0.0f && logs < 30 && NowMs() - lastMs > 1000) {
+            ++logs;
+            lastMs = NowMs();
+            Log("avatar link: a fast body slides %.0f units/s across its facing (moving %.0f): shown at playback, not ahead",
+                std::fabs(across) * 1000.0f, speed);
+        }
+    }
+    for (int i = 0; i < 3; ++i) want[i] = (v[i] - slide[i]) * ahead * weight;
     return weight;
 }
 
 namespace {
 
-void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, float pos[3]) {  // once a frame
+void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, const float* facing, float pos[3]) {  // once a frame
     const Sample& newest = History(0);
     const float over = static_cast<float>(static_cast<std::int32_t>(target - newest.senderMs)) + rem -
                        newest.p.senderSub / 256.0f;
@@ -863,10 +880,10 @@ void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, float pos
         for (int i = 0; i < 3; ++i) pos[i] += g_lastVel[i] * coast + g_ahead[i];
         return;
     }
-    float want[3] = {}, back[3], mid[3];
+    float want[3] = {}, back[3], mid[3], v[3] = {};
     if (PlaceAt(target - kPredictSlopeMs, rem, back) && PlaceAt(target - kPredictSlopeMs / 2, rem, mid)) {
-        float v[3], speed = 0.0f;
-        const float weight = AvatarLinkPredictPush(pos, back, mid, want, v, &speed);
+        float speed = 0.0f;
+        const float weight = AvatarLinkPredictPush(pos, back, mid, facing, want, v, &speed);
         g_pushing = weight > 0.0f;
         if (g_pushing) std::memcpy(g_lastVel, v, sizeof(v));
         if (weight >= 1.0f && ++g_predictLogs <= 5)
@@ -875,10 +892,9 @@ void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, float pos
     } else {
         g_pushing = false;
     }
-    for (int i = 0; i < 3; ++i) {
-        g_ahead[i] = room == g_aheadRoom ? g_ahead[i] + (want[i] - g_ahead[i]) * kPredictEase : want[i];
-        pos[i] += g_ahead[i];
-    }
+    if (room == g_aheadRoom) AvatarLinkEasePush(g_ahead, want, v);
+    else std::memcpy(g_ahead, want, sizeof(want));
+    for (int i = 0; i < 3; ++i) pos[i] += g_ahead[i];
     g_aheadRoom = room;
 }
 
@@ -936,7 +952,7 @@ PeerPose PoseAtPlayback() {
         pose.angle = blend[3];
         std::memcpy(pose.turn, turn, sizeof(pose.turn));
         PredictAhead(PlaybackTarget(), g_playClock.set ? g_playClock.rem : 0.0f,
-                     static_cast<std::uint16_t>(p.world << 8 | p.room), pose.pos);
+                     static_cast<std::uint16_t>(p.world << 8 | p.room), pose.euler ? nullptr : &pose.angle, pose.pos);
     }
     // The samples our playback stepped over since the last one it chose: a motion among them that is neither the last
     // one's nor this one's was played for less than one of our frames (Strike Raid's catch between two quick throws

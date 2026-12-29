@@ -65,10 +65,24 @@ int AvatarLinkInterpMs();  // the playback delay: the peer's things are shown th
 // 1.340). From its places at playback (`pos`), kPredictSlopeMs before (`back`) and half that (`mid`): `want` = its
 // speed times that age, phased in from 1,500 to 2,500 units/s; none past 6,000 (a jump) or when the two halves
 // disagree. `v`: units per ms. Returns the weight (0 = no push). Ease the drawn push toward `want` by kPredictEase.
+// `facing`: radians, null for a body turned by three angles (the rails); its slide across it isn't in `want` (1.500).
 constexpr std::uint32_t kPredictSlopeMs = 50;
 constexpr float kPredictEase = 0.2f;  // of the gap to the wanted push, each frame: no jump when a frame has none
-float AvatarLinkPredictPush(const float pos[3], const float back[3], const float mid[3], float want[3], float v[3],
-                            float* speed = nullptr);
+float AvatarLinkPredictPush(const float pos[3], const float back[3], const float mid[3], const float* facing,
+                            float want[3], float v[3], float* speed = nullptr);
+// One frame of that ease. A body that still rides on (`v`, faster than 600 units/s) stands still at the most: a push cut
+// for one frame (an uneven step in the peer's samples) took it back 80 units and more at once (TODO 1.500).
+inline void AvatarLinkEasePush(float ahead[3], const float want[3], const float v[3]) {
+    float step[3], along = 0.0f, fast = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        step[i] = (want[i] - ahead[i]) * kPredictEase;
+        along += step[i] * v[i];
+        fast += v[i] * v[i];
+    }
+    const float own = fast * (1000.0f / 60.0f);  // its own move this frame, along v
+    const float part = fast > 0.36f && -along > own ? own / -along : 1.0f;
+    for (int i = 0; i < 3; ++i) ahead[i] += step[i] * part;
+}
 
 // For the diagnostic panel (diag_hud.cpp): the link's counters right now.
 struct LinkDiag {
