@@ -648,10 +648,17 @@ void OnBlock() {
 // chests wait in their lists, as they do through a room load.
 // shortcut: 30 frames guessed for a closed menu's teardown to end. Real state: the menu's own close step. TODO 8.11.
 constexpr std::uint64_t kMenuSettleFrames = 30;
-std::uint64_t g_menuFrame = 0;  // the last frame a menu was open
+std::uint64_t g_menuFrame = 0;  // the last frame a menu was open or a scene ran
 
+// A scene of ours counts as an open menu: a large chest's scene waits in its 'Obtained' window for the one icon place,
+// which a gift's box took and never let go (both games froze, TODO 1.490, F1727).
 bool MayGive() {
-    if (ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) g_menuFrame = g_frame;
+    static bool waits = false;
+    const bool scene = ReadExe<std::uintptr_t>(game::kCurrentEvent) != 0;
+    if (scene || ReadAt<std::uint8_t>(ExeBase() + game::kOpenMenu) != 0xFF) g_menuFrame = g_frame;
+    const bool gift = scene && (g_owedCount || g_friendChestCount || g_lateAny);
+    if (gift && !waits) Log("story sync: the other player's chest item waits for our scene to end (TODO 1.490)");
+    waits = gift;
     return InRoom() && g_frame - g_menuFrame > kMenuSettleFrames;
 }
 
