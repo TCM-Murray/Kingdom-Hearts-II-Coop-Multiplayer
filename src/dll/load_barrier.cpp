@@ -70,7 +70,8 @@ struct Packet {
     std::uint8_t kind;
     std::uint8_t pad;
     std::uint16_t seq;
-    std::uint8_t world, room, door, pad2;
+    std::uint8_t world, room, door;
+    std::uint8_t move;          // LOADING: the kind of the host's move (FollowTakeAskedKind, TODO 1.516)
     std::uint16_t programs[3];
     std::uint8_t moveBack[10];  // LOADING: the host's game::kMoveBack
     std::uint8_t vendor[5];     // LOADING: the host's game::kVendorRooms, before this load's room script reads it
@@ -97,6 +98,7 @@ std::uint64_t g_frame = 0;
 struct Destination {
     std::uint8_t world, room, door;
     std::uint16_t programs[3];
+    std::uint8_t move = 0;  // the kind of the move that loads it
 };
 
 Destination ReadNow() {
@@ -111,7 +113,7 @@ bool SameDestination(const Destination& a, const Destination& b) {
 }
 
 void Send(std::uint8_t kind, std::uint16_t seq, const Destination& d) {
-    Packet p {kMagic, kVersion, AvatarLinkBuild(), kind, 0, seq, d.world, d.room, d.door, 0, {}, {}};
+    Packet p {kMagic, kVersion, AvatarLinkBuild(), kind, 0, seq, d.world, d.room, d.door, d.move, {}, {}};
     std::memcpy(p.programs, d.programs, sizeof(p.programs));
     if (kind == kLoading) {
         std::memcpy(p.moveBack, reinterpret_cast<const void*>(ExeBase() + game::kMoveBack), sizeof(p.moveBack));
@@ -287,6 +289,7 @@ void HostFrame() {
         }
         // A new load: announce it if the friend is in a room to follow from.
         g_dest = now;
+        g_dest.move = FollowTakeAskedKind(now.world, now.room);
         ++g_seq;
         // World Map to World Map is Gummi mode starting (a key door's Proceed): not a room to enter together, and this
         // "load" only ends when the player leaves the Gummi menu (TODO 5.2, run kh2coop_34432).
@@ -313,7 +316,7 @@ void FriendFrame() {
     if (g_fWindow) {
         const char* why = nullptr;
         ULONGLONG waited = GetTickCount64() - g_fAnswered;
-        int r = FollowLoadNow(g_fDest.world, g_fDest.room, g_fDest.door, g_fDest.programs, &why);
+        int r = FollowLoadNow(g_fDest.world, g_fDest.room, g_fDest.door, g_fDest.programs, g_fDest.move, &why);
         if ((r == 4 || r == 3) && waited < static_cast<ULONGLONG>(g_maxHoldMs)) return;
         g_fWindow = false;
         if (r == 1) {
@@ -381,7 +384,7 @@ void TakeVendorRooms(const Packet& p) {
 }
 
 void FriendOnLoading(const Packet& p) {
-    Destination d {p.world, p.room, p.door, {p.programs[0], p.programs[1], p.programs[2]}};
+    Destination d {p.world, p.room, p.door, {p.programs[0], p.programs[1], p.programs[2]}, p.move};
     ULONGLONG now = GetTickCount64();
     std::uint32_t run = AvatarLinkPeerRun();
     if (g_fHaveSeq && run == g_fRun && static_cast<std::int16_t>(p.seq - g_fSeq) <= 0) {
@@ -399,7 +402,7 @@ void FriendOnLoading(const Packet& p) {
     g_fFreeSince = 0;
     g_fAnswered = now;
     const char* why = nullptr;
-    int r = FollowLoadNow(d.world, d.room, d.door, d.programs, &why);
+    int r = FollowLoadNow(d.world, d.room, d.door, d.programs, d.move, &why);
     if (r == 4) {
         g_fAnswer = kAck;
         g_fWindow = true;

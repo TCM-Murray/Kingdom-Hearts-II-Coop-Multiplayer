@@ -159,7 +159,14 @@ struct AskedMove {
     std::uint8_t world, room;
     std::uint64_t frame;
     bool valid;
+    int kind;  // RequestTransition's 5th argument
 } g_asked {};
+// Friend: the kind of the host's load we couldn't follow at once (FollowLoadNow), for the follow that comes later. Asking with 0
+// kept the friend's Drive Form and HP where the host's game ended the form and refilled (issue 11, TODO 1.516).
+struct HostKind {
+    std::uint8_t world, room, kind;
+    bool loaded;  // our game has loaded something since: once we stand in that room, it was that load, and the kind is over
+} g_hostKind {};
 // shortcut: a room request with no load started in 2 s is guessed dropped by the game; a slower start lets a second
 // request stack on it (the teardown crash above). Real state: likely the game's load task `kLoadTask` (non-zero from a
 // request until its load starts; read below only for a log), though a request made while `exe+0x9BA8D1` is set makes
@@ -270,8 +277,15 @@ void Request(const LocationPacket* p, std::uint32_t fade, int mode, std::uint8_t
     g_ownStory = {p->world, p->room, (ReadExe<std::uint32_t>(kFrozenGroups) & 2) &&
                                          (g_frame < g_skipUntil || (!hostThere && TrailIndex(p->world, p->room) >= 0)) &&
                                          (!hostThere || p->evt == 0xFFFF), hostThere};
-    g_asked = {p->world, p->room, g_frame, true};
+    g_asked = {p->world, p->room, g_frame, true, extra};
     g_request(p, fade, mode, flag, extra);
+}
+
+int TakeHostKind(std::uint8_t world, std::uint8_t room) {
+    const HostKind k = g_hostKind;
+    g_hostKind = {};
+    if (k.world != world || k.room != room) return 0;
+    return k.kind == 12 ? 2 : k.kind <= 4 ? k.kind : 0;  // 12, a cup's start: the same as 2 for the party (exe+0x3A5650)
 }
 
 // A room change was asked for and its load hasn't started yet.
@@ -837,7 +851,9 @@ void FollowHoldRoomChanges(bool hold) {
 // 2 = we're already there with the same programs, or ahead after a skip (nothing to load), 3 = a cutscene is running (its
 // own move may take us there), 4 = our item window, Examine or Talk (ask again once it's gone), 0 = can't now (why).
 int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, const std::uint16_t programs[3],
-                  const char** why) {
+                  std::uint8_t kind, const char** why) {
+    // One we couldn't follow (a shop open) and haven't loaded anything since: its kind stays owed through a plain door.
+    g_hostKind = {world, room, static_cast<std::uint8_t>(kind || g_hostKind.loaded ? kind : g_hostKind.kind)};
     *why = nullptr;
     if (!g_follow) {
         *why = "room following is off";
@@ -855,7 +871,7 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     g_givenUp = g_hostClosed = g_stuckOut = false;  // its load is the start both make together
     const bool ahead = g_ahead;
     g_ahead = false;
-    if (ReplayRefusedMove(world, room, true)) return 1;  // our own event's move to the same room, a moment ago
+    if (ReplayRefusedMove(world, room, true)) return g_hostKind = {}, 1;  // our own event's move to the same room, a moment ago
     std::uint8_t ourWorld = ReadExe<std::uint8_t>(game::kNow), ourRoom = ReadExe<std::uint8_t>(game::kNow + 1);
     bool sameRoom = world == ourWorld && room == ourRoom;
     if (ReadExe<std::uint8_t>(game::kInField) == 0) {
@@ -865,7 +881,7 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
         return 0;
     }
     if (MoveOnItsWay()) {  // never stack a second request on one whose load hasn't started (see g_asked)
-        if (g_asked.world == world && g_asked.room == room) return 1;
+        if (g_asked.world == world && g_asked.room == room) return 1;  // the kind: see FollowFrame's arrival
         *why = "another room change is on its way";
         return 0;
     }
@@ -876,10 +892,10 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     if (skipAhead) {
         Log("follow: we're through the skipped scene before the host: its load of 0x%02X/0x%02X (programs %u/%u/%u) doesn't "
             "move us (TODO 1.452)", world, room, programs[0], programs[1], programs[2]);
-        return 2;
+        return g_hostKind = {}, 2;
     }
     if (sameRoom && (programs[0] == 0xFFFF || !OurProgramsDiffer())) {
-        if (!g_owed && (!g_shared || ahead || world == game::kWorldMap)) return 2;
+        if (!g_owed && (!g_shared || ahead || world == game::kWorldMap)) return g_hostKind = {}, 2;
         if (!g_owed)
             Log("follow: the host starts 0x%02X/0x%02X over (programs %u/%u/%u) and was in it with us: ours is a try "
                 "behind until it loads too (TODO 1.214)", world, room, programs[0], programs[1], programs[2]);
@@ -901,9 +917,10 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     p.map = programs[0];
     p.btl = programs[1];
     p.evt = programs[2];
-    Log("follow: the host started loading world 0x%02X room 0x%02X (door 0x%02X, programs %u/%u/%u): loading it now",
-        world, room, door, p.map, p.btl, p.evt);
-    Request(&p, 1, 0, 0, 0);
+    const int asked = TakeHostKind(world, room);
+    Log("follow: the host started loading world 0x%02X room 0x%02X (door 0x%02X, programs %u/%u/%u): loading it now (kind %d, the "
+        "host's %u)", world, room, door, p.map, p.btl, p.evt, asked, kind);
+    Request(&p, 1, 0, 0, asked);
     g_pending = true;
     g_pendingLoading = false;
     g_pendingWorld = world;
@@ -921,6 +938,11 @@ void FollowFrame() {
         g_skipLoaded = true;
         if (g_refused.valid && g_refused.shortWait) g_refused.valid = false;  // TODO 1.310: a load replaced it
         g_shared = g_owed = false;
+        g_hostKind.loaded = true;
+    } else if (g_hostKind.loaded && ReadExe<std::uint8_t>(game::kNow) == g_hostKind.world &&
+               ReadExe<std::uint8_t>(game::kNow + 1) == g_hostKind.room &&
+               (g_hostPrograms[0] == 0xFFFF || !OurProgramsDiffer())) {  // another version of the room: we follow once more
+        g_hostKind = {};
     }
     DebugWarpFrame();
     GummiProbe();
@@ -1049,13 +1071,19 @@ void FollowFrame() {
     Log("follow: host is in world 0x%02X room 0x%02X (door 0x%02X, programs map %u btl %u evt %u); we are in "
         "0x%02X/0x%02X (programs %u/%u/%u) -> loading it", p.world, p.room, p.door, p.map, p.btl, p.evt, world, room,
         ReadExe<std::uint16_t>(game::kNow + 4), ReadExe<std::uint16_t>(game::kNow + 6), ReadExe<std::uint16_t>(game::kNow + 8));
-    Request(&p, 1, 0, 0, 0);
+    Request(&p, 1, 0, 0, TakeHostKind(p.world, p.room));
     g_pending = true;
     g_pendingLoading = false;
     g_pendingWorld = p.world;
     g_pendingRoom = p.room;
     std::memcpy(g_pendingPrograms, g_hostPrograms, sizeof(g_pendingPrograms));
     g_pendingFrame = g_frame;
+}
+
+std::uint8_t FollowTakeAskedKind(std::uint8_t world, std::uint8_t room) {
+    const int kind = g_asked.world == world && g_asked.room == room ? g_asked.kind : 0;
+    g_asked.kind = 0;
+    return static_cast<std::uint8_t>(kind);
 }
 
 }  // namespace kh2coop

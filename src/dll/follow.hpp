@@ -44,7 +44,11 @@ void FollowDebugDoubleRequest();
 // once our game is safe. Meant for the host; the friend's game follows.
 void FollowDebugWarp(std::uint8_t world, std::uint8_t room, std::uint8_t door, std::uint16_t map, std::uint16_t btl,
                      std::uint16_t evt);
-int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, const std::uint16_t programs[3],
+// kind: the host's own move's (FollowTakeAskedKind).
+int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, const std::uint16_t programs[3], std::uint8_t kind,
                   const char** why);
+// The kind of the move that asked for the load now starting (RequestTransition's 5th argument, L2192, L2565: 0 only moves, 1 and
+// 2 end a Drive Form and refill, 3 refills); 0 when none asked for that room. Once per load.
+std::uint8_t FollowTakeAskedKind(std::uint8_t world, std::uint8_t room);
 
 }  // namespace kh2coop
