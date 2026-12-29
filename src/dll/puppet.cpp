@@ -262,6 +262,8 @@ std::uintptr_t g_holdActor = 0;
 PeerPose g_holdPose {};
 PeerPose g_pose {};
 std::uint64_t g_frame = 0, g_poseFrame = 0;
+std::uint64_t g_letGoFrame = 0;  // when a script last let go of the copy (CopyHeldByScript)
+std::uint32_t g_letGoMotion = 0;  // the other player's motion then
 bool g_active = false;          // puppet driven this frame
 std::uintptr_t g_actor = 0;     // actor we are driving
 int g_lastMotion = -1;
@@ -491,6 +493,13 @@ void DriveMotion(std::uintptr_t actor) {
     // another motion (Bushido 252/253 = our lying / getting up), so show idle (or falling) instead, when the
     // peer's game didn't send which file it is (above).
     if (g_pose.otherBank) known = false;
+    // TODO 1.484: a script let go of the copy, and the game put it in its own next motion (idle 0, or the landing 6 in the
+    // air). Their game hears of it ~0.3 s later: until their motion changes, that one stays, not our idle or fall. A second
+    // at most.
+    if (g_pose.otherBank && g_letGoFrame && g_frame - g_letGoFrame < 60 && g_pose.motion == g_letGoMotion) {
+        g_lastMotion = ReadAt<std::uintptr_t>(actor + game::kActorMotionBank) ? -1 : ReadAt<std::int32_t>(actor + game::kActorMotion);
+        return;
+    }
     // The other player's summon entry plays in their game, where their Sora stands in a motion ours lacks (252): the
     // copy keeps the summon call it was in (138) until the entry is over, not idle (your ask 2026-11-15).
     constexpr int kMotionSummonCall = 138;
@@ -730,6 +739,10 @@ bool CopyHeldByScript(std::uintptr_t actor) {
         if (g_heldSince) Log("puppet: the script let go of the Sora copy after %.1f s: it follows the other player again",
                              (g_frame - g_heldSince) / 60.0);
         if (g_heldSince && g_jumpPlaced) GrabSyncJumpCopyLanded(actor);
+        if (g_heldSince) {
+            g_letGoFrame = g_frame;
+            g_letGoMotion = g_pose.motion;
+        }
         g_jumpPlaced = false;
         g_heldSince = 0;
         return false;
