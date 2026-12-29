@@ -340,6 +340,26 @@ int KeybladeThief(std::uintptr_t boss) {
     return thief;
 }
 
+// Host, TODO 1.508 (F1737): an object with a script whose only RC is Examine (an Absent Silhouette's portal) switches that
+// prompt off while its target is over 500 away. The prompt is one for both games, so it measures from the nearer Sora.
+constexpr std::uint16_t kRcExamine = 131;
+bool ExamineOnly(std::uintptr_t actor) {
+    if (!AvatarLinkIsHost() || !ReadAt<std::uintptr_t>(actor + game::kActorMainScript) || Team(actor) == 2 ||
+        WorldSyncIsNpc(actor))
+        return false;
+    const std::uintptr_t data = ReadAt<std::uintptr_t>(actor + game::kActorCollision);
+    const std::int32_t rows = data ? ReadAt<std::int32_t>(data) : 0;
+    bool examine = false;
+    for (std::int32_t i = 0; i < rows && i < 256; ++i) {
+        const std::uintptr_t row = data + 0x40 + 0x14 * static_cast<std::uintptr_t>(i);
+        const std::uint8_t kind = ReadAt<std::uint8_t>(row + 4);
+        if (kind != 5 && kind != 14) continue;
+        if (kind == 14 || ReadAt<std::uint16_t>(row + 2) != kRcExamine) return false;
+        examine = true;
+    }
+    return examine;
+}
+
 void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     if (FollowHostTarget(slot, enemy)) return;
     if (mode < 0 || mode > 2) return;
@@ -351,7 +371,15 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
     bool soraUp = !(g_downedAggro && DownedIsDown());
     bool copyUp = copy && !(g_downedAggro && PeerDowned());
     std::uintptr_t want = target;
-    if (g_downedStay && copy && soraUp != copyUp && !MissionUpSora(enemy) &&
+    if (ExamineOnly(enemy)) {
+        want = AggroPlayerSwapFor(enemy) ? copy : sora;
+        static int told = 0;
+        if (want != target && told++ < 40) {
+            char model[33];
+            Log("aggro: %s measures its Examine prompt from %s, the nearer player (TODO 1.508)", Model(enemy, model),
+                want == copy ? "the friend's copy" : "our Sora");
+        }
+    } else if (g_downedStay && copy && soraUp != copyUp && !MissionUpSora(enemy) &&
         Dist2(enemy, soraUp ? sora : copy) >= kSwapMinDist * kSwapMinDist) {
         std::uintptr_t companion = NearUpCompanion(enemy);
         want = companion ? companion : soraUp ? copy : sora;
@@ -386,7 +414,7 @@ void RetargetAll() {
     std::uintptr_t exe = ExeBase();
     std::uintptr_t a = *reinterpret_cast<const std::uintptr_t*>(exe + game::kListHead);
     for (int n = 0; a && n < 512; ++n, a = DecodeHandle(*reinterpret_cast<const std::uint32_t*>(a + game::kNextActor))) {
-        if (*reinterpret_cast<const std::uint32_t*>(a + 0x4DC) != 2 && !WorldSyncIsNpc(a)) continue;  // enemies, NPCs
+        if (*reinterpret_cast<const std::uint32_t*>(a + 0x4DC) != 2 && !WorldSyncIsNpc(a) && !ExamineOnly(a)) continue;
         auto slot = reinterpret_cast<std::uint32_t*>(a + game::kActorTarget);
         MaybeRetarget(slot, static_cast<int>(slot[3]), a);
     }
@@ -720,6 +748,10 @@ std::uintptr_t AggroPlayerSwapFor(std::uintptr_t actor) {
         if (Team(actor) != 2 && !WorldSyncIsNpc(actor) && GrabSyncCopyHookedBy(actor)) {
             ++g_aiSwaps;
             return PuppetCloneActor();
+        }
+        if (ExamineOnly(actor)) {
+            const std::uintptr_t copy = PuppetCloneActor(), own = ReadExe<std::uintptr_t>(game::kListHead);
+            return copy && own && Dist2(actor, copy) < Dist2(actor, own) ? copy : 0;
         }
         // An object an enemy's script made (team 3) sees its maker's player: Data Roxas's keyblades, made by his
         // trap_sysobj_appear, go to "the player" after the steal, and went to our Sora when the friend stole them
