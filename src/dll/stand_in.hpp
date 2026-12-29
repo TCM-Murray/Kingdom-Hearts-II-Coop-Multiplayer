@@ -31,6 +31,9 @@ int StandInOurBikeEffect(std::uintptr_t mgr, int entry);
 void StandInPartEffect(int entry);
 // From grab_sync.cpp: a boss's trap_player_capture_form (1/242) is running on our own player (the die / a card).
 void StandInOurCapture();
+// From grab_sync.cpp (TODO 1.506): a boss's change of this Sora was refused after its script faded him out: fades him
+// back in once he is fully out. True once done (or tried); false while there is nothing to do.
+bool StandInFadeBack(std::uintptr_t sora, const char* who);
 // For our pose packet: our player is captured right now (from that call until its body is back to the one before).
 bool StandInWeAreCaptured();
 // Host: the other player's last pose says a boss's capture has them in another body (the die / a card): their own

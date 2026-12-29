@@ -422,8 +422,14 @@ std::uint32_t g_attacksRefused = 0;
 
 bool RefusesAttack(const TrapName& name, std::uint64_t* args) {
     if (name.table != 2) return false;
-    // 2/38 writes through its attack unchecked (exe+0x432599); the only such call the two loops make on none
-    if (name.index == 38) return !DecodeHandle(static_cast<std::uint32_t>(args[0]));
+    // What a script does with the attack it just made: the game uses it unchecked (Ghidra; 2/38 crashed at exe+0x432599).
+    // With none (2/10 answered 0) the call does nothing and an asking one answers 0 (TODO 1.506).
+    switch (name.index) {
+        case 12: case 14: case 17: case 18: case 19: case 22: case 29: case 38: case 39:
+            if (DecodeHandle(static_cast<std::uint32_t>(args[0]))) return false;
+            if (name.flags & kReturns) args[0] = static_cast<std::uint64_t>(kTagInt) << 32;
+            return true;
+    }
     if (name.index != 10) return false;
     const std::uintptr_t thread = WorldCensusScriptThread();
     if (g_attackThread != thread) g_attackThread = thread, g_attacksByThread = 0;
@@ -608,7 +614,7 @@ void Called(int k, std::uint64_t* args) {
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
     if (ReadsGoneEffect(name, args)) return;  // 0/50, 0/53, 0/54 on an effect that is gone (TODO 1.295, 1.298)
     if (name.table == 2 && (name.index == 11 || name.index == 21)) MotionMirrorBarrierCall(name.index, args);  // TODO 1.494
-    if (RefusesAttack(name, args)) return;  // 2/10 in an endless loop, and 2/38 on no attack (GitHub issue 9)
+    if (RefusesAttack(name, args)) return;  // 2/10 in an endless loop, and calls on no attack (GitHub issue 9)
     if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
         std::uintptr_t rider = ActorOf(args[0]), vec = DecodeHandle(static_cast<std::uint32_t>(args[1]));
         std::uint32_t bits = static_cast<std::uint32_t>(args[2]);  // the speed's float bits, as the game reads them

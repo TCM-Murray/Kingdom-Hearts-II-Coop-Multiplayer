@@ -9,6 +9,9 @@ void SpawnSyncInit(bool host);  // from WorldSyncInit when world sync is on
 std::uint32_t* SpawnSyncRandom();  // the game's random number (the Gummi flight rolls enemy dice with it)
 void SpawnSyncFrame();          // from OnFrame (game thread): periodic log
 bool SpawnSyncFactoryOk();     // the actor factory's bytes matched at start (stand_in.cpp)
+// The game's own check that this object's model is in, not its other files: a voice file a language lacks mustn't count.
+// True too when the check's bytes didn't match at start: the caller goes on unchecked, as before. Game thread.
+bool SpawnSyncModelLoaded(std::uint32_t objId);
 // The living actor of this spawn serial by the game's own search of its actor list (exe+0x3B41E0), or 0 (none now,
 // serial 0, or spawn sync is off). Game thread.
 std::uintptr_t SpawnSyncActorBySerial(std::uint16_t serial);

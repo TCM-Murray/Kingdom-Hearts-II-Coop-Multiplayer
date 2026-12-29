@@ -208,20 +208,21 @@ bool SetShown(std::uintptr_t actor, bool shown) {
 
 // A script fades a Sora out before it turns it into a card or a die (1/19, then 1/242) and never back in: in the game a
 // new body takes its place. Our copy keeps its body, so it stayed unseen after the card (TODO 1.173, 1.419).
-void FadeBack(std::uintptr_t copy) {
+bool FadeBack(std::uintptr_t copy, const char* who) {
     float fade[2] = {1.0f, 0.0f};
     auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 20));  // trap_sysobj_fadein
     if (!fn || !InList(copy) || !ReadAny(copy + game::kActorFade, &fade[0]) || !ReadAny(copy + game::kActorFade + 4, &fade[1]) ||
         fade[0] > 0.0f || fade[1] > 0.0f)
-        return;  // seen, or a fade in already runs (the die's own)
+        return false;  // seen, or a fade in already runs (the die's own)
     __try {
         std::uint64_t args[16] = {kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(copy),
                                   0x41200000};  // 10.0f frames, as the script's fade out
         fn(args);
-        Log("stand-in: the copy was still faded out by the script: faded back in");
+        Log("stand-in: %s was still faded out by the script: faded back in", who);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        Log("stand-in: the copy's fade in failed (exception)");
+        Log("stand-in: %s's fade in failed (exception)", who);
     }
+    return true;
 }
 
 void Forget() {
@@ -436,7 +437,7 @@ void Stop(std::uintptr_t copy) {
     if (g_copyHidden && copy) {  // with none driven this frame it stays noted: the next driven one is shown (TODO 1.173)
         if (g_copyHidden == copy) {
             SetShown(copy, true);
-            FadeBack(copy);
+            FadeBack(copy, "the copy");
         }
         Log("stand-in: the copy shows as Sora again (%s)", g_copyHidden == copy ? "the peer's body is Sora's" : "copy gone");
         g_copyHidden = 0;
@@ -485,6 +486,8 @@ void StandInOurCapture() {
 }
 
 bool StandInWeAreCaptured() { return g_captured; }
+
+bool StandInFadeBack(std::uintptr_t sora, const char* who) { return FadeBack(sora, who); }
 
 static bool g_peerCaptureForm = false;  // this frame's pose: the other player is captured in another body (a die / card)
 bool StandInPeerCaptureForm() { return g_peerCaptureForm; }
@@ -549,7 +552,10 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     std::uint32_t want = 0;
     if (copy && pose && pose->hasActor && pose->captured && pose->body) {
         std::uint32_t own = ObjId(copy);
-        if (own && pose->body != SoloCopySoraOf(own)) want = pose->body;  // the copy may be the body's twin (Roxas branch)
+        // The copy may be the body's twin (Roxas branch). A Drive Form's body is no capture: the copy wears it as a look, and
+        // its model isn't loaded here. The die ended on a Host in Master Form: its body came back a frame before the captured
+        // mark went, and the factory read no model (exe+0x39CC89; the reporter's log, GitHub issue 11, TODO 1.506).
+        if (own && pose->body != SoloCopySoraOf(own) && !FormLookFormOf(pose->body)) want = pose->body;
         g_peerCaptureForm = want != 0;
     } else if (ourShip && pose && pose->hasActor && pose->body == ourShip) {
         want = ourShip;  // the other player flies the map too (in Gummi mode their pose has no actor)
@@ -585,6 +591,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
             }
         }
         if (!g_body) {
+            if (copy && want == g_failedObj) FadeBack(copy, "the copy");  // no body takes its place (TODO 1.506)
             // The ship fight's rider waits for its minigame: its bike is made with it (StandInSpawnStep, L2389).
             if (!g_ask && want != g_failedObj && (want != kSidecar || WorldMirrorShipFightRuns())) {
                 for (int i = 0; i < 3; ++i) g_askAt[i] = at[i];
@@ -644,6 +651,12 @@ void StandInSpawnStep() {
     if (!SpawnSyncFactoryOk()) {
         g_failedObj = obj;
         Log("stand-in: object %#x not made: the actor factory didn't match at start", obj);
+        return;
+    }
+    // A die or card: the factory reads its model unchecked (TODO 1.506). A ride's is in: ours is out.
+    if (g_peerCaptureForm && !SpawnSyncModelLoaded(obj)) {
+        g_failedObj = obj;
+        Log("stand-in: object %#x not made: its model isn't loaded here: the copy stays Sora (TODO 1.506)", obj);
         return;
     }
     // The bike only while our own is listed: then its files are loaded (the factory faults without them). Where our

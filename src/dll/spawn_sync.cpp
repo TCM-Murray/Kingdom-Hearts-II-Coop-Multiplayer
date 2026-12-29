@@ -374,6 +374,11 @@ const char* LayoutHeld() {
     return nullptr;
 }
 
+bool TestNoFiles(std::uint32_t objId) {  // bench only: this object's files never come
+    static const std::uint32_t testNever = EnvInt("KH2COOP_TEST_NO_FILES", 0);
+    return testNever && objId == testNever;
+}
+
 // Are this object's files in? If not, asks for them once (per room), as soon as LayoutHeld lets it, and waits; `wait`
 // frames after the ask, gives up waiting.
 enum class Files { kReady, kWaiting, kLate };
@@ -395,8 +400,7 @@ Files EnsureLoaded(std::uint32_t objId, std::uint64_t wait) {
         g_heldWhy = nullptr;
         l = &g_loading[g_loadingCount++];
         *l = {objId, g_frame, false};
-        static const std::uint32_t testNever = EnvInt("KH2COOP_TEST_NO_FILES", 0);  // bench only: this object's files never come
-        if (objId != testNever) {
+        if (!TestNoFiles(objId)) {
             Fn<PFN_ObjectPreload>(kObjectPreload)(objId, -1, 0x1E);
             Fn<PFN_FilePass>(game::kFilePass)(0);
         }
@@ -1004,6 +1008,10 @@ void SpawnSyncInit(bool host) {
 }
 
 bool SpawnSyncFactoryOk() { return g_on && g_factoryBytesOk; }
+
+bool SpawnSyncModelLoaded(std::uint32_t objId) {  // 0x40000000: asked as a cutscene actor, which has only its model
+    return !g_loadOk || (!TestNoFiles(objId) && Fn<PFN_ObjectLoaded>(game::kObjectLoaded)(objId | 0x40000000u, 0));
+}
 
 std::uintptr_t SpawnSyncMake(std::uint32_t objId, const float* pos, float yaw) {
     return g_on && g_factoryBytesOk ? Fn<PFN_Factory>(game::kFactory)(objId, pos, yaw) : 0;

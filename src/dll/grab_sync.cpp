@@ -139,6 +139,7 @@
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
 #include "reliable.hpp"
+#include "spawn_sync.hpp"
 #include "stand_in.hpp"
 #include "world_census.hpp"
 #include "world_mirror.hpp"
@@ -182,6 +183,8 @@ constexpr std::uint64_t kRideSpeedMaxFrames = 600;
 constexpr std::uint32_t kStreamEndMs = 2000;
 constexpr std::uint64_t kMaxWaitFrames = 30;        // friend: an event waits at most this long for its playback time
 constexpr std::uint64_t kGrabberWaitFrames = 30;    // ... and for a grabber the host just made (TODO 1.339)
+constexpr std::uint64_t kBodyWaitFrames = 60;       // ... and a die's / card's state for its body (TODO 1.506)
+constexpr std::uint64_t kRefusedFrames = 120;       // friend: a refused capture's state is left out this long
 constexpr float kShotNear = 30.0f;                  // friend: a scene camera waits until its owner is this close
 constexpr float kShotTurn = 10.0f;                  // friend: and a rider's Sora is turned this close to the host's copy (deg)
 constexpr std::uint64_t kShotWaitFrames = 15;       // ... at most this long after its playback time
@@ -412,6 +415,14 @@ struct AttachedGrabber {  // our grabber the host's attach put on our Sora (worl
 };
 AttachedGrabber g_attached[4] = {};
 std::uint64_t g_captureRefused = 0;  // the frame our game refused the host's capture (its die / card state left out)
+bool g_fadeBack = false;             // ... and our Sora, faded out by the script before it, isn't back yet (TODO 1.506)
+struct {  // the last capture run here (TODO 1.506)
+    std::uint32_t obj;    // the body it makes, 0 none
+    std::uintptr_t from;  // our body then, if already that object (a new die from a die), only compared: the game makes
+                          // the new body before it frees the old one (exe+0x40D000)
+    std::uint64_t frame;
+    bool waited;
+} g_playerBody {};
 
 std::uint32_t g_logs = 0, g_room = 0;
 std::uint64_t g_statsFrame = 0;
@@ -1494,6 +1505,38 @@ bool LethalScript(std::uintptr_t sora) {
     return down;
 }
 
+// The game's player, which a die's / card's state acts on (6/27, 6/29: exe+0x3B4DA0 reads it unchecked), and its object.
+std::uint32_t PlayerObject(std::uintptr_t* body = nullptr) {
+    const std::uintptr_t player = ReadExe<std::uintptr_t>(game::kPlayerPtr);
+    std::uintptr_t row = 0;
+    std::uint32_t obj = 0;
+    if (body) *body = player;
+    return player && ReadAny(player + game::kObjRow, &row) && row && ReadAny(row, &obj) ? obj : 0;
+}
+
+bool IsBodyState(int table, int index) { return table == 6 && (index == 27 || index == 29); }  // trap_player_dice / _card
+
+// Friend (TODO 1.506): the host's script asks for the body, waits a frame and starts its state. Both can come here in
+// one frame, before the game's task made the body: the state would go on our Sora. It waits, the calls after it too.
+bool BodyPending(const Event& e) {
+    if (e.op != kOpPlayerCall || !IsBodyState(e.a, e.b) || !g_playerBody.obj ||
+        g_frame - g_playerBody.frame >= kBodyWaitFrames)
+        return false;
+    std::uintptr_t body = 0;
+    const bool pending = PlayerObject(&body) != g_playerBody.obj || body == g_playerBody.from;
+    g_playerBody.waited |= pending;
+    return pending;
+}
+
+// Friend: the host's capture can't be done here: our Sora stays Sora, seen again, and the state after it is left out.
+void RefuseCapture(const char* name, std::uint32_t object, const char* why) {
+    g_captureRefused = g_frame;
+    g_fadeBack = true;
+    g_playerBody = {};
+    ++g_skipped;
+    Log("grab sync: the host's %s(%u) not run: %s", name, object, why);
+}
+
 // Friend: run one of the host's grab calls on our own Sora.
 // Friend: the host's die / card call, run on our own Sora through the game's own script call (see the top).
 void ApplyPlayerCall(const Event& e) {
@@ -1515,31 +1558,39 @@ void ApplyPlayerCall(const Event& e) {
         Log("grab sync: the host's %s not run: our Sora isn't captured any more", name);
         return;
     }
-    bool state = e.a == 6 && (e.b == 27 || e.b == 29);  // the die's / card's state on the player
-    if (state && g_captureRefused && g_frame - g_captureRefused < 120) {
+    const bool state = IsBodyState(e.a, e.b), capture = e.a == 1 && e.b == 242;
+    if (state && g_captureRefused && g_frame - g_captureRefused < kRefusedFrames) {
         ++g_skipped;
         Log("grab sync: the host's %s not run: our game refused the capture before it", name);
         return;
     }
+    if (state && (!g_playerBody.obj || PlayerObject() != g_playerBody.obj))
+        return RefuseCapture(name, g_playerBody.obj, "our player isn't in that body (TODO 1.506)");
+    if (state && g_playerBody.waited)
+        Log("grab sync: the host's %s waited %llu frames after the capture for our new body (TODO 1.506)", name,
+            static_cast<unsigned long long>(g_frame - g_playerBody.frame));
     std::uint64_t args[16] = {};
     for (int i = 0; i < 7; ++i) args[i] = e.args[i];
     __try {
-        if (e.a == 1 && e.b == 242) {
+        if (capture) {
+            // The change builds the new body from its model, and from our player, unchecked (exe+0x40D000)
+            if (!PlayerObject()) return RefuseCapture(name, e.args[0], "we have no player now (TODO 1.506)");
+            if (!SpawnSyncModelLoaded(e.args[0]))
+                return RefuseCapture(name, e.args[0], "its model isn't loaded here (TODO 1.506)");
             std::uint64_t can[16] = {};
             auto check = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 355));  // trap_player_can_capture_form
             if (check) check(can);
-            if (check && !static_cast<std::uint32_t>(can[0])) {
-                g_captureRefused = g_frame;
-                ++g_skipped;
-                Log("grab sync: the host's %s(%u) not run: our game says our Sora can't be captured now", name,
-                    e.args[0]);
-                return;
-            }
+            if (check && !static_cast<std::uint32_t>(can[0]))
+                return RefuseCapture(name, e.args[0], "our game says our Sora can't be captured now");
             g_captureRefused = 0;
+            std::uintptr_t body = 0;
+            const bool same = PlayerObject(&body) == e.args[0];
+            g_playerBody = {e.args[0], same ? body : 0, g_frame, false};
+            StandInOurCapture();  // before the call: it reads our body as it was
         }
-        if (e.a == 1 && e.b == 242) StandInOurCapture();  // before the call: it reads our body as it was
         fn(args);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (capture) return RefuseCapture(name, e.args[0], "it failed on our Sora (exception)");
         ++g_skipped;
         Log("grab sync: the host's %s on our Sora failed (exception)", name);
         return;
@@ -3865,6 +3916,14 @@ bool HoldPlayerCall(int table, int index, const std::uint64_t* args) {
                 Model(WorldCensusScriptActor()));
         return !ours;  // the game's own call ends our capture, whoever is the player (it takes the last Sora built)
     }
+    // The state comes a frame after its capture, and the script's player may have changed between: our Sora in a die's
+    // state without its body (TODO 1.506). It goes with the capture, to the friend.
+    if (!friends && IsBodyState(table, index) && !StandInWeAreCaptured() && FriendInCaptureForm()) {
+        Log("grab sync: %s's %s is the friend's, as its capture was, though our Sora is its player now (TODO 1.506)",
+            Model(WorldCensusScriptActor()), WorldCensusTrapName(table, index));
+        SendPlayerCall(table, index, args);
+        return true;
+    }
     if (friends) SendPlayerCall(table, index, args);
     if (table != 1 || index != 242) return friends;
     if (!friends) return StandInOurCapture(), false;  // our own Sora lost: the friend shows it
@@ -3936,6 +3995,9 @@ void CheckSecondCapture() {
 
 void FriendFormFrame() {
     if (StandInPeerCaptureForm()) g_formSent = 0;
+    if (!g_formSent || GetTickCount64() - g_formSent < kFormAnswerMs) return;
+    g_formSent = 0;  // the friend's game refused it: the script's fade out comes off the copy too (TODO 1.506)
+    StandInFadeBack(PuppetCloneActor(), "the copy");
 }
 
 }  // namespace
@@ -5166,6 +5228,7 @@ void GrabSyncFrame() {
             // copy here comes a few frames later, and the call waits for it in the host's order (TODO 1.339).
             if (now && GrabberPending(in)) now = false, waiting = true;
             else if (now) GrabberWaitLog(in);
+            if (now && BodyPending(in.e)) now = false, waiting = true;
             // A rider's step runs ahead of its camera once every grabber it needs is here (RideAhead); until then
             // the camera and the events after it wait
             const bool camera = now && in.e.op == kOpCamera;
@@ -5184,6 +5247,10 @@ void GrabSyncFrame() {
             }
         }
         g_inboxCount = kept;
+        // The script's fade out can come after the refusal: a player call runs on arrival, a fade at its own time
+        if (g_fadeBack && (g_frame - g_captureRefused >= kRefusedFrames ||
+                           StandInFadeBack(ReadExe<std::uintptr_t>(game::kListHead), "our Sora")))
+            g_fadeBack = false;
         ScopeStillThere();
         if (g_releaseTrace) {  // research: where our Sora is drawn and placed, frame by frame, after a release
             --g_releaseTrace;
