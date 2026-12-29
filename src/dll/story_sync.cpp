@@ -6,7 +6,7 @@
 // The save in memory (exe+0x9A98B0, "KH2J") holds the story in these areas (VERIFIED_OFFSETS section 3 and L133):
 //   +0x10..0x1C90   each room's programs (map, btl, evt), which the room load picks from
 //   +0x1C90..0x1EF0 story flags, 0x20 bytes per world
-//   +0x1EF0..0x1FD0 bits and u16 pairs the flags' scripts write (00progress.bin ops 2-5)
+//   +0x1EF0..0x22F8 bits, then u16 pairs, that the flags' scripts write (00progress.bin ops 2-5): a room's pair shuts it
 //   +0x22F8..0x2390 rooms visited, 8 bytes per world
 //   +0x2390..0x23AC bits of ops 8/9
 //   +0x23AC..0x23E0 chests opened, one bit each
@@ -22,7 +22,7 @@
 // Left out: the room puzzles' save flags +0x2400 (TODO 5.32), and everything per player (characters, items, munny, EXP).
 // Here:
 //   host:   while in a room or in a load up to 30 s after one, compares these areas with what it sent last, every 10
-//           frames. On a change it sends the whole block (8895 bytes) in 9 parts of up to 1024
+//           frames. On a change it sends the whole block (9703 bytes) in 10 parts of up to 1024
 //           ("KH2U", one generation number for the block), and again every 3 s, as Steam may drop a part.
 //   friend: keeps the last complete block. Just before each of our room loads (CommitLocation, exe+0x152BE0, which
 //           every load path calls and which reads the programs from +0x10) it writes the block over our save's
@@ -62,8 +62,14 @@
 // Our own game's fresh progress (TODO 5.46, F1555): a flag our game set in the last 5 s that the host's block lacks
 //           means that block is from before it (both games end a fight in the same moment, the block comes after the
 //           load): that room load keeps our story, the next one copies as usual.
-// Gummi missions (TODO 5.47, F1558): the block ends with a byte per mission record, cleared and open; the copy adds the
+// Gummi missions (TODO 5.47, F1558): after the areas comes a byte per mission record, cleared and open; the copy adds the
 //           host's marks to ours and never removes one (gummi_menu.cpp). Score, rank and treasure stay each player's.
+// What the story gives (TODO 5.56, your pick 2026-12-28: the host never waits for the friend's menu, the friend gets it
+//           afterwards): a scene only the host played left its flag in our save, and no Report, Drive Form, Keyblade or
+//           ally. The block ends with the host's party of each world, what it has of each story reward (kGifts) and its
+//           bonuses. In a quiet room we're given the rewards whose flag we have, that the host has and we never had
+//           (GiveStory), and the bonuses of the fights we missed (GiveBonus); an ally joins with the copy before a room
+//           load (TakeParty). The Struggle's prize stays each player's.
 
 #include "story_sync.hpp"
 
@@ -103,7 +109,7 @@ constexpr std::uint8_t kItemAddBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x
 using PFN_ItemAdd = bool(__fastcall*)(std::uint32_t, std::uint32_t, std::uint8_t);
 constexpr std::uint32_t kToBag = 100;
 constexpr std::uint32_t kToSora = 1;         // a character id; the prologue's Roxas shares Sora's record
-constexpr std::uint8_t kAbilityType = 0x13, kMapType = 0x16;  // the item row's +2
+constexpr std::uint8_t kKeyItemType = 0x11, kMagicType = 0x12, kAbilityType = 0x13, kMapType = 0x16;  // the item row's +2
 // (): the minimap shows if our room's map is owned; the game runs it at each scene's end (L2599)
 constexpr std::uintptr_t kMapCheck = 0x3A5840;
 constexpr std::uint8_t kMapCheckBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x15, 0x0D, 0xAD,
@@ -146,12 +152,33 @@ constexpr std::uintptr_t kChestRow = 0xC00, kChestFlags = 0x120, kChestStateList
 constexpr std::uint32_t kChestOpened = 0x20;
 constexpr int kMotionOpening = 0x99;
 
+// Which event rewards (treasure rows of type 1) a story flag means you have, from the game's room scripts.
+struct Gift {
+    std::uint16_t flag, row;
+};
+constexpr Gift kGifts[] = {
+#include "story_gifts.inc"
+};
+constexpr int kGiftCount = sizeof(kGifts) / sizeof(kGifts[0]);
+// Save bits by the item row's +0x12 (Ghidra; each flag of kGifts had its item's bit in 263 of our saves): items the game
+// only marks as owned (row +3 bit 0), and whether any other item was ever ours. The bonuses given, by id (L2597).
+constexpr std::uint32_t kOwnedMarks = 0x36C0, kEverOurs = 0x3D88, kItemBits = 0x140, kBonusBits = 0x3704;
+constexpr std::uintptr_t kBonusTable = 0x2AE58F8;  // ptr: s32 count at +4, rows of 0x10 from +8: u8 id, .., u16 items at +8, +0xA
+// (id): a fight's or mission's bonus (HP, magic, abilities) with its GET BONUS window, once per id. An id without a row in
+// the table would read address 0.
+constexpr std::uintptr_t kGiveBonus = 0x3EDCA0;
+constexpr std::uint8_t kGiveBonusBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x83, 0xEC,
+                                            0x20, 0x4C, 0x8B, 0x05, 0x47, 0x7C, 0x6F, 0x02};
+using PFN_GiveBonus = void(__fastcall*)(std::uint32_t);
+constexpr std::uint32_t kPartySize = 4 * 0x13;     // game::kPartyEntry's 4 bytes, for every world
+constexpr std::uint8_t kNoMember = 0x12;
+
 struct Area {
     std::uint32_t offset, size;
     const char* name;
 };
 constexpr Area kAreas[] = {
-    {0x10, 0x1C80, "room programs"},     {0x1C90, 0x260, "story flags"},  {0x1EF0, 0xE0, "script bits and pairs"},
+    {0x10, 0x1C80, "room programs"},     {0x1C90, 0x260, "story flags"},  {0x1EF0, 0x408, "script bits and pairs"},
     {0x22F8, 0x98, "rooms visited"},     {0x2390, 0x1C, "script bits"},   {0x23AC, 0x34, "chests"},
     {0x23EC, 0x13, "world bytes"},       {0x3FEC, 0x4C, "world records"}, {0x3724, 4, "battle levels"},
     {0x24A0, 0x50, "puzzle pieces"},     {0x4038, 0x164, "world flags"},
@@ -171,7 +198,10 @@ constexpr std::uint32_t AreasSize() {
     return n;
 }
 constexpr std::uint32_t kGummiInBlock = AreasSize();  // the Gummi marks, after the areas
-constexpr std::uint32_t kBlockSize = kGummiInBlock + kGummiRecords;
+constexpr std::uint32_t kPartyInBlock = kGummiInBlock + kGummiRecords;  // from here on only looked at, never copied whole
+constexpr std::uint32_t kGiftsInBlock = kPartyInBlock + kPartySize;     // a byte per kGifts row: what the host has of it
+constexpr std::uint32_t kBonusInBlock = kGiftsInBlock + kGiftCount, kBonusSize = 0x20;  // the host's kBonusBits
+constexpr std::uint32_t kBlockSize = kBonusInBlock + kBonusSize;
 constexpr std::uint32_t kPartSize = 1024;
 constexpr std::uint32_t kParts = (kBlockSize + kPartSize - 1) / kPartSize;
 static_assert(kParts <= 32, "one bit per part");
@@ -186,6 +216,10 @@ constexpr int kExtraFlags = 4;  // more of our story flags than this that the ho
 constexpr ULONGLONG kAheadMs = 5000;  // mid-session, ahead this long before the screen opens
 constexpr int kCheckFrames = 30;
 constexpr int kNoteResendFrames = 60, kNoteSendFrames = 300;
+constexpr ULONGLONG kPartyWaitMs = 25000;  // the oldest block we copy (kFreshMs) and the longest load barrier hold (15 s)
+// shortcut: 2 s guessed for a scene that follows another without a load to have started. Real state: the game's own jump
+// request. Upgrade if a log shows a story reward given twice.
+constexpr std::uint64_t kSettledFrames = 120;
 
 #pragma pack(push, 1)
 struct Header {
@@ -241,11 +275,14 @@ PFN_ItemWindow g_itemWindow = nullptr;
 PFN_IconLoad g_iconLoad = nullptr;
 PFN_ItemRecord g_itemRecord = nullptr;
 PFN_MapCheck g_mapCheck = nullptr;
+PFN_GiveBonus g_giveBonus = nullptr;
 PFN_Message g_message = nullptr;
 std::uint64_t g_frame = 0;
 
 bool MayGive();
 void GiveLate();
+int Held(std::uint16_t item, bool gone);
+void GiftItems(std::uint16_t (&items)[kGiftCount]);
 
 // Host.
 std::uint8_t g_sent[kBlockSize];
@@ -295,6 +332,8 @@ std::uint8_t g_flagsSeen[kFlagsSize];  // our story flags at the last look
 bool g_flagsSeenValid = false;
 std::uint8_t g_gained[kFlagsSize];  // those our own game set since; they count for kAheadMs after the last one
 ULONGLONG g_gainedAt = 0;
+ULONGLONG g_partyAt = 0;   // our own game last changed who is in a world's party
+bool g_storyDue = false;   // a room load or a new host's block: GiveStory looks again
 
 std::uintptr_t Save() { return ExeBase() + game::kSave; }
 
@@ -323,6 +362,10 @@ bool HostPastVersion(std::uint8_t world, std::uint8_t room) {
     return std::memcmp(g_hostBlock + InBlock(kAreas[0].offset) + at, reinterpret_cast<const void*>(Save() + kAreas[0].offset + at), 2) != 0;
 }
 
+std::uint8_t* Party() {
+    return reinterpret_cast<std::uint8_t*(__fastcall*)(int)>(ExeBase() + game::kPartyEntry)(0);
+}
+
 void Gather(std::uint8_t* out) {
     std::uint32_t at = 0;
     for (const Area& a : kAreas) {
@@ -330,6 +373,14 @@ void Gather(std::uint8_t* out) {
         at += a.size;
     }
     GummiMenuMarks(out + kGummiInBlock);
+    std::memcpy(out + kPartyInBlock, Party(), kPartySize);
+    std::uint16_t items[kGiftCount];
+    GiftItems(items);
+    for (int i = 0; i < kGiftCount; ++i) {
+        const int held = items[i] ? Held(items[i], true) : 0;
+        out[kGiftsInBlock + i] = static_cast<std::uint8_t>(held > 0 ? held : 0);
+    }
+    std::memcpy(out + kBonusInBlock, reinterpret_cast<const void*>(Save() + kBonusBits), kBonusSize);
 }
 
 // Bytes that differ between two blocks, per area; returns the total.
@@ -446,7 +497,8 @@ void HostFrame() {
         if (g_changeLogs < 200) {
             ++g_changeLogs;
             char text[200];
-            if (g_sentValid) DifferText(perArea, text, sizeof(text));
+            if (g_sentValid && !total) std::snprintf(text, sizeof(text), "only our party, bonuses or story rewards");
+            else if (g_sentValid) DifferText(perArea, text, sizeof(text));
             else std::snprintf(text, sizeof(text), "the first block");
             std::uintptr_t at = ExeBase() + game::kNow;
             Log("story sync: our story changed in %02X/%02X (%u bytes: %s); sent as block %u", ReadAt<std::uint8_t>(at),
@@ -655,6 +707,7 @@ void OnBlock() {
     }
     std::memcpy(g_lastChests, chests, kChestsSize);
     g_lastChestsValid = true;
+    g_storyDue = true;
 }
 
 // Nothing is given into our game under an open menu, or in the half second after one (TODO 1.237): a chest of the
@@ -859,6 +912,139 @@ Gap CompareFlags() {
     return g;
 }
 
+bool SaveBit(std::uint32_t at, std::uint32_t n) { return ReadAt<std::uint8_t>(Save() + at + n / 8) >> (n % 8) & 1; }
+
+// What our save has of an item: a magic's level, else 1 if it was ever ours; -1 = can't tell. gone: a key item the story
+// took again counts as not there.
+// shortcut: an ability a randomizer put on a story reward can't be told, abilities have no bit of their own; read Sora's
+// ability list if a randomizer player reports one missing.
+int Held(std::uint16_t item, bool gone) {
+    const std::uintptr_t rec = g_itemRecord ? g_itemRecord(item) : 0;
+    std::uint8_t type = 0, flags = 0;
+    std::uint16_t index = 0;
+    if (!rec || !ReadAny(rec + 2, &type) || !ReadAny(rec + 3, &flags) || !ReadAny(rec + 0x12, &index) ||
+        index >= kItemBits || type == kAbilityType)
+        return -1;
+    if (flags & 1) return SaveBit(kOwnedMarks, index);
+    if (type == kMagicType || (gone && type == kKeyItemType)) return ReadExe<std::uint8_t>(game::kBag + index);
+    return SaveBit(kEverOurs, index);
+}
+
+// The item of each of kGifts from the live treasure table (a randomizer's too), 0 = none.
+void GiftItems(std::uint16_t (&items)[kGiftCount]) {
+    std::memset(items, 0, sizeof(items));
+    const std::uintptr_t table = ReadExe<std::uintptr_t>(kTreasures);
+    std::uint16_t count = 0;
+    if (!table || !ReadAny(table + 2, &count) || count > 4000) return;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uintptr_t row = table + 4 + 0xC * static_cast<std::uintptr_t>(i);
+        if (ReadAt<std::uint8_t>(row + 4) != 1) continue;
+        const std::uint16_t id = ReadAt<std::uint16_t>(row);
+        for (int g = 0; g < kGiftCount; ++g)
+            if (kGifts[g].row == id) items[g] = ReadAt<std::uint16_t>(row + 2);
+    }
+}
+
+bool StoryFlag(std::uint16_t flag) { return SaveBit(kFlagsOffset + kWorldFlags * (flag >> 10), flag & 0x3FF); }
+
+// The level of a magic that our story flags and bonuses give (in 263 of our saves its count in the bag was always this).
+int MagicDue(std::uint16_t item, const std::uint16_t (&items)[kGiftCount]) {
+    int n = 0;
+    for (int i = 0; i < kGiftCount; ++i) n += items[i] == item && StoryFlag(kGifts[i].flag);
+    const std::uintptr_t table = ReadExe<std::uintptr_t>(kBonusTable);
+    std::int32_t rows = 0;
+    if (!table || !ReadAny(table + 4, &rows) || rows > 1000) return n;
+    for (std::int32_t i = 0; i < rows; ++i) {
+        const std::uintptr_t row = table + 8 + 0x10 * static_cast<std::uintptr_t>(i);
+        if (SaveBit(kBonusBits, ReadAt<std::uint8_t>(row)))
+            n += (ReadAt<std::uint16_t>(row + 8) == item) + (ReadAt<std::uint16_t>(row + 0xA) == item);
+    }
+    return n;
+}
+
+// Friend: a bonus the host has and we don't, for a fight or mission we missed (TODO 5.56); true if one was given. The game
+// keeps a bit per id, so none comes twice, whoever gives it first. A row names its character (+1), and the prologue's bosses
+// name Roxas (14): with Sora (1) here the game would put that max HP in a sheet it drops at once, so those rows name our own
+// player for the call.
+bool GiveBonus() {
+    bool known[256] = {};
+    std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead), sheet = 0;
+    std::int32_t who = 0;
+    if (!g_giveBonus || !TableIds<std::uint8_t>(kBonusTable, 0x10, known) || !sora ||
+        !ReadAny(sora + game::kActorStats, &sheet) || !sheet || !ReadAny(sheet + game::kSheetChar, &who) || (who != 1 && who != 14))
+        return false;
+    for (std::uint32_t id = 0; id < kBonusSize * 8; ++id) {
+        if (!known[id] || !Has(g_hostBlock + kBonusInBlock, id) || SaveBit(kBonusBits, id)) continue;
+        const std::uintptr_t table = ReadExe<std::uintptr_t>(kBonusTable);
+        const std::int32_t rows = ReadAt<std::int32_t>(table + 4);
+        const auto name = [&](std::int32_t from, std::int32_t to) {  // no id has rows for both
+            bool any = false;
+            for (std::int32_t i = 0; i < rows; ++i) {
+                auto* row = reinterpret_cast<std::uint8_t*>(table + 8 + 0x10 * static_cast<std::uintptr_t>(i));
+                if (row[0] != id || row[1] != from) continue;
+                row[1] = static_cast<std::uint8_t>(to);
+                any = true;
+            }
+            return any;
+        };
+        const std::int32_t me = who, other = 15 - who;
+        const bool theirs = name(other, me);
+        g_giveBonus(id);
+        if (theirs) name(me, other);
+        Log("story sync: bonus %u of a fight or mission we missed is ours (TODO 5.56)", id);
+        return true;
+    }
+    return false;
+}
+
+// Friend: the rewards of the story flags in our save that the host has and we never had (TODO 5.56). Only in a quiet room:
+// no scene, menu, forced fight or room change, none for kSettledFrames, as our own game may be about to give the same one.
+// A Continue takes them back with our save; the next room gives them again.
+// shortcut: an item that comes more than once (a boost, an Orichalcum+, a Lost Illusion) only if we never had any: the save
+// keeps no count of those given. Upgrade if a player misses one.
+void GiveStory() {
+    static std::uint64_t unsettled = 0;
+    if (!g_storyDue || !MayGive() || FollowNotSafeNow() || FollowOwesReload() || SceneSyncMissionRunning() ||
+        ReadExe<std::uint32_t>(game::kBattle) == 2) {
+        unsettled = g_frame;
+        return;
+    }
+    if (g_frame - unsettled < kSettledFrames || !g_haveHost || GetTickCount64() - g_hostAt >= kFreshMs || g_leftToLoad ||
+        CompareFlags().ours > kExtraFlags || !SceneSyncHudTakesBar())
+        return;
+    g_storyDue = false;
+    std::uint16_t items[kGiftCount], got[kGiftCount];
+    GiftItems(items);
+    int given = 0;
+    for (int i = 0; i < kGiftCount; ++i) {
+        const Gift& gift = kGifts[i];
+        const int host = g_hostBlock[kGiftsInBlock + i], ours = items[i] ? Held(items[i], false) : -1;
+        if (!host || ours < 0 || !StoryFlag(gift.flag)) continue;
+        if (ItemType(items[i]) == kMagicType ? ours >= host || ours >= MagicDue(items[i], items) : ours > 0) continue;
+        if (SceneSyncRoomGives(gift.row)) continue;  // this room's own scene still has it to give
+        const bool added = GiveItem(items[i]);
+        static int logged = 0;
+        if (logged++ < 200)
+            Log("story sync: item 0x%X of the story (flag 0x%04X, reward %u), which we missed, %s (TODO 5.56)", items[i],
+                gift.flag, gift.row, added ? "is ours" : "did NOT fit");
+        if (added) got[given++] = items[i];
+    }
+    g_given += given;
+    if (given <= kMaxNewChests) {
+        for (int i = 0; i < given; ++i) ShowItem(got[i]);
+    } else if (g_infoBar) {
+        static std::uint8_t text[64];
+        char line[64];
+        std::snprintf(line, sizeof(line), "You got %d items you missed in the story.", given);
+        LinkMenuEncode(line, text, sizeof(text));
+        g_infoBar(text);
+    }
+    if (given || GiveBonus()) {  // the bonuses after the items, one at a time: each has its own windows
+        g_storyDue = true;
+        unsettled = g_frame;
+    }
+}
+
 // A standing crown whose piece the other player just took goes as if our Sora had touched it: message, burst, gone (your
 // pick 2026-12-23, TODO 5.43). The game itself looks at the piece's bit only when it places the crown (F1511).
 void __fastcall HookCrownUpdate(std::uintptr_t cls, std::uintptr_t crown) {
@@ -950,10 +1136,49 @@ void SharePieces() {
     lastLacks = lacks;
 }
 
-// Friend: the flags our own game set since the last look. Not across a save load (StorySyncOnLeave) or our own copy.
+// Who is in each world's party: 3 bits a world, Donald, Goofy and the world's ally.
+std::uint64_t Members(const std::uint8_t* party) {
+    std::uint64_t bits = 0;
+    for (std::uint32_t i = 0; i < kPartySize; ++i)
+        if (const int m = party[i] & 0x1F; i % 4 && m >= 1 && m <= 3) bits |= 1ull << (i / 4 * 3 + m - 1);
+    return bits;
+}
+
+// The party of each world where the host has somebody we lack: his scene was the host's alone (TODO 5.56). After our story
+// copy, so that load brings him. Not soon after our own game changed a party: the block may be from before the scene that
+// took him from us; a later load looks again.
+// shortcut: nobody is taken away: leaving, the game puts his armor and accessories in the bag, and we wouldn't. Upgrade if
+// a run shows an ally who should have left.
+void TakeParty() {
+    const std::uint8_t* host = g_hostBlock + kPartyInBlock;
+    std::uint8_t* ours = Party();
+    const std::uint64_t lacks = Members(host) & ~Members(ours);
+    if (lacks && g_partyAt && GetTickCount64() - g_partyAt < kPartyWaitMs) {
+        static int logged = 0;
+        if (logged++ < 20) Log("story sync: the host's party has somebody ours just changed without: a later load looks again");
+        return;
+    }
+    for (std::uint32_t w = 0; w < kPartySize / 4; ++w) {
+        const std::uint8_t *from = host + 4 * w, *was = ours + 4 * w;
+        bool known = (from[0] & 0x1F) == 0;  // an old co-op save can hold a second Sora in it (F117)
+        for (int k = 1; k < 4; ++k) known &= (from[k] & 0x1F) == kNoMember || ((from[k] & 0x1F) >= 1 && (from[k] & 0x1F) <= 3);
+        if (!known || !(lacks >> (3 * w) & 7)) continue;
+        Log("story sync: world %02X's party was %02X %02X %02X %02X, the host's is %02X %02X %02X %02X: ours now (TODO 5.56)", w,
+            was[0], was[1], was[2], was[3], from[0], from[1], from[2], from[3]);
+        for (int k = 0; k < 4; ++k) ours[4 * w + k] = from[k] & 0x9F;  // the game's own mask: 0x80 = can't be swapped out
+    }
+}
+
+// Friend: the flags our own game set since the last look, and when it last changed a party. Not across a save load
+// (StorySyncOnLeave) or our own copy.
 void NoteGains() {
     const std::uint8_t* now = reinterpret_cast<const std::uint8_t*>(Save() + kFlagsOffset);
     const ULONGLONG t = GetTickCount64();
+    static std::uint64_t members = 0;
+    const std::uint64_t with = Members(Party());
+    if (!g_flagsSeenValid) g_partyAt = 0;
+    else if (with != members) g_partyAt = t;
+    members = with;
     if (!g_flagsSeenValid || t - g_gainedAt >= kAheadMs) std::memset(g_gained, 0, kFlagsSize);
     for (std::uint32_t i = 0; g_flagsSeenValid && i < kFlagsSize; ++i) {
         const std::uint8_t set = static_cast<std::uint8_t>(now[i] & ~g_flagsSeen[i]);
@@ -1081,6 +1306,7 @@ void DropChests() {
 void __fastcall HookCommitLocation(void* packet) {
     if (g_on && !g_host && CoopActive()) {
         __try {
+            g_storyDue = true;
             if (g_leftToLoad) g_flagsSeenValid = false;  // another save: its flags aren't our game's progress
             NoteGains();
             if (g_leftToLoad || SavePutBack()) DropChests();  // before OweLate below
@@ -1148,6 +1374,7 @@ void __fastcall HookCommitLocation(void* packet) {
                     Log("story sync: %d Gummi mission mark(s) of the host's added to our save", marks);
                 for (int i = 0; i < g_mineCount; ++i) MarkChest(g_mine[i].bit);  // not in the host's block yet
                 ShutUngiven();
+                TakeParty();
                 std::memcpy(g_flagsSeen, reinterpret_cast<const void*>(Save() + kFlagsOffset), kFlagsSize);
                 g_gainedAt = 0;  // the host's flags, not our game's
                 ++g_copies;
@@ -1262,6 +1489,10 @@ void StorySyncInit(bool host) {
         g_mapCheck = reinterpret_cast<PFN_MapCheck>(ExeBase() + kMapCheck);
     else
         Log("story sync: the map check's bytes differ (different game build?): a map we're given shows from the next room on");
+    if (bytesMatch(kGiveBonus, kGiveBonusBytes, sizeof(kGiveBonusBytes)))
+        g_giveBonus = reinterpret_cast<PFN_GiveBonus>(ExeBase() + kGiveBonus);
+    else
+        Log("story sync: the bonus's bytes differ (different game build?): bonuses of fights we missed aren't given");
     if (bytesMatch(kItemWindow, kItemWindowBytes, sizeof(kItemWindowBytes)) &&
         bytesMatch(kIconLoad, kIconLoadBytes, sizeof(kIconLoadBytes)) && g_itemRecord &&
         LinkMenuOn()) {  // it checked the message lookup's bytes and hooked it before us
@@ -1304,6 +1535,7 @@ void StorySyncFrame() {
         } else {
             GiveOwed();
             GiveLate();
+            GiveStory();
             ResendMine();
             SharePieces();
             if (g_frame % kCompareFrames == 0 && InRoom() && !g_leftToLoad) NoteGains();

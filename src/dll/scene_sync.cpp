@@ -97,6 +97,7 @@ namespace {
 
 constexpr std::uintptr_t kSettings = 0x2AE6ED0;  // area settings: 16 x 0x60 {i32 id, i32 group, .., +0x10 event}
 constexpr int kSettingsCount = 16, kSettingsSize = 0x60, kSettingsEvent = 0x10;
+constexpr int kSettingsGives = 0x18, kSettingsRows = 0x20;  // s32 count; ptr to that many u32 treasure rows (exe+0x3F61A0)
 // Group object: +4 flags (bit 0 done), +8 descriptor (u8 type, u16 id @2, u32 settings @0x1C), +0x10 first box.
 constexpr std::uintptr_t kGroupFlags = 4, kGroupDesc = 8, kGroupBoxes = 0x10;
 constexpr std::uint8_t kTypeEvent = 3, kTypeDoor = 1;
@@ -1364,6 +1365,19 @@ bool SceneSyncHasJump(std::int32_t id) {
         std::int32_t entry = 0, group = 0;
         std::uintptr_t e = ExeBase() + kSettings + i * kSettingsSize;
         if (ReadAny(e, &entry) && ReadAny(e + 4, &group) && entry == id && group == -1) return true;
+    }
+    return false;
+}
+
+bool SceneSyncRoomGives(std::uint32_t row) {
+    for (int i = 0; i < kSettingsCount; ++i) {
+        const std::uintptr_t e = ExeBase() + kSettings + i * kSettingsSize;
+        std::int32_t id = -1, count = 0;
+        std::uintptr_t rows = 0;
+        if (!ReadAny(e, &id) || id < 0 || !ReadAny(e + kSettingsGives, &count) || !ReadAny(e + kSettingsRows, &rows) || !rows)
+            continue;
+        for (std::int32_t n = 0; n < count && n < 64; ++n)
+            if (std::uint32_t r = 0; ReadAny(rows + 4 * static_cast<std::uintptr_t>(n), &r) && r == row) return true;
     }
     return false;
 }
