@@ -1551,6 +1551,8 @@ std::uintptr_t HandleToPtr(std::uint32_t handle) {
 // Our own game's reaction to a hit right after a replayed one is the same attack seen late: not played. It is
 // stopped by marking that hit's reaction done (hit +0x18 bit 0, which exe+0x3D2FE0 checks first) once its apply ran:
 // a local hit reaches exe+0x3D2FE0 without the player class's +0xC8 entry (bench, hooking that never fired).
+// Since TODO 1.495 an own hit that the host's game decides plays none at all (`waits` in HookApplyHit): the rules on time
+// below are for the rest (no HP, a pull, our own game's enemies).
 // The knockback values come from the attack object, which only the host's game has: the two functions that read
 // it answer with the host's values while we play the reaction.
 using PFN_HitSpeed = float(__fastcall*)(void* hit);
@@ -1925,6 +1927,15 @@ void QuietHeldCopyHit(std::uintptr_t v, std::uintptr_t h) {
     }
 }
 
+// A hit the host sends when it lands on the friend's Sora: not applied yet, takes HP (stat 0), no heal (attack kind 5-6).
+// The friend's game asks it of its own copy of that hit (TODO 1.495).
+bool HitIsSent(std::uintptr_t h) {
+    const std::uintptr_t attack = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x20));
+    return !(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2) && *reinterpret_cast<const std::uint8_t*>(h + 0x25) == 0 &&
+           *reinterpret_cast<const std::int32_t*>(h + 0x28) > 0 && attack &&
+           static_cast<std::uint8_t>(*reinterpret_cast<const std::uint8_t*>(attack + 4) - 5) >= 2;
+}
+
 // TODO 1.75-1.77: the game's hit apply on the copy in our game (host). The copy has its own stat sheet from the
 // friend's record (copy_sheet.cpp, TODO 3.16), but the game's survive rules also read states that live only in the
 // friend's game (its Limit, invincibility after a hit, its reaction). The raw damage and the hit's details go to the
@@ -1946,7 +1957,9 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     // game's hit by a host enemy would cut the held motion here only (Thresholder's RC, two PCs 2026-11-01 18:51:28).
     // TODO 1.318: our own Xemnas's hits in his shared desperation move are ours: the host's game never lands them on
     // the copy (F986), so they count here (g_ownMoveHit) and aren't held for the host's game.
-    bool held = false, moveHit = false, answer = false;
+    // TODO 1.495: our own game's hit by an enemy the host runs costs no HP, so it plays no stagger either: the host's hit
+    // brings both, or neither. Not a pull: it needs the attack itself, which the host's hit can't bring.
+    bool held = false, moveHit = false, answer = false, waits = false;
     if (own && !AvatarLinkIsHost()) {
         __try {
             std::uint16_t inst = 0;
@@ -1955,6 +1968,9 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
             held = !moveHit && GrabSyncOurSoraHeld() && attacker && WorldSyncBoundTo(attacker, &inst) != 0;
             // The host sends only hits that take HP, and an NPC's answer to our RC takes none: ours plays (TODO 1.445).
             answer = ReactionSyncAnswersUs(attacker);
+            waits = !held && !moveHit && !answer && attacker && WorldSyncBoundTo(attacker, &inst) != 0 &&
+                    !ReactionSyncOwnBrain(attacker) && WorldSyncDropsOurHits(v) && HitIsSent(h) &&
+                    *reinterpret_cast<const std::uint8_t*>(h + 0x26) != game::kReactionPull;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
@@ -1965,15 +1981,17 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     const bool downed = own && DownedBlocksMotion(v);
     const std::uint64_t hitMs = GetTickCount64();
     // An own hit with no reaction (+0x26 is 0 after our states: Sephiroth's strike out of its RC, F1263) played none,
-    // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11).
-    const bool reacts = own && h && *reinterpret_cast<const std::uint8_t*>(h + 0x26) != 0;
+    // so the host's hit it meets still plays its own (TODO 1.394, your pick 2026-12-11). Nor did the same attack's second
+    // touch: the game records it with +0x18 bits 0 and 1 set, no reaction and no HP (exe+0x3D23C0; TODO 1.495).
+    const bool reacts = own && h && *reinterpret_cast<const std::uint8_t*>(h + 0x26) != 0 &&
+                        !(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 3);
     // Right after a replayed one it isn't played either (below), so the host's next hit still is (TODO 1.459).
     const std::uint64_t since = hitMs - g_lastReplayMs;
     const bool afterReplay = own && !AvatarLinkIsHost() && g_lastReplayMs && since < kOwnHitAfterMs;
     // One that takes no HP stands for none: the host sends only hits that do.
-    if (own && !held && !pressed && !downed && !afterReplay && reacts && *reinterpret_cast<const std::int32_t*>(h + 0x28) > 0)
+    if (own && !held && !waits && !pressed && !downed && !afterReplay && reacts && *reinterpret_cast<const std::int32_t*>(h + 0x28) > 0)
         NoteOwnPlayed(hitMs, *reinterpret_cast<const std::uint8_t*>(h + 0x27));
-    if (own && !held && !AvatarLinkIsHost()) {
+    if (own && !held && !waits && !AvatarLinkIsHost()) {
         __try {
             if (g_ownHitNoteCount == 8) {  // full: the oldest goes
                 std::memmove(g_ownHitNotes, g_ownHitNotes + 1, 7 * sizeof(OwnHitNote));
@@ -1992,9 +2010,8 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     if (g_forwardHits && g_active && v && (v == g_clone || standIn) && !WorldSyncHostPresent()) {
         __try {
             std::uintptr_t attack = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x20));
-            // Not yet applied, HP, and not an attack kind 5-6 (the game's heal path).
-            if (!(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 2) && *reinterpret_cast<const std::uint8_t*>(h + 0x25) == 0 &&
-                attack && static_cast<std::uint8_t>(*reinterpret_cast<const std::uint8_t*>(attack + 4) - 5) >= 2) {
+            send = HitIsSent(h);
+            if (send) {
                 raw = *reinterpret_cast<const std::int32_t*>(h + 0x28);
                 info = kHitInfoValid | *reinterpret_cast<const std::uint8_t*>(h + 0x25) |
                        (static_cast<std::uint32_t>(*reinterpret_cast<const std::uint8_t*>(h + 0x26)) << 8) |
@@ -2003,8 +2020,7 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
                 std::uintptr_t attacker = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10));
                 if (attacker && (*reinterpret_cast<const std::uint32_t*>(attacker + 0x6C8) & 0x80)) info |= kHitInfoAttackerFlag;
                 if (standIn) info |= kHitInfoOnMickey;
-                send = raw > 0;
-                if (send) ReadHitShape(h, shape);
+                ReadHitShape(h, shape);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             send = false;
@@ -2086,7 +2102,7 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
     }
     // Our own game's hit on our Sora right after we played the host's one: the same attack seen late, no second
     // reaction (see "Reaction replay").
-    if (own && !AvatarLinkIsHost() && (held || pressed || afterReplay)) {
+    if (own && !AvatarLinkIsHost() && (held || waits || pressed || afterReplay)) {
         __try {
             if (!(*reinterpret_cast<const std::uint32_t*>(h + 0x18) & 1)) {
                 *reinterpret_cast<std::uint32_t*>(h + 0x18) |= 1;
@@ -2104,7 +2120,13 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
                 } else if (held)
                     Log("hit reaction: our own game's hit while the host's script holds our Sora: not played (the "
                         "host's game decides)");
-                else if (pressed)
+                else if (waits) {
+                    // no HP and no reaction left in it: exe+0x3D60C0 then doesn't shake our gauge either
+                    *reinterpret_cast<std::uint8_t*>(h + 0x26) = 0;
+                    *reinterpret_cast<std::int32_t*>(h + 0x28) = 0;
+                    Log("hit reaction: our own game's hit by our %s: no stagger, it waits for the host's hit (TODO 1.495)",
+                        ModelOf(HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10))));
+                } else if (pressed)
                     Log("hit reaction: our own game's hit right after our RC press: not played (the press came first)");
                 else
                     Log("hit reaction: our own game's reaction %llu ms after a replayed one: not played (the same "
@@ -2118,8 +2140,9 @@ void __fastcall HookApplyHit(void* victim, void* hit) {
 // The game's rules for a hit on our Sora (exe+0x3D60C0 and exe+0x3D3BA0, VERIFIED_OFFSETS Leads), run on a hit
 // the host's game sent us (TODO 1.75-1.77): our Sora's protection (its Limit, invincibility after a hit, ...) drops
 // it; Second Chance / Once More / our states keep a lethal one at 1 HP; some states make it 1 damage.
-// Returns the damage left (0 = none) and what changed it in `why`. `reactionBefore`: our Sora was in a hit reaction
-// just before our own game's hit of the same attack (1 / 0), or -1 = no such hit, ask now.
+// Returns the damage left (0 = kept at 1 HP: its stagger alone; -1 = no hit at all) and what changed it in `why`.
+// `reactionBefore`: our Sora was in a hit reaction just before our own game's hit of the same attack (1 / 0), or -1 = no
+// such hit, ask now.
 int OurHitRules(std::uintptr_t sora, int damage, std::uint32_t info, int reactionBefore, char* why, int whyLen) {
     why[0] = 0;
     auto u32 = [sora](std::uintptr_t off) { return *reinterpret_cast<const std::uint32_t*>(sora + off); };
@@ -2136,7 +2159,7 @@ int OurHitRules(std::uintptr_t sora, int damage, std::uint32_t info, int reactio
                       b9b8 ? "+0x9B8 bit 2 " : "", flags ? "a can't-be-hit state " : "", b126 ? "+0x126 bit 0 " : "",
                       timer ? "invincibility timer " : "", !flags && !b126 && !timer && !b9b8 ? "other (event?) " : "",
                       u32(0x120), u32(0x18C), u32(0x9B8), *reinterpret_cast<const float*>(sora + 0xD70), status);
-        return 0;
+        return -1;
     }
     bool valid = (info & kHitInfoValid) != 0;
     int stat = valid ? static_cast<int>(info & 0xFF) : 0;
@@ -3227,6 +3250,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
             if (a == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead)) {
                 std::uint64_t now = GetTickCount64(), wait = static_cast<std::uint64_t>(AvatarLinkInterpMs());
                 int kept = 0;
+                bool staggers = false;  // one of these just queued a stagger: the next hit finds our Sora in it (Once More)
                 for (int i = 0; i < g_pendingCount; ++i) {
                     // Not yet: our copy of the host's enemy reaches this hit on our screen after the playback delay.
                     if (now - g_pendingArrived[i] < wait) {
@@ -3282,16 +3306,19 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                         g_ownHitNotes[keptNotes++] = note;
                     }
                     g_ownHitNoteCount = keptNotes;
+                    if (reactionBefore < 0 && staggers) reactionBefore = 1;
                     char why[320];
                     int damage = OurHitRules(a, g_pendingDamage[i], static_cast<std::uint32_t>(g_pendingInfo[i]),
                                              reactionBefore, why, sizeof(why));
                     if (why[0]) Log("the peer's hit (-%d) on our Sora: %s", g_pendingDamage[i], why);
-                    if (damage <= 0) continue;
+                    if (damage < 0) continue;
                     g_pendingDamage[i] = damage;
                     // Mickey flinches like Sora: the replay's reaction (exe+0x3D2FE0) is the game's general one, and a
                     // real hit on a real Mickey plays it too (his motion 12, bench `mickey_real`).
                     QueueReaction(damage, static_cast<std::uint32_t>(g_pendingInfo[i]), g_pendingShape[i],
                                   g_pendingMark[i]);
+                    staggers |= (g_pendingInfo[i] & 0xFF00) != 0;
+                    if (!damage) continue;  // our own game's hit no longer plays that stagger (TODO 1.495)
                     int hp = 0;
                     if (GodHit(actor, g_pendingReact[i], &hp, g_pendingDamage[i])) {
                         Log("the peer's hit (-%d) on our Sora: god mode, HP %d", g_pendingDamage[i], hp);
@@ -4031,16 +4058,6 @@ live::Held PuppetCloneHeld() {
 
 // CloneAlive's checks without its frame stamp: the copy for an effect drawn at it while the game holds its update for a
 // few frames (a clash, TODO 1.388 / 1.402); the handle and the class prove the slot still holds a player.
-// Friend (TODO 1.489): our game played a flinch the host's hasn't answered yet: true, and used up.
-bool PuppetTakeOwnFlinch() {
-    for (OwnPlayed& own : g_ownPlayed) {
-        if (own.kind != kHitFlinch || !own.ms || own.ms + kOwnHitBeforeMs < GetTickCount64()) continue;
-        own.ms = 0;
-        return true;
-    }
-    return false;
-}
-
 std::uintptr_t PuppetCopyDrawn() {
     if (!g_enabled || !g_clone || g_clone == g_removed) return 0;
     if (*reinterpret_cast<const volatile std::uint16_t*>(ExeBase() + game::kNow) != g_cloneRoom) return 0;

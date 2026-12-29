@@ -2729,13 +2729,12 @@ void PlayHitOnUs(const Event& e) {
 
 // Friend: the rest of a block that only the host's game saw (exe+0x3D61D0 does it with the spark, L2594): our Sora turns to
 // the attack, is pushed off it, recoils and can't be hit for 80 frames. Only while it still plays the guard it blocked
-// with, or a flinch of our own game's (that strike reached our Sora here just after its guard; the host's game decides):
-// nothing the player started since is cut.
+// with (a strike that reached our Sora here just after it cuts nothing, TODO 1.495): nothing the player started since is cut.
 void BlockRecoil(std::uintptr_t sora, const Event& e) {
     const std::uintptr_t exe = ExeBase(), motions = sora + game::kActorMotCtrl;
     const int now = ReadAt<std::int32_t>(sora + game::kActorMotion);
     // A swing that clashed recoils too in the game (F1716), but a push 0.2 s late would cut the combo: only a guard here.
-    if ((!(e.hitC && now == e.motion) && !PuppetTakeOwnFlinch()) ||
+    if (!(e.hitC && now == e.motion) ||
         reinterpret_cast<int(__fastcall*)(std::uintptr_t, int)>(exe + game::kFindMotion)(motions, kBlockRecoil) < 0) {
         Log("motion mirror: a block only the host's game saw: no recoil, our Sora plays %d now (it blocked with %d, %s)", now, e.motion, e.hitC ? "a guard" : "a swing");
         return;
