@@ -2017,7 +2017,10 @@ void Apply(const Event& e) {
                 float v[4];
                 std::memcpy(v, e.v, sizeof(v));
                 reinterpret_cast<PFN_Vec>(exe + game::kPlace)(sora, v);
-                if (!PuppetOurLimitRunning()) IdleUnlessCarpet(sora, "our Sora placed in the changed arena");
+                if (PuppetOurLimitRunning()) break;
+                IdleUnlessCarpet(sora, "our Sora placed in the changed arena");
+                // In the air as it was placed: the idle action leaves the jump or fall pose on (TODO 1.482).
+                if (const auto m = ReadAt<std::int32_t>(sora + game::kActorMotion); m == 3 || m == 4) PuppetSetMotion(sora, 0);
                 break;
             }
             case kOpAttach: {
