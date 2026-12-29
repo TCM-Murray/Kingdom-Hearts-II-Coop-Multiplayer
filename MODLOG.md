@@ -7666,3 +7666,4 @@ You: "build those three fixes, including the save backup, and run this list of b
   - *Refused presses, our own Host logs:* 17 of 104 (12-27) and 9 of 175 (12-24); which were double presses: not checked.
   - *By reckoning, not measured:* a block counts only if pressed one round trip + 2 playback delays before the picture (about 0.31 s for them, 0.15 s on our link); an enemy flinches one round trip + 1 delay after the Client's hit (about 0.26 s).
   - *Proposed order:* the flinch at once, with an attack that flinch cut short no longer hitting (alone it would look worse: an enemy flinches and still hits); RCs at the press; rides. Rollback stays ruled out.
+  - *Your answer:* the exception is made for the flinch alone, once `0.1.2` is released (TODO 1.529, DECISIONS). RCs and rides stay under 'After the Alpha'. Next TODO number 1.530.
