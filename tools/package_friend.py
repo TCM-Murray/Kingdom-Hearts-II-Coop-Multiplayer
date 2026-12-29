@@ -194,7 +194,8 @@ Known limits
   only, or look different for the Client.
 - If the camera ever stops following you, walk away or change rooms: that frees it.
 - If one game closes, the other waits on "Connection lost": when that player loads
-  LOAD (CO-OP) again, co-op goes on. Over Steam, a Client who restarted the game must use
+  LOAD (CO-OP) again, co-op goes on (in a boss fight, a Client who comes back waits outside
+  until the next try or the fight's end). Over Steam, a Client who restarted the game must use
   Join Game again first, on the title screen. Or pick Continue Alone.
 
 New in this version
@@ -204,7 +205,8 @@ What's new:
 - Each player has their own Reflect, and standing inside the other's protects you too. Before, one
   Reflect protected both, however far apart, and a second one ended the first.
 - Xaldin: both players can Jump at the same time, each with their own Jumps.
-- Final ship fight: the Client has its own bike, and its shots do damage.
+- Final ship fight: the Client has its own bike, and its shots do damage (not yet seen on the
+  dragon).
 - The Client gets the story's items, Drive Forms, magic, bonuses and party members it missed (in
   a menu or on an older save) in the next quiet room.
 - A Client who arrives (or comes back) in the middle of a boss fight waits outside until the next
@@ -239,13 +241,15 @@ Fights:
 - Fights that count hits (the first Dusks, Hades, the undead pirates) count both players' hits.
 - The Client no longer staggers without losing HP, and the Client's blocks show their spark in
   both games and push the Client back.
-- Fights, rides and Gummi missions start at about the same time for both, also on a slow
-  connection.
+- Rooms, fights and rides start at about the same time for both, also on a slow connection. A
+  Gummi mission can still start later for the Client, and then some enemies the Host destroys
+  stay on the Client's screen.
+- Oogie Boogie and Armored Xemnas can no longer start below the floor on the Client's screen.
 - Absent Silhouettes: the Client can examine the portal alone; Marluxia's number shows over both
   players; Zexion's book is only on the trapped player's menu.
 - The Client's Rising Sun follow-up works when the first strike defeats the knight.
 - Enemies stand still for the Client too during the Host's Limits, Trinity no longer covers the
-  other player's screen, and Jack Sparrow's and Riku's Limits show on it.
+  other player's screen, and Jack Sparrow's Limit shows on it (Riku's should too: not tried yet).
 - Light Cycle: enemies rarely jump back on a slow connection, and getting up at the wall doesn't
   put you down again.
 - The victory camera (not after a boss) first shows the same fighter in both games; the
@@ -254,7 +258,8 @@ Fights:
 Other:
 - World Map: after a world both ships arrive side by side, and the other ship's Dash shows its
   light.
-- Gummi missions: large enemies no longer disappear for the Client, and both see all of the lasers.
+- Gummi missions: large enemies no longer disappear for the Client, and it sees all of the
+  Host's lasers.
 - When both games are the Host, or a co-op save can't be used, the screen says so.
 - The crash log is written in full even if the graphics driver no longer answers.
 

@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player (the Client, in the game's own messages) plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status: Alpha, version `0.1.1`.** Running second internal playthrough. Expect bugs, and save often.
+**Status: Alpha, version `0.1.2`.** Running second internal playthrough. Expect bugs, and save often.
 
 **[Download](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/releases)** · [Install and play](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [Videos](#videos)
 
@@ -30,7 +30,8 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host pl
 ## What doesn't yet
 - Atlantica: each player sings their own song and doesn't see the other's presses; the host's result decides for both. Pauses, Retry and endings stay together (tested with two copies of the game on one PC). The plan for one shared song is in [`docs/ATLANTICA_COOP.md`](docs/ATLANTICA_COOP.md).
 - On rides the second player still looks like Sora, in both games: Agrabah's carpet (the Genie Jafar fight too), the Light Cycle, the last ship fight before Final Xemnas, and "A Windsday Tale" in the 100 Acre Wood. Planned for after the Alpha.
-- In that last ship fight, the second player's attacks don't hurt the dragon yet: the host finishes it for both. The second player's side of its later parts is little tested.
+- That last ship fight is little tested for the second player. It now has its own bike and its shots hurt the Heartless there, but nobody has yet seen them hurt the dragon, or played the fight to its end that way.
+- A Gummi mission can start a second or two later for the second player; some enemies the host destroys then stay on their screen.
 - Both players can't be in the same Drive Form, and only some go together: Valor with Wisdom, or Limit Form with any other. The game refuses the rest on purpose.
 - Some special parts of a few bosses, mostly the Data Organization, work for the host only or look different for the second player.
 - Some particles are still missing in the second player's game, like a few Limits' effects.
@@ -86,13 +87,13 @@ There is no Join Game here: once the Host is in their game, the Client picks **L
 - **Mods Manager says *mod.yml is missing*:** this repository doesn't install by its name yet (planned). Use `KH2-Coop.zip`, as in [Install](#install-or-update-both-pcs), not GitHub's "Source code" zip.
 - **No LOAD (CO-OP) label on the title screen:** check that Panacea is installed, that KH2 Coop is ticked and at the top of Mods Manager's list, then click **Build**.
 - **The game closes right after starting:** it was started from its .exe. Start it from Steam or Mods Manager.
-- **LOAD (CO-OP) does nothing:** the co-op save file is damaged or comes from another Steam account. Put your own backup in its place, or move it out of the `KH2 Coop` folder in Documents to start with an empty list.
+- **LOAD (CO-OP) says the co-op save can't be used:** the file is damaged or comes from another Steam account. Put the backup it names, or your own, in its place, or move it out of the `KH2 Coop` folder in Documents to start with an empty list.
 - **The other player never appears:** press F3 on both PCs, it names the reason. Most often one PC has another version or skipped the **Build**. Over Steam, the Client uses Join Game on the title screen, before loading a save: loading first makes that PC a Host too. If the INFO bar says *Restart the game to join as the Client*, close the game and start again. Over Radmin VPN or a local network, check `LOCAL_IP`, the firewall, and that `JOIN_CODE` is the same on both PCs (an update leaves it empty).
 - **The Client shows as Sora, not Roxas:** Roxas's files didn't get into the game. Click **Build** again, and check that KH2's game files were extracted in Mods Manager's setup wizard.
 - **The INFO bar says *The other PC has a different mod version.*** Install the same `KH2-Coop.zip` on both PCs and click **Build** on both. F3 then shows both build numbers.
 - **The INFO bar says *Settings differ between the two PCs.*** Install the same `KH2-Coop.zip` on both PCs. If there is a `kh2coop.ini` next to the game's .exe, delete it: it wins over the mod's own.
 - **In Gummi missions, a weapon's glow floats behind your ship:** the game itself does this at 120 FPS on fast routes, with or without the mod. Set 60 FPS in the game's settings if it bothers you.
-- **The connection drops** (a game closes or crashes, or the network goes): after 3 seconds, the other game pauses on a **Connection lost. Reconnecting...** screen. Leave it open to wait: once the other player is back through LOAD (CO-OP), co-op resumes by itself. **Over Steam, a Client who restarted the game must use Join Game again first,** on the title screen. Or pick one of the choices offered.
+- **The connection drops** (a game closes or crashes, or the network goes): after 3 seconds, the other game pauses on a **Connection lost. Reconnecting...** screen. Leave it open to wait: once the other player is back through LOAD (CO-OP), co-op resumes by itself (in a boss fight, a Client who comes back waits outside until the next try or the end of the fight). **Over Steam, a Client who restarted the game must use Join Game again first,** on the title screen. Or pick one of the choices offered.
 
 ### Reporting a problem
 Open an [issue](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/issues): what happened, in which room, whether it was the Host or the Client, and the build number F3 shows. `Send logs.bat`, in `<OpenKH folder>\mods\kh2\KH2-Coop`, zips the last 12 hours' logs onto your Desktop. Run it before the next Build, which deletes them. **Don't post that zip in public:** it holds both players' Steam names and IDs, your Windows user name and, without Steam, IP addresses. Say in the issue that you have it, and you'll be told how to send it privately.
@@ -114,8 +115,8 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 90 | 11 | 0 |
-| P1 (changes what happens) | 273 | 97 | 17 |
-| P2 (looks or sounds, or rare) | 105 | 48 | 67 |
+| P1 (changes what happens) | 277 | 94 | 17 |
+| P2 (looks or sounds, or rare) | 109 | 44 | 67 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -134,9 +135,9 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | 7 | Disney Castle (Minnie's escort) | ✅ story played | ✅ story played |
 | 8 | Timeless River (the Windows of Time, Pete) | ✅ story played | ✅ story played |
 | 9 | Port Royal 1 (Barbossa) | ✅ story played | ✅ story played |
-| 10 | Agrabah 1 (Volcanic Lord and Blizzard Lord) | ✅ story played | ⬜ not tried |
+| 10 | Agrabah 1 (Volcanic Lord and Blizzard Lord) | ✅ story played | ✅ story played |
 | 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played | ✅ story played |
-| 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played | ⬜ not tried |
+| 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played | 🟡 partly |
 | | **Twilight Town 2 to the 1000 Heartless** | | |
 | 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played | ⬜ not tried |
 | 14 | Hollow Bastion 2 (Demyx, after Space Paranoids 1) | ✅ story played | ⬜ not tried |
@@ -158,7 +159,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | 28 | Final fights | ✅ story played | ⬜ not tried |
 | | **Optional** | | |
 | — | Atlantica (songs) | 🟡 each player sings their own (5.27) | ⬜ not tried |
-| — | World Map and Gummi Ship | 🟡 World Map works; Gummi missions flown together, but rough | ✅ Gummi Ship Missions work. |
+| — | World Map and Gummi Ship | 🟡 World Map works; Gummi missions flown together, but rough | ✅ Gummi Ship Missions work, but one can start late for the Client (5.64). |
 | | **Data Organization (Final Mix, optional)** | | |
 | — | Data Xemnas | ✅ played | ⬜ not tried |
 | — | Data Xigbar | ✅ played | ⬜ not tried |
