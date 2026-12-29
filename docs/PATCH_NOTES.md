@@ -21,7 +21,7 @@ These fixes were tested with two copies of the game on one PC. A few couldn't be
 - **Donald and Goofy:** The game no longer crashes when you close a menu that was open while the other player used a Drive Form and then changed back or left the room. <!-- 1.509, bench; GitHub issue 11 -->
 - **Summons:** A cutscene that starts while the other player has a summon out no longer crashes the game. <!-- 1.505, bench; GitHub issue 11 -->
 - **Talking to people:** The Client's game no longer crashes when the person it talks to has already left in the Host's game. <!-- 1.504, bench; GitHub issue 11 -->
-- **Arriving in the middle of a boss fight:** The Client now waits outside, with a line on screen, and comes in at the Host's next try or once the fight is over. Before, it could stand in the fight unable to move. The same goes for a Client who comes back after Continue Alone or a crash: the Host's fight no longer starts over. <!-- 1.493, bench; the second half waits for the owner's word; GitHub issue 11 -->
+- **Arriving in the middle of a boss fight:** The Client now waits outside, with a line on screen, and comes in at the Host's next try or once the fight is over. Before, it could stand in the fight unable to move. The same goes for a Client who comes back after the Host picked Continue Alone: the Host's fight no longer starts over. <!-- 1.493, bench; once 6.21 is in: a line for joining mid-fight when the Host waited; GitHub issue 11 -->
 - **Sephiroth's opening RC attack:** When it hits the Client and Once More keeps them alive, they no longer stand frozen until the next hit. <!-- 1.511, bench; GitHub issue 11 -->
 - **Magnet:** Pulling something that has no HP, like Sephiroth's spheres, no longer risks a crash. <!-- 1.525, bench -->
 

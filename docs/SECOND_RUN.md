@@ -97,7 +97,8 @@ can't move, or a lost save: stop there, and both send the log.
   Donald and one Goofy (both) (1.509).
 - [ ] A die or card in any Drive Form, Limit Form too (Gamblers, Luxord): no crash as it ends (both) (1.506).
 - [ ] The Client talks to somebody and keeps the text box open while the Host leaves the room: no crash (C) (1.504).
-- [ ] The Client joins while the Host is in a boss fight: it waits outside with a line on screen, and comes in once the fight is over (both) (1.493).
+- [ ] The Client joins for the first time while the Host is in a boss fight: it waits outside with a line on screen, and comes in once the fight is over (both) (1.493).
+- [ ] The Client closes its game in a boss fight, the Host picks Continue Alone, the Client comes back: the same (both) (1.493). If the Host waits instead, the Client waits outside too for now (6.21).
 - [ ] The Client stays in a menu while the Host gets an item, a Drive Form or a party member: the Client gets it in the next quiet room, once (C) (5.56).
 - [ ] One of you runs or jumps into a cutscene's spot: you stop there until the other comes (both) (5.57).
 - [ ] Reflect: standing in the other's barrier protects you, standing far away doesn't, and two at once both last (both) (1.494).

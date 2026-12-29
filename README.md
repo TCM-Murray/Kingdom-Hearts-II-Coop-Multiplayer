@@ -114,7 +114,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 90 | 11 | 0 |
-| P1 (changes what happens) | 266 | 104 | 13 |
+| P1 (changes what happens) | 266 | 104 | 14 |
 | P2 (looks or sounds, or rare) | 101 | 52 | 67 |
 
 ### Route checklist
