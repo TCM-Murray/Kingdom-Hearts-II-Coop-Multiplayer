@@ -46,6 +46,8 @@ struct PeerPose {
     float rideTurn[3] = {};
     std::int32_t rideMotion = -1;
     std::uint8_t drive[13] = {};  // the peer's own gauge's Drive bytes (game::kSheetDrive; TODO 3.24), unchecked
+    std::uint16_t programs[3] = {};  // its room's loaded map/btl/evt programs: which version of the room it is in
+    std::uint8_t roomState = 0;      // its LoadBarrierRoomState (TODO 1.493)
 };
 
 void PuppetInit();                       // from OnInit, after the input hooks

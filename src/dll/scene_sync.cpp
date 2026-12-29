@@ -83,6 +83,7 @@
 #include "gummi_menu.hpp"
 #include "link_menu.hpp"
 #include "link_watch.hpp"
+#include "load_barrier.hpp"
 #include "liveness.hpp"
 #include "mission_sync.hpp"
 #include "puppet.hpp"
@@ -383,7 +384,8 @@ bool SamePlace(const Place& a, const Place& b) {
 bool PeerConnected() { return AvatarLinkPeerAgeMs() < kPeerFreshMs; }
 // For what runs in both games or in neither: a silence isn't 'gone'. Run alone, a scene's last move is refused once the
 // link is back, and that game froze.
-bool Together() { return PeerConnected() || LinkWaits(); }
+// Nor is a friend that waits outside our fight (TODO 1.493): nothing in our room can wait for it.
+bool Together() { return (PeerConnected() || LinkWaits()) && !LoadBarrierFriendOutside(); }
 
 std::uintptr_t Desc(std::uintptr_t group) { return ReadAt<std::uintptr_t>(group + kGroupDesc); }
 std::uint16_t GroupId(std::uintptr_t group) { return ReadAt<std::uint16_t>(Desc(group) + 2); }
@@ -954,7 +956,8 @@ void Info(int which) {
                                         "Waiting for the other player here.",
                                         "No join code in kh2coop.ini.",
                                         "Someone tried to join with another join code.",
-                                        "The other PC has a different mod version."};
+                                        "The other PC has a different mod version.",
+                                        "The Host is in a fight. You will join once it is over."};
     static std::uint8_t text[sizeof(kText) / sizeof(kText[0])][64];
     g_lastInfo = g_frame;
     if (!g_infoBar || ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0) return;
@@ -979,7 +982,7 @@ void KeepInfo(int which) {
         return;
     }
     static float start = 0.0f;
-    static bool logged[16] = {};
+    static bool logged[17] = {};
     __try {
         std::uintptr_t bar = ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj);
         auto* left = bar ? reinterpret_cast<volatile float*>(bar + kInfoLeft) : nullptr;
@@ -1588,6 +1591,8 @@ void SceneSyncFrame() {
     } else if (!loading && !MenuLately() && g_heldGroup == 0xFFFF && g_peerArea.valid &&
                GetTickCount64() - g_peerArea.ms < kAreaFreshMs && SamePlace(g_peerArea.where, Here())) {
         KeepInfo(1);  // the other player waits at an area we aren't in
+    } else if (!MenuLately() && !g_mine.valid && FollowWaitsOutside()) {
+        KeepInfo(16);  // TODO 1.493
     }
     // Lines asked for elsewhere (TODO 6.2, 7.1), kept until we're in a room: one at a time, never over a wait line.
     if (g_say && !loading && !g_black && !MenuLately() && g_frame - g_keptInfo > 60 && g_frame - g_lastInfo >= 300) {

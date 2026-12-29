@@ -49,6 +49,7 @@
 #include "link_watch.hpp"
 #include "load_barrier.hpp"
 #include "puppet.hpp"
+#include "scene_sync.hpp"
 
 namespace kh2coop {
 namespace {
@@ -132,6 +133,18 @@ const char* g_released = nullptr;  // GO is sent and we go in at g_goInAt: why, 
 ULONGLONG g_goInAt = 0;
 std::uint32_t g_goTrip = 0;
 
+// ---- host: a friend that comes too late for a fight (TODO 1.493) ----
+// A boss fight gives control back once, at its opening's end, and the friend's game hears it then: one that entered later
+// stood there without control for all of it (F1721). So our room is closed to a friend that wasn't with us as it loaded.
+constexpr ULONGLONG kLateMs = 10000;    // told of the load, but not even loading our room yet when our player has moved: late
+constexpr ULONGLONG kReopenMs = 10000;  // the mission is over and our player has moved this long: no scene or load follows it
+bool g_along = false;       // the friend was in a room, or loading one with us, as our load began
+bool g_friendHere = false;  // its game is in our version of our room, or loading it
+bool g_wasHere = false;     // ... or was, since our load
+bool g_closed = false;      // until our next load
+bool g_friendOutside = false;
+ULONGLONG g_reopenSince = 0;
+
 // ---- friend ----
 std::uint16_t g_fSeq = 0;
 std::uint32_t g_fRun = 0;        // the host's run g_fSeq is from (AvatarLinkPeerRun)
@@ -144,10 +157,17 @@ bool g_fWindow = false;           // answered ACK with our item window up: we lo
 ULONGLONG g_fFreeSince = 0;       // g_fOwnMove: free to load since then, 0 = not now
 ULONGLONG g_fHeard = 0, g_fHoldSince = 0, g_fAnswered = 0;
 
+// A silence isn't 'gone' (LinkWaits): one at the load's start meant the friend was never told of it.
+bool FriendPose(PeerPose& p) { return (LinkWaits() ? AvatarLinkPeerLast(p) : AvatarLinkPeerNow(p)) && p.world != 0xFF; }
+
 bool FriendInField() {
     PeerPose p;
-    // A silence isn't 'gone' (LinkWaits): one at the load's start meant the friend was never told of it.
-    return (LinkWaits() ? AvatarLinkPeerLast(p) : AvatarLinkPeerNow(p)) && p.hasActor && p.world != 0xFF;
+    return FriendPose(p) && p.hasActor;
+}
+
+bool RoomFree() {
+    return ReadExe<std::uint8_t>(game::kInField) != 0 && ReadExe<std::uint32_t>(game::kFrozenGroups) == 0 &&
+           ReadExe<std::int32_t>(game::kSceneState) != 3;
 }
 
 // trip: how long the GO takes to a friend that waits for it; we go in when it does (TODO 1.503: we were that much ahead).
@@ -224,6 +244,36 @@ std::uint8_t __fastcall HookRoomReady() {
     return hold ? 0 : ready;
 }
 
+void CloseFrame(bool loading, const Destination& now) {
+    PeerPose p;
+    const bool peer = FriendPose(p);
+    g_friendHere = peer && SameDestination(now, {p.world, p.room, 0, {p.programs[0], p.programs[1], p.programs[2]}});
+    if (g_friendHere)
+        g_along = g_wasHere = true;
+    else if (g_along && ((peer && g_wasHere) || (!loading && RoomFree() && GetTickCount64() - g_loadStart > kLateMs)))
+        g_along = false;
+    // Forced battle: the game sets it for a boss fight's mission alone, not for a skateboard, a job or a song.
+    if (!loading && !g_closed && !g_along && SceneSyncMissionRunning() && ReadExe<std::uint32_t>(game::kBattle) == 2) {
+        g_closed = true;
+        Log("load barrier: a boss fight runs in 0x%02X/0x%02X and the friend wasn't here for its start: our room is closed to it "
+            "until our next load (TODO 1.493)", now.world, now.room);
+    }
+    // Also when it says so itself: it came in, had no control and went back out (follow.cpp LeaveIfStuck).
+    g_friendOutside = !g_friendHere && (g_closed || (peer && (p.roomState & kWaitsOutside)));
+    // Over with no room load after it (a fight on the way through a town): our room loads again as if we walked in, the friend
+    // with it.
+    if (!g_friendOutside || loading || LinkLost() || !peer || !p.hasActor || SceneSyncMissionRunning() ||
+        ReadExe<std::uint32_t>(game::kBattle) == 1 || FollowNotSafeNow()) {
+        g_reopenSince = 0;
+        return;
+    }
+    const ULONGLONG t = GetTickCount64();
+    if (!g_reopenSince) g_reopenSince = t;
+    const char* why = nullptr;
+    if (t - g_reopenSince > kReopenMs && FollowReloadRoom(&why, true))
+        Log("load barrier: the fight is over and the friend waits outside: our room loads again for both (TODO 1.493)");
+}
+
 void HostFrame() {
     bool loading = *reinterpret_cast<const volatile std::uint8_t*>(ExeBase() + game::kInField) == 0;
     Destination now = ReadNow();
@@ -240,9 +290,11 @@ void HostFrame() {
         ++g_seq;
         // World Map to World Map is Gummi mode starting (a key door's Proceed): not a room to enter together, and this
         // "load" only ends when the player leaves the Gummi menu (TODO 5.2, run kh2coop_34432).
-        constexpr std::uint8_t kWorldMap = 0x0F;
-        bool gummi = !g_wasLoading && g_lastWorld == kWorldMap && now.world == kWorldMap;
+        bool gummi = !g_wasLoading && g_lastWorld == game::kWorldMap && now.world == game::kWorldMap;
         g_active = FriendInField() && !gummi;
+        PeerPose p;
+        g_along = g_active || (g_along && FriendPose(p));  // the second: still loading the room before this one
+        g_wasHere = g_closed = false;
         g_acked = g_nacked = g_friendReady = g_sceneWait = false;
         g_released = nullptr;
         g_loadStart = GetTickCount64();
@@ -254,6 +306,7 @@ void HostFrame() {
     }
     g_wasLoading = loading;
     if (!loading) g_lastWorld = now.world;
+    CloseFrame(loading, now);
 }
 
 void FriendFrame() {
@@ -380,6 +433,14 @@ void FriendOnLoading(const Packet& p) {
 }
 
 }  // namespace
+
+std::uint8_t LoadBarrierRoomState() {
+    if (!g_on) return 0;
+    if (!g_host) return FollowWaitsOutside() ? kWaitsOutside : 0;
+    return static_cast<std::uint8_t>((g_closed ? kRoomClosed : 0) | (RoomFree() ? kRoomFree : 0));
+}
+
+bool LoadBarrierFriendOutside() { return g_friendOutside; }
 
 unsigned LoadBarrierLoadKey() {
     if (!g_on || (!g_host && !g_fHaveSeq)) return 0;

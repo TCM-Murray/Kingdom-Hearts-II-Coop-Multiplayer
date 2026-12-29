@@ -6,9 +6,11 @@
 namespace kh2coop {
 
 void FollowInit(bool host);  // from AvatarLinkInit, once the role is known
-// programs = the host's loaded map/btl/evt programs; each newest packet
+// programs = the host's loaded map/btl/evt programs, state = its LoadBarrierRoomState; each newest packet
 void FollowOnHostLocation(std::uint8_t world, std::uint8_t room, std::uint8_t door, const std::uint16_t programs[3],
-                          bool hasActor);
+                          bool hasActor, std::uint8_t state);
+// We came too late for the host's fight and wait in another room (or another version of it) until it is over (TODO 1.493).
+bool FollowWaitsOutside();
 void FollowFrame();          // from OnFrame (game thread)
 // Load barrier, friend side: start loading the host's new room at once (see follow.cpp).
 // Skip sync: the host skipped a cutscene; our skip chain's own moves may pass the door lock for a while.
@@ -25,9 +27,9 @@ bool FollowAheadOfHost();
 // Why no room change of ours may start this frame (loading, a menu, a cutscene, another one on its way), nullptr
 // when one may.
 const char* FollowNotSafeNow();
-// Reloads our room (same door and programs) if it can now (in the field, no menu or cutscene; a fight starts
-// over); false with the reason otherwise.
-bool FollowReloadRoom(const char** why);
+// Reloads our room (same door and programs; fresh: the save's programs, as walking in again) if it can now (in the
+// field, no menu or cutscene; a fight starts over); false with the reason otherwise.
+bool FollowReloadRoom(const char** why, bool fresh = false);
 // The host started our room over and our game hasn't loaded it again yet: its fight or song is the old try, and
 // nothing it ends counts (TODO 1.214, 5.28).
 bool FollowOwesReload();

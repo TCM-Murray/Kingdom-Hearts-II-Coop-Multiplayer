@@ -21,7 +21,8 @@
 // waiting = the screen staying open); the debug command still works.
 // When the other game is back (it restarted and connected again), co-op resumes by itself (your pick:
 // rejoin automatically). After 3, our room reloads as soon as the other player is back in a room, so the
-// copy is there at once (two-PC test session 27: Donald stayed until the next room change). The friend only
+// copy is there at once (two-PC test session 27: Donald stayed until the next room change); not in a boss fight, which the
+// other player waits out in another room (your pick 2026-12-28, TODO 1.493: load_barrier.cpp). The friend only
 // does it when the host is in its room; otherwise following the host loads the host's room anyway.
 // The longest silence seen while connected is logged, to check kLostMs against real loads.
 // While connected, the friend's game shows the 'different save' screen when story sync finds our save has story
@@ -40,6 +41,7 @@
 #include "follow.hpp"
 #include "game.hpp"
 #include "link_menu.hpp"
+#include "load_barrier.hpp"
 #include "pause_sync.hpp"
 #include "puppet.hpp"
 #include "scene_sync.hpp"
@@ -54,7 +56,6 @@ constexpr std::uintptr_t kSoftReset = 0x154DB0;  // (): sets exe+0xABAC5A = 1, t
 constexpr std::uint8_t kSoftResetBytes[] = {0xC6, 0x05, 0xA3, 0x5E, 0x96, 0x00, 0x01, 0xC3};
 // u8: 0 out of the field. The world byte stays on the last room at the title after a soft reset (bench session 27).
 constexpr std::uint64_t kLeaveFrames = 600;  // 10 s for the soft reset to leave the field
-constexpr std::uint64_t kRejoinFrames = 3600;  // 60 s for the other player to get back into a room
 
 enum class State { kWaiting, kConnected, kLost, kSolo };
 State g_state = State::kWaiting;
@@ -62,7 +63,7 @@ bool g_host = false;
 std::uint32_t g_longest = 0;  // longest silence while connected, ms
 std::uint32_t g_gap = 0;      // the current silence (age last frame)
 std::uint64_t g_frame = 0;
-std::uint64_t g_rejoinSince = 0;  // frame the other game came back after 3 (0 = no reload pending)
+bool g_rejoin = false;        // the other game came back after 3 and our room has no copy of it yet
 std::uint64_t g_leaving = 0;  // frame the soft reset was asked for (0 = not leaving): no screen until it's left the field
 std::uint64_t g_leaveAsked = 0;  // frame 'Title Screen' was picked (0 = no); the soft reset waits for room changes
 bool g_leaveWaited = false;      // it had to wait (logged)
@@ -122,7 +123,7 @@ void UpdateState() {
         }
         if (g_state == State::kSolo) {
             PuppetSetSolo(false);
-            g_rejoinSince = g_frame;
+            g_rejoin = true;
             Log("link watch: %s game is back: co-op again; our room reloads for the Sora copy once that player is "
                 "back in a room", Other());
         } else if (g_state == State::kLost) {
@@ -142,24 +143,20 @@ void UpdateState() {
         Other(), age);
 }
 
-// After 'Continue Alone' and the other game's return: reload our room so the copy is in it now.
+// After 'Continue Alone' and the other game's return: reload our room so the copy is in it now. Asked until a room load has
+// brought it: a silence as that player came in dropped it for good (TODO 1.493).
 void RejoinReload() {
-    if (!g_rejoinSince) return;
-    if (g_state != State::kConnected) {
-        g_rejoinSince = 0;  // gone again
+    if (!g_rejoin) return;
+    if (PuppetSolo()) {
+        g_rejoin = false;  // alone again: its next return asks anew
         return;
     }
     if (ReadExe<std::uint8_t>(game::kInField) == 0) {
         Log("link watch: a room load came first (following the host?): the Sora copy comes with it");
-        g_rejoinSince = 0;
+        g_rejoin = false;
         return;
     }
-    if (g_frame - g_rejoinSince > kRejoinFrames) {
-        Log("link watch: no room reload for the Sora copy: %s player wasn't back in a room within 60 s; it comes at "
-            "the next room change", g_host ? "the friend's" : "the host's");
-        g_rejoinSince = 0;
-        return;
-    }
+    if (g_state != State::kConnected || LoadBarrierFriendOutside()) return;  // outside our fight: the load after it brings both
     PeerPose peer {};
     if (!AvatarLinkPeerNow(peer) || !peer.hasActor || peer.world == 0xFF) return;
     if (!g_host && (peer.world != ReadExe<std::uint8_t>(game::kNow) || peer.room != ReadExe<std::uint8_t>(game::kNow + 1)))
@@ -168,7 +165,7 @@ void RejoinReload() {
     if (!FollowReloadRoom(&why)) return;  // a menu or cutscene: try again next frame
     Log("link watch: %s player is back in a room: ours reloads so the Sora copy is here now",
         g_host ? "the friend's" : "the host's");
-    g_rejoinSince = 0;
+    g_rejoin = false;
 }
 
 // 'Title Screen' picked: the soft reset goes in once no room change is starting or loading. Both together

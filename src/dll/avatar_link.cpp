@@ -125,7 +125,7 @@ struct PingPacket {
 };
 std::uint32_t g_featureBits = 0;
 std::uint32_t g_peerFeatureBits = 0xFFFFFFFF;  // unknown until the first announcement
-constexpr std::uint16_t kVersion = 20;  // v20: our game's run (g_run); v19: over UDP every packet is signed (link_key.hpp); v18: a hit names the friend's last RC press run before it; v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
+constexpr std::uint16_t kVersion = 21;  // v21: the room we wait for and our role (TODO 1.493, 6.20); v20: our game's run (g_run); v19: over UDP every packet is signed (link_key.hpp); v18: a hit names the friend's last RC press run before it; v17: our Sora's action id; v16: our Drive gauge; v15: our ride relative to our Sora; v14: our Sora's motion variant; v13: our turn mode and angles; v12: our MP; v11: our held buttons; v10: our held Sora's 1/113 answer; v9: our held Sora's movement; v8: the gauge's hit events; v7: the motion's blend; v2: build id + sender clock; v3: room programs; v4: body + form; v5: reliable; v6: ordered streams
 
 // Both PCs must run the same DLL; packets from another build are ignored.
 // Fallback only: the compile time changes only when this file is recompiled (TODO 8.6).
@@ -204,6 +204,7 @@ struct AvatarPacket {
     std::uint8_t euler;         // our body's turn mode has game::kFlagTurnEuler
     std::uint8_t drive[game::kSheetDriveBytes];  // our own gauge's Drive bytes (PartyHudOwnDrive; TODO 3.24)
     std::uint8_t action;        // our Sora's action id (GrabSyncActionId: 0xA the carpet), 0xFF unknown (TODO 1.373)
+    std::uint8_t roomState;     // LoadBarrierRoomState (TODO 1.493)
     std::uint32_t ackEpoch, ackBase, ackBits;  // our reliable receiver's confirmation (reliable::Ack)
 };
 static_assert(sizeof(PeerPose::drive) == sizeof(AvatarPacket::drive), "the pose's Drive bytes are the packet's");
@@ -664,6 +665,7 @@ void SendOwnAvatar() {
     p.version = kVersion;
     p.build = g_build;
     if (!Capture(p)) return;
+    p.roomState = LoadBarrierRoomState();
     reliable::Ack a = g_relRecv.Current();
     p.ackEpoch = a.epoch;
     p.ackBase = a.base;
@@ -750,7 +752,7 @@ void OnRemote(const AvatarPacket& p) {
         g_peerPresses |= p.buttons & ~r.last.buttons;
         LogPeerChanges(p);
     }
-    FollowOnHostLocation(p.world, p.room, p.door, p.programs, (p.flags & kHasActor) != 0);
+    FollowOnHostLocation(p.world, p.room, p.door, p.programs, (p.flags & kHasActor) != 0, p.roomState);
     r.seen = true;
     r.lastSeq = p.seq;
     ++r.received;
@@ -1592,6 +1594,8 @@ bool AvatarLinkPeerLast(PeerPose& out) {
     std::memcpy(out.rideRel, p.rideRel, sizeof(out.rideRel));
     std::memcpy(out.rideTurn, p.rideTurn, sizeof(out.rideTurn));
     out.rideMotion = p.rideMotion;
+    std::memcpy(out.programs, p.programs, sizeof(out.programs));
+    out.roomState = p.roomState;
     return true;
 }
 

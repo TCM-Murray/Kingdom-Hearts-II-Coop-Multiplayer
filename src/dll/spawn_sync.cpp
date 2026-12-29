@@ -40,6 +40,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "copy_blade.hpp"
+#include "follow.hpp"
 #include "form_look.hpp"
 #include "game.hpp"
 #include "load_barrier.hpp"
@@ -595,7 +596,7 @@ Spawned* FindSpawned(std::uint16_t serial) {
 
 void FriendSpawnMissing() {
     g_stage = "context";
-    if (!WorldSyncHostPresent()) return;
+    if (!WorldSyncHostPresent() || FollowWaitsOutside()) return;  // outside in an older version of the host's room: its boss isn't for here
     NewEpoch();
     if (!SpawnContextOk()) {
         // The host's script-made objects don't wait for our Sora to be free: Groundshaker's path helper came 19 s late,

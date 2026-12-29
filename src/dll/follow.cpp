@@ -36,6 +36,7 @@
 #include "game.hpp"
 #include "game_over.hpp"
 #include "link_watch.hpp"
+#include "load_barrier.hpp"
 #include "scene_sync.hpp"
 #include "story_sync.hpp"
 
@@ -197,6 +198,17 @@ std::uint64_t g_lastBlockLog = 0;
 // own game made that load first (g_ahead: its scene ended sooner). Until our reload starts, g_owed.
 constexpr std::uint64_t kSharedFrames = 60;  // both here this long: past the moment both games arrive
 bool g_shared = false, g_ahead = false, g_owed = false;
+// Too late for the host's fight (TODO 1.493): it says its room is closed to us, or our game got no control there.
+struct FreeRoom {
+    std::uint8_t world, room, door;
+} g_freeRoom[2] = {{0xFF, 0xFF, 0}, {0xFF, 0xFF, 0}};  // the last two rooms our player could move in, the latest first
+constexpr std::uint64_t kFreeRoomFrames = 60;   // past the first frames of a load, before its scene freezes us
+constexpr std::uint64_t kStuckFrames = 600;     // no control for 10 s while the host has it: past an opening of our own
+bool g_hostClosed = false, g_hostFree = false;  // the host's LoadBarrierRoomState
+bool g_stuckOut = false;                        // we left the host's room by ourselves: until it loads again
+std::uint64_t g_freeFrames = 0, g_stuckFrames = 0;
+bool g_moved = false;                           // our player could move in this room since its load
+std::uint64_t g_lastClosedLog = 0;
 // The chest item window (game::kTreasureInfo, TODO 1.167): since when it's been up, 0 = it isn't.
 constexpr std::uint64_t kWindowFrames = 600;
 constexpr const char* kItemWindowReason = "our item window is up";
@@ -234,6 +246,8 @@ const char* NotSafeReason() {
 bool HostPresent() {
     return g_hostHasActor && g_hostWorld != 0xFF && g_frame - g_hostSeenFrame < 120;
 }
+
+bool ClosedToUs() { return (g_hostClosed || g_stuckOut) && HostPresent(); }
 
 // While g_hold: true, and the move is logged (at most once a second) and not done.
 bool Held(const LocationPacket* p) {
@@ -390,6 +404,16 @@ void __fastcall HookRequestTransition(const LocationPacket* p, std::uint32_t fad
             "version of the room (TODO 1.310)", p->world, p->room, static_cast<unsigned long long>(kShortWaitFrames));
         return;
     }
+    // The host's fight is closed to us, its door too (TODO 1.493). Only our player's own walk: a scene's move or a load picked
+    // in a menu would leave our screen black.
+    if (g_follow && g_lockDoors && hostRoom && !sameRoom && ClosedToUs() && ReadExe<std::uint8_t>(game::kInField) != 0 &&
+        ReadExe<std::uint32_t>(kFrozenGroups) == 0 && ReadExe<std::uint8_t>(game::kOpenMenu) == 0xFF && !GameOverAlone()) {
+        if (g_frame - g_lastClosedLog > 60)
+            Log("follow: door lock: refused our own move to world 0x%02X room 0x%02X: the host's fight there started without us "
+                "(TODO 1.493)", p->world, p->room);
+        g_lastClosedLog = g_frame;
+        return;
+    }
     // TODO 5.51: our scene's move into the host's room by another door: the host came in a scene later. We come in as it did
     // (our story copy skips that scene, and left us at the first one's door). Not HostPresent(): false while the host loads.
     if (g_follow && g_frame - g_hostSeenFrame < 120 && !HostAtSkip() && hostRoom && !sameRoom && p->map == 0xFFFF && p->door != g_hostDoor && g_hostPrograms[0] != 0xFFFF &&
@@ -509,6 +533,49 @@ bool HostElsewhere() {
            OurProgramsDiffer();
 }
 
+// Our game went into the host's fight too late and never gets control there: back to the last other room our player moved in,
+// to wait outside. Its load frees a frozen game: the word is cleared at every load.
+void LeaveIfStuck(std::uint8_t world, std::uint8_t room) {
+    if (ReadExe<std::uint8_t>(game::kInField) == 0) {
+        g_freeFrames = g_stuckFrames = 0;
+        g_moved = false;
+        return;
+    }
+    const std::uint32_t frozen = ReadExe<std::uint32_t>(kFrozenGroups);
+    if (frozen == 0 && ReadExe<std::uintptr_t>(game::kListHead)) {
+        g_stuckFrames = 0;
+        if (++g_freeFrames != kFreeRoomFrames) return;
+        g_moved = true;
+        if (world == game::kWorldMap) return;  // no room to be sent back to
+        if (g_freeRoom[0].world != world || g_freeRoom[0].room != room) g_freeRoom[1] = g_freeRoom[0];
+        g_freeRoom[0] = {world, room, ReadExe<std::uint8_t>(game::kNow + 2)};
+        return;
+    }
+    g_freeFrames = 0;
+    if (g_moved || !(frozen & 2) || !g_hostFree || !HostPresent() || HostElsewhere() || LinkLost() || g_hold || MoveOnItsWay() ||
+        world == game::kWorldMap || !SceneSyncMissionRunning() || ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF ||
+        ReadExe<std::int32_t>(game::kSceneState) == 3 || ReadExe<std::uint32_t>(game::kSoraSlot) == 0) {
+        g_stuckFrames = 0;
+        return;
+    }
+    if (++g_stuckFrames != kStuckFrames) return;
+    const FreeRoom& back = g_freeRoom[0].world == world && g_freeRoom[0].room == room ? g_freeRoom[1] : g_freeRoom[0];
+    if (back.world == 0xFF) {
+        Log("follow: we came too late for the host's fight in 0x%02X/0x%02X and can't move, but know no other room to wait in "
+            "(TODO 1.493)", world, room);
+        return;
+    }
+    Log("follow: we came too late for the host's fight in 0x%02X/0x%02X and can't move: back to 0x%02X/0x%02X until it is over "
+        "(TODO 1.493)", world, room, back.world, back.room);
+    g_stuckOut = true;
+    LocationPacket p {};
+    p.world = back.world;
+    p.room = back.room;
+    p.door = back.door;
+    p.map = p.btl = p.evt = 0xFFFF;
+    Request(&p, 1, 0, 0, 0);
+}
+
 // The host is still seen where the scene it skipped ran.
 bool HostAtSkip() {
     return g_frame < g_skipFromUntil && g_hostWorld == g_skipFrom.world && g_hostRoom == g_skipFrom.room &&
@@ -597,6 +664,8 @@ void GummiProbe() {
 
 bool FollowHostElsewhere() { return HostElsewhere(); }
 
+bool FollowWaitsOutside() { return ClosedToUs() && HostElsewhere() && ReadExe<std::uint8_t>(game::kInField) != 0; }
+
 bool FollowTakeOwnStory(std::uint8_t world, std::uint8_t room, bool* hostThere) {
     *hostThere = g_ownStory.hostThere;
     const bool own = g_ownStory.valid && g_ownStory.world == world && g_ownStory.room == room;
@@ -666,15 +735,17 @@ void FollowInit(bool host) {
 }
 
 void FollowOnHostLocation(std::uint8_t world, std::uint8_t room, std::uint8_t door, const std::uint16_t programs[3],
-                          bool hasActor) {
+                          bool hasActor, std::uint8_t state) {
     if (!g_follow) return;
     g_hostSeenFrame = g_frame;
+    g_hostClosed = (state & kRoomClosed) != 0;
+    g_hostFree = (state & kRoomFree) != 0;
     if (world != g_hostWorld || room != g_hostRoom || hasActor != g_hostHasActor ||
         std::memcmp(programs, g_hostPrograms, sizeof(g_hostPrograms)) != 0) {
         if (world != g_hostWorld || room != g_hostRoom) TrailAdd(world, room);
         if (world != g_hostWorld || room != g_hostRoom ||
             std::memcmp(programs, g_hostPrograms, sizeof(g_hostPrograms)) != 0)
-            g_shared = g_ahead = g_owed = false;
+            g_shared = g_ahead = g_owed = g_stuckOut = false;
         g_hostWorld = world;
         g_hostRoom = room;
         g_hostDoor = door;
@@ -696,12 +767,13 @@ const char* FollowNotSafeNow() {
 // Reloads the room we're in (same door and programs) when that's safe: in the field, no menu, no
 // cutscene, no fight. False (why says why) otherwise. Works on both PCs (link_watch.cpp: Donald and
 // Goofy back at once after the other game is gone).
-bool FollowReloadRoom(const char** why) {
+bool FollowReloadRoom(const char** why, bool fresh) {
     // Fights and boss fights reload too (your pick, two-PC test session 27: the fight starts over with the
     // party complete rather than going on one companion short).
     *why = FollowNotSafeNow();  // never two requests (g_asked)
     if (*why) return false;
     LocationPacket p = OurRoom();
+    if (fresh) p.map = p.btl = p.evt = 0xFFFF;
     auto request = g_request ? g_request : reinterpret_cast<PFN_RequestTransition>(ExeBase() + kRequestTransition);
     g_asked = {p.world, p.room, g_frame, true};
     request(&p, 1, 0, 0, 0);
@@ -780,7 +852,7 @@ int FollowLoadNow(std::uint8_t world, std::uint8_t room, std::uint8_t door, cons
     g_hostDoor = door;
     std::memcpy(g_hostPrograms, programs, sizeof(g_hostPrograms));
     g_hostSince = g_frame;
-    g_givenUp = false;
+    g_givenUp = g_hostClosed = g_stuckOut = false;  // its load is the start both make together
     const bool ahead = g_ahead;
     g_ahead = false;
     if (ReplayRefusedMove(world, room, true)) return 1;  // our own event's move to the same room, a moment ago
@@ -892,6 +964,7 @@ void FollowFrame() {
         else if (int i = TrailIndex(world, room); i >= 0)
             TrailDropThrough(i);
     }
+    LeaveIfStuck(world, room);
     // A held same-room move (TODO 5.23) goes once link watch counts the host as gone (3 s, 'Connection lost'):
     // not on 2 s gaps, which happen in play and, released, bring the replay back. Not on !HostPresent() either:
     // that is also true during every host load. Through ReplayRefusedMove so a held move we've left, or whose
@@ -947,6 +1020,14 @@ void FollowFrame() {
     bool sameRoom = g_hostWorld == world && g_hostRoom == room;
     if (!HostAtSkip()) g_skipAhead = false, g_skipFromUntil = 0;  // it has settled elsewhere: the skip is over
     if (sameRoom && !g_owed && (g_givenUp || g_hostPrograms[0] == 0xFFFF || !OurProgramsDiffer())) return;
+    if (ClosedToUs()) {
+        static std::uint64_t said = 0;
+        if (said != g_hostSince)
+            Log("follow: the host's fight in 0x%02X/0x%02X started without us: we wait in 0x%02X/0x%02X until it is over "
+                "(TODO 1.493)", g_hostWorld, g_hostRoom, world, room);
+        said = g_hostSince;
+        return;
+    }
     if (g_owed && GameOverSyncPausePick()) return;  // the game's own Retry loads it
     if (FollowAheadOfHost()) return;  // going back would play the skipped scene again (TODO 1.452)
     if (MoveOnItsWay()) return;  // our game's own room change: let its load start first

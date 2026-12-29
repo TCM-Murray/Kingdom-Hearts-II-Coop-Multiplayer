@@ -71,10 +71,12 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "downed.hpp"
+#include "follow.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
 #include "link_watch.hpp"
 #include "liveness.hpp"
+#include "load_barrier.hpp"
 #include "puppet.hpp"
 #include "shared_move.hpp"
 #include "stand_in.hpp"
@@ -191,6 +193,7 @@ int ReviveHp(int maxHp) {
 
 // The other player is in our room with a live Sora that isn't down or dead.
 bool PartnerUp() {
+    if (LoadBarrierFriendOutside() || FollowWaitsOutside()) return false;  // it waits in another version of this room (TODO 1.493)
     PeerPose p;
     // A silence isn't 'gone' (LinkWaits): a lethal hit in one was a Game Over for this player alone.
     if (!(LinkWaits() ? AvatarLinkPeerLast(p) : AvatarLinkPeerNow(p)) || !p.hasActor) return false;
