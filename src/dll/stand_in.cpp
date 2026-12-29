@@ -115,6 +115,8 @@ std::uint32_t g_shipCaptures = 0;
 bool g_shipSetting = false;
 bool g_shipFx = false;  // its effect holder (+0x80) filled by us from our ship's PAX, for the thrusters its motion makes
 bool g_shipFxTried = false;
+bool g_dashShown = false;
+live::Held g_dashFx {};  // made on the stand-in's own holder, given up with it (Stop, Forget)
 bool g_shipsApart = false;  // the two map ships have been apart since the other one was shown: solid from then on (TODO 5.60)
 // The Light Cycle's bike (g_part). The game plays the rider's motion number on a real bike too, from the bike's own
 // motion file, and that motion makes the bike's effects (the crash's sparks, the Charge's glow: F856). Played on
@@ -228,8 +230,6 @@ bool FadeBack(std::uintptr_t copy, const char* who) {
 }
 
 constexpr std::int32_t kDashMotion = 154;  // the map ship's Dash (F764)
-bool g_dashShown = false;
-live::Held g_dashFx {};  // made on the stand-in's own holder, given up with it (Forget)
 
 void Forget() {
     g_body = 0;
@@ -434,7 +434,8 @@ void Stop(std::uintptr_t copy) {
     // A hidden ship's motion goes on: end its holder, or its thrusters burn where it stands. Only on the map, where
     // our ship's PAX (the kill reads it) is in place.
     if (g_shipFx && OurMapShip() && InList(g_body) && ObjId(g_body) == g_bodyObj) FormLookHolderEnd(g_body + kFxHolder);
-    g_shipFx = g_shipFxTried = g_shipsApart = false;
+    g_shipFx = g_shipFxTried = g_shipsApart = g_dashShown = false;
+    g_dashFx = {};
     if (g_partFx && g_part && InList(g_part) && ObjId(g_part) == g_partObj) FormLookHolderEnd(g_part + kFxHolder);
     g_partFx = g_partFxTried = g_partFxMade = false;
     if (g_body && g_bodyShown) {
@@ -855,14 +856,14 @@ void DashLight(std::uintptr_t ship) {
     g_dashShown = dash;
     if (dash) {
         using PFN_EffectStart = std::uint64_t(__fastcall*)(std::uintptr_t, std::uint64_t, std::uint64_t, std::uint32_t, std::uintptr_t);
-        const std::uintptr_t fx = reinterpret_cast<PFN_EffectStart>(ExeBase() + game::kEffectStart)(ship, 1, 1, 0, 0);
+        const std::uintptr_t fx = reinterpret_cast<PFN_EffectStart>(ExeBase() + game::kEffectStart)(ship, 2, 1, 0, 0);  // id 2: the PAX's entry 1
         g_dashFx = fx ? live::TakeEffect(fx) : live::Held{};
         if (static int logs = 0; logs++ < 20) Log("stand-in: the other player's ship's Dash light: %s", fx ? "made" : "NOT made");
         return;
     }
     std::uintptr_t part = 0;
     if (live::SameEffect(g_dashFx) && ReadAny(g_dashFx.at + 0x30, &part) && part)
-        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kStopEffect)(g_dashFx.at);
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(ExeBase() + game::kFadeEffect)(g_dashFx.at);  // as the game ends its own
     g_dashFx = {};
 }
 
