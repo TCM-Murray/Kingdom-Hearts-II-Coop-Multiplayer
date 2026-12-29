@@ -149,7 +149,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4232484B;  // "KH2B"
-constexpr std::uint16_t kVersion = 17;  // v17: held place b = 1 attached, args[0..2] its offset; v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
+constexpr std::uint16_t kVersion = 18;  // v18: held place b = 2, only its motion holds it; v17: held place b = 1 attached, args[0..2] its offset; v16: own place, ride speed, hover; v15: Sora fade; v14: scope begin / end; v13: script place (F568); v12: detach b = 1 (the grabber off the copy), camera v[3] = the owner's facing; v11: calls on the reliable grab stream, no event number; v10: event time, held place every frame with facing; v9: jump, lift; v8: fall / land motion; v7: camera watch; v6: push; v5: player call; v4: held place; v3: arena place; v2: camera b = 2, camera reset
 constexpr std::uint32_t kCaptured = 1u << 14;
 constexpr std::uintptr_t kFallMotion = 0x118, kLandMotion = 0x11C;  // what 1/179 and 1/180 set (F411)
 constexpr std::uintptr_t kJumpStart = 0x3CBB00;   // (actor, float[4] speed): method_obj_jump's jump (1/55, exe+0x42CC80)
@@ -267,6 +267,7 @@ std::uint32_t g_sent = 0, g_heldBack = 0, g_grabs = 0;
 // F782, F785). Host: no held places then, the copy follows the friend's pose (puppet.cpp); on a ride the ride's speed
 // (its 1/111's) goes to the friend when it starts, changes or ends. Friend: our Sora isn't held to the host's copy; on a
 // ride our own game moves it with the game's own movement at that speed (GrabSyncRideSteerOurs; your pick 2026-12-02).
+std::uint32_t g_peerInGrab = 0;  // host: frames the friend's Sora was seen in the copy's grab motion since its last capture
 int g_ownPlace = 0;              // host: 0 we place the copy, 1 a capture form, 2 a steered ride, 3 a jump follow
 bool g_rideSteered = false;      // host: this grab's script steers the copy (1/111 on it)
 float g_rideSpeedSeen = 0.0f;    // host: the last 1/111 speed on the copy, and the one the friend has
@@ -354,6 +355,7 @@ struct HeldPlace {  // the host's held copy at a moment of its clock
     std::uint32_t ms;
     float pos[3], angle;
     bool attached;     // the copy had a parent: offset is its place there, the offset from that parent (F1392)
+    bool motionOnly;   // the script's hook is over, only the grab's last motion plays: the player may break it off
     float offset[3];
 };
 // Friend (TODO 1.418): the host's clock of the attach our Sora last got from the host (0 = none or a follower's own side
@@ -403,6 +405,12 @@ StreamStats g_stream = {};
 std::uint32_t g_run = 0, g_skipped = 0;
 std::uint64_t g_checkFrame = 0;  // our Sora's state is checked a moment after a let go (EndStuckGrab)
 std::uint64_t g_releaseFrame = 0, g_captureFrame = 0;  // the last let go, the last grab motion run on our Sora
+std::uint32_t g_captureMs = 0;  // friend: that grab motion's time on the host's clock, 0 = it didn't take our Sora
+bool g_leftGrab = false;        // friend: our own game left the grab's last motion, before the host's let go
+// Seen this long in a grab's motion before leaving it counts, in both games: a Sora that falls out of a capture at once
+// (Storm Rider's 252, F745), or a pose still from the capture before, left nothing.
+constexpr std::uint32_t kInGrabFrames = 20;
+std::uint32_t g_inGrabFrames = 0;  // friend: our Sora's in the last capture's motion
 std::uint16_t g_capturedNet = 0, g_capturedInstance = 0;  // the host's enemy behind that grab motion (net id, instance)
 // The motion file (actor+0x2B8) and motion that grab motion put on our Sora: only compared with it, never read through.
 std::uintptr_t g_captureBank = 0;
@@ -780,6 +788,7 @@ void SendEarlyMotions(std::uintptr_t by) {
 void StartGrab(std::uintptr_t by) {
     if (g_grab) return;
     g_grab = true;
+    g_peerInGrab = 0;
     g_grabber = by;
     g_grabberHeld = live::TakeActor(by);
     g_grabFrame = g_frame;
@@ -1183,6 +1192,28 @@ void LogRcCamera(std::uint64_t n) {
         g_rcCamOurs ? "our Sora" : "the Sora copy", who, dist, off, mode);
 }
 
+// Host: the script's hook on the copy is over and only the grab's last motion plays. In the one-player game the player
+// may break it off (Xaldin's Jump from frame 50 on, F1761). Not a follower's: its boss's script goes on with our Sora.
+bool g_followGrab = false;
+bool OnlyMotionHolds(std::uintptr_t copy) {
+    std::uintptr_t hook = 0;
+    std::uint32_t parent = 0;
+    return g_grab && !g_followGrab && !g_ownPlace && ReadAny(copy + game::kActorHook, &hook) && !hook &&
+           ReadAny(copy + game::kActorParent, &parent) && !DecodeHandle(parent);
+}
+
+// Host: the friend's Sora was in this grab's last motion and is in one of its own now: its game broke it off, and the copy
+// is free too. Held to the motion's end, Roxas hung on one spot up to 1 s after Xaldin's last Jump (TODO 1.526).
+bool PeerLeftGrab(std::uintptr_t copy) {
+    PeerPose peer{};
+    if (!AvatarLinkPeerNow(peer) || !peer.hasActor) return false;
+    if (peer.otherBank) {
+        if (static_cast<std::int32_t>(peer.motion) == ReadAt<std::int32_t>(copy + game::kActorMotion)) ++g_peerInGrab;
+        return false;
+    }
+    return g_peerInGrab >= kInGrabFrames && OnlyMotionHolds(copy);
+}
+
 void SendHeldPlace(std::uintptr_t copy) {
     Event e{};
     float m[16];
@@ -1198,11 +1229,20 @@ void SendHeldPlace(std::uintptr_t copy) {
         ReadAny(copy + game::kActorPlace + 4, &off[1]) && ReadAny(copy + game::kActorPlace + 8, &off[2])) {
         e.b = 1;
         std::memcpy(e.args, off, sizeof(off));
+    } else if (OnlyMotionHolds(copy)) {
+        e.b = 2;
     }
     e.op = kOpHeldPlace;
     e.ms = AvatarLinkNowMs();
     SendEvents(&e, 1, false);
     ++g_placesSent;
+}
+
+// Friend: the host's next capture is here and waits for its time: its places come before it runs.
+bool CaptureWaits() {
+    for (int i = 0; i < g_inboxCount; ++i)
+        if (g_inbox[i].e.op == kOpCapture) return true;
+    return false;
 }
 
 // Friend: a held place from the host, kept in order of its clock.
@@ -1211,12 +1251,14 @@ void AddHeldPlace(const Event& e) {
     if (g_placeCount && static_cast<std::int32_t>(e.ms - g_places[g_placeCount - 1].ms) <= 0) return;  // late
     // sent before the let go that ended its stream: it would hold our Sora there until the cap
     if (g_letGoMs && static_cast<std::int32_t>(e.ms - g_letGoMs) <= 0) return;
+    if (g_leftGrab && e.b == 2 && !CaptureWaits()) return;  // the rest of the motion our own game left
     if (g_placeCount == 16) std::memmove(&g_places[0], &g_places[1], 15 * sizeof(HeldPlace)), --g_placeCount;
     HeldPlace& p = g_places[g_placeCount++];
     p.ms = e.ms;
     std::memcpy(p.pos, e.v, sizeof(p.pos));
     std::memcpy(&p.angle, &e.a, sizeof(p.angle));
     p.attached = e.b == 1;
+    p.motionOnly = e.b == 2;
     std::memcpy(p.offset, e.args, sizeof(p.offset));
 }
 
@@ -1302,10 +1344,36 @@ bool FollowAttached(std::uintptr_t sora, std::uint32_t target) {
     return true;
 }
 
+// Friend: only the grab's last motion held our Sora at the playback time, and our own game left it (an attack, a stagger,
+// its end), as in the one-player game: free now, not at the host's let go. Its hits count as ours again too.
+bool LeftGrab(std::uintptr_t sora, std::uint32_t target) {
+    if (InGrabMotion(sora)) {
+        ++g_inGrabFrames;
+        return false;
+    }
+    if (g_inGrabFrames < kInGrabFrames || CaptureWaits()) return false;
+    const HeldPlace* due = nullptr;
+    for (int i = 0; i < g_placeCount; ++i)
+        if (static_cast<std::int32_t>(target - g_places[i].ms) >= 0) due = &g_places[i];
+    if (!due || !due->motionOnly || !g_captureMs || static_cast<std::int32_t>(due->ms - g_captureMs) < 0 ||
+        g_captureFrame <= g_releaseFrame || ReadAt<std::uintptr_t>(sora + game::kActorHook) ||
+        DecodeHandle(ReadAt<std::uint32_t>(sora + game::kActorParent)))
+        return false;
+    // Standing, running or falling (0 to 6), nothing turned it yet: it keeps the facing it was held in, as at the let go
+    // (TODO 1.245). An attack or a stagger turned it already.
+    const std::int32_t motion = ReadAt<std::int32_t>(sora + game::kActorMotion);
+    if (motion >= 0 && motion <= 6 && g_stream.writes && !g_stream.rebase)  // rebase: wroteAngle is from before a ride
+        *reinterpret_cast<float*>(sora + game::kActorFacing) = g_stream.wroteAngle;
+    EndStream("our own game left the grab's last motion");
+    g_leftGrab = true;
+    g_releaseFrame = g_frame;
+    return true;
+}
+
 // Friend, after our Sora's own update: its place and facing become the host copy's at the playback time.
 void FollowHeldStream(std::uintptr_t sora) {
     std::uint32_t target = AvatarLinkPlaybackSenderMs();
-    if (!target) return;
+    if (!target || LeftGrab(sora, target)) return;
     // The stream starts with the grab's calls, not before them while they wait behind a scene camera: our Sora stood
     // under Cerberus in its own landing motion for 2 frames before his capture came (F568).
     if (g_callsWaitMs && !g_stream.writes && g_captureFrame <= g_releaseFrame &&
@@ -1903,7 +1971,7 @@ void Apply(const Event& e) {
     }
     if (!sora || (needsBy && (!by || (!dying && !WorldSyncSkipsBrain(by))))) {
         ++g_skipped;
-        if (e.op == kOpRelease) g_flown = false, g_dirSet = false;  // a let go not run: not kept into the next grab
+        if (e.op == kOpRelease) g_flown = false, g_dirSet = false, g_leftGrab = false;  // a let go not run: not kept into the next grab
         if (Logs())
             Log("grab sync: the host's %s (host#%u) not run: %s", op, e.netId,
                 !sora ? "no Sora of ours" : "no enemy of ours bound to the grabber");
@@ -1972,6 +2040,8 @@ void Apply(const Event& e) {
                 reinterpret_cast<PFN_Capture>(exe + game::kCapture)(by + 0x158, sora, e.a, blend);
                 DirTrace(sora, "after the capture");
                 g_captureFrame = g_frame;
+                g_captureMs = InGrabMotion(sora) ? (e.ms ? e.ms : 1) : 0;
+                g_leftGrab = false, g_inGrabFrames = 0;
                 g_captureBank = ReadAt<std::uintptr_t>(sora + game::kActorMotionBank);
                 g_captureMotion = ReadAt<std::int32_t>(sora + game::kActorMotion);
                 g_capturedNet = WorldSyncBoundTo(by, &g_capturedInstance);
@@ -2134,13 +2204,16 @@ void Apply(const Event& e) {
                     // place shows our Sora at the motion's anchor (F492).
                     if (InGrabMotion(sora)) FreeGrabMotion(sora);
                     // Only the body that flew: Luxord's fly, then his die or card in its place (code review)
-                    else if (g_flown && sora == g_flownOn && !StandInWeAreCaptured())
+                    else if (g_flown && sora == g_flownOn && !g_leftGrab && !StandInWeAreCaptured())
                         IdleUnlessCarpet(sora, "our Sora, still flying at the let go (no idle came)");
                     g_flown = false, g_dirSet = false;
                     g_releaseTrace = 12;
                     // The facing it's held in becomes the one the game turns it to: a script's own turn (1/4) reached only
                     // the host's copy, and our Sora turned back to where it faced before (the carousel, TODO 1.245).
-                    *reinterpret_cast<float*>(sora + game::kActorFacing) = ReadAt<float>(sora + game::kActorEntity + game::kEntityAngle);
+                    // Not once our own game broke the grab off: it turns to where our player steers.
+                    if (!g_leftGrab)
+                        *reinterpret_cast<float*>(sora + game::kActorFacing) = ReadAt<float>(sora + game::kActorEntity + game::kEntityAngle);
+                    g_leftGrab = false;
                 }
                 break;
             case kOpMoveToSpace: {
@@ -3542,7 +3615,6 @@ struct Follower {
 Follower g_follower{};
 // The copy's grab is a follow's: its let go gives the boss no 2 s on the copy (its script goes on with our Sora).
 // Cleared when that let go is sent, ~10 frames after the follow ends (TODO 1.338 step 3).
-bool g_followGrab = false;
 std::uint32_t g_followerOut = 0, g_followerLetGo = 0;  // lines with no follow live
 constexpr std::uint32_t kMotionEnded = 1u << 1;  // +0x18C bit 1: its motion has ended (1/14 motion_is_end, L2069)
 
@@ -4563,6 +4635,7 @@ bool GrabSyncHolds(int table, int index, const std::uint64_t* args) {
         StartGrab(grabber);
     }
     Queue(e);
+    if (e.op == kOpCapture) g_peerInGrab = 0;
     if (hold) ++g_heldBack;
     if (Logs())
         Log("grab sync: %s's %s %s sent to the friend%s", Model(grabber), kOpNames[e.op],
@@ -4942,6 +5015,7 @@ void GrabSyncAfterUpdate(std::uintptr_t actor) {
             Log("grab sync: the room reloaded: our ride state dropped (own place %d, flown %d, direction %d)",
                 g_ownPlaceOurs, g_flown, g_dirSet);
         room = RoomNow(), epoch = live::RoomEpoch(), g_ownPlaceOurs = 0, g_rideSpeed = 0.0f, g_flown = false, g_dirSet = false;
+        g_leftGrab = false;
         g_captureBank = 0;  // its file may be gone, and another's at that address
     }
     if (g_ownPlaceOurs == 3 && g_frame - g_ownPlaceOursFrame > kJumpMaxFrames) {  // its let go lost (code review)
@@ -5143,6 +5217,11 @@ void GrabSyncFrame() {
         if (g_grab) {
             Trace(copy);
             bool held = copy && CopyGrabbed(copy);
+            if (held && PeerLeftGrab(copy)) {
+                held = false;
+                if (!g_freeSince && Logs()) Log("grab sync: the friend's own game left the grab's last motion: the copy is free too");
+                g_freeSince = g_frame > kQuietFrames ? g_frame - kQuietFrames : 1;  // no quiet wait: their game is done
+            }
             // A jump follow (kBothJumps): both games play the same captures from the same teleport, so held places
             // only pulled the friend's landing back to the copy's of 2-3 frames before (its stutter, your look
             // 2026-12-03); its own game moves it, and the follower's side step went with its facing (JumpFollowRepeat).
