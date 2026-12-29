@@ -97,13 +97,14 @@ void GrabSyncAttach(std::uintptr_t actor, std::uintptr_t parent, int bone, int f
 // A thrown weapon (TODO 1.205: Strike Raid's Keyblade, which the form's script takes off the hand and moves itself).
 // Doer: is `weapon` off its `holder`? Then out = its place (4 floats) and its facing's sin, ?, cos, angle (4), and
 // its motion (the spin it keeps once the script unlinks its motions from the body's, 1/236).
-bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float out[8], std::int32_t* motion = nullptr);
+bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float out[8], std::int32_t* motion = nullptr,
+                          bool* euler = nullptr);  // euler: its turn is three angles (game::kFlagTurnEuler)
 // Watcher: our copy's weapon goes off the hand to that place and facing; place null = back on the bone it left.
 // The caller reads `weapon` from its live `holder` each frame; a weapon something else took off is left alone.
 // It plays `motion` there: set again when the copy's own motion change gave it another (its motions stay linked to
 // the copy's: the game's unlink, exe+0x3C8F20, walked a list form_look.cpp had already cut, bench 2026-10-22).
 void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const float* place, const float* rot,
-                          std::int32_t motion = -1);
+                          std::int32_t motion = -1, bool euler = false);
 // Friend, from the motion set hook: our Sora's sets before its first update out of a grab pose lose their blend (1.195).
 void GrabSyncMotionSet(std::uintptr_t actor, int motion, float* blendFrames);
 // Friend (TODO 1.82 Part 2): our actor the host's scope view (1/281) runs on now, 0 when none. Only compared.

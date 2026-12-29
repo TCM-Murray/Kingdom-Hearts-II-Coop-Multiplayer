@@ -1197,6 +1197,8 @@ void SendScriptFx() {
     g_moves = {};
 }
 
+constexpr std::uint32_t kWeaponEuler = 0x80000000;  // kListWeapon's number: its turn is three angles, tilt included
+
 // Doer, each frame: our Keyblade off our body while our Limit runs (Strike Raid's throw: the form's script detaches
 // it and moves it itself, F614): its place and facing go as a latest-value state; the watcher's copy's Keyblade
 // follows and goes back to the hand when the states stop (TODO 1.205).
@@ -1204,12 +1206,13 @@ void SendThrownWeapon() {
     std::uintptr_t body = OurBody(), weapon = 0;
     float v[8];
     std::int32_t motion = 0;
+    bool euler = false;
     if (!body || !LimitSyncOurLimitEffects() || !ReadAny(body + game::kActorWeapons, &weapon) || !weapon ||
-        !GrabSyncWeaponThrown(weapon, body, v, &motion))
+        !GrabSyncWeaponThrown(weapon, body, v, &motion, &euler))
         return;
     StateOut out{kListWeapon, 0};
     // the entry's number: its motion + 1 (0 is no entry)
-    if (StateAdd(out, static_cast<std::uint32_t>(motion < 0 ? 0 : motion) + 1, v, v + 4)) ++g_weaponSent;
+    if (StateAdd(out, (static_cast<std::uint32_t>(motion < 0 ? 0 : motion) + 1) | (euler ? kWeaponEuler : 0), v, v + 4)) ++g_weaponSent;
     StateFlush(out);
 }
 
@@ -2967,7 +2970,8 @@ void ShotStatesAndTimeouts() {
         if (p.list == kListWeapon) {  // the other player's thrown Keyblade: ours leaves the copy's hand and goes there
             std::uintptr_t copy = PuppetCloneActor(), weapon = 0;
             if (copy && p.room == Room() && ReadAny(copy + game::kActorWeapons, &weapon) && weapon) {
-                GrabSyncThrownWeapon(weapon, copy, p.e.place, p.e.rot, static_cast<std::int32_t>(p.e.n) - 1);
+                GrabSyncThrownWeapon(weapon, copy, p.e.place, p.e.rot, static_cast<std::int32_t>(p.e.n & ~kWeaponEuler) - 1,
+                                     (p.e.n & kWeaponEuler) != 0);
                 g_weaponAt = now;
                 ++g_weaponApplied;
             }

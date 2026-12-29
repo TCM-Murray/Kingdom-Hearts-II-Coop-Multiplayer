@@ -4707,11 +4707,13 @@ bool GrabSyncCopyHeldBy(std::uintptr_t actor) {
     return copy && CopyGrabbed(copy);
 }
 
-bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float out[8], std::int32_t* motion) {
+bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float out[8], std::int32_t* motion,
+                          bool* euler) {
     __try {
         if (!weapon || !holder || DecodeHandle(ReadAt<std::uint32_t>(weapon + game::kActorParent)) == holder) return false;
         std::memcpy(out, reinterpret_cast<const void*>(weapon + 0x640 + 0x30), 8 * sizeof(float));
         if (motion) *motion = ReadAt<std::int32_t>(weapon + 0x180);
+        if (euler) *euler = (ReadAt<std::uint32_t>(weapon + game::kActorFlags) & game::kFlagTurnEuler) != 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -4727,7 +4729,7 @@ struct ThrownWeapon {
 ThrownWeapon g_thrown = {};
 
 void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const float* place, const float* rot,
-                          std::int32_t motion) {
+                          std::int32_t motion, bool euler) {
     std::uintptr_t exe = ExeBase();
     __try {
         std::uint32_t handle = 0;
@@ -4751,6 +4753,9 @@ void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const fl
         }
         std::memcpy(reinterpret_cast<void*>(weapon + 0x640 + 0x30), place, 3 * sizeof(float));
         std::memcpy(reinterpret_cast<void*>(weapon + 0x640 + 0x40), rot, 4 * sizeof(float));
+        // What those numbers are: the detach clears it, and Strike Raid's three angles then read as a facing (TODO 1.513).
+        auto* flags = reinterpret_cast<std::uint32_t*>(weapon + game::kActorFlags);
+        *flags = euler ? *flags | game::kFlagTurnEuler : *flags & ~game::kFlagTurnEuler;
         if (motion >= 0 && ReadAt<std::int32_t>(weapon + 0x180) != motion)
             reinterpret_cast<PFN_MotionStep>(exe + game::kSetMotion)(weapon + 0x158, motion, 0.0f, 0.0f);
     } __except (EXCEPTION_EXECUTE_HANDLER) {

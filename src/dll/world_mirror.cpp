@@ -2479,8 +2479,9 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
     }
     // Either game (TODO 1.113 option B, your pick 2026-11-06): an effect setter (0/38 to 41 and 67: 4 floats into the
     // effect's part, set_pos = exe+0x41DF80) on an effect whose part is gone writes to null. The friend's crash at
-    // exe+0x1A8E67 (F369): Xemnas's loop moved an effect a guard had ended. Not run instead.
-    if (KindOf(table, index) == kState && !LivePart(static_cast<std::uint32_t>(args[0]))) {
+    // exe+0x1A8E67 (F369): Xemnas's loop moved an effect a guard had ended. Not run instead. Only table 0's: 8/2 turns an actor,
+    // and Strike Raid's thrown Keyblade was taken for an ended effect and never turned (TODO 1.513).
+    if (table == 0 && KindOf(table, index) == kState && !LivePart(static_cast<std::uint32_t>(args[0]))) {
         static std::uint32_t skipped = 0;
         if (skipped++ < 20)
             Log("world mirror: %s's effect call %u/%u not run: its effect is gone (the game would write to null; %u so "
