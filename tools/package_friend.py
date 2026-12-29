@@ -200,6 +200,15 @@ Known limits
 New in this version
 - It doesn't link with 0.1.1: both players need this one, with the build number at the top of
   this file (F3 shows it in the game), and both click Build.
+What's new:
+- Each player has their own Reflect, and standing inside the other's protects you too. Before, one
+  Reflect protected both, however far apart, and a second one ended the first.
+- Xaldin: both players can Jump at the same time, each with their own Jumps.
+- Final ship fight: the Client has its own bike, and its shots do damage.
+- The Client gets the story's items, Drive Forms, magic, bonuses and party members it missed (in
+  a menu or on an older save) in the next quiet room.
+- A Client who arrives (or comes back) in the middle of a boss fight waits outside until the next
+  try or the fight's end. Before, it could stand in the fight unable to move.
 Crashes and freezes that are gone:
 - Two large chests opened at the same moment, one by each player.
 - A die or card (Gambler, Luxord) that turns back into a player in a Drive Form.
@@ -207,14 +216,11 @@ Crashes and freezes that are gone:
   the room.
 - A cutscene that starts while the other player has a summon out.
 - The Client talking to somebody who has already left in the Host's game.
-- A Client who arrives (or comes back) in the middle of a boss fight waits outside until the next
-  try or the fight's end. Before, it could stand in the fight unable to move.
 - The Client standing frozen after Sephiroth's opening attack, until something hit it.
 - Magnet on something that has no HP, like Sephiroth's spheres.
 Story:
-- The Client gets the story's items, Drive Forms, magic, bonuses and party members it missed (in
-  a menu or on an older save) in the next quiet room, no longer misses them when the Host skips a
-  scene, and can enter the rooms the Host's story has opened.
+- The Client no longer misses what the next room gives when the Host skips a scene, and can enter
+  the rooms the Host's story has opened.
 - Nobody can run or jump past a cutscene's spot while the screen goes black, and Agrabah's carpet
   flights end only when both players have reached the end.
 - Doors, fights and cups that end a Drive Form or refill HP do so for the Client too (it can still
@@ -223,15 +229,14 @@ Story:
 - A map from the other player's chest shows at once. With a randomizer, an ability in a chest is
   learned by both players.
 Fights:
-- Xaldin: both players can Jump at the same time. The Client's Jump button no longer disappears,
-  Jumps chain, and after the last one the Client can attack at once.
+- Xaldin: the Client's Jump button no longer disappears, Jumps chain, and after the last one the
+  Client can attack at once.
 - Sephiroth: a Dodge Roll saves the Client from his opening attack, his Meteor turns to the player
   still up, and his pillars no longer flash in the middle of the arena. The Client no longer locks
   on to something below the ground after he teleports.
 - Solo Trinity works to its end, and with no companions in the party. Strike
   Raid's Keyblade points the right way. The player who casts Cure glows on both screens.
 - Fights that count hits (the first Dusks, Hades, the undead pirates) count both players' hits.
-- Each player has their own Reflect. It protects the other player only while they stand in it.
 - The Client no longer staggers without losing HP, and the Client's blocks show their spark in
   both games and push the Client back.
 - Fights, rides and Gummi missions start at about the same time for both, also on a slow
@@ -242,7 +247,7 @@ Fights:
 - Enemies stand still for the Client too during the Host's Limits, Trinity no longer covers the
   other player's screen, and Jack Sparrow's and Riku's Limits show on it.
 - Light Cycle: enemies rarely jump back on a slow connection, and getting up at the wall doesn't
-  put you down again. Final ship fight: the Client has its own bike, and its shots do damage.
+  put you down again.
 - The victory camera (not after a boss) first shows the same fighter in both games; the
   Client's lock-on is right against Barbossa and Genie Jafar; smaller fixes for Return Fire,
   Pete and bosses who grab.

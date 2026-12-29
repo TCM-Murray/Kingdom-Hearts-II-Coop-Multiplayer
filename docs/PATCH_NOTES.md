@@ -4,7 +4,7 @@ The text for the next GitHub release, kept ready to post. It is `0.1.2` for now,
 
 **Keeping it up to date**
 - A fix gets its line here when it's built, and loses it if the fix is taken out. 'New in this version' in the zip's `INSTALL.txt` (`tools/package_friend.py`) is the short form of this list.
-- One line per fix, in game terms, in the present tense: **Subject:** No longer / Now ..., with the cause where it's known. Crashes and freezes come first, under their own heading.
+- One line per fix, in game terms, in the present tense: **Subject:** No longer / Now ..., with the cause where it's known. 'What's new' comes first: what changes how you play together, or what the mod didn't have before. Then crashes and freezes, then the other fixes. A line stands in one place only.
 - A line says only what a test has shown, for the players, bosses and Limits it covers. What's built but not seen is named in the 'Tested' paragraph.
 - The hidden mark after each line says its `TODO.md` number and how it was tested: `bench` (two copies of the game on one PC) or `two PCs` with the date. The 'Tested' paragraph is written from those marks.
 - On release day: fill in `{VERSION}`, `{BUILD}` and `{SHA256}`, write the 'Tested' paragraph, and post everything below the line. `{BUILD}` is the 8 characters F3 shows. README: take out the dragon line under 'What doesn't yet' (1.50) and correct 'LOAD (CO-OP) does nothing' (7.12). Once it's out, empty the list for the next version.
@@ -15,18 +15,23 @@ The text for the next GitHub release, kept ready to post. It is `0.1.2` for now,
 
 These fixes were tested with two copies of the game on one PC. A few couldn't be shown there yet: both ships arriving after a world, shots at the dragon in the final ship fight, Riku's Limit, two Hosts over Steam, a boss's grab right after the Host's Limit, coming back after Continue Alone, the on-screen reason for a co-op save that can't be used, and the crash log. <!-- on release day: name the ones two players saw on two PCs, and take what they saw out of the list of those not shown -->
 
+## What's new
+- **Reflect:** Each player now has their own barrier, and standing inside the other's protects you too. Before, one player's Reflect protected both, however far apart, and a second one ended the first. <!-- 1.494, bench; GitHub issue 11 -->
+- **Xaldin's Jump:** Both players can now Jump at the same time, each with their own Jumps, and both do damage. Before, one player's Jump blocked the other's, and with Jump in Attack's place the other couldn't attack either. <!-- 1.528, bench; GitHub issue 11 -->
+- **Final ship fight:** The Client now rides its own bike, and its shots do damage. <!-- 1.50, bench: seen on the Heartless, not yet on the dragon; not played to the end -->
+- **Catching up on the story:** The Client now gets the story's items, Drive Forms, magic, bonuses and party members it missed while it was in a menu or on an older save. They come in the next quiet room. <!-- 5.56, bench; GitHub issue 11 -->
+- **Arriving in the middle of a boss fight:** The Client now waits outside, with a line on screen, and comes in at the Host's next try or once the fight is over. Before, it could stand in the fight unable to move. The same goes for a Client who comes back after the Host picked Continue Alone: the Host's fight no longer starts over. <!-- 1.493, bench; once 6.21 is in: a line for joining mid-fight when the Host waited; GitHub issue 11 -->
+
 ## Crashes and freezes
 - **Large chests:** Two large chests opened at the same moment, one by each player, no longer freeze both games. <!-- 1.490, bench; GitHub issue 11 -->
 - **Gambler and Luxord:** The game no longer crashes when a die or card turns back into a player in a Drive Form. <!-- 1.506, bench; GitHub issue 11 -->
 - **Donald and Goofy:** The game no longer crashes when you close a menu that was open while the other player used a Drive Form and then changed back or left the room. <!-- 1.509, bench; GitHub issue 11 -->
 - **Summons:** A cutscene that starts while the other player has a summon out no longer crashes the game. <!-- 1.505, bench; GitHub issue 11 -->
 - **Talking to people:** The Client's game no longer crashes when the person it talks to has already left in the Host's game. <!-- 1.504, bench; GitHub issue 11 -->
-- **Arriving in the middle of a boss fight:** The Client now waits outside, with a line on screen, and comes in at the Host's next try or once the fight is over. Before, it could stand in the fight unable to move. The same goes for a Client who comes back after the Host picked Continue Alone: the Host's fight no longer starts over. <!-- 1.493, bench; once 6.21 is in: a line for joining mid-fight when the Host waited; GitHub issue 11 -->
 - **Sephiroth's opening RC attack:** When it hits the Client and Once More keeps them alive, they no longer stand frozen until the next hit. <!-- 1.511, bench; GitHub issue 11 -->
 - **Magnet:** Pulling something that has no HP, like Sephiroth's spheres, no longer risks a crash. <!-- 1.525, bench -->
 
 ## Story
-- **Missed items and party members:** The Client now gets the story's items, Drive Forms, magic, bonuses and party members it missed while it was in a menu or on an older save. They come in the next quiet room. <!-- 5.56, bench; GitHub issue 11 -->
 - **Blocked rooms:** Rooms the Host's story has opened, like the Old Mansion's Library, no longer stay blocked for a Client who missed the scene. <!-- 5.56, bench: the marks were read, nobody walked in; GitHub issue 11 -->
 - **Cutscenes you walk into:** You can no longer run past them while the screen goes black, and a jump at that moment no longer cancels the wait. <!-- 5.57, bench; GitHub issue 11 -->
 - **Carpet flights in Agrabah:** Now end only when both players have reached the end. Before, the Client could end the flight alone and was then sent back. <!-- 5.58, bench; GitHub issue 11 -->
@@ -39,7 +44,7 @@ These fixes were tested with two copies of the game on one PC. A few couldn't be
 - **Maps:** A map from the other player's chest now shows at once, not only in the next room. <!-- 1.491, bench; GitHub issue 11 -->
 
 ## Fights
-- **Xaldin's Jump:** Both players can now Jump at the same time, each with their own Jumps, and both do damage. Before, one player's Jump blocked the other's, and with Jump in Attack's place the other couldn't attack either. The Client's Jump button no longer disappears after each Jump, so Jumps chain as they do for the Host, and a press too early costs nothing. After the last Jump, the Client can attack at once: it no longer hangs in the air for up to a second. <!-- 1.517, 1.526, 1.528, bench; GitHub issue 11 -->
+- **Xaldin's Jump button:** No longer disappears after each of the Client's Jumps, so Jumps chain as they do for the Host, and a press too early costs nothing. After the last Jump, the Client can attack at once: it no longer hangs in the air for up to a second. <!-- 1.517, 1.526, bench; GitHub issue 11 -->
 - **Sephiroth's opening attack and Dodge Roll:** A roll at the right moment now saves the Client too. <!-- 1.512, bench; GitHub issue 11 -->
 - **Sephiroth's Meteor:** The remaining meteors now turn to the player still up when their target goes down. <!-- 1.519, bench; GitHub issue 11 -->
 - **Lock-on against Sephiroth:** After he teleports, the Client no longer locks on to something below the ground. <!-- 1.521, bench; GitHub issue 11 -->
@@ -49,7 +54,6 @@ These fixes were tested with two copies of the game on one PC. A few couldn't be
 - **Strike Raid:** The thrown Keyblade now points the right way, on both screens. <!-- 1.513, bench; GitHub issue 11 -->
 - **Cure:** The player who casts it now glows on the other screen too while Donald and Goofy are there. <!-- 1.518, bench; GitHub issue 11 -->
 - **Fights that count hits:** The first Dusks, Hades in the Underworld, the undead pirates and others now count both players' hits. Before, only the Host's counted. <!-- 1.497, bench; GitHub issue 11 -->
-- **Reflect:** Each player now has their own barrier. It protects the other player only while they stand inside it, and a second Reflect no longer ends the first. <!-- 1.494, bench; GitHub issue 11 -->
 - **Staggers:** The Client no longer staggers without losing HP. The stagger now comes together with the HP loss, a moment later on a slow connection. <!-- 1.495, bench; GitHub issue 11 -->
 - **Start of a fight, ride or Gummi mission:** Both players now start at about the same time. The Client used to start later on a slow connection. <!-- 1.503, bench; GitHub issue 11 -->
 - **Marluxia (Absent Silhouette):** His number now shows over both players and reads right from each player's side. <!-- 1.496, bench; GitHub issue 11 -->
@@ -60,7 +64,6 @@ These fixes were tested with two copies of the game on one PC. A few couldn't be
 - **Trinity and other Limits:** The other player's Trinity, or Limit with Aladdin, Auron or Simba, no longer covers your screen with its lights. <!-- 1.499, bench with Trinity; GitHub issue 11 -->
 - **Jack Sparrow's and Riku's Limits:** Now show their effects on the other player's screen too. <!-- 1.501, bench with Jack Sparrow's, both ways round; Riku's built, never run; Tron's isn't covered; GitHub issue 11 -->
 - **Light Cycle:** On a slow connection, enemies now rarely shoot past the Client and jump back. Getting up at the wall no longer puts you down again at once. <!-- 1.500, 1.507, bench; GitHub issue 11 -->
-- **Final ship fight:** The Client now rides its own bike, and its shots do damage. <!-- 1.50, bench: seen on the Heartless, not yet on the dragon; not played to the end -->
 - **Blocking:** The Client's blocks now show their spark in both games and push the Client back, as the Host's do. With the delay between the two games, some blocks had no spark and others no push. <!-- 1.489, bench; not tried in Drive Forms -->
 - **Victory camera (not after a boss):** Now shows the same fighter first in both games: the one who landed the last hit. <!-- 1.487, bench -->
 - **Barbossa:** The Client's lock-on goes back to its usual reach when the darkness around the arena ends. <!-- 1.486, bench -->
