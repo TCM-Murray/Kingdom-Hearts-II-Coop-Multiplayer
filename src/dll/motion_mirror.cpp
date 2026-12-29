@@ -2220,6 +2220,42 @@ void __fastcall HookLimitPreload() {
     g_preloading = false;
 }
 
+// TODO 1.499: an effect tied to the camera (its entry's flag 0x20000: the game puts it before our camera each frame,
+// F1731) belongs to the doer's screen only. Every start by an effect set goes through here; only the two sets that play
+// the other player's moves are looked at, so a boss's, our own Limit's and our own form's stay.
+constexpr std::uint8_t kHolderStartBytes[] = {0x40, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0xF1};
+constexpr std::uint32_t kFxOnCamera = 0x20000;
+using PFN_HolderStart = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uint32_t,
+                                                    std::uint32_t, std::uintptr_t);
+PFN_HolderStart g_realHolderStart = nullptr;
+
+bool OnCamera(std::uintptr_t holder, std::uint32_t id) {  // as the game picks it: the first entry with that id
+    std::uintptr_t pax = 0, entries = 0;
+    std::int32_t count = 0;
+    if (!ReadAny(holder, &pax) || !pax || !ReadAny(pax + 8, &count) || !ReadAny(holder + 8, &entries)) return false;
+    for (std::int32_t i = 0; i < count && i < 0x1000; ++i) {
+        std::uint16_t is = 0;
+        std::uint32_t flags = 0;
+        if (!ReadAny(entries + 0x50 * i + 2, &is)) return false;
+        if (is == id) return ReadAny(entries + 0x50 * i + 0x10, &flags) && (flags & kFxOnCamera);
+    }
+    return false;
+}
+
+// 0 is the game's own answer for an id its set hasn't got, so every caller takes it.
+std::uintptr_t __fastcall HookHolderStart(std::uintptr_t holder, std::uint32_t id, std::uint32_t a, std::uint32_t b,
+                                          std::uint32_t c, std::uintptr_t owner) {
+    const std::uintptr_t copy = PuppetCloneActor();
+    if ((holder == LimitFxHolder() || (copy && holder == copy + game::kHolderAt)) && OnCamera(holder, id)) {
+        static std::uint32_t kept = 0;
+        if (kept++ < 40)
+            Log("motion mirror: the other player's %s effect %u not made: it belongs to their camera (TODO 1.499; %u so far)",
+                holder == LimitFxHolder() ? "Limit" : "body", id, kept);
+        return 0;
+    }
+    return g_realHolderStart(holder, id, a, b, c, owner);
+}
+
 // Inside our Limit preload a Limit counts as usable without its ability, so the game also loads the Limits the other
 // player has equipped and we don't: the replay plays them from our own file, and without it the copy and the partner
 // stand idle (TODO 1.65, F528). The row's ability id is 0 for the second call only, which makes the check skip it;
@@ -3109,6 +3145,10 @@ void MotionMirrorInit(bool host) {
                                    "Limit usable (our preload also loads the Limits only the other player has equipped)"))
         Log("motion mirror: our Limit preload loads only the Limits equipped here: another of the other player's isn't "
             "played (TODO 1.65)");
+    if (g_on)
+        HookFunction(game::kHolderEffectStart, kHolderStartBytes, sizeof(kHolderStartBytes),
+                     reinterpret_cast<void*>(HookHolderStart), reinterpret_cast<void**>(&g_realHolderStart),
+                     "effect start (none of the other player's camera effects, TODO 1.499)");
     // Our holder needs copy_blade.cpp's file hooks to end before its file is freed or moved (MotionMirrorFileChange).
     bool fileHooks = EnvInt("KH2COOP_COPY_BLADE", 1) == 1;
     g_limitFxHits = g_hitsOn && fileHooks && EnvInt("KH2COOP_LIMIT_FX_HITS", 1) == 1;
