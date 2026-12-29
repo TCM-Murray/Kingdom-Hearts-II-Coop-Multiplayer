@@ -83,6 +83,7 @@
 #include "gummi_menu.hpp"
 #include "link_menu.hpp"
 #include "link_watch.hpp"
+#include "liveness.hpp"
 #include "mission_sync.hpp"
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
@@ -157,7 +158,7 @@ constexpr std::int32_t kRcSignal = 31;              // what the game sends as an
 constexpr std::uint64_t kPressAgain = 60;           // frames for a picked RC to reach its script before we pick it again
 
 constexpr std::uint32_t kMagic = 0x5432484B;  // "KH2T"
-constexpr std::uint16_t kVersion = 5;  // v5: END carries the host's last gimmick; v4: accepted events (WANT / GO / CANCEL)
+constexpr std::uint16_t kVersion = 6;  // v6: END carries whom its shot films; v5: END carries the host's last gimmick; v4: accepted events (WANT / GO / CANCEL)
 // Packet fields for the end kinds: group = end command slot (0..2), settings = its argument; END also the host's last
 // gimmick (world sync's number and room instance, 0 = none or not tracked), which the ending's pan films (TODO 1.307).
 // For WANT / GO: settings = the settings entry, group = its argument (as u16).
@@ -169,12 +170,13 @@ struct Packet {
     std::uint32_t build;
     std::uint8_t kind;
     std::uint8_t world, room;
-    std::uint8_t pad;
+    std::uint8_t fighter;  // END: Fighter::who
     std::uint16_t programs[3];
     std::uint16_t group;
     std::uint16_t seq;
     std::uint32_t settings;
     std::uint16_t gimmick, gimmickInstance;
+    std::uint32_t fighterObj;
 };
 #pragma pack(pop)
 
@@ -251,6 +253,20 @@ using PFN_Task = void(__fastcall*)();
 PFN_Command g_realEnd[kEndCount] = {};
 PFN_Task g_realMissionTask = nullptr;
 bool g_endsOn = false;
+// Whom the ending's shot films: the fighter who hit the last enemy last (L2588). Each game knew only its own, and ours
+// started before its copy of that enemy died, so the two filmed different fighters (TODO 1.487). The host's END says who;
+// the actor is looked up as the game makes the shot, never kept.
+constexpr std::uintptr_t kLastHitter = 0x2A24DF0;  // u64 actor: set at an enemy's death from its +0xD38
+constexpr std::uintptr_t kMakeShot = 0x3FB000;     // (shot, .., ..): +0x10 i32 the object it films
+constexpr std::uint8_t kMakeShotBytes[] = {0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
+constexpr std::int32_t kFilmsLastHitter = 0x386;
+enum : std::uint8_t { kUnknownFighter, kHostPlayer, kFriendPlayer, kAlly };
+struct Fighter {
+    std::uint8_t who;
+    std::uint32_t obj;  // kAlly: its object id
+} g_endFighter {};      // of this room's ending, both games; none until it has ended
+using PFN_MakeShot = void(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uint8_t);
+PFN_MakeShot g_realMakeShot = nullptr;
 // The ending to run inside our next mission task (host: the friend's ask; friend: the host's END).
 struct EndOrder {
     Place where;
@@ -258,6 +274,7 @@ struct EndOrder {
     std::uint32_t arg;
     bool valid;
     std::uint16_t gimmick, gimmickInstance;  // friend: the host's last gimmick (its END's)
+    Fighter fighter;                         // friend: whom the host's ending films
 } g_endOrder {};
 bool g_songTry = false;  // one of Atlantica's songs has played since this room's load
 // Friend: our own ending, held while we wait for the host.
@@ -454,6 +471,10 @@ void Send(std::uint8_t kind, const Place& where, std::uint16_t group, std::uint3
     Packet p {kMagic, kVersion, AvatarLinkBuild(), kind, where.world, where.room, 0, {}, group, seq, settings};
     std::memcpy(p.programs, where.programs, sizeof(p.programs));
     std::uintptr_t gimmick = 0;
+    if (kind == kEnd) {
+        p.fighter = g_endFighter.who;
+        p.fighterObj = g_endFighter.obj;
+    }
     if (kind == kEnd && g_host && ReadAny(ExeBase() + game::kLastGimmick, &gimmick) && gimmick)
         p.gimmick = WorldSyncNetIdOf(gimmick, &p.gimmickInstance);  // a list lookup by address: nothing is read there
     // One-off events go once over the reliable channel; ASK, END_ASK and WANT are requests repeated until answered.
@@ -640,6 +661,50 @@ void UndoOurLock(const char* when) {
     if (g_locksUndone++ < 20) Log("scene sync: our mission lock undone %s (the host's game owns this mission)", when);
 }
 
+std::uint32_t AllyId(std::uintptr_t actor) {  // its object id
+    std::uintptr_t row = 0;
+    std::uint32_t id = 0;
+    return ReadAny(actor + game::kObjRow, &row) && ReadAny(row, &id) ? id : 0;
+}
+
+// Host, as the fight ends: who hit the last enemy last. With nobody (it died otherwise, or he's gone) the game films our player.
+Fighter LastFighter() {
+    const std::uintptr_t last = ReadExe<std::uintptr_t>(kLastHitter);
+    if (!live::Listed(last) || last == ReadExe<std::uintptr_t>(game::kListHead)) return {kHostPlayer, 0};
+    if (last == PuppetCloneActor()) return {kFriendPlayer, 0};
+    for (int slot = 0; slot < 2; ++slot)
+        if (last == ReadExe<std::uintptr_t>(game::kFriendSlots + 8 * slot)) return {kAlly, AllyId(last)};
+    return {};  // someone else: each game films its own, as before
+}
+
+// That fighter in this game, 0 = not here.
+std::uintptr_t FighterHere(const Fighter& f) {
+    if (f.who == (g_host ? kHostPlayer : kFriendPlayer)) return ReadExe<std::uintptr_t>(game::kListHead);
+    if (f.who == kHostPlayer || f.who == kFriendPlayer) return PuppetCloneActor();
+    if (f.who != kAlly || !f.obj) return 0;
+    if (!g_host)
+        if (const std::uintptr_t mirrored = WorldSyncMirroredCompanion(f.obj)) return mirrored;
+    for (int slot = 0; slot < 2; ++slot) {
+        const std::uintptr_t ally = ReadExe<std::uintptr_t>(game::kFriendSlots + 8 * slot);
+        if (live::Listed(ally) && AllyId(ally) == f.obj) return ally;
+    }
+    return 0;
+}
+
+// The game makes a mission shot: an ending's films the host's fighter in both games.
+void __fastcall HookMakeShot(std::uintptr_t shot, std::uintptr_t place, std::uint8_t flag) {
+    std::int32_t films = 0;
+    if (g_endFighter.who != kUnknownFighter && CoopActive() && ReadAny(shot + 0x10, &films) && films == kFilmsLastHitter) {
+        const std::uintptr_t was = ReadExe<std::uintptr_t>(kLastHitter), who = FighterHere(g_endFighter);
+        const bool there = live::Listed(who);
+        if (there) *reinterpret_cast<std::uintptr_t*>(ExeBase() + kLastHitter) = who;
+        Log("scene sync: the ending's shot films %s%s%s", g_endFighter.who == kHostPlayer ? "the host's player"
+            : g_endFighter.who == kFriendPlayer ? "the friend's player" : "an ally",
+            there ? "" : ", but it isn't here: our game's own pick stays", there && was != who ? " (ours was another)" : "");
+    }
+    g_realMakeShot(shot, place, flag);
+}
+
 // A mission script's end command (slot 0..2 of kEnds).
 void EndCommand(int slot, std::uint64_t* args) {
     if (g_runningOrder || !g_endsOn || !CoopActive()) {  // the table patch stays in place: co-op off = pass through
@@ -650,8 +715,10 @@ void EndCommand(int slot, std::uint64_t* args) {
     Place here = Here();
     if (g_host) {
         g_endOrder.valid = false;  // the friend's ending waited for our scene; ours came first
+        const bool first = !g_sentEnd.valid || !SamePlace(g_sentEnd.where, here);  // this mission's first ending
+        if (first) g_endFighter = LastFighter();
         g_realEnd[slot](args);
-        if (!g_sentEnd.valid || !SamePlace(g_sentEnd.where, here)) {  // this mission's first ending
+        if (first) {
             g_sentEnd = {here, slot, arg, ++g_seq, true};
             bool told = Together();  // sent again for 10 s: in a silence the friend's game leaves its own failure out
             static const bool drop = EnvInt("KH2COOP_TEST_DROP_END", 0) != 0;  // test: lost on its way (TODO 1.453)
@@ -749,6 +816,7 @@ void __fastcall HookMissionTask() {
             g_endOrder.valid = false;
             if (SamePlace(order.where, here)) {
                 if (!g_host) SetLastGimmick(order);
+                g_endFighter = g_host ? LastFighter() : order.fighter;
                 RunEnd(order.slot, order.arg);
                 if (g_host) {
                     g_sentEnd = {here, order.slot, order.arg, ++g_seq, true};
@@ -1394,6 +1462,9 @@ void SceneSyncInit(bool host) {
                PatchEndCommands();
     Log("scene sync: story fight endings %s", g_endsOn ? "shared (whoever's mission ends first ends it in both games)"
                                                        : "NOT shared");
+    if (g_endsOn)
+        HookFunction(kMakeShot, kMakeShotBytes, sizeof(kMakeShotBytes), reinterpret_cast<void*>(HookMakeShot),
+                     reinterpret_cast<void**>(&g_realMakeShot), "MakeShot (scene sync)");
     if (std::memcmp(reinterpret_cast<const void*>(ExeBase() + game::kInfoBar), kInfoBarBytes, sizeof(kInfoBarBytes)) == 0)
         g_infoBar = reinterpret_cast<PFN_InfoBar>(ExeBase() + game::kInfoBar);
     g_eventsOn = HookFunction(kRunSettings, kRunSettingsBytes, sizeof(kRunSettingsBytes),
@@ -1422,6 +1493,7 @@ void SceneSyncFrame() {
         g_fired.valid = g_allowed.valid = g_peerArea.valid = g_calledOff = false;
         g_sentEnd.valid = g_endedValid = g_endOrder.valid = g_heldEnd.valid = false;
         g_failDropped = g_songTry = false;
+        g_endFighter = {};
         g_goSent.valid = false;
     }
     // Friend, after a left-out failure: our stopped mission script may lock again (its other signals), so the lock
@@ -1559,7 +1631,8 @@ void SceneSyncOnPacket(const char* buf, int n) {
                     SamePlace(where, here) ? "ours already ended" : "we're elsewhere: not ended here");
                 return;
             }
-            g_endOrder = {where, p.group, p.settings, true, p.gimmick, p.gimmickInstance};
+            g_endOrder = {where, p.group, p.settings, true, p.gimmick, p.gimmickInstance,
+                          {p.fighter <= kAlly ? p.fighter : std::uint8_t(kUnknownFighter), p.fighterObj}};
             Log("scene sync: the host's fight ended (%s, argument %u): ending ours the same way", kEnds[p.group].name,
                 p.settings);
         }
