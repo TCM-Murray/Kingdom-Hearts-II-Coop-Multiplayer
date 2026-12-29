@@ -103,7 +103,13 @@ constexpr std::uint8_t kItemAddBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x
 using PFN_ItemAdd = bool(__fastcall*)(std::uint32_t, std::uint32_t, std::uint8_t);
 constexpr std::uint32_t kToBag = 100;
 constexpr std::uint32_t kToSora = 1;         // a character id; the prologue's Roxas shares Sora's record
-constexpr std::uint8_t kAbilityType = 0x13;  // the item row's +2
+constexpr std::uint8_t kAbilityType = 0x13, kMapType = 0x16;  // the item row's +2
+// (): the minimap shows if our room's map is owned; the game runs it at each scene's end (L2599)
+constexpr std::uintptr_t kMapCheck = 0x3A5840;
+constexpr std::uint8_t kMapCheckBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x15, 0x0D, 0xAD,
+                                           0x66, 0x02, 0x0F, 0xB6, 0x05, 0xB6, 0x17, 0x37, 0x00};
+using PFN_MapCheck = void(__fastcall*)();
+constexpr std::uintptr_t kMapShown = 0x2A10560;  // u8: what it writes (F1728)
 constexpr std::uintptr_t kChestTake = 0x3A1B60;  // (treasure row): the item into the bag, the chest bit set
 constexpr std::uint8_t kChestTakeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
                                             0x74, 0x24, 0x18, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x20};
@@ -234,6 +240,7 @@ PFN_ChestState g_chestState = nullptr;
 PFN_ItemWindow g_itemWindow = nullptr;
 PFN_IconLoad g_iconLoad = nullptr;
 PFN_ItemRecord g_itemRecord = nullptr;
+PFN_MapCheck g_mapCheck = nullptr;
 PFN_Message g_message = nullptr;
 std::uint64_t g_frame = 0;
 
@@ -519,19 +526,27 @@ bool ShowItem(std::uint16_t item) {
     return true;
 }
 
-// Only a randomizer or another mod puts an ability in a chest (TODO 1.488).
-bool IsAbility(std::uint16_t item) {
+// The item row's type; 0 without a row.
+std::uint8_t ItemType(std::uint16_t item) {
     const std::uintptr_t rec = g_itemRecord ? g_itemRecord(item) : 0;
     std::uint8_t type = 0;
-    return rec && ReadAny(rec + 2, &type) && type == kAbilityType;
+    return rec && ReadAny(rec + 2, &type) ? type : 0;
 }
+
+// Only a randomizer or another mod puts an ability in a chest (TODO 1.488).
+bool IsAbility(std::uint16_t item) { return ItemType(item) == kAbilityType; }
 
 // A chest's item to us. The item add teaches an ability, unequipped, only with a character as its owner, as the chest take
 // calls it; to the bag it would count as a Potion (F1710). Anything else goes to the bag. It reads the item's row unchecked,
-// so an item without one (a broken mod's chest) isn't given.
+// so an item without one (a broken mod's chest) isn't given. In a room only (MayGive): the map check reads the room's row.
 bool GiveItem(std::uint16_t item) {
     if (!g_itemAdd || (g_itemRecord && !g_itemRecord(item))) return false;
-    return g_itemAdd(item, IsAbility(item) ? kToSora : kToBag, 0);
+    if (!g_itemAdd(item, IsAbility(item) ? kToSora : kToBag, 0)) return false;
+    if (g_mapCheck && ItemType(item) == kMapType) {
+        g_mapCheck();  // a chest's scene does it at its end; without one the minimap came with the next room (TODO 1.491)
+        Log("story sync: map 0x%X is ours: the minimap %s here", item, ReadExe<std::uint8_t>(kMapShown) ? "shows" : "stays off");
+    }
+    return true;
 }
 
 // A chest the other player opened: its item into our bag, its bit set; in our room, our chest object opens too.
@@ -1243,6 +1258,10 @@ void StorySyncInit(bool host) {
         g_itemRecord = reinterpret_cast<PFN_ItemRecord>(ExeBase() + game::kItemRecord);
     else
         Log("story sync: the item lookup's bytes differ (different game build?): an ability in the other player's chest isn't learned");
+    if (bytesMatch(kMapCheck, kMapCheckBytes, sizeof(kMapCheckBytes)))
+        g_mapCheck = reinterpret_cast<PFN_MapCheck>(ExeBase() + kMapCheck);
+    else
+        Log("story sync: the map check's bytes differ (different game build?): a map we're given shows from the next room on");
     if (bytesMatch(kItemWindow, kItemWindowBytes, sizeof(kItemWindowBytes)) &&
         bytesMatch(kIconLoad, kIconLoadBytes, sizeof(kIconLoadBytes)) && g_itemRecord &&
         LinkMenuOn()) {  // it checked the message lookup's bytes and hooked it before us
