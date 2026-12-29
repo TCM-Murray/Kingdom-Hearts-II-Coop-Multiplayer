@@ -21,6 +21,8 @@ constexpr std::uintptr_t kFxPlace = 0x3B50F0;  // (actor, attach code, out matri
 constexpr std::uintptr_t kWeaponFxPlace = 0x3D7600;  // (actor, slot, out): kFxPlace on actor+0xD60 + 8 x slot, unchecked (L298)
 constexpr std::uintptr_t kStopEffect = 0x2BE8A0;  // (effect instance): hard stop (+0xC |= 0x10001, its particle system
                                                   // +0x30 deleted, its sound ended; L13)
+constexpr std::uintptr_t kFadeEffect = 0x2BE8E0;  // (effect instance): its particle system (+0x30) stops making new ones
+                                                  // (+0x91 = 1), the rest fade out; no null check
 constexpr std::uintptr_t kEffectMode = 0xB63628;  // u32: the effect system's mode, 1 in the field (F292, L37)
 constexpr std::uintptr_t kEffectCallback = 0x40DD70;     // an actor's motion-trigger effect callback: its body runs to
 constexpr std::uintptr_t kEffectCallbackEnd = 0x40E42A;  // here (Ghidra); its calls make an enemy's trigger effects (F1070)

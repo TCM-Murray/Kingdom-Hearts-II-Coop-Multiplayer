@@ -83,8 +83,7 @@ constexpr std::uintptr_t kShadowStep = 0x3CD820;    // (actor)
 using game::kSetObjId;
 constexpr std::uintptr_t kSet = 0x910, kSetMotions = 0x930;
 constexpr std::uintptr_t kEffects = 0xB63608;       // effect groups: +0x18 first effect, next group = handle(+0x28)
-constexpr std::uintptr_t kFadeEffect = 0x2BE8E0;    // (effect instance): its particle system (+0x30) stops making
-                                                    // new ones (+0x91 = 1), the rest fade out; no null check
+using game::kFadeEffect;
 constexpr std::uintptr_t kTimedEffect = 0xD38;      // an actor's timed effect instance: exe+0x3D68B0 fades it
                                                     // (exe+0x2BE8F0) once +0xD40 runs out, then clears it (F382)
 constexpr std::uintptr_t kWeapons[2] = {0xD60, 0xD68};  // an actor's weapon actors
