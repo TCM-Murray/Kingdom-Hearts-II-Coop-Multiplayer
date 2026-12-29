@@ -1563,7 +1563,10 @@ void Run(const Event& e) {
         for (int i = 0; i < 2 && !bound && !e.netId && !mirrored && IsMotionHook(e.table, e.index); ++i)
             if (std::uintptr_t a = ReadExe<std::uintptr_t>(game::kFriendSlots + i * 8); live::Listed(a) && ObjId(a) == e.objId) mirrored = a;
         companionHook = mirrored && IsMotionHook(e.table, e.index);
-        if (!bound && !mirrored && IsEffectStart(e)) mirrored = StandInEffectBike(e.objId);  // his bike's shots (TODO 1.50)
+        if (!bound && !mirrored && IsEffectStart(e) && (mirrored = StandInEffectBike(e.objId))) {  // his bike's shots (TODO 1.50)
+            static int logs = 0;
+            if (logs++ < 20) Log("world mirror: the host's bike effect %u/%u goes on the stand-in's bike", e.table, e.index);
+        }
         actor = bound ? bound : mirrored ? mirrored : AtHostAddress(e.netId, e.target);
         bool listed = bound || mirrored || live::Listed(actor);
         std::uint32_t obj = listed ? ObjId(actor) : 0;

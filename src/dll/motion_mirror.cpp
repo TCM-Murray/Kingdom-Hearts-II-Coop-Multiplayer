@@ -3361,13 +3361,14 @@ bool BarrierUp(bool ofCopy) {
     return block && ReadAny(block + 4, &effect) && DecodeHandle(effect);  // as the game asks
 }
 
-// Safe behind its own barrier, or standing inside the other Sora's; else only by its own states.
-bool __fastcall HookPlayerProtected(std::uintptr_t cls, std::uintptr_t actor) {
+// What every Sora's class asks (its vtable +0xB8, exe+0x404E60, goes to exe+0x3A8EC0): safe behind its own barrier or standing
+// inside the other Sora's, else only by its own states. Another actor that asks here: safe while either is up, the game's rule.
+bool __fastcall HookPartyProtected(std::uintptr_t actor) {
     const std::uintptr_t copy = PuppetCloneActor();
     std::uintptr_t sora = 0;
     ReadAny(ExeBase() + game::kListHead, &sora);
     if (!g_barriersApart || !copy || !sora || (actor != sora && actor != copy) || g_barrierShared == live::RoomEpoch())
-        return g_realPlayerProtected(cls, actor);
+        return g_realPartyProtected(actor) || (copy && BarrierUp(true));
     const bool ofCopy = actor == copy;
     if (BarrierUp(ofCopy)) return true;
     if (BarrierUp(!ofCopy)) {
@@ -3382,10 +3383,8 @@ bool __fastcall HookPlayerProtected(std::uintptr_t cls, std::uintptr_t actor) {
     return reinterpret_cast<PFN_Protected>(ExeBase() + game::kActorProtected)(actor);
 }
 
-// Donald, Goofy and the other party members: safe anywhere while a Sora's barrier is up, the game's own rule.
-bool __fastcall HookPartyProtected(std::uintptr_t actor) {
-    return g_realPartyProtected(actor) || (PuppetCloneActor() && BarrierUp(true));
-}
+// The same check again for three other classes, and what our own code asks.
+bool __fastcall HookPlayerProtected(std::uintptr_t, std::uintptr_t actor) { return HookPartyProtected(actor); }
 }  // namespace
 
 void MotionMirrorTraceHit(std::uintptr_t victim, std::uintptr_t hit, bool applied) { TraceHitRecord(victim, hit, applied); }
@@ -3413,10 +3412,10 @@ void MotionMirrorInit(bool host) {
     g_barriersApart = g_on &&
         HookFunction(game::kPlayerProtected, kPlayerProtectedBytes, sizeof(kPlayerProtectedBytes),
                      reinterpret_cast<void*>(HookPlayerProtected), reinterpret_cast<void**>(&g_realPlayerProtected),
-                     "a player is protected (one Reflect barrier per Sora, TODO 1.494)") &&
+                     "an actor is protected (three other classes)") &&
         HookFunction(game::kPartyProtected, kPartyProtectedBytes, sizeof(kPartyProtectedBytes),
                      reinterpret_cast<void*>(HookPartyProtected), reinterpret_cast<void**>(&g_realPartyProtected),
-                     "a party member is protected (either Sora's Reflect)");
+                     "a player is protected (one Reflect barrier per Sora, TODO 1.494)");
     g_fileOnDemand = EnvInt("KH2COOP_LIMIT_FILE_ON_DEMAND", 1) == 1;
     g_hitsOn = g_on && HookFunction(kHitEffect, kHitEffectBytes, sizeof(kHitEffectBytes),
                                     reinterpret_cast<void*>(HookHitEffect), reinterpret_cast<void**>(&g_realHitEffect),
