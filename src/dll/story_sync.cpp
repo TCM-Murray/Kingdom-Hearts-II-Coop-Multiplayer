@@ -30,7 +30,7 @@
 //           bit the host's new block has and its last one didn't, and that ours doesn't have yet: the chest's item
 //           (the treasure table, L134) goes into our bag through the game's own item add, exe+0x3C3F00(item, 100,
 //           0), and the bit is set at once. More than 3 new chests in one block is a different save (the host
-//           loaded another one): no items then.
+//           loaded another one): no items then. An ability (a randomizer's chest) is learned instead: GiveItem.
 //   A chest the friend opens: our hook on the chest take (exe+0x3A1B60, every chest's item and bit) tells the host
 //           ("KH2U" kind 1), again every second until the host's block has the bit (30 s at most). The host, in a
 //           room, gives itself the item and sets the bit unless it opened that chest too; its next block carries the
@@ -102,6 +102,8 @@ constexpr std::uint8_t kItemAddBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x
                                           0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20};
 using PFN_ItemAdd = bool(__fastcall*)(std::uint32_t, std::uint32_t, std::uint8_t);
 constexpr std::uint32_t kToBag = 100;
+constexpr std::uint32_t kToSora = 1;         // a character id; the prologue's Roxas shares Sora's record
+constexpr std::uint8_t kAbilityType = 0x13;  // the item row's +2
 constexpr std::uintptr_t kChestTake = 0x3A1B60;  // (treasure row): the item into the bag, the chest bit set
 constexpr std::uint8_t kChestTakeBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
                                             0x74, 0x24, 0x18, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x20};
@@ -517,6 +519,21 @@ bool ShowItem(std::uint16_t item) {
     return true;
 }
 
+// Only a randomizer or another mod puts an ability in a chest (TODO 1.488).
+bool IsAbility(std::uint16_t item) {
+    const std::uintptr_t rec = g_itemRecord ? g_itemRecord(item) : 0;
+    std::uint8_t type = 0;
+    return rec && ReadAny(rec + 2, &type) && type == kAbilityType;
+}
+
+// A chest's item to us. The item add teaches an ability, unequipped, only with a character as its owner, as the chest take
+// calls it; to the bag it would count as a Potion (F1710). Anything else goes to the bag. It reads the item's row unchecked,
+// so an item without one (a broken mod's chest) isn't given.
+bool GiveItem(std::uint16_t item) {
+    if (!g_itemAdd || (g_itemRecord && !g_itemRecord(item))) return false;
+    return g_itemAdd(item, IsAbility(item) ? kToSora : kToBag, 0);
+}
+
 // A chest the other player opened: its item into our bag, its bit set; in our room, our chest object opens too.
 void GiveChest(std::uint16_t bit, const char* who) {
     bool unreadable = false;
@@ -529,13 +546,14 @@ void GiveChest(std::uint16_t bit, const char* who) {
     if (!row) {
         Log("story sync: %s opened chest %u, which has no treasure row here: only marked", who, bit);
     } else {
-        bool added = g_itemAdd && g_itemAdd(item, kToBag, 0);
+        bool added = GiveItem(item);
         if (added) ++g_given;
         bool shown = added && ShowItem(item);
         std::uintptr_t chest = ChestActor(row);
         bool opened = chest && PlayOpening(chest);
         Log("story sync: %s opened chest %u (%02X/%02X): its item 0x%X %s%s; %s", who, bit, ReadAt<std::uint8_t>(row + 5),
-            ReadAt<std::uint8_t>(row + 6), item, added ? "is ours (bag or an item slot)" : "did NOT fit",
+            ReadAt<std::uint8_t>(row + 6), item,
+            !added ? "did NOT fit" : IsAbility(item) ? "is ours (an ability, learned)" : "is ours (bag or an item slot)",
             shown ? ", in the item window" : added ? ", NOT in the item window" : "",
             opened ? "our chest object opens" : chest ? "our chest object was open already" : "not in our room");
     }
@@ -702,7 +720,11 @@ void AskLostIcon() {
 
 void GiveOwed() {
     if (!g_owedCount || !MayGive()) return;
-    for (int i = 0; i < g_owedCount; ++i) GiveChest(g_owed[i], "the host");
+    for (int i = 0; i < g_owedCount; ++i) {
+        // Opened by us too while it waited (a menu was open). The story copy leaves an owed chest shut (ShutUngiven).
+        if (OurChest(g_owed[i])) Log("story sync: the host opened chest %u, which we opened too: no second item", g_owed[i]);
+        else GiveChest(g_owed[i], "the host");
+    }
     g_owedCount = 0;
 }
 
@@ -730,7 +752,7 @@ void ShutUngiven() {
 // All at once into the bag, with one line: an item window each would take seconds per chest.
 void GiveLate() {
     if (!g_lateAny || !MayGive() || !SceneSyncHudTakesBar()) return;
-    int given = 0, full = 0;
+    int given = 0, full = 0, abilities = 0;
     for (std::uint32_t bit = 1; bit < kChestsSize * 8; ++bit) {
         if (!Has(g_late, bit)) continue;
         bool unreadable = false;
@@ -741,7 +763,8 @@ void GiveLate() {
         if (OurChest(static_cast<std::uint16_t>(bit))) continue;  // another save of ours is loaded by now
         MarkChest(static_cast<std::uint16_t>(bit));
         if (!row) continue;  // no chest has this bit
-        const bool added = g_itemAdd && g_itemAdd(item, kToBag, 0);
+        const bool added = GiveItem(item);
+        if (added && IsAbility(item)) ++abilities;
         if (const std::uintptr_t chest = ChestActor(row)) PlayOpening(chest);
         ++(added ? given : full);
         Log("story sync: chest %u, opened without us: its item 0x%X %s", bit, item, added ? "is ours" : "did NOT fit");
@@ -751,8 +774,9 @@ void GiveLate() {
     if (!given || !g_infoBar) return;
     static std::uint8_t text[64];
     char line[64];
-    std::snprintf(line, sizeof(line), given == 1 ? "You got an item from a chest you missed." :
-                  "You got %d items from chests you missed.", given);
+    if (given == 1) std::snprintf(line, sizeof(line), "You got an %s from a chest you missed.", abilities ? "ability" : "item");
+    else std::snprintf(line, sizeof(line), "You got %d %s from chests you missed.", given,
+                       !abilities ? "items" : abilities == given ? "abilities" : "items and abilities");
     LinkMenuEncode(line, text, sizeof(text));
     g_infoBar(text);
 }
@@ -1208,13 +1232,15 @@ void StorySyncInit(bool host) {
         Log("story sync: the chest motion's bytes differ (different game build?): the other player's chests don't "
             "open in our room");
     }
+    if (bytesMatch(game::kItemRecord, kItemRecordBytes, sizeof(kItemRecordBytes)))
+        g_itemRecord = reinterpret_cast<PFN_ItemRecord>(ExeBase() + game::kItemRecord);
+    else
+        Log("story sync: the item lookup's bytes differ (different game build?): an ability in the other player's chest isn't learned");
     if (bytesMatch(kItemWindow, kItemWindowBytes, sizeof(kItemWindowBytes)) &&
-        bytesMatch(kIconLoad, kIconLoadBytes, sizeof(kIconLoadBytes)) &&
-        bytesMatch(game::kItemRecord, kItemRecordBytes, sizeof(kItemRecordBytes)) &&
+        bytesMatch(kIconLoad, kIconLoadBytes, sizeof(kIconLoadBytes)) && g_itemRecord &&
         LinkMenuOn()) {  // it checked the message lookup's bytes and hooked it before us
         g_itemWindow = reinterpret_cast<PFN_ItemWindow>(ExeBase() + kItemWindow);
         g_iconLoad = reinterpret_cast<PFN_IconLoad>(ExeBase() + kIconLoad);
-        g_itemRecord = reinterpret_cast<PFN_ItemRecord>(ExeBase() + game::kItemRecord);
         g_message = reinterpret_cast<PFN_Message>(ExeBase() + game::kMessage);
     } else {
         Log("story sync: the item window's bytes differ (different game build?): the other player's items show no box");
