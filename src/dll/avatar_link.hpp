@@ -85,6 +85,7 @@ struct LinkDiag {
     std::uint32_t otherBuildAgeMs;
     bool setUp;              // PEER is set and valid (kh2coop.ini found and read)
     bool noCode, wrongCode;  // UDP: our JOIN_CODE is missing; someone with another one asked in the last 3 s
+    bool sameRole;           // a game with our own role was refused in the last 3 s (TODO 6.20)
 };
 void AvatarLinkDiag(LinkDiag& out);
 

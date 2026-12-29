@@ -205,6 +205,7 @@ struct AvatarPacket {
     std::uint8_t drive[game::kSheetDriveBytes];  // our own gauge's Drive bytes (PartyHudOwnDrive; TODO 3.24)
     std::uint8_t action;        // our Sora's action id (GrabSyncActionId: 0xA the carpet), 0xFF unknown (TODO 1.373)
     std::uint8_t roomState;     // LoadBarrierRoomState (TODO 1.493)
+    std::uint8_t host;          // 1 = the sender is the Host: two of a kind don't play together (SameRole, TODO 6.20)
     std::uint32_t ackEpoch, ackBase, ackBits;  // our reliable receiver's confirmation (reliable::Ack)
 };
 static_assert(sizeof(PeerPose::drive) == sizeof(AvatarPacket::drive), "the pose's Drive bytes are the packet's");
@@ -265,6 +266,7 @@ link_key::Session g_key;       // UDP only: who may talk to us, by the join code
 bool g_noCode = false;         // no JOIN_CODE (or a too short one) for a link other PCs can reach: nobody can join
 std::uint32_t g_refused = 0;       // packets that weren't our peer's: another address, unsigned, changed or sent again
 std::uint32_t g_wrongCodeMs = 0;  // the last Hello signed with another code, for the F3 panel (0 = none)
+std::uint32_t g_sameRoleMs = 0;   // the last word from a game with our own role, all of it ignored (0 = none; TODO 6.20)
 constexpr std::uint32_t kPeerSilentMs = 10000;  // a friend this quiet gives up its place, as over Steam (steam_link.cpp)
 std::uint32_t g_hitSendId = 0;
 std::uint32_t g_sendSeq = 0;
@@ -666,6 +668,7 @@ void SendOwnAvatar() {
     p.build = g_build;
     if (!Capture(p)) return;
     p.roomState = LoadBarrierRoomState();
+    p.host = g_isHost;
     reliable::Ack a = g_relRecv.Current();
     p.ackEpoch = a.epoch;
     p.ackBase = a.base;
@@ -968,6 +971,25 @@ bool SameBuild(std::uint16_t version, std::uint32_t build, bool stranger = false
     return false;
 }
 
+// Both games are the Host, or both the Client: nothing of the other's is used. Over Steam only a pose can tell: a Client
+// that restarted and loaded its save without Join Game is a Host, and the old Host still sends to it (TODO 6.20). Asked
+// of every pose, so the other game coming back in the right role is heard at once.
+bool SameRole(const AvatarPacket& p) {
+    if ((p.host != 0) != g_isHost) {
+        g_sameRoleMs = 0;
+        return false;
+    }
+    g_sameRoleMs = NowMs() | 1;
+    static std::uint32_t said = 0;  // once for each run of the other game
+    if (said == p.run) return true;
+    said = p.run;
+    Log("avatar link: IGNORING the peer: it is the %s too. One of the two restarts and %s", g_isHost ? "Host" : "Client",
+        g_isHost ? "uses Join Game before it loads" : "hosts: only the Client's kh2coop.ini has a STEAM_ID");
+    // Who had a friend here before stays; the game that came later goes.
+    SceneSyncSaySameRole(!g_isHost ? 3 : g_remote.seen ? 1 : 0);
+    return true;
+}
+
 bool FromPeer(const sockaddr_in& from) {
     return from.sin_addr.s_addr == g_from.sin_addr.s_addr && from.sin_port == g_from.sin_port;
 }
@@ -1005,9 +1027,12 @@ void OnHello(const char* buf, int n, const sockaddr_in& from) {
         }
         wrong = true;
     } else if (heard == link_key::Heard::kSameRole) {
-        if (!sameRole)
+        g_sameRoleMs = NowMs() | 1;
+        if (!sameRole) {
             Log("avatar link: %s:%d has our JOIN_CODE but is the %s too: only the Client's kh2coop.ini has a LOCAL_IP", ip,
                 ntohs(from.sin_port), g_isHost ? "Host" : "Client");
+            SceneSyncSaySameRole(2);
+        }
         sameRole = true;
     } else if (heard == link_key::Heard::kNotProven || (heard == link_key::Heard::kSame && !ours)) {
         SendHello(from, g_key.Answer(kVersion, g_build, h));  // also this session's own, from another address: prove it
@@ -1067,6 +1092,7 @@ void DrainReceive() {
         std::uint32_t magic;
         if (n < 10) continue;
         std::memcpy(&magic, buf, 4);
+        if (g_steam && g_sameRoleMs && magic != kMagic) continue;  // SameRole; over UDP such a game never got in (OnHello)
         if (magic == kRelMagic) {  // a reliable message: once only, then the packet inside goes on as usual
             ReliableHeader r;
             if (n < static_cast<int>(sizeof(r)) + 10) continue;
@@ -1086,7 +1112,7 @@ void DrainReceive() {
             }
             AvatarPacket p;
             std::memcpy(&p, buf, sizeof(p));
-            if (!SameBuild(p.version, p.build)) continue;
+            if (!SameBuild(p.version, p.build) || SameRole(p)) continue;
             g_relSend.OnAck({p.ackEpoch, p.ackBase, p.ackBits});
             OnRemote(p);
         } else if (magic == kWorldMagic) {
@@ -1572,7 +1598,7 @@ void AvatarLinkDiag(LinkDiag& out) {
                     g_remote.late, static_cast<int>(maxOff - minOff), g_interpMs, g_rttMs, AvatarLinkPeerAgeMs(),
                     g_remote.last.world, g_remote.last.room, g_build, g_otherVersion, g_otherBuild,
                     g_otherSeen ? NowMs() - g_otherBuildMs : 0xFFFFFFFFu, g_setUp, g_noCode,
-                    g_wrongCodeMs && NowMs() - g_wrongCodeMs < 3000};
+                    g_wrongCodeMs && NowMs() - g_wrongCodeMs < 3000, g_sameRoleMs && NowMs() - g_sameRoleMs < 3000};
 }
 
 bool AvatarLinkPeerNow(PeerPose& out) {

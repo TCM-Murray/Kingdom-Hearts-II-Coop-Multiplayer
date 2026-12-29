@@ -121,6 +121,9 @@ void Gather() {
         } else if (l.noCode) {
             accent = kBad;
             Add(kBad, L"Connection: off (no JOIN_CODE in kh2coop.ini)");
+        } else if (l.sameRole) {
+            accent = kBad;
+            Add(kBad, L"Connection: refused (both games are the %s)", l.host ? L"Host" : L"Client");
         } else if (waiting && l.wrongCode) {
             accent = kBad;
             Add(kBad, L"Connection: refused (another JOIN_CODE)");

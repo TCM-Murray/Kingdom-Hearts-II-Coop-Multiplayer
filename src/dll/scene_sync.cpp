@@ -957,7 +957,11 @@ void Info(int which) {
                                         "No join code in kh2coop.ini.",
                                         "Someone tried to join with another join code.",
                                         "The other PC has a different mod version.",
-                                        "The Host is in a fight. You will join once it is over."};
+                                        "The Host is in a fight. You will join once it is over.",
+                                        "Both games are the Host. Restart this one and use Join Game.",
+                                        "The other game hosts too: it must restart and use Join Game.",
+                                        "Both PCs have the same role. Set the Host's IP on one PC only.",
+                                        "Both games are the Client. Set the Steam ID on one PC only."};
     static std::uint8_t text[sizeof(kText) / sizeof(kText[0])][64];
     g_lastInfo = g_frame;
     if (!g_infoBar || ReadAt<std::uint8_t>(ExeBase() + game::kInField) == 0) return;
@@ -1420,6 +1424,7 @@ void SceneSyncSayJoined(bool back) { g_say |= 1u << (back ? 10 : 9); }
 void SceneSyncSayRestartToJoin() { g_say |= 1u << 11; }
 void SceneSyncSayJoinCode(bool missing) { g_say |= 1u << (missing ? 13 : 14); }
 void SceneSyncSayOtherVersion() { g_say |= 1u << 15; }
+void SceneSyncSaySameRole(int which) { g_say |= 1u << (17 + which); }
 
 std::uintptr_t SceneSyncInfoBarObject() { return ReadAt<std::uintptr_t>(ExeBase() + kInfoBarObj); }
 
