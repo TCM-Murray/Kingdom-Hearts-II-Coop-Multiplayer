@@ -72,6 +72,7 @@ struct Ours {
     bool byPeer;       // built for the other player's summon (not the test command): follows it, leaves with it
     bool stitch;       // the character is Stitch (objentry +0x4C = 0xC8): his screen state is theirs's
     int lastMotion;    // the last motion we set from their pose, -1 none
+    bool waited;       // its removal waited for a scene's end (logged once)
     std::uint32_t poses, motionsMissing, held;  // held: its leave's script calls on other actors, not run
 };
 Ours g_ours{};
@@ -129,14 +130,22 @@ std::uint32_t OwnLoad() {
 std::uintptr_t Live() {
     if (!g_ours.actor) return 0;
     std::uintptr_t row = 0;
-    std::uint32_t id = 0;
+    std::uint32_t id = 0, state = 0;
     if (g_ours.epoch == OwnLoad() && ReadAny(g_ours.actor + game::kObjRow, &row) && row && ReadAny(row, &id) &&
-        id == g_ours.obj)
-        return g_ours.actor;
+        id == g_ours.obj && ReadAny(g_ours.actor + game::kActorState, &state))
+        return state & game::kActorDeleted ? 0 : g_ours.actor;  // deleted (a scene's clear): kept until its free, not used
     Log("summon sync: our summon (object %#x) forgotten after %u poses: %s", g_ours.obj, g_ours.poses,
         g_ours.epoch != OwnLoad() ? "our room changed (the game frees it with the room)" : "it is another object now");
     g_ours = {};
     return 0;
+}
+
+// Why our summon may be neither built nor sent away now, or null: a scene plays (set from its start, frames before the
+// game clears the field for it), or there is no player, whom every update of a summon reads (exe+0x3C380C, TODO 1.505).
+const char* NotNow() {
+    return ReadExe<std::uintptr_t>(game::kCurrentEvent) ? "a scene plays"
+           : !ReadExe<std::uintptr_t>(game::kPlayerPtr) ? "there is no player"
+                                                        : nullptr;
 }
 
 void __fastcall HookBrain(std::uintptr_t actor) {
@@ -177,6 +186,11 @@ bool FileOurs(std::uintptr_t actor, std::uintptr_t off) {
 void StartRemoval(const char* why) {
     std::uintptr_t actor = Live();
     if (!actor || g_ours.fadeAt) return;
+    if (const char* no = NotNow()) {  // asked again at the next step
+        if (!g_ours.waited) Log("summon sync: our summon's removal (%s) waits: %s (TODO 1.505)", why, no);
+        g_ours.waited = true;
+        return;
+    }
     std::uintptr_t held = Slot(game::kFriendSlots, g_ours.slot);
     if (held && held != actor) {
         static std::uint64_t logged = 0;
@@ -200,7 +214,9 @@ void Build() {
     std::uint32_t obj = g_ask, epoch = OwnLoad(), state = 0;
     std::uintptr_t copy = PuppetCloneActor();
     ReadAny(ExeBase() + game::kSummonState, &state);
-    const char* no = g_ours.actor ? "we have one already"
+    const char* wait = NotNow();
+    const char* no = wait ? wait
+                     : g_ours.actor ? "we have one already"
                      : !copy ? "no Sora copy to put it by"
                      : state || Slot(game::kSummonSlots, 0) || Slot(game::kSummonSlots, 1) ? "our own summon is out"
                      : Slot(game::kFriendSlots, 0) && Slot(game::kFriendSlots, 1) ? "both party slots are taken"
@@ -388,7 +404,7 @@ bool SummonSyncOut() { return g_ours.actor && !(g_ours.fadeAt && GetTickCount64(
 // After the actor's own update (puppet.cpp's per-entity hook): their summon's place, facing and motion on ours, as
 // Mickey's stand-in takes the winner's.
 void SummonSyncAfterUpdate(std::uintptr_t actor) {
-    if (!actor || actor != g_ours.actor || !g_ours.byPeer || g_ours.leaving) return;
+    if (!actor || actor != g_ours.actor || !g_ours.byPeer || g_ours.leaving || !Live()) return;
     SummonPose p{};
     bool fresh = false;
     if (!CompanionSyncPeerSummon(0, &p, &fresh) || !fresh || p.obj != g_ours.obj) return;

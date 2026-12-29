@@ -1415,6 +1415,23 @@ constexpr std::uint8_t kNameGroupBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 
 using PFN_NameGroup = int(__fastcall*)(const char*);
 PFN_NameGroup g_realNameGroup = nullptr;
 
+// The game's clear of the field for a story scene (from exe+0x3AC750 and two like it, always 2000): each actor whose
+// file group is that or more goes, the rest stand through the scene. One on our files alone goes too, as a real
+// summon's 5000: the other player's stayed and read the player pointer the clear had emptied (TODO 1.505, F1735).
+constexpr std::uintptr_t kClearField = 0x3BF8F0;
+constexpr std::uint8_t kClearFieldBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83,
+                                             0xEC, 0x20, 0x8B, 0xF9, 0x33, 0xDB, 0xE8};
+constexpr int kSummonGroup = 5000;
+using PFN_ClearField = void(__fastcall*)(int);
+PFN_ClearField g_realClearField = nullptr;
+bool g_clearingField = false;
+
+void __fastcall HookClearField(int group) {
+    g_clearingField = true;
+    g_realClearField(group);
+    g_clearingField = false;
+}
+
 int __fastcall HookNameGroup(const char* name) {
     if (!g_negCount || !g_negNoJoin) return g_realNameGroup(name);
     __try {
@@ -1434,7 +1451,10 @@ int __fastcall HookNameGroup(const char* name) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    return g_realNameGroup(name);
+    const int group = g_realNameGroup(name);
+    if (!g_clearingField || !IsOurGroup(group)) return group;
+    Log("neg files: %.40s, built on our files (group %d), goes with the scene's clear of the field (TODO 1.505)", name, group);
+    return kSummonGroup;
 }
 
 // The copy's files outside the region (branch experimental/copy-files-outside, FILE_HEAP section 8): a buffer of ours
@@ -1815,6 +1835,8 @@ void FormLookInit() {
                  reinterpret_cast<void**>(&g_realGroupFind), "FileGroupFind");
     HookFunction(kNameGroup, kNameGroupBytes, sizeof(kNameGroupBytes), reinterpret_cast<void*>(HookNameGroup),
                  reinterpret_cast<void**>(&g_realNameGroup), "FileNameGroup");
+    HookFunction(kClearField, kClearFieldBytes, sizeof(kClearFieldBytes), reinterpret_cast<void*>(HookClearField),
+                 reinterpret_cast<void**>(&g_realClearField), "SceneClearField");
     FxOn();  // log the switches
     BurstsOn();
     g_negNoJoin = EnvInt("KH2COOP_NEG_NOJOIN", 1) != 0;
