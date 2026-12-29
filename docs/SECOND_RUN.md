@@ -11,8 +11,9 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
   that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
-- [ ] Both have the `0.1.2` test zip, build `4a895853` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
+- [x] Both have the `0.1.2` test zip, build `4a895853` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
   that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
+- [ ] Both have the public `0.1.2`, build `00d08a49` (F3 shows it): it has all of the test zip's fixes and 1.530. Both send their logs before the Build.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
@@ -31,7 +32,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [x] The Start menu opens for both, and who leaves first waits (1.286).
 - [ ] Roxas looks right everywhere: forms, menus, costume worlds, close-ups (both) (3.30).
 - [ ] Hits show their sparks on Sora and on Roxas, in both games (1.304, 1.402).
-- [ ] With the 0.1.2 test zip: every block by the Client shows its spark in both games and pushes them back, once (C) (1.489).
+- [x] With the 0.1.2 test zip: every block by the Client shows its spark in both games and pushes them back, once (C) (1.489).
 - [ ] A Living Bone's Rodeo: only the rider steers it, and the rider is seen on its back (C) (1.266, 1.254).
 - [ ] A Game Over and Continue: companions there for both, no chest opened in the lost fight still open (1.391, 1.342).
 - [ ] The item and Cure target list shows the other player as the fourth row (3.17).
@@ -81,10 +82,10 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] With it: after a boss has grabbed the Client once, the Client's Limit still staggers him and can finish him (C) (1.481).
 - [x] With it: Phil's training, both rounds: every orb the Client takes counts, the big ones as 10 (C) (1.478).
 - [ ] With it: Demyx's dancers: the Client's Wild Dance has its third attack (C) (1.479).
-- [ ] With the 0.1.2 test zip: a large Gummi enemy (Port Royal to Agrabah has one): it stays for both until it leaves or dies, and the
+- [x] With the 0.1.2 test zip: a large Gummi enemy (Port Royal to Agrabah has one): it stays for both until it leaves or dies, and the
   Client sees the Host's lasers (both) (5.55).
-- [ ] With it: the Host skips a scene and closes the 'joined' or 'left the party' window fast: the Client gets that window too (C) (1.485).
-- [ ] With it: a mission or fight ends: the first victory shot shows the same fighter for both, the one with the last hit (both) (1.487).
+- [x] With it: the Host skips a scene and closes the 'joined' or 'left the party' window fast: the Client gets that window too (C) (1.485).
+- [x] With it: a mission or fight ends: the first victory shot shows the same fighter for both, the one with the last hit (both) (1.487).
 - [ ] Only with a randomizer: one of you opens a chest with an ability in it: the other learns it too, once, and gets no Potion (both) (1.488).
 - [ ] With it: Genie Jafar's darkness, or Barbossa's: the Client's lock-on goes back to its usual reach with the Host's (C) (1.486).
 - [ ] With it: the Client's Return Fire on a pirate, at any later visit: no falling pose on the Host's screen as it ends (H looks) (1.484).
@@ -96,19 +97,22 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] One of you keeps a menu open while the other takes a Drive Form, reverts or leaves the room: no crash as the menu closes, and one
   Donald and one Goofy (both) (1.509).
 - [ ] A die or card in any Drive Form, Limit Form too (Gamblers, Luxord): no crash as it ends (both) (1.506).
+- [ ] As Luxord's die, after his cards hit you: can you walk again at once, or do you stand for some seconds? (C) (1.531)
 - [ ] The Client talks to somebody and keeps the text box open while the Host leaves the room: no crash (C) (1.504).
 - [ ] The Client joins for the first time while the Host is in a boss fight: it waits outside with a line on screen, and comes in once the fight is over (both) (1.493).
 - [ ] The Client closes its game in a boss fight, the Host picks Continue Alone, the Client comes back: the same (both) (1.493). If the Host waits instead, the Client waits outside too for now (6.21).
 - [ ] The Client stays in a menu while the Host gets an item, a Drive Form or a party member: the Client gets it in the next quiet room, once (C) (5.56).
 - [ ] One of you runs or jumps into a cutscene's spot: you stop there until the other comes (both) (5.57).
 - [ ] Reflect: standing in the other's barrier protects you, standing far away doesn't, and two at once both last (both) (1.494).
-- [ ] The Client staggers only when HP goes down. Say if it feels late (C) (1.495).
-- [ ] A boss's first attack comes at the same time for both (both) (1.503).
+- [x] The Client staggers only when HP goes down. Say if it feels late (C) (1.495).
+- [x] A boss's first attack comes at the same time for both (both) (1.503).
 - [ ] The Host's Limit: enemies stand still for the Client too, and don't jump about (C looks) (1.498). Trinity doesn't cover the other's screen (1.499).
 - [ ] Only if it happens: after the Client restarts without Join Game, a line on screen says that both are the Host (both) (6.20).
 
 ### From GitHub issue 11's second list: needs the 0.1.2 test zip `4a895853`
-- [ ] On the World Map after a world: the two ships come out side by side and stay put (both) (5.60). No bench has shown this one: look at it each time. The other's Dash shows its light (both) (5.61).
+- [x] On the World Map after a world: the two ships come out side by side and stay put (both) (5.60).
+- [ ] On the World Map: look at the other ship's Dash: it shows its light (both) (5.61).
+- [ ] Build `00d08a49` or later: Oogie again, or Armored Xemnas at the end: he starts in his place on the Client's screen, not below the floor (C) (1.530).
 - [ ] Leave a room in a Drive Form, by a plain door and by a story door: the form and the HP are the same for both after it (both) (1.516).
 - [ ] Only if you play it again, Disney Castle: the Host skips the scene that leads into the Hall of the Cornerstone: both land there, and the
   Client's HP is refilled as the Host's is (C) (1.516).
