@@ -37,6 +37,7 @@
 #include "game_over.hpp"
 #include "link_watch.hpp"
 #include "load_barrier.hpp"
+#include "puppet.hpp"
 #include "scene_sync.hpp"
 #include "story_sync.hpp"
 
@@ -591,6 +592,69 @@ void LeaveIfStuck(std::uint8_t world, std::uint8_t room) {
     Request(&p, 1, 0, 0, 0);
 }
 
+// TODO 1.523 (your pick 2026-12-29): an exit at the bottom of a pit (the Postern's hole to the Cavern, L2614) is refused to
+// us while the host is elsewhere, and nothing brings our player up again: back to ground it stood on, 10 above it. Not the last
+// ground: that's the pit's edge, or over the pit (the airborne flag comes a frame late), and it would fall in again.
+// The game asks for a walk-through exit once a room visit (L2619), so the pit is kept until a load: a second fall asks nothing.
+// Only there: other exits stand on open ground under a ledge (the Cavern's 04/16), and a drop off it is no fall into a pit.
+constexpr std::uint8_t kPitWorld = 0x04, kPitRoom = 0x06;
+constexpr float kPitDepth = 400.0f;   // y grows downward: a fall this deep into it puts our player back
+constexpr float kPitEdge = 100.0f;    // this far below the last ground it's in the pit: no ground to go back to
+constexpr float kPitWidth = 750.0f;   // the Postern's is 550 by 500, and the exit may be refused at any side of it
+constexpr std::uint32_t kStoodFrames = 30;
+struct {
+    float x, z;
+    std::uint64_t asked;  // g_refused.frame of the last refusal looked at
+    bool valid;
+} g_pit {};
+float g_ground[3] = {};
+float g_stood[2][3] = {};     // where it stood at the last two marks, one each kStoodFrames on the ground: [1] is the way back
+std::uint32_t g_standing = 0;  // frames on the ground without a break
+bool g_groundOk = false;
+
+void OutOfThePit() {
+    if (ReadExe<std::uint8_t>(game::kInField) == 0 || ReadExe<std::uint8_t>(game::kNow) != kPitWorld ||
+        ReadExe<std::uint8_t>(game::kNow + 1) != kPitRoom) {
+        g_groundOk = g_pit.valid = false;
+        return;
+    }
+    const std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead);
+    if (!sora || ReadExe<std::uint32_t>(kFrozenGroups) != 0 || !PuppetIsFieldPlayer(sora)) return;
+    const auto* pos = reinterpret_cast<const float*>(sora + game::kActorPlace);
+    const float below = g_groundOk ? pos[1] - g_ground[1] : 0.0f;
+    if (g_refused.valid && g_refused.frame != g_pit.asked) {
+        g_pit.asked = g_refused.frame;
+        if (g_refused.free && !g_refused.sameRoom && below > kPitEdge) {
+            g_pit.x = pos[0];
+            g_pit.z = pos[2];
+            g_pit.valid = true;
+        }
+    }
+    const float dx = pos[0] - g_pit.x, dz = pos[2] - g_pit.z;
+    if (!g_pit.valid || below <= kPitEdge || dx * dx + dz * dz > kPitWidth * kPitWidth) {
+        if (ReadAt<std::uint32_t>(sora + game::kActorEntity + game::kEntityAirborne)) {
+            g_standing = 0;
+            return;
+        }
+        std::memcpy(g_ground, pos, sizeof(g_ground));
+        if (!g_groundOk || ++g_standing % kStoodFrames == 0) {
+            std::memcpy(g_stood[1], g_groundOk ? g_stood[0] : pos, sizeof(g_stood[1]));
+            std::memcpy(g_stood[0], pos, sizeof(g_stood[0]));
+        }
+        g_groundOk = true;
+        return;
+    }
+    if (below < kPitDepth || MoveOnItsWay()) return;
+    std::memcpy(g_stood[0], g_stood[1], sizeof(g_stood[0]));  // the newer mark may be the edge
+    g_standing = 0;
+    const float to[4] = {g_stood[1][0], g_stood[1][1] - 10.0f, g_stood[1][2], 1.0f};
+    static std::uint32_t told = 0;
+    if (told++ < 40)
+        Log("follow: an exit at the bottom of a pit, and the host isn't there: our Sora back from (%.0f, %.0f, %.0f) to where "
+            "it stood before, (%.0f, %.0f, %.0f) (TODO 1.523)", pos[0], pos[1], pos[2], to[0], to[1], to[2]);
+    reinterpret_cast<void(__fastcall*)(std::uintptr_t, const float*)>(ExeBase() + game::kPlace)(sora, to);
+}
+
 // The host is still seen where the scene it skipped ran.
 bool HostAtSkip() {
     return g_frame < g_skipFromUntil && g_hostWorld == g_skipFrom.world && g_hostRoom == g_skipFrom.room &&
@@ -949,6 +1013,7 @@ void FollowFrame() {
     DebugWarpFrame();
     GummiProbe();
     if (!g_follow) return;
+    OutOfThePit();
     if (std::uint8_t menu = 0; g_replayLater.valid && ReadAny(ExeBase() + game::kOpenMenu, &menu) && menu == 0xFF) {
         // Our menu has closed: one try (a menu still closing notes it again), and only for the request it was noted
         // for, in the field.
