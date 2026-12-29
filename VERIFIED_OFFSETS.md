@@ -2157,6 +2157,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1722 | While Zexion's book holds the friend, the book's commands and Turn (714) are only in the friend's menu and the host can attack, but the host's command menu wears the book's look too. | two-copy bench, screenshots and log | 2026-12-28 |
 | F1726 | Marluxia's script lays the number's two digits side by side along the host's camera (1/305, 1/306). Our copy keeps those places, so a friend looking from the other side reads 59 for 95, and from the side the digits overlap. | two-copy bench, pictures of both games | 2026-12-28 |
 | F1760 | A knockback played while a boss's script still holds Sora doesn't fly: he stays in motion 16 or 18 on one spot until the next hit or grab. In one Client log this happened each time no knockback came after the let go (3 of 3), and never when one did (0 of 2). | Sephiroth's opening attack, one Client log of GitHub issue 11 | 2026-12-29 |
+| F1779 | While Oogie (`B_NM000`) is in his container (`F_NM080`, 0E/09) he is attached to it, so his place at `+0x670` reads (0, 0, 0), an offset. He is let go when the container breaks. Back in it, the Client's Oogie is not attached again; the Host's was not checked. | two-PC run, Client's log; kept logs of earlier fights | 2026-12-29 |
 
 ### Rooms, loading and missions
 
