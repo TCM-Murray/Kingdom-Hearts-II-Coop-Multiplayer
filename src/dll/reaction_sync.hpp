@@ -45,7 +45,9 @@ bool ReactionSyncAnswersUs(std::uintptr_t attacker);
 // Host: for a hit on the friend's copy now, the number of the friend's last use our game ran before it; 0 when none,
 // or while a grab or capture holds the copy (TODO 1.395).
 std::uint32_t ReactionSyncHitMark();
-void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t command);  // friend: our Sora talks or examines (1.163)
+void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t type);  // friend: our Sora talks or examines (1.163)
+// Friend: our Talk or Examine with this actor is still open: the game's task reads it to the end, so it must stay (1.504).
+bool ReactionSyncTalkHolds(std::uintptr_t actor);
 // This RC on this object starts a challenge for both players (Mushroom XIII, kBothStarts; TODO 1.462).
 bool ReactionSyncStartsForBoth(std::uintptr_t on, std::uint32_t cmd);
 bool ReactionSyncChallenger(std::uintptr_t actor);  // a Mushroom XIII, or one of its copies

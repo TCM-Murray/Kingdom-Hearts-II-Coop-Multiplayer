@@ -23,7 +23,6 @@ std::uintptr_t WorldSyncMirroredCompanion(std::uint32_t objId);  // friend: our 
 void WorldSyncOurLimitPartner(std::uintptr_t actor);  // friend: our Limit played its partner's part on this companion
 bool WorldSyncShared(std::uintptr_t actor);         // one brain's actors: enemies, field objects, NPCs (TODO 1.163)
 bool WorldSyncIsNpc(std::uintptr_t actor);          // an NPC by object type (2, 9, 15; F425)
-std::uintptr_t WorldSyncNearestBoundNpc(std::uintptr_t to, float maxDist);  // friend: our bound NPC nearest 'to', or 0
 bool WorldSyncCarrier(std::uintptr_t actor);        // a field object each game runs for its own player (rides)
 bool WorldSyncCarrierObject(std::uint32_t objId);   // the same, by object id
 bool WorldSyncOwnRide(std::uintptr_t actor);  // a ride the room spawned with its rider (TODO 1.302's rule, 1.313)

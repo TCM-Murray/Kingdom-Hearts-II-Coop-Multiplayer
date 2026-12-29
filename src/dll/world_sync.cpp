@@ -368,6 +368,7 @@ struct LocalEnemy {
     float ahead[3];               // friend: the push drawn last frame, a fast steady enemy (PushAhead, TODO 1.340)
     bool pushing;                 // friend: PushAhead wanted one last frame
     bool stopHeld;                // friend: ours stands as the host's stopped one does (HoldAsHost, TODO 1.498)
+    bool killWaited;              // friend: killPending has waited (KillWaits; logged once)
 };
 LocalEnemy g_enemies[64];
 int g_enemyCount = 0;
@@ -972,6 +973,7 @@ void KillLocal(LocalEnemy& le, const char* why, bool death) {
     if (le.killed || le.killPending) return;
     le.killPending = why;
     le.killIsDeath = death;
+    le.killWaited = false;
 }
 
 constexpr std::uint32_t kShutdownBit = 0x10000000;  // +0x120: the game is taking it away
@@ -999,7 +1001,16 @@ const char* ScriptGone(std::uintptr_t actor, char* detail, int n) {
     return why;
 }
 
+// Friend: the game's Talk task reads its NPC to its end: a removal waits for it (TODO 1.504).
+bool KillWaits(LocalEnemy& le) {
+    if (le.killIsDeath || !ReactionSyncTalkHolds(le.actor)) return false;
+    if (!le.killWaited)
+        Log("world: ours#%u %s stays until our talk with it ends (%s)", le.netId, Model(le.objId), le.killPending);
+    return le.killWaited = true;
+}
+
 void ApplyPendingKill(LocalEnemy& le) {
+    if (KillWaits(le)) return;
     const char* why = le.killPending;
     le.killPending = nullptr;
     if (le.killed) return;
@@ -1050,7 +1061,9 @@ std::uint32_t g_shutdowns = 0;
 bool g_shutdownOk = false;
 
 void FinishRemoval(LocalEnemy& le) {
-    if (!g_shutdownOk || !le.vanished || le.shutdownCalled || g_frame - le.vanishedFrame < kShutdownWait) return;
+    if (!g_shutdownOk || !le.vanished || le.shutdownCalled || g_frame - le.vanishedFrame < kShutdownWait ||
+        ReactionSyncTalkHolds(le.actor))
+        return;
     le.shutdownCalled = true;
     if (ReadAt<std::uint32_t>(le.actor + 0x120) & kShutdownBit) return;  // the game is already on it
     float before = ReadAt<float>(ExeBase() + game::kBudgetUsed);
@@ -1075,6 +1088,7 @@ void UnbindAll(const char* why) {
     for (int k = 0; k < g_enemyCount; ++k) {
         LocalEnemy& le = g_enemies[k];
         if (le.bound && !le.killed) ++n;
+        if (le.killPending && !le.killIsDeath && ReactionSyncTalkHolds(le.actor)) le.killPending = nullptr;  // ours now
         le.bound = 0;
         le.parked = false;
         le.firstFrame = g_frame;  // a fresh grace period before parking
@@ -1128,8 +1142,11 @@ void BindEnemies() {
         }
         // Same spawn record on both PCs (serial) next: exact, whatever the positions.
         for (int k = 0; k < g_enemyCount && r.serial && best < 0; ++k) {
-            const LocalEnemy& le = g_enemies[k];
-            if (!le.bound && !le.killed && le.objId == r.objId && le.serial == r.serial) best = k, bestD = 0;
+            LocalEnemy& le = g_enemies[k];
+            if (le.killed || le.objId != r.objId || le.serial != r.serial) continue;
+            if (le.killPending && !le.killIsDeath && ReactionSyncTalkHolds(le.actor))  // the host has it again (1.504)
+                le.killPending = nullptr, le.bound = 0;
+            if (!le.bound) best = k, bestD = 0;
         }
         for (int k = 0; k < g_enemyCount && best < 0; ++k) {
             const LocalEnemy& le = g_enemies[k];
@@ -3038,25 +3055,6 @@ bool WorldSyncIsNpc(std::uintptr_t actor) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
-}
-
-std::uintptr_t WorldSyncNearestBoundNpc(std::uintptr_t to, float maxDist) {
-    if (!g_on || g_host || !to) return 0;
-    std::uintptr_t best = 0;
-    float bestD = maxDist * maxDist;
-    __try {
-        const float* p = reinterpret_cast<const float*>(to + game::kActorEntity + game::kEntityPos);
-        for (int k = 0; k < g_enemyCount; ++k) {
-            const LocalEnemy& le = g_enemies[k];
-            if (!le.bound || le.killed || !IsNpc(le.actor)) continue;
-            const float* q = reinterpret_cast<const float*>(le.actor + game::kActorEntity + game::kEntityPos);
-            float dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2], d = dx * dx + dy * dy + dz * dz;
-            if (d < bestD) bestD = d, best = le.actor;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
-    }
-    return best;
 }
 
 bool WorldSyncCarrier(std::uintptr_t actor) {

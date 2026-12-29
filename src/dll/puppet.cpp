@@ -2486,7 +2486,7 @@ void __fastcall HookPlayerCommand(void* actor, const std::uint16_t* command) {
     if (CompanionSyncHoldMove(a, command)) return;
     bool limit = command[1] == 0x51 || command[1] == 0x2C3;  // the Limit's start and follow-ups
     if (limit) g_limitCommand = true;
-    ReactionSyncOurTalk(a, command[0]);  // Talk / Examine: the NPC talks in our game only (TODO 1.163)
+    ReactionSyncOurTalk(a, command[1]);  // Talk / Examine: the NPC talks in our game only (TODO 1.163)
     SceneSyncOwnCommand(1);              // a settings call inside it is logged as ours (TODO 1.236 step 1)
     g_realPlayerCommand(actor, command);
     SceneSyncOwnCommand(-1);

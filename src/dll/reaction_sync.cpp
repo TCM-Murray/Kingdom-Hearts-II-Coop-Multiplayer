@@ -144,12 +144,12 @@ constexpr std::uint64_t kTriggerRecentFrames = 60;  // and runs at once if the c
 constexpr std::uint64_t kOwnQuietFrames = 300;  // friend: own brain until 5 s after the object's last scene
 constexpr std::uint64_t kOwnMaxFrames = 1800;   // at most 30 s
 // Talk and Examine on an NPC stay in the talker's game (your pick 2026-11-01, TODO 1.163; F174). They never reach the
-// reaction event (bench 2026-11-01 15:39): our bound NPC nearest our Sora runs its own brain from the press
-// (ReactionSyncOurTalk), so its talk motions play, until kTalkQuietFrames after it.
-constexpr std::uint32_t kTalk = 0x1F, kExamine = 0x25C;
-// shortcut: a talk is guessed over 10 s after the press (see ReactionSyncOurTalk). TODO 8.11.
-constexpr std::uint64_t kTalkQuietFrames = 600;  // 10 s: a bubble, then a prompt
-constexpr float kTalkReach = 400.0f;
+// reaction event (bench 2026-11-01 15:39): the NPC they name runs its own brain from the press (ReactionSyncOurTalk),
+// so its talk motions play, and isn't removed until the Talk's own end (TODO 1.504).
+constexpr std::uint32_t kExamineType = 0x1E, kTalkType = 0x1F;  // the command's type: a sign or an NPC, an NPC
+// shortcut: after a Talk an NPC may run its own after_talk; 2 s are left for it, not its real end. Upgrade: its script
+// back in its idle step, if one is seen cut short.
+constexpr std::uint64_t kAfterTalkFrames = 120;
 
 enum Kind : std::uint8_t { kOffer = 1, kUse = 2, kOfferEnd = 3, kLock = 4 };  // kLock: the friend's lock-on target
 #pragma pack(push, 1)
@@ -269,8 +269,15 @@ std::uint32_t g_logs = 0, g_hookedLogs = 0;
 // Friend: the field object running its own brain for our reaction command, or 0 (only with KH2COOP_FIELD_RC_LOCAL=1).
 bool g_fieldLocal = false;
 std::uintptr_t g_own = 0;
-std::uint64_t g_ownSince = 0, g_ownLast = 0, g_ownQuiet = kOwnQuietFrames;
+std::uint64_t g_ownSince = 0, g_ownLast = 0;
 char g_ownScene[24] = {};  // "re_" + its model in lower case: the scenes its command plays
+struct OurTalk {  // friend: the actor our Sora talks to or examines (TODO 1.504); live::Kept proves it is still that one
+    live::Held with;
+    bool npc;             // a bound NPC: its own brain runs until kAfterTalkFrames after the Talk
+    bool open;            // the game's Talk or Examine task runs: it holds bit 0 of the frozen groups, press to end
+    std::uint64_t frame;  // the press, then the Talk's end
+} g_talk{};
+bool TalkedTo(std::uintptr_t actor) { return g_talk.with.at && live::Kept(g_talk.with, actor); }
 std::uint64_t g_statsFrame = 0;
 
 // A script's actor argument as exe+0x4300A0 reads it: a handle to an object whose +4 is the actor's handle.
@@ -794,7 +801,6 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
         if (netId && !hostOffered && g_fieldLocal && model[0] == 'F' && model[1] == '_') {
             g_own = target;
             g_ownSince = g_ownLast = g_frame;
-            g_ownQuiet = kOwnQuietFrames;
             strcpy_s(g_ownScene, "re_");
             for (int i = 0; model[i] && i < 20; ++i)
                 g_ownScene[3 + i] = static_cast<char>(std::tolower(static_cast<unsigned char>(model[i]))),
@@ -1755,21 +1761,23 @@ bool ReactionSyncHolds(int table, int index, const std::uint64_t* args) {
     return true;
 }
 
-// shortcut: the NPC is the one nearest our Sora, not read from the command; and it goes back to the host's brain 10 s
-// after the press even if the dialogue lasts longer. Upgrade: the menu's source actor and a talk-window flag.
-void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t command) {
-    if (!g_on || g_host || (command != kTalk && command != kExamine)) return;
-    std::uintptr_t npc = WorldSyncNearestBoundNpc(sora, kTalkReach);
-    if (!npc) return;
-    g_own = npc;
-    g_ownSince = g_ownLast = g_frame;
-    g_ownQuiet = kTalkQuietFrames;
-    g_ownScene[0] = 0;
-    Log("reaction sync: we talk to our %s (command 0x%X): it runs its own brain for it, in our game only", Model(npc),
-        command);
+void ReactionSyncOurTalk(std::uintptr_t sora, std::uint32_t type) {
+    if (!g_on || g_host || (type != kExamineType && type != kTalkType)) return;
+    std::uintptr_t menu = 0;
+    std::uint32_t with = 0;  // the picked command's target, as the game's own task reads it (exe+0x401410, exe+0x4012C0)
+    if (!ReadAny(sora + game::kActorMenu, &menu) || !menu || !ReadAny(menu + 0x10, &with)) return;
+    const live::Held held = live::TakeActor(DecodeHandle(with));
+    if (!held.at) return;
+    g_talk = {held, WorldSyncIsNpc(held.at) && WorldSyncBoundTo(held.at, nullptr) != 0, true, g_frame};
+    Log("reaction sync: we talk to our %s (type 0x%X): %sit isn't removed before the end", Model(held.at), type,
+        g_talk.npc ? "it runs its own brain for it, in our game only; " : "");
 }
 
-bool ReactionSyncOwnBrain(std::uintptr_t actor) { return g_on && !g_host && actor && actor == g_own; }
+bool ReactionSyncOwnBrain(std::uintptr_t actor) {
+    return g_on && !g_host && actor && (actor == g_own || (g_talk.npc && TalkedTo(actor)));
+}
+
+bool ReactionSyncTalkHolds(std::uintptr_t actor) { return g_on && !g_host && g_talk.open && TalkedTo(actor); }
 
 bool ReactionSyncOurUseWaits(std::uint32_t mark) {
     if (!g_on || g_host || !g_ourUseMs || GetTickCount64() - g_ourUseMs >= kOurUseWaitMs) return false;
@@ -2075,13 +2083,25 @@ void ReactionSyncFrame() {
     }
     if (g_own) {
         const char* why = !WorldSyncBoundTo(g_own, nullptr)          ? "no longer bound"
-                          : g_frame - g_ownLast > g_ownQuiet        ? "its scenes are over"
+                          : g_frame - g_ownLast > kOwnQuietFrames   ? "its scenes are over"
                           : g_frame - g_ownSince > kOwnMaxFrames    ? "time limit"
                                                                     : nullptr;
         if (why) {
             Log("reaction sync: our %s goes back to the host's brain (%s, after %llu frames)", Model(g_own), why,
                 static_cast<unsigned long long>(g_frame - g_ownSince));
             g_own = 0;
+        }
+    }
+    if (g_talk.with.at) {
+        const auto frames = static_cast<unsigned long long>(g_frame - g_talk.frame);
+        if (!TalkedTo(g_talk.with.at)) {  // gone, or another room
+            g_talk = {};
+        } else if (g_talk.open && frames > 1 && !(ReadExe<std::uint32_t>(game::kFrozenGroups) & 1)) {
+            Log("reaction sync: our talk with %s is over (%llu frames)", Model(g_talk.with.at), frames);
+            g_talk.open = false;
+            g_talk.frame = g_frame;
+        } else if (!g_talk.open && frames > kAfterTalkFrames) {
+            g_talk = {};  // the host's brain again
         }
     }
     if (g_host) {
