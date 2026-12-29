@@ -2139,6 +2139,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1721 | A game that enters Marluxia's fight (`04/26` programs 0x91) after the host's opening is over keeps its control word `exe+0x2A171E8` at 3: no menu, no HUD, Sora can't move. | two-copy bench, the friend joining late, two runs | 2026-12-28 |
 | F1722 | While Zexion's book holds the friend, the book's commands and Turn (714) are only in the friend's menu and the host can attack, but the host's command menu wears the book's look too. | two-copy bench, screenshots and log | 2026-12-28 |
 | F1726 | Marluxia's script lays the number's two digits side by side along the host's camera (1/305, 1/306). Our copy keeps those places, so a friend looking from the other side reads 59 for 95, and from the side the digits overlap. | two-copy bench, pictures of both games | 2026-12-28 |
+| F1760 | A knockback played while a boss's script still holds Sora doesn't fly: he stays in motion 16 or 18 on one spot until the next hit or grab. In one Client log this happened each time no knockback came after the let go (3 of 3), and never when one did (0 of 2). | Sephiroth's opening attack, one Client log of GitHub issue 11 | 2026-12-29 |
 
 ### Rooms, loading and missions
 
