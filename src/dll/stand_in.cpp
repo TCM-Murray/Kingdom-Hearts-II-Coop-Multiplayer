@@ -115,6 +115,7 @@ std::uint32_t g_shipCaptures = 0;
 bool g_shipSetting = false;
 bool g_shipFx = false;  // its effect holder (+0x80) filled by us from our ship's PAX, for the thrusters its motion makes
 bool g_shipFxTried = false;
+bool g_shipsApart = false;  // the two map ships have been apart since the other one was shown: solid from then on (TODO 5.60)
 // The Light Cycle's bike (g_part). The game plays the rider's motion number on a real bike too, from the bike's own
 // motion file, and that motion makes the bike's effects (the crash's sparks, the Charge's glow: F856). Played on
 // ours, a cutscene actor, one of that motion's frame events read a field such an actor doesn't keep and the game
@@ -240,7 +241,7 @@ void Forget() {
     g_ask = 0;
     g_failedObj = 0;
     g_shipPlace = false;
-    g_shipFx = g_shipFxTried = false;  // the load frees the actor, its holder with it
+    g_shipFx = g_shipFxTried = g_shipsApart = false;  // the load frees the actor, its holder with it
     g_dashShown = false;
     g_dashFx = {};
     g_partFx = g_partFxTried = g_partFxMade = false;
@@ -433,7 +434,7 @@ void Stop(std::uintptr_t copy) {
     // A hidden ship's motion goes on: end its holder, or its thrusters burn where it stands. Only on the map, where
     // our ship's PAX (the kill reads it) is in place.
     if (g_shipFx && OurMapShip() && InList(g_body) && ObjId(g_body) == g_bodyObj) FormLookHolderEnd(g_body + kFxHolder);
-    g_shipFx = g_shipFxTried = false;
+    g_shipFx = g_shipFxTried = g_shipsApart = false;
     if (g_partFx && g_part && InList(g_part) && ObjId(g_part) == g_partObj) FormLookHolderEnd(g_part + kFxHolder);
     g_partFx = g_partFxTried = g_partFxMade = false;
     if (g_body && g_bodyShown) {
@@ -916,6 +917,16 @@ void StandInAfterUpdate(std::uintptr_t actor) {
     // Our ship is the map's player, so it and its file last as long as the map, as the stand-in does.
     std::uintptr_t ours = 0;
     if (!ReadAny(ExeBase() + game::kListHead, &ours) || !ours || ObjId(ours) != g_bodyObj) return;
+    // Both ships come out of a world on one spot. Solid there, each game pushed its own ship the same way, on and on (F1756,
+    // TODO 5.60): so not until spawn_step.cpp has them side by side, 110 apart (they touch at about 95, L2617). From then on
+    // they bump (your pick 2026-11-20).
+    const std::uintptr_t mine = ours + game::kActorEntity + game::kEntityPos;
+    float x = 0.0f, z = 0.0f;
+    if (g_bodyObj != kLightCycle && g_bodyObj != kSidecar && ReadAny(mine, &x) && ReadAny(mine + 8, &z)) {
+        g_shipsApart |= std::hypot(at[0] - x, at[2] - z) > 100.0f;
+        auto& flags = *reinterpret_cast<std::uint32_t*>(actor + game::kActorFlags);
+        flags = g_shipsApart ? flags & ~game::kFlagTeleported : flags | game::kFlagTeleported;
+    }
     PlayFrom(actor, ours, g_shipMotion, g_shipBlend, g_shipFxTried, g_shipFx, g_shipCaptures,
              g_bodyObj == kLightCycle || g_bodyObj == kSidecar ? "rider" : "ship");
     if (g_bodyObj != kLightCycle && g_bodyObj != kSidecar) DashLight(actor);

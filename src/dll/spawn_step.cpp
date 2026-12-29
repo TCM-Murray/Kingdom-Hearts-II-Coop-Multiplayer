@@ -10,6 +10,7 @@
 //   (host to one side of its facing and friend to the other when they're on one spot), half the missing
 //   distance per frame; they do the same, and if one is against a wall the other keeps going;
 // - the other player isn't here yet: our Sora steps kClear / 2 to its own side, so they don't appear on us.
+// On the World Map the two ships do the same (TODO 5.60, your pick 2026-12-29).
 // When the other player comes into our room near our Sora, ours helps only if theirs couldn't get clear
 // by itself within kHelpDelay frames. Only while a partner is connected. A load that ends in a story scene
 // starts the window once the scene hands Sora back.
@@ -173,7 +174,7 @@ void SpawnStepBeforeUpdate(std::uintptr_t actor) {
     if (actor != *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead)) return;
     // In a story scene the list head is some scene actor or item (VERIFIED_OFFSETS 'List head during a
     // story scene'): wait for our own Sora.
-    if (!PuppetIsFieldPlayer(actor)) return;
+    if (!PuppetIsFieldPlayer(actor) && (Room() & 0xFF) != game::kWorldMap) return;  // the map's player is our ship (F760)
     Why why = g_spawnPending ? Why::kSpawn : Why::kArrival;
     g_spawnPending = g_arrivalPending = false;
     if (AvatarLinkPeerAgeMs() >= kPeerFreshMs) return;  // playing alone: nobody to make room for

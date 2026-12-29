@@ -183,6 +183,8 @@ constexpr std::uint32_t kActorNoThink = 0x80;  // in kActorFlags (bit 7): its cl
 constexpr std::uint32_t kActorLeaving = 0x10;  // in kActorFlags (bit 4): it goes once its fade (+0xA08) is 0 (trap_obj_leave)
 constexpr std::uintptr_t kReleaseHook = 0x3D6F80;  // (actor): ends the script thread holding it (+0xD48) and clears it
 constexpr std::uint32_t kFlagTurnEuler = 0x8;
+constexpr std::uint32_t kFlagTeleported = 0x1000;  // in kActorFlags (bit 12): no push between it and other actors (exe+0x3BA970);
+                                                   // its own movement step ends it (exe+0x3B9073)
 
 // The object table.
 constexpr std::uintptr_t kObjectEntry = 0x3DFEB0;  // (object id) -> its 0x60-byte row (+0x54 u8 its Capacity weight), 0 = none
