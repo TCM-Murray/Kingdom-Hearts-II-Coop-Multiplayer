@@ -21,19 +21,30 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 - **Summons:** A cutscene that starts while the other player has a summon out no longer crashes the game. <!-- 1.505, bench; GitHub issue 11 -->
 - **Talking to people:** The Client's game no longer crashes when the person it talks to has already left in the Host's game. <!-- 1.504, bench; GitHub issue 11 -->
 - **Arriving in the middle of a boss fight:** The Client now waits outside until the fight is over, with a line on screen. Before, it stood in the fight and couldn't move. <!-- 1.493, bench; GitHub issue 11 -->
+- **Sephiroth's opening RC attack:** The Client no longer stands frozen after being hit with it, until something makes them flinch back to normal. <!-- 1.511, bench; GitHub issue 11 -->
+- **Magnet:** Pulling Sephiroth's spheres while the other player attacks no longer risks a crash. <!-- 1.525, bench -->
 
 ## Story
 - **Missed items and party members:** The Client now gets the story's items, Drive Forms, magic, bonuses and party members it missed while it was in a menu or on an older save. They come in the next quiet room. <!-- 5.56, bench; GitHub issue 11 -->
 - **Cutscenes you walk into:** You can no longer run past them while the screen goes black, and a jump at that moment no longer cancels the wait. <!-- 5.57, bench; GitHub issue 11 -->
 - **Carpet flights in Agrabah:** The Client no longer ends the flight alone and gets sent back. It waits for the Host. <!-- 5.58, bench; GitHub issue 11 -->
+- **Doors, fights and cups that end a Drive Form or refill HP:** Now do so for the Client too, not only for the Host. <!-- 1.516, bench; GitHub issue 11 -->
+- **The Postern's hole to the Cavern of Remembrance:** A Client who drops in before the Host now comes back up. Before, it was stuck at the bottom. <!-- 1.523, bench; GitHub issue 11 -->
 - **Skipped scenes:** When the Host skips a scene, the Client no longer misses what the next room gives, like the "joined the party" window or an item. The Host's progress was copied over too early. <!-- 1.485, bench -->
 
 ## Chests
 - **Abilities in chests (randomizers):** When one player opens a chest with an ability in it, the other now learns it too. Before, they saw the "obtained" window but got a Potion. Abilities missed before this version don't come back. Playing with a randomizer isn't officially supported yet. <!-- 1.488, bench; GitHub issue 10 -->
-
 - **Maps:** A map from the other player's chest now shows at once, not only in the next room. <!-- 1.491, bench; GitHub issue 11 -->
 
 ## Fights
+- **Xaldin's Jump:** The Client's Jump button no longer disappears after each Jump, so Jumps chain as they do for the Host. A press too early, or during the Host's Jump, costs nothing. After the last Jump, the Client can attack at once: it no longer hangs in the air for up to a second. <!-- 1.517, 1.526, bench; GitHub issue 11 -->
+- **Sephiroth's opening attack and Dodge Roll:** A roll at the right moment now saves the Client too. <!-- 1.512, bench; GitHub issue 11 -->
+- **Sephiroth's Meteor:** The remaining meteors now turn to the player still up when their target goes down. <!-- 1.519, bench; GitHub issue 11 -->
+- **Lock-on against Sephiroth:** After he teleports, the Client no longer locks on to something below the ground. <!-- 1.521, bench; GitHub issue 11 -->
+- **Sephiroth's pillars and spheres:** No longer flash in the middle of the arena on the Client's screen before they reach their place. <!-- 1.515, bench; GitHub issue 11 -->
+- **Trinity Limit, Sora alone:** No longer stops after its first hit, and is now offered with nobody else in the party. <!-- 1.514, bench; GitHub issue 11 -->
+- **Strike Raid:** The thrown Keyblade now points the right way, on both screens. <!-- 1.513, bench; GitHub issue 11 -->
+- **Cure:** The player who casts it now glows on the other screen too while Donald and Goofy are there. <!-- 1.518, bench; GitHub issue 11 -->
 - **Fights that count hits:** The first Dusks, Hades in the Underworld, the undead pirates and others now count both players' hits. Before, only the Host's counted. <!-- 1.497, bench; GitHub issue 11 -->
 - **Reflect:** Each player now has their own barrier. It protects the other player only while they stand inside it, and a second Reflect no longer ends the first. <!-- 1.494, bench; GitHub issue 11 -->
 - **Staggers:** The Client no longer staggers without losing HP. The stagger now comes with the hit, a moment later on a slow connection. <!-- 1.495, bench; GitHub issue 11 -->
@@ -55,7 +66,9 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 - **Pete in Timeless River:** The Client no longer walks around in the falling pose after he changes the scenery. <!-- 1.482, bench -->
 - **Bosses that grab the Host right after the Host's Limit:** No longer turn to the other player in the middle of the grab. <!-- 1.483, bench: grabs still work; that exact moment never came up -->
 
-## Gummi Ship
+## World Map and Gummi Ship
+- **World Map:** After a world, both ships now arrive side by side. Before, they came out on one spot and pushed each other across the map. <!-- 5.60, bench; GitHub issue 11 -->
+- **The other ship's Dash:** Now shows its light. <!-- 5.61, bench; GitHub issue 11 -->
 - **Large enemies in Gummi missions:** No longer freeze and disappear for the Client while the Host still fights them. The Client's game ignored the Host's word on enemies far from the map's centre. <!-- 5.55, bench -->
 - **The Host's lasers:** The Client now sees all of them, not just a few. <!-- 5.55, bench -->
 

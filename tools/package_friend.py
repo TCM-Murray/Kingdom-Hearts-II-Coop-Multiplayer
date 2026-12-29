@@ -198,26 +198,53 @@ Known limits
   Join Game again first, on the title screen. Or pick Continue Alone.
 
 New in this version
-- It doesn't link with 0.1.0: both players need this one, with the build number at the top of
+- It doesn't link with 0.1.1: both players need this one, with the build number at the top of
   this file (F3 shows it in the game), and both click Build.
-- Minnie's escort in Disney Castle no longer crashes the Client's game.
-- A Gummi mission no longer crashes a game when a hit lands on an enemy already gone.
-- When a boss changes the scenery (Pete in Timeless River, Data Zexion), both players are moved
-  there, and the Client no longer gets stuck if it was in a Limit.
-- A boss waits for the Client's Limit too before a big move, if the Client is the one he's after.
-- Phil's training counts the orbs the Client picks up, and the Client's third attack in Wild
-  Dance (Demyx's dancers) comes.
-- The game no longer freezes when Mickey comes to the rescue while the Blizzard Lord holds
-  Donald, Goofy or Aladdin in ice.
-- NEW GAME always asks for the Play Style, and an old kh2coop.ini next to "KINGDOM HEARTS II
-  FINAL MIX.exe" that doesn't say how to connect is left out. One that does still wins over
-  the mod's own: delete it.
-- The co-op saves are written more safely, and the file from before you played is kept
-  beside them (see "Your saves").
-- In the rooms the Bulky Vendor visits, both players meet the same enemies.
-- A chest's item is no longer lost or given twice when the Client loads another save right after.
-- Smaller fixes: the Client left lying on the floor after a Retry, enemies made before their
-  files are loaded, and a player who closes the game and comes back.
+Crashes and freezes that are gone:
+- Two large chests opened at the same moment, one by each player.
+- A die or card (Gambler, Luxord) that turns back into a player in a Drive Form.
+- Closing a menu after the other player used a Drive Form and left the room.
+- A cutscene that starts while the other player has a summon out.
+- The Client talking to somebody who has already left in the Host's game.
+- A Client who arrives in the middle of a boss fight waits outside until it's over. Before, it
+  stood in the fight and couldn't move.
+- The Client standing frozen after Sephiroth's opening attack, until something hit it.
+Story:
+- The Client gets the story's items, Drive Forms, magic, bonuses and party members it missed (in
+  a menu, on an older save, or when the Host skipped a scene), in the next quiet room.
+- Nobody can run or jump past a cutscene's spot while the screen goes black, and the Client no
+  longer ends Agrabah's carpet flights alone.
+- Doors, fights and cups that end a Drive Form or refill HP do so for the Client too. A Client who
+  drops into the Postern's hole before the Host comes back up.
+- A map or, with a randomizer, an ability in a chest is learned by both players at once.
+Fights:
+- Xaldin: the Client's Jump button no longer disappears, Jumps chain, and after the last one the
+  Client can attack at once.
+- Sephiroth: a Dodge Roll saves the Client from his opening attack, his Meteor turns to the player
+  still up, and his pillars no longer flash in the middle of the arena. The Client no longer locks
+  on to something below the ground after he teleports.
+- Trinity works to its end for a Sora alone. Strike Raid's Keyblade points the right way. The
+  player who casts Cure glows on both screens.
+- Fights that count hits (the first Dusks, Hades, the undead pirates) count both players' hits.
+- Each player has their own Reflect. It protects the other player only while they stand in it.
+- The Client no longer staggers without losing HP, and every block by the Client shows its spark
+  in both games and pushes them back.
+- Fights and rides start at about the same time for both, also on a slow connection.
+- Absent Silhouettes: the Client can examine the portal alone; Marluxia's number shows over both
+  players; Zexion's book is only on the trapped player's menu.
+- The Client's Rising Sun follow-up works when the first strike defeats the knight.
+- The Host's Limits no longer make enemies jump back and forth for the Client, Trinity no longer
+  covers the other player's screen, and Jack Sparrow's, Tron's and Riku's Limits show on it.
+- The Light Cycle and the final ship fight work better for the Client, who now has its own bike
+  there, and its shots do damage.
+- The victory camera first shows the same fighter in both games; the Client's lock-on is right
+  against Barbossa and Genie Jafar; smaller fixes for Return Fire, Pete and bosses who grab.
+Other:
+- World Map: both ships arrive side by side and no longer push each other away, and the other
+  ship's Dash shows its light.
+- Gummi missions: large enemies no longer disappear for the Client, who sees all of the lasers.
+- When both games are the Host, or a co-op save can't be used, the screen says so.
+- The crash log is written in full even if the graphics driver no longer answers.
 
 Your own settings (kh2coop_player.ini)
 It sits next to "KINGDOM HEARTS II FINAL MIX.exe" (Steam > KH 1.5+2.5 > right click > Manage >
@@ -233,8 +260,8 @@ A line that isn't in your file yet can be added.
 When something goes wrong
 - The other player never appears: press F3 on both PCs, it names the reason. Most often: one
   PC has another version or skipped the Build.
-- LOAD (CO-OP) does nothing: the co-op save file is damaged or from another Steam account.
-  Put your backup in its place, or move it out of its folder to start with an empty list.
+- LOAD (CO-OP) says the co-op save can't be used: it is damaged or from another Steam account.
+  Put the backup it names in its place, or move the file away to start with an empty list.
 - For anything else, note the time on your PC's clock and what you saw. After playing,
   double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2-Coop: it zips the last 12
   hours' logs onto your Desktop as kh2coop-logs-<date>.zip. Both players' logs help. They

@@ -247,6 +247,7 @@ every use, or the pointer is only compared.
 | aggro.cpp KeybladeThief `toldBoss` | actor (boss, log dedupe) | ptr | R8 | KeybladeThief | when his +0x160 is 0 | N |
 | aggro.cpp:395 g_marks[] (.boss, .fx, .sora) | actor (boss), effect, actor (the copy it's bound onto) | ptr + model; handle + part; ptr | boss R1+R6 (model); fx R3+R6 (its part, F268); copy R8 (compared with the copy now, or the paused copy; our Sora isn't compared: a Drive swaps its actor, F78) | LiveMark :408 (BossOnCopy, AggroBossActedOn, AggroMarkedOf; TODO 1.370) | its script's end (AggroEffectEnded :574), any failed check (that Sora down only pauses it) | N |
 | aggro.cpp:343 g_rideFollows[], :612 g_madeFollows[] | actor (log dedupe) | ptr | R8 | NoteRideFollows :345, NoteMadeFollows :616 | never | N |
+| aggro.cpp g_savedBy[] (one per slot of the game's target pool) | actor (the enemy that saved the target) | ptr + stamp | R12 (`live::Unmoved`, taken as it saves; TODO 1.519) | once a frame, before its target is turned to the player still up | when the check fails; overwritten at the slot's next save | N |
 
 **spawn_sync, cutscene_twin, stand_in, mickey_sync, downed**
 | name | kind | holds | rule | check | cleared | Try |
@@ -260,6 +261,7 @@ every use, or the pointer is only compared.
 | stand_in.cpp:97 g_blade, g_bladeHeld | weapon actor | ptr + objId + stamp | R2+R6 at every use, plus R12 (`live::Unmoved`, taken at its make; BladeOurs; your pick 2026-12-07) | InList + ObjId | Forget :215 | N |
 | stand_in.cpp:135 g_ourBike | actor (our bike) | ptr + objId | R9+R2+R6 | once a frame | Forget :215 | N |
 | stand_in.cpp g_copyHidden | actor (copy) | ptr | R8+R7 | compared | only while a copy is driven (:436, :540) | N |
+| stand_in.cpp g_dashFx | effect (the other ship's Dash light) | ptr + stamp | R12 (`live::SameEffect`, taken as it's made; TODO 5.61) | at the Dash's end, before its fade | Stop, Forget, the Dash's end | N |
 | stand_in.cpp:147 g_copyRide, g_ourRide, :148 g_rideCopy | actors (ride twin, our ride (the ship fight's bike too, TODO 1.50), copy) | ptr (+ objId) | R10 (PlaceCopyRide :358, callers' `__try` at puppet.cpp:2803) + R2+R6 | CopyRideFrame :265, once a frame | :266; Forget :215 | Y |
 | mickey_sync.cpp:230 g_ourMickey | actor (our Mickey) | ptr | R7+R4; every other use R8 (no stamp: a static address, F17; TODO 8.15 step 4) | MickeySyncFrame :849, OurMickeyLeaves :396 | ForgetOurMickey :368 (:399) | N |
 | mickey_sync.cpp:231 g_loserSora, g_loserHeld | actor (our lying Sora) | ptr + stamp | R4+R12 at each use while our Mickey is out (HUD and camera sets, still under `__try`; menu owner); avatar_link's pose read R4 only (`*kKeptSora`, MickeyRescueSoraKept; ReadAt under `__try`); after his exit R12 or R4 (`*kPlayerPtr`) | LoserHeld at each use: a refusal takes it again while `*kKeptSora` names it | ForgetOurMickey | N |

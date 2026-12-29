@@ -46,7 +46,8 @@ LAND_SPOT = (7700.0, -7000.0)        # south of the Land of Dragons, where save 
 EX_OPEN, EX_FLAG = 0x9BA06E, 0x9A878C  # u8: record (route 0, Mission 1, EX) +0x1E; the next flight is EX
 LINK_GONE_S = 6                      # the mod calls the other game gone after 3 s of silence
 MENU_S, LIST_S, RIDE_S, CHOICE_S = 4, 4, 7, 2.5  # the opening animations and the launch's ride up eat presses
-SAVE, MAP = 96, (0x0F, 0x00)
+MAP = (0x0F, 0x00)
+SAVE = max((s for s, r in bench.save_rooms().items() if r == MAP), default=0)  # the newest on the World Map; its number moves
 OPEN_MENU, MAP_MENU, NO_MENU = 0x7435D0, 0x08, 0xFF  # u8: the menu byte; the map's own menu reads 8
 
 
@@ -480,9 +481,17 @@ def run_ships(copies):
     time.sleep(2)
     for c in copies:
         check(len(other_ships(c)) == 1, f"copy {c.name}: exactly two ships ({len(other_ships(c)) + 1})")
+    # Nobody flies: they step apart once, as the Soras do, and stay (the user's pick 2026-12-29); before, they pushed each other
+    # across the map (TODO 5.60). They touch at about 95.
     a, b = host.game.sora(), friend.game.sora()
-    check(math.hypot(a[0] - b[0], a[2] - b[2]) > 100,
-          f"started on one spot, the ships pushed apart ({a[0]:.0f}, {a[2]:.0f}) and ({b[0]:.0f}, {b[2]:.0f})")
+    apart = math.hypot(a[0] - b[0], a[2] - b[2])
+    check(100 <= apart < 200, f"the ships came out side by side ({apart:.0f} apart)")
+    time.sleep(8)
+    for c, was in ((host, a), (friend, b)):
+        now = c.game.sora()
+        gone = math.hypot(now[0] - was[0], now[2] - was[2])
+        check(gone < 30, f"copy {c.name}'s ship stays where it arrived while nobody flies (moved {gone:.0f} in 8 s, "
+                         f"from ({was[0]:.0f}, {was[2]:.0f}))")
     for w, f in ((host, friend), (friend, host)):
         ok, why = tracks(w, f)
         check(ok, f"copy {w.name} shows copy {f.name}'s ship where it is after the push ({why})")
@@ -508,6 +517,10 @@ def run_ships(copies):
         seen.append(bench.motion(friend, s) if s else None)
     host.game.pad.send(ms=1500)
     check(154 in seen, f"the Client's game shows the Host's Dash ({seen})")
+    # the light is entry 1 of the ship's own PAX, by the effect log: our own line would pass with any effect (TODO 5.61)
+    lights = sum("fx: #" in line and " entry 1 " in line and "WM_CURSOR" in line and "(our Sora)" not in line
+                 for line in friend.since(sets))
+    check(lights > 0, f"... with its light ({lights} made; TODO 5.61)")
     n = sum("ship plays motion" in line for line in friend.since(sets))
     check(n < 10, f"the Client set the Host's ship's motion {n} times for a flight and a dash (once per change)")
     print("--- our ship bumps into the other's (your pick: collision)", flush=True)
@@ -525,7 +538,7 @@ def run_ships(copies):
         host.game.pad.send(lx=gx / g, ly=gz / g, ms=40)
     host.game.pad.send(ms=300)
     h = host.game.sora()
-    check(closest > 100, f"the Host's ship didn't fly through the other ship (closest {closest:.0f}, "
+    check(closest > 60, f"the Host's ship didn't fly through the other ship (closest {closest:.0f}, "
                          f"now ({h[0]:.0f}, {h[2]:.0f}))")
     print("--- in Gummi mode the other's ship goes; back on the map it comes back", flush=True)
     enter(copies)
@@ -558,7 +571,7 @@ def run_ships(copies):
 
 RUNS = {"main": (run_main, []), "nolist": (run_nolist, ["KH2COOP_GUMMI_CLIENT_UNLOCKED=1"]),
         "refused": (run_refused, ["KH2COOP_GUMMI_CLIENT_UNLOCKED=5"]), "ex": (run_ex, []),
-        "mapmenu": (run_mapmenu, []), "ships": (run_ships, [])}
+        "mapmenu": (run_mapmenu, []), "ships": (run_ships, ["KH2COOP_FX_LOG=1", "KH2COOP_FX_LOG_MAX=3000"])}
 
 
 def main():

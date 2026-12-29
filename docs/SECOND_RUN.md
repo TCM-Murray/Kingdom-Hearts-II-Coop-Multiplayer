@@ -11,7 +11,7 @@ can't move, or a lost save: stop there, and both send the log.
 ## Before you start
 - [x] Both have `0.1.1`, build `da8dfeb8` (F3 shows both): it is the second 0.1.1 test zip, and has the first one's fixes too, so every line below
   that names a test zip is in it. For an update: the green +, overwrite: Yes, then Build. First, both send their logs if they still need them: a Build deletes them.
-- [ ] Both have the `0.1.2` test zip, build `a80c5481` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
+- [ ] Both have the `0.1.2` test zip, build `a3babd3d` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
   that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
@@ -105,6 +105,24 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] A boss's first attack comes at the same time for both (both) (1.503).
 - [ ] The Host's Limit: enemies stand still for the Client too, and don't jump about (C looks) (1.498). Trinity doesn't cover the other's screen (1.499).
 - [ ] Only if it happens: after the Client restarts without Join Game, a line on screen says that both are the Host (both) (6.20).
+
+### From GitHub issue 11's second list: needs the 0.1.2 test zip `a3babd3d`
+- [ ] On the World Map after a world: the two ships come out side by side and stay put (both) (5.60). The other's Dash shows its light (both) (5.61).
+- [ ] Leave a room in a Drive Form, by a plain door and by a story door: the form and the HP are the same for both after it (both) (1.516).
+- [ ] Only if you play it again, Disney Castle: the Host skips the scene that leads into the Hall of the Cornerstone: both land there, and the
+  Client's HP is refilled as the Host's is (C) (1.516).
+- [ ] Cast Cure with Donald and Goofy there: the one who casts glows on the other's screen (both) (1.518).
+- [ ] One of you pulls something in with Magnet while the other hits it: no crash (both) (1.525).
+- [ ] Limit Form's Strike Raid: the thrown Keyblade flies level on the other's screen (both) (1.513).
+- [ ] Trinity alone, with Donald and Goofy down or away: its second button works, for each of you (both) (1.514).
+- [ ] An RC that simply ends (a Minute Bomb's, the carousel's): the Client's player keeps looking the way it ended (C) (1.526, 1.245).
+- [ ] A boss that grabs twice in one RC: the Client doesn't jerk between the two (C) (1.526).
+- [ ] Only if you play them again: Xaldin's Jump, several in a row (C) (1.517), and attack right after the last one: no pause in the air (C) (1.526).
+- [ ] Sephiroth: roll out of his opening attack (C) (1.512); hits after it don't leave the Client frozen (C) (1.511); his pillars stand in the same
+  place for both (1.515); with one of you down, his meteors go for the other (both) (1.519);
+  R1 while he teleports: the lock-on never goes below the ground (C) (1.521).
+- [ ] The Postern's hole to the Cavern: the Client who drops in first comes back to the top, and both get through once the Host drops in (both) (1.523).
+- [ ] Data Roxas: his Keyblades have their effects on the Client's screen (C looks) (1.524).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.

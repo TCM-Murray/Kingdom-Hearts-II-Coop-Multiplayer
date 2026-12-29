@@ -26,6 +26,7 @@ Steam must be running. Placement needs the game in windowed mode: set
 KH2COOP_DISPLAY_MODE=2 (the save guard then serves the game a windowed copy of its
 settings file; the guard keeps the game's own settings changes out of the real file).
 """
+import contextlib
 import argparse
 import ctypes
 import ctypes.wintypes as wt
@@ -80,6 +81,36 @@ def hide_console(pid):
     return bool(hidden)
 
 
+@contextlib.contextmanager
+def file_lock():
+    """Hold this around closing a game by force. The game's file lock is a semaphore with a name, "CFileMan" (exe+0x107180), so all
+    open copies share it, and Windows doesn't give it back for a game that dies while it reads a file: the others then froze at
+    their next file until none was open (2026-12-25, 2026-12-29). Not had after 5 s: such a dead game has it, and the end frees it."""
+    k = ctypes.WinDLL("kernel32")
+    k.OpenSemaphoreW.restype, k.OpenSemaphoreW.argtypes = wt.HANDLE, [wt.DWORD, wt.BOOL, wt.LPCWSTR]
+    k.WaitForSingleObject.argtypes, k.CloseHandle.argtypes = [wt.HANDLE, wt.DWORD], [wt.HANDLE]
+    k.ReleaseSemaphore.argtypes = [wt.HANDLE, wt.LONG, ctypes.c_void_p]
+    h = k.OpenSemaphoreW(0x100002, False, "CFileMan")  # SYNCHRONIZE | SEMAPHORE_MODIFY_STATE; none = no game open
+    if h and k.WaitForSingleObject(h, 5000):
+        print("the games' shared file lock was left taken by a closed game: freed")
+    try:
+        yield
+    finally:
+        if h:
+            k.ReleaseSemaphore(h, 1, None)  # a count of 1 is its most: one too many does nothing
+            k.CloseHandle(h)
+
+
+class GameProcess(subprocess.Popen):
+    def kill(self):
+        with file_lock():
+            super().kill()
+            try:
+                self.wait(30)
+            except subprocess.TimeoutExpired:
+                pass
+
+
 def launch(name, pad, listen, peer, vpad=0, extra=(), pair=True):
     env = dict(os.environ, SteamAppId="2552430", SteamGameId="2552430",
                KH2COOP_PAD=str(pad), KH2COOP_BACKGROUND="1",
@@ -99,7 +130,7 @@ def launch(name, pad, listen, peer, vpad=0, extra=(), pair=True):
     made = os.path.join(os.path.dirname(GAME), "KINGDOM HEARTS openkh", "mod", "kh2", "coop_prepare", "ready.txt")
     if env.get("KH2COOP_PREPARE") == "0" and not os.path.exists(made):  # the game itself won't make them: no Roxas, no labels
         raise SystemExit("mod/kh2 has no files made from the game (a Mods Manager Build empties it): run py tools/deploy.py")
-    return subprocess.Popen([os.path.join(GAME, EXE)], cwd=GAME, env=env)
+    return GameProcess([os.path.join(GAME, EXE)], cwd=GAME, env=env)
 
 
 def wait_window(proc, timeout=60):

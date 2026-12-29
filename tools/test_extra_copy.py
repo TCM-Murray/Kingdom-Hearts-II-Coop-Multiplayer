@@ -9299,7 +9299,9 @@ def fill_mp(c):
 def open_limits(c, cmd):
     """The companions' Limit list open with the cursor on cmd, not pressed. A Limit leaves the menu on its second page:
     PAGE2 only from the first one. False = no such command there."""
-    if 0x51 not in menu_page(c)[1]:
+    for _ in range(3):  # a busy PC's pause can swallow the tap that turns the page
+        if 0x51 in menu_page(c)[1]:
+            break
         c.game.pad.run(PAGE2)
     if not cursor_to(c, lambda i, x, n: x == 0x51):
         return False
@@ -12717,7 +12719,7 @@ def claymore(copies, a, out):
         bench.debug("A", 19, obj | 1 << 16)
         bench.wait("a new claymore in both games", lambda: all(
             (lambda t: t and t != old[c.name])(bench.actor_by_model(c, mdl)) for c in copies), 40, copies)
-        time.sleep(1.5)
+        time.sleep(0.2)  # it goes by itself 3 s after it's made, and the friend falls ~0.3 s from its teleport first
         for c in copies:
             cm[c.name] = bench.actor_by_model(c, mdl)
 
@@ -29716,7 +29718,7 @@ def main():
     plain = {"KH2COOP_ENEMY_GOD": "enemies take no HP", "KH2COOP_GOD": "the party takes no HP",
              "KH2COOP_TEST_ONE_HIT": "one hit kills an enemy", "KH2COOP_TEST_BLADE_DELAY_MS": "the copy's Keyblade built late",
              "KH2COOP_TEST_MICKEY_WINNER": "who Mickey saves is fixed", "KH2COOP_TEST_BAD_ITEM": "a bad item on purpose",
-             "KH2COOP_NET_SIM": "simulated lag and loss",
+             "KH2COOP_NET_SIM": "lag",
              "KH2COOP_TEST_GEAR_EPOCH_HOLD_MS": "the friend's game takes the host's new gear set late",
              "KH2COOP_TEST_LOUD_HELD_HIT": "the friend's hits in a hold keep their reaction",
              "KH2COOP_TEST_LANGUAGE": "our file checks read the game as another language",
@@ -29738,8 +29740,6 @@ def main():
         tests = tests + ["the client's Roxas, then a plain LOAD (co-op off): Sora's names back"]
     if a.closeup:
         tests = tests + ["Roxas's close-up as Sora's (--closeup): every base-form Sora close-up shows Roxas"]
-    if a.look and a.scenario != "twin_area":
-        tests = tests + ["Roxas's twin rows and files installed (--look): the copy spawns as Roxas"]
     for c, role in zip(copies, ("host", "friend")):  # what you watch: this run's scenario and its extra settings
         # A forced failure (a fake free event, a test switch that makes a lookup miss, a warp mid-action) says so: what
         # the windows show then is the fallback, not normal play (your request 2026-12-06).
@@ -29862,11 +29862,13 @@ def main():
         if c is copies[0]:
             hidden = setting_words(env, a.env)
         told = list(dict.fromkeys(tests + hidden))  # tests grows with each window
-        title = (f"{c.name} {role}: {a.scenario} {' '.join(a.env)}"
-                 + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "" if told else "  [normal run]")
-                 + (f"  [TEST SETTING: {', '.join(told)}]" if told else ""))
+        # Short, the test's name first: the bar cuts the end (your request 2026-12-29). Settings with no plain words go to
+        # the result only; Roxas's files aren't said, he is what the mod shows by default.
+        title = (f"{os.environ.get('KH2COOP_BENCH_LABEL') or a.scenario} ({'Host' if role == 'host' else 'Client'})"
+                 + (f"  [FORCED FAILURE CASE: {', '.join(forced)}]" if forced else "")
+                 + "".join(f"  [{w}]" for w in told if "KH2COOP_" not in w))
         bench.set_title(c.hwnd, title)
-        out.append(f"window title: {title}")
+        out.append(f"window title: {title}; settings: {' '.join(a.env) or '-'}; {', '.join(told) or 'normal run'}")
     films = []
     if a.film:
         for c in copies:
@@ -29887,6 +29889,10 @@ def main():
             if c.crash:
                 out.append(f"{c.name} crash: {c.crash}")
             if c.alive():
+                quiet = time.time() - os.path.getmtime(c.log)
+                if quiet > 15:  # a game that runs writes several lines a second: stuck. Where, before it's closed (2026-12-29)
+                    path = os.path.join(OUT, f"frozen_{c.proc.pid}.dmp")
+                    out.append(f"{c.name} STUCK: no log line for {quiet:.0f} s; its threads: {path if bench.dump(c, path) else 'no dump'}")
                 bench.screenshot(c.hwnd, os.path.join(OUT, f"{a.scenario}_{c.name}_error.png"))
     finally:
         for c, rec in films:

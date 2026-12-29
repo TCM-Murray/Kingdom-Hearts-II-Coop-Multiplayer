@@ -286,7 +286,8 @@ def launch(extra=(), names=("A", "B"), keep_running=False):
         raise SystemExit("KH2 is already running: close it first (a bench only closes the copies it started)")
     if running and not keep_running:
         for pid in running:
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            with launch_pair.file_lock():
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
         time.sleep(3)
     settings = package_settings() + ["KH2COOP_DEBUG=1", "KH2COOP_GOD=1", "KH2COOP_DISPLAY_MODE=2", "KH2COOP_PREPARE=0"] + list(extra)  # deploy.py made the files; some benches take a few out
     if not any("KH2COOP_NET_SIM=" in s for s in settings):  # a run's own (also "A:" / "B:") replaces it; =0 turns it off

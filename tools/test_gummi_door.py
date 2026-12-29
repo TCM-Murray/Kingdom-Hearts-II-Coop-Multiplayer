@@ -156,7 +156,7 @@ def one_round(first, second, copies):
 def main():
     copies = bench.launch()
     try:
-        bench.load_slot_both(copies, 96, (0x0F, 0x00), "the World Map")
+        bench.load_slot_both(copies, max(s for s, r in bench.save_rooms().items() if r == (0x0F, 0x00)), (0x0F, 0x00), "the World Map")
         one_round(copies[0], copies[1], copies)
         one_round(copies[1], copies[0], copies)
     except Failed as e:

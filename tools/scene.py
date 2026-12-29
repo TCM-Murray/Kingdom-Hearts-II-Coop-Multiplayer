@@ -61,10 +61,13 @@ def title_menu(g, timeout=120):
 
 def open_save_list(g, coop=True):
     title_menu(g)
-    rows = ["tap", "down", "wait", "500"] * (2 if coop else 1)  # LOAD (CO-OP) or LOAD
-    g.pad.run(rows)
-    row = struct.unpack("<i", peek.read(g.h, g.base + TITLE_CURSOR, 4))[0]
-    if row != (2 if coop else 1):
+    want = 2 if coop else 1  # LOAD (CO-OP) or LOAD
+    for _ in range(12):  # tap by tap: a busy PC loses taps, as in load_slot
+        row = struct.unpack("<i", peek.read(g.h, g.base + TITLE_CURSOR, 4))[0]
+        if row == want:
+            break
+        g.pad.run(["tap", "down" if row < want else "up", "wait", "500"])
+    else:
         raise SystemExit(f"title menu: row {row} highlighted, not {'LOAD (CO-OP)' if coop else 'LOAD'}")
     g.pad.run(["tap", "cross", "wait", "8000"])  # 'Checking PC for save data', then the save list
 

@@ -11,6 +11,7 @@ import argparse
 import contextlib
 import hashlib
 import itertools
+import launch_pair
 import os
 import queue
 import re
@@ -91,19 +92,21 @@ def close_games(output):
     with open(output, encoding="utf-8", errors="replace") as fh:
         pids = re.findall(r"^pid (\d+):", fh.read(), re.M)
     for pid in pids:
-        subprocess.run(["taskkill", "/F", "/FI", f"PID eq {pid}", "/FI", "IMAGENAME eq KINGDOM HEARTS II FINAL MIX.exe"],
-                       capture_output=True)
+        with launch_pair.file_lock():
+            subprocess.run(["taskkill", "/F", "/FI", f"PID eq {pid}", "/FI", "IMAGENAME eq KINGDOM HEARTS II FINAL MIX.exe"],
+                           capture_output=True)
 
 
 def one(label, cmd, pair, sha, out):
     if os.path.exists(os.path.join(out, "stop")):
         return print(f"{label}: not run (stop)", flush=True)
     t = time.time()
-    env = dict(os.environ, PYTHONUNBUFFERED="1", KH2COOP_BENCH_PAIR=str(pair))
+    env = dict(os.environ, PYTHONUNBUFFERED="1", KH2COOP_BENCH_PAIR=str(pair), KH2COOP_BENCH_LABEL=label)
     for _ in range(3):  # the run before may still be closing its games: then this one refuses to start
         with open(os.path.join(out, label + ".txt"), "w", encoding="utf-8") as fh:
             try:
-                code = subprocess.run("py " + cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, timeout=900).returncode
+                code = subprocess.run("py " + cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
+                                      timeout=2400 if "--human" in cmd else 900).returncode
             except subprocess.TimeoutExpired:
                 code = "TIMEOUT"
                 close_games(os.path.join(out, label + ".txt"))  # else this pair refuses every later run
