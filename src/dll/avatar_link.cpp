@@ -1365,7 +1365,7 @@ void DrainReceive() {
             std::uint16_t programs[3];
             std::memcpy(programs, buf + 12, sizeof(programs));
             Log("debug command: warp");
-            FollowDebugWarp(b[8], b[9], b[10], programs[0], programs[1], programs[2]);
+            FollowDebugWarp(b[8], b[9], b[10], programs[0], programs[1], programs[2], b[11]);
         } else if (magic == kHitMagic && n == sizeof(HitPacket)) {
             HitPacket h;
             std::memcpy(&h, buf, sizeof(h));

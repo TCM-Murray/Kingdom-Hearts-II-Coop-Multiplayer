@@ -496,6 +496,7 @@ struct EffectPair {
     char what[40];
     live::Held held;  // ours, taken after its start: an effect made at its address since is counted (8.15)
     BoundBy by;       // friend: as g_hostEffectBy
+    bool placed;      // its first place has come (the log line in ApplyState)
 };
 EffectPair g_effects[kEffectSlots];
 int g_effectNext = 0;
@@ -1964,6 +1965,11 @@ void ApplyState(const StateEntry& s) {
                 return;
             }
             if (s.kind == kFxPos) DropDigit(g_effects[i].ours);
+            if (s.kind == kFxPos && !g_effects[i].placed) {  // what the bench reads: how long it stood where its file puts it
+                g_effects[i].placed = true;
+                if (static int logs = 0; logs++ < 150)
+                    Log("world mirror: %s: its first place %llu ms after its start here", g_effects[i].what, GetTickCount64() - g_effects[i].started);
+            }
             float* field = reinterpret_cast<PFN_FxField>(exe + kFxGetter[s.kind])(DecodeHandle(g_effects[i].ours));
             if (!field) return;
             std::memcpy(field, s.v, sizeof(s.v));

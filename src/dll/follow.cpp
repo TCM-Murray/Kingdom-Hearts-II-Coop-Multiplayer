@@ -182,6 +182,7 @@ std::uint64_t g_lastHeldLog = 0;
 // Debug warp (tools/debug_cmd.py warp, TODO 2.2, tests): a room asked for by a test command, requested once our
 // game is safe (in the field, no cutscene or menu), dropped after 15 s. Host side: the friend's game follows.
 LocationPacket g_debugWarp {};
+std::uint8_t g_debugWarpKind = 0;  // the move's kind, as a door's or an event's (tools: form_door)
 bool g_debugWarpPending = false;
 std::uint64_t g_debugWarpFrame = 0;
 constexpr std::uint64_t kDebugWarpFrames = 900;
@@ -624,8 +625,8 @@ void DebugWarpFrame() {
     g_debugWarpPending = false;
     const LocationPacket& p = g_debugWarp;
     auto request = g_request ? g_request : reinterpret_cast<PFN_RequestTransition>(ExeBase() + kRequestTransition);
-    g_asked = {p.world, p.room, g_frame, true};
-    request(&p, 1, 0, 0, 0);
+    g_asked = {p.world, p.room, g_frame, true, g_debugWarpKind};
+    request(&p, 1, 0, 0, g_debugWarpKind);
     Log("follow: debug warp: asked for world 0x%02X room 0x%02X door 0x%02X programs %u/%u/%u (%llu frames after the "
         "command)", p.world, p.room, p.door, p.map, p.btl, p.evt,
         static_cast<unsigned long long>(g_frame - g_debugWarpFrame));
@@ -818,7 +819,7 @@ void FollowDebugDoubleRequest() {
 }
 
 void FollowDebugWarp(std::uint8_t world, std::uint8_t room, std::uint8_t door, std::uint16_t map, std::uint16_t btl,
-                     std::uint16_t evt) {
+                     std::uint16_t evt, std::uint8_t kind) {
     g_debugWarp = {};
     g_debugWarp.world = world;
     g_debugWarp.room = room;
@@ -826,6 +827,7 @@ void FollowDebugWarp(std::uint8_t world, std::uint8_t room, std::uint8_t door, s
     g_debugWarp.map = map;
     g_debugWarp.btl = btl;
     g_debugWarp.evt = evt;
+    g_debugWarpKind = kind;
     g_debugWarpPending = true;
     g_debugWarpFrame = g_frame;
     Log("follow: debug warp to world 0x%02X room 0x%02X door 0x%02X programs %u/%u/%u: as soon as it's safe%s", world,
