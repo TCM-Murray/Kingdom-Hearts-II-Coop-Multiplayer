@@ -39,7 +39,7 @@ These fixes were tested with two copies of the game on one PC. <!-- on release d
 - **Staggers:** The Client no longer staggers without losing HP. The stagger now comes with the hit, a moment later on a slow connection. <!-- 1.495, bench; GitHub issue 11 -->
 - **Start of a fight or ride:** Both players now start at about the same time. The Client used to start later on a slow connection. <!-- 1.503, bench; GitHub issue 11 -->
 - **Marluxia (Absent Silhouette):** His number now shows over both players and reads right from each player's side. <!-- 1.496, bench; GitHub issue 11 -->
-- **Zexion's book (Absent Silhouette):** Only the trapped player's menu now looks like the book, and a lost button press comes back sooner. <!-- 1.502, bench; GitHub issue 11 -->
+- **Zexion's book (Absent Silhouette):** Only the trapped player's menu now looks like the book, and a lost button press comes back sooner. <!-- 1.502, bench, but never with a press really lost: test it or take that half out; GitHub issue 11 -->
 - **Absent Silhouettes:** The Client can now examine the portal without the Host standing next to it. <!-- 1.508, bench; GitHub issue 11 -->
 - **Rising Sun:** The Client's follow-up now works when the first strike defeats the knight. <!-- 1.492, bench; GitHub issue 11 -->
 - **Limits:** Enemies no longer jump back and forth on the Client's screen while the Host uses a Limit. <!-- 1.498, bench; GitHub issue 11 -->
