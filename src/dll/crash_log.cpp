@@ -345,7 +345,6 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
         }
     }
     Log("  stack (exe RVAs):%s", chain);
-    if (c->Rip > exe + game::kTextStart && c->Rip < exe + game::kTextEnd) LogGraphicsDevice();
     // Not in the game's code (e.g. clr.dll dying while it looks at an earlier fault): the whole call chain, every
     // module, so the earlier fault's callers show too.
     if (!std::strstr(where, "KINGDOM HEARTS II FINAL MIX.exe") && InterlockedIncrement(&g_chainLogged) <= 2) {
@@ -354,6 +353,7 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
     }
     WorldCensusLogCrashCall();
     if (code == EXCEPTION_STACK_OVERFLOW) LogStackHistogram(c->Rsp);
+    if (c->Rip > exe + game::kTextStart && c->Rip < exe + game::kTextEnd) LogGraphicsDevice();  // last: a lost device may not answer
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
