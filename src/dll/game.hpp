@@ -304,8 +304,8 @@ constexpr std::uintptr_t kBaseTable = 0x2B0D720;  // u64[64]: the handles' 32 MB
 // (actor) -> bool: in the actor list (from kListHead) and not going; any address is safe to pass (section 1's row,
 // F1153: false the frame after a free). Not going = +0x120 & 0x10080000 clear: Ghidra only (L1602).
 constexpr std::uintptr_t kIsActorValid = 0x3BA720;
-constexpr std::uintptr_t kPlayerProtected = 0x3A7360;  // player class vtable +0xB8: (class, actor) -> protected (F284)
-constexpr std::uintptr_t kPartyProtected = 0x3A8EC0;   // (actor) -> the same check for the party members' classes (F1717)
+constexpr std::uintptr_t kPlayerProtected = 0x3A7360;  // (class, actor) -> protected, for classes no Sora has (F1738)
+constexpr std::uintptr_t kPartyProtected = 0x3A8EC0;   // (actor) -> protected: what every Sora's class asks (F1738)
 constexpr std::uintptr_t kActorProtected = 0x3D65A0;   // (actor) -> protected by its own states, Reflect left out (L2569)
 constexpr std::uintptr_t kProtectedFlags = 0x3D3570;   // (actor) -> one of its "can't be hit" states (F284)
 // (enemy, attacker): enemy+0xD38 = the attacker's handle; enemy+0xD40 = the attacker if valid and team 1.
