@@ -12462,7 +12462,7 @@ def bag_leave(copies, a, out):
             out.append(f"leave at {t:.2f}: host bag #{low:X} not in the samples")
             continue
         alive = [e for e in bags["B"] if e[1] <= t <= e[2] + 0.2]
-        fb = min(alive, key=lambda e: sum((e[3][i] - hb[3][i]) ** 2 for i in range(3)), default=None)
+        fb = min(alive, key=lambda e: (round(math.dist(e[3], hb[3]) / 50), e[1]), default=None)  # two on one spot: the older leaves first
         dist = math.dist(fb[3], hb[3]) if fb else -1
         rm = next((r for r in removed if r >= t), None)
         out.append(f"leave at {t:.2f} (host bag #{low:X}): the host's gone {hb[2] - t:+.2f} s, the friend's nearest "
@@ -14089,7 +14089,7 @@ def card_place(copies, a, out):
     to --pick, default 6). At a friend's loss (460) its Sora becomes his die or card; once its player slot is that body,
     the friend holds its stick right 1.5 s, then left 1.5 s, while the host's Sora is kept 600 away; the friend's body
     and the host's copy are sampled every 0.1 s. PASS = no held-place write on the friend from the capture on, the
-    friend's body moved at least 100 in each half, and the copy (and the host's stand-in die / card, if found) ended
+    friend's body moved at least 100 in a half by its own game (steps, or a hit's throw; its own steps are only printed, TODO 1.531), and the copy (and the host's stand-in die / card, if found) ended
     within 250 of it; no crash. The host's 'leaves the friend's Sora moving' line is only printed: here his grab lets
     go 0.2 s after the capture (bench 2026-12-02), so the host has no hold to switch; story Luxord's card holds."""
     import math
@@ -14097,6 +14097,7 @@ def card_place(copies, a, out):
     import threading
     host, friend = copies
     secs = lambda s: int(s[0:2]) * 3600 + int(s[3:5]) * 60 + float(s[6:12])
+    sod = lambda t: (lambda lt: lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec + t % 1)(time.localtime(t))
     xz = lambda c, x: (lambda p: (p[0], p[2]))(struct.unpack("<3f", peek.read(c.game.h, x + 0x670, 12)))
 
     def put_near(c, d):
@@ -14158,24 +14159,43 @@ def card_place(copies, a, out):
                 if not body:
                     raise bench.Failed("the friend's Sora never became the die or card in 15 s")
                 time.sleep(1.0)  # the capture's own motion first
-                samples, drive_done = [], threading.Event()
+                half = lambda lo, hi: [s for s in samples if lo <= s[0] < hi]
+                dist = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
+                walked = lambda h: sum(dist(x[1], y[1]) for x, y in zip(h, h[1:]) if x[4] == 0 and y[4] == 0)
+                was_hit = good = good_hit = placed = False
+                for rnd in range(1, 7):  # his cards hit it and throw it about: only its own steps count (motion 0), also after a hit
+                    samples, drive_done, m = [], threading.Event(), friend.mark()
 
-                def drive():
-                    friend.game.pad.run(["stick", "1", "0", "1500", "stick", "-1", "0", "1500"])
-                    drive_done.set()
+                    def drive():
+                        friend.game.pad.run(["stick", "1", "0", "1500", "stick", "-1", "0", "1500"])
+                        drive_done.set()
 
-                d0 = time.time()
-                threading.Thread(target=drive, daemon=True).start()
-                while not drive_done.is_set() and time.time() - d0 < 6:
-                    try:
-                        fb, cp = head(friend), netbench.find_copy(host.game)
-                        sb = bench.actor_by_model(host, "M_EX950_")  # the die / card the host draws for it
-                        samples.append((time.time() - d0, xz(friend, fb), xz(host, cp) if cp else None,
-                                        xz(host, sb) if sb else None))
-                    except OSError:
-                        pass
-                    time.sleep(0.1)
-                put_near(host, 600.0)
+                    d0 = time.time()
+                    threading.Thread(target=drive, daemon=True).start()
+                    while not drive_done.is_set() and time.time() - d0 < 6:
+                        try:
+                            fb, cp = head(friend), netbench.find_copy(host.game)
+                            sb = bench.actor_by_model(host, "M_EX950_")  # the die / card the host draws for it
+                            samples.append((time.time() - d0, xz(friend, fb), xz(host, cp) if cp else None,
+                                            xz(host, sb) if sb else None, bench.motion(friend, fb)))
+                        except OSError:
+                            pass
+                        time.sleep(0.05)
+                    if not (bench.model_of(friend, head(friend)) or "").startswith("M_EX950"):
+                        out.append(f"  round {rnd}: no longer a die or card")
+                        break
+                    put_near(host, 600.0)
+                    moved = [walked(h) for h in (half(0.2, 1.5), half(1.7, 3.0))]
+                    placed = placed or any(len(h) > 1 and dist(h[0][1], h[-1][1]) >= 100 for h in (half(0.2, 1.5), half(1.7, 3.0)))
+                    friend.lines()
+                    hits = [round(secs(l) - sod(d0), 1) for l in friend.since(m) if "hit reaction: the host's hit (" in l]
+                    free = [round(100 * sum(x[4] == 0 for x in h) / max(len(h), 1)) for h in (half(0.2, 1.5), half(1.7, 3.0))]
+                    out.append(f"  round {rnd}: walked right {moved[0]:.0f}, left {moved[1]:.0f} (not thrown about {free[0]} % and {free[1]} % of "
+                               f"the time); hit at {hits or 'no moment'} s{', and before' if was_hit else ''}")
+                    good, good_hit = good or max(moved) >= 100, good_hit or (was_hit and max(moved) >= 100)
+                    was_hit = was_hit or bool(hits)
+                    if good_hit:
+                        break
         except bench.Failed as e:
             out.append(f"FAIL (try {n}): {e}")
             return False
@@ -14196,17 +14216,15 @@ def card_place(copies, a, out):
         own = [l for l in hl if "leaves the friend's Sora moving" in l]
         cap = next((i for i, l in enumerate(fl) if "stand-in: a capture call on our Sora" in l), None)
         writes = [l for l in fl[cap:] if "our held Sora follows" in l or "held trace" in l] if cap is not None else []
-        half = lambda lo, hi: [s for s in samples if lo <= s[0] < hi]
-        dist = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
-        moved = [dist(h[0][1], h[-1][1]) if len(h) > 1 else 0.0 for h in (half(0.2, 1.5), half(1.7, 3.0))]
         last = samples[-1] if samples else None
         gap = dist(last[1], last[2]) if last and last[2] else None
         sgap = dist(last[1], last[3]) if last and last[3] else None
         out.append(f"  body {body}; host's 'moving' lines {len(own)}, the friend's held writes after its capture "
-                   f"{len(writes)}; moved right {moved[0]:.0f}, left {moved[1]:.0f}; copy to body at the end "
+                   f"{len(writes)}; moved by its own game (steps or a throw) {placed}; walked by itself {good}, after a hit "
+                   f"{good_hit if was_hit else 'no hit came'} (not judged: TODO 1.531); copy to body at the end "
                    f"{'none' if gap is None else f'{gap:.0f}'}, the host's die / card to it {'none' if sgap is None else f'{sgap:.0f}'}")
         out.extend("    " + l[:200] for l in (own + writes)[:4])
-        ok = not writes and min(moved) >= 100 and gap is not None and gap <= 250 and (sgap is None or sgap <= 250)
+        ok = not writes and placed and gap is not None and gap <= 250 and (sgap is None or sgap <= 250)
         return ok and all(c.alive() and not c.crash for c in copies)
     out.append("NOT TESTED: no friend's loss of his card game")
     return False

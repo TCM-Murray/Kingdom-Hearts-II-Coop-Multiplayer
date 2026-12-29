@@ -942,8 +942,76 @@ def duck_alone(copies, a, out):
     return duck_wall(copies, a, out)
 
 
+# --case -> the room before it, the fight's room and programs, the one that hangs from another ("" = none does)
+HUNG = {"oogie": ((0xE, 8, 0xFFFF), (0xE, 9, 0x37), "B_NM000"), "xemnas": ((0x12, 0x13, 0xFFFF), (0x12, 0x17, 73), "B_EX260"),
+        "pirates": ((0x10, 0, 0xFFFF), (0x10, 1, 51), "B_CA060"), "field": ((0xA, 6, 0xFFFF), (0xA, 5, 0x38), "")}
+
+
+def places(lines, w, r):
+    """The parity lines' last word on each enemy of that room: {(model, serial): (its drawn place, its state letters,
+    its offset if it hangs from another)}."""
+    seen = {}
+    for l in lines:
+        if "parity:" in l and f" room={w:02X}{r:02X} " in l:  # (a paused game lists none)
+            for m in re.finditer(r"obj=(\S+) ser=(\d+) [^;]*?pos=(\S+) [^;]*?drw=(-?\d+),(-?\d+),(-?\d+) att=(\S+)[^;]*", l):
+                st = re.search(r"st=(\w+)", m[0])
+                seen[m[1], m[2]] = (tuple(int(m[k]) for k in (4, 5, 6)), st[1] if st else "",
+                                      tuple(int(v) for v in m[3].split(",")) if m[7] != "-" else None)
+    return seen
+
+
+def hung_start(copies, a, out):
+    """1.530 (--case oogie --slot 22, xemnas --slot 45, pirates and field --slot 59): the fight's room is entered --pick times (4). The Host's word on the
+    enemies comes a moment after they are made, so our mod hides them 5000 lower until then. Each time, 6 s in, every enemy matched
+    with the Host's is looked at in both games' parity lines. REPRODUCED = one is drawn 1000 or more higher or lower than the
+    Host's, or hangs from another at a place more than 3 off the Host's.
+    PASS = none (pirates: nor at any look in the 40 s after), and the one that hangs from another (field: any enemy) was hidden first at least once."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    before, fight, foe = HUNG[CASE or "oogie"]
+    hidden, off, looked = 0, [], 0
+    for n in range(a.pick or 4):
+        if n:
+            warp(copies, *before)
+            time.sleep(4)
+        m = warp(copies, *fight, *[fight[2]] * 2)
+        time.sleep(6)
+        i11.alive_or_fail(copies)
+        lines = friend.since(m["B"])
+        first = [re.search(r"ours#\d+ (\S+)", l)[1] for l in lines if "has no host match; parked" in l]
+        mine, his = places(lines, *fight[:2]), places(host.since(m["A"]), *fight[:2])
+        both = [k for k in mine if k in his and "b" in mine[k][1] and "p" not in mine[k][1]]
+        far = [(k[0], mine[k][0], his[k][0]) for k in both if abs(mine[k][0][1] - his[k][0][1]) >= 1000]
+        far += [(k[0], "hangs at", mine[k][2], his[k][2]) for k in both if mine[k][2] and his[k][2]
+                and max(abs(p - q) for p, q in zip(mine[k][2], his[k][2])) > 3]
+        if CASE == "pirates":  # he throws his axe over and over in the fight: made, hung on his hand and hidden each time
+            time.sleep(40)
+            i11.alive_or_fail(copies)
+            fight_lines = friend.since(m["B"])
+            first = [foe] * sum(f" {foe} has no host match; parked" in l for l in fight_lines)
+            hung = [(int(y), st) for l in fight_lines if "parity:" in l for y, st in re.findall(
+                rf"obj={foe} [^;]*?pos=-?\d+,(-?\d+),[^;]*? att=[^- ;][^;]*? st=(\w+)", l)]
+            low = [y for y, st in hung if y > 1000 and "p" not in st]
+            back = [l[13:] for l in fight_lines if f" {foe} hangs from another: back in its place" in l]
+            off += low
+            out.append(f"  40 s on: {foe} hidden first {len(first)} times, put back {len(back)} times {sorted(set(re.findall('place (.*?) after', ' '.join(back))))}, "
+                       f"seen hanging {len(hung)} times, of these far below {len(low)}")
+        hidden += foe in first if foe else bool(first)
+        looked += any(k[0] == foe for k in both) if foe else bool(both)
+        off += far
+        out.append(f"start {n + 1}: hidden first {first}; matched {len(both)}; {foe or 'all'}: "
+                   f"{[(k[0], mine[k][0], his[k][0]) for k in both if not foe or k[0] == foe][:4]}; far from the Host's: {far or 'none'}")
+        for c in copies:
+            bench.screenshot(c.hwnd, os.path.join(t.OUT, f"hung_{CASE or 'oogie'}_{a.pick or 4}_{n + 1}_{c.name}.png"))
+    if not hidden or looked < (a.pick or 4):
+        out.append(f"SETUP FAILURE: hidden first in {hidden} start(s), looked at in {looked}")
+        return False
+    out.append("REPRODUCED" if off else "not reproduced")
+    return not off
+
+
 t.SCENARIOS.update({f.__name__: f for f in (roll, strike_tilt, solo_trinity, solo_offer, pillars, form_door, double_jump, cure_glow, once_more_freeze, meteor_down, pit,
-                                                  roxas_look, roxas_alone, bomb_facing, lock_hidden, duck_wall, duck_alone)})
+                                                  roxas_look, roxas_alone, bomb_facing, lock_hidden, duck_wall, duck_alone, hung_start)})
 t.ONE_COPY.update({"solo_offer", "roxas_alone", "duck_alone"})
 if __name__ == "__main__":
     sys.exit(t.main())
