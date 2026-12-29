@@ -1651,6 +1651,9 @@ void BuildHit(std::uint8_t* hit, std::uintptr_t victim, int damage, std::uint32_
     *reinterpret_cast<std::int32_t*>(hit + 0x28) = damage;
     if (!remap) return;  // an enemy's handler applies its states itself, after the damage (L347)
     RemapHitStatus(hit, victim);
+    // A pull (L2322) keeps the attack itself at its victim's +0xCF8 and calls it each frame; ours is a stand-in, or none
+    // (L2500). Its reaction is marked done, as the scripts' trap_damage_exec_reaction does: they still hear the hit.
+    if (hit[0x26] == game::kReactionPull) *reinterpret_cast<std::uint32_t*>(hit + 0x18) |= 1;
 }
 
 // Plays a forwarded hit's reaction on our Sora: the steps the game's OnHit (exe+0x3D60C0) runs after the damage.
