@@ -218,15 +218,15 @@ def add(c, i):
 
 
 def open_map(copies, flag, name, seconds=45):
-    """Both to the World Map; {copy: [(room, queue, flag set)]}, one entry per change."""
+    """Both to the World Map; {copy: [(room, queue, flag set)]}, one entry per change. Over early once the talk came and left in both."""
     bench.warp(*MAP)
-    seen, last, t0, shot = {c.name: [] for c in copies}, {}, time.time(), set()
+    seen, last, t0, shot, new = {c.name: [] for c in copies}, {}, time.time(), set(), 0.0
     while time.time() - t0 < seconds:
         t = time.time() - t0
         for c in copies:
             row = (c.room(), tuple(queue(c)), flag in bits(save(c, FLAGS, 0x20)))
             if last.get(c.name) != row:
-                last[c.name] = row
+                last[c.name], new = row, t
                 seen[c.name].append(row)
                 print(f"  {t:6.2f} {c.name} room {row[0][0]:02X}/{row[0][1]:02X} queue {list(row[1])} "
                       f"flag {'set' if row[2] else 'clear'}", flush=True)
@@ -237,6 +237,8 @@ def open_map(copies, flag, name, seconds=45):
             if t > k and k not in shot:
                 shot.add(k)
                 shots(copies, f"{name}_{k}")
+        if t > 21 and t - new > 6 and all(last[c.name][0] == MAP and not last[c.name][1] and any(flag in r[1] for r in seen[c.name]) for c in copies):
+            break  # after the last picture, nothing new for 6 s
         time.sleep(0.03)
     return seen
 

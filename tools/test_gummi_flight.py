@@ -24,7 +24,7 @@ Usage: py tools/test_gummi_flight.py [main] [down] [lost]     (default: all thre
   silence_retry, silence_clear, silence_launch  TODO 1.455: the link goes quiet (test command 36, both games run on) while the
         Host picks Retry on the end list / the Client clears the mission alone and both leave / the Host presses Start at
         the launch. After it: both flights start over; the clear is in the Host's save; the Client's Start goes.
-  GUMMI_SHIP_TEST=1 runs main, down or lost with the other player's ships on, as players fly.
+  The other player's ships are on, as players fly; GUMMI_SHIP_TEST=0 runs main, down or lost without them.
   shots TODO 5.2e's measuring run, you at the pad on copy A (XInput slot 0), copy B scripted: from the flight's start you
         fire for 25 s while B is idle; then you stop and B holds Cross 8 s, then Square 8 s; then both fire until the goal
         (you through the view turns). The DLL's TEMP 'gummi gun' lines (P = our guns, C = the other ship's) are read after.
@@ -1334,13 +1334,13 @@ RUNS = {"main": (run_main, []),
         "repick": (run_repick, ["KH2COOP_GUMMI_SHIP_TEST=1", "KH2COOP_GOD=0"]),
         "lasers_start": (run_lasers_start, []),
         "pause": (run_pause, []), "pause_lost": (run_pause_lost, []), "pause_net": (run_pause, ["KH2COOP_NET_SIM=30,20,0.3,256"]),
-        "pause_nohold": (lambda c: run_pause(c, forced=True), ["KH2COOP_TEST_NO_FLIGHT_HOLD=1"])}  # ships on only with GUMMI_SHIP_TEST=1; without, each flies alone (the baseline)
+        "pause_nohold": (lambda c: run_pause(c, forced=True), ["KH2COOP_TEST_NO_FLIGHT_HOLD=1"])}  # GUMMI_SHIP_TEST=0: each flies alone (the baseline)
 
 
 def main():
     for name in sys.argv[1:] or ("main", "down", "lost"):  # shots needs you at the pad
         fn, extra = RUNS[name]
-        if os.environ.get("GUMMI_SHIP_TEST") == "1" and "KH2COOP_GUMMI_SHIP_TEST=1" not in extra:
+        if os.environ.get("GUMMI_SHIP_TEST", "1") == "1" and not any("KH2COOP_GUMMI_SHIP_TEST=" in e for e in extra):
             extra = extra + ["KH2COOP_GUMMI_SHIP_TEST=1"]  # as players fly: the other player's ships on
         print(f"=== {name}{' (ships on)' if 'KH2COOP_GUMMI_SHIP_TEST=1' in extra else ''}", flush=True)
         if name == "shots":

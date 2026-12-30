@@ -7,6 +7,9 @@ only read.
 
 Also: the co-op save list (read from a running copy's memory once the LOAD (CO-OP) list has been opened).
 """
+import atexit
+import linecache
+import threading
 import ctypes
 import ctypes.wintypes as wt
 import filecmp
@@ -161,6 +164,42 @@ class Failed(Exception):
     pass
 
 
+# Where a run's time went, printed at its end (your ask 2026-12-30: some benches idle after their work is done): every stretch of
+# waiting of 3 s or more by the bench's own line that waited, whatever it called. Only the main thread's: a run is as long as that.
+_sleep, WAITS = time.sleep, []
+
+
+def _timed_sleep(secs, wait=_sleep):
+    if threading.current_thread() is not threading.main_thread():
+        return wait(secs)
+    at, f = None, sys._getframe(1)
+    while f:
+        name = os.path.basename(f.f_code.co_filename)
+        if name.startswith("test_") and f.f_code.co_name not in ("main", "<module>"):
+            at = (name, f.f_lineno, f.f_code.co_filename)  # the outermost: the scenario's own line
+        elif not at and name == "bench.py":
+            at = (name, f.f_lineno, f.f_code.co_filename)
+        f = f.f_back
+    start = time.time()
+    wait(secs)
+    if WAITS and WAITS[-1][0] == at and start - WAITS[-1][2] < 1:
+        WAITS[-1][2] = time.time()
+    else:
+        WAITS.append([at, start, time.time()])
+
+
+def _say_waits():
+    if WAITS:
+        end = time.time()
+        rows = [(e - s, at) for at, s, e in WAITS if e - s >= 3]
+        print(f"where the time went ({end - WAITS[0][1]:.0f} s): " + " | ".join(
+            f"{d:.0f} s {at[0][:-3]}:{at[1]} {linecache.getline(at[2], at[1]).strip()[:70]}" if at else f"{d:.0f} s -" for d, at in rows))
+
+
+time.sleep = _timed_sleep
+atexit.register(_say_waits)
+
+
 def wait(what, cond, timeout, copies, step=0.5):
     end = time.time() + timeout
     while time.time() < end:
@@ -191,7 +230,7 @@ def both(fn, copies):
     for t in ts:
         t.start()
     for t in ts:
-        t.join()
+        _timed_sleep(None, t.join)  # counted as waiting too
     if errors:
         raise Failed("; ".join(errors))
 
@@ -314,7 +353,8 @@ def launch(extra=(), names=("A", "B"), keep_running=False):
             launch_pair.place(hwnd, MONITOR_X + i * WIDTH, MONITOR_Y, WIDTH, HEIGHT)
         copies.append(Copy(name, proc, hwnd))
         MADE.append(copies[-1])
-        time.sleep(5)
+        if name != names[-1]:  # the next one starts once this one is well under way; after the last, the pads are waited for below
+            time.sleep(5)
     for c in copies:
         end = time.time() + 60
         while True:

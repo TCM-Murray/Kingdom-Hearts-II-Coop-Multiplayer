@@ -66,7 +66,7 @@ def wood_score(copies, a, out):
         out.extend("   " + c.name + " " + l[:200] for l in find(c.since(marks[c.name]), "mission sync:")[:6])
     out.append(f"the friend's own points put back {len(put_back)}: {[l[13:170] for l in put_back[:3]]}; the host's score changed {len(score)} times")
     out.append("REPRODUCED" if put_back and not score else "not reproduced")
-    return not (put_back and not score)
+    return bool(score)  # nobody scored: nothing tested
 
 
 def join_mid_fight(copies, a, out):
@@ -460,8 +460,9 @@ def gift_missed(copies, a, out):
         if a.pick != 1 and not closed and skipped and (moved or a.pick == 0) and time.time() - t0 > 35:  # the friend leaves its menu
             friend.game.pad.run(["tap", "circle", "wait", "600"] * 3)
             closed = menu(friend) == 0xFF
-        if (closed or a.pick == 1) and time.time() - t0 > 85 and all(c.room() == ((4, 9) if a.pick == 2 else (0x12, 0x10)) and c.game.sora() for c in copies):
-            break
+        if (closed or a.pick == 1) and all(c.room() == ((4, 9) if a.pick == 2 else (0x12, 0x10)) and c.game.sora() for c in copies) and (
+                time.time() - t0 > 85 or skipped and time.time() - t0 > 30 and all(has(c, gift) and 3 in party(c) and menu(c) == 0xFF for c in copies)):
+            break  # both have the reward and Riku, with no window open: nothing is left to come (else 85 s for it)
         time.sleep(0.3)
     time.sleep(8)
     for c in copies:
@@ -530,7 +531,7 @@ def summon_scene(copies, a, out):
     while time.time() - t0 < 45:
         for c in copies:
             c.lines()
-        if any(c.crash or not c.alive() for c in copies) or (shot and time.time() - shot > 15):
+        if any(c.crash or not c.alive() for c in copies) or (shot and time.time() - shot > 6):  # the crash came within 0.03 s of the scene
             break
         if box and not scenes(host) and time.time() - put_ > 2:
             put_ = time.time()
@@ -806,7 +807,8 @@ def talk_gone(copies, a, out):
         talked = lambda: find(friend.since(m["B"]), "(type 0x1F)")
         gone = lambda: [l for l in find(friend.since(m["B"]), "removed without a death") if npc in l]
         try:
-            bench.wait(f"{npc} in both", lambda: all(bench.actor_by_model(c, npc) for c in copies), 30, copies)
+            # after turn 1 the Host's is gone for good: it never came back within 30 s (3 runs)
+            bench.wait(f"{npc} in both", lambda: all(bench.actor_by_model(c, npc) for c in copies), 8 if turn else 30, copies)
         except bench.Failed:
             out.append(f"turn {turn + 1}: no {npc}: {[[n for _, n in bench.actors(c)] for c in copies]}")
             break
@@ -864,8 +866,9 @@ def talk_gone(copies, a, out):
         time.sleep(6)
         if case == "natural":
             break
-    out.append("REPRODUCED" if bad else "not reproduced")
-    return not bad
+    played = any("after the box" in l for l in out)
+    out.append("REPRODUCED" if bad else "not reproduced" if played else "SETUP FAILURE: no turn was played")
+    return not bad and played
 
 
 def portal_far(copies, a, out):
@@ -925,7 +928,7 @@ def carpet_end(copies, a, out):
     keys = ("scene log:", "held", "let go", "our own game just set", "follow:", "walked into area", "runs: both", "mission_exit")
     new = lambda c: [l for l in c.since(m[c.name]) if any(k in l for k in keys)]
     t0, put_, prog, start, freed = time.time(), 0.0, {c.name: [] for c in copies}, None, False
-    while time.time() - t0 < 75:
+    while time.time() - t0 < (35 if start is None else 75):  # put there until 25 s; the old version went on 0.3 s after the first time, twice
         alive_or_fail(copies)
         for c in copies:
             v = (c.room(), bool(c.game.sora()), read_u(c, c.game.base + 0x2A171E8) & 3)
@@ -1666,6 +1669,8 @@ def ship_own(copies, a, out):
             for c in copies:
                 bench.screenshot(c.hwnd, os.path.join(OUT, f"ship_own_{c.name}_{n // 5}.png"))
         n += 1
+        if time.time() - t0 > 60 and len(find(friend.since(marks["B"]), "bike effect")) >= 20:  # the Host's shots show: the log stops at 20
+            break
     med = lambda v: sorted(v)[len(v) // 2] if v else None
     ok = True
     for c in copies:

@@ -491,7 +491,7 @@ def double_jump(copies, a, out):
     if len(leaps) < 3 or (not chain and CASE != "both") or not any(up for _, up in seen) or (CASE == "both" and not hosts):
         out.append("SETUP FAILURE: under 3 Jumps, none after another, or the Host never jumped (--case both)")
         return False
-    slow = bool(chain) and chain[len(chain) // 2] > 1.7 + (0.2 if any("NET_SIM=100" in e for e in a.env) else 0)
+    slow = bool(chain) and chain[len(chain) // 2] > 1.7 + (0 if any("NET_SIM=30" in e for e in a.env) else 0.2)  # bench.py's own link is the slow one
     if CASE == "both" and not waited and len(pairs) < 3:
         out.append("SETUP FAILURE: under 3 flights at the same time, and nobody waited for the other")
         return False
@@ -723,26 +723,56 @@ def pit(copies, a, out):
 def roxas_look(copies, a, out):
     """Issue 11: 'Data Roxas didn't have his keyblade effects on client'. His fight (12/15 programs 99) with nobody doing anything,
     each window filmed for --seconds (default 60) to roxas_<copy>.mp4: your look, against `roxas_alone` (the same in a one-player
-    game). Counted: the effects he makes, by entry, in each game. PASS = the Client makes at least 4 of 5 of the Host's of each."""
+    game). Counted: the effects he makes, by entry, in each game, and how long his Keyblades' ribbons last (entries 15 and 16,
+    TODO 1.524: they stay on his motion's list, actor+0x350, next = the handle at +0x44, until it ends). PASS = the Client makes at
+    least 4 of 5 of the Host's of each, and the ribbons are there at least 0.7 times as long in all."""
     marks = t.enter_boss(copies, 0x12, 0x15, 99, "B_EX390", out)
     secs = a.seconds or 60
     films = [t.record_window(c, os.path.join(t.OUT, f"{a.scenario}_{c.name}.mp4"), secs) for c in copies]
+    lives, stop = {c.name: [] for c in copies}, threading.Event()  # (made at, its address as the log writes it, how long)
+
+    def ribbons(c):
+        open_ = {}
+        while not stop.is_set():
+            now, got = i11.clock(), set()
+            try:
+                him = bench.actor_by_model(c, "B_EX390")
+                fx = t.read_u(c, him + 0x350, 8) if him else 0
+                while fx and len(got) < 32:
+                    got.add((fx, t.read_u(c, fx + 0x30, 8)))  # +0x30: its part, another one once the memory is reused
+                    fx = bench.decode(c, t.read_u(c, fx + 0x44))
+            except OSError:
+                pass
+            for k in got - set(open_):
+                open_[k] = now
+            for k in set(open_) - got:
+                lives[c.name].append((open_[k], k[0] & 0xFFFFFF, now - open_.pop(k)))
+            time.sleep(0.004)
+    for c in copies:
+        threading.Thread(target=ribbons, args=(c,), daemon=True).start()
     for f in films:
         f.wait(secs + 30)
+    stop.set()
     i11.alive_or_fail(copies)
-    made = []
+    made, ribbon = [], {}
     for c in copies:
-        n = {}
+        n, ribbon[c.name] = {}, []
         for l in c.since(marks[c.name]):
             if g := re.search(r" fx: #\d+ entry (\d+) .*instance own (B_EX390|W_EX010_ROXAS_\w+)#", l):
                 k = (g[2][-5:], int(g[1]))
                 n[k] = n.get(k, 0) + 1
+                if g[2] == "B_EX390" and int(g[1]) in (15, 16):
+                    at, addr = i11.at(l), int(re.search(r" -> ([0-9A-F]+),", l)[1], 16)
+                    ribbon[c.name].append(round(max((life for t0, fx, life in lives[c.name] if fx == addr and -0.05 < t0 - at < 0.3), default=0.0), 2))
         made.append(n)
         out.append(f"{c.name}: {dict(sorted(n.items()))}")
-    if not made[0]:
-        out.append("SETUP FAILURE: no effect of his seen")
+    if not made[0] or sum(ribbon["A"]) < 5:
+        out.append(f"SETUP FAILURE: no effect of his seen, or hardly a ribbon in the Host's game ({ribbon['A']})")
         return False
-    return all(made[-1].get(k, 0) >= 0.8 * v - 1 for k, v in made[0].items())
+    for n, v in ribbon.items():
+        out.append(f"{n}: {len(v)} ribbons, there for {sum(v):.1f} s in all, each {v}")
+    return (all(made[-1].get(k, 0) >= 0.8 * v - 1 for k, v in made[0].items())
+            and sum(ribbon[copies[-1].name]) >= 0.7 * sum(ribbon["A"]))
 
 
 def roxas_alone(copies, a, out):
@@ -838,7 +868,7 @@ def bomb_facing(copies, a, out):
 
 def lock_hidden(copies, a, out):
     """1.521 (--slot 59): Sephiroth (04/01, 4B). The Client's game makes one of his spheres (B_EX360) that the Host's hasn't: our mod hides
-    it 5000 below the arena, as in the reporter's log. The Client presses R1 whenever it holds no lock, for --seconds (75). Counted: what
+    it 5000 below the arena, as in the reporter's log. The Client presses R1 whenever it holds no lock, for --seconds (40). Counted: what
     its R1 lock is on, looked at every 20 ms. REPRODUCED = it was ever on the hidden sphere. PASS = never, and on him for 5 s or more."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
@@ -859,7 +889,7 @@ def lock_hidden(copies, a, out):
         state = read_u(friend, menu + 0xBE8, 4)
         foe = bench.decode(friend, read_u(friend, menu + 0xBEC, 4)) if state else 0
         return (state, bench.model_of(friend, foe), t.actor_pos(friend, foe)[1]) if foe else (state, "", 0.0)
-    end = time.time() + (75 if a.seconds == 420 else a.seconds)
+    end = time.time() + (40 if a.seconds == 420 else a.seconds)  # the old version was on the sphere within 0.3 s, and stayed (MODLOG 1.521)
     while time.time() < end:
         i11.alive_or_fail(copies)
         try:

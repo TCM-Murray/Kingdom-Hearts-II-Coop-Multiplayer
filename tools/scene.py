@@ -26,6 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import peek  # noqa: E402
 from nav import Game  # noqa: E402
+from vpad import buttons  # noqa: E402
 
 TITLE_ROWS_LAYOUT = 0xB1D5D8  # u64: non-zero while the title menu is up (VERIFIED_OFFSETS 'Title menu state')
 TITLE_CURSOR = 0xB1D5E4       # s32: highlighted row (2 = LOAD (CO-OP))
@@ -69,7 +70,12 @@ def open_save_list(g, coop=True):
         g.pad.run(["tap", "down" if row < want else "up", "wait", "500"])
     else:
         raise SystemExit(f"title menu: row {row} highlighted, not {'LOAD (CO-OP)' if coop else 'LOAD'}")
-    g.pad.run(["tap", "cross", "wait", "8000"])  # 'Checking PC for save data', then the save list
+    stale = highlighted(g) is not None  # a list this game opened before: its place says nothing about the new one
+    g.pad.run(["tap", "cross"])  # 'Checking PC for save data', then the save list
+    end = time.time() + 8
+    while time.time() < end and (stale or highlighted(g) is None):
+        g.pad.send(ms=100)
+    g.pad.send(ms=1000)  # it fades in
 
 
 def highlighted(g):
@@ -83,12 +89,22 @@ def highlighted(g):
 
 def load_slot(g, slot, expect=None, name=None, coop=True):
     """Load save <slot> (1-99) through LOAD (CO-OP), or LOAD with coop=False (the mod stays off; the game's own save
-    file). The list opens on the last saved slot and stops at slots 1 and 99 (no wrap), so: hold to the nearer end,
-    then tap the rest (95 taps in a row lost some and opened the wrong save, 2026-11-10), then put right what a busy PC
-    lost all the same (2026-12-28: saves 24 and 44 for 25 and 45)."""
+    file). The list opens on the last saved slot: hold towards ours, reading the highlighted one, let go near it, then tap the
+    rest one by one (blind, 95 taps in a row lost some and opened the wrong save, 2026-11-10; so did a busy PC, 2026-12-28).
+    When the list can't be read: hold to the nearer end (no wrap at 1 and 99) and tap from there."""
     open_save_list(g, coop)
-    hold, tap, taps = ("up", "down", slot - 1) if slot <= 50 else ("down", "up", 99 - slot)
-    g.pad.run(["hold", hold, "8000", "wait", "500"] + ["tap", tap, "wait", "100"] * taps + ["wait", "500"])
+    if highlighted(g) is None:
+        hold, tap, taps = ("up", "down", slot - 1) if slot <= 50 else ("down", "up", 99 - slot)
+        g.pad.run(["hold", hold, "8000", "wait", "500"] + ["tap", tap, "wait", "100"] * taps + ["wait", "500"])
+    for _ in range(4):  # a hold runs on a little after it's let go: again if it went past by much
+        at, end = highlighted(g), time.time() + 9
+        if at is None or abs(slot - at) <= 6:
+            break
+        way = 1 if slot > at else -1
+        while at is not None and (slot - at) * way > 4 and time.time() < end:
+            g.pad.send(btn=buttons("down" if way > 0 else "up"), ms=30)
+            at = highlighted(g)
+        g.pad.send(ms=300)
     for _ in range(20):
         at = highlighted(g)
         if at in (None, slot):
