@@ -7697,3 +7697,99 @@ You: "build those three fixes, including the save backup, and run this list of b
 - **The commits:** one per fix, 58 for the source, each compiled on its own; the last one's code is byte for byte the tested build's.
 - **Touched:** TODO 1.485, 1.487, 1.489 to 1.491, 1.494, 1.495, 1.499, 1.503, 1.518, 1.526, 1.530, 1.531 (new), 5.55, 5.56, 5.60, 5.61; VERIFIED_OFFSETS F1780; README, SECOND_RUN, PATCH_NOTES. **Next free numbers:** F1781, L2627; TODO 1.532, 3.48, 5.65, 6.22, 7.13.
 - **`0.1.2` is public (2026-12-29, 22:45, your word: 'after the benches and confirmed that nothing broke, push everything and release the 0.1.2'):** `main` pushed (93 commits), tag `v0.1.2`, build `00d08a49`, zip SHA-256 `befe2e55...a85f9`; the install check PASS; the draft's zip and the public download are ours byte for byte. After it: the patch-notes list emptied, the benches' lag set to 100,45,0,256.
+
+## 2026-12-30: no modding API of our own (your decision, in a chat outside the sessions)
+- **Your word:** 'we already have Topaz with its KingdomAPI, so we won't be making one. It's their job now, we rather not disturb them.'
+- **What it's about:** whether what we know (VERIFIED_OFFSETS and the code) should become an API for other modders. It could be done; [KingdomAPI](https://github.com/TopazTK/KingdomAPI) already sets out to be that for the older Kingdom Hearts games. Its code was not read for this.
+- **Unchanged:** KingdomAPI stays a look-up reference only (your rule of 2026-12-25): none of its code in ours, and no dependency on it. No code touched.
+
+## Session 131 (2026-12-30): benches by category, the abilities' benches, Data Roxas's ribbons, the Host's prizes
+**Data Roxas's ribbons, the research (TODO 1.524)**
+- **Your word:** what's missing is the ribbons his Keyblades leave as he moves them, not the lights, the hits or other particles. Worth a P2 item: 1.524 already was one, now rewritten.
+- **The reporter's video** (both screens in one picture, watched frame by frame): in the intro, at the same moment, the Host sees a yellow and a blue ribbon and the Client none. Bench `roxas_look`'s two films of session 130 show the same. That bench passed because it counted the effects started, and those are equal.
+- **Two-PC logs `kh2coop_15696` (Host) and `kh2coop_25704` (Client), the same fight:** entries 15 and 16 start once a swing. Host: 56 of 56 pairs in the frame of the motion change, the next change 2.75 s later (median). Client: 56 and 55 starts, every one followed by the motion change within 0.15 s, median 0.051 s; none in its frame. So we replay the script's effect before the motion from the pose stream.
+- **The game's side is Ghidra only:** an effect with that flag goes on its actor's motion list, and a motion start empties the list. Not read yet: whether entries 15 and 16 carry the flag.
+- **Also seen:** the separate objects `W_EX010_ROXAS_LIGHT` / `_DARK` are the Keyblades a player steals, hidden until then; the ones in his hands are his own body's.
+- **First notes:** TODO 1.524; VERIFIED_OFFSETS F1781, L2627, L2628; SECOND_RUN.
+
+**Benches by category (your ask; TODO 2.18, `docs/BENCHES.md`)**
+- **Your words:** 'we should do "categories" for each type of bench'; 'Agreed on all three, set up the categories'; 'subcategories, more like'; when a fault is reported, use category, subcategory and variables, and make a new bench or add logs if none can reach it. A bench made for a reported fault needs no OK of its own.
+- **Built:** `tools/bench_sets.py` (show, pick, check), `tools/benches.txt` (the runs, their proof and time; which code calls for what), the page. Tried on history: for 0.1.2's 58 source commits it picks the fix's own bench in all 20 that name one, in about 42 minutes (median, three pairs); on 100 older fixes 83 at first, 94 after the missing links went in.
+- **First run** (released build `00d08a49`, 200 ms, 53 runs): 47 passed. **Second** (30 runs: those failures, the changed benches, our own 60 ms link): 28 passed. **Every failure was the bench's own set-up:** `gummi_menu_main` (save 96 owns a part now, so the Garage opens on another page), `double_jump`, `late_summon` (Dismiss pressed once only), `companion_gauge` (it stood on the save point, which refills HP), `presents` (the Host's Sora picked the present up), `room_chain`, `exp_boost --what half` (Donald made the kills, and his never pay the boost, F916; the four are now made without companions). All repaired and passing.
+- **The runner:** a third pair of windows beside a batch of two builds stopped that batch (it changes the build only with every game closed) and left the released build in one of the two install places. Put back by hand; the rule is in its usage text and on the page.
+
+**The abilities (your question: no category for them)**
+- **Five benches in `tools/test_abilities.py`,** one player with the abilities, the other without, then the reverse; all on the released build at 200 ms:
+  - `abil_lives` PASS. Stripped of the abilities it fails on the four lines it should. Its first three tries were set-up: a real combo is two hits, and the mod takes the oldest of the player's own hits of the last 0.3 s for the Host's (`OurHitRules`), so one debug knock wasn't enough.
+  - `abil_damage` PASS (10, then 5 with Damage Control, then 3 with Defender; 10 each time without). Stripped: FAIL.
+  - `abil_moves` PASS, 40 of 40: the copy 0.15 to 0.20 s later, its path within 10, its highest point within 1. Stripped: FAIL; with the copy shown 0.6 s late: FAIL.
+  - `abil_boosts` FAIL on the released build: a real fault, below.
+  - `abil_attacks` PASS on `5bda4d20`, the Client doing them: 15 of 18 played, seen on the Host's screen 0.15 to 0.20 s later, their hits landing with their own attack ids, never with the ability off. Counterguard, Vicinity Break and Magnet Burst didn't come up; tried again below.
+- **Your idea, both at exactly half HP:** `exp_boost --what half` PASS: 74 EXP instead of 37 for each; at one HP over half the usual 37.
+
+**The Host's prizes (TODO 1.532, found by `abil_boosts`)**
+- **Fault:** in the Host's game an enemy nearer the Client runs its script with the Client's copy as 'the player' (aggro.cpp), and its death's prize calls sum Jackpot, Lucky Lucky and Drive Converter from there. Jackpot on the Host only: his kills 6, 6, 6 prizes, the Client's 4, 4, 4. On the Client only: 4, 4, 4 and 6, 6, 6.
+- **Fix, for every enemy:** the kill grant already put our own player back for its moment (3.21); that piece is now `OwnPlayerBack` (copy_sheet.cpp), used there and around every script call that makes prizes. Your pick 'exact' stands: the rest of the death script still sees the copy.
+- **Bench:** `abil_boosts` PASS on `5bda4d20`: 6 and 6 with it, 4 and 4 without, in both games, whoever kills.
+
+**Data Roxas's ribbons, the fix (TODO 1.524)**
+- **Cause proven:** `roxas_look` now follows each ribbon (entries 15, 16) on his motion's list. In a minute at 200 ms, the released build: the Host 57.9 s of ribbons, the Client 0.2 s, each cut after 0.01 to 0.02 s; a second run 62.7 s and 9.1 s (one swing's pair lived), so it hangs on timing.
+- **Fix, for any enemy's effect of that kind:** the Host's script call runs on arrival, his pose one playback delay later. The packet of calls now carries the Host's time (world mirror v8), and an effect whose PAX row ties it to the animation waits for the pose of that moment, 0.5 s at most; its ends and states wait behind it as they already did.
+- **Bench on `5bda4d20`:** 44.5 s and 52.8 s at 200 ms, 58.4 s and 58.3 s on our own link. The film old against new is with you.
+
+**The wide regression of both fixes (your 'by category' rule, first real use)**
+- **Round 5 on `5bda4d20`, 99 runs, 200 ms, three pairs, 94 minutes:** 89 passed. The ten others, each read and run again:
+  - Real, and not tonight's: `roxas_pillars` (below). Forced or expected: `film_old`, `attacks_late`.
+  - The bench's own rule or set-up, repaired: `abil_damage` (a Dusk's double hit, 4 then 10), `attacks_5` (the player now stands between the two closest Soldiers: Vicinity Break 3 of 8, its hits land), `attacks_12` (Magnet Burst, passes with a third Soldier), `thunder_aim` (the aimed Dusk dead before the cast came, or the log line missing: that arm is played again; its forced case still fails on 4 of 6), `room_chain` (fails on 0.1.2 as well: at 200 ms the Client goes straight to the Host's room version, so the loop it looks for doesn't come; it keeps our own link, 30,20, where it passes).
+  - Passed when run again: `summon_sync` (31 of 45 samples alike, 70 % asked; then 44 of 46), `medallion_taken` (the Client's medal was gone before it got there, not explained; then 2 of 2).
+
+**Effects that ended stay in the Client's game, in the public 0.1.2 (TODO 1.533, found by that regression)**
+- **Fault:** the twin end (1.341, 1.372, 1.298) ends the Client's own effect with the Host's only if a motion trigger made it, told by the caller one step above the game's effect start. 1.499 (b7f7b79, in 0.1.2) hooked that start, so the step above is our own code and every such effect was 'left alone'. 1.499's regression didn't have this bench; the new categories picked it by the file touched.
+- **What it covers, from the kept logs:** Data Roxas's entry 17 (48 ends) and Hercules's Aura Spheres, entry 12 (17 ends); no other.
+- **Fix (`world_census.cpp`, `HookMakeEffect`):** looks one step further, past our own hook. Build `b2468b0c8cf3`.
+- **Benches at 200 ms:** `roxas_pillars` FAIL on `00d08a49`, PASS on the fix (both rounds). Hades with Hercules (`room_smoke --slot 15 --warp 6,13,CA,CA,CA --tri friend`, two fights each): spheres ended with the Host's 0 of 28, then 28 of 28. Presses lost because the sphere was only in the Client's game: 0 and 21, then 0 and 0. `xaldin_barrier` PASS.
+
+**A summon and the other player's Limit: a freeze and a crash, in every public version (TODO 1.534, found by the new bench N2, 'powers storm')**
+- **Found:** round 6's `n2_storm` (build `b2468b0c`): the Client stood in the summon's pose for over 3 minutes with Stitch 'out', Donald and Goofy gone in both games.
+- **Cause:** `SendAway` (`limit_sync.cpp`, since f4a737b, 2026-10-14) sends whoever stands in our party slots away for the other player's Limit; a summon stands in slot 0 (F629). His script, which holds our Sora in motion 252 for the entrance, then never ran again. `companion_sync.cpp` already left summons out for Drive Forms and summons.
+- **Which Limits:** Limit Form's own (they need no companion); the others are refused while the companions are away.
+- **Fix:** `CompanionSyncIsSummon` (object type 0x13), used by both files; the summon stays, as `BringBack` already assumed. Build `7fc39b94aeea`.
+- **Bench `summon_limit` (new, `tools/test_cut.py`), 200 ms:** 0.1.2, Limit 2.4 s into the entrance: the Client walks 0, the Dismiss does nothing, FAIL. 0.1.2, Limit 13.4 s in (Stitch out): the Client's game crashes at `exe+0x1B424F` as the summon ends (1.509's address, another way there), FAIL. The fix: PASS in both, and with the Host as the summoner.
+- **In the kept logs and issue 11's:** no summon was ever sent away, so nobody has reported it. Volpestyle's mod turns summons and Limits off, so its docs have no hint.
+
+**The twelve new benches (your OK tonight) and the idle time (your ask)**
+- **First run (round 6):** 14 of 24 passed. The other ten: one real fault (above), the known 5.64 twice, and set-ups of the benches' own, all repaired: windows the bench didn't close, a how-to window it didn't read, both knock-outs in one frame (the DLL holds one test hit), companions a boss's room brings back, a scene chain a skip passes over.
+- **Forced failures (rounds 7 and 8):** page, let go, Retry, chest, hydra, Vexen, windows 1, 3 and 4, killed while held, closed, cut by a room change and by a scene: each fails for its own reason. Two passed or failed wrongly at first: the sabotage froze group 2 (scenes), which doesn't hold a player; group 1 does.
+- **Where the time went:** a stopwatch in `tools/bench.py` prints each wait of 3 s or more by its own line. The start alone took 51 to 64 s; the save list now reads which save is lit and lets go near it, and the second copy no longer waits 5 s: 42 to 46 s.
+- **46 scenarios end when their result is known** (four writers, two reviewers; 14 of the changes corrected in review, none taken back): about 27 minutes less over one pass of each. Waits that prove something does not happen were left alone.
+
+- **Round 9 on `7fc39b94` (all four fixes), 83 runs, 200 ms, three pairs, 67 minutes: 71 passed.** The 65 listed benches among those that passed: 11004 s before, 8820 s now, none slower. The twelve that failed, each read:
+  - `n9_late`: 5.64, known and not fixed yet.
+  - `n2_storm`, `n5_down`, `n11_medal`: their own set-up (companions beat the Dusks first; Xaldin downed the Client before the big move; the medal count read from the wrong place). Repaired.
+  - `pete_places`: the Client walked 72 of the 80 asked, beside a wall. `rodeo`: never run at 200 ms before (round 2: 14 off). Both run again.
+  - `luxord_form`: it counted a card game the Client had won, 80 s before the lost one, as him waiting. `wall_sparks`: the Client fell off the ledge into a corner with no wall that sparks. `companion_ko`: the Host loaded on the save point, which got Goofy up at once. `abil_boosts`: who had its four hits counted was no longer refilled, died and gave both a Game Over. `mickey_real`: my shortened version did its jump test while a boss's hit had the Client in the air. All five repaired.
+  - **`empty_slot`: the Host's game crashed at `exe+0x3BAA80`.** The bench empties a party slot in memory while its companion lives; the game forgets a companion's last attacker, once gone, only for the two in the slots (L2633). Our code never empties a slot with a companion in it (every use of `kFriendSlots` read; the one write takes out the other player's summon, whose thinking we skip). The same crash is in two older logs: this bench's old version (2026-12-24 04:45, both games) and session 42's run 1, a room with a doubled party, not looked into further then. The bench now stops the companion it takes out.
+
+**1.534's fix was only half: the powers storm crashed it (rounds 10 and 12)**
+- **The crash:** round 10's `n2_storm_1` on `7fc39b94`: Peter Pan dismissed 06:36:44.19, the Client's Limit over at 45.36 while he still held a party slot; Donald and Goofy were built then, Goofy without a slot, `exe+0x1B424F` 0.9 s later. My check asked for summon state 2 only, and its flag for the summon's end stayed on through the whole exit.
+- **Fix:** a summon counts as up while the state isn't 0, in both files; the hook on `exe+0x3DE080` is gone (F1793). Build `69afd718`. New case `summon_limit --case leaving` (Dismiss 1.3 s after the Limit's last blow): `7fc39b94` crashed 2 of 2, 0.1.2 1 of 1, the fix 0 of 2; both storm orders pass (391 and 402 s).
+- **Two reviewers:** the change holds. Older ways they read in the code: a place we didn't know was held (closed the same night: nobody is built while our summon is up, in `AllLeft`; build `24903490`), a pause of over 12 s and a party swap (1.538), and the same room loaded again (1.537; proven by the Client's log of 2026-11-30, 21:49:38 to 21:55:31, no companions).
+
+**Mickey's rescue crashes the other player's game (TODO 1.535, found by `mickey_real` in round 13)**
+- **Found:** `mickey_real_2` on `69afd718`, 07:17:14.770, `exe+0x3B39AB` in the Client's game, 29 ms after it asked for Mickey's files (F1794). The Client had got up by a Cure at 06.446, just as the Host fell; its Game Over came at 10.655, 4.2 s after the Host's, whose choice came at 14.604.
+- **Cause:** for the player he didn't come for, `HookUpdate` (`mickey_sync.cpp`, since 90c298b, 2026-10-21) goes from the white screen straight to Mickey's entrance once the other has chosen. The game's own choices stand in between and give the files their time: 2.5 to 4 s in every run that passed.
+- **Fix:** it waits for `exe+0x39DCC0` and `exe+0x400840` to be 0. Build `6929b9c1`, then `24903490` with the rule above.
+- **Bench `mickey_real --what late` (new case, 200 ms):** the Client's Game Over held before that step until the Host has chosen. `69afd718` and 0.1.2 crash, 1 of 1 each, at the same address; the fix 0 of 4, the rescue played to its end (one of the four failed only on the jump, below).
+
+**Rounds 10 to 16: the benches' own set-ups, and the regression on `24903490`**
+- **Regression, 200 ms:** Basics, forms, summons, Limits, companions, Mickey and gear: 40 benches, 39 pass, 4 of them on `69afd718`. `cure_far`: a potion had just healed the Client, so nobody needed a Cure, then Donald was out of MP; both are seen to now, and it passed twice more.
+- **Repaired:** `down_big_move` (full HP from the start of the fight), `again medallion` (the Host's own Sora took the medal that fell at its feet), `pete_places` (walks both ways: a wall), `empty_slot` (the one taken out also forgets its attacker), `boss_each_move` (a sweep that touches the other player isn't a wrong target; a move is at fault when most of its hits are), `mickey_real` (three tries for the jump). Each passed afterwards.
+- **Forced failures seen:** gear, Save menu, Prison Keeper, first evening, Gummi boss, medallion, Xaldin's big move, Xaldin's targets swapped. All twelve benches have now failed when they should, but N9's late start, which waits for 5.64.
+- **`rodeo` at 200 ms:** the landing is drawn 78 to 117 away on tonight's versions (three runs), 92.3 on 0.1.2, over 100 on 0.1.0 (limit 100), and 70 on our own link: the distance goes with the ping and isn't new. In the list with our link.
+- `tools/benches.txt`: 30 rows more tonight, 584 in all; 102 times brought up to date.
+- **The 58 shortened benches on the public 0.1.0 (`f54057e4`), do they still catch their fault?** Eleven fail there. Seven of them by their own fault: `lock_hidden`, `ship_own`, `summon_scene` (crash `exe+0x3C380C`), `gift_missed`, `talk_gone` (crash `exe+0x1A857A`), `two_waits` (stuck), `carpet_end`. `rodeo`, `cure_far`, `abil_boosts` and `abil_attacks` fail there for other reasons. The other 47 pass: their faults were fixed before 0.1.0 (each one's TODO number checked against that tag), so this version can't show that they still catch them; for those there is only the reviewers' reading.
+
+- **Debt counts:** `__try` 400, hook calls 208, `shortcut:` 92, private `Read` 0; lines 66,702.
+- **Also:** Mickey can come in 11 of the 303 missions (your question, F1789); an idea of yours, S1, is written down outside git. Your words tonight: the twelve benches may run, and benches that stay idle after their task should end sooner.
+- **Versions:** the newest is `24903490` (1.524, 1.532 to 1.535), installed nowhere; the installed one is still `4a895853`. Nothing pushed, nothing posted.
+- **Touched:** TODO 1.91, 1.131, 1.298, 1.524, 1.532 to 1.538, 2.18, 2.19, 3.21, 5.64; F15, F1781 to F1794; L289, L1508, L1510, L2506, L2584, L2585, L2605, L2627 to L2634; DECISIONS, BENCHES (new), PATCH_NOTES, SECOND_RUN, README. Next free: F1795, L2635, TODO 1.539, 2.20, 3.48, 5.65, 6.22, 7.13.

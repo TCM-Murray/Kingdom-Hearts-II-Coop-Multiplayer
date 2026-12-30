@@ -38,6 +38,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The item and Cure target list shows the other player as the fourth row (3.17).
 - [ ] The World Map: a new talk with Chip and Dale shows for both (5.32).
 - [ ] Both down and Mickey comes: both get up again, also after one of you restarted the game (1.433).
+- [ ] Mickey comes when the second of you went down a few seconds after the first (a Cure got them up in between): no crash (both) (1.535).
 - [ ] Mickey loses all his HP and leaves a Potion: the one he picked is seen getting up in both games, the other stays at
   0 HP with the KO face until picked up (both) (1.460, 1.461).
 - [ ] A boss's quick combo throws both of you as far (C) (1.459).
@@ -130,7 +131,14 @@ can't move, or a lost save: stop there, and both send the log.
   place for both (1.515); with one of you down, his meteors go for the other (both) (1.519);
   R1 while he teleports: the lock-on never goes below the ground (C) (1.521).
 - [ ] The Postern's hole to the Cavern: the Client who drops in first comes back to the top, and both get through once the Host drops in (both) (1.523).
-- [ ] Data Roxas: his Keyblades have their effects on the Client's screen (C looks) (1.524).
+
+### Since 0.1.2: needs the next test zip
+- [ ] One of you in Limit Form, the other calls a summon: use one of that form's Limits while the summon comes in, and again later. It stays, its player can move,
+  and Donald and Goofy come back when it ends (both, then swap). Also dismiss it just as that Limit ends (1.534).
+- [ ] Data Roxas: his two Keyblades leave a yellow and a blue ribbon as he swings on the Client's screen too (C looks) (1.524);
+  his lights on the floor go away for both at the same time (C) (1.533).
+- [ ] Hades with Hercules, only if you play him again: Aura Spheres go away for both, and the Client's RC on one works (C) (1.533).
+- [ ] Only if one of you has Jackpot on and the other doesn't: with it, an enemy drops about half as many prizes again, whoever fought it; without it, the usual number (both) (1.532).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.

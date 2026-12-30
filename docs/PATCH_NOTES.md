@@ -18,12 +18,17 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 ## What's new
 
 ## Crashes and freezes
+- **A summon and the other player's Limit:** A Limit used from Limit Form no longer sends the other player's summon away. Before, the summoner stayed frozen for good, or their game crashed when the summon ended. It also crashed when the Limit ended just as the summon was leaving. <!-- 1.534 bench -->
+- **Mickey's rescue:** No longer crashes the game of the player he didn't come for, when one of you went down some seconds after the other. <!-- 1.535 bench -->
 
 ## Story
 
 ## Chests
 
 ## Fights
+- **Jackpot and Lucky Lucky:** Now follow each player's own abilities. In the Host's game, enemies the Client fought dropped prizes by the Client's. <!-- 1.532 bench -->
+- **Hades (with Hercules):** An Aura Sphere that is gone no longer stays on the Client's screen, with an RC that does nothing. This came back in 0.1.2. <!-- 1.533 bench -->
+- **Data Roxas:** His two Keyblades now leave their yellow and blue ribbons on the Client's screen too, and his floor lights no longer stay there after he ends them. <!-- 1.524, 1.533 bench -->
 
 ## World Map and Gummi Ship
 
