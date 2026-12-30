@@ -2785,6 +2785,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1712 | The Guard ability (item 82) plays motion 173 on Sora (`P_EX100.mset`, A322) and on Roxas (`P_EX110.mset`, R322): 60 frames each, the same state marks. The Keyblade's own motion 173 (`W_EX010.mset`, `W_EX010_RX.mset`, 12 bones each) blocks from frame 6 to 37 in both (atkp 161). | read from the game's motion and battle files, poses drawn | 2026-12-28 |
 | F1713 | Motion 0, the idle, has a battle stance (variant 0) and a relaxed one (variant 2) in the sets of Sora (300 and 180 frames), Roxas `P_EX110` (300, 180) and Riku `P_EH000` (240, 140). Each set fits its own skeleton: 228, 229 and 209 bones. | read from the game's motion files, poses drawn | 2026-12-28 |
 | F1790 | The coat Riku `N_EX940_BTL` has the joint heights of his Ansem form (`N_EX900_RTN`, `H_EX720`): hips 118, top joint 217; 227 bones. Player Riku `P_EH000_LAST`: hips 96, top 183, 209 bones, another bone tree. | game files read (`mdlx`) | 2026-12-30 |
+| F1797 | Beast's cape (`P_BB000`, `P_BB000_BTL`) is 11 strips of bones moved by keys in his own motions, 71 to 75 % of all their rotation keys. No constraint, IK or expression drives it, and the model file has no cloth part. Whether the game's code adds sway was not checked live. | OpenKH reader on this PC's model and motion files | 2026-12-30 |
 
 ### Sound and voices
 
