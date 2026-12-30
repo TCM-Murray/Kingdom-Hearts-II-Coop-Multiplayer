@@ -29,6 +29,9 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 - **Jackpot and Lucky Lucky:** Now follow each player's own abilities. In the Host's game, enemies the Client fought dropped prizes by the Client's. <!-- 1.532 bench -->
 - **Hades (with Hercules):** An Aura Sphere that is gone no longer stays on the Client's screen, with an RC that does nothing. This came back in 0.1.2. <!-- 1.533 bench -->
 - **Data Roxas:** His two Keyblades now leave their yellow and blue ribbons on the Client's screen too, and his floor lights no longer stay there after he ends them. <!-- 1.524, 1.533 bench -->
+- **Donald in Pride Lands:** His Cures now reach the other player when they need one more than the Host. Before, they went to the Host, up to three in a row. <!-- 1.542 bench -->
+- **Donald and Goofy on the Client's screen:** No longer stand stiff when they do the same move twice in a row, such as two spells. <!-- 1.543 bench -->
+- **Keyblades after a reload:** When the same room loads again, as between the matches at Olympus, each player keeps their own Keyblade on both screens. <!-- 1.544 bench -->
 
 ## World Map and Gummi Ship
 

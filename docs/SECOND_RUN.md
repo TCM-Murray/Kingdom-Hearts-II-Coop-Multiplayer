@@ -14,7 +14,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [x] Both have the `0.1.2` test zip, build `4a895853` (F3 shows it; every `0.1.2` zip has the same number, so compare the build): the lines below
   that say 'the 0.1.2 test zip' need it. Both send their logs before the Build, which deletes them.
 - [ ] Both have the public `0.1.2`, build `00d08a49` (F3 shows it): it has all of the test zip's fixes and 1.530. Both send their logs before the Build.
-- [ ] Both have the `0.1.3` test zip, build `d24abca3` (F3 shows it): the lines below that say 'the 0.1.3 test zip' need it, and it doesn't link with
+- [x] Both have the `0.1.3` test zip, build `d24abca3` (F3 shows it): the lines below that say 'the 0.1.3 test zip' need it, and it doesn't link with
   `0.1.2`. Both send their logs before the Build.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
@@ -54,7 +54,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] The Client joins from an older save: the Gummi missions done since are marked as done (C) (5.47).
 - [ ] A Client alone at Game Over while the Host plays: after 10 s its buttons work (C) (1.441).
 - [ ] If 'Connection lost' opens: an attack press right then doesn't pick anything (6.15).
-- [ ] After a drop of some seconds: both go on together, nobody is left on a black screen or on the floor (1.453, 1.457).
+- [x] After a drop of some seconds: both go on together, nobody is left on a black screen or on the floor (1.453, 1.457).
 - [ ] The camera goes on following you while the other player hangs from a ledge (1.446).
 - [ ] A player who was hit while knocked out can move after getting up, also as a lion (1.263).
 - [x] A mission's or minigame's Retry / Quit menu waits for both picks (1.228, 1.240).
@@ -141,6 +141,11 @@ can't move, or a lost save: stop there, and both send the log.
   his lights on the floor go away for both at the same time (C) (1.533).
 - [ ] Hades with Hercules, only if you play him again: Aura Spheres go away for both, and the Client's RC on one works (C) (1.533).
 - [ ] Only if one of you has Jackpot on and the other doesn't: with it, an enemy drops about half as many prizes again, whoever fought it; without it, the usual number (both) (1.532).
+
+### Since the `0.1.3` test zip of 2026-12-30: needs the next test zip
+- [ ] Pride Lands, the Client low and away from the Host: Donald's Cures heal the Client, up to three in a row (both) (1.542).
+- [ ] Donald casts the same spell two or three times in a row: on the Client's screen he moves for each one (C looks) (1.543).
+- [ ] Cerberus's matches with two different Keyblades: each keeps their own on both screens, in every match (both) (1.544).
 
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.

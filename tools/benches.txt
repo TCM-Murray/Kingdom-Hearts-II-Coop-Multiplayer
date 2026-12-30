@@ -341,6 +341,9 @@ proven | abilities/learn items/gear down/companions | kit_share_first_meeting_of
 proven | down/companions powers/magic | companion_ko | 91 | std | tools/test_extra_copy.py companion_ko | A knocked-out Goofy stands up at once or stays down on one screen; the Client's Cure misses him
 proven | down/companions items/menus | party_swap | 106 | std | tools/test_extra_copy.py party_swap | One player swaps a party member and the other keeps the old one.
 proven | down/companions | cure_far | 146 | std | tools/test_extra_copy.py cure_far | Donald wastes his MP on a Cure for a Client too far away to be reached
+proven | down/companions enemies/place | lion_cure | 110 | std | tools/test_run_1230.py lion_cure --slot 23 --by B --env KH2COOP_HEAL_TRACE=1 --env KH2COOP_ENEMY_GOD=1 | In Pride Lands Donald's Cures for the Client go to the Host, and on the Client's screen he stands stiff
+proven | down/companions enemies/place | lion_cure_host_low | 110 | more | tools/test_run_1230.py lion_cure --slot 23 --by A --env KH2COOP_HEAL_TRACE=1 --env KH2COOP_ENEMY_GOD=1 | In Pride Lands Donald's Cures don't reach the Host, or he stands stiff on the Client's screen
+standing | down/companions | lion_cure_both_low | 110 | more | tools/test_run_1230.py lion_cure --slot 23 --by B --pick 1 --env KH2COOP_HEAL_TRACE=1 --env KH2COOP_ENEMY_GOD=1 | Both low in Pride Lands, the Client lower and far away: Donald's Cure heals nobody
 standing | down/companions powers/forms powers/summons | companions | 74 | std | tools/test_extra_copy.py companions | Donald or Goofy stay, vanish or don't come back in one game after a Drive Form or summon
 standing | down/companions | heal | 229 | std | tools/test_extra_copy.py heal --need "A:companion heal: .* looks after the other player's" --need "B:healed our Sora|reached our Sora: getting up" | Donald and Goofy never heal the other player
 waiting | down/companions | companion_ko_leave | 74 | std | tools/test_extra_copy.py companion_ko_leave | Donald or Goofy knocked out before a room change or scene stays down, or is missing, afterwards
@@ -497,6 +500,7 @@ proven | items/chests items/menus | chest_pose_one_opens | 77 | more | tools/tes
 proven | items/gear looks/models down/companions | companion_weapons | 90 | std | tools/test_extra_copy.py companion_weapons --slot 52 --scene | Donald and Goofy hold other weapons in the Client's game than in the Host's
 proven | items/gear items/menus | kit_look | 121 | std | tools/test_extra_copy.py kit_look --slot 57 | The menu doesn't show that the other player is changing Donald's gear right now
 proven | items/gear link/drop | blade_restart | 146 | std | tools/test_extra_copy.py blade_restart | The Client restarts the game and the Host keeps seeing their old Keyblade.
+proven | items/gear looks/models games/cups | same_room_blade | 107 | std | tools/test_run_1230.py same_room_blade --slot 59 | When the same room loads again, both players hold the same Keyblade
 proven | items/gear items/menus | gear_hooks | 138 | std | tools/test_extra_copy.py gear_hooks --slot 57 | A player can still change the companion's gear while the other is changing it
 proven | items/gear items/menus link/saves | gear_share | 176 | std | tools/test_extra_copy.py gear_share | Donald's or Goofy's gear differs between the two games, or a piece is lost or doubled
 proven | items/gear powers/forms | blade | 202 | std | tools/test_extra_copy.py blade --slot 59 | After a Keyblade change the other screen shows the old one, or the game crashes in a Drive Form
@@ -873,6 +877,7 @@ code | world_sync.cpp | TrackEnemy SameEnemy AgeEnemies LocalFor MadeForNetId Ma
 code | world_sync.cpp | KillLocal ScriptGone KillWaits ApplyPendingKill FinishRemoval WorldSyncDeathWaits WorldSyncDyingActor | enemies/spawn enemies/drops rc/follow story/scenes
 code | world_sync.cpp | PartOf NoteParts SendParts ApplyHostParts WorldSyncOnParts | enemies/hits
 code | world_sync.cpp | PushAhead | games/rides enemies/place
+code | world_sync.cpp | FollowClock | enemies/place down/companions
 code | world_sync.cpp | KeepParkedOffLockOn EndSunk AtSunkPlace HoldAsHost ApplyEnemy WorldSyncAfterUpdate | enemies/place enemies/lockon
 code | world_sync.cpp | SendClaim HitAttacker KeptAliveHp ApplyPartClaim ApplyClaims WorldSyncOnClaim NotHittable PlayEnemyHit PlayHitClaims WorldSyncClaim* WorldSyncHostKill* WorldSyncRevengeMult WorldSyncHitsByClaim WorldSyncPlaysFriendHits WorldSyncHostOwnsOurHits ZeroRateFor HitDue | enemies/hits enemies/drops enemies/spawn abilities/attack
 code | world_sync.cpp | LastAttacker AttackerKind HitSideOf WorldSyncAttackerRecorded WorldSyncDropsOurHits WorldSyncBlocksDamage | enemies/hits down/getup
