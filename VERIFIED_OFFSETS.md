@@ -1230,6 +1230,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1786 | Sora's plain swings, motion: attack id. Ground 151: 126, 152: 127, 153: 128 and 147, finishers 154: 130 and 155: 129. Air 181: 131, 182: 132, finishers 183: 133 and 184: 134. | kept game logs, motion and hit lines | 2026-12-30 |
 | F1787 | An enemy script's prize calls count Jackpot and Lucky Lucky from the player pointer `exe+0x2A105D0`. In our host's game that was the friend's copy for an enemy he fought, so his abilities paid the host's drops: 4 prizes instead of 6. Fixed in our DLL. | two-copy bench `abil_boosts`, before and after | 2026-12-30 |
 | F1796 | Demyx's water forms (`M_EX880_DANCER`) beaten in mid-act by the Wild Dance RC run that act's end inside `trap_obj_dead` (1/209) and drop their prizes (1/92) in the same frame: 1 each, 2 with Jackpot. | two-copy bench `dance_prizes`, each player in turn | 2026-12-30 |
+| F1806 | How far Cure, Cura and Curaga heal: 280, 600 and 1200, flat distance, in the `magi` rows of `03system.bin` (float 14 of each row). In one two-PC run with Curaga the healed glow reached a player 1,168 away and none at 1,306. | game file; two-PC run, Client log (issue 12) | 2026-12-30 |
 
 ### RCs and grabs
 
@@ -3276,6 +3277,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A companion's repeated motion on the Client's screen:** (L2636): Confirmed: see F1803.
 - **Riku and Chicken Little pick enemies, not whom to heal:** (L2637): the scripts of `P_EH000` and `P_EX350` clear and set their own target as lion Donald's does (F1800), but only to an enemy or the owner of a reflected attack. Source: Bdxio decode, 2026-12-30. To verify: script calls logged in a fight with each.
 - **A companion's Cure may have no reach:** (L2638): it strikes its target itself (F1801), so our DLL's limit of 500 for the Sora copy may not be needed. The miss it was made for was lion Donald's, who had changed target (F1800). Source: two-PC Host logs, 2026-12-30. To verify: a bench with normal Donald far from the copy and no limit.
+- **Trinity's three rows:** (L2641): one entry, the first row that fits is offered: full Trinity needs Donald and Goofy, solo needs only Sora. So with both there solo never shows; a partner's Final, Master or Anti Form empties both places and it does. Source: game files, Ghidra, 2026-12-30. To verify: `solo_trinity_the_client`.
 
 ### Drive Forms, bodies and Keyblades
 
@@ -3488,6 +3490,12 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Marluxia's counter after a death:** (L2541): his counter thread asks 1/272 `trap_obj_is_dead` (`exe+0x42DD10`: actor+0x9B8 bit 2) about the target; once it is alive again the count goes to the larger of count + pending and 1. So one counted hit ends it there too. Our down never sets that bit. Source: decoded script and Ghidra, 2026-12-24. To verify: a one-player death and Continue with him.
 - **Xigbar hidden through an RC:** (L2542): in one bench run (2026-12-07, Data Xigbar) the friend's RC 492 came 18 ms after his teleport began, and he stayed at fade 0 through the whole RC (5.3 s). Not known if one player's game does the same. Source: host log, read 2026-12-24. To verify: a one-player trace of RC 492 pressed as a teleport starts.
 - **Who moves the player as the room's parts change:** (L2567): in the same script step as a part swap (1/36, 1/37), `B_AL020`, `B_EX140`, `B_EX140_LV99` and `F_EH110` place the player with 1/148, `B_EX370` (Data Zexion's book) and `N_EX760_BTL` (Pete) with 1/153. `B_EX150` (Luxord) uses 1/217. Source: script sweep, 2026-12-27. To verify: Data Zexion's book on a bench.
+- **Final Xemnas's laser dome started twice crashes:** (L2639): each 8/3 (`exe+0x538730`) makes a task on the one record at `*(exe+0x2B59250)`; the first task that ends clears it (`exe+0x538620`), the other reads 0 + 0xDE0 at `exe+0x538404`. Source: two-PC Client log (issue 12), Ghidra, 2026-12-30. To verify: a bench that starts it twice.
+- **Axel's burning floor and his Overtaker:** (L2642): his floor takes 1 HP at a time and never the last one; the first RC's own hit turns Overtaker's offer on, any other hit on him turns it off. Source: his script decoded, two-PC Client log (issue 12), 2026-12-30. To verify: script calls logged in a bench.
+- **Whom Vexen's circle and bar follow:** (L2643): the circle goes with the player he had as he made it; the bar fills only while his player of now stands within 110 of it. Source: his script decoded, 2026-12-30. To verify: `vexen_freeze` with a change of target.
+- **Zexion's safe spot:** (L2644): his saved player must be within 300 of it for a check at 60 frames (40 in one variant). Source: his script decoded, 2026-12-30. To verify: a bench that stands either player there.
+- **White-outs outside a grab:** (L2645): Xigbar's script whites the screen out 10 frames (after enough hits) or 60 frames before his arena comes back; Zexion's 60 frames at his big move's end, then in over 20. Source: their scripts decoded, 2026-12-30. To verify: both screens in a bench.
+- **Luxord's gauge per hit:** (L2646): a hit on a player costs damage / 40 of 100, a hit on him damage / 30 (0.404 for 16 damage in one Host log). Source: script, kept 0.1.0 Host log, 2026-12-30. To verify: the gauge read in `luxord_cards`.
 
 ### Rooms, loading and missions
 
@@ -3703,6 +3711,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A script's kill on a player is a Game Over:** (L2530): Confirmed: see F1590.
 - **The stars over a lying Sora:** (L2537): Confirmed: see F1600.
 - **The kept Sora outlives a room change:** (L2545): `exe+0x2A11268` (the Sora put aside while Mickey is out) is set by `exe+0x3A80E0` and cleared only by Mickey's exits (`exe+0x3A8140`) and the soft reset (`exe+0x3AA950`). A room load with Mickey out leaves it naming a freed actor; the game reads it only at Mickey's spawn and exits. Source: Ghidra, 2026-12-24. To verify: read it after such a load.
+- **Quick Run is an action of its own:** (L2640): `exe+0x3A96C0` sets action 0x10; its step `exe+0x423480` ignores the stick and fades the dash's speed, `exe+0x423500` plays motion 204 at its end. Knocked out in it, a player slid on lying down and couldn't walk after getting up until a jump. Source: Ghidra, two-PC Client log (issue 12), 2026-12-30. To verify: a down in a Quick Run on a bench.
 
 ### Cutscenes and cameras
 
