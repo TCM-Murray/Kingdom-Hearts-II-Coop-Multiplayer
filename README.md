@@ -114,9 +114,9 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 90 | 13 | 2 |
-| P1 (changes what happens) | 277 | 97 | 31 |
-| P2 (looks or sounds, or rare) | 110 | 48 | 78 |
+| P0 (blocks the start-to-finish run) | 90 | 15 | 0 |
+| P1 (changes what happens) | 277 | 108 | 21 |
+| P2 (looks or sounds, or rare) | 110 | 56 | 73 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -137,7 +137,7 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | 9 | Port Royal 1 (Barbossa) | ✅ story played | ✅ story played |
 | 10 | Agrabah 1 (Volcanic Lord and Blizzard Lord) | ✅ story played | ✅ story played |
 | 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played | ✅ story played |
-| 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played | 🟡 partly |
+| 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played | ✅ story played |
 | | **Twilight Town 2 to the 1000 Heartless** | | |
 | 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played | ⬜ not tried |
 | 14 | Hollow Bastion 2 (Demyx, after Space Paranoids 1) | ✅ story played | ⬜ not tried |
