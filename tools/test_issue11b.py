@@ -24,6 +24,7 @@ def f32(c, x):
 
 def warp(copies, w, r, p1=0xFFFF, p2=0xFFFF, p3=0xFFFF, kind=0):
     """The host's room jump, asked with that kind of move (0 only moves; 1 and 2 end a form and refill; 3 refills)."""
+    time.sleep(0.5)  # right after another one's release the host still sees the friend between rooms, and nobody waits
     m = {c.name: c.mark() for c in copies}
     bench.debug("A", 12, w, r, 0, kind, p1, p2, p3, 0, fmt="<IiBBBBHHHH")
     bench.wait(f"both in {w:02X}/{r:02X}", lambda: all(c.room() == (w, r) and c.game.sora() and find(c.since(m[c.name]), "load barrier")
@@ -720,13 +721,17 @@ def pit(copies, a, out):
     return good
 
 
+LOOKS = {"luxord_look": (0x12, 0x0E, 101, "B_EX150_LV99", (9,))}  # room, programs, boss, the PAX entries that end with his motion
+
+
 def roxas_look(copies, a, out):
     """Issue 11: 'Data Roxas didn't have his keyblade effects on client'. His fight (12/15 programs 99) with nobody doing anything,
     each window filmed for --seconds (default 60) to roxas_<copy>.mp4: your look, against `roxas_alone` (the same in a one-player
     game). Counted: the effects he makes, by entry, in each game, and how long his Keyblades' ribbons last (entries 15 and 16,
     TODO 1.524: they stay on his motion's list, actor+0x350, next = the handle at +0x44, until it ends). PASS = the Client makes at
     least 4 of 5 of the Host's of each, and the ribbons are there at least 0.7 times as long in all."""
-    marks = t.enter_boss(copies, 0x12, 0x15, 99, "B_EX390", out)
+    *fight, boss, entries = LOOKS.get(a.scenario, (0x12, 0x15, 99, "B_EX390", (15, 16)))
+    marks = t.enter_boss(copies, *fight, boss, out)
     secs = a.seconds or 60
     films = [t.record_window(c, os.path.join(t.OUT, f"{a.scenario}_{c.name}.mp4"), secs) for c in copies]
     lives, stop = {c.name: [] for c in copies}, threading.Event()  # (made at, its address as the log writes it, how long)
@@ -736,7 +741,7 @@ def roxas_look(copies, a, out):
         while not stop.is_set():
             now, got = i11.clock(), set()
             try:
-                him = bench.actor_by_model(c, "B_EX390")
+                him = bench.actor_by_model(c, boss)
                 fx = t.read_u(c, him + 0x350, 8) if him else 0
                 while fx and len(got) < 32:
                     got.add((fx, t.read_u(c, fx + 0x30, 8)))  # +0x30: its part, another one once the memory is reused
@@ -758,10 +763,10 @@ def roxas_look(copies, a, out):
     for c in copies:
         n, ribbon[c.name] = {}, []
         for l in c.since(marks[c.name]):
-            if g := re.search(r" fx: #\d+ entry (\d+) .*instance own (B_EX390|W_EX010_ROXAS_\w+)#", l):
+            if g := re.search(r" fx: #\d+ entry (\d+) .*instance own (" + boss + r"|W_EX010_ROXAS_\w+)#", l):
                 k = (g[2][-5:], int(g[1]))
                 n[k] = n.get(k, 0) + 1
-                if g[2] == "B_EX390" and int(g[1]) in (15, 16):
+                if g[2] == boss and int(g[1]) in entries:
                     at, addr = i11.at(l), int(re.search(r" -> ([0-9A-F]+),", l)[1], 16)
                     ribbon[c.name].append(round(max((life for t0, fx, life in lives[c.name] if fx == addr and -0.05 < t0 - at < 0.3), default=0.0), 2))
         made.append(n)
@@ -773,6 +778,14 @@ def roxas_look(copies, a, out):
         out.append(f"{n}: {len(v)} ribbons, there for {sum(v):.1f} s in all, each {v}")
     return (all(made[-1].get(k, 0) >= 0.8 * v - 1 for k, v in made[0].items())
             and sum(ribbon[copies[-1].name]) >= 0.7 * sum(ribbon["A"]))
+
+
+def luxord_look(copies, a, out):
+    """TODO 1.524's other side: Data Luxord (12/0E programs 101) starts effect 9 and then, in the same frame, the motion that ends it.
+    PASS = roxas_look's rule, and those effects last no longer in the Client's game: 1.4 times the Host's at most, in all."""
+    good = roxas_look(copies, a, out)
+    all_ = {l[0]: float(g[1]) for l in out if (g := re.match(r"[AB]: \d+ ribbons, there for ([\d.]+) s", l))}
+    return good and all_["B"] <= 1.4 * all_["A"] + 0.5
 
 
 def roxas_alone(copies, a, out):
@@ -1041,7 +1054,7 @@ def hung_start(copies, a, out):
 
 
 t.SCENARIOS.update({f.__name__: f for f in (roll, strike_tilt, solo_trinity, solo_offer, pillars, form_door, double_jump, cure_glow, once_more_freeze, meteor_down, pit,
-                                                  roxas_look, roxas_alone, bomb_facing, lock_hidden, duck_wall, duck_alone, hung_start)})
+                                                  roxas_look, luxord_look, roxas_alone, bomb_facing, lock_hidden, duck_wall, duck_alone, hung_start)})
 t.ONE_COPY.update({"solo_offer", "roxas_alone", "duck_alone"})
 if __name__ == "__main__":
     sys.exit(t.main())

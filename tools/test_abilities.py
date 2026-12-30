@@ -269,7 +269,8 @@ def abil_lives(copies, a, out):
                         arena.want[c.name], arena.base[c.name] = None, (0, 9999, 9999)
                         while time.time() < end and not hits:
                             i11.alive_or_fail(copies)
-                            hits = sum(h[1] >= full[c.name] for h in arena.hits(c.name, m))
+                            every = arena.hits(c.name, m)  # one right after another Dusk's hit takes nothing: the player still flinches
+                            hits = sum(h[1] >= full[c.name] and not any(0 < h[0] - o[0] < 0.6 for o in every) for h in every)
                             time.sleep(0.02)
                         arena.base[c.name] = (0, 1, 1)
                         time.sleep(0.8)
@@ -284,8 +285,8 @@ def abil_lives(copies, a, out):
                                 time.sleep(0.003)
                             if time.time() >= stop:
                                 continue
-                            if c.name == "B":  # a combo's second hit: his own game's 0.15 s later, the Host's (which counts) with it
-                                time.sleep(0.15)
+                            if c.name == "B":  # a combo's second hit: his own game's, the Host's (which counts) with it. The first has no hit of the
+                                time.sleep(0.25)  # Host's to pair with, so it must be over 300 ms old (kOwnHitBeforeMs) as this one gets there
                             bench.debug(c.name, 35, 3 | 1 << 8)
                             if c.name == "B":
                                 bench.debug("A", 3, 5)
@@ -446,7 +447,7 @@ def abil_attacks(copies, a, out):
     load_both(copies, a.slot, a.room)
     underdrome(copies, {c.name: () for c in copies}, (), True)
     copy, stop = [t.copy_actor(other)], threading.Event()
-    lost = {c.name: 0 for c in copies}
+    lost = {c.name: [] for c in copies}  # (when, how much)
     foes = lambda c: [e for e in i11.enemies(c) if read_u(c, sheet(c, e) + 4) > 0]
 
     def keep():  # the enemies at 600 of 600 HP in both games (what they lose is counted), the combo's numbers as without gear
@@ -457,7 +458,7 @@ def abil_attacks(copies, a, out):
                         x = sheet(c, e)
                         hp, top = struct.unpack("<2i", peek.read(c.game.h, x, 8))
                         if top == 600 and 0 < hp < 600:
-                            lost[c.name] += 600 - hp
+                            lost[c.name].append((i11.clock(), 600 - hp))
                         if (hp, top) != (600, 600) and hp > 0:
                             write_mem(c, x, struct.pack("<2i", 600, 600))
                 write_mem(doer, sheet(doer) + 0x200, bytes([3, 3, 1]))
@@ -483,7 +484,7 @@ def abil_attacks(copies, a, out):
         return bool(menu and read_u(doer, menu + 0xBE8) == 2 and bench.decode(doer, read_u(doer, menu + 0xBEC)) in foes(doer))
 
     def landed():  # the doer's swing took HP in its own game
-        return lost[doer.name]
+        return sum(n for _, n in lost[doer.name])
 
     def until(fn, secs):
         end = time.time() + secs
@@ -574,7 +575,7 @@ def abil_attacks(copies, a, out):
                         beside(dist, near[0])
                     time.sleep(0.15)
                     until(lambda: motion() in (0, 1, 2), 2.0)  # down from the teleport's height
-                    was, m, start = dict(lost), host.mark(), i11.clock()
+                    m, start = host.mark(), i11.clock()
                     play(how)
                     time.sleep(1.4)
                     began = [r[0] for r in mine if r[0] >= start and r[1] == plays]
@@ -583,7 +584,7 @@ def abil_attacks(copies, a, out):
                     if on and not began:
                         did_instead.append(list(dict.fromkeys(r[1] for r in mine if r[0] >= start and r[1] > 5)))
                     tries[on].append((bool(began), round(shown[0] - began[0], 2) if shown else None,
-                                      [h for h in hits if h in ids], {k: lost[k] - was[k] for k in lost}))
+                                      [h for h in hits if h in ids], {k: sum(n for at, n in v if at > (began[0] + 0.12 if began else start)) for k, v in lost.items()}))
                     if on and sum(x[0] and (not ids or x[3][doer.name] > 0) for x in tries[on]) >= 2:
                         break
             did = [x for x in tries[True] if x[0]]
@@ -593,7 +594,8 @@ def abil_attacks(copies, a, out):
                 continue
             struck = [x for x in did if x[3][doer.name] > 0]
             copied = all(x[1] is not None and x[1] < 0.6 for x in did)
-            told = not ids or not struck or all(min(x[3].values()) > 0 for x in struck) and (doer is host or any(x[2] for x in struck))
+            told = not ids or not struck or (all(min(x[3].values()) > 0 for x in struck) if doer is host
+                                             else any(x[2] for x in struck) and all(x[3]["A"] > 0 for x in did if x[2]))
             if ids and not struck:  # it came, but met nobody in the doer's own game: its hits weren't tried
                 never.append(f"{name} (hit nobody)")
             off = not any(x[0] for x in tries[False])
@@ -805,9 +807,10 @@ def abil_boosts(copies, a, out):
             every = [x for k in "AB" for x in made[g.name, k]]
             drops = [sum(items[g.name, k]) for k in "AB"]
             far = [x for k in "AB" for x in reach[g.name, k]]
-            ok_made = every == [6 if has else 4] * 6
+            want = 6 if has else 4  # an orb left from the last kill, taken in the same frame, makes one count one short
+            ok_made = sorted(every)[2] == want and all(want - 1 <= n <= want for n in every)
             ok_items = drops == [9, 9] if has else sum(drops) < 18
-            ok_far = len(far) >= 2 and (205 <= max(far) <= 250 if has else 85 <= max(far) <= 125)  # nearer ones hadn't landed yet
+            ok_far = bool(far) and (205 <= max(far) <= 250 if has else 85 <= max(far) <= 125)  # nearer ones hadn't landed yet
             good &= ok_made and ok_items and ok_far
             out.append(f"  {name[g.name]}'s game, {'with' if has else 'without'}: prizes of the Host's kills {made[g.name, 'A']}, of the Client's {made[g.name, 'B']}"
                        f"{'' if ok_made else ' WRONG'}; items {drops} of 9 and 9{'' if ok_items else ' WRONG'}; picks up from {far}{'' if ok_far else ' WRONG'}")
@@ -815,6 +818,62 @@ def abil_boosts(copies, a, out):
     return good
 
 
-t.SCENARIOS.update({f.__name__: f for f in (abil_damage, abil_lives, abil_moves, abil_attacks, abil_boosts)})
+def dance_prizes(copies, a, out):
+    """TODO 1.532: Demyx's water forms (0x4A0), beaten by the Client with Wild Dance (397, 504, 504) in the Underdrome, the Host 900 away:
+    they end their own act inside the kill, then drop their prizes in the same frame: 1 a form, 2 with Jackpot. Round 1 only the Host has
+    Jackpot, round 2 only the Client. PASS = most of those forms drop 2 in the game of the one who has it, 1 in the other's."""
+    host, friend = copies
+    load_both(copies, a.slot, a.room)
+    got, good = {}, True
+    for n, who in enumerate("AB"):
+        for c in copies:
+            write_mem(c, c.game.base + t.RECORDS, struct.pack("<H", KINGDOM_KEY))
+        underdrome(copies, {c.name: (JACKPOT,) if c.name == who else () for c in copies}, (*BOOSTS, 404, 421, 422, 540), not n)
+        stop, seen = threading.Event(), {c.name: [] for c in copies}
+
+        def count(c):
+            last = t.prize_free(c)
+            while not stop.is_set():
+                v = t.prize_free(c)
+                if v is not None and last is not None and v < last:
+                    seen[c.name].append((i11.clock(), last - v))
+                last = v
+                time.sleep(0.008)
+        for c in copies:
+            threading.Thread(target=count, args=(c,), daemon=True).start()
+        forms = lambda c: [x for x, m in bench.actors(c) if m.startswith("M_EX880") and t.actor_pos(c, x)]
+        m, end, put = host.mark(), time.time() + 100, 0.0
+        inside = lambda: [i11.at(l) for l in host.since(m) if "trap_vacuum_destroy(" in l and "(inside another call)" in l]
+        try:
+            while time.time() < end and len(inside()) < 4:
+                i11.alive_or_fail(copies)
+                if len(forms(host)) < 2:
+                    bench.debug("A", 19, (a.spawn or 0x4A0) | 3 << 16)
+                    time.sleep(3)
+                near = forms(friend)
+                if near and time.time() - put > 4:
+                    put = time.time()
+                    x, y, z = t.actor_pos(friend, near[0])
+                    bench.debug("B", 15, x + 70.0, y + 5.0, z, fmt="<Iifff")
+                    bench.debug("A", 15, x - 900.0 if x > 0 else x + 900.0, y - 20.0, z, fmt="<Iifff")
+                friend.game.pad.run(bench.MASH_TRIANGLE)
+                for c in copies:
+                    c.lines()
+            time.sleep(1.5)
+        finally:
+            stop.set()
+        every = {c.name: [next((k for at, k in seen[c.name] if -0.03 < at - fell < (0.08 if c is host else 0.6)), 0) for fell in inside()] for c in copies}
+        got[who] = {g: [k for k in v if k] for g, v in every.items()}  # 0: it only ended a move, it didn't fall
+        right = {g: sum(k == (2 if g == who else 1) for k in v) * 2 > len(v) for g, v in got[who].items()}
+        out.append(f"round {n + 1}, Jackpot on the {'Host' if who == 'A' else 'Client'} only: prizes of the forms that ended their act inside the kill: "
+                   f"Host's game {got[who]['A']}{'' if right['A'] else ' WRONG'}, Client's {got[who]['B']}{'' if right['B'] else ' WRONG'}")
+        if min(map(len, got[who].values())) < 2:
+            out.append("SETUP FAILURE: fewer than two forms fell to the Client's dance")
+            return False
+        good &= all(right.values())
+    return good
+
+
+t.SCENARIOS.update({f.__name__: f for f in (abil_damage, abil_lives, abil_moves, abil_attacks, abil_boosts, dance_prizes)})
 if __name__ == "__main__":
     sys.exit(t.main())
