@@ -2787,6 +2787,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1790 | The coat Riku `N_EX940_BTL` has the joint heights of his Ansem form (`N_EX900_RTN`, `H_EX720`): hips 118, top joint 217; 227 bones. Player Riku `P_EH000_LAST`: hips 96, top 183, 209 bones, another bone tree. | game files read (`mdlx`) | 2026-12-30 |
 | F1797 | Beast's cape (`P_BB000`, `P_BB000_BTL`) is 11 strips of bones moved by keys in his own motions, 71 to 75 % of all their rotation keys. No constraint, IK or expression drives it, and the model file has no cloth part. Whether the game's code adds sway was not checked live. | OpenKH reader on this PC's model and motion files | 2026-12-30 |
 | F1798 | The skirt of Roxas's coat in `B_EX390` hangs on 35 bones in 9 strips (between bones 29 and 94). Keys move them in at least 36 of his 38 motions: 54 % of all rotation keys. Sora's skeleton has no such bones (F1557). | OpenKH reader on this PC's model and motion files | 2026-12-30 |
+| F1799 | Atlantica's Sora `P_LM100` (145 bones) and close-up `H_EX630` (201) have the head and neck joints where Sora's `P_EX100` and Roxas's `P_EX110` have them at rest, with necks equally wide. His HD pictures: 0 skin, 1 head, 2 eyes, 3 mouths, 4 tail. | OpenKH reader and a drawing on this PC's game files | 2026-12-30 |
 
 ### Sound and voices
 
