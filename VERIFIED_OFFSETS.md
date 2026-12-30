@@ -1686,6 +1686,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1793 | A dismissed summon stands in its party slot until it is gone (0.5 to 0.9 s for Stitch), and the summon state `exe+0x2A24EDC` is nonzero until then. If the bring-back `exe+0x400440` runs in that time, Goofy gets no slot and the game crashes at `exe+0x1B424F`. Fixed in our DLL. | two-copy bench `summon_limit`, old versions 3 of 3, fix 0 of 4 | 2026-12-30 |
 | F1800 | Lion Donald (`P_LK020`) picks his own Cure targets: before each of up to three casts his script takes the player, else a companion, else himself, whoever is under an HP share that starts at 0.5 and rises by 0.1 until one fits. The target he was given, such as the Sora copy, is cleared. | Bdxio decode; script calls in two-PC Host logs | 2026-12-30 |
 | F1801 | Normal Donald (`P_EX020`) and Simba (`P_LK000`) cast one Cure per pick, with `trap_attack_strike` on the target they were given. Picked for the Sora copy, it lands on the copy. | script calls in two-PC Host logs | 2026-12-30 |
+| F1802 | A room loaded again can put the new Sora copy at the address of the one before: in one two-PC run all four matches of Cerberus's cup (`06/09`) and the load after them made it at `exe+0x250DFB0`. An address alone doesn't tell a new copy from the old one. | two-PC run, Client log | 2026-12-30 |
 
 ### Drive Forms, bodies and Keyblades
 
