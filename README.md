@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player (the Client, in the game's own messages) plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status: Alpha, version `0.1.2`.** Running second internal playthrough, now on an internal `0.1.3` test version: 31 more fixes, not released yet. Expect bugs, and save often.
+**Status: Alpha, version `0.1.2`.** Our second playthrough has reached the 1000 Heartless in Hollow Bastion. An internal `0.1.3` with 45 more fixes is being tested, and comes out once they have worked on two PCs. Expect bugs, and save often.
 
 **[Download](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/releases)** · [Install and play](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [Videos](#videos)
 
@@ -110,13 +110,13 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 - The co-op save file holds 99 saves. Once it's full, saving into an empty slot shows the game's own 'Failed to save' message; save over a slot instead.
 
 ## Progress
-**Progress: about 80%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-31).
+**Progress: about 79%** of the plan in [`TODO.md`](TODO.md), counting P0 items three times, P1 twice, P2 once and a built-but-untested item as half (re-checked 2026-12-31).
 
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
-| P0 (blocks the start-to-finish run) | 90 | 15 | 0 |
-| P1 (changes what happens) | 277 | 113 | 19 |
-| P2 (looks or sounds, or rare) | 110 | 61 | 74 |
+| P0 (blocks the start-to-finish run) | 90 | 16 | 0 |
+| P1 (changes what happens) | 277 | 116 | 20 |
+| P2 (looks or sounds, or rare) | 110 | 62 | 74 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
