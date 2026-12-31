@@ -1655,7 +1655,9 @@ def jafar_rc(copies, a, out):
     change (atk_black_storm by the dev command act, every 10 s until it places the copy, at most 2 minutes).
     --what fake (grab_sync's held grabber, sole-guard fix B): right after Jafar's first grab of the copy in the host's
     game, 'live fake' on the host's Jafar for 30 frames, so the let go finds the grabber not the one taken: PASS = no
-    crash and the host's 'grabber isn't the one taken' line (the RC's own checks are only listed)."""
+    crash and the host's 'grabber isn't the one taken' line (the RC's own checks are only listed).
+    TODO 1.564: at 200 ms the friend's third hit is about half the time its carpet jump attack (191), between its RC press
+    and the grab: the holds the DLL kept from it are counted (none: a pass doesn't prove that fix)."""
     import netbench
     host, friend = copies
     faked, first = [], host.mark()
@@ -1853,6 +1855,8 @@ def jafar_rc(copies, a, out):
             raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
     gone = [l[:200] for l in host.since(first) if "the grabber isn't the one taken" in l]
     picks = sum("boss B_AL020 let go of the friend's copy" in l for l in host.since(first))
+    kept = find(friend.since(0), "put back on the carpet (TODO 1.564)")
+    out.append(f"the friend's Sora put back on the carpet in its own grab: {len(kept)} times {[l[:12] for l in kept[:4]]}")
     out.append(f"host: grabber refusals {len(gone)} {gone[:3]}; let-go boss picks {picks}; the RC's own verdict "
                f"{'PASS' if ok else 'FAIL'}")
     if a.what == "fake":
@@ -2243,7 +2247,10 @@ def roxas_thief(copies, a, out):
                     and (thief is host or (bool(counted) and (hp1 or 0) < (hp0 or 0))))
         time.sleep(4)
     out.append(f"rounds right: the friend steals {good[0]}, the host steals {good[1]}")
-    return all(good) and all(c.alive() and not c.crash for c in copies)
+    # His steal's one-frame flash is for the player he takes them from (review 2026-12-31)
+    flashes = [l for l in host.since(marks["A"]) if "B_EX390's white-out with nobody held: both screens" in l]
+    out.append(f"his steal's flash sent to both screens {len(flashes)} times: {'WRONG' if flashes else 'right'}")
+    return all(good) and not flashes and all(c.alive() and not c.crash for c in copies)
 
 
 def jafar_thunder(copies, a, out):
@@ -9674,7 +9681,7 @@ def thunder_aim(copies, a, out):
     before the room reload), Cure locked on (TODO 1.365's case). Thunder and Cure are put on the circle and triangle
     shortcuts if no shortcut holds them. Judged by where the spells aim (1/120's vector in the trap log, P_EX100's
     lines: the caster's in its game, the copy's in the other): Thunder, the copy's first aim within 100 on the ground
-    of the aimed enemy's place in that game (reaction sync's answer line) and nearer it than the caster's spot; Cure, the copy given (reaction sync's line) and no enemy aimed.
+    of the aimed enemy's place in that game (reaction sync's answer line), or of the caster's own strike, and nearer it than the caster's spot; Cure, the copy given (reaction sync's line) and no enemy aimed.
     PASS = every arm so, each cast replayed, no crash. --env A:KH2COOP_TEST_AIM=1 (and B:) is the forced case (no aim
     sent: the copy aims at itself); =2 the not-there case (an enemy no game has: the copy given, 'isn't here')."""
     import re
@@ -9755,7 +9762,8 @@ def thunder_aim(copies, a, out):
                       for m in [re.search(r"at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)", g)] if m]
                 near = d(theirs[0], at[0]) if at and theirs else None
                 self_d = d(theirs[0], spot_at) if theirs and spot_at else None
-                good = near is not None and near < 100 and (self_d is None or near < self_d)
+                same = near is not None and mine and d(theirs[0], mine[0]) < 100  # the Dusk had moved on since: beside the caster's own strike
+                good = near is not None and (near < 100 or same) and (self_d is None or near < self_d)
                 why = (f"the copy's first aim {theirs[0] if theirs else None} is {near if near is None else round(near)} "
                        f"from the aimed enemy's place there {at[0] if at else None} and "
                        f"{self_d if self_d is None else round(self_d)} from the caster's spot; the caster's own aim "
@@ -10035,9 +10043,15 @@ def medallion(copies, a, out, host_first=False):
             host.lines()
             start = counter()
             out.append(f"the host's counter set to 0 (bench): now {start}")
-        step_on(host)
-    time.sleep(1)
-    step_on(friend)
+        # Both at once: with the medals close together, the host's copy took the friend's in the friend's game before it came (2026-12-31).
+        run = threading.Thread(target=step_on, args=(host,), daemon=True)
+        run.start()
+        time.sleep(0.05)
+        step_on(friend)
+        run.join(10)
+    else:
+        time.sleep(1)
+        step_on(friend)
     time.sleep(2)
     if not host_first:
         step_on(host)  # the host's own medal: given to the copy already, nothing left to take
@@ -11993,7 +12007,7 @@ def board_share(copies, a, out):
             names.append("nobody" if not h else "its own Sora" if h == me else bench.model_of(c, h))
         return ", ".join(names) or "no board"
 
-    def put_at_board(c, at=None):
+    def put_at_board(c, at=None, dx=60.0):
         # at: a place to stand by (the rider's: a board under the copy reads (0, 0, 0), its place being the copy's).
         # First back where the warp put it for 2 s, as a player walking off and back.
         me = c.game.sora()
@@ -12003,7 +12017,7 @@ def board_share(copies, a, out):
         q = at or min(near, key=lambda q: sum((q[i] - me[i]) ** 2 for i in range(3)))
         bench.debug(c.name, 15, *home[c.name], fmt="<Iifff")
         time.sleep(2)
-        bench.debug(c.name, 15, q[0] + 60.0, q[1], q[2], fmt="<Iifff")
+        bench.debug(c.name, 15, q[0] + dx, q[1], q[2], fmt="<Iifff")
         time.sleep(0.5)
         return True
 
@@ -12055,8 +12069,8 @@ def board_share(copies, a, out):
             raise bench.Failed(f"{tag}: {first.name} couldn't get off")
         time.sleep(3)
         out.append(f"{tag}: after {first.name}'s Get Off, {other.name}'s boards carry: {what_holds(other)}")
-        put_at_board(other)
-        freed = hop(other, 10)
+        # The other player's body beside the board can push it out of the Hop On zone (70 away, 2026-12-31): from three spots.
+        freed = any(put_at_board(other, dx=dx) and hop(other, 5) for dx in (60.0, 0.0, -60.0))
         out.append(f"{tag}: {other.name} then {'rode' if freed else 'COULD NOT RIDE'}")
         bench.screenshot(other.hwnd, os.path.join(OUT, f"board_{order}_after_{other.name}.png"))
         if freed:
@@ -13406,7 +13420,8 @@ def claymore_both(copies, a, out):
                     ok = False
     # the copy's capture puts it on the claymore at its Berserk (148 / 132 in the 2026-12-03 interactive run)
     berserks = [t for t, w, x in events if w == "B" and x == f"used {pick}"]
-    for k, i, after in (("B", 3, 0.4), ("C", 5, 0.6)):  # jumps away from the bench's puts (the copy follows late)
+    # Jumps away from the bench's puts (the copy follows late; a press from the old place is answered a round trip later: 0.4 s at 200 ms).
+    for k, i, after in (("B", 3, 0.7), ("C", 5, 0.9)):
         for s0, s1 in zip(rows, rows[1:]):
             d = math.hypot(s1[i][0] - s0[i][0], s1[i][2] - s0[i][2])
             if d > 120 and s1[0] - s0[0] < 0.05 and not any(s1[0] - after <= t <= s1[0] + 0.05 for t in puts) and \
@@ -13564,32 +13579,38 @@ def late_death(copies, a, out):
     marks = {c.name: c.mark() for c in copies}
     fl = lambda c, addr: struct.unpack("<f", peek.read(c.game.h, addr, 4))[0]
     lbs = lambda c: [x for x, n in bench.actors(c) if n.startswith("M_EX670") and (actor_hp(c, x) or 0) > 0]
-    try:
-        bench.debug("A", 12, 0x0A, 0x05, 0, 0, 1, 11, 0, 0, fmt="<IiBBBBHHHH")
-        bench.wait("both in 0A/05", lambda: all(c.room() == (0x0A, 0x05) and c.game.sora() for c in copies), 90, copies)
-        time.sleep(3)
-        bench.debug("B", 15, -2272.0, 160.0, 718.0, fmt="<Iifff")  # the friend into group 112's box (your run)
-        bench.wait("two Living Bones in both games", lambda: all(len(lbs(c)) == 2 for c in copies), 40, copies)
-        time.sleep(3)
-    except bench.Failed as e:
-        out.append(f"SETUP FAILURE: {e}")
-        return False
-    hl, fr = lbs(host), lbs(friend)
+    for k in range(4):  # the order is chance: the room again until the two games made them crossed
+        try:
+            bench.debug("A", 12, 0x0A, 0x05, 0, 0, 1, 11, 0, 0, fmt="<IiBBBBHHHH")
+            if k:
+                bench.wait("the last ones gone with the room", lambda: not any(lbs(c) for c in copies), 30, copies)
+                time.sleep(3)
+            bench.wait("both in 0A/05", lambda: all(c.room() == (0x0A, 0x05) and c.game.sora() for c in copies), 90, copies)
+            time.sleep(3)
+            bench.debug("B", 15, -2272.0, 160.0, 718.0, fmt="<Iifff")  # the friend into group 112's box (your run)
+            bench.wait("two Living Bones in both games", lambda: all(len(lbs(c)) == 2 for c in copies), 40, copies)
+            time.sleep(3)
+        except bench.Failed as e:
+            out.append(f"SETUP FAILURE: {e}")
+            return False
+        hl, fr = lbs(host), lbs(friend)
 
-    def partner(h):  # the friend's copy of the host's h: one brain keeps them in the same place
-        p = actor_pos(host, h)
-        return min(fr, key=lambda f: sum((u - v) ** 2 for u, v in zip(actor_pos(friend, f), p)))
-    pairs = {h: partner(h) for h in hl}
-    if len(set(pairs.values())) != 2:
-        out.append("SETUP FAILURE: the Living Bones couldn't be paired by place")
-        return False
-    at = lambda h: friend.game.base + (h - host.game.base)  # the host's address, in the friend's game
-    crossed = [h for h in hl if at(h) in fr and at(h) != pairs[h]]
-    for h in hl:
-        out.append(f"host Living Bone exe+{h - host.game.base:#x}: the friend's copy exe+{pairs[h] - friend.game.base:#x}"
-                   + (" (crossed: the other one sits at the host's address)" if h in crossed else ""))
+        def partner(h):  # the friend's copy of the host's h: one brain keeps them in the same place
+            p = actor_pos(host, h)
+            return min(fr, key=lambda f: sum((u - v) ** 2 for u, v in zip(actor_pos(friend, f), p)))
+        pairs = {h: partner(h) for h in hl}
+        if len(set(pairs.values())) != 2:
+            out.append("SETUP FAILURE: the Living Bones couldn't be paired by place")
+            return False
+        at = lambda h: friend.game.base + (h - host.game.base)  # the host's address, in the friend's game
+        crossed = [h for h in hl if at(h) in fr and at(h) != pairs[h]]
+        for h in hl:
+            out.append(f"host Living Bone exe+{h - host.game.base:#x}: the friend's copy exe+{pairs[h] - friend.game.base:#x}"
+                       + (" (crossed: the other one sits at the host's address)" if h in crossed else ""))
+        if crossed:
+            break
     if not crossed:
-        out.append("INCONCLUSIVE: both games made the Living Bones in the same order; the fallback isn't put to the test")
+        out.append("INCONCLUSIVE: four times both games made the Living Bones in the same order; the fallback isn't put to the test")
         return False
     victim = crossed[0]
     other = next(h for h in hl if h != victim)
@@ -14142,9 +14163,9 @@ def luxord_cards(copies, a, out):
                     row = (round(time.time() - t0, 1), mdl, m if m < 0x80000000 else m - 0x100000000, f >> 14 & 1)
                     if not samples or row[1:] != samples[-1][1:]:
                         samples.append(row)
-                    if mdl not in ("P_EX100", "?"):
+                    if mdl != "?" and not mdl.startswith("P_EX100"):  # P_EX100_RX: Roxas
                         formed = True
-                    elif formed and mdl == "P_EX100":
+                    elif formed and mdl.startswith("P_EX100"):
                         back = True
                         time.sleep(2)
                         break
@@ -14687,9 +14708,9 @@ def luxord_mirror(copies, a, out):
                     row = (round(time.time() - t0, 1), mdl, m if m < 0x80000000 else m - 0x100000000)
                     if not samples or row[1:] != samples[-1][1:]:
                         samples.append(row)
-                    if mdl not in ("P_EX100", "?"):
+                    if mdl != "?" and not mdl.startswith("P_EX100"):  # P_EX100_RX: Roxas
                         formed = True
-                    elif formed and mdl == "P_EX100":
+                    elif formed and mdl.startswith("P_EX100"):
                         back = True
                         time.sleep(2)
                         break
@@ -27661,7 +27682,7 @@ def wardrobe(copies, a, out):
     time.sleep(2)
     # Once it wakes (motion 154) its script takes the push away: only a refusal with a run after it is ours.
     lines = [("ran" if "the friend used command 53" in l else "refused") for l in host.since(h)
-             if "the friend used command 53" in l or "repeat of command 53" in l]
+             if "the friend used command 53" in l or ("repeat of command 53" in l and "waits a frame" not in l)]  # that one runs in the next
     ran = lines.count("ran")
     refused = lines[:len(lines) - lines[::-1].index("ran")].count("refused") if ran else 0
     ends = [l[:12] for l in find(friend.since(m), "ran the host's detach on our Sora")]
@@ -28439,14 +28460,15 @@ def phil_orbs(copies, a, out):
     score = lambda c: (mushroom_state(c) or (0,))[0]
     seconds = 80 if a.seconds == 420 else a.seconds
     t0, most = time.time(), {"A": 0, "B": 0}
-    while time.time() - t0 < seconds:
+    big_yet = lambda: "the friend's big orb" in " ".join(host.since(m["A"]))
+    while time.time() - t0 < seconds or (time.time() - t0 < seconds + 50 and not big_yet()):  # longer while no big one has come
         body = read_u(friend, friend.game.base + 0x2A171C8, 8)
         if not body or not all(mushroom_state(c) for c in copies):
             break  # the training is over
         me = actor_pos(friend, body)
         far = lambda p: math.hypot(p[0] - me[0], p[2] - me[2])
         floor = orbs(friend)
-        if floor:
+        if floor and (big_yet() or not any(n.startswith("F_HE030_L") and abs(actor_pos(friend, x)[1]) < 2000 for x, n in bench.actors(friend))):
             bench.debug(friend.name, 15, *min(floor, key=far), fmt="<Iifff")
             time.sleep(0.25)
         else:
@@ -28474,6 +28496,11 @@ def phil_orbs(copies, a, out):
     big = sum("the friend's big orb" in l for l in given)
     took = [re.search(r"our Sora took (\d+) (big )?orb", l) for l in find(fl, "our Sora took")]
     worth = sum(int(t.group(1)) * (10 if t.group(2) else 1) for t in took if t)
+    at, sent_at = (lambda l: re.search(r"\bat (\([^)]*\))", l).group(1)), {}
+    for l in find(fl, "our Sora took"):
+        if "orb(s) at (" in l:
+            sent_at[at(l)] = sent_at.get(at(l), 0) + int(re.search(r"our Sora took (\d+) ", l).group(1))
+    unfound = sum(max(1, sent_at.get(p, 1) - sum(at(l) == p for l in given)) for p in {at(l) for l in none})  # one 'none left' line stands for all the rest of its pickup
     out.append(f"{time.time() - t0:.0f} s: the friend's orbs sent {sent}, given by the host {len(given)} ({big} big), none left for {len(none)}, worth {worth} in all; score now "
                f"{ends['A']} in the host's game, {ends['B']} in the friend's (most {most['A']}, {most['B']})")
     out.extend("   A " + l[13:200] for l in given[:2] + none[:2])
@@ -28484,10 +28511,10 @@ def phil_orbs(copies, a, out):
         if now and int(now.group(1)) < 100:
             alone = int(now.group(1)) - given_worth
     goal = ends["A"] == 100
-    out.append(f"the host's game counted {alone} by itself for the {len(none)} that found none; the goal of 100 reached: {goal}")
+    out.append(f"the host's game counted {alone} by itself for the {unfound} that found none; the goal of 100 reached: {goal}")
     if any("TEST_MEDAL=1" in e for e in a.env):  # the forced case: the friend took some, the host's score stayed
         return worth >= 20 and not sent and not given and ends["A"] < worth / 2 and all(c.alive() and not c.crash for c in copies)
-    return (sent >= 5 and sent - (2 if goal else 0) <= len(given) + len(none) <= sent and len(none) <= alone and big >= 1
+    return (sent >= 5 and sent - (2 if goal else 0) <= len(given) + unfound <= sent and unfound <= alone and big >= 1
             and (goal or ends["A"] == ends["B"])
             and all(c.alive() and not c.crash for c in copies))
 
@@ -28768,9 +28795,8 @@ def stale_pick(copies, a, out):
         m, near = host.mark(), 0
         while time.time() - t0 < 2.5:
             b, q = actor_pos(host, boss), actor_pos(friend, head(friend))  # reading a halted game still works
-            k = -1 if q[0] > 0 else 1
-            if dist(b, host.game.sora()) < dist(b, q) + 500:
-                bench.debug("A", 15, k * 800.0, b[1], -800.0 if q[2] > 0 else 800.0, fmt="<Iifff")
+            if dist(b, host.game.sora()) < dist(b, q) + 500:  # the corner farthest from him
+                bench.debug("A", 15, -800.0 if b[0] > 0 else 800.0, b[1], -800.0 if b[2] > 0 else 800.0, fmt="<Iifff")
             elif time.time() - t0 > 0.7:
                 near += 1
             time.sleep(0.1)
@@ -28934,11 +28960,20 @@ def luxord_form(copies, a, out):
     sent = lambda: find(host.since(marks["A"]), "trap_player_capture_form(")
     sent_f = lambda: [l for l in sent() if "sent to the friend" in l]
     try:
-        press = lambda: friend.game.pad.run(["tap", "triangle", "wait", "60", "tap", "cross", "wait", "60"])
+        import kh2cmd
+        t0, acted = time.time(), [0.0]
+
+        def press():
+            friend.game.pad.run(["tap", "triangle", "wait", "60", "tap", "cross", "wait", "60"])
+            if not story and time.time() - t0 > 90 and time.time() - acted[0] > 5 and not held():  # no lost card game yet: his own act for one
+                acted[0] = time.time()
+                put_near(friend, 110.0)
+                time.sleep(0.4)
+                if near := bench.actor_by_model(host, boss):
+                    kh2cmd.query(bench.COPIES["A"]["debug"], f"act {near:x} rc_card_failure")
         if not until(sent_f, 240, press):
             out.append("NOT TESTED: the friend never became his card or die in 240 s")
             return False
-        import kh2cmd
         time.sleep(1.0)
         lux, asked = bench.actor_by_model(host, boss), host.mark()
         reply = kh2cmd.query(bench.COPIES["A"]["debug"], f"act {lux:x} atk_final") if lux else None
@@ -29706,7 +29741,7 @@ def main():
     ap.add_argument("--leave", action="store_true")  # summon_sync: the summoner (the host) changes room mid-summon
     ap.add_argument("--by", choices=("A", "B"), default="A")  # limit/summon/party: who opens the menu
     ap.add_argument("--other-tries", action="store_true")  # limit: the other player tries a Limit meanwhile
-    ap.add_argument("--what", choices=("half", "roxas", "form", "closed", "summon", "probe", "spikes", "rc", "bombs", "boxes", "ice", "tpose", "warp", "fake", "faketake", "refused", "potion", "down", "hit", "fail", "title", "fightend", "leave", "gone", "air", "scene", "story", "gambler", "blast", "zero", *EMPTY_SLOT, "frozen", "chain", "end", "hinder", "before", "after", "stars", "reload", "card", "skip", "late", "arena", "beyond", "gives", "ability"), default="form")  # storm_rider: its step
+    ap.add_argument("--what", choices=("half", "roxas", "form", "closed", "summon", "probe", "spikes", "rc", "bombs", "boxes", "ice", "tpose", "warp", "fake", "faketake", "refused", "potion", "down", "hit", "fail", "title", "fightend", "leave", "gone", "air", "scene", "story", "gambler", "blast", "zero", *EMPTY_SLOT, "frozen", "chain", "end", "hinder", "before", "after", "stars", "reload", "card", "skip", "late", "arena", "beyond", "gives", "ability", "mash"), default="form")  # storm_rider: its step
     ap.add_argument("--host-hit", type=int, default=0)  # axel_light: the host attacks Axel 0.9 s after the friend's Clear Light
     ap.add_argument("--host-form", type=int, default=0)  # axel_light: the host in this form (5 Final), kept on
     ap.add_argument("--human", choices=("", "A", "B"), default="")  # an interactive bench: that copy takes your controller

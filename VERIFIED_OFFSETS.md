@@ -1561,6 +1561,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1775 | Xaldin's Jump (647) hits with its swing and, about 0.14 s later, with a blast (attack 582, set off by effect 14 of motion 253). His script makes the blast as the attack of `trap_sysobj_player`, not of the one who jumped. Fixed in our DLL. | Host's trap log and hits, two-copy benches `double_jump` | 2026-12-29 |
 | F1776 | An effect event (0x10, `OBJ_ANMATR_EFFECT`) runs in the script of the motion's owner, and its first argument is the actor playing the motion. A Sora in Xaldin's motion 253 sets off Xaldin's event. | trap log of two-copy benches, Xaldin's Jump; Ghidra | 2026-12-29 |
 | F1777 | The blast of Xaldin's Jump (582) can miss him right after its swing landed, with one player jumping too: the game allowed the hit in all of its 10 frames, but the blast's shape didn't touch him. | hook on `exe+0x3D2060`, one two-copy bench, 5 misses of 29 | 2026-12-29 |
+| F1817 | On the carpet in Genie Jafar's fight, two motions took the friend's own Sora from the ride (action 0xA) to the carpet jump (0x14): his attack 191 and the hurt motion 201. His other carpet attacks kept 0xA. 191 followed attack 212 about half the time. | three `jafar_rc` benches, its action read every 50 ms | 2026-12-31 |
 
 ### Party, companions and Limits
 
@@ -2188,6 +2189,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1813 | Data Zexion's script shows his real circle with effect 35 (1/22) at (-300, 500), (-300, -500) or (600, 0), then asks 1/147 for his own player's place each frame. Within 300 of it in time (F1814), the room's shield piece rises (1/37, 6 to 8) and nobody inside is hit. | two-copy bench, script calls logged, either player inside | 2026-12-31 |
 | F1814 | Data Zexion counts the time for his circle with 1/39 `trap_obj_unit_arg(him, 2)` = 1 and 0/3 `trap_frametime`: about 40 frames. 2/67 `trap_attack_new_combo_group` then starts the meteors, for about 5 s. Answering 0 to his 0/3 makes the count wait. | two-copy bench, script calls logged | 2026-12-31 |
 | F1816 | Data Zexion's raised shield (room piece 6, 7 or 8, 1/37) is a wall for players, about 350 around its centre: a player who ran at it stopped at 351, and one already inside stays in. | two-copy bench, one run | 2026-12-31 |
+| F1818 | Data Roxas's arena (12/15) has its wall about 1,160 from the middle, and there is no floor beyond it. When he grabbed the friend's copy at 1,344 (capture 256), the grab broke in one frame, his script ran its `OBJ_FALL` event (pc 1534) and he fell without end. | two-copy bench, host log; no Sora past 1,161 in two-PC logs | 2026-12-31 |
 
 ### Rooms, loading and missions
 
@@ -3216,6 +3218,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A hit's 'reaction done' mark and the pull state:** (L2620): `trap_damage_exec_reaction` (`exe+0x432050`) only sets bit 0 of the hit's `+0x18`; `exe+0x3D2FE0` returns at once with it set. A pulled actor (states 0xE, 0xF) calls the attack at its `+0xCF8` every frame (`exe+0x40FA50`, `exe+0x40F8E0`). Source: Ghidra, 2026-12-29. To verify: a pull on something already being pulled.
 - **The menu's 'can this run now' test:** (L2621): `exe+0x3BA070(player, command)` lets a chain command through while `actor+0x18C` bit 21 is set and `+0x638` equals the command's `+0x22` in the command table. A motion's 0x1A trigger sets both. A refusal stores nothing. Source: Ghidra and Xaldin's motion file, 2026-12-29. To verify: read both through one Jump.
 - **The menu's slot records are emptied each tick:** (L2622): `exe+0x3B2340` ends with `exe+0x3B20B0`, which empties the 7 records at menu `+0x9B0`. `exe+0x3B0F20` had copied slot 0's command and count into the shown page's first row, which stays: read the button there. Source: Ghidra, 2026-12-29. To verify: sample both while Jump is offered.
+- **The friend's own Sora leaves a grab by landing:** (L2652): Confirmed: which motions put Sora in the carpet jump (0x14), see F1817. Lead: with 0x14 at Roll Up's grab, its landing (motion 5) about 2 s later ends the hold and Spin Burst (641) isn't offered; set back to 0xA at the grab, it held (one `jafar_rc` run). Source: bench logs, 2026-12-31. To verify: two PCs, Roll Up right after an attack on a slow link.
 
 ### Party, companions and Limits
 

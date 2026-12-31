@@ -151,6 +151,8 @@ From issue 12, anywhere:
 - [ ] A Cure from the other player that reaches you also heals you, Cura and Curaga from farther away (both) (1.549).
 - [ ] Knocked out in the middle of a dash: you don't slide on, and you can walk right after getting up (both) (1.548).
 - [ ] Knocked out while your MP recharges: it stands still, and goes on once you're up. An Ether from the other one still helps (both) (1.560).
+- [ ] The other player attacks an enemy near a wall: they stop where they should, not past it, and don't jump back (both) (1.565).
+- [ ] Storm Rider's take-off: the other player stays on its back. Armored Xemnas, the long glide: they aren't too far behind (both) (1.565).
 - [ ] A boss goes back to the Host when the Host is nearer (both) (1.552). Pausing while he holds the Client doesn't let them go (C) (1.547).
 - [ ] After a room change, the other player's portrait doesn't play its hurt animation; when they do get hit, their bar shows the red part (both) (3.51, 3.48).
 - [ ] Both of you standing on the very same spot, still: nobody slides away (both) (1.559).
@@ -163,6 +165,7 @@ From issue 12, anywhere:
 From issue 12, only at the Data bosses or Final Xemnas:
 - [ ] Final Xemnas: use a Limit during his laser dome, no crash; Session keeps its Triangle; solo Trinity as the other one's form ends starts or is refused, no freeze
   (both) (1.545, 1.555, 1.546).
+- [ ] Genie Jafar, only if you go back: Roll Up right after an attack goes on to Spin Burst (C) (1.564).
 - [ ] Zexion: the safe circle works for whoever is inside, also with one of you a step behind (both) (1.561). His white screen shows for the Client, Xigbar's too (C) (1.327).
 - [ ] Axel: his floor leaves the Client at 1 HP, and his RC is offered to one of you at a time (C) (1.550, 1.551).
 - [ ] Luxord: his arena change brings both along; the lock-on leaves cards that are gone (both) (1.554, 1.557).

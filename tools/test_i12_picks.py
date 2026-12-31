@@ -230,8 +230,8 @@ def safe_spot(copies, a, out):
                     time.sleep(0.005)
                 tele(client, at(150))
                 came = time.time()
-            end = time.time() + 9
-            while not find(host.since(m), "func_screen_whiteout(") and time.time() < end:
+            end, cm = time.time() + 9, client.mark()  # until his screen goes white: the Client's log has each one, the Host's leaves repeats out
+            while not find(client.since(cm), "screen on our Sora (31") and time.time() < end:
                 i11.alive_or_fail(copies)
                 time.sleep(0.03)
             rose = [i11.at(l) for l in host.since(m) if "effect_start_bind(B_EX370" in l and ", 36, " in l]  # with 1/37, which the log skips as a repeat

@@ -64,7 +64,7 @@ proven | enemies/spawn basics/pause link/drop | morale_window | 90 | std | tools
 proven | enemies/spawn powers/forms | vendor_pick | 106 | std | tools/test_extra_copy.py vendor_pick | Because of the Bulky Vendor the two games have other enemies in the same room
 proven | enemies/spawn powers/forms | late_form | 120 | std | tools/test_extra_copy.py late_form | The game crashes when a player Drives while a new kind of enemy is still loading
 proven | enemies/spawn powers/limits | late_files | 99 | std | tools/test_extra_copy.py late_files | The game crashes when a new kind of enemy arrives during a Limit
-proven | enemies/spawn rc/follow | apart | 187 | std | tools/test_extra_copy.py apart --triangle --seconds 120 | In the 1000 Heartless the Client's Rising Sun knocks nobody away
+proven | enemies/spawn rc/follow | apart | 187 | std | tools/test_extra_copy.py apart --triangle --seconds 120 --env KH2COOP_NET_SIM=30,20,0.3,256 | In the 1000 Heartless the Client's Rising Sun knocks nobody away
 waiting | enemies/spawn | files_missing | 93 | std | tools/test_extra_copy.py files_missing | The Client's game crashes on, or never shows, an enemy whose files it hasn't loaded
 waiting | enemies/spawn basics/fight | swarm | 124 | std | tools/test_extra_copy.py swarm | In a fight with many waves enemies stop coming, or the mission never ends for one player
 proven | enemies/spawn basics/pause link/drop | morale_window_both_mash_the_button | 62 | more | tools/test_extra_copy.py morale_window --pick 2 | Enemies pile up behind a tutorial window, or the window closes for one player only. [both mash the button]
@@ -233,6 +233,8 @@ proven | bosses/targets bosses/arena powers/forms | empty_slot_xigbar_changes_th
 proven | bosses/targets bosses/phases | boss_each_move_saix | 290 | more | tools/test_boss_moves.py boss_each_move --pick 0 | A boss goes for one player and his moves hit the other, or he stands still [Data Saix]
 proven | bosses/targets | boss_target | 160 | std | tools/test_i12_bosses.py boss_target --pick 0 | A Data boss never turns back to the Host once he went for the Client
 proven | bosses/targets bosses/arena | vexen_circle | 96 | std | tools/test_i12_bosses.py vexen_circle | Vexen's circle goes on after the player he left
+proven | bosses/arena link/lag | lunge_wall | 144 | std | tools/test_i12_bosses.py lunge_wall | A fast attack takes the Client through a wall on the Host's screen, and a boss that grabs them there falls for good
+proven | bosses/arena bosses/targets | safe_spot | 163 | std | tools/test_i12_picks.py safe_spot --env KH2COOP_TRAP_LOG=1 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=1 | Zexion's safe circle protects only one player, or shuts out the one who is a step behind
 
 # powers/forms
 proven | powers/forms basics/rooms | form_room | 95 | std | tools/test_extra_copy.py form_room --by B --pick 4 --slot 57 | After a room change in a Drive Form the player can't jump or stands frozen
@@ -581,7 +583,7 @@ proven | games/minigames enemies/drops | presents_debt | 75 | std | tools/test_e
 proven | games/minigames enemies/drops | medallion | 96 | std | tools/test_extra_copy.py medallion | A cursed medal the Client picks up doesn't count for the mission, or counts twice
 proven | games/minigames enemies/hits | toy_shoot | 84 | std | tools/test_extra_copy.py toy_shoot --slot 94 | The Client's shots in the Toy Factory score nothing.
 proven | games/minigames rc/shared | mushroom | 133 | std | tools/test_extra_copy.py mushroom --pick 1 --gap 5 | An Absent Mushroom's game starts for one player only, or the records and scores differ
-proven | games/minigames enemies/drops | phil_orbs | 136 | std | tools/test_extra_copy.py phil_orbs | In Phil's training the orbs the Client picks up don't count for the score
+proven | games/minigames enemies/drops | phil_orbs | 136 | std | tools/test_extra_copy.py phil_orbs --env KH2COOP_NET_SIM=30,20,0.3,256 | In Phil's training the orbs the Client picks up don't count for the score
 waiting | games/minigames | wood_score | 149 | std | tools/test_issue11.py wood_score --slot 94 --warp 9,7,39 --env KH2COOP_NET_SIM=100,45,0.5,256 | In a 100 Acre Wood game the Client's points are put back and never count for the Host
 proven | games/minigames rc/follow | poster | 73 | std | tools/test_extra_copy.py poster | In the poster job the Client's chain of Post RCs leaves a poster out
 proven | games/minigames rc/shared | mushroom_no_8_one_turn | 106 | more | tools/test_extra_copy.py mushroom --pick 8 --by A --seconds 60 | An Absent Mushroom's game starts for one player only, or the records and scores differ [No. 8, one turn]
@@ -739,7 +741,7 @@ code | aggro.cpp | ExamineOnly | story/scenes story/talk
 code | aggro.cpp | AggroPlayerSwapFor HookAiRun | bosses/targets bosses/marks bosses/phases enemies/spawn enemies/drops rc/single rc/grabs rc/rides games/rides down/held story/talk abilities/boost
 code | auto_limit.cpp | * | powers/limits
 code | avatar_link.cpp | * | shared
-code | avatar_link.cpp | PredictAhead* AvatarLinkPredictPush WallPlaybackTarget PlaybackTarget PlaceAt PoseAtPlayback | games/rides enemies/place link/lag abilities/move
+code | avatar_link.cpp | OnRide PredictAhead* AvatarLinkPredictPush WallPlaybackTarget PlaybackTarget PlaceAt PoseAtPlayback | games/rides enemies/place link/lag abilities/move
 code | avatar_link.cpp | SameBuild SameRole FromPeer SendHello OnHello Admit CmdLine FileBuildId AvatarLinkInit AvatarLinkLockRole | link/roles
 code | avatar_link.cpp | SendNow SimAt SimWire Send FlushSim SendOwnAvatar AvatarLinkSend* AvatarLinkTripMs AvatarLinkInterpMs | link/lag link/drop
 code | avatar_link.cpp | LinkUp PeerKnown AvatarLinkDiag AvatarLinkPeer* AvatarLinkFrame AvatarLinkIgnore | link/drop link/roles

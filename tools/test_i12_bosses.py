@@ -7,6 +7,7 @@ has no save point, with nobody along (Donald and Goofy taken out). Default link:
     py tools/test_i12_bosses.py white_both --pick 0|1 --env KH2COOP_TRAP_LOG=1     TODO 1.327: Data Xigbar, Zexion
     py tools/test_i12_bosses.py floor_one --env KH2COOP_GOD=0      TODO 1.550: Data Axel
     py tools/test_i12_bosses.py vexen_circle                       TODO 1.232: Data Vexen
+    py tools/test_i12_bosses.py lunge_wall                         TODO 1.565: Data Roxas
 
 boss_target: nobody attacks; every 15 s for 90 s the other player is the one beside him. In the last 30 s he begins no move, so he picks
 nobody by himself. PASS = from 5 s after each swap he goes for the nearer player most of the time, both players, in both parts.
@@ -16,6 +17,8 @@ white_both: PASS = the Client's game runs the Host's white-out and white-in once
 floor_one: the Client is let go at 5 HP on his burning floor. PASS = it stops at 1 HP and stays up, though the floor hits once more.
 vexen_circle: his player changes while his circle is up, both ways. PASS = 1 s later the circle is at the new player's place, and his bar
 fills from then on.
+lunge_wall: the Client lunges at him from the arena's middle, outward, for 75 s. PASS = in the Host's game the Client's double is never over
+150 off the way the Client's own player went in the last 1.5 s (drawn ahead, it went through the wall and he fell for good there).
 A run in which the situation never came up says SETUP FAILURE.
 """
 import math, os, re, struct, sys, threading, time
@@ -31,7 +34,7 @@ from test_extra_copy import bench, find, head, peek, read_u, write_mem  # noqa: 
 NAME = tb.NAME
 BOSS = {"Saix": (0x12, 0x0F, 102, "B_EX160_LV99"), "Demyx": (0x04, 0x04, 114, "B_EX120_HB_LV99"), "Luxord": (0x12, 0x0E, 101, "B_EX150_LV99"),
         "Xigbar": (0x12, 0x0A, 100, "B_EX140_LV99"), "Zexion": (0x04, 0x22, 152, "B_EX370"), "Axel": (0x02, 0x14, 213, "B_EX110_LV99"),
-        "Vexen": (0x04, 0x20, 146, "N_CM040_BTL")}
+        "Vexen": (0x04, 0x20, 146, "N_CM040_BTL"), "Roxas": (0x12, 0x15, 99, "B_EX390")}
 MISSION, GAUGE, TIMER_PAUSE = 0x2A0FF68, 0x250 + 0x38, 0xABB854  # the mission, its first gauge's value (F270), the timer's pause bits (F271)
 flat = lambda p, q: math.hypot(p[0] - q[0], p[2] - q[2])
 
@@ -375,16 +378,58 @@ def vexen_circle(copies, a, out):
             v = drain()
             if now >= 1:
                 filled += v
-                away = off(new) if away is None else away
+                away = min((d for d in (away, off(new)) if d is not None), default=None)  # it comes at 3 a frame: a player knocked aside waits for it
             time.sleep(0.1)
         good = away is not None and away <= 110 and filled > 10  # 110: his script's own reach for the bar
-        out.append(f"from the {NAME[old.name]} to the {NAME[new.name]}: 1 s later the circle is {'gone' if away is None else f'{away:.0f} away'} from the "
+        out.append(f"from the {NAME[old.name]} to the {NAME[new.name]}: in the 3 s after, the circle came {'never' if away is None else f'to {away:.0f}'} from the "
                    f"{NAME[new.name]} (110 counts), his bar filled by {filled:.0f} of 100 in the 3 s after: {'right' if good else 'WRONG'}")
         if not good:
             return False
     return True
 
 
-t.SCENARIOS.update({f.__name__: f for f in (boss_target, claymore_seen, luxord_arena_both, white_both, floor_one, vexen_circle)})
+def lunge_wall(copies, a, out):
+    host, client = copies
+    x, body = start(copies, a, "Roxas", out)
+    rows, moved, stop = [], [], threading.Event()
+
+    def look():  # the Client's own player, its double in the Host's game; None while a grab has either
+        if tb.held(client, head(client)) or tb.held(host, body["B"]):
+            return None
+        return t.actor_pos(client, head(client)), t.actor_pos(host, body["B"])
+    sampler(stop, look, rows)
+    end = time.time() + 75
+    while time.time() < end:
+        i11.alive_or_fail(copies)
+        q = t.actor_pos(client, x["B"])
+        far = math.hypot(q[0], q[2]) or 1.0
+        for c, d in ((client, far - 650), (host, -900)):  # on the line from the middle through him: outward for the Client
+            if not tb.held(c, head(c)):
+                bench.debug(c.name, 15, q[0] / far * d, -30.0, q[2] / far * d, fmt="<Iifff")
+        moved.append(i11.clock())
+        time.sleep(0.9)
+        client.game.pad.run(["tap", "r1", "wait", "80"] + ["tap", "cross", "wait", "250"] * 3)
+        time.sleep(0.5)
+    stop.set()
+    off, past, fast, worst = 0.0, 0.0, 0, None
+    for i, (at, r) in enumerate(rows):
+        if not r or any(0 <= at - m < 0.9 for m in moved):  # a teleport is no way he went
+            continue
+        way = [o[1][0] for o in rows[max(0, i - 260):i + 1] if o[1] and at - o[0] < 1.5]
+        d = min(flat(r[1], p) for p in way)
+        if d > off:
+            off, worst = d, r
+        past = max(past, math.hypot(r[1][0], r[1][2]) - max(math.hypot(p[0], p[2]) for p in way))
+        old = next((o for o in rows[max(0, i - 12):i] if o[1] and 0.04 < at - o[0] < 0.12), None)
+        fast += bool(old) and flat(r[0], old[1][0]) / (at - old[0]) > 1500
+    out.append(f"{len(moved)} rounds of lunges, {fast} of {len(rows)} samples over 1500 a second; the double at most {off:.0f} off the Client's own way "
+               f"(150 counts), at most {past:.0f} farther out from the middle than the Client had been; worst: {worst}")
+    if fast < 20:
+        out.append("SETUP FAILURE: too few fast lunges")
+        return False
+    return off <= 150
+
+
+t.SCENARIOS.update({f.__name__: f for f in (boss_target, claymore_seen, luxord_arena_both, white_both, floor_one, vexen_circle, lunge_wall)})
 if __name__ == "__main__":
     sys.exit(t.main())

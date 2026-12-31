@@ -45,9 +45,10 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 - **Data Saix:** The claymores he throws now show for the Client as he throws them. <!-- 1.553 bench -->
 - **Data Vexen:** His circle now follows the player he goes for, so his gauge fills as it does alone. <!-- 1.232 bench -->
 - **Data Xigbar and Zexion:** The white screens of their big moves now show for the Client too. <!-- 1.327 bench -->
-
 - **Data Zexion:** The safe circle of his big move now protects either player. Before, only the one he was going for could raise the shield. <!-- 1.561 bench -->
 - **MP while knocked out:** Your MP no longer refills while you're down. It goes on once you're up, and an Ether from the other player still counts. <!-- 1.560 bench -->
+- **The other player's fast attacks:** On your screen they no longer shoot past the spot where they really stopped, even through a wall. Data Roxas could grab them there and fall through the floor for good. <!-- 1.565 bench -->
+- **Genie Jafar:** No longer lets the Client go halfway through the RC when their connection is slow. <!-- 1.564 bench -->
 
 ## World Map and Gummi Ship
 

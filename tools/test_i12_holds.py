@@ -167,8 +167,10 @@ def same_spot(copies, a, out):
     ab.underdrome(copies, {"A": (), "B": ()}, (), True)
     x, y, z = me(copies[0])
     stand = lambda: all(bench.motion(c, who) == 0 for c in copies for who in (head(c), netbench.find_copy(c.game)))
-    close = set()  # which ways brought them together: 1 = put there, 0 = ran there
-    for n in range(1, 5):
+    close, far_off = [0, 0], []  # watched on one spot after running there, after being put there
+    for n in range(1, 41):
+        if close[0] and close[1] > 1:
+            break  # the two run off at slightly different times: more tries until they stop on one spot
         if n % 2:
             for c, side in zip(copies, (-100, 100)):  # both come from the same side, so each sees the other arrive behind it
                 tele(c, x - 500, y - 30, z + side)
@@ -184,18 +186,22 @@ def same_spot(copies, a, out):
         setup("both standing on both screens", stand, 5, copies)
         at = [me(c) for c in copies]
         gap, moved, end = math.dist(*at), [0.0, 0.0], time.time() + 8
+        if gap > 60 or n % 2 and close[1] > 1:  # no use watching: not on one spot, or seen twice already
+            far_off += [round(gap)] if gap > 60 else []
+            continue
         while time.time() < end and max(moved) < 300:
             alive_or_fail(copies)
             moved = [max(far, math.dist(p, me(c))) for far, p, c in zip(moved, at, copies)]
             time.sleep(0.05)
-        close |= {n % 2} if gap <= 60 else set()
+        close[n % 2] += 1
         good = max(moved) <= 40
         out.append(f"{'put on one spot' if n % 2 else 'ran there together'}: {gap:.0f} apart as both stand; in the next {8 - max(0.0, end - time.time()):.1f} s "
                    f"the {NAME['A']} moved {moved[0]:.0f}, the {NAME['B']} {moved[1]:.0f} (40 at most): {'right' if good else 'WRONG'}")
         if not good:
             return False
-    if len(close) < 2:
-        out.append(f"SETUP FAILURE: never within 60 of each other after {'being put there' if 1 not in close else 'running there'}")
+    out.append(f"tries that ended over 60 apart, not watched: {far_off}")
+    if not all(close):
+        out.append(f"SETUP FAILURE: never within 60 of each other after {'running there' if close[1] else 'being put there'}")
         return False
     return True
 
