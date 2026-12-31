@@ -10,7 +10,8 @@ mushroom_far: the --by player uses the Mushroom's RC and walks off, then the oth
 back and uses it again, it starts in both.
 safe_spot: Data Zexion's three circles. As the real one shows, the player he had goes 700 from it and the other one goes in: the Client
 0.5 s after it shows on their own screen (he gives 0.67 s), then the Host; then both, the Client 0.35 s after it shows
-for them; then nobody. PASS = the shield comes up for whoever is in, not before the Client is, and not for nobody; whoever is in takes no hit.
+for them; then nobody. PASS = the shield comes up as soon as one is in (it is a wall: the second one is shut out, your pick 2026-12-31), and
+not for nobody; whoever was in first takes no hit.
 A run in which the situation never came up says SETUP FAILURE.
 """
 import math, os, re, struct, sys, threading, time
@@ -204,7 +205,7 @@ def safe_spot(copies, a, out):
     good, hits = True, Hits(copies)
     off = lambda c, ring: math.hypot(*(p - q for p, q in zip((lambda v: (v[0], v[2]))(actor_pos(c, head(c))), (ring[0], ring[2]))))
     try:
-        for name, inside in (("the Client inside", (client,)), ("the Host inside", (host,)), ("both run in, the Client a step behind", (host, client)),
+        for name, inside in (("the Client inside", (client,)), ("the Host inside", (host,)), ("the Host inside, the Client a step behind", (host, client)),
                              ("nobody inside", ())):
             had = host if inside == (client,) else client  # his player until the circle shows
             m, ring = his_circle(copies, x, had)
@@ -236,13 +237,13 @@ def safe_spot(copies, a, out):
                 time.sleep(0.03)
             rose = [i11.at(l) for l in host.since(m) if "effect_start_bind(B_EX370" in l and ", 36, " in l]  # with 1/37, which the log skips as a repeat
             shield, clock = bool(rose), time.localtime(came)
-            first = came and rose and rose[0] < clock.tm_hour * 3600 + clock.tm_min * 60 + clock.tm_sec + came % 1  # it's a wall (F1816)
+            late = came and rose and rose[0] > clock.tm_hour * 3600 + clock.tm_min * 60 + clock.tm_sec + came % 1  # it waited for the second one
             far = {c.name: off(c, ring) for c in copies}
-            ok = shield == bool(inside) and not first and all(hits.n[c.name] == 0 and far[c.name] < 350 for c in inside)
+            ok = shield == bool(inside) and not late and all(hits.n[c.name] == 0 and far[c.name] < 350 for c in inside[:1])
             good &= ok
             out.append(f"{name}: the shield {'came up' if shield else 'stayed away'}; Host {far['A']:.0f} from the middle, hit {hits.n['A']} times "
                        f"({hits.lost['A']} HP); Client {far['B']:.0f}, hit {hits.n['B']} times ({hits.lost['B']} HP)"
-                       f"{', the shield rose before the Client was in' if first else ''}: {'right' if ok else 'WRONG'}")
+                       f"{'' if not came else ', the shield waited for the Client' if late else ', the shield was up before the Client came'}: {'right' if ok else 'WRONG'}")
             out += [l[:150] for l in find(host.since(m), "safe spot")]
             time.sleep(5)  # the white screen, and he is back
     finally:

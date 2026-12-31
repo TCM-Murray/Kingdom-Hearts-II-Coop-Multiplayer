@@ -610,6 +610,7 @@ Each address the DLL compares with a `k<Name>Bytes` array of its own: before hoo
 | `*(exe+0xABE828)` in Gummi mode | `kInfoBarObj` | 0 (no INFO bar) in the Gummi menus, the flight, its results and pause; set on the World Map. So `exe+0x17B710` can't show text in Gummi mode (L194) | ptr | Probe run kh2coop_28128: it was 0 or set exactly when IN_FIELD was, in all 60 lines | 2026-11-07 |
 | `*(exe+0xABE828)` scroll | `kInfoBarObj` | After the +0x4A0 pause the text's x +0x240 falls 30 units a second toward +0x498; `KeepInfo` (scene_sync.cpp) then puts it back at its start with a new pause, so a long text loops. +0x272 read 511 on an idle bar, 189 while a text shows | ptr | Bench `tools/test_gummi_door.py`, both orders: x 6 to -500 and back (host kh2coop_29196, friend kh2coop_26972) | 2026-11-08 |
 | `exe+0xABC508` | `kCommandDraw` | The command menu's drawing object, 0 = none now (F1747) | ptr | two-copy bench, not 0 as the menu's look was put back | 2026-12-28 |
+| `exe+0xABC510` |  | 1 = the HUD's gauges are put in place at once, 0 = they slide in (F1820) | u8 | two-copy bench hud_slide, read at 26 HUD starts | 2026-12-31 |
 | `exe+0xABCFE8` HUD party list | `kHudParty` | u64[3] actors the HUD widgets show: [0] player, [1] friend gauge 0, [2] friend gauge 1; u32 event flags per entry at `exe+0xABD000` (bit 0 = entry changed, the widget re-reads it; **bit 4 (0x10) = HP changed**: the widget re-reads HP and switches to/from the red low-HP face, handler vtable +0x48… | data / fn | Two-copy bench (party_hud.cpp): list logged {Sora, party member, empty} on both copies, copy added at entry 2, widget seen in screenshots (Sora face above… | 2026-10-09 |
 | `exe+0xAC0F48` | `kBusy3` | u64 (`exe+0x19BA60`): another of the Start watcher's busy checks | u64 | Ghidra; read by link_menu.cpp, whose 'Connection lost' screen opens and closes on two PCs (F134) | 2026-10-11 |
 | `exe+0xAE9688` |  | Handle of the first `gb::OBJ`; the list goes on through +0x224 and ends at 0 (decode F96) | handle | Runs kh2coop_32108, kh2coop_37012: walked to 73 + 44 + 8 objects each sample, no crash | 2026-11-08 |
@@ -2436,6 +2437,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1727 | The 'Obtained' window of a large chest's scene waits without end while a chest box holds the one item-icon slot (`exe+0x2A11880` = 2): menu byte 7 stops the field, so the box never lets go. Two large chests opened at once froze both games. | two-copy bench, both chests of 11/05, pictures | 2026-12-28 |
 | F1728 | Byte `exe+0x2A10560` says whether the room's minimap shows: 0 without the map, 1 once the room loads with it or a chest's scene ends. A map given by the item add alone (`exe+0x3C3F00`) leaves it 0 until the next room load. | two-copy bench, a map chest in 11/05, memory of both games | 2026-12-28 |
 | F1740 | `exe+0x3A5840()` (no arguments) sets the minimap byte `exe+0x2A10560` from the room's map item. Called by our DLL right after giving that map, it showed the minimap at once, with no scene and no room load. | two-copy bench, a map chest in 11/05, memory and a picture | 2026-12-28 |
+| F1819 | As the HUD comes up, sequence 0x47 on a friend gauge's root part (gauge +0x370, the sequence now at +0x1D4) slides it in on a tilted arc for about 1.0 s, then 0x48 (idle) or 0x43 (low HP) plays. The set-up `exe+0x181D20` starts it. | two-copy bench hud_slide, frame strips | 2026-12-31 |
+| F1820 | The game leaves that slide out while u8 `exe+0xABC510` is 1: the gauges are in place at once. It read 1 on loads that show a new room's name, landings from the World Map too, and 0 when the same room loads again or its fight starts after a skipped scene. | two-copy bench hud_slide, both screens | 2026-12-31 |
+| F1821 | 'HP changed' (bit 4 of a friend gauge's flag word) sent while its slide in (0x47) runs starts the idle (0x48) at once, so the gauge pops into place. Our DLL sent it at the other player's first show; it waits for the slide's end now. | two-copy bench hud_slide, old and fixed build | 2026-12-31 |
 
 ### Downed, Game Over and Mickey
 
@@ -3705,6 +3709,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **What hides the HUD groups:** (L2543): `exe+0x17B440` hides HUD groups 7 to 10 (the INFO bar, NEXT EXP and munny among them) by flag 2 at element +0x10, `exe+0x17B4A0` undoes it; script calls 1/354 and 1/356 reach them, and cutscene starts and ends. The draw loop `exe+0x166640` skips flags 0x42. The INFO bar's flags: bar+0x50. Source: Ghidra, 2026-12-24. To verify: bench `talk_wait` reads bar+0x50.
 - **The Moogle shop's faces are one picture file each:** (L2583): `menu/shopface/<model>.bin` (37 files, 384x384 in HD). Roxas is `p_ex110`, normal Sora `p_ex100`; Sora's costumes have their own (`_10` Halloween Town, `_20` Space Paranoids, `_30` Timeless River, `p_xm100`, `p_lk100`), Roxas has only the one. Source: game files, pictures looked at, 2026-12-27. To verify: put `p_ex110`'s picture in `p_ex100`'s place and open a shop.
 - **What sets the minimap byte:** (L2599): Confirmed: `exe+0x3A5840` called after a given map shows the minimap at once, see F1740. Lead: `exe+0x3A5960` writes `exe+0x2A10560` at a room load, and the minimap's draw `exe+0x179FE0` reads it through `exe+0x3A5C30`. Source: Ghidra 2026-12-28. To verify: a hook on `exe+0x3A5960` at a room load.
+- **What else leaves the HUD's slide in out:** (L2653): `exe+0x15CDE0` answers 'leave it out' for `exe+0xABC510` = 1 (set by the room set-up `exe+0x157BB0` when world or room differ from the last ones and `exe+0x3A3B20` allows the room's name), and from its second call on also for some command menu states (the menu owner's +0xB42, +0xAF0). A gauge's slide runs on while hidden (0x2); only the pause bit 0x100 stops it (`exe+0x16B3C0`). Source: Ghidra, 2026-12-31. To verify: log its answer per load.
 
 ### Downed, Game Over and Mickey
 
@@ -4499,6 +4504,7 @@ Every `exe+` address the DLL uses as a named constant, and every address keyed i
 | `exe+0xABB850` | `kTimer` |  | L117 |
 | `exe+0xABB878` | `kPauseBlock` |  | L26, L67 |
 | `exe+0xABC508` | `kCommandDraw` | section 2 | F1747 |
+| `exe+0xABC510` |  | section 2 | F1820, L2653 |
 | `exe+0xABCD20` | `kHudSystem` |  | F92, F1550, L205, L2479 |
 | `exe+0xABCDF0` | `kHudMenuLayer` |  | L2479 |
 | `exe+0xABCFE8` | `kHudParty` | section 2 | F37, F91, L35, L82 |

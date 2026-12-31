@@ -234,7 +234,7 @@ proven | bosses/targets bosses/phases | boss_each_move_saix | 290 | more | tools
 proven | bosses/targets | boss_target | 160 | std | tools/test_i12_bosses.py boss_target --pick 0 | A Data boss never turns back to the Host once he went for the Client
 proven | bosses/targets bosses/arena | vexen_circle | 96 | std | tools/test_i12_bosses.py vexen_circle | Vexen's circle goes on after the player he left
 proven | bosses/arena link/lag | lunge_wall | 144 | std | tools/test_i12_bosses.py lunge_wall | A fast attack takes the Client through a wall on the Host's screen, and a boss that grabs them there falls for good
-proven | bosses/arena bosses/targets | safe_spot | 163 | std | tools/test_i12_picks.py safe_spot --env KH2COOP_TRAP_LOG=1 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=1 | Zexion's safe circle protects only one player, or shuts out the one who is a step behind
+proven | bosses/arena bosses/targets | safe_spot | 163 | std | tools/test_i12_picks.py safe_spot --env KH2COOP_TRAP_LOG=1 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=1 | Zexion's safe circle protects only one player, or its shield waits for the other one
 
 # powers/forms
 proven | powers/forms basics/rooms | form_room | 95 | std | tools/test_extra_copy.py form_room --by B --pick 4 --slot 57 | After a room change in a Drive Form the player can't jump or stands frozen
@@ -712,6 +712,7 @@ proven | looks/hud powers/forms | hud_another_form_late_save | 116 | more | tool
 proven | looks/hud powers/forms | hud_another_form_late_save2 | 116 | more | tools/test_extra_copy.py hud --slot 59 --pick 4 | The other player's gauge is missing, or sits in the wrong place after a Drive Form. [another form, late save, the Host]
 proven | looks/hud powers/forms | hud_the_client_changes_form | 121 | more | tools/test_extra_copy.py hud --by B | The other player's gauge is missing, or sits in the wrong place after a Drive Form. [the Client changes form]
 proven | looks/hud | hud_load | 102 | std | tools/test_hud_load.py hud_load --slot 59 | The other player's portrait plays its hurt animation as it appears after a load
+proven | looks/hud basics/rooms | hud_slide | 150 | std | tools/test_hud_load.py hud_slide --slot 59 | The other player's portrait stands there already while Donald's and Goofy's slide in with the HUD
 
 # looks/models
 proven | looks/models powers/forms items/gear basics/rooms | twin_area | 176 | std | tools/test_extra_copy.py twin_area --slot 59 | The Client turns back into Sora instead of Roxas after a Drive, Keyblade or room change

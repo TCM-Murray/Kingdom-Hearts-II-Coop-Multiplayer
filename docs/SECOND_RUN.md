@@ -155,6 +155,7 @@ From issue 12, anywhere:
 - [ ] Storm Rider's take-off: the other player stays on its back. Armored Xemnas, the long glide: they aren't too far behind (both) (1.565).
 - [ ] A boss goes back to the Host when the Host is nearer (both) (1.552). Pausing while he holds the Client doesn't let them go (C) (1.547).
 - [ ] After a room change, the other player's portrait doesn't play its hurt animation; when they do get hit, their bar shows the red part (both) (3.51, 3.48).
+- [ ] When the HUD slides in (after a scene as you reach a world, a Continue), the other player's portrait slides in with Donald's and Goofy's (both) (3.52).
 - [ ] Both of you standing on the very same spot, still: nobody slides away (both) (1.559).
 - [ ] Bosses start their lines from the first word on the Client's screen (C listens) (1.558).
 - [ ] Only if the Host has to restart: once back, their Start menu pauses the Client too (6.23).
@@ -166,7 +167,7 @@ From issue 12, only at the Data bosses or Final Xemnas:
 - [ ] Final Xemnas: use a Limit during his laser dome, no crash; Session keeps its Triangle; solo Trinity as the other one's form ends starts or is refused, no freeze
   (both) (1.545, 1.555, 1.546).
 - [ ] Genie Jafar, only if you go back: Roll Up right after an attack goes on to Spin Burst (C) (1.564).
-- [ ] Zexion: the safe circle works for whoever is inside, also with one of you a step behind (both) (1.561). His white screen shows for the Client, Xigbar's too (C) (1.327).
+- [ ] Zexion: the safe circle works for whoever is inside. Its shield rises as soon as one of you is in: come later, and you're shut out (both) (1.561). His white screen shows for the Client, Xigbar's too (C) (1.327).
 - [ ] Axel: his floor leaves the Client at 1 HP, and his RC is offered to one of you at a time (C) (1.550, 1.551).
 - [ ] Luxord: his arena change brings both along; the lock-on leaves cards that are gone (both) (1.554, 1.557).
 - [ ] Saix's claymores show as he throws them, Xigbar's shots until they land; Vexen's circle fills his bar for either of you (C looks) (1.553, 1.556, 1.232).
