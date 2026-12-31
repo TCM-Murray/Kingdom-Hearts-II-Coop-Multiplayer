@@ -36,6 +36,7 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 ## World Map and Gummi Ship
 
 ## Other
+- **Send logs.bat:** Rewritten without PowerShell. Windows Defender blocked the 0.1.2 zip for a player, probably because of it. It now takes the logs of the last 24 hours. <!-- 7.14 this PC, made-up folders -->
 
 ## Known issue
 - **Gummi missions:** Can still start a second or two later for the Client. Some enemies the Host destroys then stay on the Client's screen. <!-- 5.64 -->
