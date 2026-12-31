@@ -7872,3 +7872,16 @@ You: "build those three fixes, including the save backup, and run this list of b
 - **What cut it isn't known.** One way is proven in 0.1.2's code: a pause while the Client is held (1.547, already written). Others: the last hit just then, 2 s of silence. The reporter closed the issue, no logs, no version.
 - **Written:** `ShowLeftHidden` (`stand_in.cpp`), both players, both games, any boss: out of a grab motion, a body part left see-through gets the game's own 1/186. Build in `build/s132/dlls/n14.dll`. Benches `thorn_hidden` and `thorn_cut` (`tools/test_i13_thorn.py`), not played.
 - **Also read, not touched:** with the Client grabbed, his second hold may come too early (the script's wait for a running scene ends at once, as the shots play in the Client's game only); look at it in `thorn_cut`. Xaldin's and the Dragoon's Jump have a fade of the same kind (L2649).
+
+**The benches of issue 12 and 13, old version first (2026-12-31, from 04:00; three pairs, 200 ms link)**
+- **Versions:** the 0.1.3 test zip `d24abca36a4d`, then `361493287933` (all of issue 12's fixes, 1.563, 3.51).
+- **Failed on the zip, pass on the fixed build:** pause_hold, dash_down, same_spot, menu_after_restart, trinity_revert, reversal_session, cure_reach, boss_target, claymore_seen, luxord_arena_both (he goes for either), white_both (Xigbar, Zexion), floor_one, vexen_circle, thorn_hidden (either player), thorn_cut. All in `tools/benches.txt`.
+- **Issue 13 reproduced whole:** a pause at frame 134 of motion 258 with the Client held: after it only his Keyblade was drawn in his game, the Host's showed him. Fixed build: he is back.
+- **laser_limit:** the zip sent the wrong act once (his wait 1.06 s) and the right one once (0.40 s); the bench now keeps the Limit going, so he waits longer (1.78 s on the fixed build, right). Its run on the zip comes at the night's end, 'waiting' in the list until then.
+- **Benches that read their own result wrong, repaired:** trinity_revert (a second Cross; the Revert takes one), luxord_arena_both (gave up if he picked the other player), floor_one (Axel attacks every 3 to 4 s whatever we lock: the look now follows one of his hits), thorn_cut (its 'cut' was no cut; now a pause).
+- **apart fails on both versions** (Heartless already flying in the Host's game as the Client's hit comes: 34 and 36 % on the zip, 43 and 48 % on the fixed build; its limit is from before the 200 ms link). Both again on the usual link at the night's end.
+- **hud_hits:** the counts agree at the same moments; it wants three hits on the Host and got two.
+
+**The other player's portrait and its hurt animation (3.51, your report)**
+- **In the last two-PC session's logs:** the Host was hit 91 times, the Client's game played 141; the Client 100, the Host's 153. The false ones come 0.00 to 0.07 s after the portrait's first show. Donald's and Goofy's have none (84 and 79).
+- **Cause and fix:** the pose sent during a load has no Sora and a count of 0; the count's return read as a hit. It counts now only with a Sora in the pose, and starts afresh at each show (`party_hud.cpp`). `hud_load` (`tools/test_hud_load.py`): four loads, none false, the real hits (2 and 3) all shown. Its run on the zip comes at the night's end.

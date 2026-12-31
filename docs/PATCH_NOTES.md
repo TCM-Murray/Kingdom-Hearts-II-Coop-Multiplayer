@@ -20,6 +20,8 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 ## Crashes and freezes
 - **A summon and the other player's Limit:** A Limit used from Limit Form no longer sends the other player's summon away. Before, the summoner stayed frozen for good, or their game crashed when the summon ended. It also crashed when the Limit ended just as the summon was leaving. <!-- 1.534 bench -->
 - **Mickey's rescue:** No longer crashes the game of the player he didn't come for, when one of you went down some seconds after the other. <!-- 1.535 bench -->
+- **Solo Trinity:** Pressed at the moment Donald and Goofy come back from the other player's Drive Form, it no longer causes an error in the game. The press is dropped, and you can use another Limit. <!-- 1.546 bench -->
+- **Knocked out while dashing:** You no longer slide on along the ground, and you can walk again right after getting up. <!-- 1.548 bench -->
 
 ## Story
 
@@ -32,11 +34,24 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 - **Donald in Pride Lands:** His Cures now reach the other player when they need one more than the Host. Before, they went to the Host, up to three in a row. <!-- 1.542 bench -->
 - **Donald and Goofy on the Client's screen:** No longer stand stiff when they do the same move twice in a row, such as two spells. <!-- 1.543 bench -->
 - **Keyblades after a reload:** When the same room loads again, as between the matches at Olympus, each player keeps their own Keyblade on both screens. <!-- 1.544 bench -->
+- **Pausing while a boss holds the Client:** No longer sets them free. <!-- 1.547 bench -->
+- **Twilight Thorn:** Roxas no longer stays invisible, with only his Keyblade showing, when the last part of the RC is interrupted. The same goes for any boss that hides you during a grab. <!-- 1.563 bench -->
+- **Cura and Curaga:** Now reach the other player from as far as they do in the game. Before, every Cure stopped short. <!-- 1.549 bench -->
+- **Whom a boss goes for:** Bosses now turn back to the Host too when they're the nearer player. Before, many stayed on the Client. Final Xemnas isn't part of this. <!-- 1.552 bench: Data Saix -->
+- **Final Xemnas:** Reversal no longer takes the Triangle button in the middle of your Limit. <!-- 1.555 bench: Session -->
+- **Data Axel:** His burning floor stops at 1 HP for the Client too. <!-- 1.550 bench -->
+- **Data Luxord:** When he changes the arena, both players are brought along. <!-- 1.554 bench -->
+- **Data Saix:** The claymores he throws now show for the Client as he throws them. <!-- 1.553 bench -->
+- **Data Vexen:** His circle now follows the player he goes for, so his gauge fills as it does alone. <!-- 1.232 bench -->
+- **Data Xigbar and Zexion:** The white screens of their big moves now show for the Client too. <!-- 1.327 bench -->
 
 ## World Map and Gummi Ship
 
 ## Other
 - **Send logs.bat:** Rewritten without PowerShell. Windows Defender blocked the 0.1.2 zip for a player, probably because of it. It now takes the logs of the last 24 hours. <!-- 7.14 this PC, made-up folders -->
+- **The other player's portrait:** No longer plays the hurt animation when it appears after a load. <!-- 3.51 bench -->
+- **The Host's menus after a restart:** When the Host's game restarts and they rejoin, their Start menu pauses the Client again. <!-- 6.23 bench -->
+- **Two players on one spot:** No longer push each other across the room. <!-- 1.559 bench -->
 
 ## Known issue
 - **Gummi missions:** Can still start a second or two later for the Client. Some enemies the Host destroys then stay on the Client's screen. <!-- 5.64 -->

@@ -1691,6 +1691,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1803 | A script that starts the motion an actor is already in changes only its clock, `actor+0x19C`, back to the start; the motion number stays. Writing 0 there on another game's companion plays its motion again, also after it had stopped at its end. | two-copy bench, lion Donald's casts | 2026-12-30 |
 | F1804 | 1/160 `trap_target_set_obj(target, object)` is `exe+0x430470`: `exe+0x3BEE60(target, the object's actor, 0)`. Lion Donald's Cure heals whoever is in his `actor+0xBF8` right after that call, so writing it there changes whom he heals. | two-copy bench, hook on the call | 2026-12-30 |
 | F1805 | The motion object at `actor+0x170` answers the frame its motion goes on from at its end (its vtable +0x30, no arguments, f32); its length or more means no loop. Read live: lion Donald's run loops from 52 to 32, his cast (191) doesn't loop. | two-copy bench, logged at each correction | 2026-12-30 |
+| F1812 | While the partner's Final Form keeps Donald and Goofy away, the other player's Limit list offers solo Trinity (`0x26C`). As the two come back its file leaves, and starting it then reads a file that isn't there. | two-copy bench trinity_revert, both versions | 2026-12-31 |
 
 ### Drive Forms, bodies and Keyblades
 
@@ -2181,6 +2182,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1760 | A knockback played while a boss's script still holds Sora doesn't fly: he stays in motion 16 or 18 on one spot until the next hit or grab. In one Client log this happened each time no knockback came after the let go (3 of 3), and never when one did (0 of 2). | Sephiroth's opening attack, one Client log of GitHub issue 11 | 2026-12-29 |
 | F1779 | While Oogie (`B_NM000`) is in his container (`F_NM080`, 0E/09) he is attached to it, so his place at `+0x670` reads (0, 0, 0), an offset. He is let go when the container breaks. Back in it, the Client's Oogie is not attached again; the Host's was not checked. | two-PC run, Client's log; kept logs of earlier fights | 2026-12-29 |
 | F1780 | An enemy that hangs from another keeps its offset from it at `+0x670`; the attach sets it to 0. For Oogie and Armored Xemnas (`B_EX260`) it stays 0; the Undead Pirate's `B_CA060`, on bone 49 of `B_CA030`, reads (-10, 0, 10). A room place written there moves it by that much. | two-copy bench, Oogie and Armored Xemnas; Client's log, pirates | 2026-12-29 |
+| F1809 | Vexen's circle goes after the player he had as he made it; his bar fills only while his player of now stands in it. Once he changes player the circle stays with the old one and nothing fills. | two-copy bench vexen_circle, both versions | 2026-12-31 |
+| F1810 | Two bosses white the screen out with nobody held (`func_screen_whiteout`, 0/31): Data Xigbar over 10 frames as his arena comes back, Zexion over 60 at the end of his big move. | two-copy bench white_both, trap log | 2026-12-31 |
 
 ### Rooms, loading and missions
 
@@ -2489,6 +2492,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1614 | Motion 254 is the get-up after Mickey's last-HP item (half HP), about 3.5 s. Like 252 and 253 it exists only in `P_EX200.mset`: entry 1016, sub-motion 1 for Sora, 5 for the Keyblade, which shows again at frame 158 (trigger 29). | motion set read with OpenKH's format; bench `mickey_real` | 2026-12-24 |
 | F1789 | Mickey can come in only 11 of the 303 missions: bit 0x200 of u16 +4 in the `msn` file's header. They are `HE07_MS103`, `HE18_MS108`, `MU09_MS108`, `MU08_MS204`, `BB05_MS104A`, `BB05_MS104B`, `BB11_MS102`, `BB15_MS203`, `AL03_MS103`, `CA18_MS202`, `EH24_MS110`. | all `msn` files read; 95 allowed draws in kept logs fit | 2026-12-30 |
 | F1794 | Mickey's files are asked for in state 4 of the Game Over object (`exe+0x415880`), and state 7 builds him (`exe+0x4158C0`) without asking whether they are in. Built 29 ms after the ask, he crashed the game at `exe+0x3B39AB`. `exe+0x39DCC0()` is 1 until every file asked for is in. Fixed in our DLL. | two-copy bench `mickey_real --what late`, old versions 2 of 2, fix 0 of 4 | 2026-12-30 |
+| F1808 | Quick Run's action (0x10) goes on when the player is knocked out in it: he slides on lying down, and after getting up the stick doesn't move him. With the action ended at the knock-out he stops and walks normally (fixed in our DLL). | two-copy bench dash_down, both versions | 2026-12-31 |
 
 ### Cutscenes and cameras
 
@@ -2795,6 +2799,8 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1797 | Beast's cape (`P_BB000`, `P_BB000_BTL`) is 11 strips of bones moved by keys in his own motions, 71 to 75 % of all their rotation keys. No constraint, IK or expression drives it, and the model file has no cloth part. Whether the game's code adds sway was not checked live. | OpenKH reader on this PC's model and motion files | 2026-12-30 |
 | F1798 | The skirt of Roxas's coat in `B_EX390` hangs on 35 bones in 9 strips (between bones 29 and 94). Keys move them in at least 36 of his 38 motions: 54 % of all rotation keys. Sora's skeleton has no such bones (F1557). | OpenKH reader on this PC's model and motion files | 2026-12-30 |
 | F1799 | Atlantica's Sora `P_LM100` (145 bones) and close-up `H_EX630` (201) have the head and neck joints where Sora's `P_EX100` and Roxas's `P_EX110` have them at rest, with necks equally wide. His HD pictures: 0 skin, 1 head, 2 eyes, 3 mouths, 4 tail. | OpenKH reader and a drawing on this PC's game files | 2026-12-30 |
+| F1807 | In the Twilight Thorn's last grab motion (258, after RC 299) Roxas (`P_EX110`) is unseen, only his Keyblade shows: a slot at `actor+0xAC4` (8 of 16 bytes: parts, colour with the opacity last, f32 value, f32 step) holds part 1 at opacity 0. Written by hand outside a grab, it hides him too and stays. | two-copy bench thorn_hidden, thorn_cut (a pause in the hidden part), screenshots | 2026-12-31 |
+| F1811 | trap_obj_reset_parts_color (1/186) shows a hidden body part again: called with Roxas's part 1, which a slot at `actor+0xAC4` held at opacity 0, it had him drawn at once. | two-copy bench thorn_hidden, both players, screenshots | 2026-12-31 |
 
 ### Sound and voices
 
@@ -3277,7 +3283,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A companion's repeated motion on the Client's screen:** (L2636): Confirmed: see F1803.
 - **Riku and Chicken Little pick enemies, not whom to heal:** (L2637): the scripts of `P_EH000` and `P_EX350` clear and set their own target as lion Donald's does (F1800), but only to an enemy or the owner of a reflected attack. Source: Bdxio decode, 2026-12-30. To verify: script calls logged in a fight with each.
 - **A companion's Cure may have no reach:** (L2638): it strikes its target itself (F1801), so our DLL's limit of 500 for the Sora copy may not be needed. The miss it was made for was lion Donald's, who had changed target (F1800). Source: two-PC Host logs, 2026-12-30. To verify: a bench with normal Donald far from the copy and no limit.
-- **Trinity's three rows:** (L2641): one entry, the first row that fits is offered: full Trinity needs Donald and Goofy, solo needs only Sora. So with both there solo never shows; a partner's Final, Master or Anti Form empties both places and it does. Source: game files, Ghidra, 2026-12-30. To verify: `solo_trinity_the_client`.
+- **Trinity's three rows:** (L2641): Confirmed: solo is offered with both away, see F1812. Lead: one entry, the first row that fits is offered: full Trinity needs Donald and Goofy, solo only Sora, so with both there solo never shows. Source: game files, Ghidra, 2026-12-30. To verify: the list with both there.
 
 ### Drive Forms, bodies and Keyblades
 
@@ -3492,9 +3498,9 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Who moves the player as the room's parts change:** (L2567): in the same script step as a part swap (1/36, 1/37), `B_AL020`, `B_EX140`, `B_EX140_LV99` and `F_EH110` place the player with 1/148, `B_EX370` (Data Zexion's book) and `N_EX760_BTL` (Pete) with 1/153. `B_EX150` (Luxord) uses 1/217. Source: script sweep, 2026-12-27. To verify: Data Zexion's book on a bench.
 - **Final Xemnas's laser dome started twice crashes:** (L2639): each 8/3 (`exe+0x538730`) makes a task on the one record at `*(exe+0x2B59250)`; the first task that ends clears it (`exe+0x538620`), the other reads 0 + 0xDE0 at `exe+0x538404`. Source: two-PC Client log (issue 12), Ghidra, 2026-12-30. To verify: a bench that starts it twice.
 - **Axel's burning floor and his Overtaker:** (L2642): his floor takes 1 HP at a time and never the last one; the first RC's own hit turns Overtaker's offer on, any other hit on him turns it off. Source: his script decoded, two-PC Client log (issue 12), 2026-12-30. To verify: script calls logged in a bench.
-- **Whom Vexen's circle and bar follow:** (L2643): the circle goes with the player he had as he made it; the bar fills only while his player of now stands within 110 of it. Source: his script decoded, 2026-12-30. To verify: `vexen_freeze` with a change of target.
+- **Whom Vexen's circle and bar follow:** (L2643): Confirmed: see F1809.
 - **Zexion's safe spot:** (L2644): his saved player must be within 300 of it for a check at 60 frames (40 in one variant). Source: his script decoded, 2026-12-30. To verify: a bench that stands either player there.
-- **White-outs outside a grab:** (L2645): Xigbar's script whites the screen out 10 frames (after enough hits) or 60 frames before his arena comes back; Zexion's 60 frames at his big move's end, then in over 20. Source: their scripts decoded, 2026-12-30. To verify: both screens in a bench.
+- **White-outs outside a grab:** (L2645): Confirmed: both white-outs, see F1810. Lead: Xigbar also whites out over 60 frames before his arena comes back when it isn't hits that end it; Zexion whites in over 20. Source: their scripts decoded, 2026-12-30. To verify: script calls logged in both cases.
 - **Luxord's gauge per hit:** (L2646): a hit on a player costs damage / 40 of 100, a hit on him damage / 30 (0.404 for 16 damage in one Host log). Source: script, kept 0.1.0 Host log, 2026-12-30. To verify: the gauge read in `luxord_cards`.
 
 ### Rooms, loading and missions
@@ -3711,7 +3717,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **A script's kill on a player is a Game Over:** (L2530): Confirmed: see F1590.
 - **The stars over a lying Sora:** (L2537): Confirmed: see F1600.
 - **The kept Sora outlives a room change:** (L2545): `exe+0x2A11268` (the Sora put aside while Mickey is out) is set by `exe+0x3A80E0` and cleared only by Mickey's exits (`exe+0x3A8140`) and the soft reset (`exe+0x3AA950`). A room load with Mickey out leaves it naming a freed actor; the game reads it only at Mickey's spawn and exits. Source: Ghidra, 2026-12-24. To verify: read it after such a load.
-- **Quick Run is an action of its own:** (L2640): `exe+0x3A96C0` sets action 0x10; its step `exe+0x423480` ignores the stick and fades the dash's speed, `exe+0x423500` plays motion 204 at its end. Knocked out in it, a player slid on lying down and couldn't walk after getting up until a jump. Source: Ghidra, two-PC Client log (issue 12), 2026-12-30. To verify: a down in a Quick Run on a bench.
+- **Quick Run is an action of its own:** (L2640): Confirmed: the slide and the lost stick, see F1808. Lead: `exe+0x3A96C0` sets the action; its step `exe+0x423480` ignores the stick and fades the dash's speed, `exe+0x423500` plays motion 204 at its end. Source: Ghidra, 2026-12-30. To verify: hook the step.
 
 ### Cutscenes and cameras
 
@@ -3982,8 +3988,8 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **How the glow is drawn:** (L2592): `exe+0x1BA2C0` and `exe+0x1BB340` read the current picture's kind at `exe+0xAD7750` (set at `exe+0x1BE8F3` and `exe+0x1BEDF3`). Kind 2 is drawn once with its alpha written, kind 3 twice, the second time only where alpha is over 128. `exe+0x127260` doubles kind 3's alpha. Source: Ghidra, 2026-12-28. To verify: change `exe+0xAD7750` in a bench.
 - **The lion's other HD textures:** (L2429): `P_LK100.mdlx` -1 (384x4608) holds his eye strips; his scene close-up `H_EX640.mdlx` has -0 the face and -1 the body's texture (the same size and see-through texels as `P_LK100` -0). Source: this PC's game files, 2026-12-20. To verify: a Pride Lands scene with the close-up's textures recoloured and loose.
 - **Who gets the crossbow pirate:** (L2572): the model load `exe+0x3E0160` (and code at `exe+0x3E07B9`, `exe+0x3E0B91`) takes `obj/us/` for a name containing `B_CA040` unless the region is 0 or 7, likely Japan and Final Mix. Source: Ghidra (an agent), 2026-12-27. To verify: log the path asked for in Port Royal and the region value.
-- **A grab motion can leave its player see-through:** (L2647): frame trigger 0x1A hides a mesh part, 0x1B shows it (`exe+0x3CD670`, `exe+0x3CD4C0`), in 8 slots of 16 bytes at `actor+0xAC4`: parts, colour (its last byte the opacity), value, step. The Twilight Thorn's 258 hides all of `P_EX110` from frame 128 to 168. A new motion clears nothing. Source: files, Ghidra, 2026-12-31. To verify: `thorn_hidden`.
-- **1/185 hides a part, 1/186 shows it:** (L2648): F1040 has them the wrong way round: the Creeper's idle resets its body and sets its other shapes' parts. 1/186 is `exe+0x42CB90` to `exe+0x3CD4C0`(actor, parts, frames). Source: `M_EX790`'s motion file, Ghidra, 2026-12-31. To verify: `thorn_hidden`'s pictures.
+- **A grab motion can leave its player see-through:** (L2647): Confirmed: the hiding, its slots, that it stays and that a cut leaves it, see F1807. Lead: frame trigger 0x1A hides a mesh part, 0x1B shows it (`exe+0x3CD670`, `exe+0x3CD4C0`); the Twilight Thorn's 258 does so at frames 128 and 168. Source: files, Ghidra, 2026-12-31. To verify: hook both.
+- **1/185 hides a part, 1/186 shows it:** (L2648): Confirmed: 1/186 shows a part, see F1811. Lead: 1/185 hides one, so F1040 has them the wrong way round: the Creeper's idle resets its body and sets its other shapes' parts. 1/186 is `exe+0x42CB90` to `exe+0x3CD4C0`(actor, parts, frames). Source: `M_EX790`'s motion file, Ghidra, 2026-12-31. To verify: 1/185 on a player.
 - **Xaldin's and the Dragoon's Jump, cut short, may leave the player unseen:** (L2649): their motion 252 fades the player out at frame 16, only 253 or 254 bring them back; the Keyblade goes too. Source: motion files, 2026-12-31. To verify: a let go between the two.
 
 ### Sound and voices

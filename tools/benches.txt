@@ -10,6 +10,7 @@ proven | basics/fight enemies/spawn games/minigames | morale_wave | 90 | std | t
 standing | basics/fight games/rides rc/single enemies/hits | light_cycle | 129 | std | tools/test_extra_copy.py room_smoke --slot 17 --warp 11,2,3D,3D,3D --seconds 60 --need "A:friend hit our#\d+ M_EX600_LC\S* for \d+: HP" | A fight or mission crashes a game when both players attack and press RCs
 standing | basics/fight games/rides rc/single enemies/hits | room_smoke_olympus_fight_the_clien | 148 | more | tools/test_extra_copy.py room_smoke --slot 59 --warp 6,6,70,70,70 --near M_EX --watch --tri friend --seconds 60 --env KH2COOP_TRAP_LOG=1 | A fight or mission crashes a game when both players attack and press RCs [Olympus fight, the Client hits, the Host stands by]
 standing | basics/fight games/rides rc/single enemies/hits | room_smoke_the_mansions_gamblers_t | 331 | more | tools/test_extra_copy.py room_smoke --slot 59 --warp 2,10,0,7,0 --near M_EX950 --tri friend --seconds 240 --env KH2COOP_NET_SIM=110,60,1,256 | A fight or mission crashes a game when both players attack and press RCs [the Mansion's Gamblers, the Client's RCs, slow link]
+proven | basics/fight link/lag | same_spot | 93 | std | tools/test_i12_holds.py same_spot --slot 59 | Both players on one spot push each other away for good
 
 # basics/link
 standing | basics/link | saferead | 77 | std | tools/test_extra_copy.py saferead | The mod itself crashes the game while a room or an enemy goes away.
@@ -18,6 +19,7 @@ standing | basics/link | saferead_as_players_have_it | 95 | more | tools/test_ex
 # basics/pause
 proven | basics/pause story/scenes | pause_race | 84 | std | tools/test_extra_copy.py pause_race | Quick pauses in a cutscene leave one game paused and the other running
 standing | basics/pause items/menus | shared_pause | 161 | std | tools/test_extra_copy.py shared_pause | One player's pause or Start menu leaves the other stuck on a waiting screen
+proven | basics/pause link/drop | menu_after_restart | 103 | std | tools/test_i12_holds.py menu_after_restart --slot 59 | After the Host restarts the game, their Start menu no longer pauses the Client
 
 # basics/rooms
 standing | basics/rooms | live_core | 87 | std | tools/test_extra_copy.py live_core | A crash after the room reloads, from something the mod still remembers that is gone
@@ -39,6 +41,7 @@ proven | enemies/hits bosses/phases | zero_rate_the_hit_lands_as | 103 | more | 
 proven | enemies/hits powers/magic | reflect_burst_the_blast_of_a | 110 | more | tools/test_extra_copy.py reflect_burst --what blast --seconds 120 | The Client's Reflect stops Sephiroth's spheres but makes no burst, or the blast never hurts him [the blast of a blocked sphere hurts him once]
 standing | enemies/hits games/minigames | core_hit_host_hits_the_core | 144 | more | tools/test_extra_copy.py core_hit | In Space Paranoids the Client's combos on the right box do nothing: the core is never found [the Host hits the core, to compare]
 proven | enemies/hits powers/magic | reflect_burst_another_spell_or_a | 173 | more | tools/test_extra_copy.py reflect_burst --what chain | The Client's Reflect stops Sephiroth's spheres but makes no burst, or the blast never hurts him [another spell or a second Reflect right after]
+proven | enemies/hits bosses/arena | floor_one | 78 | std | tools/test_i12_bosses.py floor_one --env KH2COOP_GOD=0 | Data Axel's burning floor knocks the Client out; it should stop at 1 HP
 
 # enemies/lockon
 proven | enemies/lockon enemies/place | lock_hidden | 100 | std | tools/test_issue11b.py lock_hidden --slot 59 | R1 locks the Client onto something below the floor instead of the boss.
@@ -70,6 +73,7 @@ proven | enemies/spawn powers/limits | late_files_the_clients_limit | 116 | more
 proven | enemies/spawn rc/follow | apart_the_same_with_enemies | 189 | more | tools/test_extra_copy.py apart --triangle --seconds 120 --env KH2COOP_TEST_ONE_HIT=0 | In the 1000 Heartless the Client's Rising Sun knocks nobody away [the same with enemies that survive a hit]
 waiting | enemies/spawn | files_missing_the_clients_files_ca | 107 | more | tools/test_extra_copy.py files_missing --env B:KH2COOP_TEST_NO_FILES=1847 | The Client's game crashes on, or never shows, an enemy whose files it hasn't loaded [the Client's files can't be loaded: the fallback]
 waiting | enemies/spawn basics/fight | swarm_with_a_time_limit | 120 | more | tools/test_extra_copy.py swarm --slot 10 --seconds 150 | In a fight with many waves enemies stop coming, or the mission never ends for one player [with a time limit]
+proven | enemies/spawn bosses/phases | claymore_seen | 124 | std | tools/test_i12_bosses.py claymore_seen | Saix's thrown claymores show half a second late for the Client
 
 # rc/follow
 proven | rc/follow rc/shared bosses/arena enemies/hits | storm_rc | 124 | std | tools/test_extra_copy.py storm_rider --slot 59 --what rc | On Storm Rider the Client is thrown off in the RC, T-poses in Valor, or a spike breaks for one
@@ -97,6 +101,10 @@ proven | rc/grabs rc/follow rc/single | bolt_the_client_is_caught | 165 | more |
 proven | rc/grabs rc/follow bosses/phases | jafar_rc_three_rounds_in_a | 220 | more | tools/test_extra_copy.py jafar_rc --rounds 3 | Genie Jafar's RC drops the Client between Roll Up and Spin Burst, or he sinks out of reach [three rounds in a row]
 proven | rc/grabs powers/magic enemies/hits bosses/marks | reaper_magic_his_hinder_on_the | 91 | more | tools/test_extra_copy.py reaper_magic --what hinder --by A | The Grim Reaper's Hinder never lets go, or shows on the wrong player [on the Host]
 proven | rc/grabs powers/magic enemies/hits bosses/marks | reaper_magic_his_hinder_on_the2 | 91 | more | tools/test_extra_copy.py reaper_magic --what hinder --by B | The Grim Reaper's Hinder never lets go, or shows on the wrong player [on the Client]
+proven | rc/grabs basics/pause bosses/cards | pause_hold | 176 | std | tools/test_i12_holds.py pause_hold --slot 45 | A pause while a boss holds the Client sets them free at once
+proven | rc/grabs looks/models | thorn_hidden | 62 | std | tools/test_i13_thorn.py thorn_hidden --slot 3 --by B | A player whose body a boss's move hid stays unseen, only the Keyblade shows
+proven | rc/grabs looks/models | thorn_hidden_the_host | 62 | more | tools/test_i13_thorn.py thorn_hidden --slot 3 --by A | A player whose body a boss's move hid stays unseen [the Host]
+proven | rc/grabs basics/pause looks/models | thorn_cut | 108 | std | tools/test_i13_thorn.py thorn_cut --slot 3 --by B | A pause in the Twilight Thorn's last move leaves Roxas unseen, only his Keyblade shows
 
 # rc/rides
 proven | rc/rides rc/follow | claymore | 114 | std | tools/test_extra_copy.py claymore | The Client can't steer the claymore, or gets only the first Eclipse out of it.
@@ -161,6 +169,8 @@ proven | bosses/arena looks/models | ship_rider_the_same_slow_link | 193 | more 
 proven | bosses/arena bosses/phases rc/single | oogie_break_two_breaks | 329 | more | tools/test_extra_copy.py oogie_break --slot 22 --env KH2COOP_RC_ZONES_FROM_HOST=0 --breaks 2 | Oogie's fight stops for good after the glass breaks: he never comes back up [two breaks]
 waiting | bosses/arena rc/single bosses/phases | zexion_client_far_away_as | 122 | more | tools/test_issue11.py zexion --slot 45 --case world --env KH2COOP_TRAP_LOG=1 --env KH2COOP_NET_SIM=100,45,0.5,256 | In Zexion's book the wrong player gets the book's menu, or the other one is left outside [Client far away as the book opens]
 looks | bosses/arena rc/single bosses/phases | zexion_client_presses_while_the | 138 | more | tools/test_issue11.py zexion --slot 45 --case lost --env KH2COOP_TRAP_LOG=1 --env KH2COOP_NET_SIM=100,45,0.5,256 | In Zexion's book the wrong player gets the book's menu, or the other one is left outside [Client presses while the Host's game stands still]
+proven | bosses/arena bosses/cards | luxord_arena_both | 81 | std | tools/test_i12_bosses.py luxord_arena_both --by A | When Luxord changes the arena, only one player is brought along
+proven | bosses/arena bosses/cards | luxord_arena_both_the_client | 80 | more | tools/test_i12_bosses.py luxord_arena_both --by B | When Luxord changes the arena, only one player is brought along [he goes for the Client]
 
 # bosses/cards
 proven | bosses/cards rc/shared rc/grabs | luxord_race | 421 | std | tools/test_extra_copy.py luxord_cards --race | In Luxord's card game one player's pick does not count, or losing hurts or freezes the wrong player
@@ -205,6 +215,7 @@ proven | bosses/phases rc/shared down/held | xend_data_xemnas | 258 | more | too
 proven | bosses/phases rc/shared down/held | xend_the_client_down_until | 318 | more | tools/test_extra_copy.py xend --friend-down --env KH2COOP_GOD=0 | Final Xemnas's last move or shared RC starts in one game only and the fight never ends [the Client down until the move]
 proven | bosses/phases rc/shared down/held | xend_only_the_host_attacks | 410 | more | tools/test_extra_copy.py xend --host-only | Final Xemnas's last move or shared RC starts in one game only and the fight never ends [only the Host attacks]
 waiting | bosses/phases story/scenes | last_hit_both_fight | 69 | more | tools/test_extra_copy.py last_hit --pick 2 | After a fight each game's victory camera films another fighter [both fight]
+waiting | bosses/phases powers/limits rc/shared | laser_limit | 174 | std | tools/test_i12_limits.py laser_limit --slot 45 --env KH2COOP_TRAP_LOG=1 | Final Xemnas's laser dome starts wrong for the Client after a Limit, then comes twice
 
 # bosses/targets
 proven | bosses/targets down/held | xemnas_down | 143 | std | tools/test_extra_copy.py xemnas_down | With the Host down, Final Xemnas goes for the Client's double in the Host's game and it crashes
@@ -218,6 +229,8 @@ proven | bosses/targets bosses/arena powers/forms | empty_slot_oogies_belts | 12
 proven | bosses/targets bosses/arena powers/forms | empty_slot_zexions_books | 230 | more | tools/test_extra_copy.py empty_slot --what zexion | With a companion away, a boss's ice, fire or book meant for them hits the other player. [Zexion's books]
 proven | bosses/targets bosses/arena powers/forms | empty_slot_xigbar_changes_the_aren | 231 | more | tools/test_extra_copy.py empty_slot --what xigbar | With a companion away, a boss's ice, fire or book meant for them hits the other player. [Xigbar changes the arena]
 proven | bosses/targets bosses/phases | boss_each_move_saix | 290 | more | tools/test_boss_moves.py boss_each_move --pick 0 | A boss goes for one player and his moves hit the other, or he stands still [Data Saix]
+proven | bosses/targets | boss_target | 160 | std | tools/test_i12_bosses.py boss_target --pick 0 | A Data boss never turns back to the Host once he went for the Client
+proven | bosses/targets bosses/arena | vexen_circle | 96 | std | tools/test_i12_bosses.py vexen_circle | Vexen's circle goes on after the player he left
 
 # powers/forms
 proven | powers/forms basics/rooms | form_room | 95 | std | tools/test_extra_copy.py form_room --by B --pick 4 --slot 57 | After a room change in a Drive Form the player can't jump or stands frozen
@@ -275,6 +288,8 @@ waiting | powers/limits | limit_out_the_clients_limit_with | 98 | more | tools/t
 waiting | powers/limits | limit_out_the_clients_from_the | 101 | more | tools/test_extra_copy.py limit_out --by B | A Limit whose gauge runs out never ends, and the player is stuck in it. [the Client's, from the usual save]
 waiting | powers/limits looks/effects | sparrow_limit_the_clients_limit | 160 | more | tools/test_issue11.py sparrow_limit --slot 59 --by B --env KH2COOP_ENEMY_GOD=1 | Jack Sparrow's Limit shows little or nothing on the other player's screen. [the Client's Limit]
 waiting | powers/limits powers/forms down/companions | limit_in_limit_the_clients_limit_r | 172 | more | tools/test_extra_copy.py limit_in_limit --by B | In Limit Form a player starts a Limit while the other's Limit with Donald still runs [the Client's Limit runs, the Host presses]
+proven | powers/limits powers/forms down/companions | trinity_revert | 86 | std | tools/test_i12_limits.py trinity_revert --slot 59 --env KH2COOP_NET_SIM=180,0,0,256 | Solo Trinity pressed as Donald and Goofy come back from the other's form causes an error in the game
+proven | powers/limits rc/single | reversal_session | 89 | std | tools/test_i12_limits.py reversal_session --slot 45 --env KH2COOP_ENEMY_GOD=1 | Reversal takes the Client's Triangle in the middle of Session
 
 # powers/magic
 proven | powers/magic enemies/lockon | thunder_aim | 139 | std | tools/test_extra_copy.py thunder_aim | The other player's Thunder strikes its own caster instead of the enemy
@@ -283,6 +298,7 @@ proven | powers/magic powers/forms | form_cast | 196 | std | tools/test_extra_co
 proven | powers/magic enemies/hits | reflect_inside | 285 | std | tools/test_issue11.py reflect_inside --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_NET_SIM=100,45,0.5,256 | A player far from the other one's Reflect takes no damage, or one inside the barrier still does
 standing | powers/magic enemies/hits | reflect_lords | 170 | std | tools/test_extra_copy.py reflect_lords | The Client's Reflect doesn't burst on the Volcano Lord's fireballs
 proven | powers/magic enemies/hits | reflect_inside_the_same_at_the | 286 | more | tools/test_issue11.py reflect_inside --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 | A player far from the other one's Reflect takes no damage, or one inside the barrier still does [the same at the usual delay]
+proven | powers/magic down/getup | cure_reach | 79 | std | tools/test_i12_limits.py cure_reach --slot 59 --env KH2COOP_GOD=0 | Curaga doesn't reach the other player from as far as it should
 
 # powers/summons
 proven | powers/summons down/companions basics/rooms | summon_sync | 84 | std | tools/test_extra_copy.py summon_sync --slot 59 --by A --pick 2 | The other player's summon isn't there, stands still, or Donald and Goofy don't come back
@@ -383,6 +399,7 @@ standing | down/getup looks/models | costume_timeless_river | 110 | more | tools
 standing | down/getup looks/models | costume_halloween_town | 111 | more | tools/test_extra_copy.py costume --slot 21 --need "B:downed: getting up with HP" | In a world where Sora looks different, a downed player never gets up (a T-pose shows only in the pictures) [Halloween Town]
 standing | down/getup looks/models | costume_christmas_town | 114 | more | tools/test_extra_copy.py costume --slot 22 --need "B:downed: getting up with HP" | In a world where Sora looks different, a downed player never gets up (a T-pose shows only in the pictures) [Christmas Town]
 standing | down/getup looks/models | costume_space_paranoids | 116 | more | tools/test_extra_copy.py costume --slot 25 --need "B:downed: getting up with HP" | In a world where Sora looks different, a downed player never gets up (a T-pose shows only in the pictures) [Space Paranoids]
+proven | down/getup | dash_down | 67 | std | tools/test_i12_holds.py dash_down --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8 | A player knocked out while dashing slides on, and can't walk after getting up
 
 # down/held
 standing | down/held bosses/phases | oogie_down | 98 | std | tools/test_extra_copy.py oogie_down --slot 22 | Oogie Boogie stops throwing for good after the Client goes down near him
@@ -676,6 +693,8 @@ waiting | looks/effects enemies/hits | hit_fx_the_twin_lords | 103 | more | tool
 looks | looks/effects powers/limits | duck_wall_client_casts_room_0225 | 117 | more | tools/test_issue11b.py duck_wall --slot 59 --warp 2,25 --by B --env KH2COOP_ENEMY_GOD=1 | Duck Flare's rockets and bursts show through a wall for the player behind it [Client casts, room 02/25]
 looks | looks/effects powers/limits | duck_wall_host_casts_pride_rock | 119 | more | tools/test_issue11b.py duck_wall --slot 59 --warp 10,C --by A --env KH2COOP_ENEMY_GOD=1 | Duck Flare's rockets and bursts show through a wall for the player behind it [Host casts, Pride Rock side 10/0C]
 looks | looks/effects powers/limits | duck_wall_client_casts_100c | 120 | more | tools/test_issue11b.py duck_wall --slot 59 --warp 10,C --by B --env KH2COOP_ENEMY_GOD=1 | Duck Flare's rockets and bursts show through a wall for the player behind it [Client casts, 10/0C]
+proven | looks/effects bosses/arena | white_both | 79 | std | tools/test_i12_bosses.py white_both --pick 0 --env KH2COOP_TRAP_LOG=1 | The screen doesn't turn white for the Client when Xigbar changes the arena
+proven | looks/effects bosses/arena | white_both_zexion | 92 | more | tools/test_i12_bosses.py white_both --pick 1 --env KH2COOP_TRAP_LOG=1 | The screen doesn't turn white for the Client in Zexion's big move
 
 # looks/hud
 proven | looks/hud down/companions | companion_gauge | 68 | std | tools/test_extra_copy.py companion_gauge | Donald's and Goofy's HP bars on the Client's screen don't move when they are hurt or healed.
