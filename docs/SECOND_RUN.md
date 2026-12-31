@@ -16,6 +16,8 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] Both have the public `0.1.2`, build `00d08a49` (F3 shows it): it has all of the test zip's fixes and 1.530. Both send their logs before the Build.
 - [x] Both have the `0.1.3` test zip, build `d24abca3` (F3 shows it): the lines below that say 'the 0.1.3 test zip' need it, and it doesn't link with
   `0.1.2`. Both send their logs before the Build.
+- [ ] Both have the second `0.1.3` test zip, build `42dad414` (F3 shows it). Before the Build both run `Send logs.bat`; it doesn't link with `d24abca3`.
+- [ ] After playing, the new `Send logs.bat` makes a zip on the Desktop, with no Steam name or ID in it (both) (7.15, 7.14).
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
@@ -60,6 +62,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [x] A mission's or minigame's Retry / Quit menu waits for both picks (1.228, 1.240).
 - [ ] The other player opened a chest or broke a crate before you came in: it's open or gone for you too (5.34, 1.233).
 - [ ] A Gummi mission: Retry and Start take both along, also right after a drop (1.455, 1.435).
+- [ ] A Gummi mission starts for both at once behind the white light, also when one of you opens the Treasure List (Triangle) in the count-in; what one destroys is gone for the other (both) (5.64).
 - [ ] A Gummi boss dies: no crash for the Host (5.2d).
 - [ ] A Gummi mission with Teeny Ships on both ships: each of you sees the other's (5.2h).
 - [ ] An enemy that shows up late for the Client during a Limit, a Drive Form or a summon comes in after it: no crash (C) (1.463).
@@ -142,7 +145,7 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] Hades with Hercules, only if you play him again: Aura Spheres go away for both, and the Client's RC on one works (C) (1.533).
 - [ ] Only if one of you has Jackpot on and the other doesn't: with it, an enemy drops about half as many prizes again, whoever fought it; without it, the usual number (both) (1.532).
 
-### Since the `0.1.3` test zip of 2026-12-30: needs the next test zip
+### Since the `0.1.3` test zip of 2026-12-30: needs the second one, build `42dad414`
 - [ ] Pride Lands, the Client low and away from the Host: Donald's Cures heal the Client, up to three in a row (both) (1.542).
 - [ ] Donald casts the same spell two or three times in a row: on the Client's screen he moves for each one (C looks) (1.543).
 - [ ] Cerberus's matches with two different Keyblades: each keeps their own on both screens, in every match (both) (1.544).
@@ -168,7 +171,7 @@ From issue 12, only at the Data bosses or Final Xemnas:
   (both) (1.545, 1.555, 1.546).
 - [ ] Genie Jafar, only if you go back: Roll Up right after an attack goes on to Spin Burst (C) (1.564).
 - [ ] Zexion: the safe circle works for whoever is inside. Its shield rises as soon as one of you is in: come later, and you're shut out (both) (1.561). His white screen shows for the Client, Xigbar's too (C) (1.327).
-- [ ] Axel: his floor leaves the Client at 1 HP, and his RC is offered to one of you at a time (C) (1.550, 1.551).
+- [ ] Axel: his floor leaves the Client at 1 HP, and when you both press his RC, only the first press counts; the button may show for both (C) (1.550, 1.551).
 - [ ] Luxord: his arena change brings both along; the lock-on leaves cards that are gone (both) (1.554, 1.557).
 - [ ] Saix's claymores show as he throws them, Xigbar's shots until they land; Vexen's circle fills his bar for either of you (C looks) (1.553, 1.556, 1.232).
 

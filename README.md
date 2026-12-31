@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player (the Client, in the game's own messages) plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status: Alpha, version `0.1.2`.** Running second internal playthrough, now on an internal `0.1.3` test version: five more fixes, not released yet. Expect bugs, and save often.
+**Status: Alpha, version `0.1.2`.** Running second internal playthrough, now on an internal `0.1.3` test version: 31 more fixes, not released yet. Expect bugs, and save often.
 
 **[Download](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/releases)** · [Install and play](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [Videos](#videos)
 
@@ -115,8 +115,8 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | `TODO.md` items | Done | Built, not 2 PC tested | Open |
 |---|---|---|---|
 | P0 (blocks the start-to-finish run) | 90 | 15 | 0 |
-| P1 (changes what happens) | 277 | 112 | 20 |
-| P2 (looks or sounds, or rare) | 110 | 60 | 71 |
+| P1 (changes what happens) | 277 | 113 | 19 |
+| P2 (looks or sounds, or rare) | 110 | 61 | 74 |
 
 ### Route checklist
 ✅ played in co-op on two PCs · 🟡 partly · ⬜ not tried. Rows follow one single save file.
@@ -213,6 +213,7 @@ Third-party code: [MinHook](https://github.com/TsudaKageyu/minhook) (BSD-2-Claus
 - **[OpenKH](https://github.com/OpenKH/OpenKh)**: Panacea loads the mod's DLL and Mods Manager installs the mod (Roxas's rows through its object-table patch); its libraries read and write the game's models and tables in `tools/make_roxas`, and its documentation and file-format code (e.g., the event script layout) are used as references.
 - **[Expert595/kh2-multiplayer](https://github.com/Expert595/kh2-multiplayer)** and the KH2 Lua library: a few addresses used as leads.
 - **[Julumisan/kh-pc-save-transfer](https://github.com/Julumisan/kh-pc-save-transfer)** (MIT): recommended to the second player for moving the host's save between Steam accounts; not included in this repository.
+- **[A collection of save points for the PC version](https://www.reddit.com/r/KingdomHearts/comments/plwisw/ive_created_a_collection_of_save_points_pc/)**, shared on r/KingdomHearts: our test benches start from some of its saves; none are included in this repository.
 
 Kingdom Hearts and Kingdom Hearts II are the property of Square Enix and Disney. This is an unofficial fan project, not affiliated with or endorsed by them. The repository contains no game files; you need your own copy of the game.
 

@@ -51,16 +51,14 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 - **Genie Jafar:** No longer lets the Client go halfway through the RC when their connection is slow. <!-- 1.564 bench -->
 
 ## World Map and Gummi Ship
+- **Gummi missions:** Both flights now start at the same moment, behind the white light. Before, one of you could start seconds later (a Treasure List left open, every tip already read), and many enemies one of you destroyed stayed on the other's screen. <!-- 5.64 bench -->
 
 ## Other
 - **Mushroom XIII challenges:** If you accept and then walk away, your yes no longer counts: the challenge starts only with both of you near. <!-- 1.462 bench -->
-- **Send logs.bat:** Rewritten without PowerShell. Windows Defender blocked the 0.1.2 zip for a player, probably because of it. It now takes the logs of the last 24 hours. <!-- 7.14 this PC, made-up folders -->
+- **Send logs.bat:** Rewritten without PowerShell. Windows Defender blocked the 0.1.2 zip for a player, probably because of it. It now takes the logs of the last 24 hours, and takes out Steam names and IDs, Windows user names and IP addresses. <!-- 7.14, 7.15 this PC, real logs -->
 - **The other player's portrait:** No longer plays the hurt animation when it appears after a load, and slides in with the rest of the HUD. <!-- 3.51, 3.52 bench -->
 - **The Host's menus after a restart:** When the Host's game restarts and they rejoin, their Start menu pauses the Client again. <!-- 6.23 bench -->
 - **Two players on one spot:** No longer push each other across the room. <!-- 1.559 bench -->
-
-## Known issue
-- **Gummi missions:** Can still start a second or two later for the Client. Some enemies the Host destroys then stay on the Client's screen. <!-- 5.64 -->
 
 ## Update, on both PCs
 1. Copy any logs you still need: a Build deletes them. Without Steam, also note your `PEER`, `LOCAL_IP` and `JOIN_CODE` lines: the update replaces them.
@@ -71,6 +69,6 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 
 First time here? Follow the **[full guide](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer#install-and-play)**.
 
-This is still an **Alpha**: expect bugs and save often. Found one? Open an [issue](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/issues) with the room, who was the Host, and the build number. Don't post the logs zip in public: it holds both players' Steam names and IDs.
+This is still an **Alpha**: expect bugs and save often. Found one? Open an [issue](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/issues) with the room, who was the Host, the build number, and the zip that this version's `Send logs.bat` makes. Post only that zip, not the logs themselves: they hold both players' Steam names and IDs.
 
 <sub>SHA-256 of KH2-Coop.zip: `{SHA256}`</sub>

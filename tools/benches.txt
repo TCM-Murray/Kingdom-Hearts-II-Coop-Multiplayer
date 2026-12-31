@@ -628,6 +628,8 @@ proven | gummi/flight | gummi_big_enemy | 300 | std | tools/test_gummi_flight.py
 proven | gummi/flight basics/pause | gummi_pause | 300 | std | tools/test_gummi_flight.py pause | A pause in a flight stops one player only, or one can never leave it
 standing | gummi/flight | gummi_main | 545 | std | tools/test_gummi_flight.py main | The two flights start apart, or a pause, Retry or the end list leaves one player behind
 proven | gummi/flight | gummi_boss_end | 343 | std | tools/test_gummi_start.py gummi_boss_end --slot 93 --env KH2COOP_GUMMI_SHIP_TEST=1 | A Gummi boss is shot down in one game and flies on in the other
+proven | gummi/flight | gummi_late_start | 450 | std | tools/test_gummi_start.py gummi_late_start --slot 93 --env KH2COOP_GUMMI_SHIP_TEST=1 | A Gummi mission starts later for one player who looked at the Treasure List, and kills then don't count in the other game
+proven | gummi/flight | gummi_no_tips_start | 305 | std | tools/test_gummi_start.py gummi_late_start --slot 93 --env KH2COOP_GUMMI_SHIP_TEST=1 --case notips | A Gummi mission starts apart when one or both players have read every tip
 proven | gummi/flight | gummi_treasure | 180 | more | tools/test_gummi_flight.py treasure | A treasure in a flight reaches one player only
 standing | gummi/flight | gummi_weapons | 180 | more | tools/test_gummi_flight.py weapons | The other player's lasers or shots are missing
 standing | gummi/flight down/getup | gummi_down | 240 | more | tools/test_gummi_flight.py down | A ship that goes down leaves the other player stuck

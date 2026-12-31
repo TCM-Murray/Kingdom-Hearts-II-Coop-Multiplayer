@@ -21,6 +21,8 @@ LIST_OPEN = 0x72C751  # u8: the mission's Treasure List is open (Ghidra 2026-12-
 LIST_S, SILENT_MS, STROKES = 3.8, 1800, 5  # a list open past the count-in's first 2 s holds it: this gives ~1.8 s
 TIPS_SEEN = 0x9BA868  # 8 bytes, the save's last: a bit for each 'Gummi Battle Tip' shown (Ghidra 2026-12-30: exe+0x2C7E20 / 0x2C7E70)
 HOWS = ("together", "Client's list", "together", "Host's list") * 2  # the first four have two of each kind
+NO_TIPS = ("together", "no tips, Host skips", "only the Host has a tip", "no tips, Client skips", "only the Client has a tip")
+MAX_GAP_MS = 300
 ROUTE, BIG_SHIP, LEFT_HP = 5, 0x835, 1000  # Mission 1's 30000 HP ship, ~155 s in; two players shot it down on 2026-12-29
 KIND_HP, KIND_FLAGS = 0x450, 0x470         # i32; u32, bit 0 = going down
 
@@ -69,9 +71,39 @@ def treasure_list(c, m, copies):
         raise bench.Failed(f"SETUP FAILURE: Triangle didn't close the {NAME[c.name]}'s Treasure List again")
 
 
-def start(how, first, second, copies):
+def no_tips_start(how, copies, m):
+    """No tips window for at least one player: nothing used to hold the two starts together then."""
+    c = copies[how.startswith("only the Client") or how.endswith("Client skips")]
+    if how.startswith("only"):
+        time.sleep(2)
+        press = lambda: any(gf.logged(c, m[c.name], s) for s in ("our press at the tips is held", "both pressed at the tips"))
+        gf.press_until(c, press, "a press at the tips", copies)
+        return
+    for _ in range(4):  # Cross skips the count-in's first 2 s when there was no tips window
+        gummi.tap(c, "cross", 0.2)
+
+
+def both_fly(copies, m, seconds, n):
+    """Waits for both flights; a picture of the first one held behind the white light."""
+    shot, end = False, time.time() + seconds
+    while not all(began(c, m) for c in copies):
+        if time.time() > end or any(c.crash or not c.alive() for c in copies):
+            raise bench.Failed(f"both flights never began within {seconds} s ({gf.row(copies[0])}; {gf.row(copies[1])})")
+        held = next((c for c in copies if gf.logged(c, m[c.name], "we are at the white light")), None)
+        if held and not shot:
+            shot = True
+            time.sleep(0.3)
+            bench.screenshot(held.hwnd, os.path.join(ROOT, "build", "bench", "extra_copy", f"gummi_white_{i11.CASE or 'list'}_{n}_{held.name}.png"))
+        time.sleep(0.05)
+
+
+def start(how, first, second, copies, n=0):
     """Both press Cross at the tips, `first` first. The gap between the two flights' beginning in ms, + = the Client later; each count-in."""
     m = gummi.marks(copies)
+    if "tip" in how:
+        no_tips_start(how, copies, m)
+        both_fly(copies, m, 45, n)
+        return round((began(copies[1], m) - began(copies[0], m)) * 1000), {"A": 0.0, "B": 0.0}
     gf.press_until(first, lambda: gf.logged(first, m[first.name], "our press at the tips is held"), "the tips' hold", copies)
     time.sleep(1)
     if how == "silence":
@@ -79,7 +111,7 @@ def start(how, first, second, copies):
     gf.press_until(second, lambda: gf.logged(second, m[second.name], "both pressed at the tips"), "both pressed", copies, gap=0.1)
     if how.endswith("list"):
         treasure_list(copies[how[0] == "C"], m, copies)
-    bench.wait("both flights to begin", lambda: all(began(c, m) for c in copies), 20, copies, step=0.1)
+    both_fly(copies, m, 20, n)
     return round((began(copies[1], m) - began(copies[0], m)) * 1000), {c.name: count_in(c, m) for c in copies}
 
 
@@ -97,11 +129,12 @@ def gummi_late_start(copies, a, out):
     shoot for about 20 s. In four of the starts one player looks at the mission's Treasure List (Triangle) during the count-in, as
     anyone may: his flight then begins about 1.8 s after the other's. The table gives, for each start, how much later the Client's
     flight began and how many of each player's kills counted in the other's game.
-    PASS: every kill counts in both games, in every start, and the four lists did hold a count-in. It ends after four starts if kills
-    are missing by then.  --case late: three starts in which the Client's game hears 1.8 s late
+    PASS: both flights begin within 0.3 s of each other and every kill counts in both games, in every start, and the four lists did hold a count-in. It ends after four starts if kills
+    are missing by then.  --case notips: five starts, four of them with no tips left for one player or both (their save has shown every
+    tip): no tips window holds those two starts together.  --case late: three starts in which the Client's game hears 1.8 s late
     that the Host is ready; it must FAIL with a gap over 1 s and Host's kills missing in the Client's game."""
     host, friend = copies
-    late = i11.CASE == "late"
+    late, notips = i11.CASE == "late", i11.CASE == "notips"
     load_both(copies, a.slot, a.room)
     label(copies, a, "FORCED FAILURE CASE: the Client's game hears 1.8 s late that the Host is ready" if late else "normal run")
     setup(gummi.enter, copies)
@@ -109,20 +142,21 @@ def gummi_late_start(copies, a, out):
     was, gaps, few, missed, quick, held = {"A": (0, 0), "B": (0, 0)}, [], [], [0, 0], {"A": 99.0, "B": 99.0}, []
     out.append("  start | how | Client's flight began | Host's kills, counted in the Client's game | Client's kills, counted in the Host's game")
     end, tips = time.time() + 600, {c.name: read_u(c, c.game.base + TIPS_SEEN, 8) for c in copies}
-    for n, how in enumerate(("silence",) * 3 if late else HOWS, 1):
+    for n, how in enumerate(("silence",) * 3 if late else NO_TIPS if notips else HOWS, 1):
         first, second = (friend, host) if late or n % 2 else (host, friend)
         if time.time() > end or n > 4 and any(missed):
             out.append(f"  stopped after {n - 1} starts: {'the kills missing are the result' if any(missed) else '10 minutes'}")
             break
         if n > 1:
             for c in copies:  # each flight uses up one tip; with none left there is no tips window and nothing holds the start
-                write_mem(c, c.game.base + TIPS_SEEN, tips[c.name].to_bytes(8, "little"))
+                none = how.startswith("no tips") or how.startswith("only") and NAME[c.name] not in how
+                write_mem(c, c.game.base + TIPS_SEEN, b"\xff" * 8 if none else tips[c.name].to_bytes(8, "little"))
             setup(gf.scene_pause_retry, first, second, copies)
-        gap, took = start(how, first, second, copies)
+        gap, took = start(how, first, second, copies, n)
         gaps.append(gap)
         if how == "together":
             quick = {k: min(quick[k], took[k]) for k in "AB"}
-        elif not late:
+        elif not late and not notips:
             held.append(("A" if how[0] == "H" else "B", took))
         for _ in range(STROKES):
             bench.both(lambda c: c.game.pad.run(gf.FIRE_TAPS), copies)
@@ -145,11 +179,13 @@ def gummi_late_start(copies, a, out):
     if late and max(gaps) < 500:
         out.append("SETUP FAILURE: the silence didn't make the Client's flight late: this version starts them together all the same")
         return False
-    good = not any(missed)
-    out.append(f"PASS rule: every kill counts in both games: {'right' if good else 'WRONG'} (missing in the Client's game: {missed[0]} of the Host's; "
+    apart = max(map(abs, gaps))
+    good = not any(missed) and apart <= MAX_GAP_MS
+    out.append(f"PASS rule: both flights begin within {MAX_GAP_MS} ms: {'right' if apart <= MAX_GAP_MS else 'WRONG'} (the most: {apart} ms)")
+    out.append(f"PASS rule: every kill counts in both games: {'WRONG' if any(missed) else 'right'} (missing in the Client's game: {missed[0]} of the Host's; "
                f"in the Host's game: {missed[1]} of the Client's)")
     longer = [round(took[k] - quick[k], 1) for k, took in held]
-    if good and not late and (len(longer) < 4 or min(longer) < 1):  # his own count-in, not the gap: a fix may make the other wait too
+    if good and not late and not notips and (len(longer) < 4 or min(longer) < 1):  # his own count-in, not the gap: a fix may make the other wait too
         out.append(f"SETUP FAILURE: a Treasure List didn't hold its player's count-in ({longer} s longer than the quickest, wanted 1 or more in 4 starts): no late start tested")
         return False
     return good
