@@ -5,17 +5,26 @@
 Each player is hit once by Dusks (fx_room, god mode), then both go to another world and back, four loads. PASS = no hit event on the other
 player's gauge within 2 s of its first show, in both games. The old version plays one on most loads. Pictures: each game 0.3 s after the show.
 """
-import os, sys, time
+import os, struct, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import test_extra_copy as t  # noqa: E402
 import test_issue11 as i11  # noqa: E402
-from test_extra_copy import actor_pos, bench, find  # noqa: E402
+from test_extra_copy import actor_pos, bench, find, peek, read_u  # noqa: E402
 from test_run_1230 import NAME, alive_or_fail, setup  # noqa: E402
 
 HIT, SHOWN = "the other Sora's gauge played hit event", "shown in the third gauge"
 ROOMS = ((0x07, 0x00), (0x04, 0x06), (0x05, 0x0B), (0x04, 0x06))
+
+
+def donald(c):
+    """(his MP, the most, what is left of his recharge) in this game, or None."""
+    act = bench.actor_by_model(c, "P_EX020")
+    if not act:
+        return None
+    s = read_u(c, act + 0x5C0, 8)
+    return read_u(c, s + 0x180), read_u(c, s + 0x184), round(struct.unpack("<f", peek.read(c.game.h, s + 0x1BC, 4))[0])
 
 
 def hud_load(copies, a, out):
@@ -45,6 +54,7 @@ def hud_load(copies, a, out):
         setup(f"both portraits up in {room[0]:02X}/{room[1]:02X}", shown, 90, copies)
         time.sleep(3)
         alive_or_fail(copies)
+        out.append(f"load {n}: Donald's MP, the most, his recharge left: Host {donald(copies[0])}, Client {donald(copies[1])}")
         for c in copies:
             lines = c.since(marks[c.name])
             shows, hits = [i11.at(l) for l in find(lines, SHOWN)], [i11.at(l) for l in find(lines, HIT)]

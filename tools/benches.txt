@@ -131,6 +131,8 @@ proven | rc/shared rc/follow link/lag | double_jump_both_jump_at_the | 182 | mor
 proven | rc/shared rc/follow link/lag | double_jump_the_same_slow_link | 183 | more | tools/test_issue11b.py double_jump --slot 59 --env KH2COOP_INTERP_MS=50 --env KH2COOP_NET_SIM=100,45,0.5,256 | At Xaldin the Client's Jump button vanishes, or one player's Jump blocks the other's [the same, slow link with loss]
 proven | rc/shared rc/follow link/lag | double_jump_both_at_once_slow | 185 | more | tools/test_issue11b.py double_jump --case both --slot 59 --env KH2COOP_INTERP_MS=50 --env KH2COOP_NET_SIM=100,45,0.5,256 | At Xaldin the Client's Jump button vanishes, or one player's Jump blocks the other's [both at once, slow link with loss]
 standing | rc/shared rc/grabs bosses/phases | groundshaker_the_fendoff_is_lost | 227 | more | tools/test_extra_copy.py groundshaker --slot 90 --gs fend-lose --need "A:grab sync: B_LK120 grabs" | Groundshaker's grab or the climb up its leg breaks for one of the players [the fend-off is lost]
+proven | rc/shared | mushroom_far_client | 74 | std | tools/test_i12_picks.py mushroom_far --slot 59 --by B | A Mushroom XIII challenge starts though the Client, who accepted first, has walked off
+proven | rc/shared | mushroom_far_host | 74 | more | tools/test_i12_picks.py mushroom_far --slot 59 --by A | A Mushroom XIII challenge starts though the Host, who accepted first, has walked off
 
 # rc/single
 proven | rc/single rc/follow rc/grabs | rc_lords | 83 | std | tools/test_extra_copy.py rc_lords | The Client's RC at the Twin Lords' start does nothing, runs twice, or its throw never comes
@@ -215,7 +217,7 @@ proven | bosses/phases rc/shared down/held | xend_data_xemnas | 258 | more | too
 proven | bosses/phases rc/shared down/held | xend_the_client_down_until | 318 | more | tools/test_extra_copy.py xend --friend-down --env KH2COOP_GOD=0 | Final Xemnas's last move or shared RC starts in one game only and the fight never ends [the Client down until the move]
 proven | bosses/phases rc/shared down/held | xend_only_the_host_attacks | 410 | more | tools/test_extra_copy.py xend --host-only | Final Xemnas's last move or shared RC starts in one game only and the fight never ends [only the Host attacks]
 waiting | bosses/phases story/scenes | last_hit_both_fight | 69 | more | tools/test_extra_copy.py last_hit --pick 2 | After a fight each game's victory camera films another fighter [both fight]
-waiting | bosses/phases powers/limits rc/shared | laser_limit | 174 | std | tools/test_i12_limits.py laser_limit --slot 45 --env KH2COOP_TRAP_LOG=1 | Final Xemnas's laser dome starts wrong for the Client after a Limit, then comes twice
+proven | bosses/phases powers/limits rc/shared | laser_limit | 174 | std | tools/test_i12_limits.py laser_limit --slot 45 --env KH2COOP_TRAP_LOG=1 | Final Xemnas's laser dome starts wrong for the Client after a Limit, then comes twice
 
 # bosses/targets
 proven | bosses/targets down/held | xemnas_down | 143 | std | tools/test_extra_copy.py xemnas_down | With the Host down, Final Xemnas goes for the Client's double in the Host's game and it crashes
@@ -299,6 +301,8 @@ proven | powers/magic enemies/hits | reflect_inside | 285 | std | tools/test_iss
 standing | powers/magic enemies/hits | reflect_lords | 170 | std | tools/test_extra_copy.py reflect_lords | The Client's Reflect doesn't burst on the Volcano Lord's fireballs
 proven | powers/magic enemies/hits | reflect_inside_the_same_at_the | 286 | more | tools/test_issue11.py reflect_inside --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 | A player far from the other one's Reflect takes no damage, or one inside the barrier still does [the same at the usual delay]
 proven | powers/magic down/getup | cure_reach | 79 | std | tools/test_i12_limits.py cure_reach --slot 59 --env KH2COOP_GOD=0 | Curaga doesn't reach the other player from as far as it should
+proven | powers/magic | down_mp_client | 70 | std | tools/test_i12_picks.py down_mp --by B --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8 | The Client's MP goes on refilling while they are knocked out, or an Ether's part is lost
+proven | powers/magic | down_mp_host | 70 | more | tools/test_i12_picks.py down_mp --by A --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8 | The Host's MP goes on refilling while they are knocked out, or an Ether's part is lost
 
 # powers/summons
 proven | powers/summons down/companions basics/rooms | summon_sync | 84 | std | tools/test_extra_copy.py summon_sync --slot 59 --by A --pick 2 | The other player's summon isn't there, stands still, or Donald and Goofy don't come back
@@ -705,6 +709,7 @@ waiting | looks/hud | hud_hits | 268 | std | tools/test_extra_copy.py hud_hits -
 proven | looks/hud powers/forms | hud_another_form_late_save | 116 | more | tools/test_extra_copy.py hud --slot 59 --by B --pick 1 | The other player's gauge is missing, or sits in the wrong place after a Drive Form. [another form, late save, the Client]
 proven | looks/hud powers/forms | hud_another_form_late_save2 | 116 | more | tools/test_extra_copy.py hud --slot 59 --pick 4 | The other player's gauge is missing, or sits in the wrong place after a Drive Form. [another form, late save, the Host]
 proven | looks/hud powers/forms | hud_the_client_changes_form | 121 | more | tools/test_extra_copy.py hud --by B | The other player's gauge is missing, or sits in the wrong place after a Drive Form. [the Client changes form]
+proven | looks/hud | hud_load | 102 | std | tools/test_hud_load.py hud_load --slot 59 | The other player's portrait plays its hurt animation as it appears after a load
 
 # looks/models
 proven | looks/models powers/forms items/gear basics/rooms | twin_area | 176 | std | tools/test_extra_copy.py twin_area --slot 59 | The Client turns back into Sora instead of Roxas after a Drive, Keyblade or room change

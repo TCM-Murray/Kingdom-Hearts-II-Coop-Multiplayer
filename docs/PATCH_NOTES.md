@@ -20,6 +20,7 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 ## Crashes and freezes
 - **A summon and the other player's Limit:** A Limit used from Limit Form no longer sends the other player's summon away. Before, the summoner stayed frozen for good, or their game crashed when the summon ended. It also crashed when the Limit ended just as the summon was leaving. <!-- 1.534 bench -->
 - **Mickey's rescue:** No longer crashes the game of the player he didn't come for, when one of you went down some seconds after the other. <!-- 1.535 bench -->
+- **Final Xemnas's laser attack:** When it comes right after the Client's Limit, it no longer starts wrong in their game. It then came a second time, and their game crashed. <!-- 1.545 bench: the wrong start; the crash itself not seen there -->
 - **Solo Trinity:** Pressed at the moment Donald and Goofy come back from the other player's Drive Form, it no longer causes an error in the game. The press is dropped, and you can use another Limit. <!-- 1.546 bench -->
 - **Knocked out while dashing:** You no longer slide on along the ground, and you can walk again right after getting up. <!-- 1.548 bench -->
 
@@ -45,9 +46,13 @@ The text for the next GitHub release, kept ready to post. `0.1.2` went out on 20
 - **Data Vexen:** His circle now follows the player he goes for, so his gauge fills as it does alone. <!-- 1.232 bench -->
 - **Data Xigbar and Zexion:** The white screens of their big moves now show for the Client too. <!-- 1.327 bench -->
 
+- **Data Zexion:** The safe circle of his big move now protects either player. Before, only the one he was going for could raise the shield. <!-- 1.561 bench -->
+- **MP while knocked out:** Your MP no longer refills while you're down. It goes on once you're up, and an Ether from the other player still counts. <!-- 1.560 bench -->
+
 ## World Map and Gummi Ship
 
 ## Other
+- **Mushroom XIII challenges:** If you accept and then walk away, your yes no longer counts: the challenge starts only with both of you near. <!-- 1.462 bench -->
 - **Send logs.bat:** Rewritten without PowerShell. Windows Defender blocked the 0.1.2 zip for a player, probably because of it. It now takes the logs of the last 24 hours. <!-- 7.14 this PC, made-up folders -->
 - **The other player's portrait:** No longer plays the hurt animation when it appears after a load. <!-- 3.51 bench -->
 - **The Host's menus after a restart:** When the Host's game restarts and they rejoin, their Start menu pauses the Client again. <!-- 6.23 bench -->

@@ -1116,6 +1116,7 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1676 | 1/153 `trap_obj_reset_pos` sets bit 0x200000 of `actor+0x120` and writes the place at `+0x670`. | two-PC run, Host script call log, four calls | 2026-12-27 |
 | F1690 | 1/250 `trap_status_set_lockon_ratio(ratio)` is called by 13 object scripts. In Barbossa's fight `B_CA000` sets 0.3 at its start and `B_CA010` sets 1 as it dies; Genie Jafar `B_AL020` sets 0.8, 3 and 0.8. The Client never got `B_CA010`'s 1 or the 3: our DLL doesn't send this call. | Host and Client script call logs of both fights; a scan of all .mdlx scripts | 2026-12-27 |
 | F1696 | f32 `exe+0x2A1141C` is the lock-on ratio, f32 `exe+0x2A11420` the range (1500 at ratio 1). Barbossa's fight sets the ratio to 0.3 and back to 1; Genie Jafar's `atk_black_storm` sets 3 for about 22 s, else 0.8. With 1/250 sent to it, the Client's followed the Host's within 0.1 s. | two-copy bench, Barbossa and Genie Jafar | 2026-12-28 |
+| F1815 | 1/147 `trap_obj_pos` (`exe+0x42B7B0`) answers a handle to the scratch vector `exe+0x756B48`, which other vector calls share (F1399). Writing another place there right after the call changes what the script reads. | two-copy bench, Data Zexion's circle | 2026-12-31 |
 
 ### Hits, damage, spells and stats
 
@@ -2184,6 +2185,9 @@ One row per finding (a game rule, structure or behaviour confirmed on this build
 | F1780 | An enemy that hangs from another keeps its offset from it at `+0x670`; the attach sets it to 0. For Oogie and Armored Xemnas (`B_EX260`) it stays 0; the Undead Pirate's `B_CA060`, on bone 49 of `B_CA030`, reads (-10, 0, 10). A room place written there moves it by that much. | two-copy bench, Oogie and Armored Xemnas; Client's log, pirates | 2026-12-29 |
 | F1809 | Vexen's circle goes after the player he had as he made it; his bar fills only while his player of now stands in it. Once he changes player the circle stays with the old one and nothing fills. | two-copy bench vexen_circle, both versions | 2026-12-31 |
 | F1810 | Two bosses white the screen out with nobody held (`func_screen_whiteout`, 0/31): Data Xigbar over 10 frames as his arena comes back, Zexion over 60 at the end of his big move. | two-copy bench white_both, trap log | 2026-12-31 |
+| F1813 | Data Zexion's script shows his real circle with effect 35 (1/22) at (-300, 500), (-300, -500) or (600, 0), then asks 1/147 for his own player's place each frame. Within 300 of it in time (F1814), the room's shield piece rises (1/37, 6 to 8) and nobody inside is hit. | two-copy bench, script calls logged, either player inside | 2026-12-31 |
+| F1814 | Data Zexion counts the time for his circle with 1/39 `trap_obj_unit_arg(him, 2)` = 1 and 0/3 `trap_frametime`: about 40 frames. 2/67 `trap_attack_new_combo_group` then starts the meteors, for about 5 s. Answering 0 to his 0/3 makes the count wait. | two-copy bench, script calls logged | 2026-12-31 |
+| F1816 | Data Zexion's raised shield (room piece 6, 7 or 8, 1/37) is a wall for players, about 350 around its centre: a player who ran at it stopped at 351, and one already inside stays in. | two-copy bench, one run | 2026-12-31 |
 
 ### Rooms, loading and missions
 
@@ -3107,6 +3111,7 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Which sheet bit an ability sets:** (L2629): ability bit b (item row `+4` in `03system.bin`) is bit b & 31 of the u32 at sheet `+0x1D0 + (b >> 5) * 4`: Guard 1, Upper Slash 18, Slapshot 90 to Retaliating Slash 101, Combo Master 173, Flash Step 177, Aerial Dive 178, Magnet Burst 179, Vicinity Break 180. Source: Ghidra `exe+0x401730`, `03system.bin`, 2026-12-30; bench `abil_attacks` switched most of them this way. To verify: each bit alone.
 - **The combo's numbers:** (L2630): sheet u8 `+0x200` is the ground combo's length and `+0x201` the air one's (3; Combo Plus and Air Combo Plus add 1), `+0x202` the finishers in a row (1), i16 `+0x226` Berserk Charge's strength. Source: Ghidra `exe+0x401730`, 2026-12-30. To verify: read them with each ability on.
 - **How the game picks Sora's attack:** (L2631): the first usable row of `ptya` (`00battle.bin`) wins, by the target's distance and angle (`exe+0x4027F0`): Slapshot 0-120, Dodge Slash 120-240, Flash Step 120-400, Slide Dash 180-650, Vicinity Break an enemy within 300 behind, Aerial Sweep and Dive a target 110 or more above. Source: that file and Ghidra, 2026-12-30. To verify: swings at each distance.
+- **An Ether during the MP recharge:** (L2650): the MP add `exe+0x3C0CD0` (`exe+0x3D3CF0`, `exe+0x3C0890`) gives no MP while `sheet+0x1C0` is above 0: it takes MP x 12.0 off what is left (`+0x1BC`). The 12.0 is the f32 at `+0x7C` of `03system.bin`'s `sstm`. Source: Ghidra, 2026-12-31. To verify: one Ether used during a recharge, the float read before and after.
 
 ### RCs and grabs
 
@@ -3499,9 +3504,10 @@ Not yet verified on this build (Ghidra, a crash, another project): the claim, it
 - **Final Xemnas's laser dome started twice crashes:** (L2639): each 8/3 (`exe+0x538730`) makes a task on the one record at `*(exe+0x2B59250)`; the first task that ends clears it (`exe+0x538620`), the other reads 0 + 0xDE0 at `exe+0x538404`. Source: two-PC Client log (issue 12), Ghidra, 2026-12-30. To verify: a bench that starts it twice.
 - **Axel's burning floor and his Overtaker:** (L2642): his floor takes 1 HP at a time and never the last one; the first RC's own hit turns Overtaker's offer on, any other hit on him turns it off. Source: his script decoded, two-PC Client log (issue 12), 2026-12-30. To verify: script calls logged in a bench.
 - **Whom Vexen's circle and bar follow:** (L2643): Confirmed: see F1809.
-- **Zexion's safe spot:** (L2644): his saved player must be within 300 of it for a check at 60 frames (40 in one variant). Source: his script decoded, 2026-12-30. To verify: a bench that stands either player there.
+- **Zexion's safe spot:** (L2644): Confirmed: the three places, the reach of 300 and the Data fight's 40 frames, see F1813, F1814. Lead: the Absent Silhouette's count is 60 frames (his 1/39 answer isn't 1). Source: his script decoded, 2026-12-30. To verify: the same bench in the Absent Silhouette.
 - **White-outs outside a grab:** (L2645): Confirmed: both white-outs, see F1810. Lead: Xigbar also whites out over 60 frames before his arena comes back when it isn't hits that end it; Zexion whites in over 20. Source: their scripts decoded, 2026-12-30. To verify: script calls logged in both cases.
 - **Luxord's gauge per hit:** (L2646): a hit on a player costs damage / 40 of 100, a hit on him damage / 30 (0.404 for 16 damage in one Host log). Source: script, kept 0.1.0 Host log, 2026-12-30. To verify: the gauge read in `luxord_cards`.
+- **Zexion's shield is a wall:** (L2651): Confirmed: see F1816.
 
 ### Rooms, loading and missions
 

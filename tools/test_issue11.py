@@ -12,6 +12,7 @@ import test_extra_copy as t  # noqa: E402
 import test_new_game as ng  # noqa: E402
 import test_roles as roles  # noqa: E402
 from test_extra_copy import bench, copies_made, f3, find, head, load_both, OUT, peek, read_u, scene  # noqa: E402
+from vpad import buttons  # noqa: E402
 
 CASE = ""  # --case <name>: which round (test_extra_copy's --what has a fixed list)
 if "--case" in sys.argv:

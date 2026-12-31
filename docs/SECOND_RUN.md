@@ -147,6 +147,27 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] Donald casts the same spell two or three times in a row: on the Client's screen he moves for each one (C looks) (1.543).
 - [ ] Cerberus's matches with two different Keyblades: each keeps their own on both screens, in every match (both) (1.544).
 
+From issue 12, anywhere:
+- [ ] A Cure from the other player that reaches you also heals you, Cura and Curaga from farther away (both) (1.549).
+- [ ] Knocked out in the middle of a dash: you don't slide on, and you can walk right after getting up (both) (1.548).
+- [ ] Knocked out while your MP recharges: it stands still, and goes on once you're up. An Ether from the other one still helps (both) (1.560).
+- [ ] A boss goes back to the Host when the Host is nearer (both) (1.552). Pausing while he holds the Client doesn't let them go (C) (1.547).
+- [ ] After a room change, the other player's portrait doesn't play its hurt animation; when they do get hit, their bar shows the red part (both) (3.51, 3.48).
+- [ ] Both of you standing on the very same spot, still: nobody slides away (both) (1.559).
+- [ ] Bosses start their lines from the first word on the Client's screen (C listens) (1.558).
+- [ ] Only if the Host has to restart: once back, their Start menu pauses the Client too (6.23).
+- [ ] The beam to the Simulated Twilight Town waits for both (C uses it first) (5.65).
+- [ ] The Twilight Thorn: Roxas is there again after his RCs, also after a pause in the last one (both) (1.563).
+- [ ] A Mushroom XIII challenge: one accepts and walks off, then the other accepts: it doesn't start until both are near it (both) (1.462).
+
+From issue 12, only at the Data bosses or Final Xemnas:
+- [ ] Final Xemnas: use a Limit during his laser dome, no crash; Session keeps its Triangle; solo Trinity as the other one's form ends starts or is refused, no freeze
+  (both) (1.545, 1.555, 1.546).
+- [ ] Zexion: the safe circle works for whoever is inside, also with one of you a step behind (both) (1.561). His white screen shows for the Client, Xigbar's too (C) (1.327).
+- [ ] Axel: his floor leaves the Client at 1 HP, and his RC is offered to one of you at a time (C) (1.550, 1.551).
+- [ ] Luxord: his arena change brings both along; the lock-on leaves cards that are gone (both) (1.554, 1.557).
+- [ ] Saix's claymores show as he throws them, Xigbar's shots until they land; Vexen's circle fills his bar for either of you (C looks) (1.553, 1.556, 1.232).
+
 ## Already played in this run
 No need to go back, and part of it was fixed after you passed: tick it if you remember it working, or say so if it didn't.
 
