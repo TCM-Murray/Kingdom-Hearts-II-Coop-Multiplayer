@@ -19,6 +19,11 @@ the other player's copy, playing the move that goes with the copy's.
 A skateboard for each player in every room (TODO 1.578; until 2027-01-01 one board, first come: 1.268). Timeless River (0D/01), both
 orders: one rides, the other can't get on the board under them but can on their own, both skate, one gets off and on again. With
 --warp (hex: world,room,map program,battle,event): both ride in that room, then a room change takes them off in mid-ride.
+
+    py tools/test_light_cycle.py board_hits --slot 59 --by B|A     --by: who rides
+
+A skateboard's trick hits enemies, by an attack of the board's own. Agrabah 07/00, no companions, three Dusks with 2,000 HP: the
+rider does tricks beside them (not save 17: its summon keeps new enemies out). PASS = the Host's Dusks take at least 3 of those hits, and not more than the rider's game landed.
 """
 import collections, os, struct, sys, threading, time
 
@@ -26,6 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import peek  # noqa: E402
 import test_extra_copy as t  # noqa: E402
+import test_abilities as ab  # noqa: E402
 import test_issue11 as i11  # noqa: E402
 from test_extra_copy import bench, load_both  # noqa: E402
 
@@ -403,7 +409,8 @@ def board_share(copies, a, out):
         # the first one on again, the other one and their own board far from there (more than 500: the search for a capture's source)
         at = own_board(first) or first.game.sora()[:3]
         far = max((home[other.name], free or home[other.name]), key=lambda q: (q[0] - at[0]) ** 2 + (q[2] - at[2]) ** 2)
-        put(other, far)
+        k = max(1.0, 1500 / max(1.0, ((far[0] - at[0]) ** 2 + (far[2] - at[2]) ** 2) ** 0.5))  # 1,500 away at least, or the ground nearest to that
+        put(other, (at[0] + (far[0] - at[0]) * k, far[1], at[2] + (far[2] - at[2]) * k))
         on, still = hop_on(first, home[first.name]), rides(other)
         time.sleep(1.5)
         away = gap(other, first.game.sora()[:3])
@@ -438,6 +445,53 @@ def board_world(copies, a, out):
     return good and not any(left.values())
 
 
-t.SCENARIOS.update({"cycle_look": cycle_look, "second_board": second_board, "board_share": board_share})
+def board_hits(copies, a, out):
+    host, client = copies
+    rider, other = (client, host) if a.by == "B" else (host, client)
+    load_both(copies, a.slot, a.room)
+    for c in copies:  # Agrabah's companion places empty: only the board hits the Dusks
+        t.write_mem(c, c.game.base + 0x9A98B0 + 0x3534 + 4 * 7 + 1, bytes([0x12, 0x12]))
+    home = board_warp(copies, (7, 0, 3, 0, 0))
+    if not hop_on(rider, home[rider.name]):
+        raise bench.Failed(f"SETUP FAILURE: {rider.name} never got on its board")
+    before = set(i11.enemies(host))
+    bench.debug("A", 19, 0x13E | 3 << 16)  # in front of the Host's Sora; the Client's game copies them
+    bench.wait("3 Dusks", lambda: len(set(i11.enemies(host)) - before) >= 3, 15, copies)
+    time.sleep(1.5)
+    foes = sorted(set(i11.enemies(host)) - before)
+    # Once, never in a loop: a Dusk may be gone by the next write, which then lands in freed memory (crash exe+0x19C366). Not more
+    # than about 3,000: the enemy HP gauge makes a part per 200 HP and runs past its own memory (crash exe+0x192085).
+    for foe in foes:
+        t.write_mem(host, t.read_u(host, foe + ab.SHEET, 8), struct.pack("<2i", 2000, 2000))
+    marks, tricks, falls, end = {c.name: c.mark() for c in copies}, 0, 0, time.time() + 40
+    while time.time() < end:
+        if not rides(rider):  # a Dusk knocked it off
+            falls += 1
+            if not hop_on(rider, home[rider.name]):
+                break
+        here = [f for f in foes if f in i11.enemies(host)]
+        p = t.actor_pos(host, here[tricks % len(here)]) if here else None
+        if p:
+            bench.debug(rider.name, 15, p[0] + 40, p[1] - 20, p[2], fmt="<Iifff")
+        rider.game.pad.run(["wait", "250", "tap", "triangle" if tricks % 2 else "cross", "wait", "800"])
+        tricks += 1
+        i11.alive_or_fail(copies)
+    shot(rider, "board_hits")
+    time.sleep(1.5)
+    hl, cl = host.since(marks["A"]), client.since(marks["B"])
+    board = lambda lines, kind: [l for l in lines if f" {kind}: " in l and "F_TT010" in l.split("attacker", 1)[-1] and "attacker" in l]
+    claimed = [l for l in hl if "friend hit our#" in l and ": HP " in l]
+    landed = board(hl, "hit")
+    own, dropped = board(cl, "claim"), [l for l in cl if "F_TT010" in l and "dropped (a turret)" in l]
+    out.append(f"{rider.name} did {tricks} tricks beside the Dusks and was knocked off {falls} times")
+    out.append(f"the Host's Dusks: {len(landed)} hits by a board in its own game, {len(claimed)} hits of the Client's")
+    out.append(f"the Client's game: {len(own)} hits by its board, {len(dropped)} of them thrown away")
+    for l in (claimed + landed + own)[:4]:
+        out.append("   " + l[:200])
+    n = len(claimed) if rider is client and claimed else len(landed)
+    return n >= 3 and (landed or not dropped) and not (claimed and landed) and (rider is host or not claimed or len(claimed) <= max(len(own), 3) * 1.1)
+
+
+t.SCENARIOS.update({"board_hits": board_hits, "cycle_look": cycle_look, "second_board": second_board, "board_share": board_share})
 if __name__ == "__main__":
     sys.exit(t.main())
