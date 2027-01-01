@@ -2,7 +2,7 @@
 
 Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host plays Sora and the second player (the Client, in the game's own messages) plays Roxas, each in their own game, and each sees the other in the party alongside Donald and Goofy. The host's game owns the rooms and enemies; the second game follows it.
 
-**Status: Alpha, version `0.1.2`.** Our second playthrough has reached the 1000 Heartless in Hollow Bastion. An internal `0.1.3` with 45 more fixes is being tested, and comes out once they have worked on two PCs. Expect bugs, and save often.
+**Status: Alpha, version `0.1.2`.** An internal `0.1.3` with 53 more fixes is being tested, and comes out once they have worked on two PCs. Expect bugs, and save often.
 
 **[Download](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer/releases)** · [Install and play](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [Videos](#videos)
 
@@ -16,6 +16,7 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host pl
 - Shared enemies and bosses: the second game copies the host's ('one brain') and boss HP bars, missions, timers, and gauges follow the host's game.
 - The other player has their own Party HUD with gauges (live HP and MP), a status box and model in the pause menu, with their own level and stats.
 - The other player's character moves as they do: the same motion blends and the same idle and run poses, and in story cutscenes holding that player's own Keyblade. Their spells, Limits and Drive Forms show with their models, motions and attack effects, and so do the world costumes (lion, retro, Halloween).
+- Both players can be in a Drive Form at once: Valor with Wisdom, or Limit Form with any other. In Olympus Coliseum's Cerberus Cup they can also both use the same one.
 - The second player plays as Roxas in both games, with Sora's moves and stats: the Drive Forms in their own colours (Limit and Anti Form keep his normal ones), the costume worlds, Pride Lands' lion (in Atlantica and on rides he still looks like Sora), cutscenes and close-ups, the HUD portrait and his battle voice. The host stays Sora. Roxas is built from the game's own model (no community model).
 - The INFO bar says when the other player joins or comes back, when the two PCs' shared settings differ, and when the other PC has a different version of the mod.
 - Downed state and revives, and Mickey's rescue in co-op: one roll for both players, Mickey on both screens, either player can be the one who plays him.
@@ -32,7 +33,6 @@ Online two-player co-op for Kingdom Hearts II Final Mix (PC, Steam). The host pl
 - On rides the second player still looks like Sora, in both games: Agrabah's carpet (the Genie Jafar fight too), the Light Cycle, the last ship fight before Final Xemnas, and "A Windsday Tale" in the 100 Acre Wood. Planned for after the Alpha.
 - That last ship fight is little tested for the second player. It now has its own bike and its shots hurt the Heartless there, but nobody has yet seen them hurt the dragon, or played the fight to its end that way.
 - A Gummi mission can start a second or two later for the second player; some enemies the host destroys then stay on their screen.
-- Both players can't be in the same Drive Form, and only some go together: Valor with Wisdom, or Limit Form with any other. The game refuses the rest on purpose.
 - Some special parts of a few bosses, mostly the Data Organization, work for the host only or look different for the second player.
 - Some particles are still missing in the second player's game, like a few Limits' effects.
 - Many more untested world events.
@@ -139,10 +139,10 @@ The title screen gets a **LOAD (CO-OP)** row under LOAD.
 | 11 | Halloween Town 1 (Prison Keeper, Oogie Boogie) | ✅ story played | ✅ story played |
 | 12 | Pride Lands 1 (Sora is a lion; Scar) | ✅ story played | ✅ story played |
 | | **Twilight Town 2 to the 1000 Heartless** | | |
-| 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played | ⬜ not tried |
-| 14 | Hollow Bastion 2 (Demyx, after Space Paranoids 1) | ✅ story played | ⬜ not tried |
-| 15 | Space Paranoids 1, from Hollow Bastion 2 (the Light Cycle, Hostile Program) | ✅ story played | ⬜ not tried |
-| 16 | The Battle of the 1000 Heartless | ✅ story played | ⬜ not tried |
+| 13 | Twilight Town 2 (Nobodies at the Sandlot) | ✅ story played | ✅ story played |
+| 14 | Hollow Bastion 2 (Demyx, after Space Paranoids 1) | ✅ story played | ✅ story played |
+| 15 | Space Paranoids 1, from Hollow Bastion 2 (the Light Cycle, Hostile Program) | ✅ story played | ✅ story played |
+| 16 | The Battle of the 1000 Heartless | ✅ story played | ✅ story played |
 | | **Second visits** | | |
 | 17 | Land of Dragons 2 (Storm Rider) | ✅ story played | ⬜ not tried |
 | 18 | Beast's Castle 2 (Xaldin) | ✅ story played | ⬜ not tried |
