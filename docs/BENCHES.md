@@ -4,17 +4,23 @@ What we run after a change, and why. Agreed on 2026-12-30. The runs themselves a
 
 ## When each one runs
 
-| Moment | What runs | Time, three pairs of windows |
-|---|---|---|
-| While a fix is being made | Its own bench: the old version first (it must fail), then the new one | A few minutes |
-| A fix is finished | Basics + every subcategory the change can touch | About 40 min (half of 0.1.2's 58 changes needed less) |
-| A test zip | Basics + every subcategory touched since the last zip | 1 to 3 h: a whole version's changes call for nearly everything |
-| A public release | Everything | About 3 h. With every variant about 6.5 h, only if you ask |
+In layers, agreed on 2026-12-31: small and quick after each fix, wider before a zip, everything before it goes public.
 
+| Moment | What runs | Do we wait for it? | Time, two pairs of windows |
+|---|---|---|---|
+| While a fix is being made | Its own bench: the old version first (it must fail), then the new one | Yes | A few minutes |
+| A fix is finished | Basics + the categories of the bug it fixes | Yes | 7 to 36 min, most about 15 |
+| A test zip, first part | Basics + the categories of every bug fixed in it | Yes | About 1 h 20 for the six fixes of 2026-12-31 |
+| A test zip, second part | Whatever else the changed code can touch | No, overnight: a failure is told as it comes | About 2 h 20 for those same six |
+| A public release | Everything, on the exact build that goes out | Yes, overnight | About 5 h 30. With every variant about 11 h, only if you ask |
+| A fix made after that round | The bug's categories + what the changed code touches; everything again if it touches code nearly everything uses | Yes | Minutes to the whole round |
+
+- **Why both ways of picking:** a bug's categories are what the fix was meant to change, so they are the likeliest to fail and go first. The changed code is what it might break by accident.
 - **Your OK:** these categories run without asking, as long as the PC is free (no game of yours open, nothing demanding running). A new bench still needs your OK, except one made to reproduce a reported fault. So does an interactive one, with you at the pad.
-- **Only the subcategories a change touches run,** not the whole category: about 40 min instead of about 90.
-- **When a change touches code that nearly everything uses,** the cross-section runs: one bench of every subcategory, 58 runs, about 55 min.
+- **Only the subcategories named run,** not the whole category.
+- **When a change touches code that nearly everything uses,** a test zip's second part is the cross-section: one bench of every subcategory, 60 runs, about 1 h 10. After a public release's round it's everything again.
 - **What gets in:** a bench that failed on a broken version, or with the fault forced, and passed on the fixed one ("proven"). "Standing" = never seen failing: the old regression's own runs, and seven more where little else covers that part (two Basics, three Gummi, NEW GAME, Reflect at the Twin Lords). The rest are "waiting": they run only when asked for.
+- **A bench that fails once and then passes isn't a pass** until we know why it failed.
 - **A PASS isn't a confirmed fix.** Two PCs still decide that.
 - **Films** are for your eye and never pass or fail: they run only when asked for. The runs under Looks below do pass or fail.
 
@@ -128,7 +134,8 @@ One player has the abilities and the other none, then the reverse, so each run s
 
 | Bench | What it plays | It fails when |
 |---|---|---|
-| `abil_lives` | Second Chance and Once More: a Dusk's deadly hit at full HP, then a second hit in the middle of a combo at 1 HP | the one with them goes down, or the one without stays up |
+| `abil_lives` | Second Chance: a Dusk's deadly hit at full HP, one player with it, the other without, then the reverse | the one with it goes down, or the one without stays up |
+| `abil_once_more` | Once More: Sephiroth's opening combo, the RC not pressed, one player with it, the other without, then the reverse | the one with it goes down, or the one without stays up |
 | `abil_damage` | Defender and Damage Control: the same Dusk hits above and at a quarter of the HP | the hits aren't lower for the one with them, or are for the other |
 | `abil_moves` | High Jump, Quick Run, Aerial Dodge, Glide and Dodge Roll, each at a level of its own | the move doesn't come, or the other screen shows another one, late or in another place |
 | `abil_attacks` | The 18 attack abilities one by one, the Client doing them (a variant: the Host) | the other screen doesn't show one within 0.6 s, or its hits take no HP in both games |
@@ -144,7 +151,9 @@ How it looks or feels, two real PCs and their network, Steam, and a player's own
 
 - `py tools/bench_sets.py pick --since v0.1.2` lists what the changes since then call for, and which file asked for it. Add `--run` to start it (`tasklist` first; `--pairs 1` to `3`).
 - `py tools/bench_sets.py pick rc story/scenes+` picks by name. `shared` is the cross-section, `all` is everything once, `all+` with every variant. `--waiting` adds the benches not trusted yet, `--films` the films.
-- `py tools/bench_sets.py check` after any change to `tools/benches.txt` or a new source file.
+- `py tools/bench_sets.py bugs` prints every open or built bug of TODO under its categories, and how many tests each category has. `pick --fixes 1.572,1.574` picks the round for those bugs; with `--since <version>` too, theirs play first and then what the changed code can touch.
+- A new bug gets its category when it goes into TODO: its number in a `bugs` row of `tools/benches.txt` (one bug can be in two). Four categories hold bugs but have no test of their own: `looks/camera`, `setup/files`, `other/wishes`, `other/tools`; and `link/lag`, whose runs belong to others.
+- `py tools/bench_sets.py check` after any change to `tools/benches.txt`, a new source file or a new bug: it names each bug with no category.
 - To end a run early, make a file named `stop` in its results folder: the games in progress finish, and the installed mod is put back.
 - A run that passes writes its time back into `tools/benches.txt`.
 - A list with two builds in it (old and new) needs the PC to itself: the build changes only with every game closed. With one build, another pair of windows may play beside it.

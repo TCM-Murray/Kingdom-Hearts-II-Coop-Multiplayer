@@ -16,8 +16,10 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] Both have the public `0.1.2`, build `00d08a49` (F3 shows it): it has all of the test zip's fixes and 1.530. Both send their logs before the Build.
 - [x] Both have the `0.1.3` test zip, build `d24abca3` (F3 shows it): the lines below that say 'the 0.1.3 test zip' need it, and it doesn't link with
   `0.1.2`. Both send their logs before the Build.
-- [ ] Both have the second `0.1.3` test zip, build `42dad414` (F3 shows it). Before the Build both run `Send logs.bat`; it doesn't link with `d24abca3`.
-- [ ] After playing, the new `Send logs.bat` makes a zip on the Desktop, with no Steam name or ID in it (both) (7.15, 7.14).
+- [x] Both have the second `0.1.3` test zip, build `42dad414` (F3 shows it). Before the Build both run `Send logs.bat`; it doesn't link with `d24abca3`.
+- [x] Both have the third `0.1.3` test zip, build `ce7f2e8c` (F3 shows it). Before the Build both run `Send logs.bat`; it doesn't link with `42dad414`. First thing to play: the 1000 Heartless (1.569, below).
+- [ ] Both have the fourth `0.1.3` test zip, build `183f1932` (F3 shows it): the lines below that say 'the fourth 0.1.3 test zip' need it. Before the Build both run the new `Send logs.bat`; it doesn't link with `ce7f2e8c`. First things to look at: Goofy's shield (1.575), the Snag's laser (1.572), the Light Cycle (1.573), both of you on skateboards (1.574).
+- [ ] After playing, the new `Send logs.bat` makes a zip on the Desktop, with no Steam name or ID in it (both) (7.15, 7.14). 2026-12-31: the Host's zip came from an old copy of the file: run the one in `mods\kh2\KH2-Coop`.
 - [ ] Both start the game from Steam, with no .bat, and the link comes up (both) (7.6).
 - [ ] Only over Radmin: both `kh2coop.ini` have the same `JOIN_CODE`, or you never see each other (6.17).
 - [x] The first LOAD (CO-OP) shows all your co-op saves: they were just moved to Documents (both) (5.45).
@@ -51,6 +53,15 @@ can't move, or a lost save: stop there, and both send the log.
 - [ ] If the game stutters while one waits at an exit with a cutscene: nobody is left on a black screen (1.431).
 - [ ] A won fight that ends in a cutscene in the same room: the fight doesn't come back (C) (5.46).
 - [ ] The Host goes to the title and back: the Client gets no 'different save' screen (1.439).
+- [ ] With the third 0.1.3 test zip: the same with a new staff on Donald: the Client's game doesn't crash and its room doesn't go black (1.568, 5.66).
+- [ ] With the third 0.1.3 test zip: a new staff or shield given in the menu, then a Drive Form or a Limit: he comes back, no crash (both) (1.568).
+- [ ] With the third 0.1.3 test zip: the last hits of the Client's Trinity draw the enemies in, in both games (C) (1.567).
+- [ ] With the third 0.1.3 test zip: a world finished, the Host on the World Map first: the Client sees its completion and the talk too (C) (5.68). 2026-12-31: seen, but you arrived together; once more with the Client a few seconds late (skip the scene later).
+- [ ] With the fourth 0.1.3 test zip: in the 1000 Heartless, the Client's robot always fires its laser once it's held, also when the Host looks away (C) (1.572).
+- [ ] With the fourth 0.1.3 test zip: one of you in a Drive Form as the room loads again (a Retry in a cup): Donald and Goofy are back in both games (both) (1.537).
+- [ ] With the fourth 0.1.3 test zip: Goofy throws his shield (his Goofy Turbo off, or just wait for it): it flies to the enemy on the Client's screen and is back in his hand after (C) (1.575).
+- [ ] With the fourth 0.1.3 test zip: both knocked out within a second: Mickey comes for both, or you both get the Game Over menu (both) (1.539).
+- [x] (2026-12-31: smooth) With the third 0.1.3 test zip: the 1000 Heartless, also when you both stand still for a minute: no lag, and F3's ping stays about where it always is (both) (1.569).
 - [ ] The Client joins from an older save: one line says how many items it got from missed chests (C) (1.440), and no gear of
   Donald's or Goofy's is missing (1.437).
 - [ ] The Client joins from an older save: the Gummi missions done since are marked as done (C) (5.47).
@@ -193,14 +204,14 @@ No need to go back, and part of it was fixed after you passed: tick it if you re
 | Disney Castle | [x] With the 0.1.1 test zip only (the Alpha crashes there): Minnie's escort to its end, both parts (C) (1.477). [ ] After its same-room cutscenes no scene plays twice (C) (5.23). [x] The Bolt Tower's catch: both can shake it off (1.197). |
 | Timeless River | [x] Pete: the timer goes on after the Client's own RC (C) (1.196). [ ] Pete runs away before the curtain falls (C) (1.218). [x] The scaffold: both can Air Slash at once (1.212). |
 | Port Royal 1 | [x] Throwing the burning barrels, and the camera while doing it (C) (1.225). [x] The pirate's High Counter right after Backshuffle (C) (1.293). [ ] Later visits: the undead pirates' fight counts both players' hits (both) (1.497). [ ] Jack Sparrow's Limit shows on the other screen (both) (1.501). |
-| Agrabah 1 | [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). [ ] The carpet flights: the Client can't end them alone, and the end scene waits for both (both) (5.58). |
+| Agrabah 1 | [ ] The skateboard minigame: a board under each of you, on both screens (both) (1.574). [ ] Both on a skateboard: a jump off a ramp (1.239). [ ] Reflect on the Volcano Lord's fireballs makes its burst (C) (1.404). [ ] The carpet flights: the Client can't end them alone, and the end scene waits for both (both) (5.58). |
 | Halloween Town 1 | [ ] The Host uses Limit Form with Jack in the party: no crash for the Client (1.423). [x] The carousel's Spin in Christmas Town (C) (1.244). [ ] Oogie's belts: the jump lands on the next one (C) (1.248). [ ] The Toy Factory's shooting game: the Client's hits score (C) (1.331). [ ] Oogie's broken bags are gone at once (C) (1.251). |
 
 ## Twilight Town 2 to the 1000 Heartless
 | Part | Look at |
 |---|---|
 | Hollow Bastion 2 | [ ] The 1000 Heartless: kills count for both (1.434). [ ] One waits at an event while the other walks into a scene: nobody freezes (1.270). [ ] The last cutscene plays once (5.31). |
-| Space Paranoids 1 | [ ] Before you go in, ask for the outfits' test zip (branch `roxas-outfits`), for both PCs: Roxas in Sora's suit and helmet, its lines glowing, in each form and in the scenes (both) (3.46). [ ] The energy core can be found (C) (1.269). [ ] Hostile Program: the Client's pickups fill the gauge (1.272); frozen in the middle of an attack, it stops hitting (1.273). [ ] The Light Cycle: enemies don't shoot past you and jump back, and after getting up at the wall you aren't down again at once (C) (1.500, 1.507). |
+| Space Paranoids 1 | [ ] Before you go in, ask for the outfits' test zip (branch `roxas-outfits`), for both PCs: Roxas in Sora's suit and helmet, its lines glowing, in each form and in the scenes (both) (3.46). [ ] The energy core can be found (C) (1.269). [x] Hostile Program: the Client's pickups fill the gauge (the log of 12-31) (1.272); [ ] frozen in the middle of an attack, it stops hitting (1.273). [ ] The Light Cycle: each bike moves with its own rider in a crash, a hit, an Attack and a Charge; hitting the wall doesn't push Roxas off his bike; no stutter (C) (1.573). [ ] The Light Cycle: enemies don't shoot past you and jump back, and after getting up at the wall you aren't down again at once (C) (1.500, 1.507). [ ] Each bike moves with its own rider in a crash, a hit and a Charge, on both screens, and does it still stutter (both) (1.573). |
 
 ## Second visits
 | Part | Look at |

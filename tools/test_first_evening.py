@@ -137,6 +137,7 @@ def save(c, other):
         return menu(c) == 1
     if not opened():  # not on the point, or the other is in the way
         bench.debug(other.name, 15, *ASIDE, fmt="<Iifff")
+        time.sleep(1)  # until the other's copy has left the point here too: it pushes this one off
         bench.debug(c.name, 15, *POINT, fmt="<Iifff")
         time.sleep(2)
         if not opened():

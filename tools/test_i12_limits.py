@@ -4,6 +4,7 @@
     py tools/test_i12_limits.py trinity_revert --slot 59 --env KH2COOP_NET_SIM=180,0,0,256    TODO 1.546
     py tools/test_i12_limits.py reversal_session --slot 45 --env KH2COOP_ENEMY_GOD=1          TODO 1.555
     py tools/test_i12_limits.py cure_reach --slot 59 --env KH2COOP_GOD=0                      TODO 1.549
+    py tools/test_i12_limits.py trinity_pull --slot 59 --env KH2COOP_ENEMY_GOD=1              TODO 1.567
 
 laser_limit: Data Final Xemnas (12/14, 98), the Client in Limit Form throws Strike Raid, so Riku is away in both games; now his HP goes
 low and hits bring on his laser attack, which waits for Riku. PASS = it waited over a second (else nothing is tested), the Client's Xemnas
@@ -15,6 +16,8 @@ reversal_session: Data Final Xemnas again, the Client in Riku's Session taps Tri
 the thorns that offer Reversal. PASS = Reversal was offered to the Client in that time, never stood on Triangle, and only Session's own commands ran.
 cure_reach: 04/0E (flat, no enemies, no save point, Donald and Goofy only follow), both with Curaga: each casts it in turn with the other
 at 900 (healed) and at 1350 (not healed), at 10 HP; then the Client knocked out at 900 gets up by the Host's.
+trinity_pull: 04/0E, three Soldiers held about 600 from the Client, who does the full Trinity with Donald and Goofy (--by A: the Host, as
+one plays alone). PASS = in the Host's game at least one took the pull's motion (20 or 21) while the finisher's pull stood.
 """
 import collections, math, os, re, struct, sys, threading, time
 
@@ -29,7 +32,8 @@ from test_powers import TOP, form_of, swing, turn_page, until, walk  # noqa: E40
 from test_extra_copy import bench, find, head, load_both, peek, read_u, write_mem  # noqa: E402
 
 NAME = {"A": "Host", "B": "Client"}
-RAID, SOLO, SESSION, REVERSAL = 0x2C0, 0x26C, 0x239, 635
+RAID, SOLO, SESSION, REVERSAL, TRINITY = 0x2C0, 0x26C, 0x239, 635, 0x1E4
+SOLDIER, MOTION = 0x12D, 0x180
 CURES = (0x34, 0x7D, 0x7E)
 SHEET, MENU, SLOT1 = 0x5C0, 0xDD0, 0x9D4 + 2  # on an actor, on an actor, in its menu: the command on Triangle
 CURE_LEVEL = 0x9A98B0 + 0x3597  # the save's Cure Elements: 3 = Curaga
@@ -324,6 +328,52 @@ def cure_reach(copies, a, out):
     return ok and up
 
 
-t.SCENARIOS.update({f.__name__: f for f in (laser_limit, trinity_revert, reversal_session, cure_reach)})
+def trinity_pull(copies, a, out):
+    host, doer = copies[0], copies[0] if a.by == "A" else copies[1]
+    load_both(copies, a.slot, a.room)
+    out.append(f"Limit abilities switched on {[t.equip_limits(c, (1, 2, 3)) for c in copies]}")
+    warp(copies, 4, 0x0E, 0, 0, 0)
+    time.sleep(5)
+    before = set(i11.enemies(host))
+    bench.debug("A", 19, SOLDIER | 3 << 16)
+    bench.wait("3 Soldiers", lambda: len(set(i11.enemies(host)) - before) >= 3, 15, copies)
+    foes, rows, stop = sorted(set(i11.enemies(host)) - before), [], threading.Event()
+    sampler(stop, lambda: [(read_u(host, e + MOTION), t.actor_pos(host, e)) for e in foes], rows)
+    x, y, z = doer.game.sora()[:3]
+    other = copies[1] if doer is host else host
+    bench.debug(other.name, 15, x + 1500, y - 30, z, fmt="<Iifff")
+    m = doer.mark()
+    for _ in range(8):
+        if not t.open_limits(doer, TRINITY):
+            fault(copies, f"no Trinity in the Limit list: {[hex(c) for c in t.menu_page(doer)[1]]}")
+        doer.game.pad.run(["tap", "cross", "wait", "300"])
+        if find(doer.since(m), "our Limit started"):
+            break
+    else:
+        fault(copies, "Trinity never started")
+    began, end = i11.clock(), time.time() + 45
+    while time.time() < end and not ended(doer, m):
+        i11.alive_or_fail(copies)
+        doer.game.pad.run(["tap", "triangle", "wait", "120"])
+    over = i11.clock()
+    stop.set()
+    spot = doer.game.sora()[:3]
+    i11.alive_or_fail(copies)
+    pulled, moved, late = 0, [], 0
+    for k in range(3):
+        mine = [(s, r[k]) for s, r in rows if began <= s <= over]
+        frames = [(s, p) for s, (mo, p) in mine if mo in (20, 21)]
+        pulled += bool(frames)
+        late += bool(frames) and frames[-1][0] > over - 1  # the pull is over about 3 s before the Limit is
+        off = lambda q: math.hypot(q[0] - spot[0], q[2] - spot[2])
+        moved.append(f"{len(frames)} samples in motion 20/21" + (f" from {frames[0][0] - began:.1f} s, {off(frames[0][1]):.0f} -> {off(frames[-1][1]):.0f} from its user" if frames else ""))
+    out.append(f"{NAME[doer.name]}'s Trinity took {over - began:.1f} s; the Host's Soldiers: {moved}")
+    out += ["   " + l[13:190] for l in find(host.since(0), "pull")[-6:]]
+    if late:
+        out.append(f"WRONG: {late} of them still pulled as the Limit ends")
+    return pulled > 0 and not late
+
+
+t.SCENARIOS.update({f.__name__: f for f in (laser_limit, trinity_revert, reversal_session, cure_reach, trinity_pull)})
 if __name__ == "__main__":
     sys.exit(t.main())

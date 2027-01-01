@@ -3154,8 +3154,17 @@ def summon_sync(copies, a, out):
     one's place and motion (the summoner's summon slot) against the built one's (found by its model in the other
     game's actor list); the summoner's Sora walks for 1.5 s halfway, so the summon moves. Then the Dismiss.
     PASS = built from our files, median distance under 100, the same motion in 70% of the samples, gone within 6 s of
-    the Dismiss, Donald and Goofy back in both games, no crash. Screenshots summon_sync_<copy>_<phase>.png."""
+    the Dismiss, Donald and Goofy back in both games, no crash. Screenshots summon_sync_<copy>_<phase>.png.
+    --warp W,R,P1,P2,P3 (hex): there, with three Soldiers of the Host's; the Client must keep them all as the summon
+    comes and leaves (TODO 1.569's review: another companion in the same place made it forget the Host's whole list)."""
     load_both(copies, a.slot, a.room)
+    if a.warp:
+        w, r, *programs = (int(v, 16) for v in a.warp.split(","))
+        bench.debug("A", 12, w, r, 0, 0, *programs, 0, fmt="<IiBBBBHHHH")
+        bench.wait("both there", lambda: all(c.room() == (w, r) for c in copies), 90, copies)
+        time.sleep(5)
+        bench.debug("A", 19, 0x12D | 3 << 16)
+        bench.wait("3 Soldiers in the Client's game too", lambda: sum("bound to ours" in l for l in copies[1].since(0)[-400:]) >= 3, 20, copies)
     p, o = (copies[1], copies[0]) if a.by == "B" else (copies[0], copies[1])
     marks = {c.name: c.mark() for c in copies}
     out.append(f"before: {p.name} {summon_view(p)}, {o.name} {summon_view(o)}")
@@ -3297,10 +3306,12 @@ def summon_sync(copies, a, out):
     for l in wl:
         if "summon sync:" in l:
             out.append(f"  {o.name} {l[:230]}")
+    lost = [l[:140] for l in copies[1].since(marks["B"]) if "the host's enemy is gone" in l]
+    out.append(f"the Host's enemies the Client lost while the summon came, stayed and left: {len(lost)} {lost[:4]}")
     built = any("summon sync: built" in l for l in wl) and not any("THE GAME'S" in l for l in wl)
     called = 1 not in states or call >= 0.8 * max(1, len(seen))  # the copy in the summon call through the entry
     ok = bool(samples) and built and called and dist[len(dist) // 2] < 100 and same >= 0.7 * len(samples) and gone is not None \
-        and gone <= 6 and all(all(v) for v in back.values()) and moved
+        and gone <= 6 and all(all(v) for v in back.values()) and moved and not lost
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
@@ -9641,13 +9652,17 @@ def form_cast(copies, a, out):
                     ok = False
                     continue
                 time.sleep(3)
-            marks = {c.name: c.mark() for c in copies}
-            for k in range(2 if form else 1):
-                if k:  # the finisher: exe+0x3D7780 sets the cast's flag once +0xD74 (combo count) reaches the sheet's max
-                    write_mem(who, read_u(who, who.game.base + 0x2A171C8, 8) + 0xD74, bytes([0x7F]))
-                bench.debug(who.name, 14, 0)
-                time.sleep(2.5)
-            time.sleep(3)
+            for _ in range(4):
+                marks = {c.name: c.mark() for c in copies}
+                for k in range(2 if form else 1):
+                    if k:  # the finisher: exe+0x3D7780 sets the cast's flag once +0xD74 (combo count) reaches the sheet's max
+                        write_mem(who, read_u(who, who.game.base + 0x2A171C8, 8) + 0xD74, bytes([0x7F]))
+                    bench.debug(who.name, 14, 0)
+                    time.sleep(2.5)
+                time.sleep(3)
+                if not any(re.search(r"blend log: our Sora motion 5[67] -> 1\d,", l) for l in who.since(marks[who.name])):
+                    break  # else an enemy knocked the caster out of the spell: no attack in its own game, one in the other's
+                out.append(f"({who.name} {name}: knocked out of a cast, again)")
             mine = [m.groups() for l in who.since(marks[who.name]) for m in [pat.search(l)] if m]
             theirs = [m.groups() for l in other.since(marks[other.name]) for m in [pat.search(l)] if m]
             casts = [l[13:150] for l in other.since(marks[other.name]) if "cast as form" in l or "cast the" in l]
@@ -21017,29 +21032,54 @@ def gear_share(copies, a, out):
     # 4. Step D's model: the client changes Donald's staff; at both menus' close the host's Donald holds it.
     w0 = {c.name: weapons(c) for c in copies}
     m4 = host.mark()
-    press(host, "tap", "start", wait=2500)
-    press(friend, "tap", "cross", wait=2000)
-    to_row(friend, 1)
-    s = press(friend, "tap", "cross", wait=2000)
-    changed = s[:2] == (2, 2) and change_piece(friend, 2, "4", 0, 5)
-    time.sleep(1.5)
-    ok["4 the client's staff change reached the host's record"] = changed and same(2)
-    press(friend, "tap", "circle", wait=1500)
-    for c in (host, friend):
-        for _ in range(4):
-            if camp(c)[0] < 0 or menu(c) == 0xFF:
-                break
-            press(c, "tap", "circle", wait=1000)
-        if menu(c) != 0xFF:
-            press(c, "tap", "start", wait=1500)
-    bench.wait("both menus closed", lambda: menu(host) == 0xFF and menu(friend) == 0xFF, 15, copies)
-    time.sleep(3)
+
+    def new_staff(tag):
+        press(host, "tap", "start", wait=2500)
+        press(friend, "tap", "cross", wait=2000)
+        to_row(friend, 1)
+        s = press(friend, "tap", "cross", wait=2000)
+        changed = s[:2] == (2, 2) and change_piece(friend, 2, tag, 0, 5)
+        time.sleep(1.5)
+        ok[f"{tag} the client's staff change reached the host's record"] = changed and same(2)
+        press(friend, "tap", "circle", wait=1500)
+        for c in (host, friend):
+            for _ in range(4):
+                if camp(c)[0] < 0 or menu(c) == 0xFF:
+                    break
+                press(c, "tap", "circle", wait=1000)
+            if menu(c) != 0xFF:
+                press(c, "tap", "start", wait=1500)
+        bench.wait("both menus closed", lambda: menu(host) == 0xFF and menu(friend) == 0xFF, 15, copies)
+        time.sleep(3)
+
+    new_staff("4")
     w1 = {c.name: weapons(c) for c in copies}
     out.append(f"4. weapons (member, weapon) before {w0}, after {w1}")
     out.extend("   " + l[:200] for l in said(host, m4, "new weapon"))
     ok["4 the host's Donald holds the client's staff at the close"] = w1["A"] == w1["B"] and w1["A"] != w0["A"] and \
         bool(said(host, m4, "his model swaps at our menu's close"))
     shot("4")
+    if a.drive:  # TODO 1.568: a Drive Form in the same room: Donald comes back with the staff the menu gave him, no crash
+        form = drive_form(friend, (4, 5, 2))  # he leaves in all three
+        time.sleep(5)
+        gone = [party_now(c)[0] for c in copies]
+        revert_to_sora(friend)
+        bench.wait("Donald back in both", lambda: all(all(party_now(c)) for c in copies), 30, copies)
+        time.sleep(4)
+        w2 = {c.name: weapons(c) for c in copies}
+        out.append(f"4b. the client's form {form}, Donald there during it {gone}; weapons after {w2}")
+        ok["4b Donald left in the form, and came back with the new staff in both"] = bool(form) and not any(gone) and w2 == w1
+        form, had = drive_form(friend, (4, 5, 2)), slot_pieces(gear(host, 2))[0]  # 4c: the menu's change while he is away
+        time.sleep(5)
+        gone = [party_now(c)[0] for c in copies]
+        new_staff("4c")
+        revert_to_sora(friend)
+        bench.wait("Donald back in both again", lambda: all(all(party_now(c)) for c in copies), 30, copies)
+        time.sleep(4)
+        w3, has = {c.name: weapons(c) for c in copies}, slot_pieces(gear(host, 2))[0]
+        out.append(f"4c. the client's form {form}, Donald there during it {gone}; staff {had:#x} -> {has:#x}; weapons after {w3}")
+        ok["4c a new staff while Donald is away in a form: he comes back with it in both"] = bool(form) and not any(gone) and \
+            has != had and w3["A"] == w3["B"] and w3["A"] != w2["A"]
     # Step C1: each piece's tag as each player put it in: the client's gifts (part 1's accessory, part 4's staff) the
     # client's in both games, the host's (part 2's accessory) the host's.
     gift1 = list((gear_pieces(set1) - gear_pieces(g0["B", 2])).elements())
@@ -21252,7 +21292,15 @@ def copy_row(copies, a, out):
         if p != c.game.base + target_page:
             c.game.pad.run(tap("circle") * 3)
             return None
-        return rows
+        # The game refills the list every frame and our row goes in last, so one look can land in between (once, 2026-12-31):
+        # half a second of looks, and our row must be in 9 of 10 (fewer = it flickers, a real fault).
+        looks, end = [], time.time() + 0.5
+        while time.time() < end:
+            looks.append(menu_page(c)[1])
+        having = [r for r in looks if row_id[c.name] in r]
+        if len(having) < len(looks):
+            out.append(f"   {c.name}: our row missing in {len(looks) - len(having)} of {len(looks)} looks at the list")
+        return having[-1] if len(having) >= 0.9 * len(looks) else next(r for r in looks if row_id[c.name] not in r)
 
     def pick(c, top, ok, label, wrap=False, before_confirm=None, confirm=None):
         """Opens the target list and puts the cursor on our row (down from the top, or up once: the wrap), hovers 2 s,
@@ -22055,7 +22103,8 @@ def chest_together(copies, a, out, ours):
 def chest_pose(copies, a, out):
     """TODO 1.234: the other Sora's chest-opening pose finds its chest when the two games made it at other addresses."""
     host, friend = copies
-    rooms = {host.name: a.room, friend.name: a.friend_room}
+    # The friend may follow the host out of its own save's room before we see it there: any room counts.
+    rooms = {host.name: a.room, friend.name: None if a.friend_slot else a.room}
     slots = {host.name: a.slot, friend.name: a.friend_slot or a.slot}
     bench.both(lambda c: scene.load_slot(c.game, slots[c.name], rooms[c.name]), copies)
     time.sleep(6)
@@ -27206,6 +27255,10 @@ def cure_far(copies, a, out):
         m, gaps, end, cures, wrong = host.mark(), [], time.time() + seconds, 0, 0
         while time.time() < end and all(c.alive() for c in copies):
             to = where()
+            if not healed and math.dist(host.game.sora()[:3], (x, y, z)) > 300:  # a Twin Lord threw the host over to the friend
+                bench.debug("A", 15, x, y - 60, z, fmt="<Iifff")
+            if not healed and end - time.time() > 5 and (sora_hp(friend) or 0) > 2 * a.low:  # an item healed it: nobody would need a Cure
+                bench.debug("A", 3, 1)
             bench.debug("B", 15, *to, fmt="<Iifff")
             time.sleep(0.4)
             gaps.append(round(gap()))
@@ -28345,6 +28398,9 @@ def pete_places(copies, a, out):
         write_mem(host, stats, struct.pack("<i", int(top * (0.8 - 0.2 * k))))
         t0, waited = time.time(), 0
         while not curtain() and time.time() - t0 < 45:
+            if k == 1 and ended(km["B"]):  # over before a hit landed on him: another one, the curtain must fall in it
+                km["B"] = friend.mark()
+                ok = trinity(km["B"]) and ok
             steer([c for c in copies if c.name not in dead and not (c is friend and k in (1, 2) and not ended(km["B"]))])
             if k in (1, 2) and not ended(km["B"]):
                 friend.game.pad.run(["tap", "triangle", "wait", "60"])
@@ -28448,6 +28504,13 @@ def phil_orbs(copies, a, out):
     host's at the goal of 100, where the training ends. --env B:KH2COOP_TEST_MEDAL=1 is the FORCED FAILURE CASE (none sent, the host's score under half of what was taken)."""
     host, friend = copies
     load_both(copies, a.slot, a.room)
+    # A big pot breaks only at a combo's finisher (its script OBJ_DAMAGE: 2/92 trap_damage_is_finish), and each hit throws it out
+    # of reach: with two Negative Combos (394) every swing is one.
+    at = friend.game.base + RECORDS + 0x54
+    ab = list(struct.unpack("<80H", peek.read(friend.game.h, at, 160)))
+    for i in [k for k, v in enumerate(ab) if not v][:2]:
+        ab[i] = 0x8000 | 394
+    write_mem(friend, at, struct.pack("<80H", *ab))
     bench.debug("A", 12, 0x06, 0x00, 0, 0, 141, 141, 141, 0, fmt="<IiBBBBHHHH")
     bench.wait("both in the training", lambda: all(c.room() == (0x06, 0x00) and c.game.sora() for c in copies), 90, copies)
     time.sleep(8)
@@ -29714,7 +29777,7 @@ def main():
     ap.add_argument("--cap", action="store_true")  # kit_share: step C (the cap, free AP) after step 0, instead of 1-5
     ap.add_argument("--kit-loop", action="store_true")  # kit_share: step 5 by the friend undoing the host's style (the write-loop stop)
     ap.add_argument("--grey", action="store_true")  # gear_probe: Donald's member row dimmed and skipped (L2309, L2310)
-    ap.add_argument("--drive", action="store_true")  # blade_swap: the friend's Valor + Revert first
+    ap.add_argument("--drive", action="store_true")  # blade_swap: the friend's Valor + Revert first; gear_share: a form after part 4
     ap.add_argument("--forms-only", action="store_true")  # blade: only step 4 (the form Keyblades)
     ap.add_argument("--limits", action="store_true")  # fx_sync1: only the two Limits (no forms), next to the Dusks
     ap.add_argument("--combo", action="store_true")  # fx_sync1: each form's Revert right after two hits
@@ -29942,7 +30005,6 @@ def main():
     if a.scenario in ("chest_pose", "chest_ability") and a.slot == 52:
         a.slot = 8  # Twilight Town, chests 304-306 closed in 02/09
     a.room = saves[a.slot]
-    a.friend_room = saves[a.friend_slot] if a.friend_slot else a.room
     os.makedirs(OUT, exist_ok=True)
     env = (["KH2COOP_GOD=0"] if a.scenario in ("mp_rage", "downed", "downed_live", "hud", "hud2", "item", "costume", "xcontinue", "cup_retry", "medals_retry", "mickey",
                                                "mickey_coop", "mickey_restart", "xemnas_down", "silence",

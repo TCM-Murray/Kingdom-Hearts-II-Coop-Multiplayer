@@ -14,6 +14,9 @@ Usage: py tools/test_world_share.py [case ...] (default: pieces other_save)
   map_talk    [normal run] TODO 5.32: a World Map talk waits in the host's game only (a world flag set and queued by
               hand, as exe+0x3DF2E0 does; the friend has neither), then both go to the World Map. Prints the queue
               over time in both games. PASS = both games drain the talk and end with the same world flags.
+  map_late    [normal run] TODO 5.68: the talk waits in both games, and the host's World Map has played it before the
+              friend's loads (two PCs: 3 s late after a skip). Both play the map once; then the friend's world bytes are put
+              back to before it, and both go there again. PASS = the friend's map plays it too, and both end the same.
   bad_queue   [FORCED FAILURE CASE] an id no table has in the host's queue at a load of a normal room, put right before
               any World Map: the friend must skip the world flags with a log line. Then a talk the friend's game queued
               itself, which the host's never gets: it must stay queued through the copy and leave on the World Map.
@@ -39,7 +42,7 @@ WLDF = 0x2A24F48  # pointer to the world-flag table: +4 count, rows of 0x10 from
 MAP = (0x0F, 0x00)
 OUT = os.path.join(bench.ROOT, "build", "bench")
 TITLES = {"pieces": "[normal run]", "chests": "[normal run]", "other_save": "[normal run]", "map_talk": "[normal run]",
-          "bad_queue": "[FORCED FAILURE CASE]"}
+          "map_late": "[normal run]", "bad_queue": "[FORCED FAILURE CASE]"}
 
 
 def save(c, off, n):
@@ -217,7 +220,7 @@ def add(c, i):
     poke(c, COUNT, bytes([n + 1]))
 
 
-def open_map(copies, flag, name, seconds=45):
+def open_map(copies, flag, name, seconds=45, who=None):
     """Both to the World Map; {copy: [(room, queue, flag set)]}, one entry per change. Over early once the talk came and left in both."""
     bench.warp(*MAP)
     seen, last, t0, shot, new = {c.name: [] for c in copies}, {}, time.time(), set(), 0.0
@@ -237,7 +240,7 @@ def open_map(copies, flag, name, seconds=45):
             if t > k and k not in shot:
                 shot.add(k)
                 shots(copies, f"{name}_{k}")
-        if t > 21 and t - new > 6 and all(last[c.name][0] == MAP and not last[c.name][1] and any(flag in r[1] for r in seen[c.name]) for c in copies):
+        if t > 21 and t - new > 6 and all(last[c.name][0] == MAP and not last[c.name][1] and any(flag in r[1] for r in seen[c.name]) for c in who or copies):
             break  # after the last picture, nothing new for 6 s
         time.sleep(0.03)
     return seen
@@ -279,6 +282,30 @@ def run_map(copies, ok):
     story_lines(friend, mark)
 
 
+def run_late(copies, ok):
+    host, friend = copies
+    _, flag = pending(copies)
+    for c in copies:
+        add(c, flag)
+    before = save(friend, RECORDS, WORLD_END - RECORDS)
+    time.sleep(4)
+    open_map(copies, flag, "map_late_first")
+    if queue(host) or flag not in bits(save(host, FLAGS, 0x20)):
+        raise bench.Failed("SETUP FAILURE: the host's World Map didn't play the talk")
+    go(copies, 0x0A, 0x01)
+    poke(friend, RECORDS, before)
+    mark = friend.mark()
+    print(f"  put back: queues host {queue(host)}, friend {queue(friend)}")
+    seen = open_map(copies, flag, "map_late", who=[friend])
+    rows = [r for r in seen["B"] if r[0] == MAP]
+    ok["the friend's talk still waited on its World Map, and was played there"] = any(flag in r[1] for r in rows) and not queue(friend)
+    a, b = (save(c, RECORDS, WORLD_END - RECORDS) for c in copies)
+    differ = [RECORDS + i for i in range(len(a)) if a[i] != b[i] and not QUEUE <= RECORDS + i < COUNT]
+    print(f"  world bytes that differ: {[hex(x) for x in differ]}")
+    ok["the same world flags and records in both"] = not differ
+    story_lines(friend, mark)
+
+
 def run_bad(copies, ok):
     host, friend = copies
     table, flag = pending(copies)
@@ -301,7 +328,8 @@ def run_bad(copies, ok):
     ok["it left the queue on the World Map"] = any(flag in r[1] for r in seen["B"]) and not queue(friend)
 
 
-CASES = {"pieces": run_pieces, "chests": run_chests, "other_save": run_other_save, "map_talk": run_map, "bad_queue": run_bad}
+CASES = {"pieces": run_pieces, "chests": run_chests, "other_save": run_other_save, "map_talk": run_map, "map_late": run_late,
+         "bad_queue": run_bad}
 
 
 def main():

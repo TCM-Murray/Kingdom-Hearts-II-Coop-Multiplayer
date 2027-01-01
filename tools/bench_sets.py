@@ -4,6 +4,9 @@ Usage (from the repo root):
   py tools/bench_sets.py show                         every category: its benches, their minutes, how many are proven
   py tools/bench_sets.py pick rc story/scenes         what those would run; 'rc/grabs+' = with every variant
   py tools/bench_sets.py pick --since v0.1.2          what the changes in src/dll since then call for (the working tree too)
+  py tools/bench_sets.py pick --fixes 1.572,1.574     the round for those bugs: the tests of their categories
+  py tools/bench_sets.py pick --fixes 1.572 --since v0.1.2   those first, then what the changed code can touch besides
+  py tools/bench_sets.py bugs                         every open bug by category, and how many tests that has
   py tools/bench_sets.py pick shared                  the cross-section: the first bench of every subcategory
   py tools/bench_sets.py pick all                     everything (all+ = every variant too)
   ... --run [--dll build/Release/kh2coop.dll] [--pairs 3] [--out build/bench/sets/<time>]     runs them (bench_batch.py)
@@ -28,7 +31,7 @@ def load(path=ROWS):
     benches, code = [], []
     with open(path, encoding="utf-8") as fh:
         for n, line in enumerate(fh, 1):
-            if not line.strip() or line.startswith("#"):
+            if not line.strip() or line.startswith(("#", "bugs | ")):
                 continue
             c = [x.strip() for x in line.rstrip("\n").split(" | ")]
             if c[0] == "code" and len(c) == 4:
@@ -39,6 +42,38 @@ def load(path=ROWS):
             else:
                 raise SystemExit(f"{path}:{n}: not a row: {line.strip()[:100]}")
     return benches, code
+
+
+def bug_keys(path=ROWS):
+    """{TODO number: [its categories]}, from the rows 'bugs | category | numbers'."""
+    out = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("bugs | "):
+                _, key, numbers = line.split(" | ")
+                for n in numbers.split():
+                    out.setdefault(n, []).append(key.strip())
+    return out
+
+
+def open_bugs():
+    """{TODO number: (' ' open or '~' built, 'P1', title)}"""
+    with open(os.path.join(ROOT, "TODO.md"), encoding="utf-8") as fh:
+        return {m[2]: (m[1], m[3], m[4]) for m in re.finditer(r"^- \[([ ~])\] \*\*([\d.]+) (P\d)\. (.*?)(?:\*\*|$)", fh.read(), re.M)}
+
+
+def show_bugs(benches):
+    titles, by = open_bugs(), {}
+    for n, keys in bug_keys().items():
+        for k in keys:
+            by.setdefault(k, []).append(n)
+    for k, numbers in by.items():
+        tests = sum(b["key"] == k and b["std"] and b["proof"] in ("proven", "standing") for b in benches)
+        print(f"\n{k}: {len(numbers)} bugs, {tests or 'NO'} tests")
+        for n in numbers:
+            if n in titles:
+                state, p, title = titles[n]
+                print(f"  {n} {p} {'open ' if state == ' ' else 'built'} {title[:120]}")
 
 
 def pick(benches, wanted, also=()):
@@ -152,18 +187,20 @@ def check(benches, code):
             bad += [f"code map, {name}: no {f} in it" for f in funcs if not fnmatch.filter(words, f)]
     bad += [f"code map: {k} picks nothing" for k in {k for r in code for k in r[2]} - {"none"}
             if not k.startswith("basics/") and len(pick(benches, [k])) == len(pick(benches, []))]
+    bugs, todo = bug_keys(), open_bugs()
+    bad += [f"TODO {n} has no category (a 'bugs' row in tools/benches.txt)" for n in todo if n not in bugs]
     fake = "+++ b/src/dll/a.cpp\n@@ -1 +1 @@ void Foo(int x) {\n+  y();\n@@ -5 +5 @@ int Z() {\n+  // words\n@@ -9 +9 @@\n+bool Bar() {\n+  z();\n@@ -20 +20 @@ int Z() {\n+constexpr int kA = 1;\n"
     assert touched(fake) == {("a.cpp", "Foo"), ("a.cpp", "Bar"), ("a.cpp", "")}, touched(fake)  # the parser's own tests
     assert keys_of({("a.cpp", "Foo"), ("a.cpp", "Z"), ("b.cpp", "")}, [("a.cpp", ["*"], ["x/1"]), ("a.cpp", ["Q", "Fo*"], ["x/2"])]) == (
         {"x/2": ["a.cpp:Foo"], "x/1": ["a.cpp:Z"]}, ["b.cpp"])
-    print("\n".join(bad) or f"OK: {len(benches)} benches, {len(code)} rows in the code map")
+    print("\n".join(bad) or f"OK: {len(benches)} benches, {len(code)} rows in the code map, {len(todo)} open bugs sorted")
     return 1 if bad else 0
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("show", "pick", "check"))
-    ap.add_argument("keys", nargs="*"), ap.add_argument("--since")
+    ap.add_argument("what", choices=("show", "bugs", "pick", "check"))
+    ap.add_argument("keys", nargs="*"), ap.add_argument("--since"), ap.add_argument("--fixes", default="", help="TODO numbers, with commas between")
     ap.add_argument("--waiting", action="store_true"), ap.add_argument("--films", action="store_true")
     ap.add_argument("--run", action="store_true"), ap.add_argument("--pairs", type=int, default=3)
     ap.add_argument("--dll", default=os.path.join(ROOT, "build", "Release", "kh2coop.dll")), ap.add_argument("--out")
@@ -173,7 +210,16 @@ def main():
         return check(benches, code)
     if a.what == "show":
         return show(benches)
+    if a.what == "bugs":
+        return show_bugs(benches)
     wanted = list(a.keys)
+    own, bugs, of_bugs = {b["key"] for b in benches}, bug_keys(), []
+    for n in a.fixes.replace(",", " ").split():
+        if n not in bugs:
+            raise SystemExit(f"{n} has no category: add it to a 'bugs' row in tools/benches.txt")
+        print(f"{n}: {', '.join(k + ('' if k in own else ' (no test yet)') for k in bugs[n])}")
+        of_bugs += [k for k in bugs[n] if k in own]
+    wanted += of_bugs
     if a.since:
         diff = subprocess.run(["git", "diff", "-U0", "--no-renames", a.since, "--", "src/dll"], cwd=ROOT, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", check=True).stdout
@@ -191,12 +237,16 @@ def main():
         wanted += list(why) + (["shared"] if unknown else [])
     known = {k for b in benches for k in (*b["keys"], b["key"].split("/")[0])} | {"all", "shared"}
     wrong = [k for k in wanted if k.rstrip("+") not in known]
-    if wrong or not (wanted or a.since):
+    if wrong or not (wanted or a.since or a.fixes):
         raise SystemExit(f"no such category: {', '.join(wrong)}" if wrong else "nothing to pick: name a category, or --since a version")
     rows = pick(benches, wanted, ["waiting"] * a.waiting + ["looks"] * a.films)
+    ahead = {b["label"] for b in pick(benches, of_bugs)} if a.fixes else set()  # what a test zip waits for
+    rows.sort(key=lambda b: (b["solo"], b["label"] not in ahead))  # stable: the longest first in each part; the batch plays solo last
     for b in rows:
         print(f"  {b['label']:24} {b['secs']:4} s  {'' if b['proof'] == 'proven' else '(' + b['proof'] + ') '}{b['shows'][:150]}")
     print(f"{len(rows)} runs, about {minutes(rows, a.pairs):.0f} min on {a.pairs} pair(s)")
+    if 0 < len(ahead) < len(rows):
+        print(f"first the bugs' own categories: {len(ahead)} runs, about {minutes([b for b in rows if b['label'] in ahead], a.pairs):.0f} min")
     if not a.run:
         return 0
     if a.dll == ap.get_default("dll"):  # another --dll is an old version on purpose

@@ -109,6 +109,8 @@ class Player(threading.Thread):
         self.log.append(row)  # before it runs: a crash in the middle leaves it on the list
         ok, what = getattr(self, "do_" + kind)()
         self.done[kind] += bool(ok)
+        if kind == "summon" and not ok:  # the other player's move took the companions first: it stays the next in line
+            self.tried[kind] -= 1
         row[2:] = bool(ok), what
         time.sleep(self.rnd.uniform(0.2, 1.5))
 
@@ -136,6 +138,8 @@ class Player(threading.Thread):
         write_mem(c, c.game.base + t.ANTI_POINTS, struct.pack("<i", 0))
         with self.keys[c.name]:
             got = t.drive_form(c, [form]) if turn_page(c, *TOP) else 0
+        if not got and until(lambda: form_of(c), 8):  # on a slow link, or once a summon has gone, it comes later than drive_form waits
+            got = form_of(c)
         self.forms[c.name] = got or form_of(c)
         return got == form, f"{t.FORM_NAMES[form]}{'' if got == form else f': form {got} taken'}"
 
@@ -291,8 +295,11 @@ def powers_storm(copies, a, out):
     players[0].peer, players[1].peer = players[1], players[0]
     for p in players:
         p.start()
+    need = {k: max(1, round(n * secs / 240)) for k, n in WANTED.items()}
+    few = lambda: [f"the {NAMES[p.c.name]} {k} {p.done[k]} of {n}" for p in players for k, n in need.items() if p.done[k] < n]
     end, dusks, sunk = time.time() + secs, 0, 0
-    while time.time() < end and all(p.is_alive() and not p.stuck for p in players) and all(c.alive() for c in copies):
+    # up to half as long again when the draw hasn't given each player their share yet
+    while time.time() < (end + secs / 2 if few() else end) and all(p.is_alive() and not p.stuck for p in players) and all(c.alive() for c in copies):
         time.sleep(3)
         try:
             for x, model in bench.actors(host):  # behind a wall of the square there's no floor: one there falls for ever, alive, and no new one comes
@@ -402,10 +409,8 @@ def powers_storm(copies, a, out):
     for c in copies:
         bench.screenshot(c.hwnd, os.path.join(t.OUT, f"powers_storm_{c.name}.png"))
     i11.alive_or_fail(copies)
-    need = {k: max(1, round(n * secs / 240)) for k, n in WANTED.items()}
-    few = [f"the {NAMES[p.c.name]} {k} {p.done[k]} of {n}" for p in players for k, n in need.items() if p.done[k] < n]
-    if few and good:  # a fault found stays the verdict: it may be why the rest never came
-        out.append(f"SETUP FAILURE: too few real moves: {', '.join(few)}")
+    if few() and good:  # a fault found stays the verdict: it may be why the rest never came
+        out.append(f"SETUP FAILURE: too few real moves: {', '.join(few())}")
         return False
     return good
 

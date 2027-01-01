@@ -134,15 +134,15 @@ class Arena:
             time.sleep(0.7)
 
     def hits(self, name, mark):
-        """The hits on that player since `mark` (a mark of the Host's log): (time, damage, its HP and the Dusk's motion just before)."""
+        """The hits on that player since `mark` (a mark of the Host's log): (time, damage, its HP and the Dusk's motion just before, its own motion)."""
         text = "hit compare: on our Sora: " if name == "A" else "hit compare: on the copy: "
         got, rows = [], self.rows[name]
         for l in self.host.since(mark):
-            if text in l and (g := re.search(r": (-?\d+) raw.*by M_EX990 \(exe\+0x([0-9A-Fa-f]+)", l)):
+            if text in l and (g := re.search(r": (-?\d+) raw.*by M_EX990 \(exe\+0x([0-9A-Fa-f]+)\), motion (-?\d+)", l)):
                 when, foe = i11.at(l), self.host.game.base + int(g[2], 16)
                 was = [r for r in rows[-20000:] if when - 0.25 < r[0] < when - 0.002]
                 if was:
-                    got.append((when, int(g[1]), was[-1][1], was[-1][2].get(foe)))
+                    got.append((when, int(g[1]), was[-1][1], was[-1][2].get(foe), int(g[3])))
         return got
 
 
@@ -166,6 +166,8 @@ def strip(arena):
         while not arena.stop.is_set():
             for c in arena.copies:
                 for g, s in ((c, sheet(c)), (arena.host, sheet(arena.host, arena.body(c.name)))):
+                    if not s:  # that Sora is being built again
+                        continue
                     write_mem(g, s + 0x1DC, struct.pack("<2I", read_u(g, s + 0x1DC) & 0x3FFFFFFF, read_u(g, s + 0x1E0) & ~1))
                     write_mem(g, s + 0x204, b"\0")
                     write_mem(g, s + 0x248, struct.pack("<f", 0.0))
@@ -203,7 +205,7 @@ def abil_damage(copies, a, out):
                     i11.alive_or_fail(copies)
                     for c in copies:
                         got = {}
-                        for _, raw, hp, motion in arena.hits(c.name, m):
+                        for _, raw, hp, motion, _ in arena.hits(c.name, m):
                             if hp == arena.want[c.name]:
                                 got.setdefault(motion, []).append(raw)
                         seen[c.name][part] = got
@@ -239,18 +241,16 @@ def abil_damage(copies, a, out):
 
 
 def abil_lives(copies, a, out):
-    """Second Chance and Once More, one player with both, the other with neither, then the reverse. Second Chance: a real Dusk's deadly
-    hit at full HP. Once More: at 1 HP a second hit while he still reacts to the first (the first is the debug knock; the second is
-    another knock for the Host, for the Client a knock and the Host's game's hit, which crosses the link). PASS = the one with them keeps
-    1 HP each time, the one without goes down each time. Run it with GOD=0 and DOWN_SECONDS=8."""
+    """Second Chance, one player with it, the other without, then the reverse: a real Dusk's deadly hit at full HP. PASS = the one with it
+    keeps 1 HP, the one without goes down. (Once More: abil_once_more.) Run it with GOD=0 and DOWN_SECONDS=8."""
     load_both(copies, a.slot, a.room)
     good = True
     for n, who in enumerate("AB"):
-        on = {c.name: (SECOND_CHANCE, ONCE_MORE) if c.name == who else () for c in copies}
+        on = {c.name: (SECOND_CHANCE,) if c.name == who else () for c in copies}
         underdrome(copies, on, SURVIVE, not n)
         arena = Arena(copies)
         try:
-            out.append(f"round {n + 1}: the {'Host' if who == 'A' else 'Client'} has both, the other neither")
+            out.append(f"round {n + 1}: the {'Host' if who == 'A' else 'Client'} has it, the other doesn't")
             if not check_fields(copies, arena, on, out):
                 return False
             if BROKEN:
@@ -262,54 +262,99 @@ def abil_lives(copies, a, out):
             time.sleep(2)
             for c in copies:
                 has, name = bool(on[c.name]), "Host" if c.name == "A" else "Client"
-                for case in ("Second Chance", "Once More"):
-                    mine, m, hits, kept, end = c.mark(), arena.host.mark(), 0, 0, time.time() + 60
-                    downs = lambda: sum("took a lethal hit" in l for l in c.since(mine))
-                    if case == "Second Chance":
-                        arena.want[c.name], arena.base[c.name] = None, (0, 9999, 9999)
-                        while time.time() < end and not hits:
-                            i11.alive_or_fail(copies)
-                            every = arena.hits(c.name, m)  # one right after another Dusk's hit takes nothing: the player still flinches
-                            hits = sum(h[1] >= full[c.name] and not any(0 < h[0] - o[0] < 0.6 for o in every) for h in every)
-                            time.sleep(0.02)
-                        arena.base[c.name] = (0, 1, 1)
-                        time.sleep(0.8)
-                    else:
-                        arena.want[c.name] = lambda motion, f=full[c.name]: 1 if 10 <= motion <= 39 else f
-                        while time.time() < end and hits < 3 and not downs():
-                            i11.alive_or_fail(copies)
-                            time.sleep(1.5)
-                            bench.debug(c.name, 35, 3 | 1 << 8)
-                            stop = time.time() + 0.3
-                            while time.time() < stop and not (10 <= read_u(c, head(c) + MOTION) <= 39 and read_u(c, sheet(c)) == 1):
-                                time.sleep(0.003)
-                            if time.time() >= stop:
-                                continue
-                            if c.name == "B":  # a combo's second hit: his own game's, the Host's (which counts) with it. The first has no hit of the
-                                time.sleep(0.25)  # Host's to pair with, so it must be over 300 ms old (kOwnHitBeforeMs) as this one gets there
-                            bench.debug(c.name, 35, 3 | 1 << 8)
-                            if c.name == "B":
-                                bench.debug("A", 3, 5)
-                            hits += 1
-                            time.sleep(0.6)
-                        kept = 0 if downs() else sum("Once More: lethal" in l for l in c.since(mine)) if c.name == "B" else hits
-                    hp, down = read_u(c, sheet(c)), downs()
-                    arena.want[c.name] = None if down else full[c.name]
-                    if not hits or (case == "Once More" and not down and not kept):
-                        out.append(f"SETUP FAILURE: {name}, {case}: {hits} hits, {kept} of them kept at 1 HP")
-                        return False
-                    ok = (not down and (hp == 1 or case == "Once More")) if has else down > 0
-                    good &= ok
-                    out.append(f"  {name} {'with' if has else 'without'} {case}: {hits} deadly hit{'s' if hits > 1 else ''}, "
-                               f"{'went down' if down else f'still up with {hp} HP' if case == 'Second Chance' else f'still up, {kept} kept at 1 HP'}: {'right' if ok else 'WRONG'}")
-                    if down:
-                        bench.wait(f"the {name} up again", lambda: any("downed: control is back" in l for l in c.since(mine)), 40, copies)
-                        arena.want[c.name] = full[c.name]
-                    time.sleep(2)
+                mine, m, hits, end = c.mark(), arena.host.mark(), 0, time.time() + 60
+                arena.want[c.name], arena.base[c.name] = None, (0, 9999, 9999)
+                while time.time() < end and not hits:
+                    i11.alive_or_fail(copies)
+                    # Only a hit on a player who stands or walks: one still reeling from the other Dusk's (motions 10 to 39) may take nothing.
+                    hits = sum(h[1] >= full[c.name] and not 10 <= h[4] <= 39 for h in arena.hits(c.name, m))
+                    if not hits and 1 < read_u(c, sheet(c)) < full[c.name]:  # a weak hit first (it began before the Dusks got strong)
+                        write_mem(c, sheet(c), struct.pack("<i", full[c.name]))
+                    time.sleep(0.02)
+                arena.base[c.name] = (0, 1, 1)
+                time.sleep(0.8)
+                hp = read_u(c, sheet(c))  # 0 = the second one down: a Game Over, with no 'lethal hit' line
+                down = not hp or any("took a lethal hit" in l for l in c.since(mine))
+                arena.want[c.name] = None if down else full[c.name]
+                if not hits:
+                    out.append(f"SETUP FAILURE: {name}: no deadly hit in 60 s")
+                    return False
+                ok = (not down and hp == 1) if has else down
+                good &= ok
+                out.append(f"  {name} {'with' if has else 'without'} Second Chance: {'went down' if down else f'still up with {hp} HP'}: {'right' if ok else 'WRONG'}")
+                if not hp:
+                    out.append("  both down at once: the Game Over ends the run")
+                    return False
+                if down:
+                    bench.wait(f"the {name} up again", lambda: any("downed: control is back" in l for l in c.since(mine)), 40, copies)
+                    arena.want[c.name] = full[c.name]
+                time.sleep(2)
         finally:
             arena.stop.set()
-    out.append("PASS rule: with them 1 HP kept, without them down: " + ("right" if good else "WRONG"))
+    out.append("PASS rule: with it 1 HP kept, without it down: " + ("right" if good else "WRONG"))
     return good
+
+
+def abil_once_more(copies, a, out):
+    """Once More against a real combo (the user's idea, 2027-01-01): Sephiroth's opening attack (04/01, 4B), its RC not pressed, catches
+    both players at once: one hit as he grabs, then half a second later 13 or more small ones in 0.8 s, then none for 1.5 s. One player
+    has Once More, the other doesn't, then the reverse; each is put at 12 HP between the grab and the small hits. PASS = the one with it
+    ends the combo up at 1 HP after at least 3 deadly hits, the one without goes down. Run it with GOD=0 and DOWN_SECONDS=8."""
+    load_both(copies, a.slot, a.room)
+    for n, who in enumerate("AB"):
+        for _ in range(3):  # he can miss one of them
+            for c in copies:
+                switch(c, (ONCE_MORE,) if c.name == who else (), SURVIVE)
+            m = warp(copies, 0x04, 0x01, 0x4B, 0x4B, 0x4B)
+            fields = {c.name: survive_fields(c, sheet(c))[:2] for c in copies}
+            if fields != {c.name: (0, int(c.name == who)) for c in copies}:
+                out.append(f"SETUP FAILURE: (Second Chance, Once More) in the sheets: {fields}")
+                return False
+            caught, low, ends, end = {}, {}, {}, time.time() + 20
+            up = lambda c: not ends[c.name][1] or any("downed: control is back" in l for l in c.since(low[c.name][1]))
+            while time.time() < end and not (len(ends) == 2 and all(up(c) for c in copies)):
+                i11.alive_or_fail(copies)
+                for c in copies:
+                    now, s = time.time(), sheet(c)
+                    if not s:  # its Sora is being built again
+                        continue
+                    if BROKEN:
+                        write_mem(c, s + 0x1E0, struct.pack("<I", read_u(c, s + 0x1E0) & ~1))
+                    if c.name not in caught or (c.name in ends and up(c)):
+                        write_mem(c, s, peek.read(c.game.h, s + 4, 4))  # full HP outside the combo
+                        if c.name not in caught and read_u(c, head(c) + MOTION) == 254:
+                            caught[c.name] = now
+                    elif c.name not in low and now - caught[c.name] >= 0.15:
+                        low[c.name] = now, c.mark()
+                        write_mem(c, s, struct.pack("<i", 12))
+                    elif c.name in low and c.name not in ends and now - low[c.name][0] >= 2:
+                        hp = read_u(c, s)  # 0 = the second one down: a Game Over, with no 'lethal hit' line
+                        ends[c.name] = hp, not hp or any("took a lethal hit" in l for l in c.since(low[c.name][1])), i11.clock()
+                        end = now + 40
+                if len(ends) == 2 and all(e[1] for e in ends.values()):
+                    break  # both down is a Game Over, and a wrong result already
+                time.sleep(0.01)
+            if len(ends) == 2:
+                break
+            warp(copies, 0x04, 0x06)
+        else:
+            out.append(f"SETUP FAILURE: round {n + 1}: his opening attack never caught both players (caught: {sorted(caught)})")
+            return False
+        good = True
+        for c in copies:
+            hp, down, judged = ends[c.name]
+            combo = [l for l in c.since(low[c.name][1]) if i11.at(l) < judged]
+            left, kept = 12, sum("Once More: lethal" in l for l in combo)
+            for raw in (int(g[1]) for l in combo if c.name == "A" and (g := re.search(r"hit compare: on our Sora: (\d+) raw.*by N_HB630", l))):
+                left, kept = (left - raw, kept) if left > raw else (1, kept + 1)  # the Host's own game trims without a word in the log
+            ok = (not down and hp == 1 and kept >= 3) if c.name == who else down
+            good &= ok
+            out.append(f"round {n + 1}: the {'Host' if c.name == 'A' else 'Client'} {'with' if c.name == who else 'without'} Once More: "
+                       f"{'went down' if down else f'still up with {hp} HP, {kept} deadly hits kept'}: {'right' if ok else 'WRONG'}")
+        if not good:
+            return False
+        warp(copies, 0x04, 0x06)
+    return True
 
 
 # Each growth ability at a level of its own, so the sheet's level bytes (+0x1F0 on) can't be mixed up: High Jump 1, Quick Run 2,
@@ -874,6 +919,6 @@ def dance_prizes(copies, a, out):
     return good
 
 
-t.SCENARIOS.update({f.__name__: f for f in (abil_damage, abil_lives, abil_moves, abil_attacks, abil_boosts, dance_prizes)})
+t.SCENARIOS.update({f.__name__: f for f in (abil_damage, abil_lives, abil_once_more, abil_moves, abil_attacks, abil_boosts, dance_prizes)})
 if __name__ == "__main__":
     sys.exit(t.main())

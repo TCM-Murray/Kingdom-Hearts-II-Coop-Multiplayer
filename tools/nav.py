@@ -116,6 +116,8 @@ class Game:
         dx, dz = math.cos(world_angle), math.sin(world_angle)
         ly = dx * fx + dz * fz          # along camera forward
         lx = dx * fz - dz * fx          # along camera right = (fz, -fx)
+        # The game cuts 60 of 127.5 off each axis: without this a diagonal is a walk, and the way it goes bends to an axis.
+        lx, ly = (math.copysign(60 + 67.5 * abs(v), v) / 127.5 if abs(v) > 0.02 else 0.0 for v in (lx, ly))
         self.pad.send(buttons, lx=lx, ly=ly, ms=ms)
 
     def run(self, world_deg, ms):

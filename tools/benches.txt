@@ -35,7 +35,7 @@ proven | enemies/hits games/minigames | core_hit | 144 | std | tools/test_extra_
 proven | enemies/hits bosses/phases | zero_rate | 108 | std | tools/test_extra_copy.py zero_rate | The Client's late hit cuts off a boss's special move or leaves him invisible
 proven | enemies/hits powers/magic | reflect_burst | 78 | std | tools/test_extra_copy.py reflect_burst --seconds 60 --env KH2COOP_CLASH_LOG=1 | The Client's Reflect stops Sephiroth's spheres but makes no burst, or the blast never hurts him
 proven | enemies/hits bosses/phases | combo_knock | 123 | std | tools/test_extra_copy.py combo_knock | A boss's fast combo sends the Host flying, but the Client barely moves
-proven | enemies/hits | lone_stagger | 179 | std | tools/test_issue11.py lone_stagger --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_NET_SIM=100,45,0.5,256 | A player staggers with no HP lost, or loses HP with no stagger, among enemies
+proven | enemies/hits | lone_stagger | 160 | std | tools/test_issue11.py lone_stagger --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_NET_SIM=100,45,0.5,256 | A player staggers with no HP lost, or loses HP with no stagger, among enemies
 waiting | enemies/hits powers/magic | bounced_shots | 220 | std | tools/test_extra_copy.py bounced_shots --slot 45 | Shots the Client sends back at Xigbar count twice, so he strikes back too early
 proven | enemies/hits bosses/phases | zero_rate_the_hit_lands_as | 103 | more | tools/test_extra_copy.py zero_rate --fade | The Client's late hit cuts off a boss's special move or leaves him invisible [the hit lands as the boss teleports]
 proven | enemies/hits powers/magic | reflect_burst_the_blast_of_a | 110 | more | tools/test_extra_copy.py reflect_burst --what blast --seconds 120 | The Client's Reflect stops Sephiroth's spheres but makes no burst, or the blast never hurts him [the blast of a blocked sphere hurts him once]
@@ -58,15 +58,18 @@ proven | enemies/place down/companions looks/models | blend_actors | 82 | std | 
 waiting | enemies/place games/minigames | bees | 62 | std | tools/test_extra_copy.py bees --slot 3 | Bee Careful!'s bees stay bunched in one spot in the Client's game
 
 # enemies/spawn
+proven | enemies/spawn rc/follow | snag_view | 210 | std | tools/test_snag.py snag_view --env KH2COOP_NET_SIM=40,10,0.2,256 | In the 1000 Heartless the robot that holds the Client hangs still and fires no laser when the Host looks elsewhere
 proven | enemies/spawn bosses/arena | bag_leave | 127 | std | tools/test_extra_copy.py bag_leave --slot 22 | Oogie's bags stay or vanish late in the Client's game after the Host's are gone
 proven | enemies/spawn | late_death | 86 | std | tools/test_extra_copy.py late_death | One enemy dies and another turns invisible and can't be hit on the Client's screen.
 proven | enemies/spawn basics/pause link/drop | morale_window | 90 | std | tools/test_extra_copy.py morale_window | Enemies pile up behind a tutorial window, or the window closes for one player only.
 proven | enemies/spawn powers/forms | vendor_pick | 106 | std | tools/test_extra_copy.py vendor_pick | Because of the Bulky Vendor the two games have other enemies in the same room
 proven | enemies/spawn powers/forms | late_form | 120 | std | tools/test_extra_copy.py late_form | The game crashes when a player Drives while a new kind of enemy is still loading
 proven | enemies/spawn powers/limits | late_files | 99 | std | tools/test_extra_copy.py late_files | The game crashes when a new kind of enemy arrives during a Limit
-proven | enemies/spawn rc/follow | apart | 187 | std | tools/test_extra_copy.py apart --triangle --seconds 120 --env KH2COOP_NET_SIM=30,20,0.3,256 | In the 1000 Heartless the Client's Rising Sun knocks nobody away
+proven | enemies/spawn rc/follow | apart | 176 | std | tools/test_extra_copy.py apart --triangle --seconds 120 --env KH2COOP_NET_SIM=30,20,0.3,256 | In the 1000 Heartless the Client's Rising Sun knocks nobody away
 waiting | enemies/spawn | files_missing | 93 | std | tools/test_extra_copy.py files_missing | The Client's game crashes on, or never shows, an enemy whose files it hasn't loaded
 waiting | enemies/spawn basics/fight | swarm | 124 | std | tools/test_extra_copy.py swarm | In a fight with many waves enemies stop coming, or the mission never ends for one player
+proven | enemies/spawn link/lag | crowd_link | 135 | std | tools/test_crowd_link.py crowd_link --slot 97 --seconds 90 --env KH2COOP_NET_SIM=40,10,0,225 --env KH2COOP_TEST_ONE_HIT=1 | In the 1000 Heartless the other game falls seconds behind, and the kill counts drift apart
+proven | enemies/spawn link/lag | crowd_link_standing_still | 126 | more | tools/test_crowd_link.py crowd_link --slot 97 --seconds 60 --stand --env KH2COOP_NET_SIM=40,10,0,185 | In the 1000 Heartless the other game falls seconds behind, even with nobody attacking [repeats on a full link]
 proven | enemies/spawn basics/pause link/drop | morale_window_both_mash_the_button | 62 | more | tools/test_extra_copy.py morale_window --pick 2 | Enemies pile up behind a tutorial window, or the window closes for one player only. [both mash the button]
 proven | enemies/spawn basics/pause link/drop | morale_window_the_client_presses_f | 101 | more | tools/test_extra_copy.py morale_window --pick 1 | Enemies pile up behind a tutorial window, or the window closes for one player only. [the Client presses first]
 proven | enemies/spawn powers/limits | late_files_the_clients_limit | 116 | more | tools/test_extra_copy.py late_files --by B | The game crashes when a new kind of enemy arrives during a Limit [the Client's Limit]
@@ -125,7 +128,7 @@ proven | rc/rides link/lag | rodeo_steer_the_hosts_stick_untouc | 120 | more | t
 proven | rc/rides rc/follow | rodeo_on_to_grand_cross | 268 | more | tools/test_extra_copy.py rodeo --rounds 3 --seconds 200 --env KH2COOP_NET_SIM=30,20,0,256 | The Client slides off the Living Bone during Rodeo, or lands far away after Grand Cross [on to Grand Cross]
 
 # rc/shared
-proven | rc/shared rc/follow link/lag | double_jump | 183 | std | tools/test_issue11b.py double_jump --slot 59 --env KH2COOP_INTERP_MS=50 | At Xaldin the Client's Jump button vanishes, or one player's Jump blocks the other's
+proven | rc/shared rc/follow link/lag | double_jump | 165 | std | tools/test_issue11b.py double_jump --slot 59 --env KH2COOP_INTERP_MS=50 | At Xaldin the Client's Jump button vanishes, or one player's Jump blocks the other's
 standing | rc/shared rc/grabs bosses/phases | groundshaker | 113 | std | tools/test_extra_copy.py groundshaker --slot 90 --need "A:grab sync: B_LK120 grabs" | Groundshaker's grab or the climb up its leg breaks for one of the players
 proven | rc/shared rc/follow link/lag | double_jump_both_jump_at_the | 182 | more | tools/test_issue11b.py double_jump --case both --slot 59 --env KH2COOP_INTERP_MS=50 | At Xaldin the Client's Jump button vanishes, or one player's Jump blocks the other's [both Jump at the same time]
 proven | rc/shared rc/follow link/lag | double_jump_the_same_slow_link | 183 | more | tools/test_issue11b.py double_jump --slot 59 --env KH2COOP_INTERP_MS=50 --env KH2COOP_NET_SIM=100,45,0.5,256 | At Xaldin the Client's Jump button vanishes, or one player's Jump blocks the other's [the same, slow link with loss]
@@ -175,7 +178,7 @@ proven | bosses/arena bosses/cards | luxord_arena_both | 81 | std | tools/test_i
 proven | bosses/arena bosses/cards | luxord_arena_both_the_client | 80 | more | tools/test_i12_bosses.py luxord_arena_both --by B | When Luxord changes the arena, only one player is brought along [he goes for the Client]
 
 # bosses/cards
-proven | bosses/cards rc/shared rc/grabs | luxord_race | 421 | std | tools/test_extra_copy.py luxord_cards --race | In Luxord's card game one player's pick does not count, or losing hurts or freezes the wrong player
+proven | bosses/cards rc/shared rc/grabs | luxord_race | 416 | std | tools/test_extra_copy.py luxord_cards --race | In Luxord's card game one player's pick does not count, or losing hurts or freezes the wrong player
 proven | bosses/cards rc/grabs enemies/hits | luxord_mirror | 107 | std | tools/test_extra_copy.py luxord_mirror | The Host hits Luxord while he holds the Client, who stays a die or loses the round.
 proven | bosses/cards | refused_card | 112 | std | tools/test_issue11.py refused_card --env B:KH2COOP_TEST_NO_FILES=1537 | Luxord makes a card of the Client whose card didn't load: Sora stays invisible or the game crashes
 proven | bosses/cards powers/forms | die_in_form | 133 | std | tools/test_issue11.py die_in_form --case gambler --slot 59 --by A --pick 4 | The other game crashes when a player in a Drive Form is turned into a die or a card
@@ -242,10 +245,10 @@ proven | powers/forms enemies/drops | valor_sheet | 78 | std | tools/test_extra_
 proven | powers/forms items/menus down/companions | drive_in_menu | 90 | std | tools/test_issue11.py drive_in_menu --slot 52 | The game crashes as a menu closes after the other player's Drive Form.
 proven | powers/forms looks/effects | strike_tilt | 106 | std | tools/test_issue11b.py strike_tilt --slot 59 --by A --env KH2COOP_INTERP_MS=50 | The other player's Sora leans or points the wrong way in a form's strike
 proven | powers/forms basics/rooms games/cups | form_door | 128 | std | tools/test_issue11b.py form_door --slot 59 --env KH2COOP_GOD=0 | After a scene or a cup's start one player keeps their form or low HP and the other doesn't.
-proven | powers/forms looks/models | formlook | 183 | std | tools/test_extra_copy.py formlook --auto --one --by A | The game crashes, or the other player's Sora keeps the wrong look, when someone Drives
-proven | powers/forms powers/limits | limit_gap | 213 | std | tools/test_extra_copy.py limit_gap | A crash when one player Reverts while the other is still in a Drive Form
-proven | powers/forms items/gear powers/summons | neg_group | 299 | std | tools/test_extra_copy.py neg_group --slot 59 | A Drive, Keyblade change, summon or room change breaks a player's look, or crashes the game
-proven | powers/forms | form_share | 436 | std | tools/test_extra_copy.py form_share | A crash when a player Drives or Reverts while the other one's form is still on screen
+proven | powers/forms looks/models | formlook | 181 | std | tools/test_extra_copy.py formlook --auto --one --by A | The game crashes, or the other player's Sora keeps the wrong look, when someone Drives
+proven | powers/forms powers/limits | limit_gap | 209 | std | tools/test_extra_copy.py limit_gap | A crash when one player Reverts while the other is still in a Drive Form
+proven | powers/forms items/gear powers/summons | neg_group | 295 | std | tools/test_extra_copy.py neg_group --slot 59 | A Drive, Keyblade change, summon or room change breaks a player's look, or crashes the game
+proven | powers/forms | form_share | 412 | std | tools/test_extra_copy.py form_share | A crash when a player Drives or Reverts while the other one's form is still on screen
 waiting | powers/forms looks/models basics/rooms | forms | 111 | std | tools/test_extra_copy.py forms | A Drive Form or its Revert crashes a game, or the other player is gone after a room change
 waiting | powers/forms looks/models | second_blade | 120 | std | tools/test_extra_copy.py second_blade | In a two-Keyblade form the other player's second Keyblade is missing, wrong or left over after the Revert
 waiting | powers/forms looks/models enemies/hits | twin_shots | 120 | std | tools/test_extra_copy.py twin_shots --look | Roxas's shots in Wisdom Form do not fire, or do no damage in the Host's game
@@ -283,6 +286,8 @@ waiting | powers/limits looks/effects | sparrow_limit | 146 | std | tools/test_i
 waiting | powers/limits powers/forms down/companions | limit_in_limit | 175 | std | tools/test_extra_copy.py limit_in_limit | In Limit Form a player starts a Limit while the other's Limit with Donald still runs
 proven | powers/limits down/companions | solo_trinity_the_client | 100 | more | tools/test_issue11b.py solo_trinity --by B --slot 59 --env KH2COOP_ENEMY_GOD=1 | Trinity is greyed out, or stops after its first hit, when nobody else is along [the Client]
 proven | powers/limits down/companions | solo_trinity_the_host_with_jack | 106 | more | tools/test_issue11b.py solo_trinity --by A --warp 10,A,3C,3C,3C --slot 59 --env KH2COOP_ENEMY_GOD=1 | Trinity is greyed out, or stops after its first hit, when nobody else is along [the Host with Jack Sparrow along]
+proven | powers/limits enemies/hits | trinity_pull | 72 | std | tools/test_i12_limits.py trinity_pull --by B --slot 59 --env KH2COOP_ENEMY_GOD=1 | The Client's Trinity doesn't draw the enemies in
+proven | powers/limits enemies/hits | trinity_pull_copy_gone | 71 | more | tools/test_i12_limits.py trinity_pull --by B --slot 59 --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_TEST_PULL_REMOVES_COPY=1 | The enemies stay pulled for good when the Client leaves the Host's screen in the middle of it
 proven | powers/limits powers/forms | limit_form_clients_limit_the_host | 120 | more | tools/test_extra_copy.py limit_form --by B | A crash when one player Drives while the other one's Limit is still playing [Client's Limit, the Host Drives]
 proven | powers/limits down/companions | limit_the_clients_limit | 124 | more | tools/test_extra_copy.py limit --slot 20 --by B --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_TRAP_LOG=1 | A Limit doesn't start, or Donald or Goofy doesn't come back after it. [the Client's Limit]
 proven | powers/limits down/companions | limit_back_the_clients_first_then | 167 | more | tools/test_extra_copy.py limit_back --by B | After two Limits in a row Donald or Goofy stays away, or the second one shows no effects [the Client's first, then the Host's]
@@ -298,9 +303,9 @@ proven | powers/limits rc/single | reversal_session | 89 | std | tools/test_i12_
 # powers/magic
 proven | powers/magic enemies/lockon | thunder_aim | 139 | std | tools/test_extra_copy.py thunder_aim | The other player's Thunder strikes its own caster instead of the enemy
 proven | powers/magic enemies/hits bosses/marks | reaper_magic | 132 | std | tools/test_extra_copy.py reaper_magic | The Client's Thunder doesn't make the Grim Reaper drop medallions
-proven | powers/magic powers/forms | form_cast | 196 | std | tools/test_extra_copy.py form_cast | A spell cast in a Drive Form does only a few of its hits from the Client
-proven | powers/magic enemies/hits | reflect_inside | 285 | std | tools/test_issue11.py reflect_inside --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_NET_SIM=100,45,0.5,256 | A player far from the other one's Reflect takes no damage, or one inside the barrier still does
-standing | powers/magic enemies/hits | reflect_lords | 170 | std | tools/test_extra_copy.py reflect_lords | The Client's Reflect doesn't burst on the Volcano Lord's fireballs
+proven | powers/magic powers/forms | form_cast | 178 | std | tools/test_extra_copy.py form_cast | A spell cast in a Drive Form does only a few of its hits from the Client
+proven | powers/magic enemies/hits | reflect_inside | 266 | std | tools/test_issue11.py reflect_inside --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_NET_SIM=100,45,0.5,256 | A player far from the other one's Reflect takes no damage, or one inside the barrier still does
+standing | powers/magic enemies/hits | reflect_lords | 148 | std | tools/test_extra_copy.py reflect_lords | The Client's Reflect doesn't burst on the Volcano Lord's fireballs
 proven | powers/magic enemies/hits | reflect_inside_the_same_at_the | 286 | more | tools/test_issue11.py reflect_inside --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_ENEMY_GOD=1 | A player far from the other one's Reflect takes no damage, or one inside the barrier still does [the same at the usual delay]
 proven | powers/magic down/getup | cure_reach | 79 | std | tools/test_i12_limits.py cure_reach --slot 59 --env KH2COOP_GOD=0 | Curaga doesn't reach the other player from as far as it should
 proven | powers/magic | down_mp_client | 70 | std | tools/test_i12_picks.py down_mp --by B --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8 | The Client's MP goes on refilling while they are knocked out, or an Ether's part is lost
@@ -324,11 +329,12 @@ proven | powers/summons powers/limits down/companions | summon_limit_the_host_su
 
 # abilities/survive
 proven | abilities/survive enemies/hits rc/grabs | once_more_freeze | 156 | std | tools/test_issue11b.py once_more_freeze --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_INTERP_MS=50 --env KH2COOP_NET_SIM=100,45,0.5,256 | After Sephiroth's opening attack the Client stands frozen until something hits it.
-proven | abilities/survive enemies/hits | abil_lives | 221 | std | tools/test_abilities.py abil_lives --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8 | Second Chance or Once More doesn't keep a player at 1 HP, or keeps the one who doesn't have it
+proven | abilities/survive enemies/hits | abil_lives | 221 | std | tools/test_abilities.py abil_lives --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8 | Second Chance doesn't keep a player at 1 HP, or keeps the one who doesn't have it
+proven | abilities/survive bosses/phases | abil_once_more | 91 | std | tools/test_abilities.py abil_once_more --slot 59 --env KH2COOP_GOD=0 --env KH2COOP_DOWN_SECONDS=8 | Once More doesn't keep a player at 1 HP through a boss's combo, or keeps the one who doesn't have it
 proven | abilities/survive enemies/hits | abil_damage | 259 | std | tools/test_abilities.py abil_damage --slot 59 --env KH2COOP_GOD=0 | Defender or Damage Control does nothing for the player who has it, or protects the other one too
 
 # abilities/move
-proven | abilities/move rc/grabs link/lag | roll | 167 | std | tools/test_issue11b.py roll --slot 59 --hp --env KH2COOP_GOD=0 --env KH2COOP_INTERP_MS=50 --env KH2COOP_NET_SIM=30,20,0,256 | Sephiroth's opening attack catches the Client in the middle of a Dodge Roll
+proven | abilities/move rc/grabs link/lag | roll | 169 | std | tools/test_issue11b.py roll --slot 59 --hp --env KH2COOP_GOD=0 --env KH2COOP_INTERP_MS=50 --env KH2COOP_NET_SIM=30,20,0,256 | Sephiroth's opening attack catches the Client in the middle of a Dodge Roll
 proven | abilities/move | abil_moves | 282 | std | tools/test_abilities.py abil_moves --slot 59 --env KH2COOP_GOD=0 | High Jump, Quick Run, Aerial Dodge, Glide or Dodge Roll doesn't show on the other screen, or shows late or in another place
 proven | abilities/move rc/grabs link/lag | roll_slow_link_with_loss | 168 | more | tools/test_issue11b.py roll --slot 59 --hp --env KH2COOP_GOD=0 --env KH2COOP_INTERP_MS=50 --env KH2COOP_NET_SIM=100,45,0.5,256 | Sephiroth's opening attack catches the Client in the middle of a Dodge Roll [slow link with loss]
 
@@ -360,6 +366,8 @@ proven | abilities/learn items/gear down/companions | kit_share_the_client_undoe
 proven | abilities/learn items/gear down/companions | kit_share_first_meeting_of_two | 251 | more | tools/test_extra_copy.py kit_share --slot 57 --friend-slot 20 | Donald's or Goofy's abilities changed by one player do not reach the other, or their AP goes wrong [first meeting of two different saves]
 
 # down/companions
+proven | down/companions powers/forms | form_load | 74 | std | tools/test_form_load.py form_load --by B --slot 52 | Donald and Goofy stay away in one game when the room loads again during a Drive Form
+proven | down/companions powers/forms | form_load_the_hosts_form | 74 | more | tools/test_form_load.py form_load --by A --slot 52 | Donald and Goofy stay away in one game when the room loads again during a Drive Form [the Host's form]
 proven | down/companions powers/magic | companion_ko | 91 | std | tools/test_extra_copy.py companion_ko | A knocked-out Goofy stands up at once or stays down on one screen; the Client's Cure misses him
 proven | down/companions items/menus | party_swap | 106 | std | tools/test_extra_copy.py party_swap | One player swaps a party member and the other keeps the old one.
 proven | down/companions | cure_far | 146 | std | tools/test_extra_copy.py cure_far | Donald wastes his MP on a Cure for a Client too far away to be reached
@@ -367,11 +375,14 @@ proven | down/companions enemies/place | lion_cure | 110 | std | tools/test_run_
 proven | down/companions enemies/place | lion_cure_host_low | 110 | more | tools/test_run_1230.py lion_cure --slot 23 --by A --env KH2COOP_HEAL_TRACE=1 --env KH2COOP_ENEMY_GOD=1 | In Pride Lands Donald's Cures don't reach the Host, or he stands stiff on the Client's screen
 standing | down/companions | lion_cure_both_low | 110 | more | tools/test_run_1230.py lion_cure --slot 23 --by B --pick 1 --env KH2COOP_HEAL_TRACE=1 --env KH2COOP_ENEMY_GOD=1 | Both low in Pride Lands, the Client lower and far away: Donald's Cure heals nobody
 standing | down/companions powers/forms powers/summons | companions | 74 | std | tools/test_extra_copy.py companions | Donald or Goofy stay, vanish or don't come back in one game after a Drive Form or summon
-standing | down/companions | heal | 229 | std | tools/test_extra_copy.py heal --need "A:companion heal: .* looks after the other player's" --need "B:healed our Sora|reached our Sora: getting up" | Donald and Goofy never heal the other player
+standing | down/companions | heal | 226 | std | tools/test_extra_copy.py heal --need "A:companion heal: .* looks after the other player's" --need "B:healed our Sora|reached our Sora: getting up" | Donald and Goofy never heal the other player
 waiting | down/companions | companion_ko_leave | 74 | std | tools/test_extra_copy.py companion_ko_leave | Donald or Goofy knocked out before a room change or scene stays down, or is missing, afterwards
 waiting | down/companions items/menus | party_menu | 97 | std | tools/test_extra_copy.py party_menu --keys down,down,down,cross,cross,right,cross,circle,circle,circle | A party change in the main menu shows in one game only
 waiting | down/companions link/lag | gain | 114 | std | tools/test_extra_copy.py gain | The Client's Potion on Donald or Goofy does nothing in the Host's game
 proven | down/companions items/menus | party_swap_the_client_swaps | 107 | more | tools/test_extra_copy.py party_swap --by B | One player swaps a party member and the other keeps the old one. [the Client swaps]
+proven | down/companions looks/models | goofy_throw | 139 | std | tools/test_goofy_throw.py goofy_throw --slot 52 --env KH2COOP_ENEMY_GOD=1 | Goofy throws his shield, but on the Client's screen it stays in his hand
+proven | down/companions looks/models | goofy_throw_lost_packets | 138 | more | tools/test_goofy_throw.py goofy_throw --slot 52 --env KH2COOP_ENEMY_GOD=1 --env KH2COOP_NET_SIM=30,20,5,256 | Goofy's thrown shield jumps back to his hand in mid-throw
+proven | down/companions items/gear | shield_menu | 110 | std | tools/test_goofy_throw.py shield_menu --slot 52 --env KH2COOP_ENEMY_GOD=1 | The game crashes after a player gives Goofy another shield in the Start menu while the old one is still in the air
 standing | down/companions powers/forms powers/summons | companions_the_clients_form | 114 | more | tools/test_extra_copy.py companions --by B | Donald or Goofy stay, vanish or don't come back in one game after a Drive Form or summon [the Client's form]
 standing | down/companions powers/forms powers/summons | companions_the_hosts_summon | 120 | more | tools/test_extra_copy.py companions --slot 52 --what summon | Donald or Goofy stay, vanish or don't come back in one game after a Drive Form or summon [the Host's summon]
 standing | down/companions | heal_after_the_clients_limit | 120 | more | tools/test_extra_copy.py heal --limit-first | Donald and Goofy never heal the other player, or never help a player who is knocked out [after the Client's Limit (TODO.md:524)]
@@ -412,9 +423,9 @@ standing | down/held bosses/phases | oogie_down | 98 | std | tools/test_extra_co
 proven | down/held bosses/phases down/gameover | down_big_move | 103 | std | tools/test_boss_moves.py down_big_move --pick 0 --by B --env KH2COOP_GOD=0 | A player goes down just before a boss's big move, and he never moves again
 
 # down/mickey
-proven | down/mickey down/gameover | mickey | 169 | std | tools/test_extra_copy.py mickey_coop | Both down: Mickey comes for the wrong player, or one of the two never gets up
+proven | down/mickey down/gameover | mickey | 149 | std | tools/test_extra_copy.py mickey_coop | Both down: Mickey comes for the wrong player, or one of the two never gets up
 proven | down/mickey down/companions down/gameover | mickey_real | 115 | std | tools/test_extra_copy.py mickey_real | Mickey's rescue freezes the game, or the wrong Sora gets up.
-proven | down/mickey link/drop | mickey_restart | 319 | std | tools/test_extra_copy.py mickey_restart | After the Host restarts its game, the next Mickey rescue leaves the Client on a white screen
+proven | down/mickey link/drop | mickey_restart | 307 | std | tools/test_extra_copy.py mickey_restart | After the Host restarts its game, the next Mickey rescue leaves the Client on a white screen
 waiting | down/mickey enemies/hits | mickey_hit | 118 | std | tools/test_extra_copy.py mickey_hit --winner B | Bosses can't hurt King Mickey, or he doesn't flinch, when the Client plays him
 proven | down/mickey down/gameover | mickey_real_the_second_goes_down | 110 | std | tools/test_extra_copy.py mickey_real --what late | Mickey comes seconds after the second player went down: the other player's game crashes
 proven | down/mickey down/gameover | mickey_coop_the_stars_over_the | 110 | more | tools/test_extra_copy.py mickey_coop --what stars | Both down: Mickey comes for the wrong player, or one of the two never gets up [the stars over the winner]
@@ -429,7 +440,7 @@ waiting | down/mickey enemies/hits | mickey_hit_very_slow_link | 121 | more | to
 proven | story/arrive basics/rooms | broken_late | 76 | std | tools/test_extra_copy.py broken_late --slot 20 | Crates already broken stand whole again for the player who enters the room later
 proven | story/arrive enemies/spawn | npc_late | 73 | std | tools/test_extra_copy.py npc_late | The Client's game crashes when it enters a room later than the Host and the characters there differ
 proven | story/arrive link/drop down/gameover | other_version | 107 | std | tools/test_issue11.py other_version --slot 13 --env A:KH2COOP_GOD=0 | A Client waiting outside the room crashes as the Host comes back to an older version of it
-proven | story/arrive link/drop bosses/phases | join_waits | 180 | std | tools/test_issue11.py join_waits --slot 59 --case over --env KH2COOP_NET_SIM=100,45,0.5,256 | A Client who arrives in the middle of a boss fight cannot move for the whole fight
+proven | story/arrive link/drop bosses/phases | join_waits | 124 | std | tools/test_issue11.py join_waits --slot 59 --case over --env KH2COOP_NET_SIM=100,45,0.5,256 | A Client who arrives in the middle of a boss fight cannot move for the whole fight
 waiting | story/arrive link/drop bosses/phases | join_waits_client_2_to_3 | 105 | more | tools/test_issue11.py join_waits --slot 59 --case late --env KH2COOP_NET_SIM=100,45,0.5,256 | A Client who arrives in the middle of a boss fight cannot move for the whole fight [Client 2 to 3 s behind the Host]
 waiting | story/arrive link/drop bosses/phases | join_waits_the_host_leaves_for | 161 | more | tools/test_issue11.py join_waits --slot 59 --case leave --env KH2COOP_NET_SIM=100,45,0.5,256 | A Client who arrives in the middle of a boss fight cannot move for the whole fight [the Host leaves for another room]
 waiting | story/arrive link/drop bosses/phases | join_waits_goes_in_when_the | 170 | more | tools/test_issue11.py join_waits --slot 59 --case continue --env KH2COOP_NET_SIM=100,45,0.5,256 | A Client who arrives in the middle of a boss fight cannot move for the whole fight [goes in when the Host tries again]
@@ -438,12 +449,13 @@ waiting | story/arrive link/drop bosses/phases | join_waits_the_link_goes_silent
 # story/catchup
 proven | story/catchup gummi/map | story_late | 112 | std | tools/test_extra_copy.py story_late | After a won fight the Client gets the scene before it again, or loses cleared Gummi missions
 proven | story/catchup | gift_missed | 88 | std | tools/test_issue11.py gift_missed --slot 59 --case late | The Client never gets a story reward (a report, a Keyblade, Riku) it missed while in a menu or behind
-proven | story/catchup items/gear | story_gifts | 182 | std | tools/test_issue11.py story_gifts --slot 59 | A Client who joined late never gets a form, a Report or Riku, or gets them twice.
+proven | story/catchup items/gear | story_gifts | 156 | std | tools/test_issue11.py story_gifts --slot 59 | A Client who joined late never gets a form, a Report or Riku, or gets them twice.
 waiting | story/catchup | gift_missed_client_in_the_save2 | 147 | more | tools/test_issue11.py gift_missed --slot 59 | The Client never gets a story reward (a report, a Keyblade, Riku) it missed while in a menu or behind [Client in the Save menu as the reward comes]
 proven | story/catchup items/gear | story_gifts_what_the_fight_with | 178 | more | tools/test_issue11.py story_gifts --slot 59 --case roxas | A Client who joined late never gets a form, a Report or Riku, or gets them twice. [what the fight with Roxas gives]
 proven | story/catchup items/gear | story_gifts_valor_form_and_its | 178 | more | tools/test_issue11.py story_gifts --slot 59 --case valor | A Client who joined late never gets a form, a Report or Riku, or gets them twice. [Valor Form and its own Keyblade]
 proven | story/catchup | gift_missed_client_in_the_save | 185 | more | tools/test_issue11.py gift_missed --slot 59 --pick 2 | The Client never gets a story reward (a report, a Keyblade, Riku) it missed while in a menu or behind [Client in the Save menu, the Host moves on again]
 standing | story/catchup gummi/map | world_talk | 150 | more | tools/test_world_share.py map_talk | A talk on the World Map comes for one player only
+proven | story/catchup gummi/map | world_talk_late | 101 | std | tools/test_world_share.py map_late | The Client reaches the World Map after the Host and misses a finished world's scene and the talk after it
 
 # story/doors
 proven | story/doors story/scenes link/lag | door_scene | 159 | std | tools/test_extra_copy.py door_scene | One player walks through a door that starts a cutscene and sees it alone.
@@ -457,9 +469,9 @@ proven | story/doors story/scenes link/lag | door_scene_the_client_at_the | 154 
 
 # story/scenes
 proven | story/scenes story/doors | room_chain | 78 | std | tools/test_extra_copy.py room_chain --env KH2COOP_NET_SIM=30,20,0,256 | A black screen of about 6 s, or a scene seen twice, after skipping two scenes in a row
-proven | story/scenes link/lag basics/rooms | scene_wait | 222 | std | tools/test_extra_copy.py scene_wait | The Host goes on alone when the Client's cutscene runs a little behind
-proven | story/scenes story/doors basics/pause | same_room_a | 273 | std | tools/test_extra_copy.py same_room --by A | A scene that ends in its own room plays again for the player who saw it end first
-proven | story/scenes story/doors basics/pause | same_room_b | 272 | std | tools/test_extra_copy.py same_room --by B | A scene that ends in its own room plays again for the player who saw it end first
+proven | story/scenes link/lag basics/rooms | scene_wait | 214 | std | tools/test_extra_copy.py scene_wait | The Host goes on alone when the Client's cutscene runs a little behind
+proven | story/scenes story/doors basics/pause | same_room_a | 271 | std | tools/test_extra_copy.py same_room --by A | A scene that ends in its own room plays again for the player who saw it end first
+proven | story/scenes story/doors basics/pause | same_room_b | 271 | std | tools/test_extra_copy.py same_room --by B | A scene that ends in its own room plays again for the player who saw it end first
 proven | story/scenes basics/pause story/catchup | skip | 73 | std | tools/test_extra_copy.py skip | The Host skips a scene and the Client stays in it, or the Client's pause offers Skip Scene
 proven | story/scenes story/doors | fade_jump | 85 | std | tools/test_issue11.py fade_jump --slot 26 --env KH2COOP_NET_SIM=100,45,0.5,256 | Circle pressed as the screen goes black calls off the wait: one player enters the scene alone
 proven | story/scenes looks/models | cutscene_moves | 88 | std | tools/test_extra_copy.py cutscene_moves --moves-case none | In a cutscene Roxas or Goofy stands in the wrong spot, or inside somebody.
@@ -467,7 +479,7 @@ proven | story/scenes rc/shared | two_waits | 81 | std | tools/test_extra_copy.p
 proven | story/scenes story/doors items/menus | skip_ahead | 103 | std | tools/test_extra_copy.py skip_ahead --slot 45 | After a skipped scene the two players end up in different rooms.
 proven | story/scenes story/doors | scene_exit | 126 | std | tools/test_extra_copy.py scene_exit | After a scene the Client goes back to another room and the Host waits on a black screen
 proven | story/scenes story/catchup basics/rooms | skip_passed | 150 | std | tools/test_extra_copy.py skip_passed | After the Host skips a chain of scenes the Client is left behind and the Host waits on black
-proven | story/scenes looks/models powers/forms | twin_form | 167 | std | tools/test_extra_copy.py twin_form --what fightend --form-cases 0,6 | In a cutscene the players wear each other's Drive Form, or one shows as a dark shadow.
+proven | story/scenes looks/models powers/forms | twin_form | 121 | std | tools/test_extra_copy.py twin_form --what fightend --form-cases 0,6 | In a cutscene the players wear each other's Drive Form, or one shows as a dark shadow.
 standing | story/scenes rc/follow bosses/phases | beast_end | 93 | std | tools/test_extra_copy.py beast_end | The Beast fight's end does not come for both players, or one stays behind after the last RC
 waiting | story/scenes looks/models | twin_lk | 72 | std | tools/test_extra_copy.py twin_lk --slot 23 --look | In Pride Lands' scenes the second lion is missing or is the wrong one
 waiting | story/scenes looks/models | twin_carpet | 87 | std | tools/test_extra_copy.py twin_carpet | In Agrabah's carpet scene the second player rides on nothing
@@ -506,7 +518,7 @@ proven | items/chests story/arrive down/gameover | chest_late | 129 | std | tool
 proven | items/chests items/menus | chest_pose | 104 | std | tools/test_extra_copy.py chest_pose --together --friend-slot 4 | Two chests opened close together: the OBTAINED boxes never show in either game
 proven | items/chests items/menus items/pickups | chest_large | 83 | std | tools/test_issue11.py chest_large --slot 82 --gap 0 --env KH2COOP_NET_SIM=100,45,0.5,256 | Two large chests opened at once freeze both games, or a map found doesn't count for the other
 proven | items/chests down/gameover | chest_fight | 103 | std | tools/test_extra_copy.py chest_fight | After a Game Over and Continue a chest gives its item twice, or stays open and empty.
-proven | items/chests items/pickups link/saves | world_share | 243 | std | tools/test_world_share.py chests other_save pieces | A chest or puzzle piece counts for one player only, or another playthrough's save overwrites this one
+proven | items/chests items/pickups link/saves | world_share | 236 | std | tools/test_world_share.py chests other_save pieces | A chest or puzzle piece counts for one player only, or another playthrough's save overwrites this one
 proven | items/chests items/menus items/pickups | chest_large_one_player_opens_one | 84 | more | tools/test_issue11.py chest_large --slot 82 --gap 0 --case alone --env KH2COOP_NET_SIM=100,45,0.5,256 | Two large chests opened at once freeze both games, or a map found doesn't count for the other [one player opens one]
 proven | items/chests items/menus items/pickups | chest_large_the_second_chest_06 | 86 | more | tools/test_issue11.py chest_large --slot 82 --gap 0.6 --env KH2COOP_NET_SIM=100,45,0.5,256 | Two large chests opened at once freeze both games, or a map found doesn't count for the other [the second chest 0.6 s later]
 proven | items/chests items/menus items/pickups | chest_large_both_at_the_same | 87 | more | tools/test_issue11.py chest_large --slot 82 --gap 0 --case same --env KH2COOP_NET_SIM=100,45,0.5,256 | Two large chests opened at once freeze both games, or a map found doesn't count for the other [both at the same chest]
@@ -525,15 +537,16 @@ proven | items/gear items/menus | kit_look | 121 | std | tools/test_extra_copy.p
 proven | items/gear link/drop | blade_restart | 146 | std | tools/test_extra_copy.py blade_restart | The Client restarts the game and the Host keeps seeing their old Keyblade.
 proven | items/gear looks/models games/cups | same_room_blade | 107 | std | tools/test_run_1230.py same_room_blade --slot 59 | When the same room loads again, both players hold the same Keyblade
 proven | items/gear items/menus | gear_hooks | 138 | std | tools/test_extra_copy.py gear_hooks --slot 57 | A player can still change the companion's gear while the other is changing it
-proven | items/gear items/menus link/saves | gear_share | 176 | std | tools/test_extra_copy.py gear_share | Donald's or Goofy's gear differs between the two games, or a piece is lost or doubled
-proven | items/gear powers/forms | blade | 202 | std | tools/test_extra_copy.py blade --slot 59 | After a Keyblade change the other screen shows the old one, or the game crashes in a Drive Form
-proven | items/gear items/menus | kit_hooks | 260 | std | tools/test_extra_copy.py kit_hooks --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1 | A player changes the abilities of a companion the other one holds, or his menu won't open
+proven | items/gear items/menus link/saves | gear_share | 172 | std | tools/test_extra_copy.py gear_share | Donald's or Goofy's gear differs between the two games, or a piece is lost or doubled
+proven | items/gear powers/forms | blade | 201 | std | tools/test_extra_copy.py blade --slot 59 | After a Keyblade change the other screen shows the old one, or the game crashes in a Drive Form
+proven | items/gear items/menus | kit_hooks | 259 | std | tools/test_extra_copy.py kit_hooks --slot 57 --env KH2COOP_TEST_KIT_HOOKS=1 | A player changes the abilities of a companion the other one holds, or his menu won't open
 waiting | items/gear enemies/hits | copy_sheet | 110 | std | tools/test_extra_copy.py copy_sheet --slot 59 | The other player's Sora fights with the wrong strength, HP or abilities
 waiting | items/gear powers/forms | blade_menu_move | 120 | std | tools/test_extra_copy.py blade_menu_move --slot 59 | The game crashes when a Keyblade is changed in the menu while the other player Drives
 waiting | items/gear items/menus | gear_square | 160 | std | tools/test_extra_copy.py gear_square --slot 57 | Square in the Abilities menu lets a player change a companion the other one holds
 waiting | items/gear powers/forms | blade_combat | 263 | std | tools/test_extra_copy.py blade_combat | Changing Keyblade in a fight crashes, or the other player still sees the old Keyblade
 proven | items/gear looks/models down/companions | companion_weapons_with_shared_gear | 78 | more | tools/test_extra_copy.py companion_weapons --env KH2COOP_GEAR_SHARE=0 | Donald and Goofy hold other weapons in the Client's game than in the Host's [with shared gear off]
 proven | items/gear items/menus link/saves | gear_share_the_two_saves_have | 110 | more | tools/test_extra_copy.py gear_share --friend-slot 20 | Donald's or Goofy's gear differs between the two games, or a piece is lost or doubled [the two saves have different gear]
+waiting | items/gear items/menus link/saves | gear_share_then_a_drive_form | 190 | more | tools/test_extra_copy.py gear_share --drive | A new staff given in the menu, then a Drive Form: the game crashes when Donald comes back
 proven | items/gear items/menus link/saves | gear_share_the_story_takes_the | 110 | more | tools/test_extra_copy.py gear_share --strip host --slot 26 | Donald's or Goofy's gear differs between the two games, or a piece is lost or doubled [the story takes the Host's gear off]
 proven | items/gear items/menus link/saves | gear_share_gear_taken_off_during | 113 | more | tools/test_extra_copy.py gear_share --strip load --slot 26 | Donald's or Goofy's gear differs between the two games, or a piece is lost or doubled [gear taken off during a room change]
 proven | items/gear items/menus link/saves | gear_share_a_world_companions_gear | 117 | more | tools/test_extra_copy.py gear_share --companion 7 --slot 20 | Donald's or Goofy's gear differs between the two games, or a piece is lost or doubled [a world companion's gear]
@@ -604,6 +617,10 @@ waiting | games/minigames | wood_score_room_0906s_game_only | 149 | more | tools
 waiting | games/minigames | wood_score_balloon_bounce_only_the | 151 | more | tools/test_issue11.py wood_score --slot 94 --warp 9,8,3B --env KH2COOP_NET_SIM=100,45,0.5,256 | In a 100 Acre Wood game the Client's points are put back and never count for the Host [Balloon Bounce, only the Client plays]
 
 # games/rides
+proven | games/rides games/minigames | second_board | 82 | std | tools/test_light_cycle.py second_board --slot 20 | With both of you on a skateboard, the other player rides on nothing
+proven | games/rides games/minigames | second_board_the_usual_link | 82 | more | tools/test_light_cycle.py second_board --slot 20 --env KH2COOP_NET_SIM=30,20,0.3,256 | With both of you on a skateboard, the other player rides on nothing [the usual link]
+proven | games/rides | cycle_look | 115 | std | tools/test_light_cycle.py cycle_look --slot 17 | In the Light Cycle a bike plays another move than its rider, or the Keyblade is missing
+proven | games/rides | cycle_look_the_usual_link | 115 | more | tools/test_light_cycle.py cycle_look --slot 17 --env KH2COOP_NET_SIM=30,20,0.3,256 | In the Light Cycle a bike plays another move than its rider, or the Keyblade is missing [the usual link]
 proven | games/rides rc/shared | board_share | 136 | std | tools/test_extra_copy.py board_share | One player cannot get on a skateboard, or the other sees that Sora ride without a board
 proven | games/rides down/getup | cycle_revive | 151 | std | tools/test_issue11.py cycle_revive --slot 17 --env B:KH2COOP_GOD=0 --env KH2COOP_NET_SIM=100,45,0.5,256 | On the Light Cycle a revived player is knocked down again by the wall at once
 proven | games/rides story/doors | carpet_end | 115 | std | tools/test_issue11.py carpet_end --slot 20 --warp 7,E,1,A,B --env KH2COOP_NET_SIM=100,45,0.5,256 | At the end of a carpet flight the Client flies on alone and the Host is left behind
@@ -623,7 +640,7 @@ proven | games/songs basics/pause story/scenes | song_retry_the_hosts_song_ends 
 proven | games/songs basics/pause story/scenes | song_retry_14_s_behind | 256 | more | tools/test_extra_copy.py song_retry --what end --by A --pick 2 --gap 14 | Retry in an Atlantica song leaves the Client in the old song, or a song's end crashes [14 s behind]
 
 # gummi/flight
-proven | gummi/flight | gummi_late_hit | 205 | std | tools/test_gummi_flight.py late_hit | A hit that comes late in a flight counts twice or not at all
+proven | gummi/flight | gummi_late_hit | 192 | std | tools/test_gummi_flight.py late_hit | A hit that comes late in a flight counts twice or not at all
 proven | gummi/flight | gummi_big_enemy | 300 | std | tools/test_gummi_flight.py big_enemy2 | Strong enemies freeze or disappear for the Client while the Host fights them
 proven | gummi/flight basics/pause | gummi_pause | 300 | std | tools/test_gummi_flight.py pause | A pause in a flight stops one player only, or one can never leave it
 standing | gummi/flight | gummi_main | 545 | std | tools/test_gummi_flight.py main | The two flights start apart, or a pause, Retry or the end list leaves one player behind
@@ -640,11 +657,11 @@ standing | gummi/flight | gummi_extras | 240 | more | tools/test_gummi_flight.py
 
 # gummi/map
 proven | gummi/map | gummi_ships | 132 | std | tools/test_gummi_menu.py ships | On the World Map both ships come out on one spot, or the other Dash has no light
-standing | gummi/map gummi/menus | gummi_door | 240 | std | tools/test_gummi_door.py | At a world's door one player goes in alone or can't come back
+standing | gummi/map gummi/menus | gummi_door | 141 | std | tools/test_gummi_door.py | At a world's door one player goes in alone or can't come back
 standing | gummi/map items/menus | gummi_mapmenu | 150 | more | tools/test_gummi_menu.py mapmenu | One player's World Map menu closes or blocks the other's
 
 # gummi/menus
-standing | gummi/menus | gummi_menu_main | 300 | std | tools/test_gummi_menu.py main | One player starts a Gummi mission without the other, or is left in the menu
+standing | gummi/menus | gummi_menu_main | 210 | std | tools/test_gummi_menu.py main | One player starts a Gummi mission without the other, or is left in the menu
 standing | gummi/menus story/catchup | gummi_menu_saves | 420 | more | tools/test_gummi_menu.py nolist refused ex | A mission the Client has not opened yet starts, or locks the menu
 
 # link/drop
@@ -667,7 +684,7 @@ proven | link/drop items/chests | cue_chest | 107 | more | tools/test_wrap.py si
 proven | link/drop items/gear | cue_gear | 70 | more | tools/test_wrap.py silence --cue gear gear_share | The link is silent just as a companion's gear is changed: the two games no longer agree on it
 
 # link/roles
-proven | link/roles link/drop | two_hosts | 194 | std | tools/test_issue11.py two_hosts --slot 57 | Both PCs set as Host: nobody is told why, or they link anyway
+proven | link/roles link/drop | two_hosts | 132 | std | tools/test_issue11.py two_hosts --slot 57 | Both PCs set as Host: nobody is told why, or they link anyway
 proven | link/roles | roles | 400 | std solo | tools/test_roles.py load restart wrong_code | The wrong player is the Host, or a restarted game never links again
 proven | link/roles link/drop | two_hosts_as_over_steam | 187 | more | tools/test_issue11.py two_hosts --slot 57 --case steam | Both PCs set as Host: nobody is told why, or they link anyway [as over Steam]
 standing | link/roles link/saves | roles_new_game | 200 | more solo | tools/test_roles.py new_game join join_host | Two players who both pick NEW GAME never link
@@ -676,10 +693,14 @@ standing | link/roles | roles_refused | 400 | more solo | tools/test_roles.py ot
 # link/saves
 proven | link/saves | save_backup | 611 | std solo | tools/test_new_game.py save backup cut full | A save is lost when it is overwritten, or when the game stops in the middle of saving
 proven | link/saves items/gear | title_sends | 147 | std | tools/test_extra_copy.py title_sends | The Host goes to the title and the Client suddenly has a level 1 Sora with the Kingdom Key
+proven | link/saves items/gear basics/rooms | title_staff | 99 | std | tools/test_title_leave.py title_staff --slot 52 | The Host goes to the title: the Client's game crashes, or its room loads again behind a black screen
+proven | link/saves items/gear basics/rooms | title_staff_same_room | 89 | more | tools/test_title_leave.py title_staff --slot 52 --what reload | The Host goes to the title and loads a save in the same room: the Client isn't brought along
+proven | items/gear powers/forms down/companions | staff_back | 76 | std | tools/test_title_leave.py staff_back --slot 52 | The game crashes when Donald comes back from a Drive Form after the other player gave him a staff
+proven | items/gear basics/rooms | staff_mid_load | 60 | std | tools/test_title_leave.py staff_mid_load --slot 52 --env KH2COOP_GEAR_SHARE=0 | The game crashes when Donald gets another staff while the room loads
 standing | link/saves | new_game | 150 | std solo | tools/test_new_game.py coop single existing | NEW GAME starts in the wrong save file, or without the picked settings
 waiting | link/saves | other_account | 59 | std solo | tools/test_issue11.py other_account --slot 57 --case bak | A co-op save from another account is refused and the screen says nothing about it.
 waiting | link/saves looks/models | look_back | 102 | std | tools/test_extra_copy.py look_back | A normal LOAD after a co-op session still shows Roxas in place of Sora
-proven | link/saves story/scenes | first_evening | 187 | std | tools/test_first_evening.py first_evening | A new co-op game's first save doesn't load as it was saved, for one of the two
+proven | link/saves story/scenes | first_evening | 180 | std | tools/test_first_evening.py first_evening | A new co-op game's first save doesn't load as it was saved, for one of the two
 standing | link/saves | first_start | 240 | more solo | tools/test_first_start.py first again rebuilt closed | The game's first start doesn't make the mod's files, or the box never closes
 standing | link/saves | new_game_bad_files | 250 | more solo | tools/test_new_game.py damaged damaged_list fail unchecked moved | A damaged co-op save file freezes the game or is used anyway
 
@@ -717,7 +738,7 @@ proven | looks/hud | hud_load | 102 | std | tools/test_hud_load.py hud_load --sl
 proven | looks/hud basics/rooms | hud_slide | 150 | std | tools/test_hud_load.py hud_slide --slot 59 | The other player's portrait stands there already while Donald's and Goofy's slide in with the HUD
 
 # looks/models
-proven | looks/models powers/forms items/gear basics/rooms | twin_area | 176 | std | tools/test_extra_copy.py twin_area --slot 59 | The Client turns back into Sora instead of Roxas after a Drive, Keyblade or room change
+proven | looks/models powers/forms items/gear basics/rooms | twin_area | 151 | std | tools/test_extra_copy.py twin_area --slot 59 | The Client turns back into Sora instead of Roxas after a Drive, Keyblade or room change
 proven | looks/models powers/forms story/scenes | twin_costume | 235 | std | tools/test_extra_copy.py twin_costume --look | In a costume world a player has the wrong outfit or body, in play, in a form or in a scene
 waiting | looks/models | blend | 114 | std | tools/test_extra_copy.py blend --slot 57 | The other player's Sora snaps from one move to the next instead of flowing into it
 waiting | looks/models basics/fight | variants | 138 | std | tools/test_extra_copy.py variants --slot 57 --env KH2COOP_VARIANT_LOG=1 | The other player's Sora stands or runs in another pose than in his own game
@@ -736,6 +757,65 @@ proven | looks/sound | twin_voice | 146 | std | tools/test_extra_copy.py twin_vo
 proven | looks/sound story/scenes | steps_walking | 80 | more | tools/test_extra_copy.py steps --tilt 0.6 | The other player's footsteps buzz without end while someone talks to a character [walking]
 proven | looks/sound | twin_voice_his_voice_file_is | 146 | more | tools/test_extra_copy.py twin_voice --look --env KH2COOP_TEST_VOICE_MISSING=1 | Roxas speaks with Sora's voice, or has no voice at all [his voice file is missing: Sora's voice instead]
 
+# Every open or built bug of TODO.md by category: bugs | category | TODO numbers (a bug can be in two). A category with no bench of its own has
+# no test yet. `bench_sets.py bugs` prints this with the titles; `pick --fixes 1.572,1.574` picks the round for those bugs.
+bugs | basics/fight | 1.559
+bugs | basics/pause | 1.577 6.23
+bugs | basics/rooms | 1.442 1.443
+bugs | enemies/place | 1.271 1.498 1.500 1.530
+bugs | enemies/hits | 1.273 1.276 1.277 1.304 1.385 1.395 1.399 1.402 1.529 1.550 1.577 9.6
+bugs | enemies/lockon | 1.486 1.521 1.557
+bugs | enemies/spawn | 1.125 1.175 1.345 1.353 1.361 1.368 1.463 1.465 1.553 1.572
+bugs | enemies/drops | 1.272 1.532
+bugs | rc/single | 1.121 1.209 1.238 1.335 1.368 1.376 1.377 1.381 1.383 1.387 1.388 1.395 1.445 1.484 1.511
+bugs | rc/shared | 1.249 1.290 1.295 1.348 1.462 1.517 1.526 1.528 1.551
+bugs | rc/grabs | 1.71 1.229 1.257 1.259 1.279 1.332 1.346 1.347 1.355 1.370 1.373 1.384 1.414 1.451 1.472 1.483 1.540 1.547 1.563 1.564 1.565
+bugs | rc/rides | 1.133 1.254 1.266 1.348 1.412 1.522 1.527
+bugs | rc/follow | 1.154 1.380 1.479 1.492 1.572
+bugs | bosses/cards | 1.316 1.382 1.502 1.506 1.531 1.562 1.566 3.47
+bugs | bosses/arena | 1.50 1.248 1.249 1.295 1.316 1.324 1.327 1.329 1.351 1.481 1.482 1.515 1.550 1.554 1.556 1.561 1.565
+bugs | bosses/marks | 1.231 1.232 1.261 1.272 1.296 1.386 1.496 1.497
+bugs | bosses/targets | 1.232 1.370 1.519 1.552
+bugs | bosses/phases | 1.135 1.320 1.330 1.361 1.369 1.385 1.493 1.533 1.545 1.571
+bugs | powers/limits | 1.60 1.198 1.275 1.276 1.464 1.466 1.467 1.481 1.483 1.498 1.499 1.501 1.513 1.514 1.534 1.546 1.555 1.562 1.567 3.49
+bugs | powers/forms | 1.103 1.104 1.105 1.124 1.181 1.198 1.207 1.275 1.422 1.463 1.464 1.465 1.509 1.516 1.537 1.541 1.546 1.568 5.39
+bugs | powers/summons | 1.198 1.505 1.534 1.538 1.570
+bugs | powers/magic | 1.494 1.518 1.525 1.542 1.549
+bugs | abilities/move | 1.512
+bugs | abilities/boost | 1.532
+bugs | abilities/learn | 1.488
+bugs | down/getup | 1.355 1.507 1.548 1.560
+bugs | down/mickey | 1.208 1.468 1.535 1.539
+bugs | down/companions | 1.103 1.207 1.208 1.210 1.235 1.391 1.537 1.541 1.542 1.543 1.571 1.575 1.576
+bugs | down/gameover | 1.105 1.391 1.469 1.539
+bugs | down/held | 1.320 1.519
+bugs | story/scenes | 1.270 1.310 1.505 1.510 5.21 5.23 5.31 5.49 5.50 5.51
+bugs | story/doors | 1.223 1.238 1.523 5.57
+bugs | story/arrive | 1.458 1.473 1.493
+bugs | story/catchup | 5.32 5.46 5.47 5.56 5.68
+bugs | story/talk | 1.236 1.504 1.508 5.63 5.65
+bugs | items/chests | 1.475 1.488 1.490
+bugs | items/menus | 1.509 3.5 3.17
+bugs | items/gear | 1.410 1.536 1.544 1.568 1.576 3.25
+bugs | games/minigames | 1.269 1.271 1.412 1.444 1.462 1.474 5.59
+bugs | games/rides | 1.50 1.239 1.306 1.411 1.500 1.507 1.573 1.574 5.36 5.37 5.58
+bugs | games/songs | 5.27 5.62
+bugs | gummi/menus | 1.435 5.67
+bugs | gummi/flight | 5.64 5.67
+bugs | gummi/map | 5.61 5.68
+bugs | link/drop | 1.152 1.353 1.472 1.536 6.15 6.16 6.21 6.22
+bugs | link/roles | 5.66 6.17 6.20 7.8 7.11
+bugs | link/saves | 5.8 5.40 7.12
+bugs | link/lag | 1.498 1.500 1.522 1.529 6.19
+bugs | looks/models | 1.575 3.12 3.30 3.36 3.39 3.43 5.21 5.39
+bugs | looks/effects | 1.121 1.124 1.304 1.324 1.327 1.387 1.388 1.402 1.499 1.501 1.515 1.518 1.520 1.524 1.533 1.556 1.570 3.49
+bugs | looks/sound | 1.334 1.558 3.42
+bugs | looks/hud | 3.15 3.18 3.24 3.44 3.48 3.50 3.51 3.52
+bugs | looks/camera | 1.317 1.330 1.346 1.356 1.406
+bugs | setup/files | 7.2 7.6 7.9 7.10 7.13 7.14 7.15
+bugs | other/wishes | 3.33 4.9 5.42 6.6 9.3 9.4 9.9 9.10
+bugs | other/tools | 2.6 2.7 2.8 2.9 2.10 2.11 2.15 2.19
+
 # What a change to the code can break: code | file | functions (* = the rest of the file) | keys. none = nothing; shared = the cross-section
 code | *.hpp | * | none
 code | aggro.cpp | * | bosses/targets bosses/marks enemies/spawn enemies/place down/held
@@ -746,7 +826,7 @@ code | auto_limit.cpp | * | powers/limits
 code | avatar_link.cpp | * | shared
 code | avatar_link.cpp | OnRide PredictAhead* AvatarLinkPredictPush WallPlaybackTarget PlaybackTarget PlaceAt PoseAtPlayback | games/rides enemies/place link/lag abilities/move
 code | avatar_link.cpp | SameBuild SameRole FromPeer SendHello OnHello Admit CmdLine FileBuildId AvatarLinkInit AvatarLinkLockRole | link/roles
-code | avatar_link.cpp | SendNow SimAt SimWire Send FlushSim SendOwnAvatar AvatarLinkSend* AvatarLinkTripMs AvatarLinkInterpMs | link/lag link/drop
+code | avatar_link.cpp | CountKind LogKinds SendNow SimAt SimWire Send FlushSim SendOwnAvatar AvatarLinkSend* AvatarLinkTripMs AvatarLinkInterpMs | link/lag link/drop
 code | avatar_link.cpp | LinkUp PeerKnown AvatarLinkDiag AvatarLinkPeer* AvatarLinkFrame AvatarLinkIgnore | link/drop link/roles
 code | avatar_link.cpp | AvatarLinkTakePeerPresses | rc/single rc/grabs
 code | avatar_link.cpp | DevCommand LogPeerChanges | none
@@ -756,7 +836,7 @@ code | common.hpp | ReadAny ReadAt ReadExe CoopActive HookFunction *Input* Handl
 code | companion_heal.cpp | * | down/companions
 code | companion_kit.cpp | * | items/gear
 code | companion_sync.cpp | * | down/companions powers/forms powers/summons powers/limits items/gear down/mickey
-code | companion_sync.cpp | HostWeapon HookWeaponObject HookMenuSwap ItemKind | items/gear
+code | companion_sync.cpp | HostWeapon HookWeaponObject HookMenuSwap ItemKind | items/gear powers/forms
 code | coop_save.cpp | * | link/saves
 code | copy_blade.cpp | * | items/gear powers/forms looks/models
 code | copy_sheet.cpp | * | enemies/hits abilities/attack abilities/boost abilities/survive abilities/learn items/gear enemies/drops
@@ -771,7 +851,7 @@ code | event_block.cpp | * | story/scenes powers/summons powers/forms
 code | follow.cpp | * | story/doors story/arrive story/scenes link/drop powers/forms story/talk
 code | form_look.cpp | * | powers/forms powers/summons powers/limits looks/models enemies/spawn
 code | form_look.cpp | FormLookLiveFileAt HookPlaceFile HookLoadWait HookDrop Neg* | enemies/spawn powers/forms powers/summons
-code | form_look.cpp | BuildSecondBlade SecondBladeFilesIn EndSecondBlade SetWeaponMotions HookWeaponFxPlace FormLookBladeRebuilt | powers/forms items/gear looks/models
+code | form_look.cpp | BuildSecondBlade SecondBladeFilesIn EndSecondBlade UnlinkMotions FormLookUnlinkThrown SetWeaponMotions HookWeaponFxPlace FormLookBladeRebuilt | powers/forms items/gear looks/models
 code | fx_pool.cpp | * | looks/effects powers/limits
 code | game_files.cpp | * | link/saves
 code | game_over.cpp | * | down/gameover down/mickey games/cups games/songs games/minigames
@@ -801,6 +881,7 @@ code | link_watch.cpp | * | link/drop story/arrive
 code | liveness.cpp | * | shared
 code | liveness.hpp | * | shared
 code | load_barrier.cpp | * | basics/rooms story/doors story/scenes story/arrive enemies/spawn
+code | load_barrier.cpp | LoadBarrierAtTitle LoadBarrierRoomPicked | link/saves basics/rooms
 code | load_barrier.cpp | TakeVendorRooms | enemies/spawn
 code | load_barrier.cpp | LoadBarrierFriendOutside FriendOnLoading | story/arrive bosses/phases story/scenes story/doors
 code | menu_sora.cpp | * | items/menus looks/models
@@ -814,8 +895,10 @@ code | motion_mirror.cpp | OnLimitActor OnLimitTrap PollOurFx SendScriptFx* Send
 code | motion_mirror.cpp | SendShotStart OnFormTrap SendFormShots PlayFormFx PlayFormHit ShotStill ShotStatesAndTimeouts EffectsInField MotionsInField | powers/forms
 code | motion_mirror.cpp | OnFileMotion OnCapture HookFileMotion HookCapture IsSource CaptureSource SourceNotPairedYet PlaysSentMotion TheirFileOf PlayFileName HoldForFile Resolve | rc/single rc/grabs powers/limits
 code | motion_mirror.cpp | HookStepSound HookPlaySound HookHitEffect* | looks/sound looks/effects
+code | motion_mirror.cpp | OwnMotion SendAllyWeapons ApplyAllyWeapon EndAllyWeapons | down/companions looks/models
 code | motion_mirror.cpp | HookAttackNew ClashSide AttackKind MarkSparked ShownAlready NoteShown HookClashSpark PlayHitOnUs BlockRecoil PlayClash PlayHit BarrierUp Hook*Protected | enemies/hits abilities/attack
 code | motion_mirror.cpp | LimitlessLimitAttack CopyPull HookCanHit | enemies/hits powers/magic rc/shared bosses/cards abilities/attack
+code | motion_mirror.cpp | PullId ReadFloats SendPull SendPulls TheirPullAttack EndTheirPull PlayPull PullsFrame | powers/limits enemies/hits
 code | motion_mirror.cpp | MotionMirrorBarrierCall MotionMirrorAfterPaxStart MotionMirrorReflectCount OnBlockCount | powers/magic enemies/hits
 code | motion_mirror.cpp | MotionMirrorInit Trace* Log* PrintBar MotionMirrorTraceHit MotionMirrorDebug* TestMotion | none
 code | new_game_menu.cpp | * | link/saves
@@ -872,11 +955,13 @@ code | spawn_step.cpp | * | basics/rooms gummi/map
 code | spawn_sync.cpp | * | enemies/spawn story/arrive bosses/cards
 code | spawn_sync.cpp | LayoutHeld EnsureLoaded | enemies/spawn powers/summons
 code | stand_in.cpp | * | bosses/cards games/rides gummi/map bosses/arena
-code | stand_in.cpp | NearestRide CopyRideFrame RideRelative PlaceCopyRide StandInOurRide* StandInCopyPlaced StandInSharePlayer StandInOurBikeEffect StandInPartEffect StandInEffectBike StandInBlocksMotion | games/rides bosses/arena
+code | stand_in.cpp | NearestRide CopyRideFrame RideRelative PlaceCopyRide StandInOurRide* StandInCopyPlaced StandInSharePlayer StandInEffectBike StandInBlocksMotion | games/rides bosses/arena
+code | stand_in.cpp | MakeCopyRide CopyBoardFrame StandInCopyRide | games/rides
 code | stand_in.cpp | StandInRidesAlong DashLight AlongRow PlaceOf | gummi/map
 code | steam_link.cpp | * | link/roles link/lag
 code | story_gifts.inc | * | story/catchup
 code | story_sync.cpp | * | items/chests items/pickups story/catchup story/scenes link/saves
+code | story_sync.cpp | HostPlayedOurs | story/catchup gummi/map
 code | story_sync.cpp | *Chest* Mark* PlayOpening | items/chests
 code | story_sync.cpp | CheckSave SavePutBack StorySyncSaveDiffers StorySyncScreenLine StorySyncChoose | link/saves
 code | story_sync.cpp | *Pieces HookCrownUpdate | items/pickups
@@ -913,6 +998,6 @@ code | world_sync.cpp | LastAttacker AttackerKind HitSideOf WorldSyncAttackerRec
 code | world_sync.cpp | WorldSyncSkipsBrain WorldSyncHostToldOfHits WorldSyncHostTargetOf | enemies/hits bosses/targets
 code | world_sync.cpp | IsNpc NpcObject WorldSyncIsNpc | story/scenes down/companions story/talk story/arrive
 code | world_sync.cpp | WorldSyncOnPeerRestart WorldSyncOnSolo WorldSyncHostPresent HostFresh | link/drop enemies/place enemies/lockon
-code | world_sync.cpp | KeepLate WorldSyncOnPacket SendWorld FillEntry FindRemote PoseAt SaneEntry Warped UseDrawnPlace | enemies/place enemies/spawn link/lag
+code | world_sync.cpp | TakeSpawn KeepLate WorldSyncOnPacket SendWorld FillEntry FindRemote PoseAt SaneEntry Warped UseDrawnPlace | enemies/place enemies/spawn link/lag
 code | world_sync.cpp | WorldSyncInit Log* Parity* TraceEnemy TraceMotionSet SetTraceFor DebugBossHp WorldSyncDebug* WorldSyncDiag | none
 code | world_sync.cpp | WorldSyncSaveInPlay | link/saves items/gear
