@@ -35,6 +35,7 @@ DLL = ROOT / "build" / "Release" / "kh2coop.dll"
 VERSION = re.search(r'kModVersion\[\] = "([^"]+)"', (ROOT / "src/dll/common.hpp").read_text(encoding="utf-8"))[1]
 NAME = "KH2-Coop"  # the zip, and so the mod's folder in OpenKH; no space: GitHub turns those into dots
 TOOL = ROOT / "tools/make_roxas/bin/Release/net8.0"  # makes the files that hold something of the game (Prepare.cs)
+LOGS_TOOL = ROOT / "tools/send_logs/bin/Release/net8.0"
 MINHOOK_LICENSE = ROOT / "build" / "_deps" / "minhook-src" / "LICENSE.txt"
 
 
@@ -202,20 +203,58 @@ New in this version
 - It doesn't link with 0.1.2: both players need this one, with the build number at the top of
   this file (F3 shows it in the game), and both click Build.
 Crashes and freezes that are gone:
-- A Limit used from Limit Form while the other player has a summon out. The summoner stayed frozen
-  for good, or their game crashed when the summon ended or left as the Limit was ending.
-- Mickey's rescue when one of you went down some seconds after the other: the game of the player he
-  didn't come for could crash.
+- The Host going back to the title: the Client's game crashed with another staff or shield on
+  Donald or Goofy, or its room loaded again behind a black screen.
+- A new staff or shield given to Donald or Goofy by the other player: your game could crash when
+  he came back from a Drive Form.
+- A Limit used from Limit Form while the other player has a summon out: the summoner stayed frozen
+  for good, or their game crashed.
+- Mickey's rescue when one of you went down some seconds after the other.
+- Both of you knocked out at once: Mickey no longer comes for the Client alone.
+- Final Xemnas's laser attack right after the Client's Limit.
+- Solo Trinity pressed as Donald and Goofy come back from the other player's Drive Form.
+- Knocked out while dashing: you no longer slide on, and can walk again right after getting up.
+- Data Roxas could grab the other player through a wall and fall through the floor for good.
 Fights:
-- Jackpot and Lucky Lucky follow each player's own abilities. In the Host's game, enemies the
-  Client fought dropped prizes by the Client's.
-- Hades (with Hercules): an Aura Sphere that is gone no longer stays on the Client's screen, with a
-  reaction command that does nothing. This came back in 0.1.2.
-- Data Roxas: his two Keyblades leave their yellow and blue ribbons on the Client's screen too, and
-  his floor lights no longer stay there after he ends them.
-Still open:
-- A Gummi mission can start later for the Client, and then some enemies the Host destroys stay on
-  the Client's screen.
+- The Client's Trinity finisher draws the enemies in too.
+- The Client's game no longer falls seconds behind in big crowds, as in the
+  1000 Heartless.
+- Jackpot and Lucky Lucky follow each player's own abilities.
+- Snag: the robot that carries the Client always fires its laser, wherever the Host looks.
+- Bosses turn back to the Host too when they're the nearer player (not Final Xemnas).
+- Your MP no longer refills while you're down. An Ether from the other player still counts.
+- Cure, Cura and Curaga reach the other player exactly as far as in the game: Cura and Curaga
+  farther than before, Cure less far. In Pride Lands, Donald's Cures go to whoever needs them more.
+- Pausing while a boss holds the Client no longer sets them free.
+- Twilight Thorn: Roxas no longer stays invisible when the RC's last part is interrupted.
+- Genie Jafar no longer lets the Client go halfway through the RC on a slow connection.
+- Hades (with Hercules): an Aura Sphere that is gone no longer stays on the Client's screen.
+- Final Xemnas: Reversal no longer takes Triangle in the middle of your Limit.
+- Data Zexion: the safe circle's shield rises as soon as one of you is inside, and shuts the
+  other one out.
+- Data Axel, Luxord, Roxas, Saix, Vexen and Xigbar: what they do to one of you, or show one of
+  you, now matches the game.
+- Mushroom XIII challenges start only with both of you near.
+- Light Cycle: each bike moves with its own rider in crashes, hits, Attacks, Charges and Guards.
+What you see:
+- When Goofy throws his shield, the Client sees it fly to the enemy and come back.
+- The other player's portrait slides in with the rest of the HUD, with no hurt animation.
+- Each player keeps their own Keyblade on both screens when a room loads again.
+- Donald and Goofy no longer stay away in one game when a room loads again during the other player's
+  Drive Form.
+- Donald and Goofy no longer stand stiff on the Client's screen when they repeat a move.
+- Both of you can ride a skateboard at the same time, in every room that has one, and you see the
+  other player on a board of their own.
+Other:
+- The Client no longer misses a finished world's scene on the World Map, or the talk in the Gummi
+  Ship after it, when they get there a moment after the Host.
+- Gummi missions start at the same moment for both, behind the white light. Before, one of you
+  could start seconds later, and enemies one had destroyed stayed on the other's screen.
+- After the Host's game restarts, their Start menu pauses the Client again.
+- Two players on one spot no longer push each other across the room.
+- "Send logs.bat" is rewritten without PowerShell, takes the logs of the last 24 hours, and takes
+  Steam names and IDs, Windows user names and IP addresses out of them.
+The 1000 Heartless was tested on two PCs; the rest so far only with two copies of the game on one PC.
 
 Your own settings (kh2coop_player.ini)
 It sits next to "KINGDOM HEARTS II FINAL MIX.exe" (Steam > KH 1.5+2.5 > right click > Manage >
@@ -234,11 +273,10 @@ When something goes wrong
 - LOAD (CO-OP) says the co-op save can't be used: it is damaged or from another Steam account.
   Put the backup it names in its place, or move the file away to start with an empty list.
 - For anything else, note the time on your PC's clock and what you saw. After playing,
-  double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2-Coop: it zips the last 12
-  hours' logs onto your Desktop as kh2coop-logs-<date>.zip. Both players' logs help. They
-  hold both players' Steam names and IDs, your Windows user name and, without Steam, IP
-  addresses: send them privately, don't post them. Zip them before the next Build, which
-  deletes the logs.
+  double-click "Send logs.bat" in <OpenKH folder>\\mods\\kh2\\KH2-Coop: it zips the last 24
+  hours' logs onto your Desktop as kh2coop-logs-<date>.zip, with Steam names and IDs, Windows
+  user names and IP addresses taken out. Both players' logs help. Zip them before the next
+  Build, which deletes the logs. The logs themselves still hold the names: send only the zip.
 
 To turn the mod off
 Untick it in Mods Manager and click Build. To free its 250 MB too, delete
@@ -301,7 +339,7 @@ def settings(mode="steam", steam_id="", local_ip=""):
 
 
 def mod_files(ini=None):
-    """{name in the mod's folder: the file it comes from}: mod.yml, every source it names, and Send logs.bat (TODO 6.5).
+    """{name in the mod's folder: the file it comes from}: mod.yml, every source it names, and Send logs.bat with its cleaner (TODO 6.5, tools/send_logs).
     kh2coop.ini is written to build/ first: `ini`, or the release's own.
     Nothing from the game is among them (your pick 2026-12-24): the tool in prepare/ makes those on each player's PC."""
     ours = ROOT / "openkh_mod"
@@ -309,7 +347,7 @@ def mod_files(ini=None):
     made = ROOT / "build" / "kh2coop.ini"
     made.write_text(ini or settings(), encoding="utf-8")
     files = {n: DLL if n == DLL.name else made if n == made.name else TOOL / n[8:] if n.startswith("prepare/") else ours / n for n in named}
-    return {"mod.yml": ours / "mod.yml", "Send logs.bat": ours / "Send logs.bat"} | files
+    return {"mod.yml": ours / "mod.yml", "Send logs.bat": ours / "Send logs.bat"} | {n: LOGS_TOOL / n for n in ("SendLogs.dll", "SendLogs.runtimeconfig.json")} | files
 
 
 def main():
