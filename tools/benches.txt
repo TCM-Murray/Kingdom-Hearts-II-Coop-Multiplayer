@@ -621,7 +621,8 @@ proven | games/rides games/minigames | second_board | 82 | std | tools/test_ligh
 proven | games/rides games/minigames | second_board_the_usual_link | 82 | more | tools/test_light_cycle.py second_board --slot 20 --env KH2COOP_NET_SIM=30,20,0.3,256 | With both of you on a skateboard, the other player rides on nothing [the usual link]
 proven | games/rides | cycle_look | 115 | std | tools/test_light_cycle.py cycle_look --slot 17 | In the Light Cycle a bike plays another move than its rider, or the Keyblade is missing
 proven | games/rides | cycle_look_the_usual_link | 115 | more | tools/test_light_cycle.py cycle_look --slot 17 --env KH2COOP_NET_SIM=30,20,0.3,256 | In the Light Cycle a bike plays another move than its rider, or the Keyblade is missing [the usual link]
-proven | games/rides rc/shared | board_share | 136 | std | tools/test_extra_copy.py board_share | One player cannot get on a skateboard, or the other sees that Sora ride without a board
+proven | games/rides rc/shared | board_share | 136 | std | tools/test_light_cycle.py board_share --slot 17 | With one player on a skateboard the other cannot get on their own, or sees them ride without a board
+waiting | games/rides rc/shared | board_share_agrabah | 80 | more | tools/test_light_cycle.py board_share --slot 17 --warp 7,0,3,0,0 | With one player on a skateboard the other cannot get on their own, or sees them ride without a board [Agrabah's board, then a room change in mid-ride]
 proven | games/rides down/getup | cycle_revive | 151 | std | tools/test_issue11.py cycle_revive --slot 17 --env B:KH2COOP_GOD=0 --env KH2COOP_NET_SIM=100,45,0.5,256 | On the Light Cycle a revived player is knocked down again by the wall at once
 proven | games/rides story/doors | carpet_end | 115 | std | tools/test_issue11.py carpet_end --slot 20 --warp 7,E,1,A,B --env KH2COOP_NET_SIM=100,45,0.5,256 | At the end of a carpet flight the Client flies on alone and the Host is left behind
 waiting | games/rides looks/models | ride_pose | 105 | std | tools/test_extra_copy.py ride_pose --slot 20 --warp 7,E,1,A,B,32 | The Client's own carpet is taken over by the Host's (turned or sliding shows only in the report's numbers)
@@ -798,7 +799,7 @@ bugs | items/chests | 1.475 1.488 1.490
 bugs | items/menus | 1.509 3.5 3.17
 bugs | items/gear | 1.410 1.536 1.544 1.568 1.576 3.25
 bugs | games/minigames | 1.269 1.271 1.412 1.444 1.462 1.474 5.59
-bugs | games/rides | 1.50 1.239 1.306 1.411 1.500 1.507 1.573 1.574 5.36 5.37 5.58
+bugs | games/rides | 1.50 1.239 1.306 1.411 1.500 1.507 1.573 1.574 1.578 5.36 5.37 5.58
 bugs | games/songs | 5.27 5.62
 bugs | gummi/menus | 1.435 5.67
 bugs | gummi/flight | 5.64 5.67
@@ -860,7 +861,7 @@ code | grab_sync.cpp | * | rc/grabs rc/rides rc/shared bosses/cards bosses/arena
 code | grab_sync.cpp | StartGrab SendHeldPlace AddHeldPlace FollowHeldStream FollowAttached LeftGrab PeerLeftGrab EndStream CaptureWaits EndStuckGrab InGrabMotion StillGrabbed CopyGrabbed | rc/grabs rc/rides rc/single rc/follow
 code | grab_sync.cpp | OnlyMotionHolds Aim LogRcCamera EndsCameraIfScene OwnsEveryCamera StampCameraOwners | bosses/phases rc/grabs
 code | grab_sync.cpp | LethalScript RefuseCapture ApplyPlayerCall IsBodyState BodyPending *PlayerCall IsPlayerFormCall FriendInCaptureForm CopyIsPlayer NoteProtect NoteSecondCapture CheckSecondCapture FriendFormFrame | bosses/cards rc/grabs rc/shared bosses/marks bosses/arena
-code | grab_sync.cpp | Rider RiderName KeepRiderOn KeepCopyOnCarpet KeepCopyRiding CarpetAction IdleUnlessCarpet EndDownedRide GrabSyncForgetRide GrabSyncShowRide GrabSyncRide* GrabSyncAttach ZoneOff ZoneBack GrabSyncMotionSet | rc/rides games/rides games/minigames down/held
+code | grab_sync.cpp | Rider RiderName KeepRiderOn KeepCopyOnCarpet KeepCopyRiding CarpetAction IdleUnlessCarpet EndDownedRide GrabSyncRide* GrabSyncAttach GrabSyncMotionSet | rc/rides games/rides games/minigames down/held
 code | grab_sync.cpp | ArenaCall SendParkedArena ArenaRide RideEndPlace NotePartyWarp PartyWarpPlace BringOtherSora ScriptPlace QueueParkedPlace GrabSyncArenaAgain | bosses/arena
 code | grab_sync.cpp | BothJumpRow JumpSoras JumpFollow* FreeJumpFollower RepeatOnOther GrabSyncJump* | rc/shared bosses/arena
 code | grab_sync.cpp | Combo* NoteCombo* BothBlockRowOf InRowRc InBlockWindow Touched StrikeCaseOf NoteStrikeHit GrabSyncCombo* GrabSyncStrike* Block* GrabSyncBothBlocks RowSorasTo RowFlashTo GrabSyncSparesSora | rc/shared enemies/hits

@@ -12,6 +12,13 @@ the player's own is. Also written, not judged: how far the shown rider is from t
 Agrabah's skateboard minigame (07/00): the game puts both players on their board, and each game has one, for its own player (TODO
 1.574). For 25 s both skate, jump and do tricks. PASS = in both games a board is on its own Sora and another one, shown, on
 the other player's copy, playing the move that goes with the copy's.
+
+    py tools/test_light_cycle.py board_share --slot 17
+    py tools/test_light_cycle.py board_share --slot 17 --warp 7,0,3,0,0
+
+A skateboard for each player in every room (TODO 1.578; until 2027-01-01 one board, first come: 1.268). Timeless River (0D/01), both
+orders: one rides, the other can't get on the board under them but can on their own, both skate, one gets off and on again. With
+--warp (hex: world,room,map program,battle,event): both ride in that room, then a room change takes them off in mid-ride.
 """
 import collections, os, struct, sys, threading, time
 
@@ -180,7 +187,7 @@ def boards(c):
     for a, name in acts:
         if name.startswith("F_TT010"):
             on = bench.decode(c, rd(a, 0x6A0, "<I"))
-            who = "own" if on == me else "other" if on and bench.model_of(c, on).startswith("P_EX100") else "nobody"
+            who = "own" if on == me else "other" if on and bench.model_of(c, on).startswith(("P_EX100", "P_EX110")) else "nobody"
             out.append((who, bool(rd(a, 0x124, "<I") & 0x100), rd(a, 0x180, "<i"), rd(on, 0x180, "<i") if on else -1,
                         rd(a, 0x170, "<Q"), abs(rd(a, 0x19C, "<f") - rd(on, 0x19C, "<f")) if on else 0.0))
     return out
@@ -247,6 +254,190 @@ def second_board(copies, a, out):
     return good
 
 
-t.SCENARIOS.update({"cycle_look": cycle_look, "second_board": second_board})
+TWIN_TAPS = ["tap", "triangle", "wait", "450"]
+
+
+def rides(c):
+    return any(b[0] == "own" for b in boards(c))
+
+
+def twin(c):
+    """The board shown under the other player in this game: (its motion, the copy's motion), or None."""
+    return next(((b[2], b[3]) for b in boards(c) if b[0] == "other" and not b[1]), None)
+
+
+def own_board(c):
+    """Where this game's own free board stands, or None: shown, on nobody."""
+    for a, name in bench.actors(c):
+        if name.startswith("F_TT010") and not struct.unpack("<I", peek.read(c.game.h, a + 0x6A0, 4))[0]:
+            p = t.actor_pos(c, a)
+            if p and abs(p[0]) + abs(p[2]) > 1 and not struct.unpack("<I", peek.read(c.game.h, a + 0x124, 4))[0] & 0x100:
+                return p
+    return None
+
+
+def put(c, p, dx=0.0):
+    bench.debug(c.name, 15, p[0] + dx, p[1] - 20, p[2], fmt="<Iifff")
+    time.sleep(0.6)
+
+
+def hop_on(c, home):
+    """To its own board and Triangle until it rides. First away from it: a board offers Hop On when its player comes near."""
+    for dx in (60.0, 0.0, -60.0):
+        p = own_board(c)
+        if not p:
+            return False
+        put(c, home)
+        time.sleep(1.2)
+        put(c, p, dx)
+        for _ in range(5):
+            c.game.pad.run(TWIN_TAPS)
+            if rides(c):
+                return True
+    return False
+
+
+def get_off(c):
+    for _ in range(6):
+        c.game.pad.run(["hold", "square", "35", "wait", "600"])
+        if not rides(c):
+            return True
+    return False
+
+
+def gap(c, p):
+    me = c.game.sora()
+    return sum((me[i] - p[i]) ** 2 for i in (0, 2)) ** 0.5
+
+
+def skate_both(copies, seconds, out, say):
+    """Both skate and do tricks; in each game the other player's board must be shown and in the move that goes with theirs."""
+    seen, end, way = {c.name: [] for c in copies}, time.time() + seconds, 1
+
+    def skate(c):  # there and back: straight on took both out through Halloween Town's door (2027-01-01)
+        c.game.pad.run(["stick", "0", str(way), "500", "wait", "300", "tap", "triangle", "wait", "600", "tap", "cross", "wait", "600"])
+
+    while time.time() < end:
+        th = threading.Thread(target=bench.both, args=(skate, copies))
+        th.start()
+        while th.is_alive():
+            for c in copies:
+                try:
+                    seen[c.name].append((rides(c), twin(c)))
+                except (OSError, struct.error, TypeError):
+                    pass  # something was freed as we read
+            time.sleep(0.05)
+        i11.alive_or_fail(copies)
+        way = -way
+    good = True
+    for c in copies:
+        n = len(seen[c.name])
+        own = sum(r for r, _ in seen[c.name])
+        shown = [w for _, w in seen[c.name] if w]
+        same = sum(w[0] == w[1] - 0x65 for w in shown)
+        ok = n > 20 and own > 0.9 * n and len(shown) > 0.9 * n and same > 0.8 * n
+        out.append(f"{say}{c.name}: {n} looks, rides its own board in {own}, the other player's board shown in {len(shown)}, in "
+                   f"their move in {same}{'' if ok else '  <-- WRONG'}")
+        good = good and ok
+    return good
+
+
+def board_warp(copies, w):
+    bench.debug("A", 12, w[0], w[1], 0, 0, w[2], w[3], w[4], 0, fmt="<IiBBBBHHHH")
+    time.sleep(3)
+    bench.wait(f"both in {w[0]:02X}/{w[1]:02X}", lambda: all(c.room() == (w[0], w[1]) and c.game.sora() for c in copies), 90, copies)
+    bench.wait("a board in both games", lambda: all(own_board(c) for c in copies), 40, copies)
+    time.sleep(3)
+    return {c.name: tuple(c.game.sora()[:3]) for c in copies}
+
+
+def shot(c, name):
+    bench.screenshot(c.hwnd, os.path.join(t.OUT, f"{name}_{c.name}.png"))
+
+
+def board_share(copies, a, out):
+    if a.warp:
+        return board_world(copies, a, out)
+    load_both(copies, a.slot, a.room)
+    good = True
+
+    def check(ok, text):
+        nonlocal good
+        out.append(f"{tag}: {text}{'' if ok else '  <-- WRONG'}")
+        good = good and bool(ok)
+        i11.alive_or_fail(copies)
+        return ok
+
+    for order, (first, other) in enumerate((tuple(copies), tuple(copies)[::-1])):
+        tag = f"{first.name} first"
+        home = board_warp(copies, (0xD, 1, 2, 0, 0))
+        if not hop_on(first, home[first.name]):
+            raise bench.Failed(f"SETUP FAILURE ({tag}): {first.name} never got on its board")
+        time.sleep(1.5)
+        free = own_board(other)
+        check(twin(other) and free, f"{first.name} rides; on {other.name}'s screen they have a board: {bool(twin(other))}, and "
+                                    f"{other.name}'s own is still free: {bool(free)}")
+        if free:  # beside the rider, away from its own board: nothing to get on there
+            for _ in range(6):
+                first.game.pad.run(["stick", "0", "1", "900", "wait", "200"])
+                if gap(first, free) > 400:
+                    break
+            put(other, first.game.sora()[:3], 70.0)
+            away, offers = gap(other, free), set()
+            for _ in range(5):
+                offers.add(t.rc_now(other))
+                other.game.pad.run(TWIN_TAPS)
+            check(not rides(other) and 327 not in offers, f"{other.name} beside the rider, {away:.0f} from its own board: RCs offered "
+                                                          f"{sorted(offers)} (327 = Hop On), rides: {rides(other)}")
+        if not check(hop_on(other, home[other.name]), f"{other.name} gets on its own board while {first.name} rides"):
+            shot(other, f"board_share_{order}_refused")
+            get_off(first)
+            continue
+        good = skate_both(copies, 8, out, f"{tag}: ") and good
+        for c in copies:
+            shot(c, f"board_share_{order}_both")
+        check(get_off(first), f"{first.name} gets off")
+        time.sleep(1.5)
+        check(not twin(other) and rides(other) and twin(first), f"then {other.name} sees them without a board: {not twin(other)}, still rides: "
+                                                               f"{rides(other)}, and has a board on {first.name}'s screen: {bool(twin(first))}")
+        # the first one on again, the other one and their own board far from there (more than 500: the search for a capture's source)
+        at = own_board(first) or first.game.sora()[:3]
+        far = max((home[other.name], free or home[other.name]), key=lambda q: (q[0] - at[0]) ** 2 + (q[2] - at[2]) ** 2)
+        put(other, far)
+        on, still = hop_on(first, home[first.name]), rides(other)
+        time.sleep(1.5)
+        away = gap(other, first.game.sora()[:3])
+        if away < 600 or not still:
+            out.append(f"{tag}: NOT TESTED: {first.name} on again with {other.name} riding far away ({away:.0f} apart, still riding: {still})")
+            good = False
+        check(on and twin(other), f"{first.name} on again, {away:.0f} from {other.name}: {on}, with a board on their screen: {bool(twin(other))}")
+        for c in copies:
+            check(get_off(c), f"{c.name} gets off")
+        time.sleep(1.5)
+        check(not twin(first) and not twin(other), "both off: no board left under anyone")
+    return good
+
+
+def board_world(copies, a, out):
+    w = tuple(int(x, 16) for x in a.warp.split(","))
+    load_both(copies, a.slot, a.room)
+    home = board_warp(copies, w)
+    kind = {c.name: next(n for _, n in bench.actors(c) if n.startswith("F_TT010")) for c in copies}
+    out.append(f"{w[0]:02X}/{w[1]:02X}: the boards are {kind}")
+    on = {c.name: hop_on(c, home[c.name]) for c in copies}
+    out.append(f"on their board: {on}")
+    good = all(on.values()) and skate_both(copies, 10, out, "")
+    for c in copies:
+        shot(c, f"board_share_{w[0]:02X}{w[1]:02X}")
+    bench.warp(0x02, 0x1C)  # a room without one, in mid-ride
+    bench.wait("both in 02/1C", lambda: all(c.room() == (2, 0x1C) and c.game.sora() for c in copies), 90, copies)
+    time.sleep(3)
+    i11.alive_or_fail(copies)
+    left = {c.name: len(boards(c)) for c in copies}
+    out.append(f"after the room change, boards left: {left}")
+    return good and not any(left.values())
+
+
+t.SCENARIOS.update({"cycle_look": cycle_look, "second_board": second_board, "board_share": board_share})
 if __name__ == "__main__":
     sys.exit(t.main())

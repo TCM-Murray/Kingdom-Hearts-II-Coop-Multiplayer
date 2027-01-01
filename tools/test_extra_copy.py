@@ -11987,123 +11987,6 @@ def move_turn(copies, a, out):
     return ok and all(c.alive() and not c.crash for c in copies)
 
 
-def board_share(copies, a, out):
-    """TODO 1.268 (one board, first come; your pick 2026-11-22): Timeless River 0D/01 (programs 2/0/0, its F_TT010
-    board, as 1.200's room_smoke bench). Both orders, host first then friend first: the first player is put at its board
-    and taps triangle (Hop On) until it rides; 2 s later the other is put where its own game's board is now (under the
-    first player's copy) and taps triangle 6 times: no ride may start. The first gets off (square); 3 s later the other
-    is put at its board and taps triangle: it must ride now; then it gets off. Screenshots board_<order>_<step>_<copy>.
-    PASS = in both orders the first rode, the other's taps started no ride while the board carried the copy, and the
-    other rode after the Get Off; no crash. Listed: each step's board holder, the rides shown, presses dropped, rides
-    not shown."""
-    host, friend = copies
-    load_both(copies, a.slot, a.room)
-    bench.debug("A", 12, 0xD, 1, 0, 0, 2, 0, 0, 0, fmt="<IiBBBBHHHH")
-    bench.wait("both in 0D/01", lambda: all(c.room() == (0xD, 1) and c.game.sora() for c in copies), 90, copies)
-    time.sleep(10)  # the room's start scene
-    marks = {c.name: c.mark() for c in copies}
-    home = {c.name: tuple(c.game.sora()[:3]) for c in copies}
-
-    def boards(c):
-        return [act for act, model in bench.actors(c) if model.startswith("F_TT010")]
-
-    def holder(c, b):
-        return bench.decode(c, read_u(c, b + 0x6A0, 4))
-
-    def rides(c):  # its own Sora on one of its own boards
-        me = player(c)
-        return bool(me) and any(holder(c, b) == me for b in boards(c))
-
-    def what_holds(c):
-        me, copy = player(c), bench.actor_by_model(c, "P_EX100")
-        names = []
-        for b in boards(c):
-            h = holder(c, b)
-            names.append("nobody" if not h else "its own Sora" if h == me else bench.model_of(c, h))
-        return ", ".join(names) or "no board"
-
-    def put_at_board(c, at=None, dx=60.0):
-        # at: a place to stand by (the rider's: a board under the copy reads (0, 0, 0), its place being the copy's).
-        # First back where the warp put it for 2 s, as a player walking off and back.
-        me = c.game.sora()
-        near = [q for q in (actor_pos(c, b) for b in boards(c)) if abs(q[0]) + abs(q[2]) > 1.0]
-        if at is None and (not me or not near):
-            return False
-        q = at or min(near, key=lambda q: sum((q[i] - me[i]) ** 2 for i in range(3)))
-        bench.debug(c.name, 15, *home[c.name], fmt="<Iifff")
-        time.sleep(2)
-        bench.debug(c.name, 15, q[0] + dx, q[1], q[2], fmt="<Iifff")
-        time.sleep(0.5)
-        return True
-
-    def hop(c, taps):
-        for _ in range(taps):
-            c.game.pad.run(["tap", "triangle", "wait", "500"])
-            if rides(c):
-                return True
-        return False
-
-    def get_off(c):
-        for _ in range(6):
-            c.game.pad.run(["hold", "square", "35", "wait", "600"])
-            if not rides(c):
-                return True
-        return False
-
-    def alive_check():
-        for c in copies:
-            c.lines()
-            if c.crash or not c.alive():
-                raise bench.Failed(f"copy {c.name} {'crashed' if c.crash else 'closed'}: {c.crash or ''}")
-
-    ok = True
-    for order, (first, other) in enumerate(((host, friend), (friend, host))):
-        tag = f"{first.name} first"
-        if order:  # the room again: a board its own player got off is offered again only later (its +0x5AC bit)
-            bench.debug("A", 12, 0xD, 1, 0, 0, 2, 0, 0, 0, fmt="<IiBBBBHHHH")
-            time.sleep(3)
-            bench.wait("both in 0D/01 again", lambda: all(c.room() == (0xD, 1) and c.game.sora() for c in copies), 90,
-                       copies)
-            time.sleep(10)
-        if not put_at_board(first) or not hop(first, 10):
-            raise bench.Failed(f"SETUP FAILURE ({tag}): {first.name} never got on its board ({what_holds(first)})")
-        time.sleep(2)
-        out.append(f"{tag}: {first.name} rides; {other.name}'s boards carry: {what_holds(other)}")
-        bench.screenshot(other.hwnd, os.path.join(OUT, f"board_{order}_ridden_{other.name}.png"))
-        put_at_board(other, first.game.sora()[:3])
-        out.append(f"{tag}: {other.name} put at {tuple(round(v) for v in other.game.sora()[:3])}, the rider at "
-                   f"{tuple(round(v) for v in first.game.sora()[:3])}")
-        carried = any(h and h != player(other) for h in (holder(other, b) for b in boards(other)))  # the rider's copy is on it
-        refused = not hop(other, 6)
-        out.append(f"{tag}: {other.name}'s 6 taps at the ridden board: {'no ride (refused)' if refused else 'IT RODE'}"
-                   f"; its boards carry: {what_holds(other)}")
-        bench.screenshot(other.hwnd, os.path.join(OUT, f"board_{order}_tried_{other.name}.png"))
-        if not refused:
-            get_off(other)
-        if not get_off(first):
-            raise bench.Failed(f"{tag}: {first.name} couldn't get off")
-        time.sleep(3)
-        out.append(f"{tag}: after {first.name}'s Get Off, {other.name}'s boards carry: {what_holds(other)}")
-        # The other player's body beside the board can push it out of the Hop On zone (70 away, 2026-12-31): from three spots.
-        freed = any(put_at_board(other, dx=dx) and hop(other, 5) for dx in (60.0, 0.0, -60.0))
-        out.append(f"{tag}: {other.name} then {'rode' if freed else 'COULD NOT RIDE'}")
-        bench.screenshot(other.hwnd, os.path.join(OUT, f"board_{order}_after_{other.name}.png"))
-        if freed:
-            time.sleep(1)
-            get_off(other)
-        time.sleep(3)
-        alive_check()
-        ok = ok and carried and refused and freed
-    hl, fl = host.since(marks["A"]), friend.since(marks["B"])
-    for name, lines in (("host", hl), ("friend", fl)):
-        for what in ("rides our", "the ride ended", "dropped: the other player rides it", "not shown on our",
-                     "we don't have its source actor"):
-            out.append(f"{name}: '{what}' x{len(find(lines, what))}")
-        bad = [l[13:200] for l in lines if re.search(r"exception|EXCEPTION|fault|CRASH|BUG", l) and "exceptions 0" not in l]
-        out.append(f"{name} exception lines ({len(bad)}): " + (" || ".join(bad[:3]) if bad else "-"))
-    return ok and all(c.alive() and not c.crash for c in copies)
-
-
 def two_waits(copies, a, out):
     """TODO 1.270 (F809; your pick 2026-11-22: one wait per game): save 26, then the warp to 04/0A programs 2/0/16 (the
     two-PC run's room). The friend is put at Scrooge's spot (its log: about -1390, -10, 490) and tries 8 facings with
@@ -26274,7 +26157,7 @@ def voice_report(copies, out, a, closed_by_you=""):
 
 ONE_COPY = {"vanilla_rc", "reserve_hp", "gear_probe", "abil_probe", "gear_hooks", "gear_dim", "gear_strip", "kit_hooks", "gear_square", "kit_jump", "kit_look", "guest_reserve", "sparrow_strip", "ally_probe"}  # scenarios with one copy only: no friend ever joins (co-op off)
 SCENARIOS = {
-    "late_files": late_files, "limit_form": limit_form, "limit_in_limit": limit_in_limit, "limit_press_wait": limit_press_wait, "late_form": late_form, "vendor_pick": vendor_pick, "late_summon": late_summon, "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "reflect_burst": reflect_burst, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "board_share": board_share, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume}
+    "late_files": late_files, "limit_form": limit_form, "limit_in_limit": limit_in_limit, "limit_press_wait": limit_press_wait, "late_form": late_form, "vendor_pick": vendor_pick, "late_summon": late_summon, "vanilla_rc": vanilla_rc, "axel_light": axel_light, "luxord_death": luxord_death, "end_repeat": end_repeat, "ship_rider": ship_rider, "abil_probe": abil_probe, "reserve_hp": reserve_hp, "guest_reserve": guest_reserve, "sparrow_strip": sparrow_strip, "ally_probe": ally_probe,"steps": steps, "hit_fx": hit_fx, "facedown": facedown, "ride_pose": ride_pose, "menu_lab": menu_lab, "high_counter": high_counter,"medals": medals,"medals_retry": medals_retry, "storm_rider": storm_rider, "chest_pose": chest_pose, "chest_menu": chest_menu, "vexen_freeze": vexen_freeze, "pause_race": pause_race, "barrels": barrels, "barbossa": barbossa, "pete_curtain": pete_curtain, "cup_retry": cup_retry, "blend": blend, "blend_actors": blend_actors, "blend_video": blend_video, "orbs": orbs, "bolt": bolt, "timer_freeze": timer_freeze,"cerberus": cerberus,"hydra": hydra,"scaffold": scaffold, "npc_late": npc_late, "same_room": same_room, "twin_blade": twin_blade, "copy_sheet": copy_sheet, "menu_sora": menu_sora, "blade_restart": blade_restart, "ship": ship, "ship_stage": ship_stage, "alone": alone, "pick_wait": pick_wait, "downed": downed, "downed_live": downed_live, "forms": forms, "limit": limit, "gym_limit": gym_limit, "summon": summon, "summon_probe": summon_probe, "summon_sync": summon_sync, "party": party, "companions": companions, "companion_ko": companion_ko, "mp_probe": mp_probe, "xemnas": xemnas, "xend": xend, "xlimit": xlimit, "xcontinue": xcontinue, "menu": menu, "hud": hud, "hud2": hud2, "item": item, "costume": costume, "inspect": inspect, "heal": heal, "mickey": mickey, "mickey_coop": mickey_coop, "getup": getup, "mickey_real": mickey_real, "mickey_hit": mickey_hit, "swarm": swarm, "valor_sheet": valor_sheet, "formlook": formlook, "form_room": form_room, "keyblade": keyblade, "blade": blade, "blade_swap": blade_swap, "equip_menu": equip_menu, "saferead": saferead, "ended_loop": ended_loop, "form_share": form_share, "larxene_mem": larxene_mem, "file_groups": file_groups, "neg_group": neg_group, "limit_gap": limit_gap, "blade_combat": blade_combat, "blade_drive_storm": blade_drive_storm, "blade_menu_move": blade_menu_move, "fx_sync0": fx_sync0, "fx_sync1": fx_sync1, "limit_back": limit_back, "limit_watch": limit_watch, "party_swap": party_swap, "hud_hits": hud_hits, "party_menu": party_menu, "form_cast": form_cast, "thunder_aim": thunder_aim, "reaper_magic": reaper_magic, "medallion": medallion, "medallion_taken": lambda c, a, o: medallion(c, a, o, host_first=True), "presents": presents, "presents_taken": lambda c, a, o: presents(c, a, o, host_first=True), "presents_hits": lambda c, a, o: presents(c, a, o, probe=True), "presents_back": lambda c, a, o: presents(c, a, o, back=True), "presents_walk": lambda c, a, o: presents(c, a, o, walk=True), "presents_paired": lambda c, a, o: presents(c, a, o, paired=True), "presents_debt": lambda c, a, o: presents(c, a, o, debt=True), "presents_restart": lambda c, a, o: presents(c, a, o, restart=True), "presents_cross": lambda c, a, o: presents(c, a, o, restart=True, cross=True), "limit_out": limit_out, "apart": apart, "capacity": capacity, "room_smoke": room_smoke, "groundshaker": groundshaker, "variants": variants, "carpet_revert": carpet_revert, "jafar_rc": jafar_rc, "jafar_play": jafar_play, "jafar_thunder": jafar_thunder, "reflect_burst": reflect_burst, "roxas_pillars": roxas_pillars, "roxas_rc": roxas_rc, "xaldin_barrier": xaldin_barrier, "core_reveal": core_reveal, "core_hit": core_hit, "core_spin": core_spin, "two_waits": two_waits, "move_turn": move_turn, "scene_wait": scene_wait, "gauge_share": gauge_share, "freeze_stop": freeze_stop, "oogie_break": oogie_break, "bag_leave": bag_leave, "rodeo": rodeo, "rodeo_self": rodeo_self, "claymore": claymore, "claymore_self": claymore_self, "claymore_both": claymore_both, "card_place": card_place, "twin_form": twin_form, "hud_drive": hud_drive, "rodeo_steer": rodeo_steer, "tornado_jump": tornado_jump, "late_death": late_death, "rc_state": rc_state, "rapid_blow": rapid_blow, "luxord_cards": luxord_cards, "luxord_mirror": luxord_mirror, "luxord_arena": luxord_arena, "twin_lk": twin_lk, "twin_carpet": twin_carpet, "belt_capture": belt_capture, "belt_zones": belt_zones, "zones": zones, "talk_events": talk_events, "poster": poster, "bees": bees, "rc_dusk": rc_dusk, "samurai_duel": samurai_duel, "rc_lords": rc_lords, "rc_vendor": rc_vendor, "guard": guard, "zero_rate": zero_rate, "shared_pause": shared_pause, "exp_boost": exp_boost, "companion_weapons": companion_weapons, "gear_probe": gear_probe, "gear_hooks": gear_hooks, "kit_hooks": kit_hooks, "gear_square": gear_square, "kit_jump": kit_jump, "kit_look": kit_look, "kit_share": kit_share, "gear_dim": gear_dim, "gear_strip": gear_strip, "gear_share": gear_share, "title_sends": title_sends, "gain": gain, "copy_row": copy_row, "skip": skip, "elevator": elevator, "live_core": live_core, "live_weapons": live_weapons, "second_blade": second_blade, "twin_shots": twin_shots, "twin_costume": twin_costume}
 
 ONE_COPY.add("model_swap")  # Roxas branch: registered apart from the shared lines above
 def marluxia(copies, a, out):
@@ -29967,7 +29850,7 @@ def main():
         a.slot = 15  # Olympus 06/0C, then the warp to Pete with Hercules (06/08 programs 116, HE08_MS107)
     if a.scenario == "lockon_range" and a.slot == 52:
         a.slot = 62 if a.what == "card" else 59
-    if a.scenario in ("last_hit", "npc_late", "scaffold", "room_smoke", "pete_curtain", "pete_places", "board_share") and a.slot == 52:
+    if a.scenario in ("last_hit", "npc_late", "scaffold", "room_smoke", "pete_curtain", "pete_places") and a.slot == 52:
         a.slot = 17  # Timeless River 0D/00
     if a.scenario == "two_waits" and a.slot == 52:
         a.slot = 26  # Hollow Bastion 04/06, then the warp to 04/0A programs 2/0/16

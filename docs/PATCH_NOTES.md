@@ -20,6 +20,7 @@ Everything here was tested only with two copies of the game on one PC. Some of i
 These are built too, but no test has shown them yet: the nine other Limits that pull enemies in, a boss's RC that counts only for whoever presses first, Data Xigbar's shots staying until they land, the lock-on leaving Data Luxord's cards that are gone, a boss's first words on the Client's side, the red part of the other player's HP bar, the beam to the Simulated Twilight Town waiting for both, the other player's Keyblade when it changes in mid-throw (Strike Raid), a Retry told during the count-in of the other player's Gummi mission, and a crash log that always says where.
 
 ## What's new
+- **A skateboard for each of you:** In every room with a skateboard, both of you can now ride at the same time, and you see the other player on a board of their own. Before, the board was for whoever took it first. In Agrabah's minigame, where you both skate, the other player skated on nothing. <!-- 1.578, 1.574 bench -->
 - **MP while knocked out:** Your MP no longer refills while you're down. It goes on once you're up, and an Ether from the other player still counts. <!-- 1.560 bench -->
 
 ## Crashes and freezes
@@ -62,7 +63,6 @@ These are built too, but no test has shown them yet: the nine other Limits that 
 - **The other player's fast attacks:** On your screen they no longer shoot past the spot where they really stopped, even through a wall. Data Roxas could grab them there and fall through the floor for good. <!-- 1.565 bench -->
 - **Genie Jafar:** No longer lets the Client go halfway through the RC when their connection is slow. <!-- 1.564 bench -->
 - **Light Cycle:** Each bike now moves with its own rider when they hit a wall, take a hit, Attack, Charge or Guard. Before, the other player's bike stayed still, and the Client slipped off their own. The other player's Keyblade shows in every Attack. <!-- 1.573 bench -->
-- **Two skateboards:** When both of you skate, as in Agrabah's minigame, the other player's board now shows too and does their tricks. Before, they skated on nothing. <!-- 1.574 bench -->
 - **Goofy's shield:** When Goofy throws his shield, the Client now sees it leave his hand, fly to the enemy and come back. Before, it never left his hand on their screen. <!-- 1.575 bench -->
 
 ## World Map and Gummi Ship
