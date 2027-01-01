@@ -75,7 +75,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x5632484B;  // "KH2V"
-constexpr std::uint16_t kVersion = 7;  // v7: an effect end names which of a frame's twins it is (args[3], TODO 1.298)
+constexpr std::uint16_t kVersion = 8;  // v8: a packet of calls has its host time (TODO 1.524)
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR"
 constexpr std::uint64_t kTagInt = 0x544E4940ull << 32;   // "@INT"
 constexpr std::uint64_t kTagFloat = 0x544C4640ull << 32;  // "@FLT"
@@ -328,10 +328,11 @@ struct Packet {
     std::uint32_t magic;
     std::uint16_t version;
     std::uint32_t build;
+    std::uint32_t senderMs;  // the host's link clock (AvatarLinkNowMs), as its poses carry
     std::uint8_t count;
 };
 #pragma pack(pop)
-constexpr int kPerPacket = 21;  // 11 + 21 * 56 = 1187 bytes: one reliable message
+constexpr int kPerPacket = 21;  // 15 + 21 * 56 = 1191 bytes: one reliable message
 static_assert(sizeof(Packet) + kPerPacket * sizeof(Event) <= reliable::kMaxPayload, "a packet is one reliable message");
 
 bool g_on = false, g_host = false;
@@ -540,6 +541,7 @@ std::uint32_t ObjId(std::uintptr_t a) {
 // Effect instance (exe+0x2BE630/0x2BE8A0): +0xC flags (0x10000 = killed), +0x30 its part, freed and zeroed on a kill.
 constexpr std::uintptr_t kEffectFlags = 0xC, kEffectPart = 0x30;
 constexpr std::uint32_t kEffectKilled = 0x10000;
+constexpr std::uint32_t kEffectMotionOver = 0x2000000;  // on its actor's motion list as the next motion started (exe+0x3C7300)
 constexpr std::uint32_t kFreedFill = 0xEFACCAFE;  // what a freed effect's memory reads
 
 std::uintptr_t EffectPart(std::uint32_t h) {
@@ -631,9 +633,18 @@ std::uint32_t KeepMs(const Event& e) {
     return (e.table == 1 && e.index == 264) || (e.table == 2 && e.index == 78) || (e.table == 6 && e.index == 47) ? kMustArrive : 0;
 }
 
+bool IsBoundStart(const Event& e) { return e.table == 1 && (e.index == 87 || e.index == 21); }  // three arguments after the actor
+
+// Host: a motion that started after this effect, in the same frame, has already ended it (Luxord's 9, then motion 202).
+bool MotionEndedIt(std::uint32_t h) {
+    const std::uintptr_t fx = DecodeHandle(h);
+    std::uint32_t flags = 0;
+    return !fx || !ReadAny(fx + kEffectFlags, &flags) || (flags & kEffectMotionOver);
+}
+
 void SendQueued() {
     char buf[sizeof(Packet) + kPerPacket * sizeof(Event)];
-    Packet p{kMagic, kVersion, AvatarLinkBuild(), 0};
+    Packet p{kMagic, kVersion, AvatarLinkBuild(), AvatarLinkNowMs(), 0};
     int n = 0;
     std::uint32_t keep = 0;
     bool more = false;
@@ -649,6 +660,7 @@ void SendQueued() {
         }
         more = n && KeepMs(q.e) != keep;
         if (more) break;  // those go in messages of their own, in the same order
+        if (IsBoundStart(q.e) && q.e.result) q.e.args[3] = MotionEndedIt(q.e.result);
         keep = KeepMs(q.e);
         std::memcpy(buf + sizeof(Packet) + n * sizeof(Event), &q.e, sizeof(Event));
         q.sent = 1;
@@ -1486,6 +1498,17 @@ void DigitsFrame() {
 
 void ApplyState(const StateEntry& s);
 
+// Friend: a boss's line from its first frames, before it was the host's: ours has said it, so the host's same one isn't said
+// over it (they cut each other off; issue 12, TODO 1.558).
+struct EarlyLine {
+    std::uintptr_t actor;  // compared only
+    std::uint32_t line;
+    std::uint16_t index;
+    std::uint64_t at;
+};
+EarlyLine g_earlyLines[4];
+int g_earlyNext = 0;
+
 void Run(const Event& e) {
     if (e.table == 1 && e.index == 353) {
         ApplyMpDrive(e);
@@ -1685,6 +1708,13 @@ void Run(const Event& e) {
         args[2] = kTagAddr | h;
     }
     if (e.table == 5 && e.index == 32 && !StageCallTakes(e)) return;
+    if (IsVoiceCall(e.table, e.index))
+        for (EarlyLine& l : g_earlyLines)
+            if (l.actor && l.actor == actor && l.index == e.index && l.line == static_cast<std::uint32_t>(e.args[0]) &&
+                GetTickCount64() - l.at < 3000) {
+                l = {};
+                return;
+            }
     bool direct = kind == kEffectStartPos || kind == kPrizeAt || kind == kSheetRate;  // a game function, not the call
     auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(e.table, index));
     if (!fn && !direct) {
@@ -1823,6 +1853,7 @@ void Run(const Event& e) {
 struct Held {
     Event e;
     std::uint64_t arrived;
+    std::uint32_t senderMs;
 };
 constexpr int kHeldMax = 256;
 Held g_held[kHeldMax];
@@ -1858,14 +1889,65 @@ bool WaitsForPlayback(const Event& e, std::uint64_t arrived) {
            GetTickCount64() - arrived < static_cast<std::uint64_t>(AvatarLinkInterpMs());
 }
 
-void Apply(const Event& e) {
+// An effect's end waits for the last of its places: those are shown at the playback time, and ended on arrival a shot was gone
+// before it landed (Xigbar's, issue 12, TODO 1.556).
+bool WaitsForPlaces(const Event& e, std::uint32_t senderMs) {
+    if (KindOf(e.table, e.index) != kEffectEnd || !e.target) return false;
+    for (int i = g_pendingHead; i != g_pendingTail; i = (i + 1) % 512)
+        // Only those sent up to its own moment: a script that goes on moving it as it fades would hold its end back (17 ms: a frame).
+        if (g_pending[i].e.key == e.target && static_cast<std::int32_t>(g_pending[i].senderMs - senderMs) <= 17) return true;
+    return false;
+}
+
+// An effect that ends with its actor's animation (its PAX row's flags have bits 0 and 5: exe+0x2C6B30 puts it on the motion's
+// list, which the next motion start empties, L2627). A host's script starts it together with the motion, but the call got here
+// ahead of the pose that brings that motion, which then ended it at once: Data Roxas's Keyblades left no ribbon (TODO 1.524).
+bool EndsWithMotion(const Event& e) {
+    if (!IsBoundStart(e) || e.args[3]) return false;  // args[3]: a motion came after it in the host's frame, so the coming one ends it here
+    const std::uintptr_t actor = WorldSyncBoundActor(e.netId, e.instance);
+    std::uintptr_t file = 0, rows = 0;
+    std::int32_t count = 0;
+    if (!actor || !ReadAny(actor + game::kHolderAt, &file) || !file || !ReadAny(file + 8, &count) ||
+        !ReadAny(actor + game::kHolderAt + 8, &rows) || !rows)
+        return false;
+    for (int i = 0; i < count && i < 1024; ++i) {
+        const std::uintptr_t row = rows + i * 0x50;
+        std::uint16_t id = 0;
+        std::uint32_t flags = 0;
+        if (!ReadAny(row + 2, &id)) return false;
+        if (id == static_cast<std::uint32_t>(e.args[0])) return ReadAny(row + 0x10, &flags) && (flags & 0x21) == 0x21;
+    }
+    return false;
+}
+std::uint32_t g_shownMs = 0;  // the host's time our enemies were last shown at (the frame before this one's poses)
+// Such an effect waits until the pose of its moment has been shown; the few ms are between one frame's calls and its poses.
+bool WaitsForPose(const Event& e, std::uint32_t senderMs, std::uint64_t arrived) {
+    return static_cast<std::int32_t>(g_shownMs - senderMs) < 4 && GetTickCount64() - arrived < 500 && EndsWithMotion(e);
+}
+
+// The host made a new effect in the place of one whose end still waits here: that end first, or it would end the new one.
+void RunHeldEndOf(std::uint32_t key) {
+    for (int i = 0; key && i < g_heldCount; ++i) {
+        const Event e = g_held[i].e;
+        if (e.target != key || KindOf(e.table, e.index) != kEffectEnd || AfterHeldStart(e, i)) continue;
+        std::memmove(&g_held[i], &g_held[i + 1], (g_heldCount - i - 1) * sizeof(Held));
+        --g_heldCount;
+        --i;
+        ++g_heldRan;
+        Run(e);
+    }
+}
+
+void Apply(const Event& e, std::uint32_t senderMs) {
     bool vacuum = IsVacuumCall(e.table, e.index);
+    if (IsEffectStart(e)) RunHeldEndOf(e.result);
     if (!(e.table == 2 && e.index == 17) && !vacuum && g_heldCount < kHeldMax &&
-        (WaitsForBind(e) || WaitsForMode(e) || AfterHeldStart(e, g_heldCount) || WaitsForPlayback(e, GetTickCount64()))) {
+        (WaitsForBind(e) || WaitsForMode(e) || AfterHeldStart(e, g_heldCount) || WaitsForPlayback(e, GetTickCount64()) ||
+         WaitsForPlaces(e, senderMs) || WaitsForPose(e, senderMs, GetTickCount64()))) {
         if (WaitsForMode(e) && g_effectModeHeld++ < 10)
             Log("world mirror: the host's effect start %u/%u waits: our effects are in mode %u, not the field's",
                 e.table, e.index, ReadAt<std::uint32_t>(ExeBase() + game::kEffectMode));
-        g_held[g_heldCount++] = {e, GetTickCount64()};
+        g_held[g_heldCount++] = {e, GetTickCount64(), senderMs};
         ++g_heldEvents;
         return;
     }
@@ -1877,7 +1959,8 @@ void RunHeld() {
     int kept = 0;
     for (int i = 0; i < g_heldCount; ++i) {
         Held h = g_held[i];
-        bool wait = WaitsForBind(h.e) || WaitsForMode(h.e) || AfterHeldStart(h.e, kept) || WaitsForPlayback(h.e, h.arrived);
+        bool wait = WaitsForBind(h.e) || WaitsForMode(h.e) || AfterHeldStart(h.e, kept) || WaitsForPlayback(h.e, h.arrived) ||
+                    WaitsForPlaces(h.e, h.senderMs) || WaitsForPose(h.e, h.senderMs, h.arrived);
         // A room's conveyor call waits longer: the belts' start is one call, and the friend's room can load seconds
         // after the host's (TODO 1.252).
         bool conveyor = h.e.table == 1 && (h.e.index == 158 || h.e.index == 159);
@@ -1889,6 +1972,7 @@ void RunHeld() {
         Run(h.e);  // bound now, or given up on (counted as not ours)
     }
     g_heldCount = kept;
+    g_shownMs = AvatarLinkPlaybackSenderMs();  // this frame's poses are shown after this, at this time or a little later
 }
 
 // Friend: one state entry, at the host's time our enemies are shown at.
@@ -2306,6 +2390,11 @@ bool WorldMirrorWants(int table, int index) {
                               IsScopeCall(table, index) || IsCameraEye(table, index));
 }
 
+bool WorldMirrorIsPrize(int table, int index) {
+    const Kind kind = KindOf(table, index);
+    return kind == kPrize || kind == kPrizeAt;
+}
+
 std::uintptr_t WorldMirrorActorArg(std::uint64_t arg) { return ActorArg(arg); }
 
 // Bench only (debug command 31 'mpdrive', TODO 1.390): 1/353 with factor 1 on our Sora (1) or the friend's Sora copy
@@ -2608,7 +2697,12 @@ bool WorldMirrorHolds(int table, int index, const std::uint64_t* args) {
     // besides the host's, which comes here for every one (TODO 1.280); a part colour would undo the host's (1.352).
     if (IsVoiceCall(table, index) || (table == 1 && (index == 185 || index == 186))) {
         std::uintptr_t by = ActorArg(args[0]);
-        if (!by || !WorldSyncSkipsBrain(by)) return false;
+        if (!by || !WorldSyncSkipsBrain(by)) {
+        if (by && IsVoiceCall(table, index) && !AvatarLinkIsHost() && WorldSyncHostPresent() && Model(by)[0] == 'B' &&
+            !WorldSyncBoundEver(by))
+            g_earlyLines[g_earlyNext++ % 4] = {by, static_cast<std::uint32_t>(args[1]), static_cast<std::uint16_t>(index), GetTickCount64()};
+        return false;
+    }
         static std::uint32_t dropped = 0;
         if (dropped++ < 20)
             Log("world mirror: our %s's own voice, sound or part colour call %u/%u dropped: the host's comes here (%u "
@@ -3083,7 +3177,7 @@ void WorldMirrorOnPacket(const char* buf, int n) {
         Event e;
         std::memcpy(&e, buf + sizeof(Packet) + i * sizeof(Event), sizeof(e));
         NoteRoomPart(e);
-        Apply(e);
+        Apply(e, p.senderMs);
     }
 }
 

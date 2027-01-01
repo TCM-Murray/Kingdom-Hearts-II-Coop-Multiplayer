@@ -258,9 +258,9 @@ int __fastcall HookLevelUp(int exp) {
 
 // TODO 3.21 (your pick 2026-11-25: exact): a kill inside our player swap (aggro.cpp / puppet.cpp make the copy "the
 // player" for an enemy nearer it) is paid with our own player's abilities: the grant reads No Experience, Experience
-// Boost and the HP ratio through the player pointer, and its drops our party's luck (L2061). We put back what the
-// outermost swap replaced (a form's body too), on its own thread only. The enemy's death script still sees the copy:
-// the grant only queues its label or runs it through the script run aggro.cpp swaps again (exe+0x3E2000 -> exe+0x41B400).
+// Boost and the HP ratio through the player pointer, and its drops our party's luck (L2061). The enemy's death script still sees the
+// copy (the grant only queues its label or runs it through the script run aggro.cpp swaps again, exe+0x3E2000 -> exe+0x41B400), all
+// but its prize calls (world_census.cpp).
 // shortcut: the other grant exe+0x4109B0 isn't hooked: its callers are the 1000 Heartless crowd's knock-away handlers
 // (L175, L2076), no script and no player swap there; hook it the same way if one ever runs inside a swap.
 // The game's Experience Boost check on a kill's last attacker (exe+0x410AF0, L2089): alive, and +0x6C8 bit 7 (a Sora,
@@ -277,11 +277,9 @@ void __fastcall HookKillGrant(std::uintptr_t enemy) {
     bool boost = BoostAttacker(last ? DecodeHandle(last) : 0);
     WorldSyncHostKill(enemy, boost);  // TODO 1.285: our game paid it, so the friend's copy dies too; 3.21: the verdict
     auto* player = reinterpret_cast<std::uintptr_t*>(Exe(game::kPlayerPtr));
-    std::uintptr_t copy = PuppetCloneActor(), from = g_swapFrom;
-    bool back = g_swapActive && copy && from && from != copy && *player == copy && g_swapThread == GetCurrentThreadId();
+    const std::uintptr_t copy = PuppetCloneActor();
+    const OwnPlayerBack back;
     if (back) {
-        *player = from;
-        g_swapActive = false;
         static int logs = 0;
         if (logs++ < 10) Log("copy sheet: a kill inside the player swap: paid with our own player's abilities");
     }
@@ -302,13 +300,25 @@ void __fastcall HookKillGrant(std::uintptr_t enemy) {
     g_realKillGrant(enemy);
     if (set && *reinterpret_cast<std::uint32_t*>(enemy + kLastAttacker) == want)
         *reinterpret_cast<std::uint32_t*>(enemy + kLastAttacker) = last;
-    if (back) {
-        g_swapActive = true;
-        if (*player == from) *player = copy;
-    }
 }
 
 }  // namespace
+
+OwnPlayerBack::OwnPlayerBack(bool wanted) {
+    auto* player = reinterpret_cast<std::uintptr_t*>(Exe(game::kPlayerPtr));
+    const std::uintptr_t copy = wanted && g_swapActive ? PuppetCloneActor() : 0;
+    if (!copy || !g_swapFrom || g_swapFrom == copy || *player != copy || g_swapThread != GetCurrentThreadId()) return;
+    copy_ = copy, from_ = g_swapFrom;
+    *player = from_;
+    g_swapActive = false;
+}
+OwnPlayerBack::~OwnPlayerBack() {
+    if (!copy_) return;
+    g_swapActive = true;
+    g_swapFrom = from_;  // a script run inside the kill took itself for the outermost swap and cleared it (Demyx's water forms)
+    auto* player = reinterpret_cast<std::uintptr_t*>(Exe(game::kPlayerPtr));
+    if (*player == from_) *player = copy_;
+}
 
 void CopySheetInit() {
     // Both TODO 3.21 and 1.285 need it whatever the sheet mode (KH2COOP_COPY_SHEET=0 too).

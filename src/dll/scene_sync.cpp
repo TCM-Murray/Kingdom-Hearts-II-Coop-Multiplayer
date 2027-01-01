@@ -62,7 +62,8 @@
 // in both games. Going into a world or picking another route ends the wait. No other game connected: a solo flight.
 //
 // An RC that starts a challenge in place (Mushroom XIII; reaction_sync.cpp's kBothStarts, TODO 1.462) waits the same
-// way, battle or not: the first press only waits. Once both pressed it, the host's Sora uses the RC for real (its menu
+// way, battle or not: the first press only waits, and only while its player stays by the Mushroom (your pick 2026-12-31).
+// Once both pressed it, the host's Sora uses the RC for real (its menu
 // picks it, whoever was second), so its game starts and runs the challenge; GO goes out as the RC reaches its script,
 // and the friend's game gets the RC's signal (31) for its mission's HUD. The rest is the shared enemies' and the
 // mission values' (world_sync.cpp, mission_sync.cpp).
@@ -368,8 +369,20 @@ struct BothPress {
     std::uint32_t epoch, part;
     std::uint64_t from;  // the frame to pick it in: the friend's game has bound its own object by then; 0 = not listed yet
     bool valid;
+    bool picked;  // the game took it: from here it starts, wherever both are
 } g_press {};
 Wait g_started {};  // the challenge that runs in this room: its RC does nothing more here
+// Our press of such an RC counts while we stay by its object: where that was as we pressed (it stands still until it starts).
+constexpr float kPressNear = 500.0f;
+float g_pressAt[3] = {};
+Wait g_ended {};  // the other player's wait that was called off last: a WANT it overtook on the way isn't a new one
+bool WalkedOff() {
+    const std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead);
+    float at[3] = {};
+    if (!sora || !ReadXyz(sora + game::kActorPlace, at)) return false;
+    const float dx = at[0] - g_pressAt[0], dz = at[2] - g_pressAt[2];
+    return dx * dx + dz * dz > kPressNear * kPressNear;
+}
 
 Place Here() {
     std::uintptr_t now = ExeBase() + game::kNow;
@@ -1073,7 +1086,10 @@ void CancelMine(const char* why, bool show) {
 }
 
 // Our player accepted an event: true = held (the caller doesn't run it).
-bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool movesToo, bool inMenuClose = false) {
+// hereToo: also one that only loads this same room in another version (the beam to Simulated Twilight Town, 02/15's RC 295:
+// the door lock is for other rooms, so the friend's game went alone; issue 12, TODO 5.65).
+bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool movesToo, bool inMenuClose = false,
+               bool hereToo = false) {
     if (!g_eventsOn || g_runningEvent) return false;
     std::uint32_t event = 0;
     __try {
@@ -1084,11 +1100,12 @@ bool HoldEvent(std::uint32_t settings, std::int16_t arg, const char* how, bool m
     char name[5];
     bool moves = false, here = false;
     __try {
-        moves = movesToo && !event && SettingsMoves(settings, arg, false);
+        moves = (movesToo || hereToo) && !event && SettingsMoves(settings, arg, false);
         here = moves && SettingsMovesHere(settings, arg);
+        if (hereToo && !movesToo) moves = here;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    if (here) {
+    if (here && !hereToo) {
         Log("scene sync: our %s's settings %u jumps within this room: runs here only until 1.238", how, settings);
         return false;
     }
@@ -1260,6 +1277,8 @@ void EventsFrame() {
             CancelMine("a fight started", true);
         else if (!Together() || LinkLost())
             CancelMine("the other game went quiet", true);
+        else if (RcOf(g_mine) && WalkedOff())
+            CancelMine("we walked away from it", true);
         else if (g_frame - g_lastWant >= kWantEvery) {
             g_lastWant = g_frame;
             SendWait(kWant, g_mine, 0);
@@ -1309,6 +1328,7 @@ void EventsFrame() {
 void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
     Wait w {where, p.settings, static_cast<std::int16_t>(p.group), GetTickCount64(), true};
     if (kind == kWant) {
+        if (g_ended.valid && SameEvent(g_ended, w) && w.since - g_ended.since < 300) return;
         if (g_host && RcOf(w) && (g_press.valid ? SameEvent(g_press.wait, w) : g_started.valid && SameEvent(g_started, w))) {
             if (!g_press.valid) SendWait(kGo, g_goSent, g_goSeq);  // it runs: its GO was lost, or this WANT crossed it
             return;
@@ -1326,6 +1346,12 @@ void OnEventPacket(std::uint8_t kind, const Place& where, const Packet& p) {
             here ? "" : " (not where we are)");
         if (here && !(g_mine.valid && Agree(g_mine, w))) Info(WaitText(w, false));
     } else if (kind == kCancel) {
+        g_ended = w;
+        if (g_press.valid && !g_press.picked && SameEvent(g_press.wait, w)) {  // both had pressed, the RC hadn't started yet
+            g_press.valid = false;
+            Info(2);
+            Log("scene sync: RC %u not used for both: the other player called it off", RcOf(w));
+        }
         if (g_theirs.valid && SameEvent(g_theirs, w)) {
             g_theirs.valid = false;
             Log("scene sync: the other player's wait for settings %u ended", p.settings);
@@ -1384,7 +1410,7 @@ bool SceneSyncRoomGives(std::uint32_t row) {
 
 // shortcut: an RC whose entry only moves to another room passes (your pick 2026-11-18: door-like RCs stay the host's),
 // and so does what a room script sends back to an RC; revisit if a two-PC run shows one moving one game only.
-bool SceneSyncHoldEventRc(std::uint32_t settings) { return HoldEvent(settings, 0, "RC", false); }
+bool SceneSyncHoldEventRc(std::uint32_t settings) { return HoldEvent(settings, 0, "RC", false, false, true); }
 
 bool SceneSyncHoldStartRc(std::uint32_t cmd, std::uintptr_t info) {
     std::uint32_t handle = 0, part = 0;
@@ -1407,6 +1433,7 @@ bool SceneSyncHoldStartRc(std::uint32_t cmd, std::uintptr_t info) {
         }
         g_press = {w, serial, WorldSyncEpoch(), part, 0, false};
     }
+    if (!ReadXyz(on + game::kActorPlace, g_pressAt)) return false;
     const bool theyWait = StartWait(w);
     Log("scene sync: our RC %u starts a challenge for both in 0x%02X/0x%02X: held, %s", cmd, w.where.world, w.where.room,
         theyWait ? "the other player pressed it already" : "waiting for the other player");
@@ -1453,11 +1480,19 @@ void PressForBoth(std::uintptr_t sora) {
         Log("scene sync: RC %u not used for both: %s", cmd, on ? "the other game is gone" : "its object isn't here any more");
         return;
     }
+    if (!g_press.picked && WalkedOff()) {
+        g_press.valid = false;
+        if (PeerConnected()) SendWait(kCancel, g_press.wait, 0);
+        Info(2);
+        Log("scene sync: RC %u not used for both: we walked away from it", cmd);
+        return;
+    }
     if (!g_press.from) {  // listed first, so the friend's game binds its own to it before anything happens to it
         if (!WorldSyncTrackNow(on)) Log("scene sync: RC %u: its object can't be listed for the friend's game", cmd);
         g_press.from = g_frame + ReactionSyncBindFrames();
     }
     if (g_frame < g_press.from || !ReactionSyncPress(sora, cmd, on, g_press.part)) return;  // refused: again next tick
+    g_press.picked = true;
     g_press.from = g_frame + kPressAgain;  // SceneSyncBothStarted ends it as the RC reaches its script
 }
 

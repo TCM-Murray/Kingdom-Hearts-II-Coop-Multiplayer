@@ -11,9 +11,6 @@ namespace kh2coop {
 // second time. After it: tell the other game, whose copy got the motion once.
 bool MotionMirrorSecondStart(const std::uint64_t* args, int argc);
 void MotionMirrorSendSecondStart(std::int32_t motion);
-// From the effect hook: our own Light Cycle bike made this effect of its file (told to the other game, which makes
-// it on its stand-in's bike: TODO 1.274).
-void MotionMirrorSendPartFx(int id);
 
 void MotionMirrorInit(bool host);                // from AvatarLinkInit, once the role is known
 void MotionMirrorOnPacket(const char* buf, int n);  // a "KH2M" packet from the peer
@@ -33,8 +30,9 @@ bool MotionMirrorHostOnly(std::uintptr_t attack);
 // The copy `actor` plays a motion of the other player's Limit that we gave it (its capture bit is no enemy's: grab_sync.cpp).
 bool MotionMirrorInLimit(std::uintptr_t actor);
 bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion, float peerTime = -1.0f);
-// Our board (a skateboard) carries the copy now: the other player rides it, so it isn't ours to take (TODO 1.268).
-bool MotionMirrorRidden(std::uintptr_t board);
+// The other player's copy rides a skateboard (TODO 1.578): our own board of that kind, whose motion file its board plays from,
+// and the board's motion and when it started; else 0.
+std::uintptr_t MotionMirrorCopyRides(std::uintptr_t copy, int* motion, std::uint64_t* started);
 // Our holder of the other player's Limit's effects while it's filled, else 0 (world_census.cpp's effect counter).
 std::uintptr_t MotionMirrorLimitFx();
 // Ends an effect the way a script's loop-end-and-kill does (0/85; 0/51 when it has run out: that one tests the

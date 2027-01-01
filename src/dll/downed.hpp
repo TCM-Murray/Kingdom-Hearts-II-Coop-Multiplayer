@@ -18,6 +18,7 @@ bool DownedBlocksMotion(std::uintptr_t actor);  // motion hook: only our own mot
 // Our Sora down or getting up: up now with the get-up's HP, no get-up motion (a boss move that takes it next sets its
 // motion, which the down would block; TODO 1.320). Game thread.
 void DownedReviveNow(const char* why);
+void DownedBeforeUpdate(std::uintptr_t actor);  // from the same hook, before it
 void DownedAfterUpdate(std::uintptr_t actor);   // from the entity update hook, after the game's update
 // Mickey (mickey_sync.cpp): our Sora is back from the Game Over the other player's Mickey ended: down with no time
 // limit (DownedMickeyHold); their Healing Light gets it up with full HP (Revive); their Mickey's last HP gets their Sora

@@ -78,6 +78,7 @@
 #include "common.hpp"
 #include "downed.hpp"
 #include "grab_sync.hpp"
+#include "limit_sync.hpp"
 #include "liveness.hpp"
 #include "motion_mirror.hpp"
 #include "puppet.hpp"
@@ -94,7 +95,6 @@ constexpr std::uint32_t kMagic = 0x4332484B;  // "KH2C" ("KH2R" is avatar_link.c
 constexpr std::uint16_t kVersion = 8;  // v8: an attack's offer carries its place (at, TODO 1.300); v7: offers numbered per source, an attack's too (165 cmds[3] = 1), an end names its offer; v6: an own-list use whose target info names an attack (cmds[1] = 2); v5: the offer's number (Packet::offer); v4: a use our Sora's motion offered (cmds[3]); v3: a use from the friend's own list (cmds[1]); v2: the call (1/237 or 1/165)
 constexpr std::uintptr_t kReactionEvent = 0x3B5FA0;  // (target, user, command, target info): script event 0xB
 // The attack list and the checks exe+0x407B40 makes for each attack with a command (see the top of this file).
-constexpr std::uintptr_t kAttackList = 0x2A24B40;  // the first attack; the next one's handle at +0xC4 (exe+0x3CFE90)
 constexpr std::uintptr_t kCmdEntry = 0x3B68B0;     // (command) -> its table entry: +0xC flags, +0x22 chain command
 constexpr std::uintptr_t kCmdUsable = 0x3B6A10;    // (entry, player): the player can use it now
 constexpr std::uintptr_t kCollision = 0x3B5650;    // (actor, 1, -1): its first body shape of kind 1
@@ -787,15 +787,6 @@ int BookOwner(std::uintptr_t boss);           // below
 // Friend: our brain-off boss would tell its (stopped) script that we used its reaction command: the host's does it.
 void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, std::uint32_t command, void* info) {
     GrabSyncOnRcUsed(target, user, command);  // the camera at every RC use (a log only)
-    // One board, first come (your pick 2026-11-22, TODO 1.268): the other player rides this board, on our copy. Its
-    // Hop On zone is off meanwhile (GrabSyncShowRide); a press already on its way is dropped here, in both games.
-    if (g_on && target && user && user == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) &&
-        MotionMirrorRidden(target)) {
-        static int logs = 0;
-        if (logs++ < 20)
-            Log("reaction sync: our command %u on our %s dropped: the other player rides it", command, Model(target));
-        return;
-    }
     if (g_on && !g_host && target && user && user == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead) &&
         WorldSyncSkipsBrain(target)) {
         std::uint16_t instance = 0;
@@ -919,7 +910,7 @@ void __fastcall HookReactionEvent(std::uintptr_t target, std::uintptr_t user, st
 // those with +8 bit 8.
 std::uintptr_t NextAttack(std::uintptr_t a) {
     for (int n = 0; n < 1024; ++n) {
-        a = a ? DecodeHandle(ReadAt<std::uint32_t>(a + 0xC4)) : ReadAt<std::uintptr_t>(ExeBase() + kAttackList);
+        a = a ? DecodeHandle(ReadAt<std::uint32_t>(a + game::kAttackNext)) : ReadAt<std::uintptr_t>(ExeBase() + game::kAttackList);
         if (!a || ((ReadAt<std::uint32_t>(a + 8) >> 8) & 1)) return a;
     }
     return 0;
@@ -2188,11 +2179,12 @@ namespace {
 // Host: a player's use stays theirs while a script holds that player (see the top of this file).
 void KeepUseWhileHeld(Used& u, std::uintptr_t player, const char* who) {
     if (!u.boss || !player || g_frame - u.frame > kUseFrames) return;
-    __try {
-        if (!ReadAt<std::uintptr_t>(player + game::kActorHook)) return;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    // A boss's capture with no hook holds as well: Axel's Overtaker and Clear Light (F1411) ran for both players at once, and
+    // twice for one (issue 12, TODO 1.551). What both may do at once is in kBothRcs.
+    std::uintptr_t hook = 0;
+    if (!ReadAny(player + game::kActorHook, &hook) ||
+        (!hook && (Model(u.boss)[0] != 'B' || !GrabSyncCapturing(u.boss, player == PuppetCloneActor()))))
         return;
-    }
     u.frame = g_frame;
     if (!u.held) {
         u.held = true;
@@ -2203,6 +2195,11 @@ void KeepUseWhileHeld(Used& u, std::uintptr_t player, const char* who) {
     }
 }
 }  // namespace
+
+bool ReactionSyncUsedLately(std::uintptr_t boss, std::uint64_t frames) {
+    return boss && ((g_hostUsed.boss == boss && g_frame - g_hostUsed.pressed < frames) ||
+                    (g_friendUsed.boss == boss && g_frame - g_friendUsed.pressed < frames));
+}
 
 int ReactionSyncRcUser(std::uintptr_t boss) {
     if (!g_on || !g_host || !boss) return 0;
@@ -2228,6 +2225,7 @@ void ReactionSyncFrame() {
     RcTrace();
     if (g_host) {
         KeepUseWhileHeld(g_hostUsed, ReadAt<std::uintptr_t>(ExeBase() + game::kListHead), "our player's");
+        if (PuppetCopyPaused()) ++g_friendUsed.frame;  // stands still in a pause, as the hold's own clocks do (TODO 1.547)
         KeepUseWhileHeld(g_friendUsed, PuppetCloneActor(), "the friend's");
         SoraStockFrame();
     } else if (CoopActive()) {
@@ -2282,6 +2280,9 @@ void ReactionSyncFrame() {
                 Log("reaction sync: no word on the host's offer #%u (host#%u) for %llu frames: taken as over", o.no,
                     o.netId, static_cast<unsigned long long>(keep));
             if (o.used || (o.ended && !onceHeld) || g_frame - o.frame > keep || !menu) continue;  // our press does
+            // Not in our own Limit: the boss's script asks 10/19 (is it in a Limit?) first and offers its player none then, but for the copy it
+            // hears 'no Limit' (Xemnas's Reversal took Session's button; issue 12, TODO 1.555).
+            if (LimitSyncOurLimit()) continue;
             std::uintptr_t boss = WorldSyncBoundActor(o.netId, o.instance);
             auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, o.call));
             if (!boss || !fn || !WorldSyncSkipsBrain(boss)) continue;

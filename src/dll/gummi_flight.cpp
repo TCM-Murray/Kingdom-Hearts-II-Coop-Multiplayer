@@ -85,6 +85,9 @@ constexpr std::int32_t kEndRetry = 0, kLastListItem = 2;  // the Game Over and r
 constexpr std::uintptr_t kStartEvent = 0x20FF40;  // (event): gb::START_EVENT's update, the tips window and the count-in
 constexpr std::uint8_t kStartEventBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48,
                                              0x83, 0xEC, 0x30, 0x40, 0x32, 0xFF, 0x48, 0x8B, 0xD9, 0x48, 0x83, 0x79};
+constexpr std::uintptr_t kEventTimer = 0x8;   // float: frames in this state
+constexpr std::int32_t kEventWhite = 7;       // the white light is up; past kWhiteFrames the flight itself starts and the white fades
+constexpr float kWhiteFrames = 40.0f;
 constexpr std::uintptr_t kEventState = 0x10;  // i32: 3 the tips wait for a press; 2 and 5 a press skips the count-in
 constexpr std::uint64_t kConfirm = 0x04;      // the bit START_EVENT reads in the pad's pressed bits
 
@@ -331,14 +334,16 @@ constexpr int kStatusEvery = 10;         // frames
 constexpr int kLoadGraceFrames = 1800;   // the tips wait this long for a game that hasn't reached its flight
 
 constexpr std::uint32_t kMagic = 0x6632484B;  // "KH2f"
-constexpr std::uint8_t kVersion = 5;  // 5: a strong enemy's marks and path, a hit's touch (5.55); 2: Teeny Ships in the ship and pose packets (TODO 5.2h); 3: their fire and view, a kill's treasure (5.2e, 5.2f); 4: kWaiting (5.2c)
+constexpr std::uint8_t kVersion = 6;  // 6: kReady (5.64); 5: a strong enemy's marks and path, a hit's touch (5.55); 2: Teeny Ships in the ship and pose packets (TODO 5.2h); 3: their fire and view, a kill's treasure (5.2e, 5.2f); 4: kWaiting (5.2c)
 
-enum Phase : std::uint8_t { kOutside, kTips, kTipsPressed, kFlying, kPaused, kDown, kBusy, kAtList, kWaiting, kPhaseCount };
+enum Phase : std::uint8_t { kOutside, kTips, kTipsPressed, kFlying, kPaused, kDown, kBusy, kAtList, kWaiting, kReady, kPhaseCount };
 const char* const kPhaseName[kPhaseCount] = {"outside a flight", "at the tips",       "at the tips, pressed",
                                              "flying",           "paused",            "shot down",
-                                             "at the goal",      "at the end list",   "paused, waiting for the other player"};
+                                             "at the goal",      "at the end list",   "paused, waiting for the other player",
+                                             "at the white light"};
 bool InPause(std::uint8_t phase) { return phase == kPaused || phase == kWaiting; }
-bool ShipOut(std::uint8_t phase) { return phase == kTips || phase == kTipsPressed || phase == kFlying; }
+bool AtStart(std::uint8_t phase) { return phase == kTips || phase == kTipsPressed || phase == kReady; }
+bool ShipOut(std::uint8_t phase) { return AtStart(phase) || phase == kFlying; }
 enum Kind : std::uint8_t { kStatus, kPick, kRestart, kCleared, kShipChunk, kShipPose, kKill, kScoreAdd, kShipGauge, kShipVolley, kHit, kStrong };
 
 #pragma pack(push, 1)
@@ -597,6 +602,9 @@ Phase g_mine = kOutside;
 std::uint8_t g_peer = kOutside;  // the other game's Phase
 bool g_tipsPressed = false;      // our player pressed at the tips window
 std::uint32_t g_tipsGoAt = 0;    // our clock: not before this, the other game hears of our press then (TODO 1.503)
+bool g_ready = false;            // our game is at the end of its count-in, behind the white light
+std::uint32_t g_readyGoAt = 0;   // AvatarLinkNowMs: not before this, so that the other game has heard of us too
+int g_readyFrames = 0;
 int g_tipsFrames = 0;            // frames at the tips window while the other game was outside its flight
 int g_pick = -1;                 // the Client: the Host's pick, kept until the list closes
 bool g_restart = false;          // the other player's Retry from their pause, for when we're not in the pause
@@ -641,7 +649,7 @@ Phase Mine() {
     if (menu == kMenuGameOver || menu == kMenuResults) return kAtList;
     if (menu == kMenuPause) return g_held ? kWaiting : kPaused;
     const std::int32_t state = ShipState(ship);
-    if (state == kStarting) return g_tipsPressed ? kTipsPressed : kTips;
+    if (state == kStarting) return g_ready ? kReady : g_tipsPressed ? kTipsPressed : kTips;
     if (state == kFlyingState) return kFlying;
     return state == kShotDown ? kDown : kBusy;
 }
@@ -740,7 +748,7 @@ std::int32_t EndListInput(std::uintptr_t list) {
     if (!AvatarLinkIsHost() && g_pick >= 0) return g_pick;  // first: the Host may have left the list by now
     if (!GummiMenuLinked() || g_peer == kOutside) return g_realListInput(list);
     // Their flight is back at its tips: a Retry of theirs we were never told of (sent once; the link was gone for a while).
-    if (g_peer == kTips || g_peer == kTipsPressed) {
+    if (AtStart(g_peer)) {
         Log("gummi flight: the other player's flight started over while we are at the end list: ours does too");
         return kEndRetry;
     }
@@ -782,12 +790,36 @@ std::int32_t __fastcall HookListInput(std::uintptr_t list) {
     return r;
 }
 
+// The two games meet again behind the white light, the last moment before the flight moves: a Treasure List opened in the
+// count-in, a save with no tips left or a slow load splits the two count-ins (TODO 5.64). At most kLoadGraceFrames.
+void WhiteLight(std::uintptr_t event) {
+    float at = 0;
+    if (!ReadAny(event + kEventTimer, &at) || at <= kWhiteFrames) return;
+    if (!g_ready) {
+        g_ready = true;
+        g_readyFrames = 0;
+        g_readyGoAt = AvatarLinkNowMs() + (g_peer == kReady ? AvatarLinkTripMs() : 0);
+    }
+    if (g_peer == kFlying || (g_peer == kReady && static_cast<std::int32_t>(AvatarLinkNowMs() - g_readyGoAt) >= 0) ||
+        ++g_readyFrames > kLoadGraceFrames) {
+        Log("gummi flight: the flight starts after %d frames more at the white light (the other player: %s)", g_readyFrames, kPhaseName[g_peer]);
+        return;
+    }
+    *reinterpret_cast<float*>(event + kEventTimer) = kWhiteFrames;
+}
+
 std::uintptr_t __fastcall HookStartEvent(std::uintptr_t event) {
     std::int32_t state = 0;
     std::uint64_t* const pressed = GummiMenuPressed();
-    if (!pressed || !ReadAny(event + kEventState, &state) || (state != 3 && state != 2 && state != 5) ||
-        !GummiMenuLinked() || (g_peer == kOutside && ++g_tipsFrames > kLoadGraceFrames))
+    if (!pressed || !ReadAny(event + kEventState, &state)) return g_realStartEvent(event);
+    if (state != kEventWhite) g_ready = false;
+    if (state == 2 || state == 5) g_tipsPressed = true;  // also with no tips window: the other's press must not wait for one
+    if ((state != 3 && state != 2 && state != 5 && state != kEventWhite) || !GummiMenuLinked() || (g_peer == kOutside && ++g_tipsFrames > kLoadGraceFrames))
         return g_realStartEvent(event);
+    if (state == kEventWhite) {
+        WhiteLight(event);
+        return g_realStartEvent(event);
+    }
     const std::uint64_t saved = *pressed;
     bool go = false;  // the count-in's presses (states 2 and 5) stay masked: a skip would split the two starts
     if (state == 3) {
@@ -795,7 +827,7 @@ std::uintptr_t __fastcall HookStartEvent(std::uintptr_t event) {
             g_tipsPressed = true;
             g_tipsGoAt = AvatarLinkNowMs() + (g_peer == kTipsPressed ? AvatarLinkTripMs() : 0);
         }
-        go = g_tipsPressed && (g_peer == kFlying || (g_peer == kTipsPressed &&
+        go = g_tipsPressed && (g_peer == kFlying || g_peer == kReady || (g_peer == kTipsPressed &&
                                                      static_cast<std::int32_t>(AvatarLinkNowMs() - g_tipsGoAt) >= 0));
         if (go) Note("both pressed at the tips: the flight starts");
         else if (g_tipsPressed) Note("our press at the tips is held for the other player");
@@ -2450,7 +2482,7 @@ void GummiFlightFrame() {
     const Phase now = Mine();
     SharedFrame(now);
     if (g_volleyFrames > 0) --g_volleyFrames;
-    if (now == kTips && g_mine != kTips && g_mine != kTipsPressed && ShipTest() && GummiMenuLinked())
+    if (now == kTips && !AtStart(g_mine) && ShipTest() && GummiMenuLinked())
         *reinterpret_cast<float*>(ExeBase() + kPlaceAcrossRail) = AvatarLinkIsHost() ? -kStartApart : kStartApart;
     if (ShipOut(now) && ShipTest() && GummiMenuLinked()) {
         static bool told = false;  // the extra ships' blueprint swap needs the game's reads on this thread (HookPartPlace logs its own)
@@ -2464,8 +2496,8 @@ void GummiFlightFrame() {
         if ((now == kOutside || now == kTips) && g_mine != kOutside && g_treasureStartReady) LogTreasureTaken();
     }
     if (now == kOutside && g_mine != kOutside) ForgetFlight();  // any other way out of a flight
-    if (now == kTips && g_mine != kTips && g_mine != kTipsPressed) TreasureStart();
-    if (now != kTips && now != kTipsPressed) {
+    if (now == kTips && !AtStart(g_mine)) TreasureStart();
+    if (!AtStart(now)) {
         g_tipsPressed = false;
         g_tipsFrames = 0;
     }
@@ -2493,6 +2525,7 @@ void GummiFlightFrame() {
         *reinterpret_cast<std::uint32_t*>(Ship() + kShipFlags) |= kGoingDown;
     }
     if (now == kTips || now == kOutside) g_restart = g_quit = g_clearSent = g_peerCleared = false;
+    if (AtStart(now)) g_restart = false;  // told while we still count in: we are at the start already (TODO 5.67)
     ++g_frame;  // every frame, linked or not: an enemy's last step is told by it
     if (!GummiMenuLinked()) g_peer = kOutside;
     else if (now != g_mine || g_frame % kStatusEvery == 0) Send(kStatus, now);

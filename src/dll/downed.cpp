@@ -41,6 +41,7 @@
 //     gets the player up at once, with the heal (at least the get-up's 26%). The other player's Cure in range
 //     and items used on the copy arrive as heals from their game (puppet.cpp); in our own game a
 //     companion's Cure or item counts too (told apart by the code that applies it).
+//   - MP: its recharge waits until the player is up again (your pick 2026-12-31, TODO 1.560); an Ether still counts.
 //   - Down in a Drive Form (TODO 1.23, user decision 2026-10-08: the form ends, then the normal
 //     downed state): a form's motion set has neither 252/253 nor 54, so Sora stood in a T-pose. Now the
 //     lethal hit leaves 1 HP as usual, then our Sora's next update reverts the form like the menu's
@@ -77,6 +78,7 @@
 #include "link_watch.hpp"
 #include "liveness.hpp"
 #include "load_barrier.hpp"
+#include "mickey_sync.hpp"
 #include "puppet.hpp"
 #include "shared_move.hpp"
 #include "stand_in.hpp"
@@ -109,11 +111,13 @@ constexpr std::uint8_t kEffectStartBytes[] = {0x48, 0x83, 0xEC, 0x38, 0x4C, 0x8D
 constexpr std::uintptr_t kReshowFlashReturn = 0x3EFB69;  // after the Keyblade update's re-show flash call
 constexpr float kHoldFrame = 18.0f;                // most collapsed frame of 54 (it restarts after ~22)
 constexpr std::uint16_t kStart = 0x0008;
+constexpr std::uint64_t kRollWaitFrames = 60;       // both down: our Game Over waits this long for the host's roll for Mickey
 constexpr int kGetUpFrames = 10;                   // a short beat standing before control returns
 constexpr int kAfterBattleFrames = 360;            // the game's companions: up ~6 s after the fight
 // A Light Cycle's rider (action 0x17; TODO 1.507) got up touching the wall, and its next hit cost more HP than he had
 // (F1080). No HP lost until the wall's own bounce (motion 16) has played, so he has a crash's usual time to turn.
 constexpr std::uint8_t kActionCycle = 0x17;
+constexpr std::uint8_t kActionDash = 0x10;   // a ground dash: Quick Run, Dodge Roll (L2640)
 constexpr int kMotionCrash = 16;
 constexpr std::uint64_t kWallGuardFrames = 300;  // at most: one who got up away from a wall
 
@@ -442,8 +446,25 @@ std::uint64_t __fastcall HookEffectStart(std::uintptr_t actor, std::uint64_t id,
     return g_realEffectStart(actor, id, a3, a4, a5);
 }
 
+// The MP recharge stands still while we're down (your pick 2026-12-31, issue 12, TODO 1.560): what our Sora's own update counted
+// on goes back. Only that: an Ether during a recharge lowers this same float, outside that update.
+float g_mpLeft = 0.0f;  // as this update began; 0: not recharging
+bool g_mpHeld = false;  // logged for this down
+void HoldMpRecharge(std::uintptr_t actor) {
+    std::uintptr_t sheet = 0;
+    float left = 0.0f;
+    if (!(g_mpLeft > 0.0f) || !ReadAny(actor + game::kActorStats, &sheet) || !sheet || !ReadAny(sheet + game::kSheetMpLeft, &left) ||
+        !(left > 0.0f) || left >= g_mpLeft)  // 0: it just ended, the MP is back
+        return;
+    *reinterpret_cast<float*>(sheet + game::kSheetMpLeft) = g_mpLeft;
+    if (!g_mpHeld) Log("downed: MP recharge held at %.0f", g_mpLeft);
+    g_mpHeld = true;
+}
+
 void GoUp(const char* why) {
     g_state = State::Up;
+    g_mpHeld = false;
+    g_mpLeft = 0.0f;
     g_mickeyHold = false;
     g_fullGetUp = false;
     g_weaponHold = false;
@@ -593,7 +614,7 @@ bool DownedInterceptHeal(std::uintptr_t actor, int amount, bool revives, const c
         if (g_healsDropped++ < 20) Log("downed: %s (+%d) does nothing while down", what, amount);
         return true;
     }
-    if (g_reviveWanted || g_dieWanted) return true;
+    if (g_reviveWanted || g_dieWanted || PartnerOut()) return true;  // both out: no one gets up from a heal still on its way (TODO 1.539)
     int maxHp = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot + 4));
     int healed = 1 + amount < maxHp ? 1 + amount : maxHp;
     g_reviveHp = healed > ReviveHp(maxHp) ? healed : ReviveHp(maxHp);
@@ -606,6 +627,13 @@ bool DownedInterceptHeal(std::uintptr_t actor, int amount, bool revives, const c
 // Not while the form ends: the game's own Revert must run as usual.
 bool DownedBlocksMotion(std::uintptr_t actor) {
     return g_on && g_state != State::Up && actor == g_actor && !g_revertWanted && !g_formEnding;
+}
+
+void DownedBeforeUpdate(std::uintptr_t actor) {
+    if (!g_on || g_state == State::Up || !g_actor || actor != g_actor) return;
+    std::uintptr_t sheet = 0;
+    g_mpLeft = 0.0f;
+    if (ReadAny(actor + game::kActorStats, &sheet) && sheet) ReadAny(sheet + game::kSheetMpLeft, &g_mpLeft);
 }
 
 void DownedAfterUpdate(std::uintptr_t actor) {
@@ -625,6 +653,7 @@ void DownedAfterUpdate(std::uintptr_t actor) {
             WeaponsOut(g_actor, true);
         return;
     }
+    HoldMpRecharge(actor);
     if (g_revertWanted && !g_dieWanted && g_captureEnd) {
         g_revertWanted = false;
         using PFN_Trap = void(__fastcall*)(std::uint64_t*);
@@ -710,6 +739,12 @@ void DownedAfterUpdate(std::uintptr_t actor) {
         }
         g_lastClock = clock;
         return;
+    }
+    // A ground dash (Quick Run, Dodge Roll) is an action with a speed of its own: it went on under the down, sliding us along,
+    // and after the get-up the stick did nothing until a jump (issue 12, L2640, TODO 1.548).
+    if (GrabSyncActionId(actor) == kActionDash) {
+        Log("downed: knocked out in a dash: its action ended");
+        GrabSyncIdleAction(actor, "our Sora down");
     }
     if (g_rescueMotions) {
         // Ours; the game's own changes stay blocked. From its own set: a claymore's ride is a 252 too, of the claymore's
@@ -904,6 +939,13 @@ void DownedFrame() {
         }
         if (g_mickeyHold) return;  // the other player's Mickey decides (mickey_sync.cpp)
         if (PartnerOut()) {
+            // The Host's roll for Mickey can come a moment after the news that it is down: without it our Game Over rolls alone, and
+            // Mickey came for one player only (TODO 1.539).
+            static std::uint64_t waitDown = 0, waitSince = 0;
+            if (waitDown != g_since) waitDown = g_since, waitSince = g_frame;
+            if (g_frame - waitSince < kRollWaitFrames && MickeyRollComing()) return;
+            if (g_frame != waitSince && !g_dieWanted)
+                Log("downed: our Game Over waited %llu frames for the host's roll for Mickey", static_cast<unsigned long long>(g_frame - waitSince));
             g_dieWanted = true;
             return;
         }

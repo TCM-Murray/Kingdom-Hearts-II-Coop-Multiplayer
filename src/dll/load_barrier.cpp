@@ -276,9 +276,26 @@ void CloseFrame(bool loading, const Destination& now) {
         Log("load barrier: the fight is over and the friend waits outside: our room loads again for both (TODO 1.493)");
 }
 
+bool g_atTitle = false;
+
 void HostFrame() {
     bool loading = *reinterpret_cast<const volatile std::uint8_t*>(ExeBase() + game::kInField) == 0;
     Destination now = ReadNow();
+    // The title keeps the last room's number and isn't in a room either: it looked like a load of that room, and the friend's
+    // game loaded it again and waited 6 s on black (TODO 5.66). The save's load after it picks a room and is announced.
+    if (loading && !g_atTitle && ReadExe<std::uint8_t>(game::kToTitle)) {
+        g_atTitle = true;
+        Log("load barrier: our game goes back to its title: no room load");
+        if (g_active) Send(kGo, g_seq, g_dest);
+        g_active = false;
+        g_lastWorld = 0xFF;
+    }
+    if (!loading) g_atTitle = false;
+    if (g_atTitle) {
+        g_wasLoading = false;
+        CloseFrame(loading, now);
+        return;
+    }
     if (loading && now.world != 0xFF && (!g_wasLoading || !SameDestination(now, g_dest))) {
         // A load we leave for a newer one before its release (a skip's chain of scenes: four loads in 0.2 s, F833)
         // releases the friend from it: no GO ever came for it, and the friend's game sat 6 s on its black screen (TODO
@@ -444,6 +461,8 @@ std::uint8_t LoadBarrierRoomState() {
 }
 
 bool LoadBarrierFriendOutside() { return g_friendOutside; }
+bool LoadBarrierAtTitle() { return g_atTitle; }
+void LoadBarrierRoomPicked() { g_atTitle = false; }
 
 unsigned LoadBarrierLoadKey() {
     if (!g_on || (!g_host && !g_fHaveSeq)) return 0;

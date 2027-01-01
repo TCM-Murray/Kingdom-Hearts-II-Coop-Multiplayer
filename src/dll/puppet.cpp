@@ -86,6 +86,8 @@ constexpr std::uint32_t kHitInfoNoSurvive = 1u << 24;  // the attack's +0x12 bit
 constexpr std::uint32_t kHitInfoAttackerFlag = 1u << 25;  // the attacker's +0x6C8 bit 7 (exe+0x3CEE50)
 // The hit landed on the sender's stand-in Mickey, not on its Sora copy: for the receiver's Mickey (TODO 1.116).
 constexpr std::uint32_t kHitInfoOnMickey = 1u << 26;
+// A script's own drain (no attack) that leaves its player alive by the HP the host knows: it stops at 1 here too (TODO 1.550).
+constexpr std::uint32_t kHitInfoLeavesOne = 1u << 27;
 // Party = {player, friend slot 0, friend slot 1}: exe+0x3D5C50 returns party
 // member n (0 = player, else GetFriend(n-1)). GetFriend(i) = slots[i]. With the
 // Sora copy in the party the slots hold {Goofy, empty}: the copy is no party
@@ -291,6 +293,17 @@ bool IsPlayerClass(std::uintptr_t actor) {
 constexpr std::uintptr_t kSceneActorClass = 0x752658;
 bool IsSceneActor(std::uintptr_t actor) {
     return DecodeHandle(*reinterpret_cast<const std::uint32_t*>(actor)) == ExeBase() + kSceneActorClass;
+}
+
+// A motion's event 0x33, an engine's loop (every motion of the Light Cycle's bike has it): it reads the actor's sound
+// file at +0xBB0 and writes the sound at +0xBE8. A cutscene actor ends at 0xBB0: the read faulted (F857) and the write
+// went into the next one's memory. So on one it does nothing: the other player's bike has no engine sound (TODO 1.573).
+constexpr std::uintptr_t kLoopSound = 0x3DB080;
+constexpr std::uint8_t kLoopSoundBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57};
+using PFN_LoopSound = void(__fastcall*)(std::uintptr_t actor, int slot, int sound, int bank);
+PFN_LoopSound g_realLoopSound = nullptr;
+void __fastcall HookLoopSound(std::uintptr_t actor, int slot, int sound, int bank) {
+    if (!IsSceneActor(actor)) g_realLoopSound(actor, slot, sound, bank);
 }
 
 // Saves made while the copy took Donald's (or Goofy's) slot in the party table (the old mode) can still
@@ -1100,17 +1113,30 @@ void FlushCureReach() {
     g_cureReachPct = 0;
 }
 
+std::uintptr_t ItemRow(int item);
+
+// How far our own Cure, Cura or Curaga heals, on the flat, by the Cure Elements we have (F1806). It was a guessed 500: the
+// spell lit the other player from farther away than it healed them (issue 12, TODO 1.549).
+constexpr int kCureElement = 24;
+float OwnCureReach() {
+    const std::uintptr_t row = ItemRow(kCureElement);
+    std::uint16_t at = 0;
+    std::uint8_t level = 0;
+    if (!row || !ReadAny(row + 0x12, &at) || !ReadAny(ExeBase() + game::kBag + at, &level)) return kCureReach;
+    return level >= 3 ? 1200.0f : level == 2 ? 600.0f : 280.0f;
+}
+
 // A Cure healed our Sora: the other player's copy in reach gets the same heal in their game.
 void ForwardCure(std::uintptr_t sora, int delta) {
     __try {
         if (!g_active || !CloneAlive()) return;
         const float* a = ActorPos(sora);
         const float* b = ActorPos(g_clone);
-        float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
-        float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float dist = std::hypot(a[0] - b[0], a[2] - b[2]);
+        const float reach = CompanionHealCastsOn(sora) ? kCureReach : OwnCureReach();
         int maxHp = *reinterpret_cast<const int*>(*reinterpret_cast<const std::uintptr_t*>(sora + game::kActorStats) + 4);
-        if (dist > kCureReach) {
-            Log("heal: our Cure (+%d) did not reach the other player (%.0f away, reach %.0f)", delta, dist, kCureReach);
+        if (dist > reach) {
+            Log("heal: our Cure (+%d) did not reach the other player (%.0f away, reach %.0f)", delta, dist, reach);
             return;
         }
         int pct = maxHp > 0 ? (delta * 100 + maxHp - 1) / maxHp : 100;
@@ -1453,7 +1479,10 @@ int __fastcall HookApplyStatDelta(void* actor, int delta, int stat, int react) {
         // host's own game already applies their hits to the host (bench 2026-10-06 18:27: forwarding
         // these too hit the host twice for every attack).
         bool forward = g_active && !WorldSyncHostPresent();
-        if (forward && !g_inCopyHit) AvatarLinkSendHit(-delta, react, 0, nullptr);
+        // Axel's floor takes 1 HP at a time and never the last one; one tick too many came of our late word on their HP.
+        PeerPose peer;
+        const bool leavesOne = WorldCensusScriptActor() && AvatarLinkPeerNow(peer) && peer.hp + delta > 0;
+        if (forward && !g_inCopyHit) AvatarLinkSendHit(-delta, react, leavesOne ? static_cast<int>(kHitInfoLeavesOne) : 0, nullptr);
         Log("HP change on the Sora copy blocked: %+d (our HP stays %d)%s", delta, hp,
             g_inCopyHit ? ", its raw hit already sent"
             : forward   ? ", forwarded to its owner"
@@ -1794,12 +1823,12 @@ void LogNoHpHit(std::uintptr_t v, std::uintptr_t h) {
 }
 
 // Friend: this hit is our player's: our Sora's, or its own ride's, which the host's game never makes (the ship fight's
-// bike fires the shots, TODO 1.50). `ride` = the latter. Call it inside a __try.
+// bike fires the shots, TODO 1.50; a skateboard's tricks, TODO 1.578). `ride` = the bike's. Call it inside a __try.
 bool OurOwnHit(std::uintptr_t h, bool* ride = nullptr) {
     const std::uintptr_t who = HandleToPtr(*reinterpret_cast<const std::uint32_t*>(h + 0x10));
     const bool own = WorldSyncOwnRide(who);
     if (ride) *ride = own;
-    return own || who == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
+    return own || WorldSyncOurBoard(who) || who == *reinterpret_cast<const std::uintptr_t*>(ExeBase() + game::kListHead);
 }
 
 // Friend (TODO 1.201): our Sora's hit on an object with no stat block goes to the host as a hit claim, with the
@@ -3132,6 +3161,7 @@ void __fastcall HookPerEntityUpdate(void* actor) {
     }
     __try {
         SpawnStepBeforeUpdate(reinterpret_cast<std::uintptr_t>(actor));
+        DownedBeforeUpdate(reinterpret_cast<std::uintptr_t>(actor));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     g_realPerEntityUpdate(actor);
@@ -3189,6 +3219,17 @@ void __fastcall HookPerEntityUpdate(void* actor) {
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
+    }
+    // Both players standing: no push between them. On the very same spot each game pushed its own Sora away from the other's
+    // place of a moment ago, and both slid across the room (issue 12, TODO 1.559; the ships did too, F1756). After the copy's
+    // own step, which clears the bit; a player who walks is pushed as before.
+    if (g_active && a == g_clone && g_pose.motion == 0) {
+        std::uintptr_t sora = 0;
+        std::int32_t motion = -1;
+        std::uint32_t flags = 0;
+        if (ReadAny(ExeBase() + game::kListHead, &sora) && sora && ReadAny(sora + game::kActorMotion, &motion) && motion == 0 &&
+            ReadAny(a + game::kActorFlags, &flags))
+            *reinterpret_cast<std::uint32_t*>(a + game::kActorFlags) = flags | game::kFlagTeleported;
     }
     if (g_targetScan) {
         __try {
@@ -3345,6 +3386,11 @@ void __fastcall HookPerEntityUpdate(void* actor) {
                                              reactionBefore, why, sizeof(why));
                     if (why[0]) Log("the peer's hit (-%d) on our Sora: %s", g_pendingDamage[i], why);
                     if (damage < 0) continue;
+                    if (g_pendingInfo[i] & static_cast<int>(kHitInfoLeavesOne)) {
+                        const int hpNow = static_cast<int>(ReadExe<std::uint32_t>(game::kSoraSlot));
+                        if (!onMickey && damage >= hpNow) damage = hpNow - 1;
+                        if (damage <= 0) continue;
+                    }
                     g_pendingDamage[i] = damage;
                     // Mickey flinches like Sora: the replay's reaction (exe+0x3D2FE0) is the game's general one, and a
                     // real hit on a real Mickey plays it too (his motion 12, bench `mickey_real`).
@@ -3503,6 +3549,9 @@ void PuppetInit() {
     if (ok)  // TODO 1.309: the copy's motion variant (optional: without it the copy keeps its own stance's pick)
         HookFunction(game::kFindMotion, kFindMotionBytes, sizeof(kFindMotionBytes), reinterpret_cast<void*>(HookFindMotion),
                      reinterpret_cast<void**>(&g_realFindMotion), "FindMotion (the copy's motion variant)");
+    if (ok)
+        HookFunction(kLoopSound, kLoopSoundBytes, sizeof(kLoopSoundBytes), reinterpret_cast<void*>(HookLoopSound),
+                     reinterpret_cast<void**>(&g_realLoopSound), "a motion's looping sound (none on a cutscene actor)");
     if (ok)
         HookFunction(kApplyStatDelta, kApplyStatDeltaBytes, sizeof(kApplyStatDeltaBytes),
                      reinterpret_cast<void*>(HookApplyStatDelta), reinterpret_cast<void**>(&g_realApplyStatDelta),
@@ -4194,6 +4243,7 @@ void KeepSoraSheetForm() {
 void PuppetFrame() {
     if (!g_enabled) return;
     ++g_frame;
+    if (g_heldSince && PuppetCopyPaused()) ++g_heldSince;  // a pause doesn't count toward kMaxHeldFrames (TODO 1.547)
     g_motionEvent = {};  // no event runs across two frames: a fault caught above one can't leave it set
     if (g_testCopyTeam >= 0 && g_clone) {
         __try {

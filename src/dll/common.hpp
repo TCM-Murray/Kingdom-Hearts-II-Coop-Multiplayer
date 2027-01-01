@@ -77,6 +77,11 @@ inline bool ReadAny(std::uintptr_t at, T* out) {
     return ReadAnyBytes(at, out, sizeof(T));
 }
 
+// Three floats in a row (a place), through the safe read.
+inline bool ReadXyz(std::uintptr_t at, float (&v)[3]) {
+    return ReadAny(at, &v[0]) && ReadAny(at + 4, &v[1]) && ReadAny(at + 8, &v[2]);
+}
+
 // An exe global at `offset` from the exe's base, through the safe read: T{} if it can't be read (TODO 8.14).
 template <typename T>
 inline T ReadExe(std::uintptr_t offset) {
@@ -174,7 +179,7 @@ void* RealForegroundWindow();
 // Logs fatal exceptions (location, registers, rough call chain) to our log.
 // The mod's version (your pick 2026-12-23): 0.1.0 is the Alpha, 0.1.0-preN the packages before it. Raised for each
 // package handed out (tools/package_friend.py names the zip by it); the build ID still tells two DLLs apart.
-inline constexpr char kModVersion[] = "0.1.2";
+inline constexpr char kModVersion[] = "0.1.3";
 
 void InstallCrashLogger();
 void CrashLogTest(int times);  // test command: the same fault `times` times, then another one

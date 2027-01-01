@@ -85,12 +85,6 @@ bool GrabSyncCopyHookedBy(std::uintptr_t actor);
 // Host: this actor's grab of the copy is on and the copy is still held (a hook, a capture with no hook, a parent): the
 // same reach as the friend's GrabSyncOurSoraHeldBy, under which its game claims no hit on that actor (TODO 1.244).
 bool GrabSyncCopyHeldBy(std::uintptr_t actor);
-// Both games: the other player rides a board each game runs for its own player (world_sync.cpp's carriers, TODO
-// 1.200): our own board goes on the copy and plays the board's part of the rider's motion; motion < 0 = the ride
-// ended, the board is let go. The caller has checked that both are live actors.
-void GrabSyncShowRide(std::uintptr_t board, std::uintptr_t rider, int motion);
-// Our room changed or reloads: the board whose Hop On zone we turned off is gone; its record is dropped unwritten.
-void GrabSyncForgetRide();
 // The game's own attach (exe+0x3D9FE0: `actor` rides `parent`'s bone) for an actor another module made and still
 // knows to be listed (stand_in.cpp: the bike of the other player's Light Cycle). No guard of its own.
 void GrabSyncAttach(std::uintptr_t actor, std::uintptr_t parent, int bone, int flags);
@@ -103,8 +97,10 @@ bool GrabSyncWeaponThrown(std::uintptr_t weapon, std::uintptr_t holder, float ou
 // The caller reads `weapon` from its live `holder` each frame; a weapon something else took off is left alone.
 // It plays `motion` there: set again when the copy's own motion change gave it another (its motions stay linked to
 // the copy's: the game's unlink, exe+0x3C8F20, walked a list form_look.cpp had already cut, bench 2026-10-22).
+// who: whose hand, one weapon each: 0 the copy's Keyblade, 1 + 2 x party slot + weapon slot a companion's (TODO 1.575).
+constexpr int kThrowers = 5;
 void GrabSyncThrownWeapon(std::uintptr_t weapon, std::uintptr_t holder, const float* place, const float* rot,
-                          std::int32_t motion = -1, bool euler = false);
+                          std::int32_t motion = -1, bool euler = false, int who = 0);
 // Friend, from the motion set hook: our Sora's sets before its first update out of a grab pose lose their blend (1.195).
 void GrabSyncMotionSet(std::uintptr_t actor, int motion, float* blendFrames);
 // Friend (TODO 1.82 Part 2): our actor the host's scope view (1/281) runs on now, 0 when none. Only compared.

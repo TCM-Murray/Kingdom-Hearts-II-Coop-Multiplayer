@@ -133,7 +133,8 @@ constexpr std::uintptr_t kPlaySeq = 0x16B270;      // (part, sequence): starts i
 constexpr std::uint8_t kPlaySeqBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x89, 0x91, 0xD4, 0x01};
 constexpr std::uintptr_t kGaugeRoot = 0x370, kPartOffsetY = 0x1C4, kPartNextSeq = 0x1D8;  // next: played after
 constexpr std::uintptr_t kGaugeState = 0x20, kGaugeAppeared = 0x28;  // 0 normal / 1 low HP / 2 KO; its first show ran
-constexpr std::uint32_t kSeqLowHp = 0x43, kSeqIdle = 0x48, kSeqSlideDown = 0x49, kSeqSlideUp = 0x4A;
+constexpr std::uint32_t kSeqLowHp = 0x43, kSeqEnter = 0x47, kSeqIdle = 0x48, kSeqSlideDown = 0x49, kSeqSlideUp = 0x4A;
+constexpr std::uintptr_t kPartSeq = 0x1D4;  // a part's sequence now (kPlaySeq writes it)
 
 // The other Sora's Drive gauge beside the third gauge (TODO 3.24; leads L2187-L2190, Ghidra 2026-12-02): a block
 // shaped like the player's own gauge (dk::GAUGE_PLAYER) that only gets its Drive part, set up and stepped by the game's
@@ -337,6 +338,9 @@ void GaugeUpdateFor(void* gauge, PFN_GaugeUpdate real) {
 
 bool HostsCopy(int index);
 
+// The gauge slides in with the HUD now. 'HP changed' starts the idle at once: told meanwhile, it cut the entrance (TODO 3.52).
+bool Entering(std::uintptr_t gauge) { return ReadAt<std::uint32_t>(gauge + kGaugeRoot + kPartSeq) == kSeqEnter; }
+
 // Friend: a gauge draws its own copy of the HP, read again only on an event, and world_sync.cpp writes the host's HP
 // straight into the companion: after a Cure its gauge kept the old HP until the next room (TODO 3.23). A gain is told
 // at once, as the game does; a loss once the hit's own animation has played, which the event would cut.
@@ -344,7 +348,7 @@ void TellHostHp(std::uintptr_t gauge) {
     static int behind[2] = {};
     std::uintptr_t actor = ReadAt<std::uintptr_t>(gauge + kGaugeActor), stats = 0;
     for (int i = 0; i < 2; ++i) {
-        if (!actor || Party()[i + 1] != actor || !HostsCopy(i + 1)) continue;
+        if (!actor || Party()[i + 1] != actor || !HostsCopy(i + 1) || Entering(gauge)) continue;
         std::int32_t hp = 0, shown = ReadAt<std::int32_t>(gauge + kGaugeHp);
         if (!ReadAny(actor + game::kActorStats, &stats) || !stats || !ReadAny(stats, &hp) || hp == shown) {
             behind[i] = 0;
@@ -1007,7 +1011,9 @@ void PartyHudFrame() {
                 return 0u;
             }
             std::uint32_t events = 0;
-            if (peer.hudHit != g_peerHit || !g_peerHitKnown) {  // its own gauge played a hit event: the same one here
+            // While its room loads, a pose has no Sora and a count of 0: the real count's return played a hit on the gauge's
+            // first show, in place of the game's own entrance (your report 2026-12-31, TODO 3.51).
+            if (peer.hasActor && (peer.hudHit != g_peerHit || !g_peerHitKnown)) {  // its own gauge played a hit event: the same here
                 if (g_peerHitKnown && (peer.hudHit & 3)) {
                     events |= 1u << (peer.hudHit & 3);
                     static int hitLogs = 0;
@@ -1019,7 +1025,14 @@ void PartyHudFrame() {
                 g_peerHit = peer.hudHit;
                 g_peerHitKnown = true;
             }
-            if (g_hpOn && (peer.hp != g_peerHp || static_cast<int>(peer.downed) != g_peerDowned)) {
+            // A loss waits for the hit's own animation (the old HP in red), as TellHostHp does for a companion: told at once,
+            // the bar jumped and nothing was red (issue 12, TODO 3.48).
+            static int lossFrames = 0;
+            const bool same = static_cast<int>(peer.downed) == g_peerDowned;
+            const bool enters = g_thirdBuilt && Entering(reinterpret_cast<std::uintptr_t>(g_third));  // its first refresh read the HP
+            if (peer.hp == g_peerHp && same) lossFrames = 0;
+            else if (g_hpOn && !enters && (!same || peer.hp > g_peerHp || ++lossFrames >= kHitFrames)) {
+                lossFrames = 0;
                 g_peerHp = peer.hp;
                 g_peerDowned = peer.downed;
                 events |= kFlagHpChanged;
@@ -1041,9 +1054,11 @@ void PartyHudFrame() {
                 g_hudClear(at);
                 Log("hud: Sora copy taken out of the party list (entry %d): it has its own gauge", at);
             }
-            if (g_thirdActor != copy)
+            if (g_thirdActor != copy) {
                 Log("hud: the Sora copy (actor exe+0x%llX) shown in the third gauge",
                     static_cast<unsigned long long>(copy - ExeBase()));
+                g_peerHitKnown = false;  // hits taken while it wasn't shown are over
+            }
             g_thirdActor = copy;
             g_listed = copy;
             g_noRoomLogged = false;

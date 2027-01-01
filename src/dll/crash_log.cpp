@@ -325,7 +325,11 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
     auto* stack = reinterpret_cast<const std::uintptr_t*>(c->Rsp);
     char chain[512] = {};
     int len = 0, found = 0;
-    for (int i = 0; i < 96 && found < 12 && len < static_cast<int>(sizeof(chain)) - 64; ++i) {
+    // Not past the stack's end: a guarded read there is still a fault for every other handler, and clr.dll's faulted on it
+    // over and over: the log ended before it said where (TODO 7.13).
+    const auto top = reinterpret_cast<std::uintptr_t>(reinterpret_cast<NT_TIB*>(NtCurrentTeb())->StackBase);
+    for (int i = 0; i < 96 && reinterpret_cast<std::uintptr_t>(stack + i + 1) <= top && found < 12 &&
+                    len < static_cast<int>(sizeof(chain)) - 64; ++i) {
         std::uintptr_t v = 0;
         __try {
             v = stack[i];

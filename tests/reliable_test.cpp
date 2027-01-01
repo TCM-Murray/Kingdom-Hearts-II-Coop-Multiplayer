@@ -452,6 +452,15 @@ int main() {
 
         // the waiting line: its give-up counts from the push, and a full line refuses
         g_sender.Budget(0, 0, 0, 0);
+        // a jammed link (TODO 1.569): the first resend after 50 ms as ever, the later ones only every laterMs
+        g_sender.Start(0xDFF0);
+        g_sender.laterMs = 500;
+        std::vector<std::uint32_t> at;
+        g_sender.Push("late", 4);
+        for (std::uint32_t t = 0; t <= 1200; t += 10)
+            g_sender.Pump(t, 50, 10000, [&](std::uint32_t, std::uint32_t, const char*, int) { at.push_back(t); });
+        g_sender.laterMs = 0;
+        Check(at == std::vector<std::uint32_t>{0, 50, 550, 1050}, "a jammed link: resends after the first one wait longer");
         g_sender.Start(0xE000);
         char buf[kMaxPayload] = {};
         for (int i = 0; i < kWindow; ++i) g_sender.Push(buf, 4);

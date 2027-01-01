@@ -38,9 +38,11 @@
 #include "aggro.hpp"
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "companion_heal.hpp"
 #include "form_look.hpp"
 #include "game.hpp"
 #include "puppet.hpp"
+#include "copy_sheet.hpp"
 #include "grab_sync.hpp"
 #include "liveness.hpp"
 #include "mission_sync.hpp"
@@ -425,6 +427,15 @@ std::uintptr_t g_attackThread = 0;  // only compared
 int g_attacksByThread = 0;          // cleared each frame, and when that thread's record is made again
 std::uint32_t g_attacksRefused = 0;
 
+// Final Xemnas's laser dome (8/3): each start makes a task on the one record at exe+0x2B59250; the first of two tasks to
+// end clears it and the other reads nothing: the game closes (exe+0x538404, L2639, TODO 1.545). So never a second one.
+constexpr std::uintptr_t kLaserDome = 0x2B59250;
+bool SecondLaserDome(const TrapName& name) {
+    if (name.table != 8 || name.index != 3 || !ReadExe<std::uintptr_t>(kLaserDome)) return false;
+    Log("world census: a second laser dome while the first is still up: not started");
+    return true;
+}
+
 bool RefusesAttack(const TrapName& name, std::uint64_t* args) {
     if (name.table != 2) return false;
     // What a script does with the attack it just made: the game uses it unchecked (Ghidra; 2/38 crashed at exe+0x432599).
@@ -619,6 +630,9 @@ void Called(int k, std::uint64_t* args) {
     if (EndsLoopOfEndedEffect(name, args)) return;  // 0/44, 0/85 on an effect already gone (TODO 5.2d)
     if (ReadsGoneEffect(name, args)) return;  // 0/50, 0/53, 0/54 on an effect that is gone (TODO 1.295, 1.298)
     if (name.table == 2 && (name.index == 11 || name.index == 21)) MotionMirrorBarrierCall(name.index, args);  // TODO 1.494
+    if (SecondLaserDome(name)) return;
+    if (AggroSpotCall(name.table, name.index, args, t.real)) return;  // Zexion's circle: either player's place (TODO 1.561)
+    if (name.table == 1 && name.index == 132 && AvatarLinkIsHost()) AggroTargetFreed(static_cast<std::uint32_t>(args[0]));
     if (RefusesAttack(name, args)) return;  // 2/10 in an endless loop, and calls on no attack (GitHub issue 9)
     if (name.table == 1 && name.index == 111) {  // a ride steered by the held copy: the friend's stick and place
         std::uintptr_t rider = ActorOf(args[0]), vec = DecodeHandle(static_cast<std::uint32_t>(args[1]));
@@ -668,8 +682,12 @@ void Called(int k, std::uint64_t* args) {
     std::uint64_t reactionHit = isReaction ? args[0] : 0;
     // 2/66 trap_attack_get_reflect_count: its attack, for after the game's call (TODO 1.404)
     const std::uint32_t barrier = name.table == 2 && name.index == 66 ? static_cast<std::uint32_t>(args[0]) : 0;
+    const bool ownTarget = name.table == 1 && name.index == 160 && AvatarLinkIsHost();  // for after the call (TODO 1.542)
     std::uint64_t at[4] = {};
-    if (after || bindOther || paxBy) std::memcpy(at, args, sizeof(at));
+    if (after || bindOther || paxBy || ownTarget) std::memcpy(at, args, sizeof(at));
+    // The prizes an enemy's script gives go by our own player's Jackpot, Lucky Lucky and Drive Converter, whoever it fights: the
+    // host's game gave them by the friend's when the friend was the nearer one (TODO 1.532).
+    const OwnPlayerBack ours(WorldMirrorIsPrize(name.table, name.index));
     if (g_depth < 8) {
         g_curTrap[g_depth] = k;
         g_curArgs[g_depth] = args;
@@ -699,6 +717,7 @@ void Called(int k, std::uint64_t* args) {
         if (barrier) MotionMirrorReflectCount(barrier, args);
         if (paxBy) MotionMirrorAfterPaxStart(paxBy, at);
         if (savedTarget) AggroAfterTargetDup(ScriptActor(), static_cast<std::uint32_t>(args[0]));
+        if (ownTarget) CompanionHealAfterOwnTarget(ScriptActor(), DecodeHandle(static_cast<std::uint32_t>(at[0])), ActorOf(at[1]));
         return;
     }
     std::uint64_t in[16];
@@ -733,6 +752,7 @@ void Called(int k, std::uint64_t* args) {
     if (barrier) MotionMirrorReflectCount(barrier, args);
     if (paxBy) MotionMirrorAfterPaxStart(paxBy, at);
     if (savedTarget) AggroAfterTargetDup(ScriptActor(), static_cast<std::uint32_t>(args[0]));
+    if (ownTarget) CompanionHealAfterOwnTarget(ScriptActor(), DecodeHandle(static_cast<std::uint32_t>(at[0])), ActorOf(at[1]));
     if (mirror) WorldMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (limitFx) MotionMirrorOnTrap(name.table, name.index, in, argc, returns ? args[0] : 0);
     if (unsent) LogUnsent(k, owner, in, argc);
@@ -1198,13 +1218,13 @@ std::uintptr_t __fastcall HookMakeEffect(std::uintptr_t mgr, std::int32_t entry,
     ++g_fxCount;
     std::uint32_t maker = 0;  // who called the effect start: a motion trigger's callback or a script (TODO 1.372)
     if (WorldMirrorWantsMaker()) {
-        void* up[2] = {};
-        if (RtlCaptureStackBackTrace(1, 2, up, nullptr) == 2 && InExe(reinterpret_cast<std::uintptr_t>(up[1])))
-            maker = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(up[1]) - ExeBase());
+        void* up[3] = {};  // [1] is our own hook on the effect start (motion_mirror.cpp, TODO 1.499) where it's in: past it
+        const USHORT n = RtlCaptureStackBackTrace(1, 3, up, nullptr);
+        for (USHORT i = 1; i < n && !maker; ++i)
+            if (const auto from = reinterpret_cast<std::uintptr_t>(up[i]); InExe(from))
+                maker = static_cast<std::uint32_t>(from - ExeBase());
     }
     WorldMirrorEffectMade(mgr - 0x10, entry, fx, g_depth > 0, maker);  // an enemy's own, for the twin end (TODO 1.295)
-    // Our own Light Cycle bike's, while the other player's stand-in is here: told to their game (TODO 1.274).
-    if (int id = StandInOurBikeEffect(mgr, entry); id >= 0) MotionMirrorSendPartFx(id);
     if (g_fxCountOn) {
         void* up[2] = {};
         RtlCaptureStackBackTrace(1, 2, up, nullptr);
@@ -1674,10 +1694,9 @@ void WorldCensusInit() {
         "(host only); script call thunks for the world mirror", g_census ? "on" : "off", g_trapLog ? "on" : "off",
         g_fxLog ? "on" : "off", g_unsentLog ? "on" : "off");
     if (g_fxCountOn) Log("effect count (research, TODO 1.128): every effect made, by cause, every 5 s");
-    // Always: the Light Cycle bike's effects go to the other game from this hook (TODO 1.274), not only the logs.
     live::MakerHooked(HookFunction(kMakeEffect, kMakeEffectBytes, sizeof(kMakeEffectBytes),
                                    reinterpret_cast<void*>(HookMakeEffect), reinterpret_cast<void**>(&g_realMakeEffect),
-                                   "effect maker (the bike's effects, effect log, liveness)"));
+                                   "effect maker (effect log, liveness)"));
     if (g_fxLog)
         HookFunction(kMakeThread, kMakeThreadBytes, sizeof(kMakeThreadBytes), reinterpret_cast<void*>(HookMakeThread),
                      reinterpret_cast<void**>(&g_realMakeThread), "script thread maker (effect log)");

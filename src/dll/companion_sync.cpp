@@ -53,8 +53,10 @@
 #include "common.hpp"
 #include "copy_blade.hpp"
 #include "downed.hpp"
+#include "form_look.hpp"
 #include "game.hpp"
 #include "gear_share.hpp"
+#include "load_barrier.hpp"
 #include "limit_sync.hpp"
 #include "liveness.hpp"
 #include "party_hud.hpp"
@@ -85,10 +87,8 @@ constexpr std::uint8_t kAllLeftBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x
 constexpr std::uint32_t kFromDriveLeave = 0x400B92;   // exe+0x400B20 -> exe+0x400990
 constexpr std::uint32_t kFromSummonLeave = 0x3DE5B6;  // exe+0x3DE460 -> exe+0x400A30
 constexpr std::uint32_t kFromDriveEnd[] = {0x40CC6B, 0x40CF96};  // exe+0x40CC00 / exe+0x40CF20 -> exe+0x400440
-// The summon's end exe+0x3DE080 is a task callback (handed over by exe+0x3DE010) that ends with a tail jump to the
-// bring-back, so no return address tells it apart: it is hooked, and its bring-back counts as our summon's end.
-constexpr std::uintptr_t kSummonEnd = 0x3DE080;
-constexpr std::uint8_t kSummonEndBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xF9};
+// The summon's end exe+0x3DE080 ends with a tail jump to the bring-back, so no return address tells it apart: the
+// summon state does (0 once its last actor is gone, L1508).
 // The held places go every 6 frames and their end is in that stream (places 0), so this silence only frees what a
 // game that went quiet (crashed, the link down) held, logged when it fires. The old 1 s freed them on a lag spike for
 // a moment (TODO 8.11; 6.3).
@@ -193,8 +193,6 @@ std::uint32_t g_seq = 0;
 PFN_Leave g_realLeave = nullptr;
 PFN_LeaveBoth g_realLeaveBoth = nullptr;
 PFN_Void g_realBringBack = nullptr;
-PFN_Task g_realSummonEnd = nullptr;
-bool g_summonEnding = false;    // inside our summon's end
 
 std::uint8_t g_ours = 0;        // places our own form or summon sent away (bits as in Packet::places)
 const char* g_oursWhy = "";
@@ -243,10 +241,7 @@ const char* Model(std::uintptr_t a) {
 // The party place of a member (1 Donald's, 2 Goofy's), 0 for anything else.
 int PlaceOf(std::uintptr_t a) {
     __try {
-        // A summon's type maps to place 3 too (L1519), and it is nobody's companion: object type 0x13 has no place.
-        std::uintptr_t row = 0;
-        std::uint8_t objType = 0;
-        if (ReadAny(a + game::kObjRow, &row) && row && ReadAny(row + 4, &objType) && objType == 0x13) return 0;
+        if (CompanionSyncIsSummon(a)) return 0;  // its type maps to place 3 too (L1519)
         int type = reinterpret_cast<PFN_IntOfActor>(ExeBase() + kCharType)(a);
         int place = reinterpret_cast<PFN_IntOfInt>(ExeBase() + kPlaceOf)(type);
         return place >= 1 && place <= 3 ? place : 0;
@@ -364,6 +359,18 @@ std::uint8_t PeerLimitHolds() {
     return static_cast<std::uint8_t>(LimitSyncPeerLimit() ? kEveryone | (LimitSyncPeerPartner() ? kOneLimit : 0) : 0);
 }
 
+// The game's own questions before a party Limit (its list's, exe+0x3E7E10), asked again after our wait: does a row of that
+// command still fit the party, and is its file in? A partner's form that ended in the wait brought the companions back and
+// dropped solo Trinity's file; started anyway, the game read nothing (issue 12, TODO 1.546).
+constexpr std::uintptr_t kLimitRowFor = 0x3E7800, kLimitPath = 0x3E80E0, kFileState = 0x39DBB0;
+const char* PartyLimitGone(std::uint16_t command) {
+    const std::uintptr_t row = reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(ExeBase() + kLimitRowFor)(command);
+    if (!row) return "no such Limit fits the party now";
+    const auto path = reinterpret_cast<const char*(__fastcall*)(std::uintptr_t)>(ExeBase() + kLimitPath)(row);
+    const int state = path ? reinterpret_cast<int(__fastcall*)(const char*)>(ExeBase() + kFileState)(path) : 0;
+    return state == 2 ? nullptr : "its file isn't in any more";
+}
+
 // Friend, each frame: the held move's answer, or the wait's end.
 void TurnFrame() {
     g_carrying = false;  // left set by a fault inside the last carry-out, nothing would ask the host again
@@ -387,7 +394,8 @@ void TurnFrame() {
                       : !m.answer && (m.mask & PeerLimitHolds()) ? "the other player's Limit runs"
                       : live::RoomEpoch() != m.epoch ? "the room changed or reloaded"
                       : !ReadAt<std::uint8_t>(ExeBase() + game::kInField) ? "we are not in the field"
-                      : DownedIsDown() ? "our Sora is down" : nullptr;
+                      : DownedIsDown() ? "our Sora is down"
+                      : rec[1] == 0x51 ? PartyLimitGone(rec[0]) : nullptr;
     if (why) {
         Log("companion sync: our command 0x%X (type 0x%X), %s after %u ms, not carried out: %s", rec[0], rec[1],
             m.answer ? "agreed to" : "unanswered", waited, why);
@@ -515,7 +523,11 @@ std::uint32_t PartyObjId(int place) {
     }
 }
 
-bool AllLeft() { return reinterpret_cast<PFN_Bool>(ExeBase() + kAllLeft)() != 0; }
+// Nobody is built while our summon is up, whoever asks and whether we knew that place was held: it stands in a party slot from its
+// entrance until it is gone, and the game's own test only knows those on the list (TODO 1.534).
+bool AllLeft() {
+    return ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) == 0 && reinterpret_cast<PFN_Bool>(ExeBase() + kAllLeft)() != 0;
+}
 
 // Who still holds a place on the list: the other player (form, summon, or its Limit unless that member is the
 // Limit's partner), or our own form or summon unless this call is its end.
@@ -527,11 +539,12 @@ bool StillHeld(int place, bool ourEnd) {
 
 void __fastcall HookBringBack() {
     std::uint32_t from = Rva(_ReturnAddress());
-    // Our hold is over at the form's or summon's own end, or once neither is up: a form ended by a Game Over and
+    // Our hold is over at the form's own end, or once neither a form nor a summon is up: a form ended by a Game Over and
     // Mickey's revive brings the party back from elsewhere (two PCs 2026-11-01 17:22, Goofy kept away in both games).
-    bool oursUp = ReadAt<std::uint8_t>(ExeBase() + game::kFormByte) != 0 || ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) == 2;
-    bool ourEnd = !g_ourCall && (from == kFromDriveEnd[0] || from == kFromDriveEnd[1] || g_summonEnding ||
-                                 (g_ours && !oursUp));
+    // A summon is up from its command until it is gone (states 1 to 3): while it still leaves it stands in a party slot, and
+    // a member built then may get none (the crash below; the other player's Limit ended in that moment, TODO 1.534).
+    bool oursUp = ReadAt<std::uint8_t>(ExeBase() + game::kFormByte) != 0 || ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) != 0;
+    bool ourEnd = !g_ourCall && (from == kFromDriveEnd[0] || from == kFromDriveEnd[1] || (g_ours && !oursUp));
     auto* list = reinterpret_cast<std::uint32_t*>(ExeBase() + kList);
     auto* count = reinterpret_cast<std::int32_t*>(ExeBase() + kListCount);
     std::uint32_t keep[kListMax] = {};
@@ -580,12 +593,6 @@ void __fastcall HookBringBack() {
     g_realBringBack();
     for (int i = 0; i < kept; ++i) list[i] = keep[i];
     *count = kept;
-}
-
-void __fastcall HookSummonEnd(std::uintptr_t task) {
-    g_summonEnding = true;
-    g_realSummonEnd(task);
-    g_summonEnding = false;
 }
 
 // ---- Status (part 2) ----
@@ -646,7 +653,8 @@ void SendStatus() {
             hits |= static_cast<std::uint16_t>(m.hit << (8 * i));
             if (m.down) down |= static_cast<std::uint8_t>(1 << i);
         }
-        for (int who = 0; who < 2; ++who)
+        // Not at the title: the records are the new game's there (F1286). 0 = no news (TODO 1.568).
+        for (int who = 0; who < 2 && !LoadBarrierAtTitle(); ++who)
             for (int slot = 0; slot < 2; ++slot)
                 p.weapons[who][slot] = ReadAt<std::uint16_t>(ExeBase() + game::kSoraRecord + kSoraRecordSize * (who + 1) + 2 * slot);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -937,12 +945,26 @@ void LogWeapon(const char* where, int who, int slot, std::uint16_t ours, std::ui
             who == 2 ? "Donald" : "Goofy", slot, where, item, ours);
 }
 
+// The weapons whose files this room has (Donald, Goofy; slots 0 and 1): what its load asked for, or a menu swap since. Every
+// build in the room picks the same, at the load and after a Drive Form or a Limit: another item's model isn't listed and the
+// game crashes (F1827, F1742). A change from elsewhere waits for the next load, whose first question empties this.
+std::uint16_t g_roomPick[2][2] = {};
+bool g_roomRan = false;  // the room has run since they were picked: the next question outside a room is another load's
+
 std::uint64_t __fastcall HookWeaponObject(std::uintptr_t entry, int slot) {
     std::uint16_t who = 0, kind = 0, ours = 0;
     if (slot >= 0 && slot <= 1 && ReadAny(entry + kEntryRecord, &who) && who >= 2 && who <= 3 &&
         ReadAny(entry + kEntryKind, &kind) && kind &&
         ReadAny(ExeBase() + game::kSoraRecord + kSoraRecordSize * (who - 1) + 2 * slot, &ours)) {
-        if (std::uint16_t item = HostWeapon(who, slot, ours)) {
+        if (g_roomRan && !ReadExe<std::uint8_t>(game::kInField)) {
+            std::memset(g_roomPick, 0, sizeof(g_roomPick));
+            g_roomRan = false;
+        }
+        const std::uint16_t host = HostWeapon(who, slot, ours);
+        std::uint16_t& pick = g_roomPick[who - 2][slot];
+        if (!pick) pick = host ? host : ours;
+        const std::uint16_t item = pick;
+        if (item != ours) {
             if (std::uint32_t obj = CopyBladeWeaponOf(kind, item, ItemKind(item))) {
                 LogWeapon("the room's build", who, slot, ours, item);
                 return obj;
@@ -954,10 +976,18 @@ std::uint64_t __fastcall HookWeaponObject(std::uintptr_t entry, int slot) {
 
 void __fastcall HookMenuSwap(std::uintptr_t task, int who, int slot, int item) {
     // With gear sharing our menu's staff or shield is the shared set's next piece: never the host's older one.
-    if (slot == 0 && GearShareOn()) return g_realMenuSwap(task, who, slot, item);
-    if (std::uint16_t host = HostWeapon(who, slot, static_cast<std::uint16_t>(item))) {
-        LogWeapon("our menu's swap", who, slot, static_cast<std::uint16_t>(item), host);
-        item = host;
+    if (slot != 0 || !GearShareOn())
+        if (std::uint16_t host = HostWeapon(who, slot, static_cast<std::uint16_t>(item))) {
+            LogWeapon("our menu's swap", who, slot, static_cast<std::uint16_t>(item), host);
+            item = host;
+        }
+    if (who >= 2 && who <= 3 && slot >= 0 && slot <= 1) g_roomPick[who - 2][slot] = static_cast<std::uint16_t>(item);
+    for (int i = 0; i < 2 && slot >= 0 && slot <= 1; ++i) {  // in the air (Goofy's shield): the swap ends it there
+        std::uintptr_t member = 0, weapon = 0;
+        if (ReadAny(ExeBase() + game::kFriendSlots + 8 * i, &member) && member &&
+            reinterpret_cast<PFN_IntOfActor>(ExeBase() + kCharType)(member) == who &&
+            ReadAny(member + game::kActorWeapons + 8 * slot, &weapon))
+            FormLookUnlinkThrown(member, weapon);
     }
     g_realMenuSwap(task, who, slot, item);
 }
@@ -976,9 +1006,7 @@ void CompanionSyncInit(bool host) {
            HookFunction(kLeaveBoth, kLeaveBothBytes, sizeof(kLeaveBothBytes), reinterpret_cast<void*>(HookLeaveBoth),
                         reinterpret_cast<void**>(&g_realLeaveBoth), "both party members leave (summon)") &&
            HookFunction(game::kBringBack, kBringBackBytes, sizeof(kBringBackBytes), reinterpret_cast<void*>(HookBringBack),
-                        reinterpret_cast<void**>(&g_realBringBack), "party bring-back") &&
-           HookFunction(kSummonEnd, kSummonEndBytes, sizeof(kSummonEndBytes), reinterpret_cast<void*>(HookSummonEnd),
-                        reinterpret_cast<void**>(&g_realSummonEnd), "summon end");
+                        reinterpret_cast<void**>(&g_realBringBack), "party bring-back");
     Log("companion sync: %s", g_on ? "on: a Drive Form or summon in either game sends the same companions away in both"
                                    : "OFF: a hook could not be installed");
     if (!g_on) return;
@@ -986,11 +1014,11 @@ void CompanionSyncInit(bool host) {
                               reinterpret_cast<void**>(&g_realThink), "companion think");
     g_swapOn = CodeMatches(kFieldSwap, kFieldSwapBytes, sizeof(kFieldSwapBytes), "the field party swap");
     Log("companion sync: party swaps %s", g_swapOn ? "on: a swap in either game is made in the other too" : "OFF");
-    if (!host && g_statusOn)
+    if (g_statusOn)  // in the Host's game only for g_roomPick: the shared gear changes its records mid-load too
         HookFunction(game::kWeaponObject, kWeaponObjectBytes, sizeof(kWeaponObjectBytes), reinterpret_cast<void*>(HookWeaponObject),
-                     reinterpret_cast<void**>(&g_realWeaponObject), "weapon pick (the host's Donald and Goofy weapons)") &&
+                     reinterpret_cast<void**>(&g_realWeaponObject), "weapon pick (Donald's and Goofy's: the Host's, and what the room has loaded)") &&
             HookFunction(kMenuSwap, kMenuSwapBytes, sizeof(kMenuSwapBytes), reinterpret_cast<void*>(HookMenuSwap),
-                         reinterpret_cast<void**>(&g_realMenuSwap), "menu weapon swap (the host's Donald and Goofy weapons)");
+                         reinterpret_cast<void**>(&g_realMenuSwap), "menu weapon swap (Donald's and Goofy's)");
     Log("companion sync: status %s", !g_statusOn ? "OFF: the think hook could not be installed"
                                      : host       ? "on: our companions' HP, MP and KO go to the friend"
                                                   : "on: our companions take the host's HP, MP and KO; they don't think");
@@ -1016,6 +1044,7 @@ void CompanionSyncForwardGain(std::uintptr_t actor, int delta, int stat, int rea
 void CompanionSyncFrame() {
     if (!g_on) return;
     ++g_frame;
+    if (ReadExe<std::uint8_t>(game::kInField)) g_roomRan = true;
     __try {
         TurnFrame();
         std::uint16_t room = Room();
@@ -1041,6 +1070,17 @@ void CompanionSyncFrame() {
             g_ours = static_cast<std::uint8_t>(bench ? 0x7 & ~Bit(bench - 1) : 0x3);
             g_oursWhy = "our summon";
             Log("companion sync: our summon is out in this room (places 0x%X): the other game sends its own away too", g_ours);
+        }
+        // A form that ended inside a load never ran its bring-back: the new room has our party, but the other game's stayed away
+        // until the next room (TODO 1.537, two PCs 2026-11-30: the form ended after the room byte had changed, or the same room again).
+        static std::uint32_t oursSince = 0;  // the load our form or summon was last seen up in, or we held nothing
+        const bool inField = ReadExe<std::uint8_t>(game::kInField) != 0;
+        const bool up = ReadExe<std::uint8_t>(game::kFormByte) != 0 || ReadExe<std::uint32_t>(game::kSummonState) != 0;
+        if (!g_ours || (inField && up)) {
+            oursSince = live::RoomEpoch();
+        } else if (inField && oursSince != live::RoomEpoch()) {
+            Log("companion sync: a load ended %s: places 0x%X ours no more", g_oursWhy, g_ours);
+            g_ours = 0;
         }
         if (g_swapOn) PartyFrame();
         if (g_frame % 6 == 0 || g_ours) Send();
@@ -1092,6 +1132,7 @@ void CompanionSyncOnPacket(const char* buf, int n) {
             std::memcpy(&p, buf, sizeof(p));
             if (p.version != kVersion || p.build != AvatarLinkBuild() || p.kind != kStatus) return;
             if (p.seq <= g_status.seq) return;
+            if (!p.weapons[0][0]) std::memcpy(p.weapons, g_status.weapons, sizeof(p.weapons));  // no news (SendStatus)
             g_status = p;
             g_statusMs = AvatarLinkNowMs();
         } else if (g_host && n == static_cast<int>(sizeof(Gain))) {
@@ -1114,6 +1155,12 @@ void CompanionSyncOnPacket(const char* buf, int n) {
 void CompanionSyncOnPeerRestart() { g_peer.seq = g_status.seq = 0; }
 
 bool CompanionSyncListed() { return TakeList().n > 0; }
+
+bool CompanionSyncIsSummon(std::uintptr_t actor) {
+    std::uintptr_t row = 0;
+    std::uint8_t type = 0;
+    return ReadAny(actor + game::kObjRow, &row) && row && ReadAny(row + 4, &type) && type == 0x13;
+}
 
 bool CompanionSyncLimitWaits() {
     return g_move.valid && (g_move.mask & kOneLimit) && AvatarLinkNowMs() - g_move.askedMs < kTurnWaitMs;

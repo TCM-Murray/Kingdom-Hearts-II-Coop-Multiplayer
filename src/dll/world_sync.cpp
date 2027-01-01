@@ -31,7 +31,7 @@
 // Hits from local enemies on our own Sora are dropped (the host's enemies hit
 // our copy in the host's game; those hits are forwarded, see puppet.cpp).
 //
-// Packet "KH2W" (host -> friend, every frame): header + 32-byte entries, in parts of at most kMaxPartBytes
+// Packet "KH2W" (host -> friend, every frame): header + 37-byte entries, in parts of at most kMaxPartBytes
 // (one frame's parts share a seq). On unless WORLD_SYNC=0 (both PCs).
 
 #include <windows.h>
@@ -74,14 +74,14 @@ constexpr std::uintptr_t kActorMatrix = 0x40;  // world matrix, 4 rows of 4 floa
 // Scale vector {x, y, z, w} (bench dumps 2026-10-13): a Shadow's y runs 0.1 (sunk) .. 0.985 (up); 1 on the rest.
 // w scales the whole body (F1364).
 constexpr std::uintptr_t kActorScaleY = 0x34, kActorScaleW = 0x3C;
-constexpr float kClockSlack = 10.0f;  // friend: our enemy's clock this many frames off the host's = set to the host's
+constexpr float kClockSlack = 10.0f;  // friend: our enemy's or companion's clock this many frames off the host's = set to the host's
 // Fade-out removal (bench 2026-10-08, Ghidra exe+0x3BFD30): fade {f32 value, f32 speed per step} at +0xA08,
 // stepped by exe+0x3B77C0; once the value is 0 with +0x9B8 bit 4 set, the actor update calls class slot +0x38
 // (Shadow: exe+0x3B4700 ends the AI script, sets +0x120 bit 28), then the removal check and disposal.
 using game::kActorFade;
 
 constexpr std::uint32_t kMagic = 0x5732484B;  // "KH2W"
-constexpr std::uint16_t kVersion = 11;  // v11: a script-made copy's number (EnemySpawn::unit); v10: the blend into a motion; v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
+constexpr std::uint16_t kVersion = 13;  // v13: an EnemySpawn only when it says something new (kKindSpawn, TODO 1.569); v12: the motion clock in every entry, companions too, and who made it (EnemySpawn::maker); v11: a script-made copy's number (EnemySpawn::unit); v10: the blend into a motion; v9: enemy whole-body scale; v8: the host's Experience Boost verdict on its kills (kFlagBoostKill); v7: hit claims for enemies with HP (revenge multiplier, room instance); v6: sent in parts; v5: enemy motion clock; v4: enemy height scale; v3: enemy spawn serials; v2: room instance + paused flag
 // One frame's packet in parts of at most this many bytes. A whole one was up to ~2,100 bytes and the receiver takes
 // 1,500: in the Land of Dragons' first morale fight (35 enemies and objects) every one was lost and the friend's game
 // showed no enemies (TODO 1.74, two-PC run 2026-10-16). 1,200 also stays under a VPN's MTU (no IP fragments).
@@ -94,7 +94,10 @@ constexpr std::uint8_t kLastPart = 0x80;  // Header::part: index in the low bits
 // with no sample it goes anyway (~5 s: a dead enemy's copy stays that long at most under heavy loss, TODO 1.353).
 constexpr std::uint32_t kMissingFrames = 4;
 constexpr std::uint32_t kMissingFramesLossy = 300;
-enum : std::uint8_t { kKindCompanion = 0, kKindEnemy = 1 };
+enum : std::uint8_t { kKindCompanion = 0, kKindEnemy = 1, kKindSpawn = 0x80 };  // kKindSpawn, only in the packet: its EnemySpawn is there
+// An enemy's EnemySpawn hardly ever changes, and in the 1000 Heartless 55 of them 60 times a second took the Host past what
+// Steam lets through (F1833): it goes in this many frames when new or changed, then every kSpawnEvery frames, for a lost one.
+constexpr int kSpawnRepeats = 20, kSpawnEvery = 15;
 // kFlagOtherBank: the motion comes from another file's set (e.g. the partner's part of a Limit); its id
 // means something else in the actor's own set.
 // kFlagAttached: attached to another actor (actor+0x6A0); pos and angle are where it is drawn (its world matrix).
@@ -131,21 +134,22 @@ struct Entry {
     // The blend it goes into that motion with, in frames (0 = none, or over). Ours went into every motion at once: it
     // snapped, and ran some 8 frames ahead of its place (Pete running on the spot; TODO 1.243, 1.218).
     std::uint8_t blend;
+    // Its motion clock now. Each game ran its own: Armored Xemnas II's dragon swayed about 4 s ahead in the
+    // friend's game, so Xemnas's platform on its head was up to ~1,000 units from the host's (you + bench,
+    // 2026-10-14 22:18). A companion's too: the same motion started again shows only here (TODO 1.543).
+    float clock;
 };
-struct EnemySpawn {  // sent after the entries: where each enemy first appeared (same order as enemy entries)
+struct EnemySpawn {  // sent after the entries: where an enemy first appeared (in the order of the entries with kKindSpawn)
     float pos[3];
     std::uint16_t serial;  // its spawn record's serial (same on both PCs: same room file); 0 = none
     std::uint16_t scaleY;  // the enemy's height scale now (actor+0x34) x 4096; 0 = not known
-    // Its motion clock now. Each game ran its own: Armored Xemnas II's dragon swayed about 4 s ahead in the
-    // friend's game, so Xemnas's platform on its head was up to ~1,000 units from the host's (you + bench,
-    // 2026-10-14 22:18).
-    float clock;
     std::uint16_t scaleW;  // its whole-body scale now (actor+0x3C) x 4096; 0 = not known
     std::uint8_t unit[2];  // its unit arguments 1 and 2 (NumberedCopy's objects; 0 = none)
+    std::uint16_t maker;   // the number of the enemy whose script made it, 0 = none (MadeByOff)
 };
 #pragma pack(pop)
-static_assert(sizeof(Entry) == 33, "entry layout");
-static_assert(sizeof(EnemySpawn) == 24, "spawn layout");
+static_assert(sizeof(Entry) == 37, "entry layout");
+static_assert(sizeof(EnemySpawn) == 22, "spawn layout");
 
 bool g_on = false, g_host = false;
 std::uint64_t g_frame = 0;
@@ -188,11 +192,12 @@ std::uint32_t ObjId(std::uintptr_t actor) {
 // KH2COOP_OWN_CARRIERS=0: back to one brain for them too.
 // The skateboards too (TODO 1.200, the same pick): the ride's state is one set of globals and the rider's own stick
 // (exe+0x53BC70, L347), and the host's board let go of the copy a frame after the friend's Hop On (F601). The other
-// game shows the ride from the rider's motions (motion_mirror.cpp, grab_sync.cpp GrabSyncShowRide).
+// game shows the ride from the rider's motions (motion_mirror.cpp), on a second board (stand_in.cpp CopyBoardFrame).
 constexpr std::uint32_t kCarriers[] = {
     0x151,                                     // F_MU070, Land of Dragons' tornado
     0x5AB, 0x81A,                              // F_TT010, F_TT010_SORA: Twilight Town's skateboards
     0x8C0, 0x8C1, 0x8C2, 0x8C3, 0x8C4, 0x8C5,  // F_TT010_NM, _WI, _AL, _HE, _CA, _TR: the other worlds' skateboards
+    0x654,  // F_TR140, the Light Cycle's bike: bound, its moves ran on the host's clock, off its own rider (TODO 1.573)
 };
 bool g_ownCarriers = true;
 
@@ -207,7 +212,7 @@ bool g_ownCarriers = true;
 bool OwnScenery(std::uint32_t objId) { return (objId >= 0x3F8 && objId <= 0x3FD) || objId == 0x932; }
 
 // serial: also a ride the room spawned with a directly spawned rider (TODO 1.302, your pick 2026-11-26: the spawn-group
-// rule, solo_copy.cpp): Agrabah's carpets, the Light Cycle's bike, the sidecar. 0 (the exported queries, which feed
+// rule, solo_copy.cpp): Agrabah's carpets, the sidecar. 0 (the exported queries, which feed
 // motion_mirror.cpp's grabs and rides) checks the list only.
 bool IsCarrier(std::uint32_t objId, std::uint16_t serial = 0) {
     if (!g_ownCarriers) return false;
@@ -358,7 +363,6 @@ struct LocalEnemy {
     std::uint16_t cachedScale;   // host: its height scale then, as sent (EnemySpawn::scaleY)
     std::uint16_t cachedScaleW;  // host: its whole-body scale then (EnemySpawn::scaleW)
     std::uint8_t cachedUnit[2];  // host: its unit arguments then (EnemySpawn::unit)
-    float cachedClock;          // host: its motion clock then (EnemySpawn::clock)
     std::uint64_t attachedAlone;  // friend: frame since ours is attached and the host's (in our samples) isn't, or 0
     bool attachedBoth;            // friend: ours is attached and our samples showed the host's attached too
     std::uint8_t hostTarget;      // friend: whom the host's enemy goes for (WorldSyncHostTargetOf)
@@ -367,6 +371,9 @@ struct LocalEnemy {
     std::uint8_t hostBoost;       // friend: the host's verdict on its kill: 0 not known, 1 no boost, 2 boost (TODO 3.21)
     float ahead[3];               // friend: the push drawn last frame, a fast steady enemy (PushAhead, TODO 1.340)
     bool pushing;                 // friend: PushAhead wanted one last frame
+    std::uint16_t maker;          // host: the number of the enemy whose script made it (EnemySpawn::maker)
+    EnemySpawn sentSpawn;         // host: the last one sent, and in how many more frames it goes
+    int spawnLeft;
     float coastV[3];              // friend: its speed then, units per ms, for a frame past the newest sample
     bool stopHeld;                // friend: ours stands as the host's stopped one does (HoldAsHost, TODO 1.498)
     std::uint64_t killSince;      // friend: the frame killPending came
@@ -435,6 +442,7 @@ void UnitArgs(std::uintptr_t actor, std::uint32_t objId, std::uint8_t (&out)[2])
     }
 }
 
+LocalEnemy* LocalFor(std::uintptr_t actor);
 void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
     for (int i = 0; i < g_enemyCount; ++i) {
         if (g_enemies[i].actor == actor) {
@@ -454,7 +462,6 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
             le.cached = now;
             le.cachedOk = nowOk && !LeftWithNoHp(actor, now);
             le.cachedScale = ScaleBits(actor, kActorScaleY), le.cachedScaleW = ScaleBits(actor, kActorScaleW);
-            le.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
             UnitArgs(actor, le.objId, le.cachedUnit);
             return;
         }
@@ -467,8 +474,9 @@ void TrackEnemy(std::uintptr_t actor, bool byRequest = false) {
     std::memcpy(e.spawn, reinterpret_cast<const void*>(actor + game::kActorEntity + game::kEntityPos), sizeof(e.spawn));
     e.cachedOk = FillEntry(e.cached, actor, e.objId, e.netId, kKindEnemy);
     e.cachedScale = ScaleBits(actor, kActorScaleY), e.cachedScaleW = ScaleBits(actor, kActorScaleW);
-    e.cachedClock = ReadAt<float>(actor + game::kActorMotionClock);
     UnitArgs(actor, e.objId, e.cachedUnit);
+    if (g_host)
+        if (const LocalEnemy* by = LocalFor(WorldCensusMadeBy(actor))) e.maker = by->netId;
 }
 
 void AgeEnemies() {
@@ -487,7 +495,6 @@ struct Sample {
     std::uint32_t senderMs;
     Entry e;
     std::uint16_t scaleY;  // enemies: EnemySpawn::scaleY (0 = not known)
-    float clock;           // enemies: EnemySpawn::clock
     std::uint16_t scaleW;  // enemies: EnemySpawn::scaleW (0 = not known)
 };
 struct Remote {
@@ -496,6 +503,8 @@ struct Remote {
     std::uint32_t objId;
     std::uint16_t serial;  // enemies: spawn record serial (0 = none)
     std::uint8_t unit[2];  // enemies: EnemySpawn::unit
+    std::uint16_t maker;   // enemies: EnemySpawn::maker
+    std::uint16_t scaleY, scaleW;  // enemies: the newest EnemySpawn's
     float spawn[3];   // enemies
     Sample hist[16];  // by host time, newest last (16: late packets now fill it too, plan step 6b)
     int count;
@@ -595,6 +604,36 @@ const Sample* SampleAt(const Remote& r, std::uint32_t target) {
     return r.count ? &r.hist[0] : nullptr;
 }
 std::uint32_t g_clockFixes = 0;
+// The frame an actor's motion goes on from at its end, asked as the game does there (exe+0x3C6740: the motion object's
+// vtable +0x30); its length or more = no loop, it stays at its end.
+float LoopFrame(std::uintptr_t actor) {
+    std::uintptr_t motion = 0, table = 0, ask = 0;
+    if (!ReadAny(actor + game::kActorClip, &motion) || !motion || !ReadAny(motion, &table) || !InExe(table) ||
+        !ReadAny(table + 0x30, &ask) || !InExe(ask))
+        return 1e9f;
+    return reinterpret_cast<float(__fastcall*)(std::uintptr_t)>(ask)(motion);
+}
+// The host's motion clock, when ours plays the same motion of its own set and has drifted (your pick: every
+// enemy, only when off, so normal animations don't stutter; companions too, TODO 1.543). Not in a blend: the clock counts
+// that first. Nor while only the host's world stands still (its save menu, a Talk's list): ours walk on the spot, and set
+// back every 11 frames each walker played its step sound over and over (TODO 1.424). Measured around a loop's turn: there
+// the two clocks are a frame apart at opposite ends, and a jump plays its last events twice or not at all.
+void FollowClock(std::uintptr_t actor, std::uint32_t objId, std::uint16_t netId, const Entry& e, const Sample* s) {
+    if (!s || g_remotePaused || s->e.motion != e.motion || (e.flags & kFlagOtherBank) || s->e.blend ||
+        ReadAt<float>(actor + game::kActorMotionBlend) > 0.0f ||
+        ReadAt<std::int32_t>(actor + game::kActorMotion) != static_cast<std::int32_t>(e.motion) ||
+        ReadAt<std::uintptr_t>(actor + game::kActorMotionBank))
+        return;
+    const float ours = ReadAt<float>(actor + game::kActorMotionClock), theirs = s->e.clock;
+    if (std::fabs(ours - theirs) <= kClockSlack) return;
+    const float length = ReadAt<float>(actor + game::kActorMotionLength), back = LoopFrame(actor);
+    const float early = (std::min)(ours, theirs), late = (std::max)(ours, theirs);
+    if (back < length && early >= back && length - late + early - back <= kClockSlack) return;
+    *reinterpret_cast<float*>(actor + game::kActorMotionClock) = theirs;
+    if (g_clockFixes++ < 30)
+        Log("world: ours#%u %s motion %u clock %.0f -> the host's %.0f (length %.0f, loops to %.0f)", netId, Model(objId), e.motion,
+            ours, theirs, length, back < length ? back : -1.0f);
+}
 // shortcut: our copy attached while the host's says 'not attached' is held 30 frames for the host's attach to arrive
 // (~100 ms behind on the bench); a delay past 0.5 s puts the host's place on it. Real state: the host's attach event
 // with its playback time. TODO 8.11; 6.3.
@@ -703,8 +742,9 @@ void ApplyPose(std::uintptr_t a, const Entry& e, int& lastMotion, bool writeHp) 
 
 void ApplyMirror(Mirror& m) {
     Remote* r = FindRemote(kKindCompanion, m.netId);
+    const std::uint32_t playback = AvatarLinkPlaybackSenderMs();
     Entry e;
-    if (!r || !PoseAt(*r, AvatarLinkPlaybackSenderMs(), e)) return;
+    if (!r || !PoseAt(*r, playback, e)) return;
     // TODO 1.50: our own bike's script attaches Riku to it in our game too; he rides beside the host's Sora only.
     // shortcut: the host gone for good, he isn't put back on our bike; attach him again if a run shows it matters.
     if (WorldSyncOwnRide(AttachedTo(m.actor))) {
@@ -718,6 +758,7 @@ void ApplyMirror(Mirror& m) {
     if (!Warped(e) && StandInRidesAlong(m.actor, shift))
         for (int i = 0; i < 3; ++i) e.pos[i] += shift[i];
     ApplyPose(m.actor, e, m.lastMotion, true);
+    FollowClock(m.actor, e.objId, m.netId, e, SampleAt(*r, playback));
     ++g_mirrorWrites;
 }
 
@@ -1423,9 +1464,11 @@ void HoldAsHost(LocalEnemy& le, bool stopped) {
 void KeepParkedOffLockOn(LocalEnemy& le) {
     constexpr std::uint32_t kNoLockOn = 1u << 5;  // the game's own flag 5 (trap_obj_set_flag), read by exe+0x3BA260
     auto& flags = *reinterpret_cast<std::uint32_t*>(le.actor + game::kActorState);
-    if (le.parked && !(flags & kNoLockOn))
+    // Nor on one taken out without a death: it stays up to 90 frames, unseen (issue 12: Luxord's cards, TODO 1.557).
+    const bool off = le.parked || ((le.killed || le.killPending) && !le.killIsDeath);
+    if (off && !(flags & kNoLockOn))
         flags |= kNoLockOn, le.noLockOn = true;
-    else if (!le.parked && le.noLockOn)
+    else if (!off && le.noLockOn)
         flags &= ~kNoLockOn, le.noLockOn = false;
 }
 
@@ -1522,23 +1565,7 @@ void ApplyEnemy(LocalEnemy& le) {
         PuppetSetMotion(le.actor, static_cast<int>(e.motion), le.lastMotion >= 0 && !(e.flags & kFlagOtherBank) ? e.blend : 0.0f);
         le.lastMotion = static_cast<int>(e.motion);
     }
-    // The host's motion clock, when ours plays the same motion of its own set and has drifted (your pick: every
-    // enemy, only when off, so normal animations don't stutter). Not in a blend: the clock counts that first. Nor while
-    // only the host's world stands still (its save menu, a Talk's list): ours walk on the spot, and set back every 11
-    // frames each walker played its step sound over and over (TODO 1.424).
-    const Sample* s = SampleAt(*r, playback);
-    if (!le.killed && s && !g_remotePaused && s->e.motion == e.motion && !(e.flags & kFlagOtherBank) && !s->e.blend &&
-        ReadAt<float>(le.actor + game::kActorMotionBlend) <= 0.0f &&
-        ReadAt<std::int32_t>(le.actor + game::kActorMotion) == static_cast<std::int32_t>(e.motion) &&
-        !ReadAt<std::uintptr_t>(le.actor + game::kActorMotionBank)) {
-        float ours = ReadAt<float>(le.actor + game::kActorMotionClock);
-        if (std::fabs(ours - s->clock) > kClockSlack) {
-            *reinterpret_cast<float*>(le.actor + game::kActorMotionClock) = s->clock;
-            if (g_clockFixes++ < 30)
-                Log("world: ours#%u %s motion %u clock %.0f -> the host's %.0f", le.netId, Model(le.objId), e.motion,
-                    ours, s->clock);
-        }
-    }
+    if (!le.killed) FollowClock(le.actor, le.objId, le.netId, e, SampleAt(*r, playback));
     std::uintptr_t stats = ReadAt<std::uintptr_t>(le.actor + game::kActorStats);
     if (!le.killed && stats && Readable4(stats) && e.hp > 0) {
         int before = ReadAt<std::int32_t>(stats);
@@ -1756,6 +1783,7 @@ bool FillEntry(Entry& e, std::uintptr_t a, std::uint32_t objId, std::uint16_t ne
         e.motion = ReadAt<std::uint32_t>(a + game::kActorMotion);
         const float blend = ReadAt<float>(a + game::kActorMotionBlend);
         e.blend = blend > 0.0f && blend <= 255.0f ? static_cast<std::uint8_t>(blend) : 0;
+        e.clock = ReadAt<float>(a + game::kActorMotionClock);
         // Attached (held, on a bone, a grab, a Limit partner): send where it is drawn, as UseDrawnPlace does for
         // the Limit partner, so a copy that isn't attached in the other game shows up there (you, 2026-10-14:
         // "animations in general get their correct position", held things floating away).
@@ -1789,12 +1817,11 @@ void SendWorld() {
             ++companions;
         }
     }
-    const LocalEnemy* sent[kMaxEntries];
+    LocalEnemy* sent[kMaxEntries];
     int enemies = 0;
     for (int i = 0; i < g_enemyCount && enemies < kMaxEntries; ++i)
         if (g_enemies[i].cachedOk) sent[enemies++] = &g_enemies[i];
-    // Companions go in the first part; then as many enemies (entry + spawn) as fit in each part.
-    constexpr int kPerEnemy = static_cast<int>(sizeof(Entry) + sizeof(EnemySpawn));
+    // Companions go in the first part; then as many enemies (entry, and its spawn when it goes) as fit in each part.
     std::uint32_t seq = ++g_seq;
     std::uint32_t nowMs = AvatarLinkNowMs();
     std::uint8_t world = ReadAt<std::uint8_t>(ExeBase() + game::kNow), room = ReadAt<std::uint8_t>(ExeBase() + game::kNow + 1);
@@ -1802,31 +1829,40 @@ void SendWorld() {
     int next = 0;
     for (int part = 0;; ++part) {
         char buf[kMaxPartBytes];
-        int c = part == 0 ? companions : 0;
-        int room4 = (g_partBytes - static_cast<int>(sizeof(Header)) - c * static_cast<int>(sizeof(Entry))) / kPerEnemy;
-        int e = (std::min)(enemies - next, room4);
-        int n = c + e;
+        const int c = part == 0 ? companions : 0;
         auto* h = reinterpret_cast<Header*>(buf);
         auto* entries = reinterpret_cast<Entry*>(buf + sizeof(Header));
-        auto* spawns = reinterpret_cast<EnemySpawn*>(buf + sizeof(Header) + n * sizeof(Entry));
+        EnemySpawn spawns[kMaxEntries];
+        int n = c, s = 0, bytes = static_cast<int>(sizeof(Header) + c * sizeof(Entry));
         for (int k = 0; k < c; ++k) entries[k] = companionsNow[k];
-        for (int k = 0; k < e; ++k) {
-            const LocalEnemy& le = *sent[next + k];
-            entries[c + k] = le.cached;  // captured right after the game updated it; never re-read here
-            if (le.died) entries[c + k].hp = 0;  // a script's kill with HP left dies in the friend's game too (1.285)
-            if (le.boostKill) entries[c + k].flags |= kFlagBoostKill;  // TODO 3.21
-            std::memcpy(spawns[k].pos, le.spawn, sizeof(spawns[k].pos));
-            spawns[k].serial = le.serial;
-            spawns[k].scaleY = le.cachedScale, spawns[k].scaleW = le.cachedScaleW;
-            spawns[k].clock = le.cachedClock;
-            std::memcpy(spawns[k].unit, le.cachedUnit, sizeof(le.cachedUnit));
+        for (; next < enemies; ++next) {
+            LocalEnemy& le = *sent[next];
+            EnemySpawn now{};
+            std::memcpy(now.pos, le.spawn, sizeof(now.pos));
+            now.serial = le.serial;
+            now.scaleY = le.cachedScale, now.scaleW = le.cachedScaleW;
+            std::memcpy(now.unit, le.cachedUnit, sizeof(le.cachedUnit));
+            now.maker = le.maker;
+            if (std::memcmp(&now, &le.sentSpawn, sizeof(now)) != 0) le.sentSpawn = now, le.spawnLeft = kSpawnRepeats;
+            const bool with = le.spawnLeft > 0 || (seq + le.netId) % kSpawnEvery == 0;
+            const int size = static_cast<int>(sizeof(Entry) + (with ? sizeof(EnemySpawn) : 0));
+            if (n && bytes + size > g_partBytes) break;  // the next part takes it
+            bytes += size;
+            Entry& e = entries[n++];
+            e = le.cached;  // captured right after the game updated it; never re-read here
+            if (le.died) e.hp = 0;  // a script's kill with HP left dies in the friend's game too (1.285)
+            if (le.boostKill) e.flags |= kFlagBoostKill;  // TODO 3.21
+            if (!with) continue;
+            e.kind |= kKindSpawn;
+            spawns[s++] = now;
+            if (le.spawnLeft) --le.spawnLeft;
         }
-        next += e;
+        std::memcpy(buf + sizeof(Header) + n * sizeof(Entry), spawns, s * sizeof(EnemySpawn));
         bool last = next >= enemies;
         *h = {kMagic, kVersion, AvatarLinkBuild(), seq, nowMs, world, room, static_cast<std::uint8_t>(n),
               static_cast<std::uint8_t>(c), g_instance, flags,
               static_cast<std::uint8_t>((part & 0x7F) | (last ? kLastPart : 0))};
-        AvatarLinkSendRaw(buf, static_cast<int>(sizeof(Header) + n * sizeof(Entry) + e * sizeof(EnemySpawn)));
+        AvatarLinkSendRaw(buf, bytes);
         ++g_partsSent;
         if (last) {
             if (part > 0) ++g_framesInParts;
@@ -2286,10 +2322,17 @@ void WorldSyncInit(bool host) {
     }
 }
 
+// The entry's EnemySpawn if it brought one (`spawns` moves on to the next), else null; its kind is then a plain one.
+const EnemySpawn* TakeSpawn(Entry& e, const EnemySpawn*& spawns) {
+    if (!(e.kind & kKindSpawn)) return nullptr;
+    e.kind = static_cast<std::uint8_t>(e.kind & ~kKindSpawn);
+    return spawns++;
+}
+
 // A late host packet (older than one applied, see below): each sample goes into its entity's history at its host time,
 // for the playback to use if that time is still to come (plan step 6b: at 300,100,10 about half the packets came late
 // and were dropped whole). It changes nothing else: no room, pause, new or forgotten entity, spawn record.
-void KeepLate(const Header& h, const Entry* entries, const EnemySpawn* spawns, int companions) {
+void KeepLate(const Header& h, const Entry* entries, const EnemySpawn* spawns) {
     if (static_cast<std::uint16_t>(h.world << 8 | h.room) != g_remoteRoom || h.instance != g_remoteInstance ||
         (h.flags & kPaused))
         return;
@@ -2298,6 +2341,7 @@ void KeepLate(const Header& h, const Entry* entries, const EnemySpawn* spawns, i
     for (int i = 0; i < h.count; ++i) {
         Entry e;
         std::memcpy(&e, &entries[i], sizeof(e));
+        const EnemySpawn* spawn = TakeSpawn(e, spawns);
         Remote* r = SaneEntry(e) ? FindRemote(e.kind, e.netId) : nullptr;
         if (!r || r->objId != e.objId || r->count == 0) continue;
         int at = r->count;
@@ -2314,10 +2358,7 @@ void KeepLate(const Header& h, const Entry* entries, const EnemySpawn* spawns, i
             std::memmove(&r->hist[at + 1], &r->hist[at], (r->count - at) * sizeof(Sample));
             ++r->count;
         }
-        bool enemy = e.kind == kKindEnemy && i >= companions;
-        r->hist[at] = {h.senderMs, e, enemy ? spawns[i - companions].scaleY : std::uint16_t{0},
-                       enemy ? spawns[i - companions].clock : 0.0f,
-                       enemy ? spawns[i - companions].scaleW : std::uint16_t{0}};
+        r->hist[at] = {h.senderMs, e, spawn ? spawn->scaleY : r->scaleY, spawn ? spawn->scaleW : r->scaleW};
         if ((at > 0 && static_cast<std::int32_t>(r->hist[at].senderMs - r->hist[at - 1].senderMs) <= 0) ||
             (at + 1 < r->count && static_cast<std::int32_t>(r->hist[at + 1].senderMs - r->hist[at].senderMs) <= 0))
             Log("world: BUG late sample out of time order (netId %u, slot %d of %d)", e.netId, at, r->count);
@@ -2343,9 +2384,12 @@ void WorldSyncOnPacket(const char* buf, int n) {
         }
         return;
     }
-    int companions = h.companions;
-    if (n != static_cast<int>(sizeof(Header) + h.count * sizeof(Entry) + (h.count - companions) * sizeof(EnemySpawn)))
-        return;
+    if (n < static_cast<int>(sizeof(Header) + h.count * sizeof(Entry))) return;
+    const auto* entries = reinterpret_cast<const Entry*>(buf + sizeof(Header));
+    const auto* spawns = reinterpret_cast<const EnemySpawn*>(buf + sizeof(Header) + h.count * sizeof(Entry));
+    int brought = 0;
+    for (int i = 0; i < h.count; ++i) brought += (entries[i].kind & kKindSpawn) != 0;
+    if (n != static_cast<int>(sizeof(Header) + h.count * sizeof(Entry) + brought * sizeof(EnemySpawn))) return;
     // Packets can arrive out of order (Wi-Fi; the network simulator's jitter). A late one is older than what we
     // already have: only its samples are kept (KeepLate). Applied whole, it would flip the room back and drop every
     // entity whose newest sample is newer than it (the loop at the end), and the bosses bound to those would be
@@ -2354,8 +2398,7 @@ void WorldSyncOnPacket(const char* buf, int n) {
     // The parts of one frame share its seq: only an older seq is late.
     if (g_lastPacketSeq && h.seq < g_lastPacketSeq && h.seq + 600 > g_lastPacketSeq) {
         if (g_latePackets++ < 5) Log("world: a late host packet (seq %u, newest %u): its samples kept by time", h.seq, g_lastPacketSeq);
-        KeepLate(h, reinterpret_cast<const Entry*>(buf + sizeof(Header)),
-                 reinterpret_cast<const EnemySpawn*>(buf + sizeof(Header) + h.count * sizeof(Entry)), companions);
+        KeepLate(h, entries, spawns);
         return;
     }
     g_lastPacketSeq = h.seq;
@@ -2375,18 +2418,20 @@ void WorldSyncOnPacket(const char* buf, int n) {
         for (int i = 0; i < g_remoteCount; ++i) g_remote[i].lastSeq = h.seq;
         return;
     }
-    const auto* entries = reinterpret_cast<const Entry*>(buf + sizeof(Header));
-    const auto* spawns = reinterpret_cast<const EnemySpawn*>(buf + sizeof(Header) + h.count * sizeof(Entry));
     for (int i = 0; i < h.count; ++i) {
         Entry e;
         std::memcpy(&e, &entries[i], sizeof(e));
+        const EnemySpawn* spawn = TakeSpawn(e, spawns);
         if (!SaneEntry(e)) {
             if (g_badSamples++ < 10) Log("world: ignored an impossible position from the host (netId %u)", e.netId);
             continue;
         }
         Remote* r = FindRemote(e.kind, e.netId);
-        if (r && r->objId != e.objId) r = nullptr, g_remoteCount = 0;  // ids reused by a new room instance
+        // Another actor under this number: a new room instance's, or in a companion's place Donald the frame a summon ends.
+        // Only it goes: the others' EnemySpawns may not be in this packet, and an enemy we forget loses its copy.
+        if (r && r->objId != e.objId) *r = g_remote[--g_remoteCount], r = nullptr;
         if (!r) {
+            if (e.kind == kKindEnemy && !spawn) continue;  // where it appeared is still to come: within kSpawnEvery frames
             if (g_remoteCount == 64) {  // can fill now that a lossy stream keeps gone ones up to ~5 s (TODO 1.353)
                 if (g_remoteFull++ < 10) Log("world: the host's netId %u left out: our list of its entities is full", e.netId);
                 continue;
@@ -2398,18 +2443,17 @@ void WorldSyncOnPacket(const char* buf, int n) {
             r->objId = e.objId;
             r->firstFrame = g_frame;
         }
-        if (e.kind == kKindEnemy && i >= companions) {
-            std::memcpy(r->spawn, spawns[i - companions].pos, sizeof(r->spawn));
-            r->serial = spawns[i - companions].serial;
-            std::memcpy(r->unit, spawns[i - companions].unit, sizeof(r->unit));
+        if (spawn) {
+            std::memcpy(r->spawn, spawn->pos, sizeof(r->spawn));
+            r->serial = spawn->serial;
+            r->scaleY = spawn->scaleY, r->scaleW = spawn->scaleW;
+            std::memcpy(r->unit, spawn->unit, sizeof(r->unit));
+            r->maker = spawn->maker;
         }
         if (r->count && h.seq <= r->lastSeq && h.seq + 600 > r->lastSeq) continue;  // late: newest only
         constexpr int kHist = static_cast<int>(sizeof(r->hist) / sizeof(Sample));
         if (r->count == kHist) std::memmove(&r->hist[0], &r->hist[1], (kHist - 1) * sizeof(Sample)), --r->count;
-        const bool enemy = e.kind == kKindEnemy && i >= companions;
-        r->hist[r->count++] = {h.senderMs, e, enemy ? spawns[i - companions].scaleY : std::uint16_t{0},
-                               enemy ? spawns[i - companions].clock : 0.0f,
-                               enemy ? spawns[i - companions].scaleW : std::uint16_t{0}};
+        r->hist[r->count++] = {h.senderMs, e, r->scaleY, r->scaleW};
         r->lastSeq = h.seq;
         r->missed = 0;
     }
@@ -2904,6 +2948,14 @@ bool WorldSyncHostPending(std::uint16_t netId, std::uint16_t instance) {
     return true;
 }
 
+// Made by the script of an enemy that doesn't think here (one brain): nothing of ours is on its way. Not for what a callback
+// made (kFlagCallbackMade): ours runs those too and makes its own.
+bool MadeByOff(std::uint16_t maker) {
+    for (int k = 0; maker && k < g_enemyCount; ++k)
+        if (g_enemies[k].bound == maker && !g_enemies[k].killed) return !OwnBrain(g_enemies[k].actor);
+    return false;
+}
+
 int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16_t serial)) {
     if (!WorldSyncHostPresent() || g_remotePaused) return 0;
     int n = 0;
@@ -2936,8 +2988,10 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
         // (TODO 1.322 rule B: the Twin Lords' pools and ice spikes came 0.5 s late, your look 2026-11-29).
         // ... nor for one a grab of our Sora waits for (TODO 1.339: Groundshaker's path helper, made by its script).
         // ... nor for a Mushroom's copy: our Mushroom makes none, its brain is off (TODO 1.462).
+        // ... nor for anything else a script without a brain here makes: Saix's thrown claymores and Zexion's book came as
+        // they landed (issue 12, TODO 1.553).
         const bool noWait = ((e.flags & kFlagCallbackMade) && PuppetSkipsEnemyCallbacks()) || IsWanted(r.netId) ||
-                            Mushroom(r.objId);
+                            Mushroom(r.objId) || (!(e.flags & kFlagCallbackMade) && MadeByOff(r.maker));
         if (g_frame - r.firstFrame < 30 && !noWait) continue;
         if (noWait && g_frame - r.firstFrame < 30 && g_noWaitLogs < 10) {
             bool logged = false;
@@ -2947,6 +3001,7 @@ int WorldSyncHostUnmatched(HostEnemy* out, int max, bool (*noRecord)(std::uint16
                 Log("world sync: the host's #%u (%s) %s: copied without the 0.5 s wait", r.netId, Model(r.objId),
                     IsWanted(r.netId)   ? "is one a grab of our Sora waits for"
                     : Mushroom(r.objId) ? "is a Mushroom's copy"
+                    : MadeByOff(r.maker) ? "was made by an enemy that doesn't think here"
                                         : "came from a callback we skip");
             }
         }
@@ -3144,6 +3199,16 @@ bool WorldSyncCarrier(std::uintptr_t actor) {
 }
 
 bool WorldSyncCarrierObject(std::uint32_t objId) { return objId && IsCarrier(objId); }
+
+bool WorldSyncSkateboard(std::uint32_t objId) { return objId == 0x5AB || objId == 0x81A || (objId >= 0x8C0 && objId <= 0x8C5); }
+
+// A trick's attack is the board's own, not its rider's. The copy's board is a cutscene actor and makes none (TODO 1.578), so
+// only the rider's game lands it.
+bool WorldSyncOurBoard(std::uintptr_t actor) {
+    // Not by who it's attached to: a rider knocked off in mid-trick is let go before that frame's hit lands.
+    return actor && actor != StandInCopyRide() && WorldSyncSkateboard(ObjId(actor));
+}
+
 bool WorldSyncOwnRide(std::uintptr_t actor) {
     if (!actor) return false;
     const std::uint32_t obj = ObjId(actor);
@@ -3180,6 +3245,13 @@ std::uintptr_t WorldSyncMirroredCompanion(std::uint32_t objId) {
     return 0;
 }
 
+std::uintptr_t WorldSyncMirrorOfSlot(int hostSlot) {
+    if (!g_on || g_host) return 0;
+    for (const Mirror& m : g_mirrors)
+        if (m.actor && m.netId == hostSlot + 1 && WorldSyncSkipAi(m.actor)) return m.actor;
+    return 0;
+}
+
 bool WorldSyncBlocksMotion(std::uintptr_t actor, int motion) {
     if (WorldSyncSkipAi(actor)) return true;
     if (!g_on || g_host) return false;
@@ -3211,7 +3283,8 @@ std::uint32_t g_heldCopyHits = 0, g_heldCopyDamage = 0, g_heldClaimsDropped = 0;
 int HitSideOf(std::uintptr_t who, bool known) {
     if (!known || !who) return kHitUnknown;
     if (who == ReadAt<std::uintptr_t>(ExeBase() + game::kListHead)) return kHitSora;  // any form: the form is the player
-    if (WorldSyncOwnRide(who)) return kHitSora;  // its bike's shots: only our game makes them (TODO 1.50)
+    // Its bike's shots and its skateboard's tricks: only our game makes them (TODO 1.50, 1.578).
+    if (WorldSyncOwnRide(who) || WorldSyncOurBoard(who)) return kHitSora;
     if (who == PuppetCloneActor()) return kHitCopy;
     bool ourLimit = PuppetOurLimitRunning() || PuppetLimitCommand();
     if (MirrorFor(who)) return ourLimit ? kHitLimit : kHitCompanion;  // our Limit's partner runs locally

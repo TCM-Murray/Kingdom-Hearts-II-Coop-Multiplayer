@@ -7,6 +7,7 @@ namespace kh2coop {
 
 void WorldMirrorInit(bool host);                          // from WorldSyncInit, once the role is known
 bool WorldMirrorWants(int table, int index);              // a script call the host sends (cheap check)
+bool WorldMirrorIsPrize(int table, int index);            // a script call that makes prizes
 // Friend: a prize call by our bound enemy's own script, skipped (the host's prizes for it come here).
 bool WorldMirrorHolds(int table, int index, const std::uint64_t* args);
 // Friend, TODO 1.322 rule D: before a script call, the host-run enemy whose own effect start it is (else 0); after the

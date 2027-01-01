@@ -50,11 +50,11 @@ constexpr std::uintptr_t kCure = 0x1CC1A0, kHpItem = 0x1CC970;  // the heal acti
 // (exe+0x3F6D00 +8). TODO 8.11.
 constexpr std::uint64_t kHoldMs = 1500;  // after a heal went to the other player (the least; see HoldMs)
 
-std::uint64_t HoldMs() {
+std::uint64_t HoldMs(std::uint64_t least = kHoldMs) {
     LinkDiag d{};
     AvatarLinkDiag(d);
     std::uint64_t rtt = d.rttMs > 0 ? static_cast<std::uint64_t>(d.rttMs) + 500 : 0;
-    return rtt > kHoldMs ? rtt : kHoldMs;
+    return rtt > least ? rtt : least;
 }
 constexpr std::uint64_t kItemMs = 4000;  // a picked item lands within this
 
@@ -244,6 +244,48 @@ bool CompanionHealItemForCopy(std::uintptr_t user) {
             ++g_itemsLanded;
             return true;
         }
+    }
+    return false;
+}
+
+// Lion Donald's Cure drops the target it was given and takes the player, else a companion, else himself, by HP share (F1800);
+// the copy isn't on that list. It counts as the player does: against our Sora the lower share wins; before a companion or
+// himself it goes under half HP, his first limit, or with the lower share. Riku and Chicken Little pick enemies with the same
+// call: only a choice in the party counts. His casts are 1.3 s apart: the wait after a heal is only the round trip's.
+void CompanionHealAfterOwnTarget(std::uintptr_t companion, std::uintptr_t slot, std::uintptr_t chosen) {
+    if (!g_on || !CoopActive() || !companion || slot != companion + game::kActorTarget || !chosen) return;
+    __try {
+        if (!SeenFor(companion)) return;
+        const std::uintptr_t copy = PuppetCloneActor(), action = ReadAt<std::uintptr_t>(companion + game::kCompanionAction);
+        if (!copy || chosen == copy || !action || ReadAt<std::uintptr_t>(action + 8) != ExeBase() + kCure) return;
+        PeerPose peer;
+        const std::uintptr_t stats = ReadAt<std::uintptr_t>(chosen + game::kActorStats);
+        if (!stats || !AvatarLinkPeerNow(peer) || peer.maxHp <= 0 || peer.gettingUp || GetTickCount64() - g_sentMs < HoldMs(500)) return;
+        const int max = ReadAt<int>(stats + 4);
+        const float share = max > 0 ? static_cast<float>(ReadAt<int>(stats)) / max : 1.0f;
+        const float theirs = peer.downed ? 0.0f : static_cast<float>(peer.hp) / peer.maxHp;
+        const std::uintptr_t table = ExeBase() + kTable;
+        const bool player = chosen == ReadAt<std::uintptr_t>(table);
+        if (!player && chosen != ReadAt<std::uintptr_t>(table + 8) && chosen != ReadAt<std::uintptr_t>(table + 16)) return;
+        if (theirs >= share && (player || theirs >= 0.5f)) return;
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, std::uintptr_t, std::uint32_t)>(ExeBase() + game::kTargetSet)(slot, copy, 0);
+        if (g_lines < 60) {
+            ++g_lines;
+            Log("companion heal: %s's Cure takes the other player (HP %d/%d%s) instead of %s (%.0f%%)", Model(companion), peer.hp,
+                peer.maxHp, peer.downed ? ", down" : "", player ? "our Sora" : Model(chosen), share * 100);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+bool CompanionHealCastsOn(std::uintptr_t actor) {
+    for (int i = 1; i <= 2; ++i) {
+        std::uintptr_t companion = 0, action = 0, handler = 0;
+        std::uint32_t target = 0;
+        if (ReadAny(ExeBase() + kTable + 8 * i, &companion) && companion && ReadAny(companion + game::kCompanionAction, &action) &&
+            action && ReadAny(action + 8, &handler) && handler == ExeBase() + kCure &&
+            ReadAny(companion + game::kActorTarget, &target) && DecodeHandle(target) == actor)
+            return true;
     }
     return false;
 }

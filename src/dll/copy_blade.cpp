@@ -85,6 +85,7 @@ std::uint32_t g_peerSeq = 0;
 std::uint16_t g_peerMain = 0, g_peerForms[kForms] = {};
 // The copy's Keyblade.
 std::uintptr_t g_copy = 0;          // the copy the rest is about
+live::Held g_copyHeld;              // its take: a load of the same room makes the next copy at the same address (F1802)
 std::uint16_t g_builtItem = 0;      // the item we built its weapon 0 from, 0 = the game's (our save)
 bool g_ended = false;               // its weapon 0 was ended (files freed or moving): build it again
 bool g_endedHidden = false;
@@ -196,6 +197,7 @@ void EndBlade(std::uintptr_t copy, const char* why, std::uintptr_t file, bool mo
     // The review's 5.2.4: its effects first, as the second Keyblade's end does (the end doesn't stop them, and they
     // read its files).
     int stopped = FormLookStopEffectsOf(w);
+    FormLookUnlinkThrown(copy, w);  // in the air (Strike Raid)
     Fn<void(__fastcall*)(std::uintptr_t)>(kDestroyWeapon)(w);
     if (ReadAt<std::uintptr_t>(copy + game::kActorWeapons) == w) *reinterpret_cast<std::uintptr_t*>(copy + game::kActorWeapons) = 0;
     g_ended = true;
@@ -477,10 +479,14 @@ void CopyBladeSpawnStep() {
             if (g_copy && !live::ActorValid(g_copy)) g_copy = 0;
             return;
         }
-        if (copy != g_copy) {  // a new copy (room load): the game built its Keyblade from our save
+        const live::Held held = PuppetCloneHeld();
+        if (held.at && !live::Same(held)) return;  // on its way out
+        if (copy != g_copy || (g_copyHeld.at && !live::Unmoved(g_copyHeld))) {  // a new copy (room load): the game built its Keyblade from our save
+            // Ended before this step saw it (a file group freed as the room came in): still to be built again.
+            g_ended = g_ended && copy == g_copy && !ReadAt<std::uintptr_t>(copy + game::kActorWeapons);
             g_copy = copy;
+            g_copyHeld = held;
             g_builtItem = 0;
-            g_ended = false;
             g_wait[0].obj = 0;
         }
         if (g_afterBuild > 0) {  // breadcrumbs: the steps right after a build (the friend's crash 2026-10-25 21:59:48)

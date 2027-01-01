@@ -284,6 +284,7 @@ constexpr std::uintptr_t kEntityAirborne = 0x104;  // u32 on an entity: 1 while 
 constexpr std::uintptr_t kActorSpawnRecord = 0x9F0;  // ptr on an actor: its 0x40-byte spawn record, u16 serial at +0x1E
 constexpr std::uintptr_t kCompanionNeedsHelp = 0xF78, kCompanionAction = 0xEE8;  // on Donald's or Goofy's actor
 // On a stat sheet: MP and its max (F38), its character id, how many use it, a handle to its owner.
+constexpr std::uintptr_t kSheetMpLeft = 0x1BC;  // f32: what is left of the MP recharge, MP is full again at 0 (F1259)
 constexpr std::uintptr_t kSheetMp = 0x180, kSheetMaxMp = 0x184, kSheetChar = 0x260, kSheetUsers = 0x264, kSheetOwner = 0x268;
 constexpr std::uintptr_t kActorEntity = 0x640;  // an actor's entity (its transform)
 constexpr std::uintptr_t kEntityPos = 0x30;     // f32 x, y, z, w on an entity: the actor's place
@@ -297,6 +298,8 @@ constexpr std::uintptr_t kSheetElementRates = 0x1A8, kSheetRate6 = 0x1AE, kAttac
 // An attack (exe+0x3CFF40's hit pass, L2327): +0x30 its record (OpenKH Atkp); the record's u8 +0xA its reaction on an
 // enemy, 5 the pull (L2322: exe+0x40FBF0 keeps the attack at enemy+0xCF8 and moves the enemy toward it each frame).
 constexpr std::uintptr_t kAttackData = 0x30, kAttackReaction = 0xA;
+constexpr std::uintptr_t kAttackList = 0x2A24B40;  // the first attack; the next one's handle at +0xC4 (exe+0x3CFE90)
+constexpr std::uintptr_t kAttackNext = 0xC4;
 constexpr std::uint8_t kReactionPull = 5;
 // u64: "the player", GetPartyMember(0): our Sora, or the copy while aggro.cpp runs an enemy's script near it; Mickey while
 // he is out (F17).
@@ -316,6 +319,7 @@ constexpr std::uintptr_t kProtectedFlags = 0x3D3570;   // (actor) -> one of its 
 constexpr std::uintptr_t kRecordAttacker = 0x411300;
 // u8: 0 while a room loads and in Gummi mode, 1 in the field and on the World Map.
 constexpr std::uintptr_t kInField = 0x9BA8D0;
+constexpr std::uintptr_t kToTitle = 0xABAC59;  // u8, 1 while the game resets to its title; a room load leaves it 0 (F1829)
 // u32 the battle state: 0 calm, 1 while enemies are around, 2 forced (exe+0x3AB690). Non-zero: Limits and Anti Form
 // can run, and an attack's command is offered only with its entry's flag 0x10 (exe+0x3ABB20).
 constexpr std::uintptr_t kBattle = 0x2A11404;

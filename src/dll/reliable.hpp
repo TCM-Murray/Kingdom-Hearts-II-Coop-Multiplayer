@@ -112,7 +112,7 @@ public:
                     ++sent;
                 } else {
                     // its first resend is free, as before the budget: one lost copy still costs only resendMs
-                    if ((urgent || !s.again) != (pass == 0) || nowMs - s.lastMs < resendMs) continue;
+                    if ((urgent || !s.again) != (pass == 0) || nowMs - s.lastMs < (s.again && !own && laterMs > resendMs ? laterMs : resendMs)) continue;
                     if (s.again) {
                         std::int32_t& bucket = own ? ownTokens_ : tokens_;
                         if ((own ? ownRate_ : rate_) && bucket <= (urgent ? -debt_ : 0)) {
@@ -145,6 +145,8 @@ public:
         Advance();
     }
 
+    std::uint32_t laterMs = 0;  // resends after a message's first one wait at least this long (0 = Pump's resendMs); not those
+                                // with their own give-up: an RC press has 1 s to arrive
     std::uint32_t sent = 0, resent = 0, confirmed = 0, givenUp = 0, refused = 0, waited = 0, deferred = 0;
 
 private:

@@ -39,6 +39,7 @@
 #include "downed.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
+#include "link_watch.hpp"
 #include "liveness.hpp"
 #include "puppet.hpp"
 #include "reaction_sync.hpp"
@@ -132,7 +133,7 @@ struct BossPick {
     std::uint64_t holdUntil;  // a strike or grab on its player: kept until then
 };
 std::uint32_t g_bossActHolds = 0;
-BossPick g_bossPicks[8] = {};
+BossPick g_bossPicks[64] = {};  // as many as world sync's enemies: with more bosses' objects than places, no pick was held
 std::uint32_t g_bossSwitches = 0;
 std::uint32_t g_aiSwaps = 0;  // enemy updates run with the copy as the player
 
@@ -403,9 +404,11 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
         // NPCs follow the nearer Sora both ways (your pick 2026-11-01, TODO 1.163): an enemy, once on the copy, stays
         // there; BC's helpers then kept the friend's Sora all the minigame (bench 2026-11-01 15:26 and 15:32).
         want = AggroPlayerSwapFor(enemy) ? copy : sora;
-    } else if (g_bossNearest && soraUp && copyUp && AvatarLinkIsHost() && TypedBoss(enemy, Model(enemy, name))) {
+    } else if (g_bossNearest && soraUp && copyUp && AvatarLinkIsHost() &&
+               ((NamedBoss(Model(enemy, name)) && !IsFinalXemnas(name)) || TypedBoss(enemy, name))) {
         // Its target is its player, both ways: Marluxia's script asks for the target, hardly ever 'the player' (TODO 1.496).
-        // shortcut: a B_ boss's target still only goes to the copy, never back; the same line if a run shows one stuck.
+        // The B_ ones' too: theirs only went to the copy, never back, and most pick once a fight (issue 12, TODO 1.552). Not
+        // Final Xemnas: 'the player' is always our Sora for his grab, his attacks go for the target.
         want = AggroPlayerSwapFor(enemy) ? copy : sora;
     } else if (target == sora) {
         if (!soraUp && copyUp) {
@@ -431,6 +434,11 @@ void MaybeRetarget(std::uint32_t* slot, int mode, std::uintptr_t enemy) {
 // 1/131 is the pool's only taker (L2618), so a slot used again is noted again.
 live::Held g_savedBy[game::kTargetSlots] = {};
 
+// EXCEPTION TABLE: a boss whose saved targets follow his player of now. Vexen saves one for his circle as he makes it and keeps
+// it for most of the fight; his bar fills only while his player of now stands in it, so after a switch neither player's place
+// counted (L2643, TODO 1.232). At 5 rows, rethink.
+constexpr const char* kSavedFollow[] = {"N_CM040_BTL"};
+
 void RetargetSaved() {
     const std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead), copy = PuppetCloneActor();
     for (int i = 0; i < game::kTargetSlots; ++i) {
@@ -440,16 +448,20 @@ void RetargetSaved() {
             g_savedBy[i] = {};
             continue;
         }
-        const int up = MissionUpSora(by);
+        char model[33];
+        Model(by, model);
+        int up = MissionUpSora(by);
+        const bool follows = !up && copy && std::any_of(std::begin(kSavedFollow), std::end(kSavedFollow),
+                                                        [&](const char* m) { return !std::strcmp(m, model); });
+        if (follows) up = AggroPlayerSwapFor(by) ? 2 : 1;
         auto* saved = reinterpret_cast<std::uint32_t*>(ExeBase() + game::kTargetPool + game::kTargetSize * i);
         if (!up || !sora || DecodeHandle(saved[0]) != (up == 1 ? copy : sora)) continue;
         saved[0] = reinterpret_cast<PFN_EncodeHandle>(ExeBase() + game::kEncodeHandle)(up == 1 ? sora : copy);
         saved[1] = 0;
         static std::uint32_t told = 0;
-        char model[33];
         if (told++ < 60)
-            Log("aggro: %s's saved target (slot %d) goes from the downed player to %s (TODO 1.519)", Model(by, model), i,
-                up == 1 ? "our Sora" : "the copy");
+            Log("aggro: %s's saved target (slot %d) goes from %s to %s", model, i,
+                follows ? "the player he left" : "the downed player", up == 1 ? "our Sora" : "the copy");
     }
 }
 
@@ -628,7 +640,9 @@ bool BossOnCopy(std::uintptr_t boss, std::uintptr_t sora, std::uintptr_t copy, c
     if (!p) {
         p = oldest;
         *p = {boss, want, now, 0};
-        Log("aggro: boss %s goes for the nearer player: %s (ours %.0f away, the copy %.0f)", model,
+        static std::uint32_t told = 0;
+        if (told++ < 300)
+            Log("aggro: boss %s goes for the nearer player: %s (ours %.0f away, the copy %.0f)", model,
             want ? "the friend's copy" : "our Sora", ds, dc);
         return want;
     }
@@ -724,6 +738,87 @@ void AggroAfterTargetDup(std::uintptr_t maker, std::uint32_t saved) {
     const std::uintptr_t slot = DecodeHandle(saved), pool = ExeBase() + game::kTargetPool;
     if (slot < pool || slot >= pool + game::kTargetSlots * game::kTargetSize) return;
     g_savedBy[(slot - pool) / game::kTargetSize] = maker && Team(maker) == 2 ? live::TakeActor(maker) : live::Held {};
+}
+
+// EXCEPTION TABLE: a boss's safe spot, checked by his script for one player only. Here each player's own place counts (your pick
+// 2026-12-31, issue 12, TODO 1.561). Zexion shows the real one of his three circles with effect 35 (1/22), asks for his player's
+// place each frame (1/147) for 60 frames, 40 in the Data fight (0/3 counts them), then starts the meteors (2/67); within 300 of it
+// in time, a shield comes up around it at once, a wall for whoever is still outside (your pick 2026-12-31: as in the game).
+// A row: the boss, that effect. At 5 rows, rethink.
+struct SafeSpot {
+    const char* boss;
+    std::uint32_t effect;
+};
+constexpr SafeSpot kSafeSpots[] = {{"B_EX370", 35}};
+constexpr std::uint64_t kSpotFrames = 120;  // longer than any row's own time: only ends a spot whose 2/67 never comes
+struct {
+    live::Held by;        // compared with the script's own actor, live as it calls
+    float at[3];
+    std::uint64_t late;   // his count starts at this frame: the friend sees the spot a playback later, and we their step a trip later
+    std::uint64_t until;  // 0: no spot
+    float ours, theirs;   // the last distances (-1 not asked, or down)
+} g_spot {};
+
+bool AggroSpotCall(int table, int index, std::uint64_t* args, void(__fastcall* real)(std::uint64_t*)) {
+    const bool shows = table == 1 && index == 22, asks = table == 1 && index == 147, counts = table == 0 && index == 3,
+               over = table == 2 && index == 67;
+    if ((!shows && !g_spot.until) || (!shows && !asks && !counts && !over) || !AvatarLinkIsHost()) return false;
+    const std::uintptr_t by = WorldCensusScriptActor();
+    if (!by) return false;
+    if (shows) {
+        char model[33];
+        Model(by, model);
+        for (const SafeSpot& row : kSafeSpots) {
+            float at[3] = {};
+            const std::uintptr_t place = DecodeHandle(static_cast<std::uint32_t>(args[2]));
+            if (static_cast<std::uint32_t>(args[1]) != row.effect || std::strcmp(model, row.boss) || !place ||
+                !ReadXyz(place, at))
+                continue;
+            const std::uint64_t late =
+                PuppetCloneActor() ? (2ull * AvatarLinkTripMs() + static_cast<std::uint64_t>(AvatarLinkInterpMs())) * 60 / 1000 : 0;
+            g_spot = {live::TakeActor(by), {at[0], at[1], at[2]}, g_frame + late, g_frame + late + kSpotFrames, -1.0f, -1.0f};
+            Log("aggro: %s's safe spot is at (%.0f, %.0f): either player's place counts, %llu frames longer for the link", model,
+                at[0], at[2], static_cast<unsigned long long>(late));
+        }
+        return false;
+    }
+    if (by != g_spot.by.at || !live::Unmoved(g_spot.by) || g_frame > g_spot.until) {
+        if (by == g_spot.by.at || g_frame > g_spot.until) g_spot = {};
+        return false;
+    }
+    if (over) {
+        Log("aggro: the safe spot is over: our Sora %.0f from it, the other player %.0f (-1: down, or not here)", g_spot.ours, g_spot.theirs);
+        g_spot = {};
+        return false;
+    }
+    if (counts) {
+        if (g_frame >= g_spot.late) return false;
+        args[0] = 0x544C4640ull << 32;  // "@FLT" 0: his count waits
+        return true;
+    }
+    // The actor he asks about, as the call itself finds it (the handle at +4 of what the argument names).
+    const std::uintptr_t named = DecodeHandle(static_cast<std::uint32_t>(args[0]));
+    std::uint32_t handle = 0;
+    const std::uintptr_t asked = named && ReadAny(named + 4, &handle) ? DecodeHandle(handle) : 0;
+    const std::uintptr_t sora = ReadExe<std::uintptr_t>(game::kListHead), copy = PuppetCloneActor();
+    if (!asked || !copy || (asked != sora && asked != copy)) return false;
+    real(args);
+    const std::uintptr_t answer = DecodeHandle(static_cast<std::uint32_t>(args[0]));
+    float ours[3] = {}, probe[3] = {};
+    PeerPose pose {};
+    const auto away = [](const float* p) { return std::hypot(p[0] - g_spot.at[0], p[2] - g_spot.at[2]); };
+    g_spot.ours = !DownedIsLying() && ReadXyz(sora + game::kActorPlace, ours) ? away(ours) : -1.0f;
+    // A silence isn't 'gone' (as PartnerUp, downed.cpp).
+    g_spot.theirs = (LinkWaits() ? AvatarLinkPeerLast(pose) : AvatarLinkPeerNow(pose)) && pose.hasActor && !pose.downed ? away(pose.pos) : -1.0f;
+    if (!answer || !ReadXyz(answer, probe) || (g_spot.ours < 0.0f && g_spot.theirs < 0.0f)) return true;
+    const bool theirs = g_spot.ours < 0.0f || (g_spot.theirs >= 0.0f && g_spot.theirs < g_spot.ours);
+    std::memcpy(reinterpret_cast<void*>(answer), theirs ? pose.pos : ours, sizeof(ours));
+    return true;
+}
+
+void AggroTargetFreed(std::uint32_t saved) {
+    const std::uintptr_t slot = DecodeHandle(saved), pool = ExeBase() + game::kTargetPool;
+    if (slot >= pool && slot < pool + game::kTargetSlots * game::kTargetSize) g_savedBy[(slot - pool) / game::kTargetSize] = {};
 }
 
 void AggroRetargetNow(std::uintptr_t enemy) {
@@ -1055,6 +1150,8 @@ char __fastcall HookCrowdMember(std::uintptr_t member) {
 // player counts as in view. For the recycle, the shared cap is split: a fighter on the side (nearer Sora) with fewer
 // fighters counts as in view, so the side with more gives one up (your pick; keeping every copy-side fighter gave
 // 2.1 near the host vs 9.1 near the copy). On a tie the host's side keeps the game's rule.
+// A fighter attached to someone (Snag's robot holding a player, TODO 1.572) is never the one that goes: told to leave, it can't
+// while it holds, and is only no longer updated, so its laser never came.
 constexpr std::uintptr_t kOutOfView = 0x3BA4A0;
 constexpr std::uint8_t kOutOfViewBytes[] = {0x8B, 0x81, 0xB8, 0x09, 0x00, 0x00};
 constexpr std::uintptr_t kRecycleReturn = 0x41F768, kCullingCallReturn = 0x42EE60;
@@ -1068,6 +1165,7 @@ char __fastcall HookOutOfView(std::uintptr_t actor) {
         ++g_seenForScript;
         return 0;
     }
+    if (from == kRecycleReturn && PuppetCloneActor() && AttachedTo(actor)) return 0;
     if (from == kRecycleReturn && AvatarLinkIsHost()) {
         __try {
             std::uintptr_t copy = PuppetCloneActor();
@@ -1190,6 +1288,7 @@ void AggroInit() {
 void AggroFrame() {
     if (!g_realSetTarget) return;
     ++g_frame;
+    if (g_spot.until && ReadExe<std::uint8_t>(game::kOpenMenu) != 0xFF) ++g_spot.late, ++g_spot.until;  // his script stands still too
     if ((g_copyAggro || g_downedAggro) && (g_frame % 10 == 0 || !AvatarLinkIsHost())) {
         __try {
             RetargetAll();

@@ -884,6 +884,26 @@ void SetWeaponMotions(std::uintptr_t copy, std::uint32_t obj) {
     Log("form look: the copy's Keyblade: motions %.40s (were %.40s)", FileAt(want), FileAt(now));
 }
 
+// Takes a weapon's motions off its holder's list (exe+0x3C8E90 linked them: holder ctl +0xD8 first child, +0xE0 last,
+// child +0xE8 handle of the next). Unlike the game's (exe+0x3C8F20) it may be called for one that isn't linked: false.
+bool UnlinkMotions(std::uintptr_t holder, std::uintptr_t w) {
+    auto next = [](std::uintptr_t c) {
+        return Fn<std::uintptr_t(__fastcall*)(std::uint32_t)>(game::kDecodeHandle)(ReadAt<std::uint32_t>(c + 0xE8));
+    };
+    std::uintptr_t owner = holder + game::kActorMotCtrl, child = w + game::kActorMotCtrl, prev = 0;
+    for (std::uintptr_t c = ReadAt<std::uintptr_t>(owner + 0xD8); c; prev = c, c = next(c)) {
+        if (c != child) continue;
+        if (prev)
+            *reinterpret_cast<std::uint32_t*>(prev + 0xE8) = ReadAt<std::uint32_t>(child + 0xE8);
+        else
+            *reinterpret_cast<std::uintptr_t*>(owner + 0xD8) = next(child);
+        if (ReadAt<std::uintptr_t>(owner + 0xE0) == child) *reinterpret_cast<std::uintptr_t*>(owner + 0xE0) = prev;
+        *reinterpret_cast<std::uint32_t*>(child + 0xE8) = Fn<std::uint32_t(__fastcall*)(std::uintptr_t)>(game::kEncodeHandle)(0);
+        return true;
+    }
+    return false;
+}
+
 // Ends the second Keyblade we built: its set's files are let go first (by their place, while it's right; the actor
 // is freed later, when the file could have moved or gone), then the weapon class's end (handler +0x38,
 // exe+0x3EF4D0: its trail, exe+0x3B4700).
@@ -897,26 +917,9 @@ void EndSecondBlade(std::uintptr_t copy) {
             reinterpret_cast<void*>(w));
         return;
     }
-    // Off the copy's controller first: the weapon's end doesn't unlink it (exe+0x3C8E90 linked it: owner ctl +0xD8
-    // first child, +0xE0 last, child +0xE8 handle of the next), and the copy's next motion change walked into the
-    // ended Keyblade's controller (bench 23:13:52, exe+0x3A6425).
-    auto next = [](std::uintptr_t c) {
-        return Fn<std::uintptr_t(__fastcall*)(std::uint32_t)>(game::kDecodeHandle)(ReadAt<std::uint32_t>(c + 0xE8));
-    };
-    std::uintptr_t owner = copy + game::kActorMotCtrl, child = w + game::kActorMotCtrl, prev = 0;
-    bool unlinked = false;
-    for (std::uintptr_t c = ReadAt<std::uintptr_t>(owner + 0xD8); c; prev = c, c = next(c)) {
-        if (c != child) continue;
-        if (prev)
-            *reinterpret_cast<std::uint32_t*>(prev + 0xE8) = ReadAt<std::uint32_t>(child + 0xE8);
-        else
-            *reinterpret_cast<std::uintptr_t*>(owner + 0xD8) = next(child);
-        if (ReadAt<std::uintptr_t>(owner + 0xE0) == child) *reinterpret_cast<std::uintptr_t*>(owner + 0xE0) = prev;
-        *reinterpret_cast<std::uint32_t*>(child + 0xE8) = Fn<std::uint32_t(__fastcall*)(std::uintptr_t)>(game::kEncodeHandle)(0);
-        unlinked = true;
-        break;
-    }
-    if (!unlinked) Log("form look: the second Keyblade's controller wasn't linked to the copy's");
+    // Off the copy's controller first: the weapon's end doesn't unlink it, and the copy's next motion change walked into
+    // the ended Keyblade's controller (bench 23:13:52, exe+0x3A6425).
+    if (!UnlinkMotions(copy, w)) Log("form look: the second Keyblade's controller wasn't linked to the copy's");
     int effects = StopEffectsOf(w);
     for (std::uintptr_t off = 0x920; off <= 0x930; off += 8) {
         std::uintptr_t place = ReadAt<std::uintptr_t>(w + off);
@@ -2001,6 +2004,16 @@ void FormLookBladeRebuilt(std::uintptr_t copy) {
 }
 
 int FormLookStopEffectsOf(std::uintptr_t owner) { return StopEffectsOf(owner); }
+
+void FormLookUnlinkThrown(std::uintptr_t holder, std::uintptr_t weapon) {
+    std::uint32_t parent = 0;
+    std::uintptr_t motions = 0;
+    if (!holder || !weapon || !ReadAny(weapon + game::kActorParent, &parent) || !ReadAny(weapon + game::kActorMotCtrl, &motions)) return;
+    const bool on = Fn<std::uintptr_t(__fastcall*)(std::uint32_t)>(game::kDecodeHandle)(parent) != 0;
+    if (on && motions) return;  // the game's own test: it unlinks this one itself
+    if (UnlinkMotions(holder, weapon))
+        Log("form look: a weapon ends %s: taken off its holder's motion list (TODO 1.576)", on ? "without motions (Anti Form)" : "while off the hand");
+}
 
 bool FormLookCopyInForm() { return g_copyWas && g_wearing != g_ownObject; }
 

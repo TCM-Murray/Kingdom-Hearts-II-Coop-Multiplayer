@@ -40,6 +40,7 @@
 #include "form_look.hpp"
 #include "game.hpp"
 #include "grab_sync.hpp"
+#include "motion_mirror.hpp"
 #include "liveness.hpp"
 #include "solo_copy.hpp"
 #include "spawn_sync.hpp"
@@ -49,7 +50,7 @@
 
 namespace kh2coop {
 void PlayFrom(std::uintptr_t actor, std::uintptr_t ours, std::int32_t motion, float blend, bool& fxTried, bool& fx,
-              std::uint32_t& logs, const char* what);
+              std::uint32_t& logs, const char* what, bool again = false);
 
 namespace {
 
@@ -57,7 +58,6 @@ constexpr std::uint32_t kSceneActor = 0x40000000;     // factory: build the obje
 constexpr std::uint64_t kTagAddr = 0x52444140ull << 32;  // "@ADR": a script argument naming an actor
 constexpr std::uint8_t kNoCollide = 0x40;
 constexpr std::uint64_t kCaptureWait = 120;           // frames for the body to change after the call (else refused)
-constexpr std::uintptr_t kFxManager = 0x10;           // holder -> the manager its effects are made from (world_census.cpp)
 constexpr std::uintptr_t kFxHolder = 0x80;            // the actor's own effect holder; +0 its PAX (game.hpp)
 
 using PFN_Factory = std::uintptr_t(__fastcall*)(std::uint32_t, const float*, float);
@@ -88,10 +88,10 @@ std::uintptr_t g_blade = 0;
 std::uint32_t g_bladeObj = 0;
 live::Held g_bladeHeld;  // taken at its make: used only while nothing was freed or made at it since (8.15, F1167)
 int g_bladeRefused = 0;
-// The game hides a rider's Keyblade and shows it only through the Attack and Guard motions (184, 189: our own's
-// flags sampled on a bench, F854); nothing does that for one we made, so we do, from the other player's motion.
+// The game hides a rider's Keyblade and shows it only through Attack (181 one side, 184 the other), Guard (189) and 190:
+// the four motions its own file has (F854). Nothing does that for one we made, so we do, from the other player's motion.
 bool g_bladeShown = false;
-bool BladeMotion(std::int32_t motion) { return motion == 184 || motion == 189; }
+bool BladeMotion(std::int32_t motion) { return motion == 181 || motion == 184 || motion == 189 || motion == 190; }
 bool g_peerDown = false;       // the other player's Sora is down (their pose): their cycle takes no enemies
 std::uint32_t g_shared = 0;    // answers of StandInSharePlayer in this room
 std::uint32_t g_failedObj = 0;  // the factory made nothing or faulted for it in this room: not asked again
@@ -119,14 +119,11 @@ bool g_dashShown = false;
 live::Held g_dashFx {};  // made on the stand-in's own holder, given up with it (Stop, Forget)
 bool g_shipsApart = false;  // the two map ships have been apart since the other one was shown: solid from then on (TODO 5.60)
 // The Light Cycle's bike (g_part). The game plays the rider's motion number on a real bike too, from the bike's own
-// motion file, and that motion makes the bike's effects (the crash's sparks, the Charge's glow: F856). Played on
-// ours, a cutscene actor, one of that motion's frame events read a field such an actor doesn't keep and the game
-// faulted (bench 2026-11-23): so ours plays no motion (the ship fight's bike does: its file has no such event, TODO
-// 1.50). Each game tells the other of every effect its own bike makes, and the other starts the same one here, from
-// our own bike's PAX in the stand-in bike's effect holder.
-// g_ourBike: our own bike, found in the actor list and checked each frame. g_partFxMade: effects started on
-// ours since the other player's motion last changed; with no motion of its own to end them, they end then.
-bool g_partFx = false, g_partFxTried = false, g_partFxMade = false;
+// motion file, and that motion makes the bike's effects (the crash's sparks, the Charge's glow: F856). So does the
+// stand-in's (TODO 1.573): from our own bike's file and PAX, the rider's motion. Its engine sound is left out, or the
+// game faults: HookLoopSound in puppet.cpp.
+// g_ourBike: our own bike, found in the actor list and checked each frame.
+bool g_partFx = false, g_partFxTried = false;
 std::uint32_t g_partFxLogs = 0;
 std::uintptr_t g_ourBike = 0;
 
@@ -229,6 +226,34 @@ bool FadeBack(std::uintptr_t copy, const char* who) {
     return true;
 }
 
+// A grab's motion can make its player's body see-through and show it again some frames on, by triggers of its own: the Twilight
+// Thorn's last one (258) has all of Roxas unseen from frame 128 to 168. Cut in between (a let go, a pause, the fight's end), no
+// later motion shows him: only his Keyblade was left (issue 13, L2647, TODO 1.563). Out of the grab, the game's own call does.
+void ShowLeftHidden(std::uintptr_t actor, const char* who) {
+    constexpr std::uintptr_t kPartColours = 0xAC4;  // 8 of {u32 parts, u8 colour[3], u8 opacity, f32 how much of it, f32 step}
+    constexpr std::uint32_t kGrabMotion = 1u << 14;
+    std::uint32_t flags = 0;
+    if (!actor || !ReadAny(actor + game::kActorMotionFlags, &flags) || (flags & kGrabMotion)) return;
+    for (int i = 0; i < 8; ++i) {
+        const std::uintptr_t slot = actor + kPartColours + 0x10 * i;
+        std::uint32_t parts = 0, colour = 0;
+        float much = 0.0f, step = 0.0f;
+        if (!ReadAny(slot, &parts) || !parts || !ReadAny(slot + 4, &colour) || colour >> 24 || !ReadAny(slot + 8, &much) ||
+            much <= 0.0f || !ReadAny(slot + 12, &step) || step < 0.0f)  // seen, or on its way back already
+            continue;
+        auto fn = reinterpret_cast<PFN_Trap>(WorldCensusTrapReal(1, 186));  // trap_obj_reset_parts_color(actor, parts, frames)
+        if (!fn || !InList(actor)) return;
+        __try {
+            std::uint64_t args[16] = {kTagAddr | reinterpret_cast<PFN_Encode>(ExeBase() + game::kEncodeHandle)(actor), parts, 1};
+            fn(args);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return;
+        }
+        static int told = 0;
+        if (told++ < 40) Log("stand-in: %s's body (parts %#x) was left see-through by a grab: shown again", who, parts);
+    }
+}
+
 constexpr std::int32_t kDashMotion = 154;  // the map ship's Dash (F764)
 
 void Forget() {
@@ -244,7 +269,7 @@ void Forget() {
     g_shipFx = g_shipFxTried = g_shipsApart = false;  // the load frees the actor, its holder with it
     g_dashShown = false;
     g_dashFx = {};
-    g_partFx = g_partFxTried = g_partFxMade = false;
+    g_partFx = g_partFxTried = false;
     g_ourBike = 0;
     g_copyRide = g_ourRide = g_rideCopy = 0;  // the load frees the copy's ride with the room
     g_peerRide.valid = false;
@@ -288,11 +313,59 @@ std::uintptr_t NearestRide(std::uintptr_t sora) {
     return best;
 }
 
+// The copy's ride, a twin of ours, made as a cutscene actor at the copy's place.
+bool MakeCopyRide(std::uint32_t obj, std::uintptr_t copy) {
+    if (!obj || obj == g_copyRideFailed || !SpawnSyncFactoryOk()) return false;
+    float at[4] = {0, 0, 0, 1.0f};
+    float yaw = 0;
+    std::uintptr_t made = 0;
+    __try {
+        bool read = ReadAny(copy + game::kActorEntity + game::kEntityAngle, &yaw);
+        for (int i = 0; i < 3; ++i) read = read && ReadAny(copy + game::kActorEntity + game::kEntityPos + 4 * i, &at[i]);
+        made = read ? reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, at, yaw) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        made = 0;
+    }
+    Log("stand-in: the copy's ride: a twin of ours (object %#x) %s", obj, made ? "made as a cutscene actor, placed "
+        "under the copy each frame" : "NOT made (the factory made nothing): the copy rides with none");
+    if (!made) {
+        g_copyRideFailed = obj;
+        return false;
+    }
+    g_copyRide = made;
+    g_copyRideObj = obj;
+    g_copyRideShown = true;  // made visible
+    return true;
+}
+
+// A skateboard for each player in every room (TODO 1.578, your pick 2027-01-01): a room has one board a game, ours, for our own
+// Sora. The copy rides a twin of it, attached as the game attaches the real one (F606), in the rider's motion less 0x65 from
+// our board's file.
+bool CopyBoardFrame(std::uintptr_t copy) {
+    int motion = -1;
+    std::uint64_t started = 0;
+    const std::uintptr_t board = copy ? MotionMirrorCopyRides(copy, &motion, &started) : 0;
+    if (!board || (!g_copyRide && !MakeCopyRide(ObjId(board), copy)) || g_copyRideObj != ObjId(board)) return false;
+    std::uint32_t parent = 0;
+    if (!ReadAny(g_copyRide + game::kActorParent, &parent)) return false;
+    if (reinterpret_cast<PFN_Decode>(ExeBase() + game::kDecodeHandle)(parent) != copy) {
+        GrabSyncAttach(g_copyRide, copy, 16386, 0);
+        *reinterpret_cast<std::uint8_t*>(g_copyRide + game::kActorMotionFlags) |= kNoCollide;
+    }
+    if (!g_copyRideShown) g_copyRideShown = SetShown(g_copyRide, true);
+    bool noFx = true, fx = false;  // no effects of its own
+    static std::uint64_t played = 0;  // the same trick again starts anew, as the rider does
+    PlayFrom(g_copyRide, board, motion, 0.0f, noFx, fx, g_copyRideLogs, "second board", started != played);
+    played = started;
+    return true;
+}
+
 // Each frame from StandInFrame: check the two rides, make the copy's, hide it while there is no copy to ride.
 void CopyRideFrame(std::uintptr_t copy) {
     g_rideCopy = 0;
     if (g_copyRide && (!InList(g_copyRide) || ObjId(g_copyRide) != g_copyRideObj)) g_copyRide = 0, g_copyRideObj = 0;
     if (g_ourRide && (!InList(g_ourRide) || !SoloCopyRideObject(ObjId(g_ourRide)))) g_ourRide = 0;
+    if (CopyBoardFrame(copy)) return;
     std::uintptr_t sora = 0;
     ReadAny(ExeBase() + game::kListHead, &sora);
     if (!g_ourRide && sora) g_ourRide = NearestRide(sora);
@@ -300,29 +373,7 @@ void CopyRideFrame(std::uintptr_t copy) {
         if (g_copyRide && g_copyRideShown) g_copyRideShown = !SetShown(g_copyRide, false);
         return;
     }
-    if (!g_copyRide) {
-        const std::uint32_t obj = ObjId(g_ourRide);
-        if (!obj || obj == g_copyRideFailed || !SpawnSyncFactoryOk()) return;
-        float at[4] = {0, 0, 0, 1.0f};
-        float yaw = 0;
-        std::uintptr_t made = 0;
-        __try {
-            bool read = ReadAny(copy + game::kActorEntity + game::kEntityAngle, &yaw);
-            for (int i = 0; i < 3; ++i) read = read && ReadAny(copy + game::kActorEntity + game::kEntityPos + 4 * i, &at[i]);
-            made = read ? reinterpret_cast<PFN_Factory>(ExeBase() + game::kFactory)(obj | kSceneActor, at, yaw) : 0;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            made = 0;
-        }
-        Log("stand-in: the copy's ride: a twin of ours (object %#x) %s", obj, made ? "made as a cutscene actor, placed "
-            "under the copy each frame" : "NOT made (the factory made nothing): the copy rides with none");
-        if (!made) {
-            g_copyRideFailed = obj;
-            return;
-        }
-        g_copyRide = made;
-        g_copyRideObj = obj;
-        g_copyRideShown = true;  // made visible
-    }
+    if (!g_copyRide && !MakeCopyRide(ObjId(g_ourRide), copy)) return;
     if (!g_copyRideShown) g_copyRideShown = SetShown(g_copyRide, true);
     g_rideCopy = copy;
     // Its motion: a cutscene actor has none and is drawn at its bind pose's height (the World Map ship, F762, F767).
@@ -437,7 +488,7 @@ void Stop(std::uintptr_t copy) {
     g_shipFx = g_shipFxTried = g_shipsApart = g_dashShown = false;
     g_dashFx = {};
     if (g_partFx && g_part && InList(g_part) && ObjId(g_part) == g_partObj) FormLookHolderEnd(g_part + kFxHolder);
-    g_partFx = g_partFxTried = g_partFxMade = false;
+    g_partFx = g_partFxTried = false;
     if (g_body && g_bodyShown) {
         SetShown(g_body, false);
         ShowPart(false);
@@ -513,6 +564,10 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
     ++g_frame;
     g_peerDown = pose && (pose->downed || pose->gettingUp);
     WatchOurCapture(roomGone);
+    if (!roomGone && CoopActive()) {
+        ShowLeftHidden(ReadExe<std::uintptr_t>(game::kListHead), "our Sora");
+        ShowLeftHidden(PuppetCloneActor(), "the other player");
+    }
     if (!g_on) return;
     // On the map roomGone stays set (it's about the copy, and there is none); the load that leaves it zeroes ourShip.
     std::uint32_t ourShip = copy ? 0 : OurMapShip();
@@ -615,13 +670,7 @@ void StandInFrame(std::uintptr_t copy, const PeerPose* pose, bool roomGone) {
         }
         if (!copy) {  // the map ship: put on it by StandInAfterUpdate
             for (int i = 0; i < 6; ++i) g_shipAt[i] = at[i];
-            const std::int32_t was = g_shipMotion;
             g_shipMotion = pose->otherBank ? -1 : static_cast<std::int32_t>(pose->motion);
-            // Their motion changed: what it made on the bike ends with it (a real bike's own motion does that).
-            if (g_shipMotion != was && g_partFxMade && g_part) {
-                FormLookHolderEnd(g_part + kFxHolder);
-                g_partFx = g_partFxTried = g_partFxMade = false;  // filled again at its next update
-            }
             g_shipBlend = pose->motionBlend;
             g_shipPlace = true;
             if (const bool want = BladeMotion(g_shipMotion);
@@ -701,7 +750,7 @@ void StandInSpawnStep() {
     g_bodyHeld = live::TakeActor(made);
     g_part = part;
     g_partObj = part ? partObj : 0;
-    g_partFx = g_partFxTried = g_partFxMade = false;  // a bike made again gets its effects again
+    g_partFx = g_partFxTried = false;  // a bike made again gets its effects again
     g_partBound = part && bound;
     if (g_partBound) SetShown(part, false);
     g_blade = blade;
@@ -728,7 +777,7 @@ void StandInSpawnStep() {
 // teardown never frees the controller's file (L1975). The effects its motion makes come from our object's PAX, put
 // in its effect holder once per showing.
 void PlayFrom(std::uintptr_t actor, std::uintptr_t ours, std::int32_t motion, float blend, bool& fxTried, bool& fx,
-              std::uint32_t& logs, const char* what) {
+              std::uint32_t& logs, const char* what, bool again) {
     std::uintptr_t pax = 0, file = 0, lent = 0;
     std::int32_t now = -1;
     if (!fxTried && ReadAny(ours + kFxHolder, &pax) && pax) {
@@ -741,7 +790,7 @@ void PlayFrom(std::uintptr_t actor, std::uintptr_t ours, std::int32_t motion, fl
         !ReadAny(actor + game::kActorMotion, &now))
         return;
     if (lent != file) *reinterpret_cast<std::uintptr_t*>(actor + game::kActorMotCtrl) = file;
-    if (lent == file && now == motion) return;  // already playing it
+    if (lent == file && now == motion && !again) return;  // already playing it
     using PFN_SetMotion = void(__fastcall*)(std::uintptr_t, std::int32_t, float, float);
     g_shipSetting = true;  // the one motion set StandInBlocksMotion lets through
     reinterpret_cast<PFN_SetMotion>(ExeBase() + game::kSetMotion)(actor + game::kActorMotCtrl, motion, blend, 0.0f);
@@ -887,20 +936,12 @@ void StandInAfterUpdate(std::uintptr_t actor) {
         // Not solid, as an attached bike isn't: a free one on the rider's spot pushed our own cycle back when the two
         // rode on the same spot (seen on the bench windows, 2026-11-23).
         *reinterpret_cast<std::uint8_t*>(actor + game::kActorMotionFlags) |= kNoCollide;
-        // The ship fight's bike plays its one motion, 0 (TODO 1.50): without it it is drawn in its bind pose. That motion
-        // has no frame events, so F856's fault (the Light Cycle's motion 44, an event of type 51) can't come from it.
-        if (const std::uintptr_t ours = g_partObj == kSidecarBike ? StandInOurRide() : 0) {
-            PlayFrom(actor, ours, 0, 0.0f, g_partFxTried, g_partFx, g_partFxLogs, "bike");
-        }
-        // Its effect holder from our own bike's PAX (ours is in the actor list as of this frame's StandInFrame).
-        std::uintptr_t pax = 0;
-        if (g_ourBike && !g_partFxTried && ReadAny(g_ourBike + kFxHolder, &pax) && pax) {
-            g_partFxTried = true;
-            g_partFx = FormLookHolderFill(actor + kFxHolder, pax);
-            if (++g_partFxLogs <= 6)
-                Log("stand-in: the other player's bike's effects from our own bike's PAX %p: %s", reinterpret_cast<void*>(pax),
-                    g_partFx ? "filled" : "NOT filled (its holder is still listed)");
-        }
+        // The ship fight's bike plays its one motion, 0 (TODO 1.50): without it it is drawn in its bind pose. The Light
+        // Cycle's plays its rider's (ours is in the actor list as of this frame's StandInFrame).
+        const bool sidecar = g_partObj == kSidecarBike;
+        if (const std::uintptr_t ours = sidecar ? StandInOurRide() : g_ourBike)
+            PlayFrom(actor, ours, sidecar ? 0 : g_shipMotion, sidecar ? 0.0f : g_shipBlend, g_partFxTried, g_partFx,
+                     g_partFxLogs, "bike");
         return;
     }
     // The game just updated this actor, so it lives; g_body only names one we made and found in the list.
@@ -953,35 +994,6 @@ void StandInSharePlayer(std::uintptr_t asker, std::uint64_t* answer) {
             "object %#x, serial %u)", object, serial);
 }
 
-// A holder is {PAX, records, ...}; the PAX's record count is at +8; a record is 0x50 bytes: u16 +0 the file's entry
-// the effect is made from, u16 +2 the id the game's effect start looks up (exe+0x2C6B30, L2040).
-int StandInOurBikeEffect(std::uintptr_t mgr, int entry) {
-    if (!g_part || !g_bodyShown || !g_ourBike || mgr != g_ourBike + kFxHolder + kFxManager) return -1;
-    std::uintptr_t pax = 0, records = 0;
-    std::int32_t count = 0;
-    if (!ReadAny(g_ourBike + kFxHolder, &pax) || !pax || !ReadAny(g_ourBike + kFxHolder + 8, &records) || !records ||
-        !ReadAny(pax + 8, &count))
-        return -1;
-    for (int i = 0; i < count && i < 256; ++i) {
-        std::uint16_t pair[2] = {};
-        if (!ReadAny(records + 0x50 * i, &pair)) return -1;
-        if (pair[0] == entry) return pair[1];
-    }
-    return -1;
-}
-
-void StandInPartEffect(int id) {
-    const int entry = id;
-    if (!g_part || !g_bodyShown || !g_partFx || entry < 0 || !InList(g_part) || ObjId(g_part) != kLightCycleBike) return;
-    using PFN_EffectStart = std::uint64_t(__fastcall*)(std::uintptr_t, std::uint64_t, std::uint64_t, std::uint32_t,
-                                                       std::uintptr_t);
-    // As a motion's frame event starts one: exe+0x2C6B30(actor + 0x80, id, 1, 1, 0, actor).
-    const bool made = reinterpret_cast<PFN_EffectStart>(ExeBase() + game::kEffectStart)(g_part, entry, 1, 0, 0) != 0;
-    g_partFxMade = g_partFxMade || made;
-    if (++g_partFxLogs <= 30)
-        Log("stand-in: the other player's bike's effect %d: %s", entry, made ? "made" : "NOT made");
-}
-
 std::uintptr_t StandInEffectBike(std::uint32_t objId) {
     return objId == kSidecarBike && g_partObj == objId && g_part && g_partFx && g_bodyShown && !g_partBound &&
                    InList(g_part) && ObjId(g_part) == objId
@@ -989,9 +1001,11 @@ std::uintptr_t StandInEffectBike(std::uint32_t objId) {
                : 0;
 }
 
+std::uintptr_t StandInCopyRide() { return g_copyRide; }
+
 bool StandInBlocksMotion(std::uintptr_t actor) {
     if (!actor || g_shipSetting) return false;  // our own set goes through
-    return ((actor == g_body || (actor == g_part && g_partObj == kSidecarBike)) && g_shipPlace) ||
+    return ((actor == g_body || actor == g_part) && g_shipPlace) ||
            actor == g_copyRide;  // the game's per-frame idle would undo it (F768)
 }
 

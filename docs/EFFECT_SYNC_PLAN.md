@@ -26,7 +26,7 @@ causes on purpose:
 |---|---|
 | The host's hit sparks | The hit lands only in the host's game; the host's copy hits nothing in the friend's game, so each hit counts once |
 | Donald's spells | The companions in the friend's game don't think (companion sync, DECISIONS C1-C3), so they never start a cast |
-| Goofy's shield throw | The thrown shield is a separate flying attack the host's Goofy makes; the friend's Goofy plays the throw motion only |
+| Goofy's shield throw | The thrown shield is his own weapon: his script takes it off his hand, flies it and puts it back (F1838). The friend's Goofy runs no script. Now sent (TODO 1.575) |
 | Limit and reaction-command particles (TODO 1.31) | The copy plays the motion with an empty effect instance (F155) |
 
 What already works, and why:
@@ -98,7 +98,7 @@ companions' hit effects (E2); prizes; the copy's Keyblade.
 | 1 | Limits on the copy: Sora's, Donald's Comet, Goofy's Knocksmash, world partners' | both | The copy plays the Limit's motion with an empty effect instance (`motion_mirror.cpp` `g_noEffects`, F155); the particles belong to the Limit object only the user's game makes; the PAX alone crashed (bench 2026-10-12) | 1.31, 1.60 |
 | 2 | Drive Forms' own attack effects (Wisdom's shots, each form's effects, the shine's fade); Anti Form not shown at all | both | `form_look.cpp` swaps model, motions and form Keyblades; projectiles and form effects come from what the copy doesn't run (Wisdom: melee effects, no shots) | 1.24 |
 | 3 | Summons (Chicken Little, Genie, Stitch, Peter Pan) | both | The summon isn't in the other game: an actor gap, not a particle one | 1.61 |
-| 4 | Goofy's thrown shield in flight | friend's | A separate attack only the host's Goofy makes (its hits are sent, E2) | 5 above |
+| 4 | Goofy's thrown shield in flight | friend's | Built 2026-12-31: the shield's place and motion are sent while it's off his hand (F1838) | 1.575 |
 | 5 | Objects only the host's game makes (Land of Dragons wind gusts, the Twin Lords' minions) | friend's | No match in the friend's game | 1.53 |
 
 **Probable** (from the code, never measured):

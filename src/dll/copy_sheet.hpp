@@ -16,4 +16,19 @@ void CopySheetFrame();
 // sheets off, or when that handle no longer leads back to the record.
 bool CopySheetSnapshot(std::uint8_t* out, std::size_t size);
 
+// While it lives, "the player" is our own again though an enemy's update or script runs with the other Sora's copy there (aggro.cpp,
+// puppet.cpp): what a kill or a script gives out goes by our own player's abilities (TODO 3.21, 1.532). It puts back what the
+// outermost swap replaced (a form's body too), on that swap's thread only.
+class OwnPlayerBack {
+public:
+    explicit OwnPlayerBack(bool wanted = true);
+    ~OwnPlayerBack();
+    OwnPlayerBack(const OwnPlayerBack&) = delete;
+    OwnPlayerBack& operator=(const OwnPlayerBack&) = delete;
+    explicit operator bool() const { return copy_ != 0; }
+
+private:
+    std::uintptr_t copy_ = 0, from_ = 0;
+};
+
 }  // namespace kh2coop

@@ -31,6 +31,7 @@ int ReactionSyncPlayerOf(std::uintptr_t source);
 // Host: whose RC this boss's script is running right now: 1 our Sora, 2 the friend's copy, 0 neither. Only the press's
 // own frame (and the next) or while its script still holds that player after it, not ReactionSyncPlayerOf's 5 s.
 int ReactionSyncRcUser(std::uintptr_t boss);
+bool ReactionSyncUsedLately(std::uintptr_t boss, std::uint64_t frames);  // host: either player used an RC on it in that time
 // Host: that player (1 our Sora, 2 the copy) pressed, in this very frame, a command on this boss that both players may
 // use at once (kBothRcs): its script's capture and jump of that player now are that press's (TODO 1.338).
 bool ReactionSyncBothPressNow(std::uintptr_t boss, int player);

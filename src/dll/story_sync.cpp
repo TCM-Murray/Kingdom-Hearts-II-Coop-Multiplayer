@@ -83,6 +83,7 @@
 #include "common.hpp"
 #include "follow.hpp"
 #include "game.hpp"
+#include "load_barrier.hpp"
 #include "game_over.hpp"
 #include "gummi_menu.hpp"
 #include "link_menu.hpp"
@@ -186,6 +187,7 @@ constexpr Area kAreas[] = {
 constexpr int kAreaCount = sizeof(kAreas) / sizeof(kAreas[0]);
 constexpr std::uint32_t kChestsOffset = 0x23AC, kChestsSize = 0x34;
 constexpr std::uint32_t kPiecesOffset = 0x24A0, kPiecesSize = 0x50;
+constexpr std::uint32_t kRecordsOffset = 0x3FEC;
 constexpr std::uint32_t kWorldOffset = 0x4038, kQueue = 0x20, kQueueMax = 0xFF, kQueueCount = 0x11F;  // from kWorldOffset
 constexpr std::uintptr_t kWorldTable = 0x2A24F48;  // ptr: s32 count at +4, rows of 0x10 from +8, u8 flag id at +0 (L2081)
 constexpr std::uint32_t kHudRow = 0x161;           // from kWorldOffset: save+0x4199, the HUD parts' row (0 = none)
@@ -664,6 +666,16 @@ void KeepOwnQueued(const std::uint8_t* before) {
         world[kQueue + world[kQueueCount]++] = id;
         Log("story sync: our world flag %u, which the host's block doesn't have yet, still waits for the World Map", id);
     }
+}
+
+// The host's World Map has played something that still waits in our own queue: with its lists copied, our map had nothing
+// left to play, and the Client missed the world's completion and the talk after it (TODO 5.68).
+bool HostPlayedOurs(const std::uint8_t* ours, const std::uint8_t* host) {
+    for (std::uint32_t i = 0; i < ours[kQueueCount]; ++i) {
+        const std::uint8_t id = ours[kQueue + i];
+        if ((host[id / 8] >> (id % 8) & 1) && !std::memchr(host + kQueue, id, host[kQueueCount])) return true;
+    }
+    return false;
 }
 
 int FindMine(std::uint16_t bit) {
@@ -1358,8 +1370,15 @@ void __fastcall HookCommitLocation(void* packet) {
                     if (logged++ < 10)
                         Log("story sync: an id in the host's world flags isn't in our tables: our world flags stay");
                 }
+                // Then our map runs its own queue and ends where the host's did. The records stay with it: an entry can add 1
+                // to one, which the host's already have (L2091).
+                const bool keepQueue = to[0] == game::kWorldMap && !g_accepted &&
+                                       HostPlayedOurs(ours + InBlock(kWorldOffset), g_hostBlock + InBlock(kWorldOffset));
+                if (keepQueue)
+                    Log("story sync: the host's World Map has played what still waits for ours: our world flags and records stay "
+                        "(TODO 5.68)");
                 for (const Area& a : kAreas) {
-                    if (a.offset != kWorldOffset || worldOk)
+                    if (a.offset == kWorldOffset ? worldOk && !keepQueue : a.offset != kRecordsOffset || !keepQueue)
                         std::memcpy(reinterpret_cast<void*>(Save() + a.offset), g_hostBlock + at, a.size);
                     at += a.size;
                 }
@@ -1397,6 +1416,7 @@ void __fastcall HookCommitLocation(void* packet) {
             if (logged++ < 5) Log("story sync: exception in the copy before a room load");
         }
     }
+    LoadBarrierRoomPicked();
     g_commit(packet);
 }
 
@@ -1508,14 +1528,16 @@ void StorySyncInit(bool host) {
     if (!HookFunction(kCrownUpdate, kCrownUpdateBytes, sizeof(kCrownUpdateBytes), reinterpret_cast<void*>(HookCrownUpdate),
                       reinterpret_cast<void**>(&g_crownUpdate), "puzzle crown update (story sync)"))
         Log("story sync: the puzzle crowns could not be hooked: one the other player took stays until the next room load");
+    // The host too: it tells load_barrier.cpp that the title is over (TODO 5.66).
+    const bool commit = HookFunction(kCommitLocation, kCommitLocationBytes, sizeof(kCommitLocationBytes),
+                                     reinterpret_cast<void*>(HookCommitLocation), reinterpret_cast<void**>(&g_commit),
+                                     "CommitLocation (story sync)");
     if (host) {
         Log("story sync: on (host): our story progress (%u bytes, %u parts) is sent to the friend's game; the friend's "
             "chests are opened here too", kBlockSize, kParts);
         return;
     }
-    g_on = HookFunction(kCommitLocation, kCommitLocationBytes, sizeof(kCommitLocationBytes),
-                        reinterpret_cast<void*>(HookCommitLocation), reinterpret_cast<void**>(&g_commit),
-                        "CommitLocation (story sync)");
+    g_on = commit;
     if (g_on && !HookFunction(kChestTake, kChestTakeBytes, sizeof(kChestTakeBytes),
                               reinterpret_cast<void*>(HookChestTake), reinterpret_cast<void**>(&g_chestTake),
                               "ChestTake (story sync)"))

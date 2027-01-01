@@ -18,6 +18,11 @@ void FormLookSpawnStep();
 void FormLookBladeRebuilt(std::uintptr_t copy);
 // Stops every effect `owner` owns (+0x50) at once; the count.
 int FormLookStopEffectsOf(std::uintptr_t owner);
+// Before the game ends `weapon` and its holder stays: the game takes it off the holder's motion list only while it's on
+// the hand and has motions (exe+0x3EF520), and one we took off ourselves (a throw, grab_sync.cpp) or whose motions we took
+// away (Anti Form, form_look.cpp) is still listed: the holder's next motion would walk a deleted weapon. Nothing to do for
+// any other, or for one its own script unlinked.
+void FormLookUnlinkThrown(std::uintptr_t holder, std::uintptr_t weapon);
 // The copy wears a look other than its own body (a Drive Form).
 bool FormLookCopyInForm();
 // A look change still waiting for its files: the copy wears the old body, whose set lacks the new one's motions,

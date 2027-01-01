@@ -73,7 +73,7 @@ namespace kh2coop {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4D32484B;  // "KH2M"
-constexpr std::uint16_t kVersion = 14;  // v14: a Limit's own prop (TODO 1.501); v13: the friend sends its own Sora's clash sparks too (TODO 1.489); v12: a Reflect's block count (kHitBlocks, TODO 1.404); v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
+constexpr std::uint16_t kVersion = 15;  // v15: a Limit's pull (TODO 1.567); v14: a Limit's own prop (TODO 1.501); v13: the friend sends its own Sora's clash sparks too (TODO 1.489); v12: a Reflect's block count (kHitBlocks, TODO 1.404); v11: a spell's aim (TODO 1.416); v10: a clash spark (kHitClash, TODO 1.388), hits on the host's Sora (kHitOnHost, TODO 1.402); v9: a Limit script effect's start carries its rotation; v8: a spell's caster form; v7: a form body's script effects (Wisdom's shots), rot; v6: the Limit script's effects; v5: the Limit's hit effects; v4: companions' hit effects; v3: a capture's source by world sync's number; v2: the Limit file's contents
 constexpr std::uintptr_t kFileMotion = 0x3C63E0;
 constexpr std::uint8_t kFileMotionBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48,
                                              0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56,
@@ -157,8 +157,9 @@ std::uint32_t g_preloadTook = 0;  // limt ids (row +0, under 32) already logged 
 enum : std::uint8_t { kKindFile = 1, kKindCapture = 2, kKindSpell = 3, kKindHit = 4, kKindLimitFx = 5, kKindFormFx = 6,
                       kKindAgain = 7,    // the doer's body started `motion` twice in one frame (TODO 1.205)
                       kKindFileName = 8,    // the name of the doer's Limit file, ahead of its motions (TODO 1.60)
-                      kKindPartFx = 9,      // the doer's Light Cycle bike made the effect of id `motion` (TODO 1.274)
-                      kKindLimitProp = 10 };  // the doer's Limit's own prop: its state now (TODO 1.501, OurProp below)
+                      kKindLimitProp = 10,  // the doer's Limit's own prop: its state now (TODO 1.501, OurProp below)
+                      kKindPull = 11 };     // the friend's Limit's pull: source its attack's id, hitA its number, hitB 1 = over,
+                                            // place, rot[0..1] its two radii (TODO 1.567)
 // Who an actor is, in terms both games share: the sender's Sora (the receiver's copy of it), one of the host's
 // companions (the friend's mirrored one with that object id), or the actor at the same exe offset (actors from a
 // room load have the same address in both games, VERIFIED_OFFSETS), or the sender's Limit's own prop (ours made for it).
@@ -254,8 +255,8 @@ struct Kept {  // a copy playing a motion the peer sent, until the peer's pose l
                  // a freed effect (friend crash exe+0x2C2830, rcx 0xEFACCAFE..., bench 2026-10-12 22:10:59)
     bool limit;  // a Limit's motion: our Limit preload waits while the actor plays it (HookLimitPreload)
     // A capture by a ride each game runs for its own player (world_sync.cpp's carriers, the skateboard; TODO 1.200):
-    // our own board and its object id. Checked with IsSource before each use (in the actor list, the same object, its
-    // motion set its own), so a board the game freed or reused is let be.
+    // our own board, whose motion set has the rider's moves, and its object id. Checked with IsSource before each use (in
+    // the actor list, the same object, its motion set its own), so a board the game freed or reused is let be.
     std::uintptr_t ride;
     std::uint32_t rideObj;
     float rideTime;  // the rider's place in its motion at our last look: a fall back = the same trick started again
@@ -525,13 +526,13 @@ struct ShotEntry {
     float place[4], rot[4];
 };
 #pragma pack(pop)
-enum : std::uint8_t { kListShots = 0, kListLimitFx = 1, kListWeapon = 2 };  // 2: our thrown Keyblade (entry 1)
+enum : std::uint8_t { kListShots = 0, kListLimitFx = 1, kListWeapon = 2, kListAllyWeapon = 3 };  // 2: our thrown Keyblade (entry 1); 3: a companion's thrown weapon
 std::uint64_t g_weaponAt = 0;  // watcher: when the other player's thrown Keyblade's last state was applied
 std::uint32_t g_weaponSent = 0, g_weaponApplied = 0;
 constexpr int kStatesPerPacket = 32;
 // 1,200 bytes at most, under a VPN's MTU (no IP fragments, world_sync.cpp kMaxPartBytes).
 static_assert(sizeof(ShotPacket) + kStatesPerPacket * sizeof(ShotEntry) <= 1200, "a states packet fits the MTU");
-constexpr int kStatePacketsPerFrame = 2;  // both lists together (Duck Flare: 21 states in a frame at most, F510)
+constexpr int kStatePacketsPerFrame = 2;  // all lists together (Duck Flare: 21 states in a frame at most, F510)
 constexpr int kStateRing = 1024;          // receiver: about 46 frames of Duck Flare's states
 struct ShotState {  // receiver: an entry waiting for the doer's time our copy is shown at
     std::uint32_t senderMs;
@@ -1215,6 +1216,95 @@ void SendThrownWeapon() {
     // the entry's number: its motion + 1 (0 is no entry)
     if (StateAdd(out, (static_cast<std::uint32_t>(motion < 0 ? 0 : motion) + 1) | (euler ? kWeaponEuler : 0), v, v + 4)) ++g_weaponSent;
     StateFlush(out);
+}
+
+// A companion's weapon off its hand (Goofy's shield throw, whose script takes it off, flies it and puts it back; TODO 1.575).
+// The friend's companions run no script: theirs flies here, while their holder plays the host's holder's motion. The
+// entry's number: the weapon's motion + 1 (0 none), the holder's motion, the party slot, the weapon slot, the turn's kind.
+constexpr std::uint32_t kAllyHolder = 12, kAllySlot = 24, kAllyWeapon = 25, kAllyMark = 1u << 30;  // (the mark: never 0)
+constexpr std::int32_t kAllyMotions = 0xFFF;  // each motion's 12 bits
+constexpr int kAllyRepeat = 6;                // frames between two states of one that hangs still
+struct AllySent {
+    std::uint32_t n;
+    float v[8];
+    int still;
+};
+AllySent g_allySent[kThrowers] = {};
+struct AllyThrown {  // friend: ours, off its hand
+    std::uintptr_t holder;  // only compared, and used while it's in a party slot
+    std::int32_t motion;
+    std::uint64_t at;
+};
+AllyThrown g_allyThrown[kThrowers] = {};
+
+// An actor's motion from its own set; false while a Limit or a grab plays it one of another file.
+bool OwnMotion(std::uintptr_t actor, std::int32_t* motion) {
+    std::uintptr_t bank = 0;
+    return ReadAny(actor + game::kActorMotionBank, &bank) && !bank && ReadAny(actor + game::kActorMotion, motion);
+}
+
+// Host, each frame.
+void SendAllyWeapons() {
+    if (!g_host) return;
+    StateOut out{kListAllyWeapon, 0};
+    for (int i = 0; i < kThrowers - 1; ++i) {
+        const int slot = i / 2, w = i % 2;
+        AllySent& s = g_allySent[i + 1];
+        std::uintptr_t ally = 0, weapon = 0;
+        std::int32_t motion = 0, holds = 0;
+        float v[8];
+        bool euler = false;
+        if (!ReadAny(ExeBase() + game::kFriendSlots + 8 * slot, &ally) || !ally || WorldSyncSkipAi(ally) || !OwnMotion(ally, &holds) ||
+            !ReadAny(ally + game::kActorWeapons + 8 * w, &weapon) || !weapon || !OwnMotion(weapon, &motion) || holds < 0 ||
+            holds > kAllyMotions || motion >= kAllyMotions || !GrabSyncWeaponThrown(weapon, ally, v, &motion, &euler)) {
+            s = {};
+            continue;
+        }
+        const std::uint32_t n = kAllyMark | (euler ? kWeaponEuler : 0) | static_cast<std::uint32_t>(motion < 0 ? 0 : motion + 1) |
+                                static_cast<std::uint32_t>(holds) << kAllyHolder | static_cast<std::uint32_t>(slot) << kAllySlot |
+                                static_cast<std::uint32_t>(w) << kAllyWeapon;
+        if (s.n == n && !std::memcmp(s.v, v, sizeof(v)) && ++s.still < kAllyRepeat) continue;
+        if (!StateAdd(out, n, v, v + 4)) continue;  // no room this frame: the next one's
+        s.n = n;
+        std::memcpy(s.v, v, sizeof(v));
+        s.still = 0;
+    }
+    StateFlush(out);
+}
+
+// Friend: one state, at its time.
+void ApplyAllyWeapon(const ShotState& p, std::uint64_t now) {
+    const int slot = p.e.n >> kAllySlot & 1, w = p.e.n >> kAllyWeapon & 1, who = 1 + 2 * slot + w;
+    const std::int32_t motion = static_cast<std::int32_t>(p.e.n & kAllyMotions) - 1;
+    const std::int32_t holds = static_cast<std::int32_t>(p.e.n >> kAllyHolder & kAllyMotions);
+    std::uintptr_t ally = p.room == Room() ? WorldSyncMirrorOfSlot(slot) : 0, weapon = 0;
+    std::int32_t ours = 0;
+    // Another motion here: not thrown yet, or caught already (a late state never takes it off again).
+    if (!ally || !OwnMotion(ally, &ours) || ours != holds || !ReadAny(ally + game::kActorWeapons + 8 * w, &weapon) || !weapon ||
+        (motion >= 0 && !PuppetHasMotion(weapon, motion)))
+        return;
+    GrabSyncThrownWeapon(weapon, ally, p.e.place, p.e.rot, motion, (p.e.n & kWeaponEuler) != 0, who);
+    g_allyThrown[who] = {ally, holds, now};
+}
+
+// Friend, after the states: back in the hand once its holder leaves the throw's motion (the catch), no longer copies the
+// host's, or no state came for a second (one that hangs still sends few: at 0.2 s a lost packet put it back). A holder
+// that left the party took its weapon along: nothing to put back.
+void EndAllyWeapons(std::uint64_t now) {
+    for (int who = 1; who < kThrowers; ++who) {
+        AllyThrown& t = g_allyThrown[who];
+        if (!t.holder) continue;
+        std::int32_t ours = 0;
+        if (now - t.at <= 1000 && WorldSyncMirrorOfSlot((who - 1) / 2) == t.holder && OwnMotion(t.holder, &ours) && ours == t.motion) continue;
+        std::uintptr_t weapon = 0;
+        for (int slot = 0; slot < 2; ++slot) {
+            std::uintptr_t member = 0;
+            if (ReadAny(ExeBase() + game::kFriendSlots + 8 * slot, &member) && member == t.holder &&
+                ReadAny(member + game::kActorWeapons + 8 * ((who - 1) % 2), &weapon) && weapon)
+                GrabSyncThrownWeapon(weapon, member, nullptr, nullptr, -1, false, who);
+        }
+        t = {};
+    }
 }
 
 // Our player's body (the form body while in a form: the list's first actor).
@@ -2156,6 +2246,7 @@ void Skip(const Event& e, const char* why) {
             : e.kind == kKindHit     ? "hit effect"
             : e.kind == kKindLimitFx ? "Limit effect, call"
             : e.kind == kKindLimitProp ? "Limit's prop, number"
+            : e.kind == kKindPull    ? "Limit's pull, attack"
                                      : "form effect, call",
             e.kind >= kKindHit ? static_cast<int>(e.source) : e.motion, why);
 }
@@ -2174,6 +2265,7 @@ int TestMotion(int motion) {
 // (its effect would stay), a motion or a spell last.
 int DropOrder(const Event& e) {
     if (e.kind == kKindHit) return 2;
+    if (e.kind == kKindPull) return e.hitB ? 1 : 2;
     if (e.kind == kKindLimitFx) return StartsScriptFx(e.source) ? 2 : 1;
     if (e.kind == kKindFormFx) return e.source == kShotStart ? 2 : 1;
     return 0;
@@ -2201,16 +2293,9 @@ bool Call(const Event& e, std::uintptr_t target, std::uintptr_t bar, std::uintpt
 bool IsSource(std::uintptr_t a, std::uint32_t obj);  // below
 std::uint32_t g_rideLogs = 0, g_rideEndLogs = 0;
 
-// A kept ride ends (see Kept::ride): our board lets go of the copy, if it's still that board.
+// A kept ride ends (see Kept::ride): stand_in.cpp hides the copy's board.
 void EndRide(const Kept& k) {
-    __try {
-        if (!k.ride || !IsSource(k.ride, k.rideObj)) return;
-        GrabSyncShowRide(k.ride, k.actor, -1);
-        if (g_rideEndLogs++ < 40)
-            Log("motion mirror: the ride ended: our %s let go of the copy (still on it: %s)", Model(k.ride),
-                ReadAt<std::uint32_t>(k.ride + 0x6A0) ? "yes" : "no");
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
+    if (k.ride && g_rideEndLogs++ < 40) Log("motion mirror: the other player's ride ended");
 }
 
 void Keep(std::uintptr_t actor, std::uintptr_t bank, int motion, bool spell, bool limit, std::uintptr_t ride = 0) {
@@ -2510,20 +2595,21 @@ std::uintptr_t CaptureSource(const Event& e, bool& paired) {
             }
         }
         std::uintptr_t a = Resolve(e.sourceRole, e.source, e.sourceObj);
-        if (IsSource(a, e.sourceObj)) return a;
+        if (a != StandInCopyRide() && IsSource(a, e.sourceObj)) return a;
         // A source world sync doesn't number and that isn't at the same address here (a chest: the other Sora's
         // opening pose showed only when the two games happened to make the chest at one address, TODO 1.234): our
         // actor of that object nearest to our copy of their Sora, which the capture plays on and which stands at
         // it. Never for a numbered source: that one waits for its pairing (SourceNotPairedYet). Except a ride each game
         // runs for its own player (a skateboard): the host numbers its boards, the friend's game binds none, so the
-        // number pairs nothing there and the same address is luck (two-PC run 2026-11-22: no Hop On shown, F807).
+        // number pairs nothing there and the same address is luck (two-PC run 2026-11-22: no Hop On shown, F807). Our board may be
+        // anywhere in the room, ridden off by our own Sora (TODO 1.578): only its motions are used.
         std::uintptr_t copy = PuppetCloneActor(), best = 0;
         if ((e.sourceNet && !WorldSyncCarrierObject(e.sourceObj)) || !e.sourceObj || !copy) return 0;
         const float* me = reinterpret_cast<const float*>(copy + 0x40) + 12;  // where the copy is drawn
-        float bestGap = kNearSource * kNearSource;
+        float bestGap = WorldSyncSkateboard(e.sourceObj) ? 1e30f : kNearSource * kNearSource;
         std::uintptr_t c = ReadAt<std::uintptr_t>(ExeBase() + game::kListHead);
         for (int n = 0; c && n < 512; ++n, c = DecodeHandle(ReadAt<std::uint32_t>(c + game::kNextActor))) {
-            if (c == copy || ObjId(c) != e.sourceObj || ReadPtr(c + game::kActorMotCtrl + 0x10) != c) continue;
+            if (c == copy || c == StandInCopyRide() || ObjId(c) != e.sourceObj || ReadPtr(c + game::kActorMotCtrl + 0x10) != c) continue;
             const float* at = reinterpret_cast<const float*>(c + 0x40) + 12;
             float dx = at[0] - me[0], dy = at[1] - me[1], dz = at[2] - me[2], gap = dx * dx + dy * dy + dz * dz;
             if (gap < bestGap) best = c, bestGap = gap;
@@ -2980,6 +3066,10 @@ void ShotStatesAndTimeouts() {
             }
             continue;
         }
+        if (p.list == kListAllyWeapon) {
+            ApplyAllyWeapon(p, now);
+            continue;
+        }
         TheirShot* t = nullptr;
         for (TheirShot& o : g_theirShots)
             if (p.e.n && o.n == p.e.n && o.room == p.room) t = &o;
@@ -2999,6 +3089,7 @@ void ShotStatesAndTimeouts() {
             ++g_shotStatesNoShot;
         }
     }
+    EndAllyWeapons(now);
     if (g_weaponAt && now - g_weaponAt > 200) {  // no state for 0.2 s: caught again, back in the copy's hand
         std::uintptr_t copy = PuppetCloneActor(), weapon = 0;
         if (copy && ReadAny(copy + game::kActorWeapons, &weapon) && weapon) GrabSyncThrownWeapon(weapon, copy, nullptr, nullptr);
@@ -3262,9 +3353,175 @@ bool HoldForFile(const Event& e) {
     return FilePending();
 }
 
+// ---- A Limit's pull (TODO 1.567, F1826) ----
+// Ten Limits' scripts make an attack that hurts nobody and draws the enemies near it to its place (L2657). The friend's runs in
+// its game alone, where the enemies are copies of ours and don't answer it: so our game makes the same attack, by the copy, at
+// the same place, for as long. The copy's own pulls are let through on our enemies (CopyPull, TODO 1.363).
+constexpr std::uintptr_t kPullOwner = 0x10, kPullPlace = 0xE4, kPullRadius = 0x104;  // F1830: f32[4]; f32[2]. A script's attack only (kPullScript)
+constexpr std::uint32_t kPullPlaced = 1, kPullScript = 0x100, kPullOver = 0x800;  // attack +8
+constexpr std::uintptr_t kPullSetPlace = 0x437A80;  // (attack, const f32[4]): what trap_attack_set_pos runs
+constexpr float kPullMoved = 30.0f;       // a pull that follows somebody: sent again past this
+constexpr std::uint64_t kPullMostMs = 10000;  // ours goes by itself then: its end was lost with the link
+
+struct OurPull {
+    std::uintptr_t attack;
+    std::uint32_t n;
+    std::uint16_t id;
+    float place[4];
+    bool seen;
+};
+struct TheirPull {
+    std::uint32_t n, handle, owner;  // owner: the attack's own field, kept as it was made (the copy may go before the pull)
+    std::uint16_t id;
+    std::uint64_t at;
+};
+OurPull g_ourPulls[16] = {};
+TheirPull g_theirPulls[16] = {};
+std::uint32_t g_pullCount = 0, g_pullsMade = 0;
+
+// The id of a live pull's record, else 0.
+std::uint16_t PullId(std::uintptr_t attack) {
+    std::uintptr_t data = 0;
+    std::uint32_t flags = 0;
+    std::uint8_t reaction = 0;
+    std::uint16_t id = 0;
+    return attack && ReadAny(attack + 8, &flags) && !(flags & kPullOver) && ReadAny(attack + game::kAttackData, &data) && data &&
+                   ReadAny(data + game::kAttackReaction, &reaction) && reaction == game::kReactionPull && ReadAny(data + 2, &id)
+               ? id : 0;
+}
+
+bool ReadFloats(std::uintptr_t at, float* out, int n) {
+    for (int i = 0; i < n; ++i)
+        if (!ReadAny(at + 4 * i, out + i)) return false;
+    return true;
+}
+
+void SendPull(const OurPull& p, bool over, const float* radii) {
+    Event e{};
+    e.kind = kKindPull;
+    e.source = p.id;
+    e.hitA = p.n, e.hitB = over;
+    std::memcpy(e.place, p.place, sizeof(e.place));
+    if (radii) std::memcpy(e.rot, radii, 2 * sizeof(float));
+    Queue(e, 0, kRoleNone);
+}
+
+// Friend, each frame: the pulls our own Limit's script has in the game's list of attacks now.
+void SendPulls() {
+    for (OurPull& p : g_ourPulls) p.seen = false;
+    if (PuppetOurLimitRunning()) {
+        std::uintptr_t a = ReadExe<std::uintptr_t>(game::kAttackList);
+        for (int left = 512; a && left; --left) {
+            std::uint32_t flags = 0, next = 0;
+            float place[4], radii[2];
+            const std::uint16_t id = PullId(a);
+            if (id && ReadAny(a + 8, &flags) && (flags & kPullScript) && (flags & kPullPlaced) && ReadFloats(a + kPullPlace, place, 4) &&
+                ReadFloats(a + kPullRadius, radii, 2) && Sane(place)) {
+                OurPull* p = nullptr;
+                for (OurPull& o : g_ourPulls)
+                    if (o.attack == a && o.id == id) p = &o;
+                for (OurPull& o : g_ourPulls)
+                    if (!p && !o.attack) p = &o;
+                if (p) {
+                    const bool first = !p->attack;
+                    const float d[3] = {place[0] - p->place[0], place[1] - p->place[1], place[2] - p->place[2]};
+                    if (first) p->attack = a, p->id = id, p->n = ++g_pullCount;
+                    if (first || d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > kPullMoved * kPullMoved) {
+                        std::memcpy(p->place, place, sizeof(p->place));
+                        SendPull(*p, false, radii);
+                        if (first && p->n <= 40)
+                            Log("motion mirror: our Limit's pull (attack %u) at (%.0f, %.0f, %.0f), radius %.0f: sent (TODO 1.567)", id,
+                                place[0], place[1], place[2], radii[0]);
+                    }
+                    p->seen = true;
+                }
+            }
+            if (!ReadAny(a + game::kAttackNext, &next)) break;
+            a = DecodeHandle(next);
+        }
+    }
+    for (OurPull& p : g_ourPulls)
+        if (p.attack && !p.seen) {
+            SendPull(p, true, nullptr);
+            p = {};
+        }
+}
+
+// Ours for the friend's: still the attack we made (in the game's list, the same id and owner), or 0.
+std::uintptr_t TheirPullAttack(const TheirPull& p) {
+    const std::uintptr_t attack = p.handle ? DecodeHandle(p.handle) : 0;
+    std::uint32_t owner = 0;
+    std::uintptr_t a = attack ? ReadExe<std::uintptr_t>(game::kAttackList) : 0;
+    for (int left = 512; a && a != attack && left; --left) {
+        std::uint32_t next = 0;
+        a = ReadAny(a + game::kAttackNext, &next) ? DecodeHandle(next) : 0;
+    }
+    return a && PullId(a) == p.id && ReadAny(a + kPullOwner, &owner) && owner == p.owner ? a : 0;
+}
+
+void EndTheirPull(TheirPull& p) {
+    const auto release = reinterpret_cast<void(__fastcall*)(std::uint64_t*)>(WorldCensusTrapReal(2, 13));  // trap_attack_free
+    if (TheirPullAttack(p) && release) {
+        std::uint64_t a[16] = {kTagAddr | p.handle};
+        g_replaying = true;
+        release(a);
+        g_replaying = false;
+    }
+    p = {};
+}
+
+// Host: the friend's pull starts, moves or ends.
+void PlayPull(const Event& e) {
+    if (!g_host || !e.hitA) return;
+    TheirPull* p = nullptr;
+    for (TheirPull& o : g_theirPulls)
+        if (o.n == e.hitA) p = &o;
+    if (e.hitB) {
+        if (p) EndTheirPull(*p);
+        return;
+    }
+    if (!Sane(e.place) || !(e.rot[0] >= 0.0f && e.rot[0] <= 10000.0f && e.rot[1] >= 0.0f && e.rot[1] <= 10000.0f))
+        return Skip(e, "its place or size isn't one we'd write");
+    float place[4];
+    std::memcpy(place, e.place, sizeof(place));
+    const auto setPlace = reinterpret_cast<void(__fastcall*)(std::uintptr_t, const float*)>(ExeBase() + kPullSetPlace);
+    if (p) {
+        if (const std::uintptr_t a = TheirPullAttack(*p)) setPlace(a, place);
+        return;
+    }
+    const std::uintptr_t copy = PuppetCopyDrawn();  // also while a clash or a pause holds its update: a start comes only once
+    const auto make = reinterpret_cast<void(__fastcall*)(std::uint64_t*)>(WorldCensusTrapReal(2, 10));  // trap_attack_new
+    for (TheirPull& o : g_theirPulls)
+        if (!p && !o.n) p = &o;
+    if (!copy || !make || !p) return Skip(e, !copy ? "no copy of the friend's Sora here" : "no room for it");
+    std::uint64_t a[16] = {kTagAddr | HandleOf(copy), e.source, 0xFFFFFFFFull, 0};
+    g_replaying = true;
+    make(a);
+    g_replaying = false;
+    *p = {e.hitA, static_cast<std::uint32_t>(a[0]), 0, static_cast<std::uint16_t>(e.source), GetTickCount64()};
+    if (const std::uintptr_t made = DecodeHandle(p->handle)) ReadAny(made + kPullOwner, &p->owner);
+    const std::uintptr_t attack = TheirPullAttack(*p);
+    if (!attack) {  // no memory, or not a pull: nothing of ours stays
+        *p = {};
+        return Skip(e, "our game didn't make it");
+    }
+    std::memcpy(reinterpret_cast<void*>(attack + kPullRadius), e.rot, 2 * sizeof(float));
+    setPlace(attack, place);
+    if (g_pullsMade++ < 40)
+        Log("motion mirror: the friend's Limit's pull (attack %u) made here at (%.0f, %.0f, %.0f), radius %.0f (TODO 1.567)", p->id,
+            place[0], place[1], place[2], e.rot[0]);
+}
+
+void PullsFrame() {
+    if (!g_host) return SendPulls();
+    for (TheirPull& p : g_theirPulls)
+        if (p.n && (GetTickCount64() - p.at > kPullMostMs || !TheirPullAttack(p))) EndTheirPull(p);
+}
+
 void Play(const Event& e) {
     if (e.kind == kKindFileName) return PlayFileName(e);  // before the room test: the name holds in any room
     if (e.room != Room()) return Skip(e, "another room");
+    if (e.kind == kKindPull) return PlayPull(e);
     if (e.kind == kKindSpell) return PlaySpell(e);
     if (e.kind == kKindHit) return PlayHit(e);
     if (e.kind == kKindLimitFx) {
@@ -3277,10 +3534,6 @@ void Play(const Event& e) {
     if (e.kind == kKindFormFx) return g_formShots ? PlayFormFx(e) : Skip(e, "KH2COOP_FORM_FX_SHOTS is off here");
     if (e.kind == kKindAgain) {
         PuppetMotionTwice(e.motion);
-        return;
-    }
-    if (e.kind == kKindPartFx) {
-        StandInPartEffect(e.motion);
         return;
     }
     std::uintptr_t target = Resolve(e.targetRole, 0, e.targetObj);
@@ -3335,11 +3588,9 @@ void Play(const Event& e) {
     if (paired) ++g_sourcePaired;
     bool ride = source && WorldSyncCarrier(source);
     Keep(target, bank, e.motion, false, e.kind == kKindFile, ride ? source : 0);
-    if (ride) {
-        GrabSyncShowRide(source, target, e.motion);
-        Log("motion mirror: the %s rides our %s: it goes on our copy (motion %d, the board's %d)", g_host ? "friend" : "host",
-            Model(source), e.motion, ReadAt<std::int32_t>(source + game::kActorMotion));
-    }
+    if (ride)
+        Log("motion mirror: the %s rides their %s (motion %d)", g_host ? "friend" : "host",
+            Model(source), e.motion);
     if (g_playLogs++ < 40)
         Log("motion mirror: played the %s's %s motion %d (file exe+0x%X, ours exe+0x%X) on our %s%s%s%s",
             g_host ? "friend" : "host", e.kind == kKindFile ? "Limit" : "captured", e.motion, e.file,
@@ -3665,8 +3916,7 @@ void MotionMirrorFrame() {
         EndTheirProp("their Limit is over", true);  // the 1 s: the prop's first word can come before that Limit's
     // A kept ride whose copy is gone (TODO 1.268). Our room changed or reloads: its boards go with it, and a new board
     // can come at the same address (host log 2026-11-22: the old ride 'ended' on the next room's board 4.5 s later), so
-    // the ride is forgotten untouched. The copy removed in our room (its player left): our board lets go now and offers
-    // its Hop On again. A paused copy (a menu) keeps its ride.
+    // the ride is forgotten; the same when the copy is removed in our room (its player left). A paused copy (a menu) keeps it.
     static std::uint16_t rideRoom = 0;
     bool moved = Room() != rideRoom || !ReadAt<std::uint8_t>(ExeBase() + game::kInField);
     rideRoom = Room();
@@ -3675,10 +3925,7 @@ void MotionMirrorFrame() {
         for (Kept& k : g_kept) {
             // Moved: a cast's entry goes too, or whoever comes at the old copy's address loses its own attacks.
             if (!moved && (!k.ride || k.actor == copyNow)) continue;
-            if (!moved)
-                EndRide(k);
-            else if (k.ride)
-                GrabSyncForgetRide();
+            EndRide(k);
             k = {};
         }
     SendNumbered();
@@ -3687,6 +3934,8 @@ void MotionMirrorFrame() {
     if (g_limitFxScript) SendScriptFx();
     if (g_formShots) SendFormShots();
     if (g_formShots) SendThrownWeapon();
+    if (g_formShots) SendAllyWeapons();
+    PullsFrame();
     SendQueued();
     std::uint32_t playback = AvatarLinkPlaybackSenderMs();
     std::uint64_t now = GetTickCount64();
@@ -3877,15 +4126,6 @@ void MotionMirrorSendSecondStart(std::int32_t motion) {
     Queue(e, body, kRoleSora);
 }
 
-void MotionMirrorSendPartFx(int id) {
-    std::uintptr_t body = OurBody();
-    if (!g_on || g_replaying || !body) return;
-    Event e{};
-    e.kind = kKindPartFx;
-    e.motion = id;
-    Queue(e, body, kRoleSora);
-}
-
 void MotionMirrorOnTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result) {
     if (g_replaying) return;
     if (g_limitFxScript && (table != 1 || index == 0 || index == 87)) OnLimitTrap(table, index, args, argc, result);
@@ -3898,7 +4138,7 @@ void MotionMirrorOnShotPacket(const char* buf, int n) {
     std::memcpy(&p, buf, sizeof(p));
     if (p.version != kShotVersion || p.build != AvatarLinkBuild()) return;
     if (n != static_cast<int>(sizeof(ShotPacket) + p.count * sizeof(ShotEntry))) return;
-    if (!(p.list == kListShots || p.list == kListWeapon ? g_formShots : p.list == kListLimitFx && g_limitFxMoves))
+    if (!(p.list == kListShots || p.list == kListWeapon || p.list == kListAllyWeapon ? g_formShots : p.list == kListLimitFx && g_limitFxMoves))
         return;  // off here, or unknown
     std::uint64_t now = GetTickCount64();
     for (int i = 0; i < p.count; ++i) {
@@ -3952,7 +4192,7 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
         bool young = GetTickCount64() - k.tick < kKeepMs;
         // A ride's next motions (the skateboard's ride 266 / 267 and its tricks) come from the board's own calls, not a
         // capture (F602): the peer's pose names them, still from another file, and our copy plays the same one from
-        // our board's set, the board its part.
+        // our board's set; the copy's own board follows (stand_in.cpp CopyBoardFrame).
         bool ride = false;
         __try {
             ride = k.ride && IsSource(k.ride, k.rideObj);
@@ -3981,10 +4221,8 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
                     int was = k.motion;
                     k.motion = peerMotion;
                     k.tick = GetTickCount64();
-                    GrabSyncShowRide(k.ride, actor, peerMotion);
                     if (g_rideLogs++ < 60)
-                        Log("motion mirror: the rider's motion %d -> %d played on our copy from our %s (the board's motion %d)",
-                            was, peerMotion, Model(k.ride), ReadAt<std::int32_t>(k.ride + game::kActorMotion));
+                        Log("motion mirror: the rider's motion %d -> %d played on our copy from our %s", was, peerMotion, Model(k.ride));
                     return true;
                 }
             }
@@ -4000,17 +4238,19 @@ bool MotionMirrorKeeps(std::uintptr_t actor, bool peerOtherBank, int peerMotion,
     return false;
 }
 
-bool MotionMirrorRidden(std::uintptr_t board) {
-    if (!g_on || !board) return false;
+std::uintptr_t MotionMirrorCopyRides(std::uintptr_t copy, int* motion, std::uint64_t* started) {
+    if (!g_on || !copy) return 0;
     for (const Kept& k : g_kept) {
-        if (k.ride != board || !k.actor) continue;
-        __try {  // the same board (IsSource), still on our copy
-            return IsSource(board, k.rideObj) && DecodeHandle(ReadAt<std::uint32_t>(board + 0x6A0)) == k.actor;
+        if (k.actor != copy || !k.ride || !WorldSyncSkateboard(k.rideObj)) continue;  // not the tornado
+        *motion = k.motion - 0x65;  // the board's own (F606)
+        *started = k.tick;
+        __try {
+            return IsSource(k.ride, k.rideObj) ? k.ride : 0;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            return false;
+            return 0;
         }
     }
-    return false;
+    return 0;
 }
 
 bool MotionMirrorCopySpellRunning() { return g_on && CopySpellRunning(); }

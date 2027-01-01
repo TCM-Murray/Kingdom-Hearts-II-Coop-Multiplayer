@@ -459,10 +459,12 @@ void PauseSyncOnPeerRestart() {
     g_wantActive = false;
     g_remotePaused = g_peerPausedNow = false;
     g_remoteMenuSeq = 0;
-    // Its sessions start again from 0 too: only ours still counts (TODO 1.286).
+    // Its sessions start again from 0 too: ours only keeps our next number above it (TODO 1.286). Nothing of its is answered
+    // yet: with our number there, a Start menu it came back with was never followed (issue 12, TODO 6.23).
     g_remotePhase = kPhaseOut;
     g_remoteSession = 0;
-    g_answered = g_seenMax = g_phase == kPhaseOut ? 0 : g_session;
+    g_answered = 0;
+    g_seenMax = g_phase == kPhaseOut ? 0 : g_session;
     g_leftSession = 0;
     g_backWanted = false;
 }

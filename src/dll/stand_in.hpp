@@ -25,15 +25,10 @@ void StandInAfterUpdate(std::uintptr_t actor);
 void StandInCopyPlaced(std::uintptr_t copy);
 // From puppet.cpp's motion hook: true for the game's own motion sets on the World Map ship while we drive it.
 bool StandInBlocksMotion(std::uintptr_t actor);
+std::uintptr_t StandInCopyRide();  // the ride we made for the other player's copy, never a real one
 // From the script call thunk, after the game's own trap_sysobj_player (1/3) asked by `asker`'s script: `answer`
 // (args[0]) becomes the other player's Light Cycle for the enemies that ride with it (TODO 1.274).
 void StandInSharePlayer(std::uintptr_t asker, std::uint64_t* answer);
-// From the effect hook: an effect was made from manager `mgr`, entry `entry` of its file. If that is our own Light
-// Cycle bike's while the other player's stand-in is shown here: the effect's id in the bike's file (what the game's
-// effect start takes; the other game starts the same id on its stand-in's bike), else -1.
-int StandInOurBikeEffect(std::uintptr_t mgr, int entry);
-// The other player's bike made this effect of its file: the same one on their stand-in's bike (motion mirror).
-void StandInPartEffect(int entry);
 // Friend, the ship fight (TODO 1.50): the bike drawn for the host, if `objId` is that bike's and its effects are filled: the
 // host's shots and beam start on it (world mirror), as no bike of ours stands for his. Else 0. Use it at once.
 std::uintptr_t StandInEffectBike(std::uint32_t objId);

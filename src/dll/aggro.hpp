@@ -22,6 +22,9 @@ void AggroEffectEnded(std::uint32_t fxHandle, int index);
 int AggroMarkedOf(std::uintptr_t boss);
 // Host: a script saved a copy of a target (1/131 trap_target_dup); `saved` is the call's answer (TODO 1.519).
 void AggroAfterTargetDup(std::uintptr_t maker, std::uint32_t saved);
+void AggroTargetFreed(std::uint32_t saved);  // host: a script gives it back (1/132), before the game's call
+// Host: a script's call about a boss's safe spot (aggro.cpp's kSafeSpots); true = answered here, `real` run if it was needed.
+bool AggroSpotCall(int table, int index, std::uint64_t* args, void(__fastcall* real)(std::uint64_t*));
 // Host: whom our enemy goes for now (world_sync.cpp sends it): 1 = our Sora, 2 = the friend's copy, 0 = neither / not
 // known. A boss: its current pick (the nearer player); others: their target slot.
 // The enemy's target rule now instead of at the next 10-frame sweep: the caller holds `enemy` live in this frame (an

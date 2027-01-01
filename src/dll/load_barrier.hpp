@@ -15,5 +15,7 @@ bool LoadBarrierFriendOutside();      // host: the friend waits outside, so noth
 // The load both games share for the room we're loading or in: the host's load number with the world and room
 // (the friend's is the host's load it follows), 0 if this load isn't one the host announced (spawn_sync.cpp's picks).
 unsigned LoadBarrierLoadKey();
+bool LoadBarrierAtTitle();    // host: our game went back to its title and has picked no room since
+void LoadBarrierRoomPicked();  // from story_sync.cpp's CommitLocation hook: a room load has its room
 
 }  // namespace kh2coop

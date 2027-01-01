@@ -140,6 +140,10 @@ void SendAway(bool start) {
     for (int i = 0; i < 2; ++i) {
         std::uintptr_t a = Slot(i);
         if (!live::ActorStaying(a)) continue;
+        if (CompanionSyncIsSummon(a)) {  // it stays: sent away during its entrance, its script never let our Sora go (TODO 1.534)
+            if (start) Log("limit sync: our summon %s stays through the other player's Limit", Model(a));
+            continue;
+        }
         std::uint32_t id = ObjId(a);
         if (IsPartner(id)) {
             if (start) Log("limit sync: our %s stays: it plays the other player's Limit partner", Model(a));
@@ -168,7 +172,7 @@ void BringBack(const char* why) {
         Log("limit sync: the other player's Limit ended (%s) while ours runs: our Limit's end brings our allies back", why);
         return;
     }
-    if (ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) == 2) {
+    if (ReadAt<std::uint32_t>(ExeBase() + game::kSummonState) != 0) {  // coming in, out or leaving
         Log("limit sync: the other player's Limit ended (%s) while our summon is out: the summon's end brings them back",
             why);
         return;

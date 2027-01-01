@@ -242,6 +242,9 @@ constexpr std::uint32_t kRelGiveUpMs = 10000;
 // that's ~RTT / 50 copies each (~10 at 600 ms), a few KB/s. A wait of one round trip (06b6a77, reverted, your pick
 // 2026-11-05) cut copies ~10x but made each loss cost a round trip: RC presses given up, an ordered stream held.
 constexpr std::uint32_t kRelResendMs = 50;
+// Past this round trip our own queue is what's late (the 1000 Heartless: 2 s, TODO 1.569) and the resends kept it full:
+// those after a message's first one then wait half the round trip.
+constexpr int kRelJammedMs = 400;
 // Resends after a message's first one share 48 KB/s (your pick 2026-11-30, TODO 1.351): a full window of big messages
 // was resent at ~2.6 MB/s in the MCP fight, ten times what Steam sends (L2181), and every packet queued 2 s behind it.
 // Normal play never reaches it (two-PC logs: upload p99 129 KB/s); reliable_test measures where it binds.
@@ -414,10 +417,43 @@ void SimWire(const void* data, int len) {  // the simulated wire: loss, then lat
     std::memcpy(p.data, data, len);
 }
 
+// What fills the link (TODO 1.569): the bytes sent in these 10 s by packet kind, its magic's last letter ("KH2W" = W): plain
+// packets, reliable messages, and those sent again.
+std::uint32_t g_upKinds[3][256] = {};
+bool g_sendingAgain = false;
+
+void CountKind(const char* data, int len) {
+    std::uint32_t magic = 0;
+    if (len < static_cast<int>(sizeof(magic))) return;
+    std::memcpy(&magic, data, sizeof(magic));
+    const bool reliable = magic == kRelMagic && len > static_cast<int>(sizeof(ReliableHeader) + 3);
+    const auto letter = static_cast<std::uint8_t>(data[reliable ? sizeof(ReliableHeader) + 3 : 3]);
+    g_upKinds[!reliable ? 0 : g_sendingAgain ? 2 : 1][letter] += static_cast<std::uint32_t>(len) + 28;
+}
+
+void LogKinds() {
+    char line[200] = "";
+    int at = 0;
+    for (int k = 0; k < 8; ++k) {
+        std::uint32_t* most = &g_upKinds[0][0];
+        for (auto& row : g_upKinds)
+            for (std::uint32_t& n : row)
+                if (n > *most) most = &n;
+        if (*most < 10 * 1024) break;  // under 1 KB a second
+        const auto i = static_cast<int>(most - &g_upKinds[0][0]);
+        at += std::snprintf(line + at, sizeof(line) - at, "%s%c%s %u", k ? ", " : "", static_cast<char>(i % 256),
+                            i / 256 == 2 ? " again" : i / 256 ? " reliable" : "", *most / 10240);
+        *most = 0;
+    }
+    std::memset(g_upKinds, 0, sizeof(g_upKinds));
+    if (at) Log("avatar link: upload by kind, KB a second over these 10 s: %s", line);
+}
+
 std::uint32_t g_debugMute = 0;  // test command 'silence': our packets are dropped until this time (0 = no)
 
 void Send(const void* data, int len) {
     if (!PeerKnown()) return;
+    CountKind(static_cast<const char*>(data), len);
     if (g_debugMute) {
         if (static_cast<std::int32_t>(NowMs() - g_debugMute) < 0) return;
         g_debugMute = 0;
@@ -873,11 +909,13 @@ float AvatarLinkPredictPush(const float pos[3], const float back[3], const float
 
 namespace {
 
-void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, const float* facing, float pos[3]) {  // once a frame
+// Once a frame. Only a `ride` is pushed. A lunge on foot stops at a wall and we hear of it a trip later: pushed, the copy
+// went 190 units past the arena's wall, Data Roxas grabbed it where there is no floor and fell for good (TODO 1.565).
+void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, const float* facing, bool ride, float pos[3]) {
     const Sample& newest = History(0);
     const float over = static_cast<float>(static_cast<std::int32_t>(target - newest.senderMs)) + rem -
                        newest.p.senderSub / 256.0f;
-    if (over > 0.0f && g_pushing && room == g_aheadRoom) {
+    if (ride && over > 0.0f && g_pushing && room == g_aheadRoom) {
         const float coast = (std::min)(over, kCoastMaxMs);
         for (int i = 0; i < 3; ++i) pos[i] += g_lastVel[i] * coast + g_ahead[i];
         return;
@@ -885,7 +923,8 @@ void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, const flo
     float want[3] = {}, back[3], mid[3], v[3] = {};
     if (PlaceAt(target - kPredictSlopeMs, rem, back) && PlaceAt(target - kPredictSlopeMs / 2, rem, mid)) {
         float speed = 0.0f;
-        const float weight = AvatarLinkPredictPush(pos, back, mid, facing, want, v, &speed);
+        float weight = AvatarLinkPredictPush(pos, back, mid, facing, want, v, &speed);
+        if (!ride) weight = want[0] = want[1] = want[2] = 0.0f;  // a push left from a ride still eases out below
         g_pushing = weight > 0.0f;
         if (g_pushing) std::memcpy(g_lastVel, v, sizeof(v));
         if (weight >= 1.0f && ++g_predictLogs <= 5)
@@ -898,6 +937,13 @@ void PredictAhead(std::uint32_t target, float rem, std::uint16_t room, const flo
     else std::memcpy(g_ahead, want, sizeof(want));
     for (int i = 0; i < 3; ++i) pos[i] += g_ahead[i];
     g_aheadRoom = room;
+}
+
+bool OnRide(const AvatarPacket& p) {
+    constexpr std::uint8_t kCarpetRide = 0xA, kCarpetJump = 0x14;  // action ids (L2141)
+    constexpr std::uint16_t kRideBodies[] = {0x4FF, 0x5E9, 0x5F5, 0x840};  // carpet, its rails, Light Cycle, sidecar (L2131)
+    return p.world == game::kWorldMap || (p.ride & 3) || p.action == kCarpetRide || p.action == kCarpetJump ||
+           std::find(std::begin(kRideBodies), std::end(kRideBodies), p.body) != std::end(kRideBodies);
 }
 
 PeerPose PoseAtPlayback() {
@@ -954,7 +1000,7 @@ PeerPose PoseAtPlayback() {
         pose.angle = blend[3];
         std::memcpy(pose.turn, turn, sizeof(pose.turn));
         PredictAhead(PlaybackTarget(), g_playClock.set ? g_playClock.rem : 0.0f,
-                     static_cast<std::uint16_t>(p.world << 8 | p.room), pose.euler ? nullptr : &pose.angle, pose.pos);
+                     static_cast<std::uint16_t>(p.world << 8 | p.room), pose.euler ? nullptr : &pose.angle, OnRide(p), pose.pos);
     }
     // The samples our playback stepped over since the last one it chose: a motion among them that is neither the last
     // one's nor this one's was played for less than one of our frames (Strike Raid's catch between two quick throws
@@ -1695,11 +1741,14 @@ void AvatarLinkFrame() {
     if (!g_steam && g_peerKnown && g_frames % 30 == 5) SendHello(g_peer, g_key.Say(kVersion, g_build));  // twice a second
     SendOwnAvatar();
     // With nobody there too (Send drops it then): the messages' time to give up runs on.
+    g_relSend.laterMs = g_rttMs > kRelJammedMs ? static_cast<std::uint32_t>(g_rttMs) / 2 : 0;
     g_relSend.Pump(NowMs(), kRelResendMs, kRelGiveUpMs, [](std::uint32_t seq, std::uint32_t prev, const char* data, int len) {
         char out[sizeof(ReliableHeader) + reliable::kMaxPayload];
         ReliableHeader r {kRelMagic, kVersion, g_build, g_relSend.Epoch(), seq, g_relSend.Oldest(), prev, g_remote.last.run};
         std::memcpy(out, &r, sizeof(r));
         std::memcpy(out + sizeof(r), data, static_cast<std::size_t>(len));
+        static std::uint32_t again = 0;
+        g_sendingAgain = g_relSend.resent != again, again = g_relSend.resent;
         Send(out, static_cast<int>(sizeof(r)) + len);
     });
     if (g_frames % 120 == 0) {
@@ -1729,6 +1778,7 @@ void AvatarLinkFrame() {
             PeerKnown() ? "" : " (friend not found yet)", p.world, p.room, p.pos[0], p.pos[1], p.pos[2], p.angle,
             p.motion);
         g_upMost = 0;
+        LogKinds();
         static std::uint32_t refusedSaid = 0;
         if (g_refused != refusedSaid) Log("avatar link: %u packets refused so far (not signed by our friend, or had before)", g_refused);
         refusedSaid = g_refused;

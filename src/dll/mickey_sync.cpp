@@ -71,6 +71,10 @@ constexpr std::uintptr_t kMickeyAllowed = 0x3A3BD0;  // () -> the room's mission
 constexpr std::uint8_t kMickeyAllowedBytes[] = {0x48, 0x8B, 0x05, 0x91, 0xC3, 0x66, 0x02, 0x48, 0x85, 0xC0};
 using game::kFadeIn;                               // (fade, frames, white)
 constexpr std::uint8_t kFadeInBytes[] = {0x44, 0x88, 0x81, 0x00, 0x01, 0x00, 0x00, 0xC7, 0x81, 0x08, 0x01};
+constexpr std::uintptr_t kFilesComing = 0x39DCC0;  // () -> 1: a file asked for isn't in yet
+constexpr std::uint8_t kFilesComingBytes[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x67, 0x2D, 0x00, 0x00, 0x84, 0xC0, 0x75, 0x3C};
+constexpr std::uintptr_t kStillLeaving = 0x400840;  // () -> 1: a companion is still fading away
+constexpr std::uint8_t kStillLeavingBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x33, 0xDB, 0x8B, 0xCB, 0xE8};
 constexpr std::uint8_t kBringBackBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18};
 // The loser's own Mickey (step c). Mickey leaves after Healing Light: (Mickey) -> the player back to the Sora kept
 // at exe+0x2A11268, enemies back on it, Sora motion 253. Then the Sora revive (dead bit off, movement on, HP max).
@@ -544,6 +548,10 @@ std::uint64_t __fastcall HookUpdate(int* obj) {
     bool answered = g_peerChoiceEpoch == g_goEpoch && g_peerChoice != 0;
     bool silent = AvatarLinkPeerAgeMs() > kPeerSilentMs;
     if (answered && g_peerChoice == kChoiceMickey) {
+        // Mickey's files were asked for one state ago. The winner's choices give them time; an answer that is already here
+        // doesn't: he was built from a file still being read (crash exe+0x3B39AB, TODO 1.535).
+        auto yes = [](std::uintptr_t f) { return reinterpret_cast<PFN_Allowed>(ExeBase() + f)(); };
+        if (yes(kFilesComing) || yes(kStillLeaving)) return 1;
         obj[kGoState / 4] = kStateLeave;
         std::uintptr_t sora = Head();
         std::uint16_t counts[2] = {ReadExe<std::uint16_t>(kAppearances), ReadExe<std::uint16_t>(kAppearances + 2)};
@@ -806,6 +814,11 @@ void MickeyAfterUpdate(std::uintptr_t actor) {
     if (g_motions++ < 60) Log("mickey: our Mickey plays their Mickey's motion %u", p.motion);
 }
 
+bool MickeyRollComing() {
+    PeerPose p;
+    return g_on && !g_host && !g_rescue && CoopActive() && PeerInRoom(p) && !RollValid();
+}
+
 bool MickeyStandIn(std::uintptr_t actor) { return actor && (actor == g_ourMickey || actor == g_lyingSora); }
 
 std::uintptr_t MickeyOurStandIn() { return g_on ? g_ourMickey : 0; }
@@ -824,6 +837,8 @@ void MickeySyncInit(bool host) {
         return std::memcmp(reinterpret_cast<const void*>(ExeBase() + rva), bytes, n) == 0;
     };
     if (!same(kMickeyAllowed, kMickeyAllowedBytes, sizeof(kMickeyAllowedBytes)) ||
+        !same(kFilesComing, kFilesComingBytes, sizeof(kFilesComingBytes)) ||
+        !same(kStillLeaving, kStillLeavingBytes, sizeof(kStillLeavingBytes)) ||
         !same(kFadeIn, kFadeInBytes, sizeof(kFadeInBytes)) || !same(game::kBringBack, kBringBackBytes, sizeof(kBringBackBytes))) {
         Log("mickey sync: OFF: function bytes differ (other game build?)");
         return;

@@ -82,6 +82,7 @@ std::uint32_t g_actLogs = 0;  // research: act names seen (first kActLogs)
 // Host: the move holds our own Sora (its act started, no let-go yet); 0 = not.
 std::uint64_t g_hostHoldSince = 0;
 std::uint32_t g_hostHoldEpoch = 0;  // the load epoch it began in
+std::uintptr_t g_hostHoldBy = 0;     // the boss that began it (compared only)
 constexpr std::uint32_t kActLogs = 60;
 
 // Friend.
@@ -146,6 +147,7 @@ void NoteAct(const std::uint64_t* args) {
     if (std::strcmp(a.name, kMoves[0].act) == 0) {
         g_hostHoldSince = g_frame ? g_frame : 1;
         g_hostHoldEpoch = live::RoomEpoch();
+        g_hostHoldBy = actor;
         DownedReviveNow("Final Xemnas's desperation move takes our Sora: up at once");
     }
 }
@@ -163,17 +165,15 @@ void SendStart(const Move& m) {
         Log("shared move: scene '%s' started, but no act of %s seen in this frame: not sent", m.scene, m.model);
         return;
     }
-    // The row's own act on that same boss (it ran an act this frame: alive, the same object) in the last second: the
-    // scene can start frames after it, with a later act of the move ('rc_crowd_laser' 13 frames on, F1093), and started
-    // there the friend's script skipped the capture of its Sora and waited forever (bench 2026-12-03).
-    const Act* now = pick;
-    for (int k = 0; k < 8; ++k) {  // oldest to newest: the last match is the newest
-        const Act& a = g_acts[(g_actNext + k) % 8];
-        if (a.actor == now->actor && std::strcmp(a.name, m.act) == 0 && g_frame - a.frame <= 60) pick = &a;
-    }
-    if (pick != now)
+    // The row's own act, if that same boss began it and hasn't let go since: the scene can start well after it, with a later
+    // act of the move ('rc_crowd_laser' 13 frames on, F1093; 1.7 s on while a Limit ran, TODO 1.545), and started there the
+    // friend's script skipped the capture of its Sora, then played the whole move once more by itself.
+    const char* act = pick->name;
+    if (g_hostHoldSince && g_hostHoldBy == pick->actor && g_hostHoldEpoch == live::RoomEpoch() && std::strcmp(act, m.act) != 0) {
+        act = m.act;
         Log("shared move: scene '%s' started with act '%s'; its move began with '%s' %llu frames before: that one sent",
-            m.scene, now->name, pick->name, static_cast<unsigned long long>(g_frame - pick->frame));
+            m.scene, pick->name, act, static_cast<unsigned long long>(g_frame - g_hostHoldSince));
+    }
     std::uint16_t instance = 0;
     std::uint16_t netId = WorldSyncNetIdOf(pick->actor, &instance);
     if (!netId) {
@@ -181,7 +181,7 @@ void SendStart(const Move& m) {
         return;
     }
     Packet p {kMagic, kVersion, AvatarLinkBuild(), ++g_sendId, netId, instance, {}};
-    std::snprintf(p.act, sizeof(p.act), "%s", pick->name);
+    std::snprintf(p.act, sizeof(p.act), "%s", act);
     AvatarLinkSendReliable(&p, sizeof(p));
     Log("shared move: scene '%s' started: the friend's %s (host#%u) plays it too, from act '%s'", m.scene, m.model,
         netId, p.act);

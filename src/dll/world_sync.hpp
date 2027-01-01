@@ -20,10 +20,13 @@ void WorldSyncAfterUpdate(std::uintptr_t actor);    // from the entity update ho
 bool WorldSyncSkipAi(std::uintptr_t actor);         // friend AI hook: true = we drive this companion
 std::uintptr_t WorldSyncMirroredCompanion(std::uint32_t objId);  // friend: our companion copying the host's one;
                                                                  // host: ours playing the friend's Limit partner; or 0
+std::uintptr_t WorldSyncMirrorOfSlot(int hostSlot);  // friend: our companion copying the one in that party slot of the host's, or 0
 void WorldSyncOurLimitPartner(std::uintptr_t actor);  // friend: our Limit played its partner's part on this companion
 bool WorldSyncShared(std::uintptr_t actor);         // one brain's actors: enemies, field objects, NPCs (TODO 1.163)
 bool WorldSyncIsNpc(std::uintptr_t actor);          // an NPC by object type (2, 9, 15; F425)
 bool WorldSyncCarrier(std::uintptr_t actor);        // a field object each game runs for its own player (rides)
+bool WorldSyncSkateboard(std::uint32_t objId);      // one of the eight skateboards
+bool WorldSyncOurBoard(std::uintptr_t actor);       // a skateboard of our own player's, not the copy's: its tricks' hits are ours
 bool WorldSyncCarrierObject(std::uint32_t objId);   // the same, by object id
 bool WorldSyncOwnRide(std::uintptr_t actor);  // a ride the room spawned with its rider (TODO 1.302's rule, 1.313)
 // Scenery each game makes and runs for itself (the Light Cycle track's walls): never bound, made or spawned for the

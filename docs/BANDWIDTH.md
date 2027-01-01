@@ -32,6 +32,13 @@ The busiest second of each 10-s window, in KB/s.
   "send queue full". They came while the Steam connection had failed and was reconnecting (three times in 20 s),
   with our upload at 79 KB/s. That was a connection drop, not our send rate.
 
+- **2026-12-31, two PCs, the 1000 Heartless (`42dad414`):** the Host's busiest seconds 280 to 389 KB/s whenever 50 to 60 enemies are out; Steam
+  refused 4,551 sends and the round trip rose from 0.08 to 2.1 s. This is our send rate, not a drop, so the 2026-12-12 decision is open again (TODO 1.569).
+  Upload against enemies out: correlation 0.78; against the distance between the players: 0.06. Of it, by the packet sizes in the code: enemies about
+  195 KB/s at 55 (59 bytes each, 60 times a second), repeats up to 64, the crowd about 13, the pose 17, the rest script events.
+- **Other crowds, two PCs, no lag (you):** the Land of Dragons summit (08/07, 2026-12-23) 279 KB/s at its busiest, worst round trip 68 ms; the Coliseum's swarm (06/09, 2026-12-31) 283 for about 30 s, 200 ms. The limit is felt only when the sends stay over it.
+- **2026-12-31, bench `crowd_link` (about 55 enemies, KB a second over 10 s):** enemies 180 to 210 before, 118 to 140 now (their spawn data goes only when new); the Host's own Sora 14; script events 2 to 8 and as much again repeated; repeats on a full link 65 to 75 before. The busiest second: 290 before, 205 to 250 now.
+
 ## The limits
 
 - **Steam's send rate:** 256 KB/s per connection by default (L2181). Faster sends wait in Steam's queue, which feels
@@ -65,6 +72,6 @@ Sources: [Kotaku](https://kotaku.com/how-much-data-fortnite-minecraft-league-of-
 - **When to look again (proposed, to confirm):** a play log with a 10-s window over about 230 KB/s (90% of Steam's
   rate); Steam refusing sends while the connection is up; the host's p99 over about 200 KB/s; a third player, or
   someone playing over mobile data.
-- **The first steps then:** log which message kinds fill the host's busiest seconds (not logged today); skip enemy
+- **The first steps then:** log which message kinds fill the host's busiest seconds (**done 2026-12-31**: 'upload by kind', every 10 s); skip enemy
   states that didn't change; fewer bytes per position and angle; split the world packet so no message is bigger than
   one network packet.
